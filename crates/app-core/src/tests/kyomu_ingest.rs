@@ -219,6 +219,65 @@ fn declared_rows_expire_only_by_the_registered_list_read_beside_them() {
 }
 
 #[test]
+fn ambiguous_registration_year_does_not_retire_cached_declared_courses() {
+    // Both payloads can be complete while neither proves a single year.
+    // The empty result has only the quarters. During rollover the other
+    // result has valid IDs from two years, in either order.
+    let today = crate::schedule::japan_today(Utc::now());
+    let year = chrono::Datelike::year(&today) - i32::from(chrono::Datelike::month(&today) < 4);
+    let id = format!("{year}02431");
+    let next = format!("{}02431", year + 1);
+    let previous = payload(
+        "declared",
+        json!({"courses": [{
+            "offeringId": id, "unit": "kamokuUnit_120900", "unitTotal": 2.0,
+            "quarters": [3], "credits": {"lecture": 2, "exercise": 0, "lab": 0}
+        }]}),
+    );
+    let empty = payload("declared", json!({"courses": [], "empty": true}));
+    let mut visible = Vec::new();
+    for ids in [vec![], vec![&id, &next], vec![&next, &id]] {
+        let store = temp_store("declared-ambiguous-year");
+        let registrations = payload(
+            "registrations",
+            json!({
+                "quarters": ["3Q"],
+                "courses": ids.iter().map(|id| json!({"offeringId": id})).collect::<Vec<_>>(),
+                "empty": ids.is_empty()
+            }),
+        );
+        let listed = || {
+            store
+                .table_rows("registrations")
+                .unwrap()
+                .iter()
+                .any(|row| row["offeringId"] == id)
+        };
+        store
+            .write(None, |tx| apply_kyomu_declared(tx, &previous, None))
+            .unwrap();
+        assert!(
+            listed(),
+            "the cached course is visible before the empty read"
+        );
+        store
+            .write(None, |tx| {
+                apply_kyomu_declared(tx, &empty, registration_scope(&registrations).as_ref())
+            })
+            .unwrap();
+        visible.push(listed());
+        let directory = store.paths().root().to_owned();
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+    assert_eq!(
+        visible,
+        [true, true, true],
+        "a page without a year or with mixed years cannot establish the deletion scope"
+    );
+}
+
+#[test]
 fn declared_credits_follow_each_category_total() {
     let data = json!({"courses": [
         {"offeringId": "202600702", "unit": "kamokuUnit_110700", "unitTotal": 1.0, "quarters": [3],

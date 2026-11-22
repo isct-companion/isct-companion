@@ -8,7 +8,7 @@ use adpt_isct::kyomu::KyomuPayload;
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Fields that say when a row was read, not what it holds: left out of the
 /// content hash, so a read that finds the same content writes nothing. The
@@ -264,26 +264,32 @@ pub struct RegistrationScope {
     pub quarters: Vec<Value>,
 }
 
-/// The scope of a registered-courses page that came back complete, or
-/// `None` for an unavailable page or another page. A page with no quarters
-/// covers nothing.
+/// The scope a complete registered-courses page proves (`d/sgfx8a`): its
+/// quarters, and the one academic year every listed course belongs to (the
+/// first four digits of an official offering id). `None` for an unavailable
+/// or other page, one listing no quarters, and one whose year the page does
+/// not prove: no course to tell it, or courses of two years (a rollover).
+/// The page's row order never matters, and the device's date is no evidence.
 pub fn registration_scope(payload: &KyomuPayload) -> Option<RegistrationScope> {
     if payload.status != "ok" || payload.kind != "registrations" {
         return None;
     }
-    let today = crate::schedule::japan_today(Utc::now());
-    let current = chrono::Datelike::year(&today) - i32::from(chrono::Datelike::month(&today) < 4);
-    let year = payload.data["courses"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find_map(|c| c["offeringId"].as_str()?.get(..4)?.parse::<i32>().ok())
-        .unwrap_or(current);
-    let quarters = payload.data["quarters"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    Some(RegistrationScope { year, quarters })
+    let years: BTreeSet<i32> = payload.data["courses"]
+        .as_array()?
+        .iter()
+        .map(|course| {
+            course["offeringId"]
+                .as_str()
+                .and_then(|id| id.get(..4))
+                .and_then(|year| year.parse::<i32>().ok())
+        })
+        .collect::<Option<_>>()?;
+    let year = match years.len() {
+        1 => years.into_iter().next()?,
+        _ => return None,
+    };
+    let quarters = payload.data["quarters"].as_array()?.clone();
+    (!quarters.is_empty()).then_some(RegistrationScope { year, quarters })
 }
 
 /// Stores one approved 教務 page. A declared page stored this way only adds:
@@ -331,24 +337,29 @@ fn apply_page(
         }
         "registrations" => {
             let mut state_ids = HashSet::new();
-            if let (Some(state), Some(scope)) =
-                (payload.data.get("state"), registration_scope(payload))
-            {
+            if let Some(state) = payload.data.get("state") {
                 let id = "kyomu-registration-state";
                 state_ids.insert(id.to_string());
+                // The year and quarters are stored only as far as the page
+                // proves them; the registration state stands either way.
+                let scope = registration_scope(payload);
                 let mut value = state.clone();
                 if let Some(o) = value.as_object_mut() {
                     o.insert("id".into(), id.into());
-                    o.insert("academicYear".into(), scope.year.into());
-                    o.insert("quarters".into(), Value::Array(scope.quarters));
+                    if let Some(scope) = &scope {
+                        o.insert("academicYear".into(), scope.year.into());
+                        o.insert("quarters".into(), Value::Array(scope.quarters.clone()));
+                    }
                 }
                 changed += usize::from(upsert(tx, "registration_states", id, &value)?);
-                let scope_id = format!(
-                    "kyomu-scope:{}:{}",
-                    value["academicYear"], value["quarters"]
-                );
-                value["id"] = scope_id.clone().into();
-                changed += usize::from(upsert(tx, "registration_states", &scope_id, &value)?);
+                if scope.is_some() {
+                    let scope_id = format!(
+                        "kyomu-scope:{}:{}",
+                        value["academicYear"], value["quarters"]
+                    );
+                    value["id"] = scope_id.clone().into();
+                    changed += usize::from(upsert(tx, "registration_states", &scope_id, &value)?);
+                }
             }
             let mut ids = HashSet::new();
             for course in payload

@@ -127,6 +127,21 @@ pub(crate) struct KeyError {
     cookie_side: bool,
 }
 
+/// A list a response must hold for its read to say what is no longer there
+/// (`d/sgfx8a`): a missing or mistyped field is a malformed answer, never an
+/// empty list. A complete empty list is `Ok(&[])`.
+pub(crate) fn required_list<'v>(
+    value: &'v Value,
+    field: &'static str,
+    function: MoodleFunction,
+) -> Result<&'v [Value], KeyError> {
+    value
+        .get(field)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .ok_or_else(|| KeyError::new(function.name(), MoodleError::Malformed(field)))
+}
+
 impl KeyError {
     pub(crate) fn new(part: &'static str, error: MoodleError) -> Self {
         Self {
@@ -779,6 +794,14 @@ impl MoodleClient {
             .map_err(|_| MoodleError::Malformed("launch URL"))?;
         let response =
             Self::cookie_send(attempt, Method::GET, url.clone(), Body::None, Limits::page).await?;
+        // A server error says nothing about whether this account may have a
+        // token: it is the host failing, retried after a backoff like any
+        // other LMS read (`d/wm1bwz`). Only an answer of the launch itself
+        // (a page instead of the redirect, a redirect elsewhere, a bad
+        // signature) says the LMS offers none.
+        if (500..600).contains(&response.status) {
+            return Err(MoodleError::Net(NetError::Http(response.status)));
+        }
         if !(300..400).contains(&response.status) {
             return Err(MoodleError::ServiceUnavailable(format!(
                 "launch HTTP {}",

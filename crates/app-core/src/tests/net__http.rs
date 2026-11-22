@@ -71,6 +71,38 @@ async fn stalled_or_cancelled_reads_release_the_connection_for_the_next_read() {
 }
 
 #[tokio::test]
+async fn a_trickling_body_reaches_its_absolute_deadline() {
+    let (listener, client, mut request) = endpoint().await;
+    request.limits.deadline = Duration::from_secs(1);
+    let mut read = Box::pin(exchange(&client, request));
+    let mut peer = tokio::select! {
+        peer = timeout(IO_TIMEOUT, reply(&listener,
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2048\r\nConnection: close\r\n\r\na")) => peer.unwrap(),
+        result = &mut read => panic!("read finished before the response started: {result:?}"),
+    };
+    let mut sent = 1;
+    let result = timeout(IO_TIMEOUT, async {
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut read => break result,
+                _ = tokio::time::sleep(Duration::from_millis(25)) => {
+                    peer.write_all(b"x").await.unwrap();
+                    sent += 1;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        sent > 1,
+        "the peer must make progress inside the stall window"
+    );
+    assert!(matches!(result, Err(NetError::Deadline)), "{result:?}");
+}
+
+#[tokio::test]
 async fn an_oversized_length_or_premature_eof_never_returns_a_partial_response() {
     let (listener, client, mut request) = endpoint().await;
     request.limits.max_bytes = 1;

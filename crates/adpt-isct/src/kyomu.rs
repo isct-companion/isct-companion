@@ -19,7 +19,7 @@ mod html;
 mod pages;
 pub mod search;
 
-pub use pages::extract_page;
+pub use pages::{extract_page, is_login_page};
 
 /// The notice of a 教務Web page that says the site is under maintenance now.
 pub fn maintenance_notice(html: &str) -> Option<String> {

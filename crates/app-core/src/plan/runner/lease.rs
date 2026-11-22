@@ -11,9 +11,12 @@ use chrono::{DateTime, Utc};
 use rusqlite::Transaction;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 use tokio_util::sync::CancellationToken;
 
 // -- Commit gate --------------------------------------------------------------
@@ -170,10 +173,65 @@ pub(crate) struct Lease {
     pub(crate) locator: Option<String>,
     pub(crate) depth: Depth,
     pub(crate) started: DateTime<Utc>,
-    /// The key's deadline, counted from its start.
-    pub(crate) deadline: tokio::time::Instant,
     pub(crate) cancel: CancellationToken,
     pub(super) writer: LeaseWriter,
+    pub(super) control: Arc<LeaseControl>,
+}
+
+/// What the engine and a running read share beyond cancellation: a
+/// deadline that a pause does not use up, and the request to give the lane
+/// to a read that needs it more (`d/3mjnxv`).
+pub(crate) struct LeaseControl {
+    deadline: Mutex<tokio::time::Instant>,
+    /// The deadline moved later.
+    moved: Notify,
+    /// The engine wants the lane back at the next safe point.
+    pub(super) asked: AtomicBool,
+    /// The engine gave the lane back.
+    pub(super) resumed: Notify,
+    /// Who to tell the read paused; `None` outside an engine.
+    pub(super) engine: Option<super::PlanHints>,
+}
+
+impl LeaseControl {
+    pub(super) fn new(deadline: tokio::time::Instant, engine: Option<super::PlanHints>) -> Self {
+        Self {
+            deadline: Mutex::new(deadline),
+            moved: Notify::new(),
+            asked: AtomicBool::new(false),
+            resumed: Notify::new(),
+            engine,
+        }
+    }
+
+    pub(super) fn deadline(&self) -> tokio::time::Instant {
+        *guard(&self.deadline)
+    }
+
+    /// Waits until the deadline passes, however often it moves meanwhile.
+    pub(super) async fn expired(&self) {
+        loop {
+            let moved = self.moved.notified();
+            tokio::pin!(moved);
+            moved.as_mut().enable();
+            tokio::select! {
+                () = tokio::time::sleep_until(self.deadline()) => {
+                    if tokio::time::Instant::now() >= self.deadline() {
+                        return;
+                    }
+                }
+                () = moved => {}
+            }
+        }
+    }
+
+    fn extend(&self, by: std::time::Duration) {
+        {
+            let mut deadline = guard(&self.deadline);
+            *deadline += by;
+        }
+        self.moved.notify_waiters();
+    }
 }
 
 impl Lease {
@@ -189,6 +247,35 @@ impl Lease {
 impl Lease {
     pub(crate) fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
+    }
+
+    /// When the read must have ended, its pauses left out.
+    pub(crate) fn deadline(&self) -> tokio::time::Instant {
+        self.control.deadline()
+    }
+
+    /// A safe point between two complete exchanges with the school: when a
+    /// read that needs the lane more is waiting, this read gives its slot
+    /// and session up until the engine hands them back, and the pause does
+    /// not count against its deadline (`d/3mjnxv`). A cancel ends the pause.
+    pub(crate) async fn checkpoint(&self) {
+        let control = &self.control;
+        if !control.asked.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let Some(engine) = control.engine.as_ref().and_then(super::PlanHints::engine) else {
+            return;
+        };
+        let resumed = control.resumed.notified();
+        tokio::pin!(resumed);
+        resumed.as_mut().enable();
+        let paused = tokio::time::Instant::now();
+        engine.lease_paused(&self.key);
+        tokio::select! {
+            () = resumed => {}
+            () = self.cancel.cancelled() => {}
+        }
+        control.extend(tokio::time::Instant::now() - paused);
     }
 
     pub(crate) fn writer(&self) -> LeaseWriter {
@@ -227,8 +314,11 @@ impl Lease {
             locator: None,
             depth: Depth::Full,
             started: Utc::now(),
-            deadline: tokio::time::Instant::now() + KEY_DEADLINE,
             cancel: CancellationToken::new(),
+            control: Arc::new(LeaseControl::new(
+                tokio::time::Instant::now() + KEY_DEADLINE,
+                None,
+            )),
             writer: LeaseWriter {
                 store: store.clone(),
                 gate: Arc::new(Gate::default()),

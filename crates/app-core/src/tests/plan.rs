@@ -1594,6 +1594,293 @@ async fn a_one_off_read_is_held_like_a_key_and_joins_its_equal() {
     );
 }
 
+/// A background 教務 read gives the lane to a page the person opened at its
+/// next safe point, between two exchanges, and goes on once that page's
+/// read ends; the pause does not count against its deadline (`d/3mjnxv`).
+#[tokio::test]
+async fn a_background_read_gives_the_lane_to_an_opened_page_at_its_safe_point() {
+    let (engine, _, _) = tokyo_engine("yield", None);
+    engine.evaluate_now().await;
+    let background = engine.fill_for_test(Lane::Kyomu);
+    assert_eq!(background.len(), 1);
+    let background = background.into_iter().next().unwrap();
+    assert_ne!(background.key, key(Dataset::KyomuPage, "registrations"));
+    let deadline = background.deadline();
+
+    std::thread::scope(|threads| {
+        threads
+            .spawn(|| {
+                engine.hint(Hint::Open {
+                    view: View::Timetable,
+                })
+            })
+            .join()
+            .unwrap()
+    });
+    engine.evaluate_now().await;
+    // The lane is full: nothing new is leased, the running read is asked.
+    assert!(engine.fill_for_test(Lane::Kyomu).is_empty());
+    let background = Arc::new(background);
+    let paused = {
+        let background = background.clone();
+        tokio::spawn(async move { background.checkpoint().await })
+    };
+    tokio::task::yield_now().await;
+    let opened = engine.fill_for_test(Lane::Kyomu);
+    assert_eq!(
+        opened
+            .iter()
+            .map(|lease| lease.key.clone())
+            .collect::<Vec<_>>(),
+        [key(Dataset::KyomuPage, "registrations")]
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    assert!(!paused.is_finished(), "paused while the opened page reads");
+
+    // The opened page's read ends; the paused read gets its slot back.
+    let opened = opened.into_iter().next().unwrap();
+    assert!(engine
+        .finish_for_test(opened, KeyEnd::Done { changed: 0 })
+        .await
+        .is_none());
+    assert!(engine.fill_for_test(Lane::Kyomu).is_empty());
+    tokio::time::timeout(std::time::Duration::from_secs(1), paused)
+        .await
+        .expect("the paused read resumes")
+        .unwrap();
+    assert!(background.deadline() >= deadline + std::time::Duration::from_millis(20));
+    // Not asked again: the next safe point goes straight on.
+    tokio::time::timeout(
+        std::time::Duration::from_millis(100),
+        background.checkpoint(),
+    )
+    .await
+    .expect("no second pause");
+}
+
+/// An opened page can jump queued catalog work, but has to wait out the
+/// active 教務 request. The Moodle lane can serve another read meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_slow_kyomu_read_hands_its_slot_to_the_visible_page_while_moodle_runs() {
+    use std::time::Duration as Elapsed;
+    use tokio::time::{advance, Instant};
+
+    for (dataset, view, page, ends_after, error) in [
+        (
+            Dataset::CatalogOfficial,
+            View::Timetable,
+            "registrations",
+            0,
+            "idle",
+        ),
+        (
+            Dataset::CatalogOfficial,
+            View::Timetable,
+            "registrations",
+            20,
+            "stalled",
+        ),
+        (
+            Dataset::CatalogOfficial,
+            View::Grades,
+            "grades",
+            40,
+            "stalled",
+        ),
+        (
+            Dataset::CatalogOfficial,
+            View::Timetable,
+            "registrations",
+            360,
+            "timeout",
+        ),
+        (Dataset::KyomuPage, View::Grades, "grades", 180, "timeout"),
+    ] {
+        let (engine, store, _) = tokyo_engine("slow-lane", None);
+        let initial = engine.evaluate_now().await;
+        let cached = Utc::now() - Duration::days(2);
+        store
+            .write(None, |tx| {
+                for candidate in &initial {
+                    match candidate.key.dataset {
+                        // Keep public downloads off the network in this test.
+                        Dataset::Reference => {
+                            sync_state::fail(tx, &candidate.key, "offline", Utc::now())?;
+                        }
+                        Dataset::KyomuPage => {
+                            if dataset == Dataset::KyomuPage && candidate.key.key == "profile" {
+                                continue;
+                            }
+                            sync_state::commit(
+                                tx,
+                                &candidate.key,
+                                Commit {
+                                    validator: None,
+                                    outcome: Outcome::Complete,
+                                    message: None,
+                                },
+                                cached,
+                            )?;
+                        }
+                        Dataset::CatalogOfficial if error == "idle" => {
+                            sync_state::commit(
+                                tx,
+                                &candidate.key,
+                                Commit {
+                                    validator: None,
+                                    outcome: Outcome::Complete,
+                                    message: None,
+                                },
+                                Utc::now(),
+                            )?;
+                        }
+                        _ => {}
+                    }
+                }
+                Ok::<_, crate::data::DataError>(())
+            })
+            .unwrap();
+        engine.evaluate_now().await;
+        if error == "idle" {
+            assert!(engine.lease_for_test(Lane::Kyomu).is_none());
+            advance(Elapsed::from_secs(10)).await;
+            let opened = Instant::now();
+            // Drive the same evaluation and lease synchronously with the
+            // empty lane; no request should delay the first choice.
+            std::thread::scope(|threads| {
+                threads
+                    .spawn(|| engine.hint(Hint::Open { view }))
+                    .join()
+                    .unwrap()
+            });
+            engine.evaluate_now().await;
+            assert_eq!(
+                engine.lease_for_test(Lane::Kyomu).unwrap().key,
+                key(Dataset::KyomuPage, page)
+            );
+            assert_eq!(Instant::now() - opened, Elapsed::ZERO);
+            continue;
+        }
+        let first = engine.lease_for_test(Lane::Kyomu).unwrap();
+        assert_eq!(first.key.dataset, dataset);
+        let slow_key = first.key.clone();
+        let start = Instant::now();
+        let (started, entered) = tokio::sync::oneshot::channel();
+        let worker = engine.clone();
+        let next = tokio::spawn(async move {
+            worker
+                .run_lease_for_test(first, async move {
+                    started.send(()).unwrap();
+                    if error == "stalled" {
+                        tokio::time::sleep(Elapsed::from_secs(ends_after)).await;
+                        KeyEnd::failed("stalled", "")
+                    } else {
+                        std::future::pending().await
+                    }
+                })
+                .await
+        });
+        entered.await.unwrap();
+        advance(Elapsed::from_secs(10)).await;
+        let opened = Instant::now();
+        engine.hint(Hint::Open { view });
+        // This real one-off consumes a Moodle lane slot and takes two
+        // seconds. It needs no school account or HTTP response.
+        let lms = engine
+            .read(
+                ReadRequest {
+                    key: "independent-lms-read".into(),
+                    lane: Lane::Moodle,
+                    account: None,
+                    deadline: Elapsed::from_secs(5),
+                },
+                |_| {
+                    Box::pin(async {
+                        tokio::time::sleep(Elapsed::from_secs(2)).await;
+                        Instant::now()
+                    })
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(lms - opened, Elapsed::from_secs(2));
+        assert!(!next.is_finished());
+
+        // Just before the running request ends, the page is still queued.
+        let end = start + Elapsed::from_secs(ends_after);
+        advance(end - Instant::now() - Elapsed::from_secs(1)).await;
+        assert!(!next.is_finished());
+        advance(Elapsed::from_secs(1)).await;
+        let visible = next.await.unwrap().unwrap();
+        assert_eq!(visible.key, key(Dataset::KyomuPage, page));
+        assert_eq!(Instant::now() - opened, Elapsed::from_secs(ends_after - 10));
+        let state = store
+            .write(None, |tx| sync_state::get(tx, &slow_key))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (state.last_error.as_deref(), state.failures),
+            (Some(error), 1)
+        );
+        engine.shutdown().await;
+    }
+}
+
+/// A mobile network window can end before the worker's deadline. It must
+/// cancel that read, refuse new reads while suspended and free the slot
+/// for the first foreground request, even when it asks for the same key.
+#[tokio::test(start_paused = true)]
+async fn an_expired_background_window_frees_the_kyomu_slot_for_resume() {
+    use std::time::Duration as Elapsed;
+    use tokio::time::{advance, Instant};
+
+    let (engine, _) = engine("background-slot");
+    engine.prepare_background_start();
+    // This scenario exercises an interactive read; automatic reference
+    // downloads wait under power saver.
+    engine.hint(Hint::PowerSaver { on: true });
+    engine.begin_opportunity("mobile".into(), true);
+    let request = || ReadRequest {
+        key: "same-kyomu-read".into(),
+        lane: Lane::Kyomu,
+        account: None,
+        deadline: KEY_DEADLINE,
+    };
+    let (started, entered) = tokio::sync::oneshot::channel();
+    let worker = engine.clone();
+    let running = tokio::spawn(async move {
+        worker
+            .read(request(), |_| {
+                Box::pin(async move {
+                    started.send(()).unwrap();
+                    std::future::pending::<()>().await
+                })
+            })
+            .await
+    });
+    entered.await.unwrap();
+    let start = Instant::now();
+    let budget = Elapsed::from_secs(25);
+    assert!(!engine.wait_quiet(budget).await);
+    assert!(engine.end_opportunity("mobile", OpportunityEnd::Finished));
+    assert_eq!(running.await.unwrap(), Err(ReadRefused::Cancelled));
+    assert_eq!(Instant::now() - start, budget);
+    assert_eq!(
+        engine.read(request(), |_| Box::pin(async {})).await,
+        Err(ReadRefused::Held(Held::Background))
+    );
+    advance(Elapsed::from_secs(5)).await;
+    engine.hint(Hint::Resume);
+    engine.hint(Hint::Foreground);
+    let resumed = Instant::now();
+    let next = engine
+        .read(request(), |_| Box::pin(async { Instant::now() }))
+        .await
+        .unwrap();
+    assert_eq!(next, resumed);
+    engine.shutdown().await;
+}
+
 /// An LMS write starts on a key's resource: a read leased before it never
 /// commits after it, and the next lease of the key, taken after, does.
 #[tokio::test]

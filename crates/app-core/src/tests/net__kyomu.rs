@@ -1,4 +1,19 @@
 use super::*;
+use crate::net::one_answer::{Answer, AnswerSequence};
+use crate::school_auth::{SchoolAuthProfile::TokyoTech, SchoolAuthService};
+use crate::school_session::{tests::NoVault, SchoolSessions, Transport};
+
+fn offline_attempt(transport: Arc<dyn Transport>) -> (SchoolSessions, Attempt) {
+    let sessions =
+        SchoolSessions::with_transport(transport, Arc::new(SchoolAuthService::new(NoVault)));
+    sessions.assume_configured(TokyoTech);
+    let attempt = Attempt::detached(&sessions, Site::Kyomu, Default::default());
+    (sessions, attempt)
+}
+
+// The GetAccess account form from the login parser's account-vs-VPN regression.
+const GETACCESS_FORM: &str = r#"<form name="login" method="post" action="/GetAccess/Login">
+        <input name="usr_name"><input type="password" name="usr_password"></form>"#;
 
 /// GetAccess's sign-in and 教務Web's own entry both mean the session is
 /// gone, so the run rebuilds it through the SSO instead of failing as a
@@ -78,34 +93,12 @@ fn a_capped_catalog_search_narrows_to_one_quarter() {
 #[tokio::test]
 async fn a_maintenance_page_with_an_error_status_pauses_the_host() {
     use crate::net::one_answer::OneAnswer;
-    use crate::school_auth::{SchoolAuthProfile::TokyoTech, SchoolAuthService};
-    use crate::school_session::SchoolSessions;
-    use std::sync::Arc;
-
-    struct NoVault;
-    impl crate::ports::SecretVault for NoVault {
-        fn store(&self, _: &str, _: &str) -> Result<(), crate::ports::SecretError> {
-            Ok(())
-        }
-        fn load(&self, _: &str) -> Result<Option<String>, crate::ports::SecretError> {
-            Ok(None)
-        }
-        fn delete(&self, _: &str) -> Result<(), crate::ports::SecretError> {
-            Ok(())
-        }
-    }
     let answering = |body| {
-        let sessions = SchoolSessions::with_transport(
-            Arc::new(OneAnswer {
-                status: 503,
-                content_type: "text/html; charset=utf-8",
-                body,
-            }),
-            Arc::new(SchoolAuthService::new(NoVault)),
-        );
-        sessions.assume_configured(TokyoTech);
-        let attempt = Attempt::detached(&sessions, Site::Kyomu, Default::default());
-        (sessions, attempt)
+        offline_attempt(Arc::new(OneAnswer {
+            status: 503,
+            content_type: "text/html; charset=utf-8",
+            body,
+        }))
     };
     let notice = |sessions: &SchoolSessions| {
         sessions
@@ -136,77 +129,57 @@ async fn a_maintenance_page_with_an_error_status_pauses_the_host() {
 /// and the menu is read once per site instance.
 #[tokio::test]
 async fn a_page_is_read_at_the_address_the_student_menu_links() {
-    use crate::net::Response;
-    use crate::school_auth::{SchoolAuthProfile::TokyoTech, SchoolAuthService};
-    use crate::school_session::{SchoolSessions, Transport};
-    use std::sync::{Arc, Mutex};
-
-    /// The 修士 student menu for every request, keeping each path asked.
-    #[derive(Default)]
-    struct MasterMenu(Mutex<Vec<String>>);
-    impl Transport for MasterMenu {
-        fn send(
-            &self,
-            request: NetRequest,
-        ) -> crate::net::BoxFuture<'_, Result<Response, NetError>> {
-            self.0.lock().unwrap().push(request.url.path().to_string());
-            let mut headers = reqwest::header::HeaderMap::new();
-            headers.insert(
-                reqwest::header::CONTENT_TYPE,
-                reqwest::header::HeaderValue::from_static("text/html; charset=utf-8"),
-            );
-            let body = r#"<html><body><div id="ctl00_sideMenu1_pnlStudent">
+    const MENU: &str = r#"<html><body><div id="ctl00_sideMenu1_pnlStudent">
                 <a id="ctl00_sideMenu1_HyperLink8" href="%E6%88%90%E7%B8%BE%E9%96%B2%E8%A6%A7/PID2_2.aspx">成績一覧</a>
                 </div></body></html>"#;
-            let response = Response {
-                status: 200,
-                url: request.url,
-                headers,
-                body: body.as_bytes().to_vec().into(),
-            };
-            Box::pin(async move { Ok(response) })
-        }
-        fn report_maintenance(&self, _host: crate::net::Host) {}
-        fn paused_until(&self, _host: crate::net::Host) -> Option<i64> {
-            None
-        }
-    }
-    struct NoVault;
-    impl crate::ports::SecretVault for NoVault {
-        fn store(&self, _: &str, _: &str) -> Result<(), crate::ports::SecretError> {
-            Ok(())
-        }
-        fn load(&self, _: &str) -> Result<Option<String>, crate::ports::SecretError> {
-            Ok(None)
-        }
-        fn delete(&self, _: &str) -> Result<(), crate::ports::SecretError> {
-            Ok(())
-        }
-    }
-    let transport = Arc::new(MasterMenu::default());
-    let sessions = SchoolSessions::with_transport(
-        transport.clone(),
-        Arc::new(SchoolAuthService::new(NoVault)),
-    );
-    sessions.assume_configured(TokyoTech);
-    let attempt = Attempt::detached(&sessions, Site::Kyomu, Default::default());
-    let cache = MenuCache::default();
-    // The answer to the page itself is the menu again, which no grade
-    // reader accepts: only the address asked matters here.
-    for _ in 0..2 {
-        let answer = page(&attempt, &cache, "grades").await;
-        assert!(matches!(answer, Err(NetError::Invalid(_))), "{answer:?}");
-    }
     let grades = "/Titech/Student/%E6%88%90%E7%B8%BE%E9%96%B2%E8%A6%A7/PID2_2.aspx";
-    assert_eq!(
-        *transport.0.lock().unwrap(),
-        ["/Titech/Student/", grades, grades]
-    );
+    let transport = Arc::new(AnswerSequence::new([
+        ("/Titech/Student/", Answer::Html(200, MENU)),
+        (grades, Answer::Html(200, MENU)),
+        (grades, Answer::Html(200, GETACCESS_FORM)),
+        (grades, Answer::Redirect("/Titech/Default.aspx")),
+        (grades, Answer::Html(403, "")),
+    ]));
+    let (_sessions, attempt) = offline_attempt(transport.clone());
+    let cache = MenuCache::default();
+    // A valid menu at the grade address is an unfamiliar grade page.
+    let answer = page(&attempt, &cache, "grades").await;
+    assert!(matches!(answer, Err(NetError::Invalid(_))), "{answer:?}");
+
+    // Losing the session after the menu was cached is recoverable. A
+    // denied page stays a refusal and cannot produce an unavailable payload.
+    for expected in ["sign-in", "sign-in", "http-403"] {
+        let error = page(&attempt, &cache, "grades").await.unwrap_err();
+        assert_eq!(error.kind(), expected);
+    }
+
     // The menu links no 科目から page: an error, never another address.
     let answer = page(&attempt, &cache, "declared").await;
     assert!(
         matches!(&answer, Err(NetError::Invalid(reason)) if reason.contains("declared")),
         "{answer:?}"
     );
-    assert_eq!(transport.0.lock().unwrap().len(), 3);
+    transport.assert_consumed();
+}
+
+#[tokio::test]
+async fn a_login_form_instead_of_the_menu_or_catalog_requests_a_new_session() {
+    let transport = Arc::new(AnswerSequence::new([
+        ("/Titech/Student/", Answer::Html(200, GETACCESS_FORM)),
+        (
+            crate::catalog::KYOMU_SEARCH_PATH,
+            Answer::Html(200, GETACCESS_FORM),
+        ),
+    ]));
+    let (_sessions, attempt) = offline_attempt(transport.clone());
+    let menu = page(&attempt, &MenuCache::default(), "grades")
+        .await
+        .unwrap_err();
+    let query = CatalogSearch {
+        code: "CSC".into(),
+        ..CatalogSearch::default()
+    };
+    let catalog = search(&attempt, 2026, &query).await.unwrap_err();
+    transport.assert_consumed();
+    assert_eq!([menu.kind(), catalog.kind()], ["sign-in", "sign-in"]);
 }

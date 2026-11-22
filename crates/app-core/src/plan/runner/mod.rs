@@ -8,7 +8,7 @@
 //! queued for the lane takes the next free slot first.
 mod lease;
 
-use lease::{Gate, LeaseWriter};
+use lease::{Gate, LeaseControl, LeaseWriter};
 pub(crate) use lease::{Gated, KeyEnd, Lease};
 
 use super::{
@@ -77,6 +77,20 @@ fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct LeaseEntry {
     cancel: CancellationToken,
+    lane: Lane,
+    /// How much its read is wanted, as the plan ranked it when leased:
+    /// lower first (`Rank`).
+    rank: Rank,
+    control: Arc<LeaseControl>,
+    /// Paused at a safe point, its lane slot given up (`Lease::checkpoint`).
+    paused: bool,
+}
+
+/// How a key ranks for its lane: tier first, then priority (higher first).
+type Rank = (planner::Tier, std::cmp::Reverse<Priority>);
+
+fn rank(candidate: &Candidate) -> Rank {
+    (candidate.tier, std::cmp::Reverse(candidate.priority))
 }
 /// One failed key of a run.
 pub(super) struct FailedKey {
@@ -640,6 +654,27 @@ impl PlanEngine {
         self.0.wake.notify_one();
     }
 
+    /// `key`'s read paused at a safe point (`Lease::checkpoint`): its slot
+    /// is free for the read that asked for it.
+    pub(super) fn lease_paused(&self, key: &Key) {
+        {
+            let mut state = guard(&self.0.state);
+            let Some(entry) = state.leases.get_mut(key) else {
+                return;
+            };
+            if entry.paused {
+                return;
+            }
+            entry.paused = true;
+            let lane = entry.lane;
+            if let Some(busy) = state.busy.get_mut(&lane) {
+                *busy = busy.saturating_sub(1);
+            }
+            state.evaluate = true;
+        }
+        self.0.wake.notify_one();
+    }
+
     /// Stored facts changed outside a key (saved credentials, settings):
     /// evaluate again on the next driver turn.
     pub(crate) fn reevaluate(&self) {
@@ -1172,11 +1207,7 @@ impl PlanEngine {
                         }
                     }
                 }
-                while state.busy.get(&lane).copied().unwrap_or(0) < lane.capacity() {
-                    let Some(lease) = self.lease_next(&mut state, lane, &credentials) else {
-                        break;
-                    };
-                    *state.busy.entry(lane).or_default() += 1;
+                for lease in self.fill_lane(&mut state, lane, &credentials) {
                     started.push((lane, lease));
                 }
             }
@@ -1197,6 +1228,39 @@ impl PlanEngine {
         }
     }
 
+    /// Gives `lane`'s free slots out, in rank order: a paused read takes its
+    /// slot back unless a ready key ranks before it, otherwise the next
+    /// ready key is leased. A full lane with a ready key ranked before one
+    /// of its reads asks that read to give way at its next safe point
+    /// (`d/3mjnxv`). Returns the new leases, to be run.
+    fn fill_lane(&self, state: &mut State, lane: Lane, credentials: &Credentials) -> Vec<Lease> {
+        let now = Utc::now();
+        let mut leased = Vec::new();
+        while state.busy.get(&lane).copied().unwrap_or(0) < lane.capacity() {
+            let waiting =
+                ready_index(state, lane, credentials, now).map(|index| rank(&state.plan[index]));
+            if let Some((key, paused)) = first_paused(state, lane) {
+                if waiting.is_none_or(|waiting| paused <= waiting) {
+                    resume(state, &key);
+                    continue;
+                }
+            }
+            let Some(lease) = self.lease_next(state, lane, credentials) else {
+                if let Some((key, _)) = first_paused(state, lane) {
+                    resume(state, &key);
+                    continue;
+                }
+                break;
+            };
+            *state.busy.entry(lane).or_default() += 1;
+            leased.push(lease);
+        }
+        if state.busy.get(&lane).copied().unwrap_or(0) >= lane.capacity() {
+            ask_to_yield(state, lane, credentials, now);
+        }
+        leased
+    }
+
     /// The first ready key of `lane` in plan order, leased. Each key's hold
     /// is asked again with `credentials` as they are now: the plan may be
     /// older than a read that just ended waiting.
@@ -1210,21 +1274,7 @@ impl PlanEngine {
             return None;
         }
         let now = Utc::now();
-        let index = state.plan.iter().position(|candidate| {
-            candidate.lane == lane
-                && candidate.held.is_none()
-                && !state.leases.contains_key(&candidate.key)
-                && planner::hold(
-                    &candidate.key,
-                    candidate.priority,
-                    candidate.depth,
-                    &state.inputs,
-                    &state.facts,
-                    credentials,
-                    now,
-                )
-                .is_none()
-        })?;
+        let index = ready_index(state, lane, credentials, now)?;
         let candidate = state.plan.remove(index);
         let batch = state
             .batches
@@ -1243,10 +1293,15 @@ impl PlanEngine {
         };
         let cancel = CancellationToken::new();
         let deadline = tokio::time::Instant::now() + deadline(candidate.key.dataset);
+        let control = Arc::new(LeaseControl::new(deadline, Some(self.hints())));
         state.leases.insert(
             candidate.key.clone(),
             LeaseEntry {
                 cancel: cancel.clone(),
+                lane,
+                rank: rank(&candidate),
+                control: control.clone(),
+                paused: false,
             },
         );
         let key = candidate.key.clone();
@@ -1256,8 +1311,8 @@ impl PlanEngine {
             locator: candidate.locator,
             depth: candidate.depth,
             started: now,
-            deadline,
             cancel,
+            control,
             writer: LeaseWriter {
                 store: self.0.store.clone(),
                 gate: self.0.gate.clone(),
@@ -1388,14 +1443,23 @@ impl PlanEngine {
         let credentials = self.credentials();
         let next = {
             let mut state = guard(&self.0.state);
+            // A read cancelled while paused holds no slot.
+            let held_slot = !state
+                .leases
+                .get(&lease.key)
+                .is_some_and(|entry| entry.paused);
             settle(&mut state, &lease, &end, after, &credentials);
-            // A queued one-off read takes the slot first (`pump`).
-            let next = if state.reads.iter().any(|request| request.lane == lane) {
+            // A queued one-off read or a paused read takes the slot first
+            // (`pump`).
+            let next = if !held_slot
+                || state.reads.iter().any(|request| request.lane == lane)
+                || first_paused(&state, lane).is_some()
+            {
                 None
             } else {
                 self.lease_next(&mut state, lane, &credentials)
             };
-            if next.is_none() {
+            if next.is_none() && held_slot {
                 if let Some(busy) = state.busy.get_mut(&lane) {
                     *busy = busy.saturating_sub(1);
                 }
@@ -1565,14 +1629,77 @@ fn cancel_requests(state: &mut State) {
     }
 }
 
-/// Races a read against its lease's cancellation and its deadline.
+/// Races a read against its lease's cancellation and its deadline, which
+/// a pause at a safe point moves later.
 async fn bounded(lease: &Lease, work: impl Future<Output = KeyEnd>) -> KeyEnd {
     tokio::select! {
         biased;
         _ = lease.cancel.cancelled() => KeyEnd::Cancelled { source: String::new() },
-        ended = tokio::time::timeout_at(lease.deadline, work) => {
-            ended.unwrap_or_else(|_| KeyEnd::failed("timeout", ""))
-        }
+        ended = work => ended,
+        () = lease.control.expired() => KeyEnd::failed("timeout", ""),
+    }
+}
+
+/// The first ready key of `lane` in plan order: due, not held, not leased.
+fn ready_index(
+    state: &State,
+    lane: Lane,
+    credentials: &Credentials,
+    now: DateTime<Utc>,
+) -> Option<usize> {
+    state.plan.iter().position(|candidate| {
+        candidate.lane == lane
+            && candidate.held.is_none()
+            && !state.leases.contains_key(&candidate.key)
+            && planner::hold(
+                &candidate.key,
+                candidate.priority,
+                candidate.depth,
+                &state.inputs,
+                &state.facts,
+                credentials,
+                now,
+            )
+            .is_none()
+    })
+}
+
+/// The paused read of `lane` that ranks first, if any.
+fn first_paused(state: &State, lane: Lane) -> Option<(Key, Rank)> {
+    state
+        .leases
+        .iter()
+        .filter(|(_, entry)| entry.lane == lane && entry.paused)
+        .map(|(key, entry)| (key.clone(), entry.rank))
+        .min_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)))
+}
+
+/// Hands `key`'s paused read its slot back.
+fn resume(state: &mut State, key: &Key) {
+    if let Some(entry) = state.leases.get_mut(key) {
+        entry.paused = false;
+        *state.busy.entry(entry.lane).or_default() += 1;
+        entry.control.resumed.notify_one();
+    }
+}
+
+/// When `lane` is full and a ready key ranks before a running read, asks
+/// the last-ranked running read to give the lane up at its next safe point.
+fn ask_to_yield(state: &State, lane: Lane, credentials: &Credentials, now: DateTime<Utc>) {
+    let Some(waiting) = ready_index(state, lane, credentials, now).map(|i| rank(&state.plan[i]))
+    else {
+        return;
+    };
+    let last = state
+        .leases
+        .values()
+        .filter(|entry| entry.lane == lane && !entry.paused)
+        .max_by_key(|entry| entry.rank);
+    if let Some(entry) = last.filter(|entry| waiting < entry.rank) {
+        entry
+            .control
+            .asked
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -1989,11 +2116,37 @@ impl PlanEngine {
         }
     }
 
+    /// `pump`'s slot assignment for `lane` (`fill_lane`), without running
+    /// the new leases.
+    pub(crate) fn fill_for_test(&self, lane: Lane) -> Vec<Lease> {
+        let credentials = self.credentials();
+        let mut state = guard(&self.0.state);
+        self.fill_lane(&mut state, lane, &credentials)
+    }
+
     /// A lease as `pump` would make it, without running it.
     pub(crate) fn lease_for_test(&self, lane: Lane) -> Option<Lease> {
         let credentials = self.credentials();
         let mut state = guard(&self.0.state);
         self.lease_next(&mut state, lane, &credentials)
+    }
+
+    /// Runs one controlled I/O future in the leased slot, through the worker's
+    /// actual deadline, settlement and handoff to the next key of the lane.
+    pub(crate) async fn run_lease_for_test(
+        &self,
+        lease: Lease,
+        work: impl Future<Output = KeyEnd>,
+    ) -> Option<Lease> {
+        let lane = Lane::of(lease.key.dataset);
+        *guard(&self.0.state).busy.entry(lane).or_default() += 1;
+        let end = bounded(&lease, work).await;
+        self.finish(lease, end).await
+    }
+
+    /// Ends a read that `fill_for_test` leased, as its worker would.
+    pub(crate) async fn finish_for_test(&self, lease: Lease, end: KeyEnd) -> Option<Lease> {
+        self.finish(lease, end).await
     }
 
     /// Records and settles a read's ending as `finish` does, without

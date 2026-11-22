@@ -561,6 +561,17 @@ async fn write_surface_survey() {
 const MAINTENANCE_PAGE: &str = r#"<html><body id="page-maintenance-message" class="pagelayout-maintenance">
     <h2>Site under maintenance</h2><div class="maintenance_message">Back at 18:00</div></body></html>"#;
 
+fn offline_moodle(
+    transport: Arc<dyn crate::school_session::Transport>,
+) -> (SchoolSessions, Attempt, Arc<MoodleClient>) {
+    let auth = Arc::new(SchoolAuthService::new(NoVault));
+    let sessions = SchoolSessions::with_transport(transport, auth.clone());
+    sessions.assume_configured(crate::school_auth::SchoolAuthProfile::Science);
+    let attempt = Attempt::detached(&sessions, Site::Lms, Default::default());
+    let client = Arc::new(MoodleClient::new(auth, sessions.credential_signal()));
+    (sessions, attempt, client)
+}
+
 // During maintenance the LMS answers HTML wherever JSON was asked for: the
 // cookie AJAX with 200 (which read as a lost session) and REST with 503 (a
 // bare HTTP failure). Both are the site's maintenance: its host pauses with
@@ -570,19 +581,11 @@ const MAINTENANCE_PAGE: &str = r#"<html><body id="page-maintenance-message" clas
 async fn maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() {
     use crate::school_auth::SchoolAuthProfile::Science;
     let answering = |status, content_type, body| {
-        let auth = Arc::new(SchoolAuthService::new(NoVault));
-        let sessions = SchoolSessions::with_transport(
-            Arc::new(crate::net::one_answer::OneAnswer {
-                status,
-                content_type,
-                body,
-            }),
-            auth.clone(),
-        );
-        sessions.assume_configured(Science);
-        let attempt = Attempt::detached(&sessions, Site::Lms, Default::default());
-        let client = Arc::new(MoodleClient::new(auth, sessions.credential_signal()));
-        (sessions, attempt, client)
+        offline_moodle(Arc::new(crate::net::one_answer::OneAnswer {
+            status,
+            content_type,
+            body,
+        }))
     };
     let notice = |sessions: &SchoolSessions| {
         sessions
@@ -650,4 +653,205 @@ async fn maintenance_html_on_the_ajax_and_rest_paths_pauses_the_host() {
         .await
         .is_ok());
     assert_eq!(notice(&sessions), None);
+}
+
+// One open assignment in the action-events response shape, before the
+// upcoming-view request decides whether the deadlines key is complete.
+const ACTION_EVENTS: &str = r#"{"events":[{"id":70,"instance":7,"modulename":"assign","timesort":1800000000,"course":{"id":42}}]}"#;
+
+fn offline_reader(
+    transport: Arc<dyn crate::school_session::Transport>,
+) -> (Attempt, Arc<MoodleClient>, super::super::LmsReader) {
+    let (_, attempt, client) = offline_moodle(transport);
+    client.set(
+        attempt.account_generation(),
+        super::super::TokenState::Held {
+            token: MoodleToken::new("test-token".into()),
+            unavailable: Default::default(),
+        },
+    );
+    let reader = super::super::LmsReader::new(client.clone());
+    (attempt, client, reader)
+}
+
+#[tokio::test]
+async fn a_failure_after_action_events_rejects_the_whole_deadlines_read() {
+    use super::super::{TokenFact, Via};
+    use crate::net::one_answer::{Answer, AnswerSequence};
+    use MoodleFunction::{ActionEventsByTimesort, CalendarUpcomingView, SiteInfo};
+
+    let sign_in = Answer::Redirect("/2025/login/index.php");
+    let held = TokenFact::Held {
+        unavailable: Default::default(),
+    };
+    let function_denied = TokenFact::Held {
+        unavailable: [CalendarUpcomingView].into_iter().collect(),
+    };
+    for (last, recovery, kind, part, fact) in [
+        (
+            Answer::Html(503, ""),
+            None,
+            "http-503",
+            CalendarUpcomingView.name(),
+            held.clone(),
+        ),
+        (
+            Answer::Json(r#"{"errorcode":"requireloginerror"}"#),
+            None,
+            "sign-in",
+            CalendarUpcomingView.name(),
+            held.clone(),
+        ),
+        (
+            Answer::Json(r#"{"errorcode":"sitemaintenance"}"#),
+            None,
+            "host-paused",
+            CalendarUpcomingView.name(),
+            held,
+        ),
+        (
+            Answer::Json(r#"{"errorcode":"invalidtoken"}"#),
+            Some(("/2025/admin/tool/mobile/launch.php", sign_in)),
+            "sign-in",
+            CalendarUpcomingView.name(),
+            TokenFact::Absent { launchable: true },
+        ),
+        (
+            Answer::Json(r#"{"errorcode":"nopermissions"}"#),
+            Some(("/2025/my/", Answer::Html(403, ""))),
+            "http-403",
+            "my/",
+            function_denied,
+        ),
+    ] {
+        let transport = Arc::new(AnswerSequence::new(
+            [
+                (SiteInfo.name(), Answer::Json(r#"{"lang":"en"}"#)),
+                (ActionEventsByTimesort.name(), Answer::Json(ACTION_EVENTS)),
+                (CalendarUpcomingView.name(), last),
+            ]
+            .into_iter()
+            .chain(recovery),
+        ));
+        let (attempt, client, mut reader) = offline_reader(transport.clone());
+        let error = reader.deadlines(&attempt, Via::Token).await.unwrap_err();
+        assert_eq!((error.kind().as_str(), error.part), (kind, part));
+        assert_eq!(error.is_sign_in(), kind == "sign-in");
+        assert_eq!(error.paused_until().is_some(), kind == "host-paused");
+        assert_eq!(client.token_fact(attempt.account_generation()), fact);
+        transport.assert_consumed();
+    }
+}
+
+#[tokio::test]
+async fn an_incomplete_deadline_refresh_keeps_open_work_and_its_last_good_read() {
+    use super::super::Via;
+    use crate::data::{commit_on, migrations};
+    use crate::lms_ingest::{apply_lms_deadlines, apply_lms_enrolment};
+    use crate::net::one_answer::{Answer, AnswerSequence};
+    use crate::sync_state::{self, Key};
+    use chrono::{DateTime, Duration};
+    use MoodleFunction::{ActionEventsByTimesort, CalendarUpcomingView, SiteInfo};
+
+    let mut database = migrations::open_in_memory().unwrap();
+    let first = DateTime::from_timestamp(1_790_000_000, 0).unwrap();
+    let later = first + Duration::hours(1);
+    let enrolment = adpt_isct::lms::validate_enrolment(json!({
+        "courses": [{"id": 42, "fullname": "Test", "shortname": "TEST[2026]",
+                     "coursecategory": "3", "viewurl": "https://lms.s.isct.ac.jp/2025/course/view.php?id=42"}],
+        "timetables": []
+    })).unwrap();
+    commit_on(&mut database, |tx| {
+        apply_lms_enrolment(tx, &enrolment, first)
+    })
+    .unwrap();
+    let submission = |db: &rusqlite::Connection| {
+        db.query_row(
+            "SELECT submission FROM assignments WHERE lms_cmid=7",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    let fetched_at = |db: &rusqlite::Connection| {
+        sync_state::get(db, &Key::lms_deadlines())
+            .unwrap()
+            .unwrap()
+            .fetched_at
+    };
+
+    let transport = Arc::new(AnswerSequence::new([
+        (SiteInfo.name(), Answer::Json(r#"{"lang":"en"}"#)),
+        (ActionEventsByTimesort.name(), Answer::Json(ACTION_EVENTS)),
+        (
+            CalendarUpcomingView.name(),
+            Answer::Json(r#"{"events":[]}"#),
+        ),
+        // The fresh list omits the still-open assignment. Only a complete
+        // calendar may turn that absence into a submitted-state hint.
+        (
+            ActionEventsByTimesort.name(),
+            Answer::Json(r#"{"events":[]}"#),
+        ),
+        (CalendarUpcomingView.name(), Answer::Json("{}")),
+        // If the reader retries malformed REST over the cookie, the
+        // dashboard is unavailable. Neither route can complete this read.
+        ("/2025/my/", Answer::Html(503, "")),
+    ]));
+    let (attempt, _, mut reader) = offline_reader(transport);
+    let good = reader.deadlines(&attempt, Via::Token).await.unwrap();
+    commit_on(&mut database, |tx| apply_lms_deadlines(tx, &good, first)).unwrap();
+    assert_eq!(submission(&database), "open");
+    assert_eq!(fetched_at(&database), Some(first));
+
+    let refresh = reader.deadlines(&attempt, Via::Token).await;
+    if let Ok(read) = &refresh {
+        commit_on(&mut database, |tx| apply_lms_deadlines(tx, read, later)).unwrap();
+    }
+    assert_eq!(
+        (
+            refresh.is_err(),
+            submission(&database),
+            fetched_at(&database)
+        ),
+        (true, "open".to_string(), Some(first)),
+        "an incomplete calendar cannot infer submission or advance freshness"
+    );
+}
+
+#[tokio::test]
+async fn a_temporary_gateway_failure_during_token_renewal_allows_a_later_launch() {
+    use super::super::TokenFact;
+    use crate::net::one_answer::{Answer, AnswerSequence};
+
+    for (page, expected_kind) in [(MAINTENANCE_PAGE, "host-paused"), ("", "http-503")] {
+        let transport = Arc::new(AnswerSequence::new([
+            (
+                MoodleFunction::SiteInfo.name(),
+                Answer::Json(r#"{"errorcode":"invalidtoken"}"#),
+            ),
+            (
+                "/2025/admin/tool/mobile/launch.php",
+                Answer::Html(503, page),
+            ),
+        ]));
+        let (attempt, client, _) = offline_reader(transport.clone());
+        let error = TokenTransport::new(client.clone())
+            .call(&attempt, MoodleFunction::SiteInfo, &json!({}))
+            .await
+            .unwrap_err();
+        transport.assert_consumed();
+        let failure = KeyError::new(MoodleFunction::SiteInfo.name(), error);
+        assert_eq!(
+            (
+                failure.kind(),
+                client.token_fact(attempt.account_generation())
+            ),
+            (
+                expected_kind.to_string(),
+                TokenFact::Absent { launchable: true }
+            ),
+            "a transient 503 cannot permanently withdraw the token path for this generation"
+        );
+    }
 }

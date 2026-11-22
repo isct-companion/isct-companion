@@ -240,7 +240,7 @@ pub(crate) async fn read_lms_key(
     };
     let read = readers
         .sessions
-        .run(Site::Lms, &permit, lease.deadline, &mut operation)
+        .run(Site::Lms, &permit, lease.deadline(), &mut operation)
         .await;
     match read {
         Ok(_) if lease.is_cancelled() || permit.is_cancelled() => KeyEnd::Cancelled {
@@ -327,7 +327,7 @@ pub(crate) async fn read_kyomu_page(
             .run(
                 Site::Kyomu,
                 &permit,
-                lease.deadline,
+                lease.deadline(),
                 &mut KyomuPage {
                     kind: "registrations",
                     menu: &readers.kyomu_menu,
@@ -339,12 +339,19 @@ pub(crate) async fn read_kyomu_page(
     } else {
         None
     };
+    // Between the two pages: a read that needs the lane more goes first.
+    if beside.is_some() {
+        lease.checkpoint().await;
+        if lease.is_cancelled() {
+            return KeyEnd::Cancelled { source };
+        }
+    }
     let read = readers
         .sessions
         .run(
             Site::Kyomu,
             &permit,
-            lease.deadline,
+            lease.deadline(),
             &mut KyomuPage {
                 kind,
                 menu: &readers.kyomu_menu,
