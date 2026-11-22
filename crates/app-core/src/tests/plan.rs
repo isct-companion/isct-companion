@@ -124,6 +124,8 @@ fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
         year: None,
         english: false,
         references: Vec::new(),
+        changes: Default::default(),
+        own_prefix: None,
     }
 }
 
@@ -295,6 +297,56 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
     assert!(find(&again, &key(Dataset::LmsCourse, "101")).is_none());
 }
 
+/// Every 教務 page due at once (a first read, a week gone): what the open
+/// page needs is leased first, in the page's order, not by key name
+/// (2026-11-22: the timetable's registrations waited behind declared, gpa,
+/// grades and profile, about eleven seconds). A press reads the registered
+/// list before the declared one it vouches for (`d/cy7j2w`, `d/h8nbng`).
+#[test]
+fn a_visible_page_leases_its_own_keys_first_in_its_order() {
+    let week_old = |page: &str| {
+        stored(
+            Dataset::KyomuPage,
+            page,
+            Some(now() - Duration::days(8)),
+            None,
+        )
+    };
+    let inputs = inputs(
+        [
+            "profile",
+            "registrations",
+            "declared",
+            "grades",
+            "requirements",
+            "gpa",
+        ]
+        .into_iter()
+        .map(week_old)
+        .collect(),
+    );
+    let kyomu = |plan: &[Candidate]| -> Vec<String> {
+        plan.iter()
+            .filter(|candidate| candidate.lane == Lane::Kyomu)
+            .map(|candidate| candidate.key.key.clone())
+            .collect()
+    };
+    let timetable = kyomu(&plan(&inputs, &facts(), &[View::Timetable], &[]));
+    assert_eq!(timetable.first().map(String::as_str), Some("registrations"));
+    let grades = kyomu(&plan(&inputs, &facts(), &[View::Grades], &[]));
+    assert_eq!(&grades[..3], ["grades", "gpa", "requirements"]);
+    let pressed = kyomu(&plan(
+        &inputs,
+        &facts(),
+        &[],
+        &[
+            key(Dataset::KyomuPage, "declared"),
+            key(Dataset::KyomuPage, "registrations"),
+        ],
+    ));
+    assert_eq!(&pressed[..2], ["registrations", "declared"]);
+}
+
 #[test]
 fn an_open_page_renews_after_fifteen_minutes_and_a_refresh_ignores_ttl_and_backoff() {
     let minutes = |minutes: i64| Some(now() - Duration::minutes(minutes));
@@ -361,23 +413,34 @@ fn an_open_page_renews_after_fifteen_minutes_and_a_refresh_ignores_ttl_and_backo
     }
 }
 
-/// The open finder reads a department it never stored before other due
-/// work and on any network; a stored one, however old, keeps the view's
-/// priority. English names wait for the Japanese rows they merge into.
+/// The open finder reads the person's own department and the shared
+/// families it never stored at once and on any network, still after what
+/// other visible pages need; every other department, and a stored one
+/// however old, stays background work (`d/8j3ytx`). English names wait for
+/// the Japanese rows they merge into.
 #[test]
 fn finder_catalog_keys_read_new_departments_first_and_english_after_japanese() {
     let department = planner::department_prefixes()[0].clone();
+    let other = planner::department_prefixes()
+        .iter()
+        .find(|prefix| **prefix != department && !matches!(prefix.as_str(), "LA" | "ENT"))
+        .unwrap()
+        .clone();
     let japanese = key(Dataset::CatalogOfficial, &format!("2026/{department}"));
     let english = key(Dataset::CatalogOfficial, &format!("2026/{department}/en"));
+    let elsewhere = key(Dataset::CatalogOfficial, &format!("2026/{other}"));
+    let liberal_arts = key(Dataset::CatalogOfficial, "2026/LA");
     let mut inputs = inputs(Vec::new());
     inputs.year = Some(2026);
+    inputs.own_prefix = Some(department.clone());
     let finder = [View::Finder { year: 2026 }];
     let plan_now = |inputs: &Inputs, facts: &Facts| plan(inputs, facts, &finder, &[]);
     let priority = |plan: &[Candidate], wanted: &Key| {
         find(plan, wanted).map(|candidate| (candidate.priority, candidate.held.clone()))
     };
-    // Nothing stored: the shown year's departments come first, even on
-    // cellular; without the finder they are background work that waits.
+    // Nothing stored: the person's own department and the shared families
+    // are read at once, even on cellular; every other department, and all
+    // of them without the finder, are background work that waits.
     let cellular = Facts {
         network: Network::Cellular,
         ..facts()
@@ -385,6 +448,36 @@ fn finder_catalog_keys_read_new_departments_first_and_english_after_japanese() {
     assert_eq!(
         priority(&plan_now(&inputs, &cellular), &japanese),
         Some((Priority::Interactive, None))
+    );
+    assert_eq!(
+        priority(&plan_now(&inputs, &cellular), &liberal_arts),
+        Some((Priority::Interactive, None))
+    );
+    assert_eq!(
+        priority(&plan_now(&inputs, &cellular), &elsewhere),
+        Some((Priority::Background, Some(Held::Cellular)))
+    );
+    // Even raised, the catalog is leased after what another visible page
+    // needs from the same 教務 lane.
+    let mut busy = inputs.clone();
+    busy.states.insert(
+        key(Dataset::KyomuPage, "registrations"),
+        stored(
+            Dataset::KyomuPage,
+            "registrations",
+            Some(now() - Duration::days(2)),
+            None,
+        )
+        .1,
+    );
+    let both = plan(
+        &busy,
+        &facts(),
+        &[View::Finder { year: 2026 }, View::Timetable],
+        &[],
+    );
+    assert!(
+        position(&both, &key(Dataset::KyomuPage, "registrations")) < position(&both, &japanese)
     );
     assert_eq!(
         priority(&plan(&inputs, &cellular, &[], &[]), &japanese),
@@ -409,8 +502,11 @@ fn finder_catalog_keys_read_new_departments_first_and_english_after_japanese() {
     let english_read = find(&plan, &english).cloned().unwrap();
     assert_eq!(english_read.lane, Lane::Kyomu);
     assert_eq!(english_read.priority, Priority::Interactive);
-    // A week-old stored department is renewed at the view's priority.
-    assert_eq!(priority(&plan, &japanese), Some((Priority::Visible, None)));
+    // A week-old stored department is renewed in the background.
+    assert_eq!(
+        priority(&plan, &japanese),
+        Some((Priority::Background, None))
+    );
     assert_eq!(planner::japanese_key(&english), Some(japanese.clone()));
     assert_eq!(planner::japanese_key(&japanese), None);
 }
@@ -1012,6 +1108,16 @@ fn last_run(store: &DataStore) -> (String, Option<String>) {
         .unwrap()
 }
 
+fn run_count(store: &DataStore) -> i64 {
+    store
+        .write(None, |transaction| {
+            transaction
+                .query_row("SELECT COUNT(*) FROM sync_runs", [], |row| row.get(0))
+                .map_err(crate::data::DataError::from)
+        })
+        .unwrap()
+}
+
 fn failures(store: &DataStore, key: &Key) -> u32 {
     store
         .write(None, |transaction| sync_state::get(transaction, key))
@@ -1044,7 +1150,8 @@ async fn a_paused_host_or_a_blocked_account_holds_keys_without_failing_them() {
         })
     );
     assert_eq!(failures(&store, &page), 0);
-    assert_eq!(last_run(&store).1.as_deref(), Some("host-paused"));
+    // Not the key's failure, and no run row either (`d/kt8ts2`).
+    assert_eq!(run_count(&store), 0);
 
     // A read that ended waiting (its sign-in was refused) is no failure of
     // the key, and no key of its path is leased again while the account's
@@ -1314,7 +1421,7 @@ fn the_next_deadline_includes_keys_that_are_not_due_yet() {
     // An open page renews the deadlines at fifteen minutes.
     assert_eq!(
         next(&[View::Assignments], &facts()),
-        Some(now() - Duration::minutes(10) + planner::OPEN_THRESHOLD)
+        Some(now() - Duration::minutes(10) + Duration::minutes(15))
     );
     let mut paused = facts();
     paused
@@ -1719,7 +1826,10 @@ fn every_dataset_has_its_sync_labels_in_every_catalog() {
             );
         }
         for page in snapshot::KYOMU_PAGES {
-            assert!(catalog[format!("syncStatus.kyomuPage.{page}")].is_string(), "{page}");
+            assert!(
+                catalog[format!("syncStatus.kyomuPage.{page}")].is_string(),
+                "{page}"
+            );
         }
     }
 }

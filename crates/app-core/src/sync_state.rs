@@ -79,8 +79,10 @@ const DAY: i64 = 24 * HOUR;
 
 /// The base TTL of a key, or `None` when a fetched key is never renewed
 /// automatically.
-pub fn ttl(dataset: Dataset, term: Term) -> Option<Duration> {
-    let seconds = match (dataset, term) {
+/// Each source's own rule, by `d/0mzmh8` and the decisions under it: the
+/// 学籍 page almost never changes, every other 教務 page a week.
+pub fn ttl(key: &Key, term: Term) -> Option<Duration> {
+    let seconds = match (key.dataset, term) {
         (_, Term::Frozen) => return None,
         (Dataset::LmsEnrolment, _) => 12 * HOUR,
         (Dataset::LmsDeadlines, _) => 2 * HOUR,
@@ -88,6 +90,7 @@ pub fn ttl(dataset: Dataset, term: Term) -> Option<Duration> {
         (Dataset::LmsAssign, Term::Current) => 6 * HOUR,
         (Dataset::LmsCourse | Dataset::LmsAssign, Term::Past) => 30 * DAY,
         (Dataset::LmsHistory, _) => DAY,
+        (Dataset::KyomuPage, _) if key.key == "profile" => 30 * DAY,
         (Dataset::KyomuPage | Dataset::CatalogOfficial, _) => 7 * DAY,
         (Dataset::Reference, _) => DAY,
     };
@@ -452,6 +455,38 @@ pub fn record_run(connection: &Connection, run: &RunRecord<'_>) -> Result<(), Da
         )
         .map_err(DataError::from)?;
     Ok(())
+}
+
+/// When each key's latest complete read that changed stored rows finished,
+/// as far back as `sync_runs` keeps (gc keeps 30 days).
+pub fn last_changes(connection: &Connection) -> Result<Vec<(Key, DateTime<Utc>)>, DataError> {
+    let mut statement = connection
+        .prepare_cached(
+            "SELECT dataset, key, MAX(finished_at) FROM sync_runs
+             WHERE changed > 0 AND outcome = ?1 GROUP BY dataset, key",
+        )
+        .map_err(DataError::from)?;
+    let rows = statement
+        .query_map([RunOutcome::Complete.as_str()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(DataError::from)?;
+    let mut changes = Vec::new();
+    for row in rows {
+        let (dataset, key, finished) = row.map_err(DataError::from)?;
+        let (Some(dataset), Ok(finished)) = (
+            Dataset::parse(&dataset),
+            DateTime::parse_from_rfc3339(&finished),
+        ) else {
+            continue;
+        };
+        changes.push((Key::new(dataset, key), finished.to_utc()));
+    }
+    Ok(changes)
 }
 
 /// `host/path` of a URL: no scheme, query, fragment or credentials, so

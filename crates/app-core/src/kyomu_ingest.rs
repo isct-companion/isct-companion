@@ -10,8 +10,19 @@ use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
+/// Fields that say when a row was read, not what it holds: left out of the
+/// content hash, so a read that finds the same content writes nothing. The
+/// key's own freshness (`dataset_state.fetched_at`) says when it was read.
+const READ_TIME_FIELDS: [&str; 1] = ["fetchedAt"];
+
 fn upsert(tx: &Transaction<'_>, table: &str, id: &str, value: &Value) -> Result<bool, IngestError> {
-    let hash = content_hash(value)?;
+    let mut hashed = value.clone();
+    if let Some(object) = hashed.as_object_mut() {
+        for field in READ_TIME_FIELDS {
+            object.remove(field);
+        }
+    }
+    let hash = content_hash(&hashed)?;
     let old: Option<(String, u64, bool)> = tx
         .query_row(
             &format!("SELECT hash,rev,missing_since IS NOT NULL OR deleted_at IS NOT NULL FROM {table} WHERE id=?1"),
@@ -367,11 +378,17 @@ pub fn apply_kyomu_payload(
                     |row| row.get(0),
                 )
                 .optional()?;
-            if let Some(scope) = scope {
+            // Rows leave the declared list only inside a scope this round's
+            // registered list vouches for (`d/h8nbng`): read within the
+            // hour, and of the year every listed row belongs to. Otherwise
+            // the page only adds.
+            let same_round = registrations_read_since(tx, Utc::now() - DECLARED_ROUND)?;
+            if let Some(scope) = scope.filter(|_| same_round) {
                 let scope: Value = serde_json::from_str(&scope)?;
                 if let Some(year) = scope["academicYear"]
                     .as_i64()
                     .and_then(|y| i32::try_from(y).ok())
+                    .filter(|year| rows_of_year(&live, "kyomu-declared:", *year))
                 {
                     changed += expire_registration_scope(
                         tx,
@@ -571,6 +588,31 @@ pub(crate) fn registration_quarters(course: &Value) -> Vec<String> {
     let inactive = course.get("inactiveQuarters").and_then(Value::as_array);
     quarters.retain(|q| inactive.is_none_or(|values| !values.contains(&json!(q))));
     quarters
+}
+
+/// How recent the registered list must be for a declared read to expire
+/// rows by its scope.
+const DECLARED_ROUND: chrono::Duration = chrono::Duration::hours(1);
+
+/// Whether the registered-courses page was read in full since `since`.
+fn registrations_read_since(
+    tx: &Transaction<'_>,
+    since: chrono::DateTime<Utc>,
+) -> Result<bool, IngestError> {
+    let key = Key::new(Dataset::KyomuPage, "registrations");
+    Ok(sync_state::get(tx, &key)?
+        .and_then(|state| state.fetched_at)
+        .is_some_and(|fetched| fetched >= since))
+}
+
+/// Whether every id (`{prefix}{offering}`) names an offering of `year`: the
+/// first four digits of an official offering id are its academic year.
+fn rows_of_year(ids: &HashSet<String>, prefix: &str, year: i32) -> bool {
+    let year = year.to_string();
+    ids.iter().all(|id| {
+        id.strip_prefix(prefix)
+            .is_some_and(|offering| offering.starts_with(&year))
+    })
 }
 
 fn expire_registration_scope(

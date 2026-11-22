@@ -13,6 +13,7 @@ pub(crate) use lease::{Gated, KeyEnd, Lease};
 
 use super::{
     duties::{Duty, Slot},
+    freshness::Changes,
     planner::{
         self, Candidate, Credential, Credentials, Depth, Facts, Group, Inputs, Lane,
         ReferenceWatch, Waited,
@@ -114,6 +115,9 @@ enum ManualTarget {
     /// The current-term courses of an LMS refresh, once its course list
     /// was read.
     LmsCurrentCourses,
+    /// The registered and declared courses, after the person used the
+    /// 教務 web page, where registration happens (`d/wdhvm1`).
+    KyomuConfirmation,
 }
 
 /// Why a one-off read did not run. Only the desktop's LMS writes read
@@ -244,6 +248,18 @@ impl PlanHints {
     pub fn send(&self, hint: Hint) {
         if let Some(shared) = self.0.upgrade() {
             PlanEngine(shared).hint(hint);
+        }
+    }
+
+    /// The person left the 教務 web page: what they registered or declared
+    /// there is read again at once (`d/wdhvm1`).
+    pub(crate) fn kyomu_web_left(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            let engine = PlanEngine(shared);
+            guard(&engine.0.state)
+                .requests
+                .push((ManualTarget::KyomuConfirmation, Instant::now()));
+            engine.reevaluate();
         }
     }
 
@@ -661,6 +677,9 @@ impl PlanEngine {
     pub fn hint(&self, hint: Hint) {
         self.ensure_started();
         let now = Instant::now();
+        // A press or a way to the school that came back may probe a paused
+        // host at once (`d/kt8ts2`), instead of waiting out its pause.
+        let mut probe = matches!(hint, Hint::Refresh { .. } | Hint::NetworkPath);
         let evaluate = {
             let mut state = guard(&self.0.state);
             let evaluate = match hint {
@@ -680,7 +699,12 @@ impl PlanEngine {
                     state.facts.suspended = false;
                     true
                 }
-                Hint::Network { network } => report_network(&mut state, network),
+                Hint::Network { network } => {
+                    let changed = report_network(&mut state, network);
+                    probe = changed && network != Network::Offline;
+                    changed
+                }
+                Hint::NetworkPath => false,
                 Hint::PowerSaver { on } => {
                     let changed = state.facts.power_saver != on;
                     state.facts.power_saver = on;
@@ -706,9 +730,35 @@ impl PlanEngine {
             }
             evaluate
         };
-        if evaluate {
+        let probed = probe && self.probe_paused_hosts();
+        if evaluate || probed {
             self.0.wake.notify_one();
         }
+    }
+
+    /// Asks the breaker of every paused host to let its probe out now, and
+    /// stops holding the hosts it let through. Called outside the state
+    /// lock: the sessions never call back under it. Returns whether any
+    /// host was let through.
+    fn probe_paused_hosts(&self) -> bool {
+        let Some(readers) = self.school() else {
+            return false;
+        };
+        let paused: Vec<crate::net::Host> =
+            guard(&self.0.state).facts.paused.keys().copied().collect();
+        let through: Vec<crate::net::Host> = paused
+            .into_iter()
+            .filter(|host| readers.sessions.probe_early(*host))
+            .collect();
+        if through.is_empty() {
+            return false;
+        }
+        let mut state = guard(&self.0.state);
+        for host in &through {
+            state.facts.paused.remove(host);
+        }
+        state.evaluate = true;
+        true
     }
 
     /// Folds the session snapshot into the status line; the planner never
@@ -999,6 +1049,13 @@ impl PlanEngine {
                     .into_iter()
                     .map(|key| (key, None))
                     .collect(),
+                ManualTarget::KyomuConfirmation if inputs.tokyo_configured => {
+                    ["registrations", "declared"]
+                        .into_iter()
+                        .map(|page| (Key::new(Dataset::KyomuPage, page), None))
+                        .collect()
+                }
+                ManualTarget::KyomuConfirmation => Vec::new(),
             };
             for (key, scope) in keys {
                 request_manual(&mut state, key, scope, at);
@@ -1813,6 +1870,7 @@ fn load_inputs(
     let science_configured = auth.configured(SchoolAuthProfile::Science);
     let tokyo_configured = auth.configured(SchoolAuthProfile::TokyoTech);
     let followed = crate::reference_refresh::followed(&workspace);
+    let own_prefix = own_department_prefix(&workspace);
     store.write(None, |transaction| {
         let states = sync_state::list(transaction, None)?
             .into_iter()
@@ -1823,6 +1881,13 @@ fn load_inputs(
             .collect();
         let courses = crate::lms_ingest::stored_courses(transaction)
             .map_err(|error| DataError::Storage(error.to_string()))?;
+        let changes = Changes {
+            keys: sync_state::last_changes(transaction)?.into_iter().collect(),
+            assignments: crate::lms_ingest::assignments_changed_after_read(transaction)
+                .map_err(|error| DataError::Storage(error.to_string()))?
+                .into_iter()
+                .collect(),
+        };
         let mut references = Vec::new();
         for (kind, scope, index_url) in followed {
             let key = crate::reference_refresh::reference_key(&kind, scope);
@@ -1850,8 +1915,22 @@ fn load_inputs(
             year,
             english,
             references,
+            changes,
+            own_prefix,
         })
     })
+}
+
+/// The catalog code prefix of the department the person chose, or the one
+/// their 教務 identity filled in.
+fn own_department_prefix(workspace: &Value) -> Option<String> {
+    let id = workspace.pointer("/settings/departmentId")?.as_str()?;
+    crate::course_query::SyllabusDepartment::all()
+        .ok()?
+        .into_iter()
+        .find(|department| department.id == id)
+        .map(|department| department.code_prefix)
+        .filter(|prefix| !prefix.is_empty())
 }
 
 /// Drives the engine by hand: no driver task runs, so nothing reads the

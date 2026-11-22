@@ -23,7 +23,7 @@ fn backoff_climbs_by_three_from_five_minutes_and_stops_at_six_hours() {
 fn a_key_is_fresh_only_after_a_complete_commit() {
     let db = database();
     let course = Key::new(Dataset::LmsCourse, "123");
-    let ttl = ttl(Dataset::LmsCourse, Term::Current);
+    let ttl = ttl(&course, Term::Current);
     assert_eq!(
         due(get(&db, &course).unwrap().as_ref(), ttl, at(0)),
         Due::Missing

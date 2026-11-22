@@ -2,6 +2,7 @@
 //! stored facts ([`Inputs`]), the shell's facts ([`Facts`]) and the school
 //! sessions' credential facts ([`Credentials`]), so the rules can be read
 //! (and tested) without a runner.
+use super::freshness::{self, Changes};
 use super::{AccountWait, Held, Network, Priority, Scope, View};
 use crate::{
     lifecycle::SchoolSite,
@@ -17,9 +18,6 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::OnceLock,
 };
-
-/// A page that became visible renews its keys once they are this old.
-pub(crate) const OPEN_THRESHOLD: Duration = Duration::minutes(15);
 
 /// Where a key is read: one lane per host, with that host's key budget.
 /// Requests within a key are paced again by `net::Http`.
@@ -99,6 +97,10 @@ pub(crate) struct Inputs {
     /// too.
     pub(crate) english: bool,
     pub(crate) references: Vec<ReferenceWatch>,
+    /// Which keys changed lately, from the read runs.
+    pub(crate) changes: Changes,
+    /// The catalog code prefix of the person's own department.
+    pub(crate) own_prefix: Option<String>,
 }
 
 impl Inputs {
@@ -357,11 +359,26 @@ pub(crate) struct Group {
     pub(crate) term: Option<&'static str>,
 }
 
+/// Why a key is wanted, leased in this order before priority
+/// (`d/cy7j2w`): a refresh press, then what a visible page shows, then
+/// what Core keeps current on its own, the catalog last (`d/8j3ytx`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) enum Tier {
+    Manual,
+    Shown,
+    Automatic,
+    Catalog,
+}
+
 /// One due key, ready to lease unless `held`.
 #[derive(Clone, Debug)]
 pub(crate) struct Candidate {
     pub(crate) key: Key,
     pub(crate) lane: Lane,
+    pub(crate) tier: Tier,
+    /// Its place in the list of the page that shows it; within a tier and
+    /// priority the page's order wins over the key's name.
+    pub(crate) order: usize,
     pub(crate) priority: Priority,
     /// 0 missing, 1 stale; lower is leased first within a priority.
     pub(crate) rank: u8,
@@ -388,6 +405,11 @@ pub(crate) enum Depth {
 struct Watch {
     priority: Priority,
     rule: Rule,
+    tier: Tier,
+    order: usize,
+    /// The threshold a visible page renews it at (`freshness::open_threshold`),
+    /// the shortest of the pages that show it.
+    open: Option<Duration>,
     term: Term,
     scope: Option<String>,
     title: Option<String>,
@@ -613,18 +635,21 @@ fn view_keys(
             Priority::Interactive,
             Rule::Open,
         ),
-        // The catalog changes little in a year: opening the finder raises
-        // its departments, but each is still read only once its week is up.
-        // A department never read is the one the finder is waiting for
-        // (`first_read`).
+        // The catalog changes little in a year and may be slow
+        // (`d/8j3ytx`): opening the finder keeps its departments in the
+        // background, read once their week is up. The few departments never
+        // read that the person searches first are the ones the finder waits
+        // for (`first_read`).
         View::Finder { year } => (
             catalog_keys(*year, inputs.english),
-            Priority::Visible,
+            Priority::Background,
             Rule::Ttl,
         ),
+        // Grades answer what is new; the GPA and requirements follow them
+        // (`freshness::linked_due`).
         View::Grades => (
             unscoped(
-                ["gpa", "grades", "requirements"]
+                ["grades", "gpa", "requirements"]
                     .into_iter()
                     .map(|page| Key::new(Dataset::KyomuPage, page))
                     .collect(),
@@ -636,15 +661,28 @@ fn view_keys(
 }
 
 /// A finder shows only what is stored: on a year with nothing stored it is
-/// empty until its departments land, so each department never read is read
-/// as if the person asked for it, before other due work and on any network.
-/// A stored department, however old, keeps the view's own priority.
+/// empty until its departments land. The person's own department and the
+/// shared liberal-arts and entrepreneurship families, never read, are read
+/// as if the person asked for them, on any network, though still after
+/// what other visible pages need (`Tier::Catalog`); every other department
+/// waits in the background. A stored department, however old, keeps the
+/// view's own priority.
 fn first_read(view: &View, key: &Key, inputs: &Inputs) -> bool {
     matches!(view, View::Finder { .. })
+        && searched_first(key, inputs)
         && inputs
             .states
             .get(key)
             .is_none_or(|state| state.fetched_at.is_none())
+}
+
+/// Whether a catalog key reads the person's own department or a family
+/// every student searches.
+fn searched_first(key: &Key, inputs: &Inputs) -> bool {
+    key.dataset == Dataset::CatalogOfficial
+        && key.key.split('/').nth(1).is_some_and(|prefix| {
+            matches!(prefix, "LA" | "ENT") || inputs.own_prefix.as_deref() == Some(prefix)
+        })
 }
 
 /// The base attributes of `key`, or `None` when nothing can read it (a
@@ -653,6 +691,13 @@ fn watch_for(key: &Key, inputs: &Inputs, now: DateTime<Utc>) -> Option<Watch> {
     let mut watch = Watch {
         priority: Priority::Background,
         rule: Rule::Ttl,
+        tier: if key.dataset == Dataset::CatalogOfficial {
+            Tier::Catalog
+        } else {
+            Tier::Automatic
+        },
+        order: usize::MAX,
+        open: None,
         term: Term::Current,
         scope: match key.dataset {
             Dataset::CatalogOfficial => key.key.split('/').next().map(str::to_owned),
@@ -752,29 +797,65 @@ fn automatic_keys(inputs: &Inputs, now: DateTime<Utc>) -> Vec<(Key, Priority)> {
     keys
 }
 
+/// Why one rule wants a key.
+struct Wanted {
+    priority: Priority,
+    rule: Rule,
+    /// `None` keeps the key's own tier (automatic, or the catalog).
+    tier: Option<Tier>,
+    order: usize,
+    open: Option<Duration>,
+    scope: Option<String>,
+}
+
+impl Wanted {
+    fn automatic(priority: Priority) -> Self {
+        Self {
+            priority,
+            rule: Rule::Ttl,
+            tier: None,
+            order: usize::MAX,
+            open: None,
+            scope: None,
+        }
+    }
+}
+
+/// Adds `key` as `wanted`; several rules wanting one key keep the strongest
+/// of each attribute.
 fn want(
     watched: &mut BTreeMap<Key, Watch>,
     key: Key,
-    priority: Priority,
-    rule: Rule,
-    scope: Option<String>,
+    wanted: Wanted,
     inputs: &Inputs,
     now: DateTime<Utc>,
 ) {
-    if let Some(existing) = watched.get_mut(&key) {
-        existing.priority = existing.priority.max(priority);
-        existing.rule = existing.rule.max(rule);
-        if scope.is_some() {
-            existing.scope = scope;
+    let merge = |watch: &mut Watch, wanted: Wanted| {
+        watch.priority = watch.priority.max(wanted.priority);
+        watch.rule = watch.rule.max(wanted.rule);
+        // The catalog stays last however it is wanted, but for a press.
+        if let Some(tier) = wanted.tier {
+            if watch.tier != Tier::Catalog || tier == Tier::Manual {
+                watch.tier = watch.tier.min(tier);
+            }
         }
+        watch.order = watch.order.min(wanted.order);
+        watch.open = match (watch.open, wanted.open) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if wanted.scope.is_some() {
+            watch.scope = wanted.scope;
+        }
+    };
+    if let Some(existing) = watched.get_mut(&key) {
+        merge(existing, wanted);
         return;
     }
     if let Some(mut watch) = watch_for(&key, inputs, now) {
-        watch.priority = priority;
-        watch.rule = rule;
-        if scope.is_some() {
-            watch.scope = scope;
-        }
+        watch.priority = Priority::Background;
+        watch.rule = Rule::Ttl;
+        merge(&mut watch, wanted);
         watched.insert(key, watch);
     }
 }
@@ -785,9 +866,10 @@ fn evaluate(
     key: &Key,
     watch: &Watch,
     state: Option<&KeyState>,
+    changes: &Changes,
     now: DateTime<Utc>,
 ) -> Option<(u8, Option<Held>)> {
-    let ttl = sync_state::ttl(key.dataset, watch.term);
+    let ttl = freshness::ttl(key, watch.term, changes.busy(key, now));
     let fetched = state.and_then(|state| state.fetched_at);
     if watch.rule == Rule::Manual {
         return Some((u8::from(fetched.is_some()), None));
@@ -803,15 +885,22 @@ fn evaluate(
         }
         Due::BackingOff(_) => None,
         Due::Fresh => {
-            let threshold = ttl.map(|ttl| ttl.min(OPEN_THRESHOLD));
-            match (watch.rule, threshold, fetched) {
-                (Rule::Open, Some(threshold), Some(fetched)) if now >= fetched + threshold => {
-                    Some((1, None))
-                }
-                _ => None,
-            }
+            let linked = freshness::linked_due(key, fetched, watch.open.is_some(), changes)
+                .is_some_and(|at| at <= now);
+            let renewed = match (open_window(watch, ttl), fetched) {
+                (Some(threshold), Some(fetched)) => now >= fetched + threshold,
+                _ => false,
+            };
+            (linked || renewed).then_some((1, None))
         }
     }
+}
+
+/// How old a key on a visible page may get: the page's threshold, never
+/// beyond its TTL; `None` for a key no page renews, or one never renewed.
+fn open_window(watch: &Watch, ttl: Option<Duration>) -> Option<Duration> {
+    let ttl = ttl?;
+    watch.open.map(|open| open.min(ttl))
 }
 
 /// Why a due key may not be leased now, most fundamental reason first.
@@ -862,6 +951,18 @@ pub(crate) fn hold(
     missing_prerequisite(key, inputs).map(|_| Held::Prerequisite)
 }
 
+/// Pressed 教務 pages are read in menu order, so the registered list comes
+/// before the declared one whose expiry it vouches for (`d/h8nbng`).
+fn manual_order(key: &Key) -> usize {
+    match key.dataset {
+        Dataset::KyomuPage => adpt_isct::kyomu::PAGES
+            .iter()
+            .position(|page| page.kind == key.key)
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
 /// Every key some rule wants, with its attributes: automatic keys, open
 /// pages, refresh presses and the prerequisites they pull forward.
 fn watched(
@@ -872,48 +973,75 @@ fn watched(
 ) -> BTreeMap<Key, Watch> {
     let mut watched = BTreeMap::new();
     for (key, priority) in automatic_keys(inputs, now) {
-        want(&mut watched, key, priority, Rule::Ttl, None, inputs, now);
+        want(&mut watched, key, Wanted::automatic(priority), inputs, now);
     }
     for view in opens {
         let (keys, priority, rule) = view_keys(view, inputs, now);
-        for (key, scope) in keys {
+        for (order, (key, scope)) in keys.into_iter().enumerate() {
             let priority = if first_read(view, &key, inputs) {
                 Priority::Interactive
             } else {
                 priority
             };
-            want(&mut watched, key, priority, rule, scope, inputs, now);
+            let open = (rule == Rule::Open)
+                .then(|| freshness::open_threshold(view, &key, inputs.changes.busy(&key, now)))
+                .flatten();
+            let wanted = Wanted {
+                priority,
+                rule,
+                tier: Some(Tier::Shown),
+                order,
+                open,
+                scope,
+            };
+            want(&mut watched, key, wanted, inputs, now);
         }
     }
     for (key, scope) in manual {
-        want(
-            &mut watched,
-            key.clone(),
-            Priority::Interactive,
-            Rule::Manual,
-            scope.clone(),
-            inputs,
-            now,
-        );
+        let wanted = Wanted {
+            priority: Priority::Interactive,
+            rule: Rule::Manual,
+            tier: Some(Tier::Manual),
+            order: manual_order(key),
+            open: None,
+            scope: scope.clone(),
+        };
+        want(&mut watched, key.clone(), wanted, inputs, now);
     }
     // A key waiting for its prerequisite pulls that forward to its own
-    // priority: an open course page reads the enrolment list first, on any
-    // network the page itself may use.
-    let mut waiting: Vec<(Key, Priority)> = watched
+    // priority and place: an open course page reads the enrolment list
+    // first, on any network the page itself may use.
+    let mut waiting: Vec<(Key, Priority, Tier, usize)> = watched
         .iter()
-        .filter_map(|(key, watch)| Some((missing_prerequisite(key, inputs)?, watch.priority)))
+        .filter_map(|(key, watch)| {
+            Some((
+                missing_prerequisite(key, inputs)?,
+                watch.priority,
+                watch.tier,
+                watch.order,
+            ))
+        })
         .collect();
-    while let Some((key, priority)) = waiting.pop() {
+    while let Some((key, priority, tier, order)) = waiting.pop() {
         if let Some(prerequisite) = missing_prerequisite(&key, inputs) {
-            waiting.push((prerequisite, priority));
+            waiting.push((prerequisite, priority, tier, order));
         }
-        want(&mut watched, key, priority, Rule::Ttl, None, inputs, now);
+        let wanted = Wanted {
+            priority,
+            rule: Rule::Ttl,
+            tier: Some(tier),
+            order,
+            open: None,
+            scope: None,
+        };
+        want(&mut watched, key, wanted, inputs, now);
     }
     watched
 }
 
-/// Every due key that is not leased, in lease order: Interactive first,
-/// missing before stale, then dataset and key order.
+/// Every due key that is not leased, in lease order: by tier (a press,
+/// visible pages, automatic, the catalog), then Interactive first, missing
+/// before stale, the page's own order, then dataset and key order.
 pub(crate) fn plan(
     inputs: &Inputs,
     facts: &Facts,
@@ -928,7 +1056,8 @@ pub(crate) fn plan(
         .into_iter()
         .filter(|(key, _)| !leased.contains(key))
         .filter_map(|(key, watch)| {
-            let (rank, backoff) = evaluate(&key, &watch, inputs.states.get(&key), now)?;
+            let (rank, backoff) =
+                evaluate(&key, &watch, inputs.states.get(&key), &inputs.changes, now)?;
             let depth = if watch.rule == Rule::Manual || rank == 0 {
                 Depth::Full
             } else {
@@ -949,6 +1078,8 @@ pub(crate) fn plan(
             };
             Some(Candidate {
                 lane: Lane::of(key.dataset),
+                tier: watch.tier,
+                order: watch.order,
                 priority: watch.priority,
                 rank,
                 held,
@@ -961,7 +1092,13 @@ pub(crate) fn plan(
         })
         .collect();
     candidates.sort_by(|a, b| {
-        (Reverse(a.priority), a.rank, &a.key).cmp(&(Reverse(b.priority), b.rank, &b.key))
+        (a.tier, Reverse(a.priority), a.rank, a.order, &a.key).cmp(&(
+            b.tier,
+            Reverse(b.priority),
+            b.rank,
+            b.order,
+            &b.key,
+        ))
     });
     candidates
 }
@@ -998,13 +1135,14 @@ pub(crate) fn next_due(
                 .and_then(|reference| reference.stale_at);
         }
         let fetched = state.and_then(|state| state.fetched_at)?;
-        let ttl = sync_state::ttl(key.dataset, watch.term)?;
-        let window = if watch.rule == Rule::Open {
-            ttl.min(OPEN_THRESHOLD)
-        } else {
-            ttl
-        };
-        Some(fetched + window).filter(|at| *at > now)
+        let linked =
+            freshness::linked_due(key, Some(fetched), watch.open.is_some(), &inputs.changes)
+                .filter(|at| *at > now);
+        let ttl = freshness::ttl(key, watch.term, inputs.changes.busy(key, now));
+        let window = open_window(watch, ttl).or(ttl);
+        let renewed = window.map(|window| fetched + window).filter(|at| *at > now);
+        // A busy key slowing down again makes nothing due: no wake for it.
+        [linked, renewed].into_iter().flatten().min()
     });
     let held = plan.iter().filter_map(|candidate| match &candidate.held {
         Some(Held::Backoff { until })

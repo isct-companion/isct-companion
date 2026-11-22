@@ -415,9 +415,9 @@ impl Lease {
                 Some((RunOutcome::SignInRequired, "sign-in".to_string(), false))
             }
             KeyEnd::Offline { .. } => Some((RunOutcome::Waiting, "offline".to_string(), false)),
-            KeyEnd::HostPaused { .. } => {
-                Some((RunOutcome::Failed, "host-paused".to_string(), false))
-            }
+            // A paused host is not this key's failure and leaves no run
+            // (`d/kt8ts2`): the planner holds every key of the host.
+            KeyEnd::HostPaused { .. } => None,
             KeyEnd::Cancelled { .. } => {
                 Some((RunOutcome::Cancelled, "cancelled".to_string(), false))
             }

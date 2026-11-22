@@ -85,7 +85,14 @@ fn failure_reason(kind: &str) -> Label {
 
 /// The 教務Web pages Core reads, by `Key::key`; each has a name in the
 /// catalogs, so a page in progress never shows its identifier.
-pub(super) const KYOMU_PAGES: [&str; 6] = ["profile", "registrations", "declared", "grades", "requirements", "gpa"];
+pub(super) const KYOMU_PAGES: [&str; 6] = [
+    "profile",
+    "registrations",
+    "declared",
+    "grades",
+    "requirements",
+    "gpa",
+];
 
 /// What a run is reading now. The catalogs print `title`; a 教務Web page has
 /// none and is named by its page key, and any other key without a title is

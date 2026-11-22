@@ -88,6 +88,114 @@ fn gpa_summary_maps_the_totals_table_by_column_labels() {
     assert!(gpa_summaries(&json!({"overall": []})).is_empty());
 }
 
+fn payload(kind: &str, data: Value) -> KyomuPayload {
+    KyomuPayload {
+        status: "ok".into(),
+        source_url: adpt_isct::kyomu::page_url(kind).unwrap(),
+        kind: kind.into(),
+        data,
+        message: String::new(),
+    }
+}
+
+fn temp_store(name: &str) -> crate::data::DataStore {
+    let path = std::env::temp_dir().join(format!("isct-{name}-{}", Uuid::new_v4()));
+    crate::data::DataStore::initialize_dir(path).unwrap().0
+}
+
+/// Reading the same GPA page again writes nothing: the read time is not
+/// content (2026-11-22: every one of 25 reads in a week rewrote and pushed
+/// the GPA rows).
+#[test]
+fn an_unchanged_gpa_page_writes_nothing() {
+    let store = temp_store("gpa-unchanged");
+    let gpa = payload(
+        "gpa",
+        json!({"overall": [[
+            ["全ての科目"],
+            ["GPA", "GPT", "修得済単位", "合格率%"],
+            ["3.12", "312.5", "64.0", "98.0"]
+        ]]}),
+    );
+    let first = store
+        .write(None, |tx| {
+            Ok::<_, crate::data::DataError>(apply_kyomu_payload(tx, &gpa).unwrap())
+        })
+        .unwrap();
+    assert!(first > 0);
+    let again = store
+        .write(None, |tx| {
+            Ok::<_, crate::data::DataError>(apply_kyomu_payload(tx, &gpa).unwrap())
+        })
+        .unwrap();
+    assert_eq!(again, 0);
+}
+
+/// A declared page drops a course only inside the scope this round's
+/// registered list vouches for; a stale scope, or a page listing another
+/// year, only adds (`d/h8nbng`).
+#[test]
+fn declared_rows_expire_only_by_a_registered_list_read_this_round() {
+    let store = temp_store("declared-round");
+    let course = |offering: &str| {
+        json!({"offeringId": offering, "unit": "kamokuUnit_120900", "unitTotal": 2.0,
+               "quarters": [3], "credits": {"lecture": 2, "exercise": 0, "lab": 0}})
+    };
+    let declared = |offerings: &[&str]| {
+        payload(
+            "declared",
+            json!({"courses": offerings.iter().map(|o| course(o)).collect::<Vec<_>>()}),
+        )
+    };
+    let registered_at = |at: chrono::DateTime<Utc>| {
+        store
+            .write(None, |tx| {
+                upsert(
+                    tx,
+                    "registration_states",
+                    "kyomu-registration-state",
+                    &json!({"id": "kyomu-registration-state", "academicYear": 2026, "quarters": ["3Q"]}),
+                )
+                .unwrap();
+                sync_state::commit(
+                    tx,
+                    &Key::new(Dataset::KyomuPage, "registrations"),
+                    Commit { validator: None, outcome: Outcome::Complete, message: None },
+                    at,
+                )
+            })
+            .unwrap();
+    };
+    // A course whose every quarter left the list is no longer shown.
+    let listed = |offering: &str| {
+        store
+            .table_rows("registrations")
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == format!("kyomu-declared:{offering}"))
+    };
+    let apply = |page: &KyomuPayload| {
+        store
+            .write(None, |tx| {
+                Ok::<_, crate::data::DataError>(apply_kyomu_payload(tx, page).unwrap())
+            })
+            .unwrap();
+    };
+    apply(&declared(&["202602431", "202602432"]));
+    // The registered list was read yesterday: the missing course stays.
+    registered_at(Utc::now() - chrono::Duration::days(1));
+    apply(&declared(&["202602431"]));
+    assert!(listed("202602432"));
+    // Read this round: it leaves the declared list for that quarter.
+    registered_at(Utc::now());
+    apply(&declared(&["202602431"]));
+    assert!(!listed("202602432"));
+    // A page that lists another year's course vouches for no year.
+    apply(&declared(&["202602431", "202602432"]));
+    apply(&declared(&["202702431"]));
+    assert!(listed("202602432"));
+}
+
 #[test]
 fn declared_credits_follow_each_category_total() {
     let data = json!({"courses": [

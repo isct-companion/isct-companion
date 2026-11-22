@@ -157,6 +157,12 @@ impl Http {
         self.0.breaker.paused_until(host, now_unix())
     }
 
+    /// Lets the next request to a paused host be its probe now
+    /// (`Breaker::probe_early`); returns whether it did.
+    pub fn probe_early(&self, host: Host) -> bool {
+        self.0.breaker.probe_early(host, now_unix())
+    }
+
     fn paused(&self, host: Host) -> Result<(), NetError> {
         match self.paused_until(host) {
             Some(until_unix) => Err(NetError::HostPaused { host, until_unix }),
