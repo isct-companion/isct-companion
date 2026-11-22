@@ -313,3 +313,7 @@ fn chain(error: &reqwest::Error) -> String {
     }
     text
 }
+
+#[cfg(test)]
+#[path = "../tests/net__http.rs"]
+mod tests;

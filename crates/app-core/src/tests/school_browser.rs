@@ -155,6 +155,31 @@ fn engine() -> (
     engine_with_auth(Arc::new(SchoolAuthService::new(EmptyVault)))
 }
 
+#[tokio::test]
+async fn leaving_kyomu_confirms_once_per_visit() {
+    let (engine, _, _, _) = engine();
+    let exits = Arc::new(AtomicU64::new(0));
+    let calls = exits.clone();
+    engine.on_kyomu_left(Arc::new(move || {
+        calls.fetch_add(1, Ordering::Relaxed);
+    }));
+    for (site, expected) in [
+        (Some(SchoolSite::ScienceLms), 0),
+        (None, 0),
+        (Some(SchoolSite::Kyomu), 0),
+        (Some(SchoolSite::Kyomu), 0),
+        (Some(SchoolSite::ScienceLms), 1),
+        (None, 1),
+        (Some(SchoolSite::Kyomu), 1),
+        (None, 2),
+        (None, 2),
+    ] {
+        engine.user_browsing(site).unwrap();
+        assert_eq!(exits.load(Ordering::Relaxed), expected);
+    }
+    engine.shutdown().await;
+}
+
 // Native WebViews have no headless mode; drive their real Core coordinator
 // through page callbacks.
 #[tokio::test(start_paused = true)]

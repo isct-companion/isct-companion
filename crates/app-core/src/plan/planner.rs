@@ -2,7 +2,7 @@
 //! stored facts ([`Inputs`]), the shell's facts ([`Facts`]) and the school
 //! sessions' credential facts ([`Credentials`]), so the rules can be read
 //! (and tested) without a runner.
-use super::freshness::{self, Changes};
+use super::freshness;
 use super::{AccountWait, Held, Network, Priority, Scope, View};
 use crate::{
     lifecycle::SchoolSite,
@@ -12,7 +12,7 @@ use crate::{
     school_session::{AccountFacts, SignInAdmission, Site},
     sync_state::{self, Dataset, Due, Key, KeyState, Term},
 };
-use chrono::{DateTime, Datelike, Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
@@ -97,8 +97,6 @@ pub(crate) struct Inputs {
     /// too.
     pub(crate) english: bool,
     pub(crate) references: Vec<ReferenceWatch>,
-    /// Which keys changed lately, from the read runs.
-    pub(crate) changes: Changes,
     /// The catalog code prefix of the person's own department.
     pub(crate) own_prefix: Option<String>,
 }
@@ -536,11 +534,6 @@ fn course_keys(id: u64) -> [Key; 2] {
     ]
 }
 
-fn japan_month(now: DateTime<Utc>) -> (i32, u32) {
-    let today = crate::schedule::japan_today(now);
-    (today.year(), today.month())
-}
-
 /// The course and assignment keys of every current-term course.
 pub(crate) fn current_course_keys(inputs: &Inputs, now: DateTime<Utc>) -> Vec<Key> {
     let current = current_lms_term(now);
@@ -646,7 +639,7 @@ fn view_keys(
             Rule::Ttl,
         ),
         // Grades answer what is new; the GPA and requirements follow them
-        // (`freshness::linked_due`).
+        // (`sync_state::dependents`).
         View::Grades => (
             unscoped(
                 ["grades", "gpa", "requirements"]
@@ -707,30 +700,19 @@ fn watch_for(key: &Key, inputs: &Inputs, now: DateTime<Utc>) -> Option<Watch> {
         locator: None,
         due: None,
     };
-    match key.dataset {
+    let course = match key.dataset {
         Dataset::LmsCourse | Dataset::LmsAssign => {
             let id: u64 = key.key.parse().ok().filter(|id| *id > 0)?;
-            match inputs.course(id) {
-                Some(course) => {
-                    watch.term = lms_course_term(course, current_lms_term(now));
-                    watch.title = Some(course.title.clone());
-                }
-                // The stored enrolment list lacks it: not (or no longer) the
-                // person's course, so the ingest would refuse its rows. It is
-                // wanted again once a list that holds it lands.
-                None if read(&Key::lms_enrolment(), inputs) => {
-                    return None;
-                }
-                None => {}
-            }
+            inputs.course(id)
         }
-        Dataset::LmsHistory => {
-            let (year, month) = key.key.split_once('-')?;
-            let month = (year.parse::<i32>().ok()?, month.parse::<u32>().ok()?);
-            if month < japan_month(now) {
-                watch.term = Term::Frozen;
-            }
+        _ => None,
+    };
+    watch.term = freshness::term(key, course, read(&Key::lms_enrolment(), inputs), now)?;
+    match key.dataset {
+        Dataset::LmsCourse | Dataset::LmsAssign => {
+            watch.title = course.map(|course| course.title.clone());
         }
+        Dataset::LmsHistory => {}
         Dataset::KyomuPage => watch.title = Some(key.key.clone()),
         Dataset::CatalogOfficial => watch.title = key.key.split('/').nth(1).map(str::to_owned),
         Dataset::Reference => {
@@ -866,10 +848,9 @@ fn evaluate(
     key: &Key,
     watch: &Watch,
     state: Option<&KeyState>,
-    changes: &Changes,
     now: DateTime<Utc>,
 ) -> Option<(u8, Option<Held>)> {
-    let ttl = freshness::ttl(key, watch.term, changes.busy(key, now));
+    let ttl = freshness::ttl(key, watch.term, freshness::busy(state, now));
     let fetched = state.and_then(|state| state.fetched_at);
     if watch.rule == Rule::Manual {
         return Some((u8::from(fetched.is_some()), None));
@@ -885,13 +866,15 @@ fn evaluate(
         }
         Due::BackingOff(_) => None,
         Due::Fresh => {
-            let linked = freshness::linked_due(key, fetched, watch.open.is_some(), changes)
-                .is_some_and(|at| at <= now);
+            // Something it depends on changed (`d/azfvr2`).
+            let marked = state
+                .and_then(|state| state.due_marks.first())
+                .is_some_and(|at| *at <= now);
             let renewed = match (open_window(watch, ttl), fetched) {
                 (Some(threshold), Some(fetched)) => now >= fetched + threshold,
                 _ => false,
             };
-            (linked || renewed).then_some((1, None))
+            (marked || renewed).then_some((1, None))
         }
     }
 }
@@ -984,7 +967,10 @@ fn watched(
                 priority
             };
             let open = (rule == Rule::Open)
-                .then(|| freshness::open_threshold(view, &key, inputs.changes.busy(&key, now)))
+                .then(|| {
+                    let busy = freshness::busy(inputs.states.get(&key), now);
+                    freshness::open_threshold(view, &key, busy)
+                })
                 .flatten();
             let wanted = Wanted {
                 priority,
@@ -1040,8 +1026,9 @@ fn watched(
 }
 
 /// Every due key that is not leased, in lease order: by tier (a press,
-/// visible pages, automatic, the catalog), then Interactive first, missing
-/// before stale, the page's own order, then dataset and key order.
+/// visible pages, automatic, the catalog), then Interactive first, the
+/// page's own order (what it reads first is what the next read relies on,
+/// `d/cy7j2w`), missing before stale, then dataset and key order.
 pub(crate) fn plan(
     inputs: &Inputs,
     facts: &Facts,
@@ -1056,8 +1043,7 @@ pub(crate) fn plan(
         .into_iter()
         .filter(|(key, _)| !leased.contains(key))
         .filter_map(|(key, watch)| {
-            let (rank, backoff) =
-                evaluate(&key, &watch, inputs.states.get(&key), &inputs.changes, now)?;
+            let (rank, backoff) = evaluate(&key, &watch, inputs.states.get(&key), now)?;
             let depth = if watch.rule == Rule::Manual || rank == 0 {
                 Depth::Full
             } else {
@@ -1092,11 +1078,11 @@ pub(crate) fn plan(
         })
         .collect();
     candidates.sort_by(|a, b| {
-        (a.tier, Reverse(a.priority), a.rank, a.order, &a.key).cmp(&(
+        (a.tier, Reverse(a.priority), a.order, a.rank, &a.key).cmp(&(
             b.tier,
             Reverse(b.priority),
-            b.rank,
             b.order,
+            b.rank,
             &b.key,
         ))
     });
@@ -1135,14 +1121,14 @@ pub(crate) fn next_due(
                 .and_then(|reference| reference.stale_at);
         }
         let fetched = state.and_then(|state| state.fetched_at)?;
-        let linked =
-            freshness::linked_due(key, Some(fetched), watch.open.is_some(), &inputs.changes)
-                .filter(|at| *at > now);
-        let ttl = freshness::ttl(key, watch.term, inputs.changes.busy(key, now));
+        let marked = state
+            .and_then(|state| state.due_marks.iter().find(|at| **at > now))
+            .copied();
+        let ttl = freshness::ttl(key, watch.term, freshness::busy(state, now));
         let window = open_window(watch, ttl).or(ttl);
         let renewed = window.map(|window| fetched + window).filter(|at| *at > now);
         // A busy key slowing down again makes nothing due: no wake for it.
-        [linked, renewed].into_iter().flatten().min()
+        [marked, renewed].into_iter().flatten().min()
     });
     let held = plan.iter().filter_map(|candidate| match &candidate.held {
         Some(Held::Backoff { until })

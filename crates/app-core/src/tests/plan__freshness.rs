@@ -8,10 +8,20 @@ fn page(name: &str) -> Key {
     Key::new(Dataset::KyomuPage, name)
 }
 
-fn changed(keys: &[(Key, DateTime<Utc>)]) -> Changes {
-    Changes {
-        keys: keys.iter().cloned().collect(),
-        assignments: HashMap::new(),
+fn changed_at(at: DateTime<Utc>) -> KeyState {
+    KeyState {
+        dataset: Dataset::KyomuPage.name().into(),
+        key: "grades".into(),
+        fetched_at: Some(at),
+        validator: None,
+        outcome: None,
+        message: None,
+        failures: 0,
+        next_eligible: None,
+        last_error: None,
+        last_used: None,
+        changed_at: Some(at),
+        due_marks: Vec::new(),
     }
 }
 
@@ -61,41 +71,53 @@ fn each_source_keeps_its_own_threshold_and_busy_values() {
     );
     // A frozen key is never renewed, busy or not.
     assert_eq!(ttl(&page("grades"), Term::Frozen, true), None);
-    let changes = changed(&[(page("grades"), now() - Duration::days(2))]);
-    assert!(changes.busy(&page("grades"), now()));
-    assert!(!changes.busy(&page("grades"), now() + Duration::days(1)));
+    let state = changed_at(now() - Duration::days(2));
+    assert!(busy(Some(&state), now()));
+    assert!(!busy(Some(&state), now() + Duration::days(1)));
+    assert!(!busy(None, now()));
 }
 
-/// A grades change makes the GPA and requirements pages due at once and
-/// again a day later, then never on its account; a course whose assignment
-/// rows the deadline list changed is due only on an open page.
+/// One function says whether a key is current or over (`d/wtgqyz`): a past
+/// academic year's catalog and a month that is over are frozen, this year's
+/// and the 教務 pages are current, and a course the stored enrolment list
+/// dropped is not read at all.
 #[test]
-fn another_keys_change_makes_its_followers_due() {
-    let gpa = page("gpa");
-    let at = now() - Duration::hours(2);
-    let changes = changed(&[(page("grades"), at)]);
-    let read = |hours: i64| Some(at + Duration::hours(hours));
-    assert_eq!(linked_due(&gpa, read(-1), false, &changes), Some(at));
+fn every_key_is_current_or_over_by_one_rule() {
+    let catalog = |key: &str| Key::new(Dataset::CatalogOfficial, key);
+    // 2026-10-20 is in academic year 2026 (April to March).
     assert_eq!(
-        linked_due(&gpa, read(1), false, &changes),
-        Some(at + LINKED_REREAD)
+        term(&catalog("2025/LA"), None, false, now()),
+        Some(Term::Frozen)
     );
-    assert_eq!(linked_due(&gpa, read(25), false, &changes), None);
-    assert_eq!(linked_due(&gpa, None, false, &changes), None);
     assert_eq!(
-        linked_due(&page("profile"), read(-1), false, &changes),
-        None
+        term(&catalog("2025/LA/en"), None, false, now()),
+        Some(Term::Frozen)
     );
-
-    let course = Key::lms_assignments(7);
-    let changes = Changes {
-        keys: HashMap::new(),
-        assignments: HashMap::from([(7, at)]),
-    };
-    assert_eq!(linked_due(&course, read(-5), true, &changes), Some(at));
-    assert_eq!(linked_due(&course, read(-5), false, &changes), None);
     assert_eq!(
-        linked_due(&Key::lms_assignments(8), read(-5), true, &changes),
-        None
+        term(&catalog("2026/LA"), None, false, now()),
+        Some(Term::Current)
+    );
+    let march: DateTime<Utc> = "2027-03-10T03:00:00Z".parse().unwrap();
+    assert_eq!(
+        term(&catalog("2026/LA"), None, false, march),
+        Some(Term::Current)
+    );
+    let history = |month: &str| Key::new(Dataset::LmsHistory, month);
+    assert_eq!(
+        term(&history("2026-09"), None, false, now()),
+        Some(Term::Frozen)
+    );
+    assert_eq!(
+        term(&history("2026-10"), None, false, now()),
+        Some(Term::Current)
+    );
+    assert_eq!(
+        term(&page("grades"), None, true, now()),
+        Some(Term::Current)
+    );
+    assert_eq!(term(&Key::lms_assignments(9), None, true, now()), None);
+    assert_eq!(
+        term(&Key::lms_assignments(9), None, false, now()),
+        Some(Term::Current)
     );
 }

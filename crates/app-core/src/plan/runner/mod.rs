@@ -13,7 +13,6 @@ pub(crate) use lease::{Gated, KeyEnd, Lease};
 
 use super::{
     duties::{Duty, Slot},
-    freshness::Changes,
     planner::{
         self, Candidate, Credential, Credentials, Depth, Facts, Group, Inputs, Lane,
         ReferenceWatch, Waited,
@@ -116,8 +115,21 @@ enum ManualTarget {
     /// was read.
     LmsCurrentCourses,
     /// The registered and declared courses, after the person used the
-    /// 教務 web page, where registration happens (`d/wdhvm1`).
-    KyomuConfirmation,
+    /// 教務 web page, where registration happens (`d/wdhvm1`): each key with
+    /// the resource revision a read must have been leased at.
+    KyomuConfirmation(Vec<(Key, u64)>),
+}
+
+/// Someone wants a key read (`d/jsc8fm`): a refresh press, a confirmation
+/// after the person used the school's page, or a one-off read's waiter. It
+/// is answered only by a read leased at `revision` or later (the commit
+/// gate's resource revision); a press asks for 0, so any read answers it,
+/// one running already included.
+#[derive(Clone, Debug)]
+struct Intent {
+    at: Instant,
+    scope: Option<String>,
+    revision: u64,
 }
 
 /// Why a one-off read did not run. Only the desktop's LMS writes read
@@ -185,7 +197,7 @@ struct State {
     batches: Vec<Batch>,
     opens: HashMap<View, Instant>,
     /// Keys a refresh button asked for, until they are read.
-    manual: HashMap<Key, (Instant, Option<String>)>,
+    manual: HashMap<Key, Intent>,
     /// When each key was last asked for by hand, for the 30 s join.
     last_manual: HashMap<Key, Instant>,
     requests: Vec<(ManualTarget, Instant)>,
@@ -256,9 +268,19 @@ impl PlanHints {
     pub(crate) fn kyomu_web_left(&self) {
         if let Some(shared) = self.0.upgrade() {
             let engine = PlanEngine(shared);
+            // What the person did there is a write to the school's data: a
+            // read leased before now neither commits nor answers it.
+            let keys = ["registrations", "declared"]
+                .into_iter()
+                .map(|page| {
+                    let key = Key::new(Dataset::KyomuPage, page);
+                    let revision = engine.0.gate.bump_resource(&key);
+                    (key, revision)
+                })
+                .collect();
             guard(&engine.0.state)
                 .requests
-                .push((ManualTarget::KyomuConfirmation, Instant::now()));
+                .push((ManualTarget::KyomuConfirmation(keys), Instant::now()));
             engine.reevaluate();
         }
     }
@@ -444,11 +466,11 @@ impl PlanEngine {
                 return Err(ReadRefused::Held(held));
             }
             let now = Instant::now();
-            state.last_manual.insert(key.clone(), now);
-            state.manual.insert(key.clone(), (now, None));
             // Revisions count from this run's start: after a restart every
             // read is later than a write recorded before it.
             let revision = revision.min(self.0.gate.resource(&key));
+            state.last_manual.insert(key.clone(), now);
+            want_after(&mut state, key.clone(), None, now, revision);
             state
                 .waiters
                 .entry(key)
@@ -1039,7 +1061,7 @@ impl PlanEngine {
         state.opens.retain(|_, at| fresh(&*at, INTENT_LIFETIME));
         state
             .manual
-            .retain(|_, (at, _)| fresh(&*at, INTENT_LIFETIME));
+            .retain(|_, intent| fresh(&intent.at, INTENT_LIFETIME));
         state.last_manual.retain(|_, at| fresh(&*at, MANUAL_JOIN));
         let requests = std::mem::take(&mut state.requests);
         for (target, at) in requests {
@@ -1049,13 +1071,14 @@ impl PlanEngine {
                     .into_iter()
                     .map(|key| (key, None))
                     .collect(),
-                ManualTarget::KyomuConfirmation if inputs.tokyo_configured => {
-                    ["registrations", "declared"]
-                        .into_iter()
-                        .map(|page| (Key::new(Dataset::KyomuPage, page), None))
-                        .collect()
+                ManualTarget::KyomuConfirmation(keys) => {
+                    if inputs.tokyo_configured {
+                        for (key, revision) in keys {
+                            want_after(&mut state, key.clone(), None, at, *revision);
+                        }
+                    }
+                    Vec::new()
                 }
-                ManualTarget::KyomuConfirmation => Vec::new(),
             };
             for (key, scope) in keys {
                 request_manual(&mut state, key, scope, at);
@@ -1083,7 +1106,7 @@ impl PlanEngine {
         let manual: HashMap<Key, Option<String>> = state
             .manual
             .iter()
-            .map(|(key, (_, scope))| (key.clone(), scope.clone()))
+            .map(|(key, intent)| (key.clone(), intent.scope.clone()))
             .collect();
         let leased: HashSet<Key> = state.leases.keys().cloned().collect();
         state.plan = planner::plan(
@@ -1575,7 +1598,22 @@ fn request_manual(state: &mut State, key: Key, scope: Option<String>, at: Instan
         return;
     }
     state.last_manual.insert(key.clone(), at);
-    state.manual.insert(key, (at, scope));
+    want_after(state, key, scope, at, 0);
+}
+
+/// Wants `key` read by a read leased at `revision` or later; an intent
+/// already there keeps the later revision and its own scope.
+fn want_after(state: &mut State, key: Key, scope: Option<String>, at: Instant, revision: u64) {
+    let intent = state.manual.entry(key).or_insert(Intent {
+        at,
+        scope: None,
+        revision,
+    });
+    intent.at = intent.at.max(at);
+    intent.revision = intent.revision.max(revision);
+    if scope.is_some() {
+        intent.scope = scope;
+    }
 }
 
 /// The shell's network.
@@ -1664,12 +1702,17 @@ fn settle(
         }
         _ => {}
     }
-    // A read that ended for a reason of its own uses up the button press;
-    // a paused host, a cancel or a missing course leaves the key wanted.
+    // A read that ended for a reason of its own answers what was wanted of
+    // it, if it was leased late enough; a paused host, a cancel or a
+    // missing course leaves the key wanted.
     if matches!(
         end,
         KeyEnd::Done { .. } | KeyEnd::Failed { .. } | KeyEnd::Refused { .. } | KeyEnd::Stale
-    ) {
+    ) && state
+        .manual
+        .get(key)
+        .is_some_and(|intent| lease.revision() >= intent.revision)
+    {
         state.manual.remove(key);
     }
     // Someone waits for a read of this key that started late enough.
@@ -1698,7 +1741,8 @@ fn settle(
             // Still wanted by hand, past the join, until a read late
             // enough ends.
             let now = Instant::now();
-            state.manual.insert(key.clone(), (now, None));
+            let revision = left.iter().map(|waiter| waiter.revision).max().unwrap_or(0);
+            want_after(state, key.clone(), None, now, revision);
             state.waiters.insert(key.clone(), left);
             state.evaluate = true;
         }
@@ -1881,13 +1925,6 @@ fn load_inputs(
             .collect();
         let courses = crate::lms_ingest::stored_courses(transaction)
             .map_err(|error| DataError::Storage(error.to_string()))?;
-        let changes = Changes {
-            keys: sync_state::last_changes(transaction)?.into_iter().collect(),
-            assignments: crate::lms_ingest::assignments_changed_after_read(transaction)
-                .map_err(|error| DataError::Storage(error.to_string()))?
-                .into_iter()
-                .collect(),
-        };
         let mut references = Vec::new();
         for (kind, scope, index_url) in followed {
             let key = crate::reference_refresh::reference_key(&kind, scope);
@@ -1915,7 +1952,6 @@ fn load_inputs(
             year,
             english,
             references,
-            changes,
             own_prefix,
         })
     })

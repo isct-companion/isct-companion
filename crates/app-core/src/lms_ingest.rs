@@ -558,43 +558,6 @@ fn assign_owns(
 /// submission states; for it the hint only moves open work that left the
 /// list before its deadline to submitted. Open work of an enrolled course
 /// whose outline has not been read yet gets its row here.
-/// LMS courses with an assignment row that changed after the course's own
-/// last complete read finished, with when it last changed: the deadline
-/// list saw something the course's assignment states do not show yet. A
-/// course's own read writes its rows before its run finishes, so they never
-/// count.
-pub(crate) fn assignments_changed_after_read(
-    connection: &rusqlite::Connection,
-) -> Result<Vec<(u64, DateTime<Utc>)>, IngestError> {
-    let mut statement = connection
-        .prepare_cached(
-            "SELECT a.lms_course_id, MAX(a.updated_at) AS changed FROM assignments a
-             WHERE a.lms_course_id IS NOT NULL
-             GROUP BY a.lms_course_id
-             HAVING changed > COALESCE(
-               (SELECT MAX(r.finished_at) FROM sync_runs r
-                WHERE r.dataset = 'lms.assign' AND r.key = CAST(a.lms_course_id AS TEXT)
-                  AND r.outcome IN ('complete', 'unchanged')),
-               (SELECT d.fetched_at FROM dataset_state d
-                WHERE d.dataset = 'lms.assign' AND d.key = CAST(a.lms_course_id AS TEXT)),
-               '9')",
-        )
-        .map_err(IngestError::from)?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(IngestError::from)?;
-    let mut changed = Vec::new();
-    for row in rows {
-        let (course, at) = row.map_err(IngestError::from)?;
-        if let (Ok(course), Ok(at)) = (u64::try_from(course), DateTime::parse_from_rfc3339(&at)) {
-            changed.push((course, at.to_utc()));
-        }
-    }
-    Ok(changed)
-}
-
 pub fn apply_lms_deadlines(
     tx: &Transaction<'_>,
     deadlines: &LmsDeadlines,
@@ -701,7 +664,13 @@ pub fn apply_lms_deadlines(
                 row.submission = "unknown".into();
             }
         }
-        changed += usize::from(row.write(tx)?);
+        if row.write(tx)? {
+            changed += 1;
+            // The course's own assignment states may tell more now: its read
+            // falls due (`d/azfvr2`). A read started before this commit does
+            // not answer the mark.
+            sync_state::mark_due(tx, &Key::lms_assignments(row.lms_course), now)?;
+        }
     }
     for lms_course in stateless {
         sync_state::invalidate(tx, &Key::lms_assignments(lms_course))?;

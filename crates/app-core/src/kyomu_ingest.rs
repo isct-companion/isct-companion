@@ -255,9 +255,65 @@ fn grade_row_id(
 
 /// Projects one 教務Web page inside the caller's transaction and marks its
 /// `kyomu.page/{kind}` key fresh in the same transaction.
+/// What a complete registered-courses page covers: the academic year its
+/// courses belong to and the quarters it lists. Only such a page, read in
+/// the same operation, may say a declared course is gone (`d/aevz1j`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegistrationScope {
+    pub year: i32,
+    pub quarters: Vec<Value>,
+}
+
+/// The scope of a registered-courses page that came back complete, or
+/// `None` for an unavailable page or another page. A page with no quarters
+/// covers nothing.
+pub fn registration_scope(payload: &KyomuPayload) -> Option<RegistrationScope> {
+    if payload.status != "ok" || payload.kind != "registrations" {
+        return None;
+    }
+    let today = crate::schedule::japan_today(Utc::now());
+    let current = chrono::Datelike::year(&today) - i32::from(chrono::Datelike::month(&today) < 4);
+    let year = payload.data["courses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|c| c["offeringId"].as_str()?.get(..4)?.parse::<i32>().ok())
+        .unwrap_or(current);
+    let quarters = payload.data["quarters"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    Some(RegistrationScope { year, quarters })
+}
+
+/// Stores one approved 教務 page. A declared page stored this way only adds:
+/// use [`apply_kyomu_declared`] with the scope of the registered list read
+/// beside it to let it drop courses.
 pub fn apply_kyomu_payload(
     tx: &Transaction<'_>,
     payload: &KyomuPayload,
+) -> Result<usize, IngestError> {
+    apply_page(tx, payload, None)
+}
+
+/// Stores a declared page; courses it no longer lists leave inside `scope`,
+/// the registered list's coverage read in the same operation. Without a
+/// scope the page only adds.
+pub fn apply_kyomu_declared(
+    tx: &Transaction<'_>,
+    payload: &KyomuPayload,
+    scope: Option<&RegistrationScope>,
+) -> Result<usize, IngestError> {
+    if payload.kind != "declared" {
+        return Err("not a declared page".into());
+    }
+    apply_page(tx, payload, scope)
+}
+
+fn apply_page(
+    tx: &Transaction<'_>,
+    payload: &KyomuPayload,
+    declared_scope: Option<&RegistrationScope>,
 ) -> Result<usize, IngestError> {
     if payload.status != "ok" {
         return Err("教務 extraction is not ready".into());
@@ -275,33 +331,16 @@ pub fn apply_kyomu_payload(
         }
         "registrations" => {
             let mut state_ids = HashSet::new();
-            if let Some(state) = payload.data.get("state") {
-                let current = crate::schedule::japan_today(Utc::now());
-                let year = chrono::Datelike::year(&current)
-                    - i32::from(chrono::Datelike::month(&current) < 4);
+            if let (Some(state), Some(scope)) =
+                (payload.data.get("state"), registration_scope(payload))
+            {
                 let id = "kyomu-registration-state";
                 state_ids.insert(id.to_string());
                 let mut value = state.clone();
                 if let Some(o) = value.as_object_mut() {
                     o.insert("id".into(), id.into());
-                    o.insert(
-                        "academicYear".into(),
-                        payload.data["courses"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .find_map(|c| c["offeringId"].as_str()?.get(..4)?.parse::<i32>().ok())
-                            .unwrap_or(year)
-                            .into(),
-                    );
-                    o.insert(
-                        "quarters".into(),
-                        payload
-                            .data
-                            .get("quarters")
-                            .cloned()
-                            .unwrap_or_else(|| json!([])),
-                    );
+                    o.insert("academicYear".into(), scope.year.into());
+                    o.insert("quarters".into(), Value::Array(scope.quarters));
                 }
                 changed += usize::from(upsert(tx, "registration_states", id, &value)?);
                 let scope_id = format!(
@@ -334,26 +373,15 @@ pub fn apply_kyomu_payload(
                 changed += usize::from(upsert(tx, "registrations", &id, &value)?);
             }
             // This page covers one academic year. Never expire previous years.
-            let current = crate::schedule::japan_today(Utc::now());
-            let year = payload.data["courses"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find_map(|c| c["offeringId"].as_str()?.get(..4)?.parse::<i32>().ok())
-                .unwrap_or(
-                    chrono::Datelike::year(&current)
-                        - i32::from(chrono::Datelike::month(&current) < 4),
-                );
-            changed += expire_registration_scope(
-                tx,
-                "kyomu-registration:",
-                year,
-                payload.data["quarters"]
-                    .as_array()
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]),
-                &ids,
-            )?;
+            if let Some(scope) = registration_scope(payload) {
+                changed += expire_registration_scope(
+                    tx,
+                    "kyomu-registration:",
+                    scope.year,
+                    &scope.quarters,
+                    &ids,
+                )?;
+            }
             changed += mark_missing(
                 tx,
                 "registration_states",
@@ -371,36 +399,19 @@ pub fn apply_kyomu_payload(
                 let id = row["id"].as_str().unwrap_or_default();
                 changed += usize::from(upsert(tx, "registrations", id, row)?);
             }
-            let scope: Option<String> = tx
-                .query_row(
-                    "SELECT value FROM registration_states WHERE id='kyomu-registration-state'",
-                    [],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            // Rows leave the declared list only inside a scope this round's
-            // registered list vouches for (`d/h8nbng`): read within the
-            // hour, and of the year every listed row belongs to. Otherwise
-            // the page only adds.
-            let same_round = registrations_read_since(tx, Utc::now() - DECLARED_ROUND)?;
-            if let Some(scope) = scope.filter(|_| same_round) {
-                let scope: Value = serde_json::from_str(&scope)?;
-                if let Some(year) = scope["academicYear"]
-                    .as_i64()
-                    .and_then(|y| i32::try_from(y).ok())
-                    .filter(|year| rows_of_year(&live, "kyomu-declared:", *year))
-                {
-                    changed += expire_registration_scope(
-                        tx,
-                        "kyomu-declared:",
-                        year,
-                        scope["quarters"]
-                            .as_array()
-                            .map(Vec::as_slice)
-                            .unwrap_or(&[]),
-                        &live,
-                    )?;
-                }
+            // Rows leave the declared list only inside the scope the
+            // registered list read in this operation covers, and only when
+            // every listed row is of that year (`d/aevz1j`).
+            if let Some(scope) =
+                declared_scope.filter(|scope| rows_of_year(&live, "kyomu-declared:", scope.year))
+            {
+                changed += expire_registration_scope(
+                    tx,
+                    "kyomu-declared:",
+                    scope.year,
+                    &scope.quarters,
+                    &live,
+                )?;
             }
         }
         "grades" => {
@@ -588,21 +599,6 @@ pub(crate) fn registration_quarters(course: &Value) -> Vec<String> {
     let inactive = course.get("inactiveQuarters").and_then(Value::as_array);
     quarters.retain(|q| inactive.is_none_or(|values| !values.contains(&json!(q))));
     quarters
-}
-
-/// How recent the registered list must be for a declared read to expire
-/// rows by its scope.
-const DECLARED_ROUND: chrono::Duration = chrono::Duration::hours(1);
-
-/// Whether the registered-courses page was read in full since `since`.
-fn registrations_read_since(
-    tx: &Transaction<'_>,
-    since: chrono::DateTime<Utc>,
-) -> Result<bool, IngestError> {
-    let key = Key::new(Dataset::KyomuPage, "registrations");
-    Ok(sync_state::get(tx, &key)?
-        .and_then(|state| state.fetched_at)
-        .is_some_and(|fetched| fetched >= since))
 }
 
 /// Whether every id (`{prefix}{offering}`) names an offering of `year`: the

@@ -1,42 +1,73 @@
 //! How fresh each key is kept, by the source-division rules (`d/0mzmh8`
-//! and the decisions under it, slotledger table t59): the threshold a
-//! visible page renews a key at, the shorter values a key takes while its
-//! content is moving, and the reads another key's change makes due. The
-//! base TTLs are `sync_state::ttl`; this module only adjusts them, so
-//! `planner::evaluate` and `planner::next_due` share one rule.
+//! and the decisions under it, slotledger table t59): which term a key
+//! belongs to, the threshold a visible page renews it at, and the shorter
+//! values a key takes while its content is moving. The base TTLs are
+//! `sync_state::ttl`; what a key's change makes due elsewhere is in the
+//! keyspace (`KeyState::due_marks`, `d/azfvr2`). `planner::evaluate` and
+//! `planner::next_due` share these rules.
 use super::View;
-use crate::sync_state::{self, Dataset, Key, Term};
-use chrono::{DateTime, Duration, Utc};
-use std::collections::HashMap;
+use crate::lms_ingest::{current_lms_term, lms_course_term, StoredLmsCourse};
+use crate::sync_state::{self, Dataset, Key, KeyState, Term};
+use chrono::{DateTime, Datelike, Duration, Utc};
 
 /// A key whose content changed this recently is on its busy-period values
 /// (`d/p26m6s`): registration and grading periods show as changes before
 /// any published date does.
 pub(crate) const RECENT_CHANGE: Duration = Duration::days(3);
 
-/// After the grades page changed, the GPA and requirements pages are read
-/// at once and once more this much later (`d/aa17ta`): the school can
-/// compute them after the single grades land.
-pub(crate) const LINKED_REREAD: Duration = Duration::days(1);
-
-/// What the planner knows of recent changes, from the read runs.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Changes {
-    /// The last complete read of each key that changed stored rows.
-    pub(crate) keys: HashMap<Key, DateTime<Utc>>,
-    /// LMS courses with an assignment row that changed after the course's
-    /// own last complete read finished (the deadline list wrote it), with
-    /// when it changed.
-    pub(crate) assignments: HashMap<u64, DateTime<Utc>>,
+/// Whether `state`'s content changed within [`RECENT_CHANGE`].
+pub(crate) fn busy(state: Option<&KeyState>, now: DateTime<Utc>) -> bool {
+    state
+        .and_then(|state| state.changed_at)
+        .is_some_and(|changed| now - changed < RECENT_CHANGE)
 }
 
-impl Changes {
-    /// Whether `key` changed within [`RECENT_CHANGE`].
-    pub(crate) fn busy(&self, key: &Key, now: DateTime<Utc>) -> bool {
-        self.keys
-            .get(key)
-            .is_some_and(|at| now - *at < RECENT_CHANGE)
+/// The term `key` belongs to (`d/wtgqyz`): an LMS course by its quarter, a
+/// month of LMS history by whether it is over, a catalog department by
+/// whether its academic year is over, `None` when nothing can read it any
+/// more (a course the stored enrolment list no longer holds).
+pub(crate) fn term(
+    key: &Key,
+    course: Option<&StoredLmsCourse>,
+    enrolment_read: bool,
+    now: DateTime<Utc>,
+) -> Option<Term> {
+    match key.dataset {
+        Dataset::LmsCourse | Dataset::LmsAssign => match course {
+            Some(course) => Some(lms_course_term(course, current_lms_term(now))),
+            // Not (or no longer) the person's course: the ingest would refuse
+            // its rows. It is wanted again once a list that holds it lands.
+            None if enrolment_read => None,
+            None => Some(Term::Current),
+        },
+        Dataset::LmsHistory => {
+            let (year, month) = key.key.split_once('-')?;
+            let month = (year.parse::<i32>().ok()?, month.parse::<u32>().ok()?);
+            let today = crate::schedule::japan_today(now);
+            Some(if month < (today.year(), today.month()) {
+                Term::Frozen
+            } else {
+                Term::Current
+            })
+        }
+        Dataset::CatalogOfficial => {
+            let year: i32 = key.key.split('/').next()?.parse().ok()?;
+            Some(if year < academic_year(now) {
+                Term::Frozen
+            } else {
+                Term::Current
+            })
+        }
+        Dataset::LmsEnrolment | Dataset::LmsDeadlines | Dataset::KyomuPage | Dataset::Reference => {
+            Some(Term::Current)
+        }
     }
+}
+
+/// The academic year `now` falls in: April to March, in Japan.
+fn academic_year(now: DateTime<Utc>) -> i32 {
+    let today = crate::schedule::japan_today(now);
+    today.year() - i32::from(today.month() < 4)
 }
 
 /// `sync_state::ttl` with the busy-period values: while the grades or the
@@ -62,37 +93,10 @@ pub(crate) fn open_threshold(view: &View, key: &Key, busy: bool) -> Option<Durat
         (View::Timetable, Dataset::KyomuPage, "registrations") if busy => Some(minutes(15)),
         (View::Timetable, Dataset::KyomuPage, "registrations") => Some(Duration::days(1)),
         (View::Grades, Dataset::KyomuPage, "gpa" | "requirements") => Some(Duration::days(1)),
-        // One request per course: the deadline list says which changed
-        // (`linked_due`), the rest wait an hour.
+        // One request per course: a moved deadline marks its course due
+        // (`KeyState::due_marks`), the rest wait an hour.
         (View::Assignments, Dataset::LmsAssign, _) => Some(Duration::hours(1)),
         _ => Some(minutes(15)),
-    }
-}
-
-/// When another key's change makes `key` due, if it does: the GPA and
-/// requirements pages after a grades change their last read (`fetched`)
-/// predates (at once, then [`LINKED_REREAD`] later), and on an open
-/// assignments page a course whose assignment rows changed after its own
-/// read. `opened` says whether a visible page shows `key`.
-pub(crate) fn linked_due(
-    key: &Key,
-    fetched: Option<DateTime<Utc>>,
-    opened: bool,
-    changes: &Changes,
-) -> Option<DateTime<Utc>> {
-    let fetched = fetched?;
-    match (key.dataset, key.key.as_str()) {
-        (Dataset::KyomuPage, "gpa" | "requirements") => {
-            let changed = *changes.keys.get(&Key::new(Dataset::KyomuPage, "grades"))?;
-            [changed, changed + LINKED_REREAD]
-                .into_iter()
-                .find(|at| fetched < *at)
-        }
-        (Dataset::LmsAssign, course) if opened => {
-            let course: u64 = course.parse().ok()?;
-            changes.assignments.get(&course).copied()
-        }
-        _ => None,
     }
 }
 

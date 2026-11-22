@@ -9,7 +9,7 @@ use crate::{
     lms_ingest::StoredLmsCourse,
     net::{
         moodle::{MoodleClient, MoodleFunction, TokenFact, Via},
-        Host,
+        Host, Http,
     },
     ports::{SecretError, SecretVault},
     school_auth::SchoolAuthService,
@@ -82,6 +82,8 @@ fn stored(
             next_eligible,
             last_error: next_eligible.map(|_| "timeout".into()),
             last_used: None,
+            changed_at: None,
+            due_marks: Vec::new(),
         },
     )
 }
@@ -124,7 +126,6 @@ fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
         year: None,
         english: false,
         references: Vec::new(),
-        changes: Default::default(),
         own_prefix: None,
     }
 }
@@ -343,6 +344,20 @@ fn a_visible_page_leases_its_own_keys_first_in_its_order() {
             key(Dataset::KyomuPage, "declared"),
             key(Dataset::KyomuPage, "registrations"),
         ],
+    ));
+    assert_eq!(&pressed[..2], ["registrations", "declared"]);
+
+    // The registered list vouches for the declared one even if only
+    // declared is missing, as can happen after a cancelled first sync.
+    let mut interrupted = inputs;
+    let declared = key(Dataset::KyomuPage, "declared");
+    let registrations = key(Dataset::KyomuPage, "registrations");
+    interrupted.states.remove(&declared);
+    let pressed = kyomu(&plan(
+        &interrupted,
+        &facts(),
+        &[],
+        &[registrations, declared],
     ));
     assert_eq!(&pressed[..2], ["registrations", "declared"]);
 }
@@ -1005,7 +1020,7 @@ fn engine_with(name: &str, auth: Arc<SchoolAuthService>) -> (PlanEngine, DataSto
 
 /// An engine whose Tokyo Tech account is set up, its school sessions
 /// attached (they never reach the network).
-fn tokyo_engine(name: &str) -> (PlanEngine, DataStore, SchoolSessions) {
+fn tokyo_engine(name: &str, http: Option<Http>) -> (PlanEngine, DataStore, SchoolSessions) {
     let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
     auth.promote(
         SchoolAuthProfile::TokyoTech,
@@ -1018,7 +1033,7 @@ fn tokyo_engine(name: &str) -> (PlanEngine, DataStore, SchoolSessions) {
     )
     .unwrap();
     let (engine, store) = engine_with(name, auth.clone());
-    let sessions = SchoolSessions::new(None, auth.clone());
+    let sessions = SchoolSessions::new(http, auth.clone());
     engine.attach_school(SchoolReaders {
         sessions: sessions.clone(),
         moodle: Arc::new(MoodleClient::new(auth, sessions.credential_signal())),
@@ -1126,10 +1141,68 @@ fn failures(store: &DataStore, key: &Key) -> u32 {
 }
 
 #[tokio::test]
+async fn leaving_kyomu_confirms_changes_after_an_earlier_refresh() {
+    let (engine, _, _) = tokyo_engine("confirm-after-refresh", None);
+    let registrations = key(Dataset::KyomuPage, "registrations");
+    engine.refresh_for_test(Scope::Timetable);
+    engine.evaluate_now().await;
+    let earlier = engine.lease_for_test(Lane::Kyomu).unwrap();
+    assert_eq!(earlier.key, registrations);
+
+    // The old read started before the person finished registering online.
+    engine.hints().kyomu_web_left();
+    engine.evaluate_now().await;
+    let write = earlier.writer().write(None, |tx| {
+        sync_state::commit(
+            tx,
+            &registrations,
+            Commit {
+                validator: None,
+                outcome: Outcome::Complete,
+                message: None,
+            },
+            Utc::now(),
+        )
+    });
+    let end = match write {
+        Ok(()) => KeyEnd::Done { changed: 0 },
+        Err(Gated::Stale) => KeyEnd::Stale,
+        Err(Gated::Failed(error)) => panic!("store: {error}"),
+    };
+    engine.settle_for_test(earlier, end).await;
+    let plan = engine.evaluate_now().await;
+    assert_eq!(
+        find(&plan, &registrations).map(|read| read.priority),
+        Some(Priority::Interactive)
+    );
+    let confirmation = engine.lease_for_test(Lane::Kyomu).unwrap();
+    assert_eq!(confirmation.key, registrations);
+    engine
+        .settle_for_test(confirmation, KeyEnd::Done { changed: 0 })
+        .await;
+    engine.evaluate_now().await;
+    let declared = engine.lease_for_test(Lane::Kyomu).unwrap();
+    assert_eq!(declared.key, key(Dataset::KyomuPage, "declared"));
+    engine
+        .settle_for_test(declared, KeyEnd::Done { changed: 0 })
+        .await;
+
+    // A second visit can make another change inside the button's join window.
+    engine.hints().kyomu_web_left();
+    let plan = engine.evaluate_now().await;
+    assert_eq!(
+        find(&plan, &registrations).map(|read| read.priority),
+        Some(Priority::Interactive)
+    );
+}
+
+#[tokio::test]
 async fn a_paused_host_or_a_blocked_account_holds_keys_without_failing_them() {
-    let (engine, store, _) = tokyo_engine("paused");
+    let http = Http::new().unwrap();
+    let (engine, store, _) = tokyo_engine("paused", Some(http.clone()));
     let page = key(Dataset::KyomuPage, "grades");
-    let until = Utc::now() + Duration::minutes(5);
+    http.report_maintenance(Host::Kyomu);
+    let until = DateTime::from_timestamp(http.paused_until(Host::Kyomu).unwrap(), 0).unwrap();
     engine
         .settle_for_test(
             Lease::detached(&store, page.clone()),
@@ -1153,11 +1226,37 @@ async fn a_paused_host_or_a_blocked_account_holds_keys_without_failing_them() {
     // Not the key's failure, and no run row either (`d/kt8ts2`).
     assert_eq!(run_count(&store), 0);
 
+    // Report network facts outside the runtime so the real hint handler
+    // updates the breaker and planner without launching school HTTP reads.
+    let report = |hint| {
+        std::thread::scope(|threads| threads.spawn(|| engine.hint(hint)).join().unwrap());
+    };
+    report(Hint::Network {
+        network: Network::Offline,
+    });
+    let plan = engine.evaluate_now().await;
+    assert_eq!(find(&plan, &page).unwrap().held, Some(Held::Offline));
+    assert!(engine.lease_for_test(Lane::Kyomu).is_none());
+    assert!(http.paused_until(Host::Kyomu).is_some());
+    report(Hint::Suspend);
+    report(Hint::Network {
+        network: Network::Wifi,
+    });
+    let plan = engine.evaluate_now().await;
+    assert_eq!(find(&plan, &page).unwrap().held, Some(Held::Background));
+    assert!(http.paused_until(Host::Kyomu).is_none());
+    assert!(engine.lease_for_test(Lane::Kyomu).is_none());
+    report(Hint::Resume);
+    let plan = engine.evaluate_now().await;
+    assert_eq!(find(&plan, &page).unwrap().held, None);
+    assert!(engine.lease_for_test(Lane::Kyomu).is_some());
+    assert_eq!(run_count(&store), 0);
+
     // A read that ended waiting (its sign-in was refused) is no failure of
     // the key, and no key of its path is leased again while the account's
     // credential facts stay as they were; any move of them (a Connect, a
     // Retry, a session got) lets them go at once.
-    let (engine, store, sessions) = tokyo_engine("blocked");
+    let (engine, store, sessions) = tokyo_engine("blocked", None);
     let signal = sessions.credential_signal();
     let refused_at = |version: u64| KeyEnd::Blocked {
         profile: SchoolAuthProfile::TokyoTech,
@@ -1997,4 +2096,40 @@ fn sync_failure_exposes_the_shared_reason_key_and_http_status() {
             assert!(catalog[&reason.key].is_string(), "{}", reason.key);
         }
     }
+}
+
+/// A previous year's department can be read for the first time and
+/// refreshed explicitly. Opening that year again retains its cached rows.
+#[test]
+fn past_catalog_departments_stay_frozen_except_for_missing_or_manual_reads() {
+    let mut inputs = inputs(Vec::new());
+    inputs.year = Some(2025);
+    let finder = [View::Finder { year: 2025 }];
+    let (department, cached) = stored(
+        Dataset::CatalogOfficial,
+        "2025/LA",
+        Some(now() - Duration::days(8)),
+        None,
+    );
+    let cold = plan(&inputs, &facts(), &finder, &[]);
+    assert!(find(&cold, &department).is_some_and(|read| read.held.is_none()));
+
+    inputs.states.insert(department.clone(), cached);
+    let manual = plan(
+        &inputs,
+        &facts(),
+        &finder,
+        std::slice::from_ref(&department),
+    );
+    assert!(find(&manual, &department).is_some_and(|read| read.held.is_none()));
+    let background = plan(&inputs, &facts(), &[], &[]);
+    let opened = plan(&inputs, &facts(), &finder, &[]);
+    assert_eq!(
+        (
+            find(&background, &department).is_some(),
+            find(&opened, &department).is_some()
+        ),
+        (false, false),
+        "a completed previous-year department should stay frozen in both plans"
+    );
 }

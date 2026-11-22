@@ -80,6 +80,25 @@ fn late_failures_from_before_the_pause_do_not_trip_again() {
     assert_eq!(breaker.admit(HOST, T0 + 1), Err(T0 + 5 * 60));
 }
 
+/// Moodle has multiple HTTP slots. A successful read that was already in
+/// flight when the host paused is not the probe allowed to reopen it.
+#[test]
+fn a_late_moodle_success_preserves_the_pause_and_any_running_probe() {
+    let host = Host::Moodle;
+    let next = [false, true].map(|probe_started| {
+        let breaker = Breaker::default();
+        let earlier = breaker.admit(host, T0).unwrap();
+        breaker.trip(host, T0 + 1);
+        if probe_started {
+            assert!(breaker.probe_early(host, T0 + 2));
+            assert_eq!(breaker.admit(host, T0 + 2), Ok(Admission::Probe));
+        }
+        breaker.record(host, earlier, Outcome::Success, T0 + 3);
+        breaker.admit(host, T0 + 4)
+    });
+    assert_eq!(next, [Err(T0 + 1 + 5 * 60), Err(T0 + 4 + PROBE_WAIT_SECS)]);
+}
+
 /// A press or a way back to the school lets the probe out before the pause
 /// ends, at most once per [`PROBE_WAIT_SECS`], never beside a probe already
 /// out, and never for a host that is not paused (`d/kt8ts2`).
@@ -100,4 +119,8 @@ fn an_early_probe_is_spaced_and_needs_a_pause() {
     assert_eq!(breaker.admit(HOST, at), Ok(Admission::Probe));
     breaker.record(HOST, Admission::Probe, Outcome::Success, at);
     assert_eq!(breaker.admit(HOST, at), Ok(Admission::Normal));
+    // Another maintenance pause on this host still shares its probe interval.
+    breaker.trip(HOST, at + 1);
+    assert!(!breaker.probe_early(HOST, at + PROBE_WAIT_SECS - 1));
+    assert!(breaker.probe_early(HOST, at + PROBE_WAIT_SECS));
 }

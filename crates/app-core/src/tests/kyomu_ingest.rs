@@ -66,6 +66,23 @@ fn duplicate_graduate_grade_identity_rolls_back_the_page() {
     assert!(store.table_rows("grades").unwrap().is_empty());
     // The rolled-back page is not marked fresh either.
     assert_eq!(page_state(&store, "grades"), None);
+
+    // Failing after updating an existing grade must roll back its new
+    // value as well as keep the last successful read's timestamp.
+    let mut previous = payload.clone();
+    let rows = previous.data["groups"][0]["rows"].as_array_mut().unwrap();
+    rows.truncate(1);
+    rows[0]["result"] = json!("B");
+    store
+        .write(None, |tx| apply_kyomu_payload(tx, &previous))
+        .unwrap();
+    let saved = store.table_rows("grades").unwrap();
+    let freshness = page_state(&store, "grades").unwrap();
+    assert!(store
+        .write(None, |tx| apply_kyomu_payload(tx, &payload))
+        .is_err());
+    assert_eq!(store.table_rows("grades").unwrap(), saved);
+    assert_eq!(page_state(&store, "grades"), Some(freshness));
 }
 
 #[test]
@@ -131,12 +148,13 @@ fn an_unchanged_gpa_page_writes_nothing() {
     assert_eq!(again, 0);
 }
 
-/// A declared page drops a course only inside the scope this round's
-/// registered list vouches for; a stale scope, or a page listing another
-/// year, only adds (`d/h8nbng`).
+/// A declared page drops a course only inside the scope of the registered
+/// list read in the same operation (`d/aevz1j`): without one (that read
+/// failed), with an unavailable list, or with a page listing another year,
+/// it only adds.
 #[test]
-fn declared_rows_expire_only_by_a_registered_list_read_this_round() {
-    let store = temp_store("declared-round");
+fn declared_rows_expire_only_by_the_registered_list_read_beside_them() {
+    let store = temp_store("declared-beside");
     let course = |offering: &str| {
         json!({"offeringId": offering, "unit": "kamokuUnit_120900", "unitTotal": 2.0,
                "quarters": [3], "credits": {"lecture": 2, "exercise": 0, "lab": 0}})
@@ -147,26 +165,16 @@ fn declared_rows_expire_only_by_a_registered_list_read_this_round() {
             json!({"courses": offerings.iter().map(|o| course(o)).collect::<Vec<_>>()}),
         )
     };
-    let registered_at = |at: chrono::DateTime<Utc>| {
-        store
-            .write(None, |tx| {
-                upsert(
-                    tx,
-                    "registration_states",
-                    "kyomu-registration-state",
-                    &json!({"id": "kyomu-registration-state", "academicYear": 2026, "quarters": ["3Q"]}),
-                )
-                .unwrap();
-                sync_state::commit(
-                    tx,
-                    &Key::new(Dataset::KyomuPage, "registrations"),
-                    Commit { validator: None, outcome: Outcome::Complete, message: None },
-                    at,
-                )
-            })
-            .unwrap();
-    };
-    // A course whose every quarter left the list is no longer shown.
+    let registered = payload(
+        "registrations",
+        json!({"courses": [{"offeringId": "202602431"}], "quarters": ["3Q"]}),
+    );
+    let mut unavailable = registered.clone();
+    unavailable.status = "unavailable".into();
+    let scope = registration_scope(&registered);
+    assert_eq!(scope.as_ref().map(|scope| scope.year), Some(2026));
+    assert_eq!(registration_scope(&unavailable), None);
+    assert_eq!(registration_scope(&declared(&[])), None);
     let listed = |offering: &str| {
         store
             .table_rows("registrations")
@@ -174,25 +182,39 @@ fn declared_rows_expire_only_by_a_registered_list_read_this_round() {
             .iter()
             .any(|row| row["id"] == format!("kyomu-declared:{offering}"))
     };
-    let apply = |page: &KyomuPayload| {
+    let apply = |page: &KyomuPayload, scope: Option<&RegistrationScope>| {
         store
             .write(None, |tx| {
-                Ok::<_, crate::data::DataError>(apply_kyomu_payload(tx, page).unwrap())
+                Ok::<_, crate::data::DataError>(apply_kyomu_declared(tx, page, scope).unwrap())
             })
             .unwrap();
     };
-    apply(&declared(&["202602431", "202602432"]));
-    // The registered list was read yesterday: the missing course stays.
-    registered_at(Utc::now() - chrono::Duration::days(1));
-    apply(&declared(&["202602431"]));
+    apply(&declared(&["202602431", "202602432"]), None);
+    // The registered list's read failed, or it was unavailable: the
+    // missing course stays.
+    apply(&declared(&["202602431"]), None);
     assert!(listed("202602432"));
-    // Read this round: it leaves the declared list for that quarter.
-    registered_at(Utc::now());
-    apply(&declared(&["202602431"]));
+    apply(
+        &declared(&["202602431"]),
+        registration_scope(&unavailable).as_ref(),
+    );
+    assert!(listed("202602432"));
+    // Read beside it: the course leaves the declared list for that quarter.
+    apply(&declared(&["202602431"]), scope.as_ref());
     assert!(!listed("202602432"));
     // A page that lists another year's course vouches for no year.
-    apply(&declared(&["202602431", "202602432"]));
-    apply(&declared(&["202702431"]));
+    apply(&declared(&["202602431", "202602432"]), None);
+    apply(&declared(&["202702431"]), scope.as_ref());
+    assert!(listed("202602432"));
+    // A declared page stored on its own only adds.
+    apply(&declared(&["202602431", "202602432"]), None);
+    store
+        .write(None, |tx| {
+            Ok::<_, crate::data::DataError>(
+                apply_kyomu_payload(tx, &declared(&["202602431"])).unwrap(),
+            )
+        })
+        .unwrap();
     assert!(listed("202602432"));
 }
 

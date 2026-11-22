@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { formatTimestamp } from "@app/lib/civil-date";
 
 import {
   DEVICE,
@@ -1120,6 +1121,20 @@ async function mountGrades(
 }
 
 describe("the grades panel", () => {
+  it("shows the last successful check even when the GPA is unchanged", async () => {
+    const checkedAt = "2026-10-15T00:00:00Z";
+    await mountGrades([gpaSummary], {
+      state: "available",
+      checkedAt,
+      message: "",
+    });
+    const panel = document.querySelector(".academicGradeDetails");
+    expect(panel?.textContent).toContain(formatTimestamp(checkedAt, "en-US"));
+    expect(panel?.textContent).not.toContain(
+      formatTimestamp(gpaSummary.fetchedAt, "en-US"),
+    );
+  }, 20_000);
+
   it("reports the capability check instead of calling an unavailable GPA page unfetched", async () => {
     await mountGrades([], {
       state: "unavailable",
@@ -1148,6 +1163,9 @@ describe("the grades panel", () => {
       "The values below were retained from an earlier successful fetch.",
     );
     expect(document.body.textContent).toContain("Previous fetch:");
+    expect(
+      document.querySelector(".academicGradeDetails")?.textContent,
+    ).toContain(formatTimestamp(gpaSummary.fetchedAt, "en-US"));
     expect(document.body.textContent).toContain("3.20");
   }, 20_000);
 });

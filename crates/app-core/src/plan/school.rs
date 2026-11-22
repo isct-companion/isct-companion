@@ -14,7 +14,9 @@ use super::{
 use crate::{
     data::WorkspaceChangeSource,
     events::CoreEvent,
-    kyomu_ingest::{apply_kyomu_payload, record_kyomu_unavailable},
+    kyomu_ingest::{
+        apply_kyomu_declared, apply_kyomu_payload, record_kyomu_unavailable, registration_scope,
+    },
     lifecycle::SchoolSite,
     lms_ingest::{
         self, apply_lms_assign, apply_lms_course, apply_lms_deadlines, apply_lms_enrolment,
@@ -316,6 +318,27 @@ pub(crate) async fn read_kyomu_page(
             }));
         }
     };
+    // The declared page is read with the registered list beside it, in one
+    // operation: only the scope that list has now may drop declared courses
+    // (`d/aevz1j`). Without it the declared page only adds.
+    let beside = if kind == "declared" {
+        readers
+            .sessions
+            .run(
+                Site::Kyomu,
+                &permit,
+                lease.deadline,
+                &mut KyomuPage {
+                    kind: "registrations",
+                    menu: &readers.kyomu_menu,
+                },
+            )
+            .await
+            .ok()
+            .filter(|payload| registration_scope(payload).is_some())
+    } else {
+        None
+    };
     let read = readers
         .sessions
         .run(
@@ -358,8 +381,37 @@ pub(crate) async fn read_kyomu_page(
     );
     let applied = tokio::task::spawn_blocking(move || {
         writer.write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
+            let scope = match &beside {
+                Some(registered) => {
+                    let changed = apply_kyomu_payload(transaction, registered)?;
+                    let registrations = Key::new(Dataset::KyomuPage, "registrations");
+                    let source = adpt_isct::kyomu::page_url("registrations")
+                        .and_then(|url| Url::parse(&url).ok())
+                        .map(|url| sync_state::source_of_url(&url))
+                        .unwrap_or_default();
+                    sync_state::record_run(
+                        transaction,
+                        &RunRecord {
+                            run: &run,
+                            key: &registrations,
+                            started_at: started,
+                            finished_at: Utc::now(),
+                            outcome: RunOutcome::Complete,
+                            changed,
+                            requests: None,
+                            bytes: None,
+                            source: &source,
+                            error_kind: None,
+                        },
+                    )?;
+                    registration_scope(registered)
+                }
+                None => None,
+            };
             let changed = if unavailable {
                 record_kyomu_unavailable(transaction, &payload).map(|()| 0)?
+            } else if payload.kind == "declared" {
+                apply_kyomu_declared(transaction, &payload, scope.as_ref())?
             } else {
                 apply_kyomu_payload(transaction, &payload)?
             };
@@ -503,3 +555,7 @@ fn parse_month(key: &str) -> Option<(i32, u32)> {
         .filter(|month| (1..=12).contains(month))?;
     Some((year.parse().ok()?, month))
 }
+
+#[cfg(test)]
+#[path = "../tests/plan__school.rs"]
+mod tests;

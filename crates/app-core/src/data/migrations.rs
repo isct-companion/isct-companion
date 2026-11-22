@@ -30,10 +30,12 @@ pub(super) const READABLE_USER_VERSIONS: std::ops::RangeInclusive<i64> =
 /// never creates that table. A store belongs to one build, and a store of
 /// another format has its cache rebuilt like any format change. A change to
 /// the school tables raises both.
+// 3/4: `dataset_state` holds when a key changed and when it falls due by
+// another key's change (`d/azfvr2`).
 #[cfg(not(feature = "campus-map"))]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 1;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 3;
 #[cfg(feature = "campus-map")]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 2;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 4;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);
 
 /// `PRAGMA user_version` of a store: its user and school formats, which change
@@ -328,7 +330,7 @@ CREATE TABLE dataset_state (
   dataset TEXT NOT NULL, key TEXT NOT NULL,
   fetched_at TEXT, validator TEXT, outcome TEXT, message TEXT,
   failures INTEGER NOT NULL DEFAULT 0, next_eligible TEXT, cursor TEXT,
-  last_error TEXT, last_used TEXT,
+  last_error TEXT, last_used TEXT, changed_at TEXT, due_marks TEXT,
   PRIMARY KEY (dataset, key)
 );
 CREATE TABLE sync_runs (
