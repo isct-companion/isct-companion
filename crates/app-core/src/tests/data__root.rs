@@ -99,7 +99,7 @@ fn a_flat_folder_moves_into_a_store_and_keeps_user_data() {
         fs::read(store.paths().local(crate::schedule::REMINDER_LOG)).unwrap(),
         b"{\"a\":1}"
     );
-    let now = chrono::Utc::now();
+    let now = crate::clock::now();
     assert_eq!(store.root().collect_retired(now).unwrap(), 0);
     assert!(flat.join(LEGACY_USER_FILE).is_file());
     assert_eq!(
@@ -159,7 +159,7 @@ fn generations_of_the_build_before_become_one_store() {
     assert_eq!(
         store
             .root()
-            .collect_retired(chrono::Utc::now() + RETIRED_GRACE + chrono::Duration::days(1))
+            .collect_retired(crate::clock::now() + RETIRED_GRACE + chrono::Duration::days(1))
             .unwrap(),
         2
     );
@@ -367,7 +367,17 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         migrations::SCHOOL_SCHEMA_VERSION,
     );
 
-    set_version(user, school + 1);
+    // Main's announcement schema used the same version as the branch's
+    // freshness schema, but its dataset_state lacked both new columns.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE dataset_state DROP COLUMN changed_at;
+             ALTER TABLE dataset_state DROP COLUMN due_marks;",
+        )
+        .unwrap();
+    let announcements_schema = if cfg!(feature = "campus-map") { 4 } else { 3 };
+    set_version(user, announcements_schema);
     let (store, changed) = DataStore::initialize_dir(directory.clone()).unwrap();
     assert!(changed);
     assert_eq!(store.paths().store_db(), path);

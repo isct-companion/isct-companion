@@ -90,6 +90,7 @@ export function LmsWorkspaceBody({
   markLesson,
   headerStart,
   openPastExams,
+  restoreTimetable,
   openWeb,
   openAccounts,
 }: {
@@ -100,6 +101,7 @@ export function LmsWorkspaceBody({
   schoolWebAvailable: boolean;
   headerStart?: ReactNode;
   openPastExams?: () => void;
+  restoreTimetable?: () => void;
   /** Opens a school page on the Web page. */
   openWeb?: (url: string) => void;
   openAccounts?: () => void;
@@ -141,6 +143,7 @@ export function LmsWorkspaceBody({
   const workspaceSize = useResizeObserver({ ref: workspaceRef });
   const narrow =
     (workspaceSize.width ?? 0) > 0 && (workspaceSize.width ?? 0) < 640;
+  const readerOnly = narrow && viewing;
   const viewerActive = active && (!narrow || viewing);
 
   const limit = downloadLimit(data.settings);
@@ -161,9 +164,11 @@ export function LmsWorkspaceBody({
       ),
     [data.materials, course.id],
   );
+  const timelineNow = useClock(active);
   const courseDetail = useScheduleQuery<CourseDetail>({
     kind: "courseDetail",
     courseId: course.id,
+    now: timelineNow,
   }).value;
   const syllabus = courseDetail?.syllabusUrl;
   // Exams first; the timetable's exam-week classes follow as their own group.
@@ -205,7 +210,6 @@ export function LmsWorkspaceBody({
       ),
     [detailState.value],
   );
-  const timelineNow = useClock(active);
   const contentQuery = useScheduleQuery<CourseContent>({
     kind: "courseContent",
     courseId: course.id,
@@ -603,9 +607,6 @@ export function LmsWorkspaceBody({
             <LmsIcon name="plus" />
           </button>
         </div>
-        {!isOpen && section.summaryHtml && (
-          <p className="lmsSectionPreview">{t("lms.sectionCollapsed")}</p>
-        )}
         {isOpen && (
           <div id={`lms-panel-${section.id}`} className="lmsSectionBody">
             {section.summaryHtml && (
@@ -680,12 +681,13 @@ export function LmsWorkspaceBody({
                   }
                 >
                   <FileTile family="note" />
+                  {/* The name is the note's first line; that it stays on
+                      this device is said once, in the note itself. */}
                   <span>
                     <b>
                       {note.name.trim() ||
                         `${section.title} · ${t("lms.note")}`}
                     </b>
-                    <small>{t("lms.localNoteStoredOnlyOn")}</small>
                   </span>
                   <LmsIcon name="chevron" className="lmsRowAction" />
                 </button>
@@ -726,7 +728,7 @@ export function LmsWorkspaceBody({
         >
           <aside className="lmsOutline">
             <TitleRow className="lmsWorkspaceHeader">
-              {headerStart}
+              {!readerOnly && headerStart}
               <div className="lmsCourseIdentity">
                 <h1 title={course.title}>{course.title}</h1>
                 <small>{course.code}</small>
@@ -763,6 +765,15 @@ export function LmsWorkspaceBody({
                     onClick={openPastExams}
                   >
                     {t("examShare.openCourse")}
+                  </button>
+                )}
+                {restoreTimetable && (
+                  <button
+                    type="button"
+                    className="lmsRefresh"
+                    onClick={restoreTimetable}
+                  >
+                    {t("courses.restoreHiddenLmsQuarters")}
                   </button>
                 )}
                 {(progress != null || refresh) && (
@@ -828,7 +839,8 @@ export function LmsWorkspaceBody({
                         aria-current={
                           l.id === lessonId && paged ? "step" : undefined
                         }
-                        title={l.title}
+                        // The one-time tip fades; the tooltip keeps saying it.
+                        title={`${l.title}\n${t("lms.doubleClickALessonNumber")}`}
                         onClick={() => goLesson(l.id)}
                         onDoubleClick={() => markThisClass(l.id)}
                       >
@@ -970,12 +982,7 @@ export function LmsWorkspaceBody({
                       aria-label={t("common.exams")}
                     >
                       <h2>{t("common.exams")}</h2>
-                      <ExamCards
-                        exams={courseExams}
-                        courses={data.courses.filter(
-                          (row) => row.id === course.id,
-                        )}
-                      />
+                      <ExamCards exams={courseExams} />
                     </section>
                   )}
                   {!paged && <h2>{t("syncStatus.dataset.courseContent")}</h2>}
@@ -1021,6 +1028,7 @@ export function LmsWorkspaceBody({
             <LmsReader
               opened={opened}
               shown={shown}
+              titleStart={readerOnly ? headerStart : undefined}
               viewerActive={viewerActive}
               course={course}
               locale={data.settings.locale}

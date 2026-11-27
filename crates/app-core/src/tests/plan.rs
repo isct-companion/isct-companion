@@ -111,6 +111,8 @@ fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
             )
         })
         .collect();
+    let (key, state) = stored(Dataset::Announcements, "v1", Some(now()), None);
+    all.insert(key, state);
     all.extend(states);
     Inputs {
         states: all,
@@ -1065,7 +1067,19 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
     assert_eq!((run.done, run.total), (0, Some(followed as u32)));
     assert_eq!(run.label.key, "sync.run.reference");
 
-    let first = engine.lease_for_test(Lane::IsctData).unwrap();
+    // The independent announcement read may take the same lane first.
+    let mut first = engine.lease_for_test(Lane::IsctData).unwrap();
+    while first.key.dataset != Dataset::Reference {
+        let id = first.run.clone();
+        assert!(engine.snapshot().runs.iter().all(|run| run.run != id));
+        engine
+            .settle_for_test(first, KeyEnd::failed("http-404", crate::announcements::URL))
+            .await;
+        let after = engine.snapshot();
+        assert!(after.attention.problem.is_none());
+        assert!(after.runs.iter().all(|run| run.run != id));
+        first = engine.lease_for_test(Lane::IsctData).unwrap();
+    }
     assert_eq!(first.run, run.run);
     let current = engine.snapshot();
     assert!(reference_runs(&current)[0].current.is_some());
@@ -1355,7 +1369,7 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
                 outcome: Outcome::Complete,
                 message: None,
             },
-            Utc::now(),
+            crate::clock::now(),
         )
     });
     assert!(matches!(refused, Err(Gated::Stale)));
@@ -1381,7 +1395,7 @@ async fn closed_admission_refuses_leases_and_commits_of_the_old_generation() {
                     outcome: Outcome::Complete,
                     message: None,
                 },
-                Utc::now(),
+                crate::clock::now(),
             )
         })
         .is_ok());
@@ -1512,7 +1526,14 @@ fn the_next_deadline_includes_keys_that_are_not_due_yet() {
     ]);
     let next = |opens: &[View], facts: &Facts| {
         let plan = plan(&inputs, facts, opens, &[]);
-        planner::next_due(&inputs, &plan, opens, &HashMap::new(), now())
+        planner::next_due(
+            &inputs,
+            facts.foreground,
+            &plan,
+            opens,
+            &HashMap::new(),
+            now(),
+        )
     };
     // The deadlines key goes stale at its two-hour TTL; the enrolment list
     // backs off for twenty minutes, sooner.
@@ -1539,6 +1560,36 @@ fn the_next_deadline_includes_keys_that_are_not_due_yet() {
         now(),
     );
     assert!(find(&wanted, &deadlines).is_some());
+}
+
+#[test]
+fn announcements_poll_on_cellular_only_while_in_the_foreground() {
+    let mut inputs = Inputs::default();
+    let mut facts = Facts {
+        network: Network::Cellular,
+        ..Facts::default()
+    };
+    let announcements = crate::announcements::key();
+    let due = plan(&inputs, &facts, &[], &[]);
+    let candidate = find(&due, &announcements).unwrap();
+    assert_eq!(candidate.lane, Lane::IsctData);
+    assert_eq!(candidate.priority, Priority::Visible);
+    assert!(candidate.held.is_none());
+
+    facts.foreground = false;
+    assert!(find(&plan(&inputs, &facts, &[], &[]), &announcements).is_none());
+
+    let (key, state) = stored(
+        Dataset::Announcements,
+        &announcements.key,
+        Some(now()),
+        None,
+    );
+    inputs.states.insert(key, state);
+    let next =
+        |foreground| planner::next_due(&inputs, foreground, &[], &[], &HashMap::new(), now());
+    assert_eq!(next(true), Some(now() + Duration::minutes(55)));
+    assert_eq!(next(false), None);
 }
 
 /// A one-off read is admitted by the engine's rules: held now (offline, a
@@ -1698,14 +1749,14 @@ async fn a_slow_kyomu_read_hands_its_slot_to_the_visible_page_while_moodle_runs(
     ] {
         let (engine, store, _) = tokyo_engine("slow-lane", None);
         let initial = engine.evaluate_now().await;
-        let cached = Utc::now() - Duration::days(2);
+        let cached = crate::clock::now() - Duration::days(2);
         store
             .write(None, |tx| {
                 for candidate in &initial {
                     match candidate.key.dataset {
                         // Keep public downloads off the network in this test.
-                        Dataset::Reference => {
-                            sync_state::fail(tx, &candidate.key, "offline", Utc::now())?;
+                        Dataset::Reference | Dataset::Announcements => {
+                            sync_state::fail(tx, &candidate.key, "offline", crate::clock::now())?;
                         }
                         Dataset::KyomuPage => {
                             if dataset == Dataset::KyomuPage && candidate.key.key == "profile" {
@@ -1731,7 +1782,7 @@ async fn a_slow_kyomu_read_hands_its_slot_to_the_visible_page_while_moodle_runs(
                                     outcome: Outcome::Complete,
                                     message: None,
                                 },
-                                Utc::now(),
+                                crate::clock::now(),
                             )?;
                         }
                         _ => {}
@@ -2195,14 +2246,17 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
 
 /// A label no catalog has is shown as the raw key on iOS and Android.
 #[test]
-fn every_dataset_has_its_sync_labels_in_every_catalog() {
+fn every_visible_dataset_has_its_sync_labels_in_every_catalog() {
     for catalog in [
         include_str!("../../../../resources/locales/en.json"),
         include_str!("../../../../resources/locales/ja.json"),
         include_str!("../../../../resources/locales/zh.json"),
     ] {
         let catalog: serde_json::Value = serde_json::from_str(catalog).unwrap();
-        for dataset in Dataset::ALL {
+        for dataset in Dataset::ALL
+            .into_iter()
+            .filter(|dataset| snapshot::shows_run(*dataset))
+        {
             let name = snapshot::label_name(dataset);
             assert!(catalog[format!("sync.run.{name}")].is_string(), "{name}");
             assert_eq!(

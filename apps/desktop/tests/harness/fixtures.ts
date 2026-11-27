@@ -186,7 +186,7 @@ export function overviewFor(
     termCredits: active.reduce((total, row) => total + row.credits, 0),
     colors,
     enrolledCourseIds: active.map((row) => row.id),
-    onTimetableCourseIds: active.map((row) => row.id),
+    placements: {},
     allTerms: [TERM],
     defaultFinderKeys: [],
     ...overrides,
@@ -230,6 +230,17 @@ export function planningWeekFor(
     conflictCount: 0,
     conflicts: [],
     ...overrides,
+  };
+}
+
+export function lectureListFor(workspace: Workspace) {
+  const { courses, allTerms } = overviewFor(workspace);
+  return {
+    courses,
+    allTerms,
+    nextByCourse: {},
+    exams: [],
+    examGroups: { upcomingKeys: [], classKeys: [], endedKeys: [] },
   };
 }
 

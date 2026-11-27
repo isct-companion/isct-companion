@@ -218,7 +218,7 @@ pub(crate) async fn search(
         Site::KyomuEnglish => search::read_english,
         _ => search::read_search,
     };
-    let fetched_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let fetched_at = crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let html = send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await?;
     let read = match parse(&html, true, &fetched_at).map_err(invalid)? {
         SearchRead::Expand(fields) => {

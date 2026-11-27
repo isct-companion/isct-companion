@@ -61,37 +61,22 @@ struct ExamDocumentRoute: Hashable {
 
 struct ExamRequestRoute: Hashable {
     let request: ExamRequest
-    /// The board's page on the site.
-    let webUrl: String
 
     static func == (a: Self, b: Self) -> Bool { a.request.id == b.request.id }
     func hash(into hasher: inout Hasher) { hasher.combine(request.id) }
 }
 
-/// The site's pages Core has no answer for: the search before anything is
-/// read, and the terms shown before consent.
-enum ExamSite {
-    static let base = "https://sciencetokyoexam.com"
-    static let search = URL(string: "\(base)/search")
-    static let terms = URL(string: "\(base)/terms")
-    static let privacy = URL(string: "\(base)/privacy")
-}
-
 /// The one Core call path each past-exams page owns: whether a call is
-/// running, its failure or notice, a pending confirmation and the forms'
-/// choices.
+/// running, its failure, the website's
+/// pages and the forms' choices.
 @MainActor
 @Observable
 final class ExamPage {
-    struct Confirmation {
-        let key: String
-        let work: () async -> Void
-    }
-
     private var running = 0
+    /// Signing in runs; only then does the sign-in gate show it.
+    private(set) var connecting = false
     var problem: String?
-    var notice: String?
-    var confirmation: Confirmation?
+    private(set) var site: ExamSitePages?
     private(set) var choices: ExamChoices?
 
     var busy: Bool { running > 0 }
@@ -99,9 +84,14 @@ final class ExamPage {
     /// Runs one action; a failure shows its message. Calls may overlap (a
     /// search while a list loads), so `busy` counts them.
     func call(_ model: AppModel, _ action: ExamAction) async -> ExamAnswer? {
+        let connect = if case .connect = action { true } else { false }
         running += 1
+        if connect { connecting = true }
         problem = nil
-        defer { running -= 1 }
+        defer {
+            running -= 1
+            if connect { connecting = false }
+        }
         do { return try await model.examShare(action) }
         catch SdkError.Cancelled { return nil }
         catch is CancellationError { return nil }
@@ -111,58 +101,35 @@ final class ExamPage {
         }
     }
 
-    /// The forms' choices, answered without the network.
-    func loadChoices(_ model: AppModel) async {
-        guard choices == nil, case let .choices(value)? = try? await model.examShare(.choices) else { return }
-        choices = value
+    /// The website's pages, answered without the network or an account.
+    func loadSite(_ model: AppModel) async {
+        guard site == nil, case let .site(value)? = try? await model.examShare(.site) else { return }
+        site = value
     }
 
-    func confirm(_ key: String, work: @escaping () async -> Void) {
-        confirmation = Confirmation(key: key, work: work)
+    /// The forms' choices, read as a form opens (Core caches them for a few
+    /// minutes); false when they did not arrive, the failure shown at the
+    /// form's entry, and the next opening asks again.
+    func loadChoices(_ model: AppModel) async -> Bool {
+        guard case let .choices(value)? = await call(model, .choices) else { return false }
+        choices = value
+        return true
+    }
+
+    func confirm(_ key: String, notices: AppNotices, work: @escaping @MainActor () async -> Void) {
+        notices.confirm(title: t(key), action: t("common.ok"), destructive: true) { Task { await work() } }
     }
 }
 
 extension View {
-    /// A past-exams page's failure or notice above the bottom edge, and its
-    /// confirmations.
+    /// A failure stays with the operation's page until another attempt or dismissal.
     func examPageFeedback(_ page: ExamPage) -> some View {
-        modifier(ExamPageFeedback(page: page))
-    }
-}
-
-private struct ExamPageFeedback: ViewModifier {
-    let page: ExamPage
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom) {
-                if let message = page.problem ?? page.notice {
-                    Text(message)
-                        .font(.subheadline)
-                        .foregroundStyle(page.problem == nil ? Theme.ink : Theme.danger)
-                        .padding(.horizontal, Theme.space7)
-                        .padding(.vertical, Theme.space5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous))
-                        .padding(.horizontal, Theme.gutter)
-                        .padding(.bottom, Theme.space4)
-                        .onTapGesture { page.problem = nil; page.notice = nil }
-                        .task(id: message) {
-                            try? await Task.sleep(for: .seconds(4))
-                            guard !Task.isCancelled else { return }
-                            if page.problem == message { page.problem = nil }
-                            if page.notice == message { page.notice = nil }
-                        }
-                }
+        safeAreaInset(edge: .top, spacing: 0) {
+            if let problem = page.problem {
+                ProblemBanner(text: problem, dismiss: { page.problem = nil })
+                    .padding(.horizontal, Theme.gutter)
             }
-            .confirmationDialog(
-                page.confirmation.map { t($0.key) } ?? "",
-                isPresented: Binding(get: { page.confirmation != nil }, set: { if !$0 { page.confirmation = nil } }),
-                titleVisibility: .visible,
-                presenting: page.confirmation
-            ) { confirmed in
-                Button(t("common.ok"), role: .destructive) { Task { await confirmed.work() } }
-            }
+        }
     }
 }
 
@@ -214,12 +181,15 @@ struct PastExamsScreen: View {
         }
     }
 
-    /// The site's page for the tab on screen.
+    /// The site's page for the tab on screen; before connecting the tabs
+    /// are hidden, so the search.
     private var webUrl: URL? {
-        switch tab {
-        case .browse: ExamSite.search
-        case .requests: requestPages[mine].flatMap { URL(string: $0.webUrl) }
-        case .library: library.flatMap { URL(string: $0.webUrl) }
+        guard let site = page.site else { return nil }
+        guard account?.status == .connected else { return URL(string: site.search) }
+        return switch tab {
+        case .browse: URL(string: site.search)
+        case .requests: URL(string: site.requests)
+        case .library: URL(string: site.library)
         }
     }
 
@@ -231,14 +201,14 @@ struct PastExamsScreen: View {
             case nil where page.problem == nil:
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             default:
-                ExamAccountGate(page: page, status: account?.status ?? .disconnected) { action in
+                ExamAccountGate(page: page, status: account?.status ?? .disconnected, site: page.site) { action in
                     await accountAction(action)
                 }
             }
         }
         .frame(maxHeight: .infinity)
         .background(Theme.bg)
-        .modifier(PastExamsTitle(root: courseId == nil, web: account?.status == .connected ? webUrl : nil))
+        .modifier(PastExamsTitle(root: courseId == nil, web: webUrl))
         .task(id: CoursesRead(revision: model.contentRevision, retry: coursesRetry)) {
             guard courseId == nil else { return }
             coursesFailed = false
@@ -247,7 +217,7 @@ struct PastExamsScreen: View {
             courses = answer
             coursesFailed = answer == nil
         }
-        .task { await page.loadChoices(model) }
+        .task { await page.loadSite(model) }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             await refresh()
@@ -257,7 +227,6 @@ struct PastExamsScreen: View {
         .onAppear { Task { await loadVisible(reload: true, onlyLoaded: true) } }
         .onChange(of: tab) {
             page.problem = nil
-            page.notice = nil
             Task { await loadVisible(reload: false) }
         }
         .onChange(of: account?.status) { _, status in
@@ -267,17 +236,14 @@ struct PastExamsScreen: View {
             requestPages.removeAll()
             library = nil
             uploadEntry = nil
-            if status == .unsupported { page.confirmation = nil }
         }
         .sheet(item: $uploadEntry) { entry in
-            if let choices = page.choices {
-                ExamUploadSheet(entry: entry, choices: choices) { outcome in
-                    requestPages.removeAll()
-                    library = nil
-                    await loadVisible(reload: true)
-                    page.notice = outcome.notice
-                    if let id = outcome.documentId { push(ExamDocumentRoute(id: id)) }
-                }
+            ExamUploadSheet(entry: entry, choices: page.choices) { outcome in
+                requestPages.removeAll()
+                library = nil
+                await loadVisible(reload: true)
+                model.notices.show(outcome.notice)
+                if let id = outcome.documentId { push(ExamDocumentRoute(id: id)) }
             }
         }
         .examPageFeedback(page)
@@ -349,19 +315,18 @@ struct PastExamsScreen: View {
         let requests = requestPages[mine]
         return List {
             Section {
+                // A menu row, not a second segmented control under the tabs.
                 Picker(t("examShare.requests"), selection: $mine) {
                     Text(t("examShare.openRequests")).tag(false)
                     Text(t("examShare.myRequests")).tag(true)
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .pickerStyle(.menu)
                 .onChange(of: mine) { Task { await loadVisible(reload: false) } }
             }
             if let requests {
                 Section {
                     ForEach(requests.items, id: \.id) { item in
-                        NavigationLink(value: ExamRequestRoute(request: item, webUrl: requests.webUrl)) {
+                        NavigationLink(value: ExamRequestRoute(request: item)) {
                             ExamRequestRow(item: item)
                         }
                     }
@@ -387,7 +352,10 @@ struct PastExamsScreen: View {
         List {
             if account?.upload.phase == .pending {
                 Section {
-                    Button(t("examShare.upload.recover"), systemImage: "arrow.clockwise") { uploadEntry = .recovery }
+                    Button(t("examShare.upload.recover"), systemImage: "arrow.clockwise") {
+                        // A recovery shows no form, so it needs no choices.
+                        uploadEntry = .recovery
+                    }
                 } footer: {
                     Text(t("examShare.upload.pending"))
                 }
@@ -412,8 +380,19 @@ struct PastExamsScreen: View {
                     LabeledContent(t("examShare.account"), value: email)
                 }
                 Button(t("examShare.disconnect"), role: .destructive) {
-                    page.confirm("examShare.disconnectHint") { await accountAction(.disconnect) }
+                    page.confirm("examShare.disconnectHint", notices: model.notices) { await accountAction(.disconnect) }
                 }
+                Button(t("examShare.deleteAccount"), role: .destructive) {
+                    model.notices.confirm(title: t("examShare.deleteAccountTitle"),
+                                          message: t("examShare.deleteAccountBody"),
+                                          action: t("examShare.deleteAccount"), destructive: true) {
+                        Task {
+                            guard await page.call(model, .deleteAccount) != nil else { return }
+                            model.notices.show(t("examShare.accountDeleted"))
+                        }
+                    }
+                }
+                    .disabled(uploadRunning)
             } footer: {
                 ExamCredit()
             }
@@ -425,6 +404,14 @@ struct PastExamsScreen: View {
         .refreshable { await refresh() }
     }
 
+    /// An upload Core is sending; the account stays until it ends.
+    private var uploadRunning: Bool {
+        switch account?.upload.phase {
+        case .preparing?, .transferring?, .registering?, .cleaning?: true
+        default: false
+        }
+    }
+
     @ViewBuilder
     private func documents(_ title: String, _ items: [ExamDocument], removal: ExamRemoval? = nil) -> some View {
         if !items.isEmpty {
@@ -432,15 +419,16 @@ struct PastExamsScreen: View {
                 ForEach(items, id: \.id) { item in
                     NavigationLink(value: ExamDocumentRoute(id: item.id, removal: removal)) {
                         ExamListRow(title: item.subjects.map(\.name).joined(separator: " / "), meta: [
-                            examSitting(year: item.academicYear, occasion: item.occasion,
+                            examSitting(year: item.academicYear, occasion: item.occasion, occasionText: item.occasionText,
                                         number: item.occasionNumber, variant: item.variant),
-                            item.role.map { t("examShare.role.\($0)") },
+                            ExamLabels.role(item.role, text: item.roleText),
+                            ExamLabels.teachers(item.teachers, all: item.allTeachers),
                         ])
                     }
                     .swipeActions {
                         if let removal {
                             Button(t(removal.key), role: .destructive) {
-                                page.confirm(removal.key) {
+                                page.confirm(removal.key, notices: model.notices) {
                                     if case let .library(value)? = await page.call(model, removal.action(item.id)) {
                                         library = value
                                     }
@@ -490,7 +478,7 @@ struct PastExamsScreen: View {
         let mine = mine
         if case let .requests(value)? = await page.call(model, .requests(mine: mine, cursor: cursor)) {
             let previous = cursor == nil ? [] : requestPages[mine]?.items ?? []
-            requestPages[mine] = ExamRequestPage(items: previous + value.items, cursor: value.cursor, webUrl: value.webUrl)
+            requestPages[mine] = ExamRequestPage(items: previous + value.items, cursor: value.cursor)
         }
     }
 }
@@ -500,7 +488,12 @@ private struct ExamAccountGate: View {
     @Environment(AppModel.self) private var model
     let page: ExamPage
     let status: ExamAccountStatus
+    let site: ExamSitePages?
     let act: (ExamAction) async -> Void
+    /// The consent button running; it alone spins, and neither takes a tap.
+    @State private var consenting: Consent?
+
+    private enum Consent { case accept, decline }
 
     var body: some View {
         ContentUnavailableView {
@@ -510,23 +503,25 @@ private struct ExamAccountGate: View {
             case .needsConsent: Text(t("error.exam-share-consent"))
             case .unsupported: Text(t("error.exam-share-unsupported"))
             case .disconnected, .connected:
-                Text(page.busy ? t("common.signingIn") : t("examShare.connectHint"))
+                Text(page.connecting ? t("common.signingIn") : t("examShare.connectHint"))
             }
         } actions: {
             switch status {
             case .needsConsent:
-                Button(t("examShare.accept")) { Task { await act(.acceptTerms) } }
+                consentButton(.accept, t("examShare.accept"), .acceptTerms)
                     .buttonStyle(.borderedProminent)
-                    .disabled(page.busy)
-                HStack(spacing: Theme.space8) {
-                    if let terms = ExamSite.terms { Link(t("examShare.terms"), destination: terms) }
-                    if let privacy = ExamSite.privacy { Link(t("examShare.privacy"), destination: privacy) }
+                consentButton(.decline, t("examShare.decline"), .decline)
+                if let site {
+                    HStack(spacing: Theme.space8) {
+                        if let terms = URL(string: site.terms) { Link(t("examShare.terms"), destination: terms) }
+                        if let privacy = URL(string: site.privacy) { Link(t("examShare.privacy"), destination: privacy) }
+                    }
+                    .font(.subheadline)
                 }
-                .font(.subheadline)
             case .unsupported:
                 EmptyView()
             case .disconnected, .connected:
-                if page.busy {
+                if page.connecting {
                     // Sign-in waits on the person in the browser; they may leave it.
                     Button(t("common.cancel")) { Task { _ = try? await model.examShare(.cancelConnect) } }
                 } else {
@@ -536,6 +531,19 @@ private struct ExamAccountGate: View {
             }
             ExamCredit().frame(width: 220)
         }
+    }
+
+    private func consentButton(_ choice: Consent, _ title: String, _ action: ExamAction) -> some View {
+        Button {
+            consenting = choice
+            Task {
+                await act(action)
+                consenting = nil
+            }
+        } label: {
+            if consenting == choice { ProgressView() } else { Text(title) }
+        }
+        .disabled(consenting != nil || page.busy)
     }
 }
 
@@ -615,21 +623,48 @@ struct ExamCredit: View {
     }
 }
 
+/// How a document, a sitting or a request names its occasion, role and
+/// teachers, on every past-exams page.
+enum ExamLabels {
+    /// An `other` occasion's own name, else the label for the API's code (a
+    /// code this build does not know reads as other); none without one.
+    static func occasion(_ code: String?, text: String) -> String? {
+        if !text.isEmpty { return text }
+        return code.map { (occasions[$0] ?? .other).label }
+    }
+
+    /// An `other` role's own name, else the label for the API's code (a code
+    /// this build does not know reads as other); none without one.
+    static func role(_ code: String?, text: String) -> String? {
+        if !text.isEmpty { return text }
+        return code.map { (roles[$0] ?? .other).label }
+    }
+
+    /// "Common to all teachers", the names, or "Teacher unknown".
+    static func teachers(_ teachers: [ExamTeacher], all: Bool) -> String {
+        if all { return t("examShare.allTeachers") }
+        return teachers.isEmpty ? t("examShare.unknownTeacher") : teachers.map(\.name).joined(separator: " / ")
+    }
+
+    // The API's codes, as Core passes a document's or a sitting's through.
+    private static let occasions: [String: ExamOccasion] = [
+        "final": .final, "midterm": .midterm, "quiz": .quiz, "report": .report, "other": .other, "none": .notApplicable,
+    ]
+    private static let roles: [String: ExamRole] = [
+        "question": .question, "answer": .answer, "both": .both, "notes": .notes, "other": .other,
+    ]
+}
+
 /// "2024 · Final · Answers", a request's facts in one line.
 func examRequestFacts(_ item: ExamRequest) -> String {
-    [
-        item.academicYear.map(String.init),
-        item.occasion.map { t("examShare.occasion.\($0)") },
-        item.wantedRole.map { t("examShare.role.\($0)") },
-    ]
-    .compactMap { $0 }.joined(separator: " · ")
+    [item.academicYear.map(String.init), item.occasion?.label, item.wantedRole?.label]
+        .compactMap { $0 }.joined(separator: " · ")
 }
 
 /// "2024 Final 2 B", a sitting's label.
-func examSitting(year: UInt32?, occasion: String?, number: UInt32, variant: String) -> String {
-    let occasion = occasion.map { value in
-        let label = t("examShare.occasion.\(value)")
-        return number > 1 ? "\(label) \(number)" : label
+func examSitting(year: UInt32?, occasion: String?, occasionText: String, number: UInt32, variant: String) -> String {
+    let occasion = ExamLabels.occasion(occasion, text: occasionText).map { label in
+        number > 0 ? "\(label) \(number)" : label
     }
     return [year.map(String.init), occasion, variant]
         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
@@ -639,8 +674,9 @@ func examSitting(year: UInt32?, occasion: String?, number: UInt32, variant: Stri
 func examName(_ exam: ExamDocument) -> String {
     let fields = [
         exam.subjects.map(\.name).joined(separator: " / "),
-        examSitting(year: exam.academicYear, occasion: exam.occasion, number: exam.occasionNumber, variant: exam.variant),
-        exam.role.map { t("examShare.role.\($0)") },
+        examSitting(year: exam.academicYear, occasion: exam.occasion, occasionText: exam.occasionText,
+                    number: exam.occasionNumber, variant: exam.variant),
+        ExamLabels.role(exam.role, text: exam.roleText),
     ].compactMap { $0 }.filter { !$0.isEmpty }
     return fields.isEmpty ? exam.fileName : fields.joined(separator: " · ")
 }
@@ -670,6 +706,14 @@ private struct PastExamsTitle: ViewModifier {
             content
                 .navigationTitle(t("examShare.title"))
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if let web {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            ExamLinkButton(url: web) { Image(systemName: "safari") }
+                                .accessibilityLabel(t("examShare.openOnWeb"))
+                        }
+                    }
+                }
         }
     }
 }

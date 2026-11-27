@@ -21,7 +21,7 @@ use super::tasks::{
 };
 use super::{
     array, calendar_between, display_color, parse_civil_date, teaching_periods, text, tokyo_date,
-    visible, Occurrence, OccurrenceKind, ScheduleError, TeachingPeriod,
+    visible, Occurrence, ScheduleError, TeachingPeriod,
 };
 use crate::locale::ContentLanguage;
 
@@ -158,6 +158,8 @@ pub(crate) fn recent_version<'a>(
 pub struct TodayView {
     pub date: String,
     pub term: String,
+    /// Enough course or assignment data to leave the first-load state.
+    pub has_academic_records: bool,
     /// Week of the quarter, counted from its first day.
     pub teaching_week: Option<u32>,
     pub no_classes: bool,
@@ -228,7 +230,7 @@ pub(super) fn at(date: &str, time: &str) -> Result<DateTime<FixedOffset>, Schedu
         .map_err(|_| ScheduleError::Compatibility("schedule contains an invalid time".into()))
 }
 
-fn start_of_next_day(date: &str) -> Result<DateTime<FixedOffset>, ScheduleError> {
+pub(super) fn start_of_next_day(date: &str) -> Result<DateTime<FixedOffset>, ScheduleError> {
     let next = parse_civil_date(date)? + Duration::days(1);
     at(&next.to_string(), "00:00")
 }
@@ -259,10 +261,7 @@ fn class(block: Occurrence, periods: &[TeachingPeriod]) -> Result<TodayClass, Sc
 pub(crate) fn classes_on(agenda: &[Occurrence]) -> Vec<Occurrence> {
     agenda
         .iter()
-        .filter(|block| {
-            matches!(block.kind, OccurrenceKind::Course | OccurrenceKind::Exam)
-                && block.cancelled != Some(true)
-        })
+        .filter(|block| block.is_active_class())
         .cloned()
         .collect()
 }
@@ -499,6 +498,8 @@ pub fn today_view(
     let mut view = TodayView {
         date: date.clone(),
         term,
+        has_academic_records: super::course_scope::has_courses(workspace)
+            || array(workspace, "assignments").iter().any(visible),
         teaching_week,
         no_classes,
         calendar_notice,
