@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "academicYear": 2026,
+  "timezone": "Asia/Tokyo",
+  "source": [
+    {
+      "id": "official-undergraduate-2026-3q",
+      "title": "2026年度 第3Q 学士課程期末試験時間割",
+      "url": "https://www.titech.ac.jp/student/pdf/life-undergraduate-exam-timetable.pdf",
+      "landingPageUrl": "https://www.titech.ac.jp/student/students/life/undergraduate-exam",
+      "sha256": "3eb4d3a631ab1be61605a6603b996d9ab5413df7e44182fa2cf6359985c444c4",
+      "retrievedAt": "2026-11-24T06:51:09Z"
+    }
+  ],
+  "entries": [
+    {
+      "id": "2026-3Q-undergraduate-MEC.F201-final",
+      "kind": "exam",
+      "quarter": "3Q",
+      "courseCode": "MEC.F201",
+      "status": "scheduled",
+      "date": "2026-11-26",
+      "room": {
+        "ja": "W2-401,W2-402"
+      },
+      "label": {
+        "ja": "基礎流体力学",
+        "en": "Fundamentals of Fluid Mechanics"
+      },
+      "sourceIds": [
+        "official-undergraduate-2026-3q"
+      ],
+      "sourcePages": [
+        5
+      ],
+      "periods": [
+        5,
+        6
+      ]
+    },
+    {
+      "id": "2026-3Q-undergraduate-CSC.T261-final",
+      "kind": "exam",
+      "quarter": "3Q",
+      "courseCode": "CSC.T261",
+      "status": "scheduled",
+      "date": "2026-12-01",
+      "room": {
+        "ja": "S2-203"
+      },
+      "label": {
+        "ja": "情報論理",
+        "en": "Logic in Computer Science"
+      },
+      "sourceIds": [
+        "official-undergraduate-2026-3q"
+      ],
+      "sourcePages": [
+        13
+      ],
+      "periods": [
+        5,
+        6
+      ]
+    }
+  ]
+}

@@ -2472,30 +2472,46 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
     );
 }
 
-/// The timetable points out a linked exam's location only if it is taking
-/// place for the person and one or more rooms differ from the usual rooms.
 #[test]
-fn a_linked_exam_names_the_usual_rooms_only_when_it_meets_elsewhere() {
+fn exam_room_notices_follow_published_rooms_and_the_session_status() {
+    // Two unmodified entries from Isct-Data's public 2026-3Q undergraduate feed:
+    // https://github.com/isct-companion/Isct-Data/blob/fbc21733caf08841030cb5b724d1a9693fab2240/exam/undergraduate/2026-3q.json
+    let feed: Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/schedule/exam-rooms-2026-3q.json"
+    ))
+    .unwrap();
     let mut data = workspace();
-    // The course meets in M-101 on Mondays and S8-108 or 109 on Thursdays.
-    data["courses"][0]["meetings"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"days":[4],"startTime":"13:30","endTime":"15:10","room":"S8-108,109"}));
-    let row = |id: &str, kind: &str, date: &str, room: &str| json!({"id":id,"kind":kind,"sourceKey":format!("reference:{id}"),"academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":date,"periods":[5,6],"room":{"ja":room},"label":{"ja":"期末試験"},"status":"scheduled"});
-    data["exams"] = json!([
-        row("elsewhere", "exam", "2026-04-13", "W8E-E207"),
-        row("same", "exam", "2026-04-20", "Ｍ－１０１"),
-        row("bare-number", "exam", "2026-04-27", "S8-109"),
-        row("partly", "exam", "2026-05-11", "M-101, M-102"),
-        row("class", "class", "2026-05-18", "W8E-E207"),
-        row("no-room", "exam", "2026-05-25", ""),
+    data["exams"] = Value::Array(
+        feed["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .cloned()
+            .map(|mut exam| {
+                exam["academicYear"] = feed["academicYear"].clone();
+                exam
+            })
+            .collect(),
+    );
+    data["currentTerm"] = json!("2026-3Q");
+    data["academicCalendar"] = json!([]);
+    // Regular rooms and periods from the corresponding university syllabus entries:
+    // https://syllabus.s.isct.ac.jp/courses/2026/2/0-902-321500-0-0/202601895?hl=en
+    // https://syllabus.s.isct.ac.jp/courses/2026/4/0-904-342300-0-0/202602425?hl=en
+    data["courses"] = json!([
+        {"id":"fluid","termId":"2026-3Q","code":"MEC.F201","title":"Fundamentals of Fluid Mechanics","meetings":[{"days":[4],"periods":[5,8],"room":"M-278"}]},
+        {"id":"logic","termId":"2026-3Q","code":"CSC.T261","title":"Logic in Computer Science","meetings":[{"days":[2,5],"periods":[5,6],"room":"S2-203"}]}
     ]);
-    let usual = |data: &Value, date| {
+    data["memberships"] = json!([
+        {"id":"fluid-member","termId":"2026-3Q","courseId":"fluid","status":"registered","evidence":{"provider":"school"}},
+        {"id":"logic-member","termId":"2026-3Q","courseId":"logic","status":"registered","evidence":{"provider":"school"}}
+    ]);
+    let fluid_key = "2026-3Q-undergraduate-MEC.F201-final";
+    let exam_on = |data: &Value, date, key| {
         resolve_day_agenda(
             data,
             &SchoolReads::fixture(data),
-            "2026-1Q",
+            "2026-3Q",
             date,
             AgendaOptions {
                 include_cancelled_courses: true,
@@ -2504,35 +2520,56 @@ fn a_linked_exam_names_the_usual_rooms_only_when_it_meets_elsewhere() {
         )
         .unwrap()
         .into_iter()
-        .filter(|block| block.key.starts_with("reference:"))
-        .map(|block| block.usual_room)
-        .collect::<Vec<_>>()
+        .find(|block| block.key == key)
+        .unwrap()
     };
-    let both = Some("M-101 / S8-108,109".to_owned());
-    assert_eq!(usual(&data, "2026-04-13"), [both.clone()]);
-    assert_eq!(usual(&data, "2026-04-20"), [None]);
-    assert_eq!(usual(&data, "2026-04-27"), [None]);
-    assert_eq!(usual(&data, "2026-05-11"), [both]);
-    assert_eq!(usual(&data, "2026-05-18"), [None]);
-    assert_eq!(usual(&data, "2026-05-25"), [None]);
+    let fluid_on = |data: &Value| exam_on(data, "2026-11-26", fluid_key);
+    let fluid = fluid_on(&data);
+    assert_eq!(fluid.room, "W2-401,W2-402");
+    assert_eq!(fluid.usual_room.as_deref(), Some("M-278"));
 
-    // The person keeps the course in their plans and explicitly links its
-    // exam. The exam still appears, but the timetable omits the room notice.
+    // The user's spelling of the regular room does not change whether it matches.
+    data["courses"][1]["meetings"][0]["room"] = json!("Ｓ２－２０３");
+    let logic = exam_on(&data, "2026-12-01", "2026-3Q-undergraduate-CSC.T261-final");
+    assert!(logic.usual_room.is_none());
+
     let mut planned = data.clone();
-    planned["memberships"] = json!([]);
-    planned["planItems"] = json!([{"id":"plan","courseId":"course","termId":"2026-1Q"}]);
-    planned["exams"][0]["courseId"] = json!("course");
-    assert_eq!(usual(&planned, "2026-04-13"), [None]);
+    planned["memberships"][0]["hidden"] = json!(true);
+    planned["planItems"] = json!([{"id":"fluid-plan","courseId":"fluid","termId":"2026-3Q"}]);
+    let mut link = super::exams::linked_exam_override(
+        &planned,
+        &SchoolReads::fixture(&planned),
+        fluid_key,
+        Some("fluid"),
+    )
+    .unwrap()
+    .unwrap();
+    link["id"] = json!(fluid_key);
+    planned["scheduleOverrides"] = json!([link]);
+    let fluid = fluid_on(&planned);
+    assert_eq!(fluid.planned, Some(true));
+    assert!(fluid.usual_room.is_none());
 
-    let mut cancelled = data.clone();
-    mark_session(&mut cancelled, "reference:partly", "cancelled");
-    assert_eq!(usual(&cancelled, "2026-05-11"), [None]);
+    let mut marked = data.clone();
+    mark_session(&mut marked, fluid_key, "cancelled");
+    let fluid = fluid_on(&marked);
+    assert_eq!(fluid.cancelled, Some(true));
+    assert!(fluid.usual_room.is_none());
+    mark_session(&mut marked, fluid_key, "class");
+    let fluid = fluid_on(&marked);
+    assert_eq!(fluid.kind, OccurrenceKind::Course);
+    assert!(fluid.usual_room.is_none());
 
-    // A course with no room of its own has nothing to compare with.
-    for meeting in data["courses"][0]["meetings"].as_array_mut().unwrap() {
-        meeting["room"] = json!("");
-    }
-    assert_eq!(usual(&data, "2026-04-13"), [None]);
+    // These are personal edits to the usual room. The published exam is unchanged.
+    data["courses"][0]["meetings"][0]["room"] = json!("W2-401");
+    assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("W2-401"));
+    data["courses"][0]["meetings"][0]["room"] = json!("W2-401,402");
+    assert!(fluid_on(&data).usual_room.is_none());
+    data["courses"][0]["meetings"][0]["room"] = json!("");
+    assert!(fluid_on(&data).usual_room.is_none());
+
+    // An unknown exam room never creates a notice.
+    assert!(super::rooms::usual_room_if_elsewhere("", &["M-278"]).is_none());
 }
 
 #[test]
