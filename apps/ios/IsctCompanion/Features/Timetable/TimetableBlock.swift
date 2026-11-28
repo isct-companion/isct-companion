@@ -14,9 +14,9 @@ enum BlockText {
     static let roomFont = Font.block
 
     /// Title lines left between the header tag and footer, at least one.
-    static func titleLines(height: CGFloat, tagged: Bool, footerLines: Int) -> Int {
+    static func titleLines(height: CGFloat, tagged: Bool, footer: Bool) -> Int {
         let line = UIFont.preferredFont(forTextStyle: .caption2).lineHeight
-        let taken = CGFloat((tagged ? 1 : 0) + footerLines)
+        let taken = CGFloat((tagged ? 1 : 0) + (footer ? 1 : 0))
         return max(1, Int(((height - taken * (line + spacing) - 2 * padding) / line).rounded(.down)))
     }
 
@@ -81,7 +81,9 @@ extension TimetableScreen {
     /// One block (slotledger `approach/timetable-*`): a solid course fill,
     /// deeper for an exam; a ring only for the class in progress; an exam or
     /// quiz tag above the title; a class that does not take place striped.
-    func blockView(_ block: Occurrence, height: CGFloat, narrow: Bool) -> some View {
+    func blockView(
+        _ block: Occurrence, height: CGFloat, narrow: Bool, openExam: @escaping (Occurrence) -> Void
+    ) -> some View {
         let planned = block.planned == true
         let cancelled = block.cancelled == true
         let exam = block.kind == .exam && !cancelled
@@ -89,9 +91,10 @@ extension TimetableScreen {
         let current = isCurrent(block)
         let tint = Color(hex: block.color)
         let shape = RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
-        let tagged = exam && !narrow
         let snapped = block.grid.map { $0.startTime != block.startTime || $0.endTime != block.endTime } ?? false
-        let footerLines = narrow ? 0 : (snapped && block.usualRoom != nil ? 2 : 1)
+        let compactNotice = !narrow && snapped && block.usualRoom != nil
+        let tagged = exam && !narrow && !compactNotice
+        let opensExam = exam && (narrow || snapped || block.usualRoom != nil)
         let content = VStack(alignment: .leading, spacing: BlockText.spacing) {
             if tagged {
                 HStack(spacing: 3) {
@@ -104,22 +107,34 @@ extension TimetableScreen {
                 }
                 .font(BlockText.titleFont)
             }
-            Text(block.title)
-                .strikethrough(cancelled)
+            if compactNotice {
+                HStack(spacing: BlockText.spacing) {
+                    Image(systemName: "mappin")
+                        .foregroundStyle(Theme.warn)
+                    Text(block.title).lineLimit(1)
+                }
                 .font(BlockText.titleFont)
-                .lineLimit(BlockText.titleLines(height: height, tagged: tagged, footerLines: footerLines))
+                .layoutPriority(1)
+            } else {
+                Text(block.title)
+                    .strikethrough(cancelled)
+                    .font(BlockText.titleFont)
+                    .lineLimit(BlockText.titleLines(height: height, tagged: tagged, footer: !narrow))
+            }
             if !narrow {
                 Spacer(minLength: 0)
                 footer(block, planned: planned, cancelled: cancelled, snapped: snapped)
                     .font(BlockText.roomFont)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .layoutPriority(compactNotice ? 1 : 0)
             }
         }
         .foregroundStyle(cancelled ? Theme.muted : Theme.courseInk(tint))
         .padding(BlockText.padding)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: height)
+        .frame(height: height, alignment: .topLeading)
+        .clipShape(shape)
         .background {
             if cancelled {
                 shape.fill(Theme.mix(Theme.muted, 0.10, into: Theme.surface))
@@ -140,7 +155,12 @@ extension TimetableScreen {
         .contentShape(shape)
         .padding(.horizontal, Theme.space1)
         return Group {
-            if let id = block.courseId {
+            if opensExam {
+                Button { openExam(block) } label: { content }
+                    .buttonStyle(PressableStyle())
+                    .courseZoomSource(block.key)
+                    .accessibilityLabel(Text(TimetableExamSelection(block: block).accessibilityText))
+            } else if let id = block.courseId {
                 NavigationLink(value: CourseRoute(id: id, zoom: block.key)) { content }
                     .buttonStyle(PressableStyle())
                     .courseZoomSource(block.key)
@@ -151,7 +171,6 @@ extension TimetableScreen {
         .sessionMarks(block)
     }
 
-    /// An exam can need its actual times and a room notice together.
     @ViewBuilder
     private func footer(_ block: Occurrence, planned: Bool, cancelled: Bool, snapped: Bool) -> some View {
         if planned {
@@ -160,12 +179,10 @@ extension TimetableScreen {
             Text(t("common.noClass"))
         } else if snapped {
             Text("\(Self.clock(block.startTime))–\(Self.clock(block.endTime))").monospacedDigit()
-        } else if block.usualRoom == nil {
-            Text(BlockText.firstRoom(block.room))
-        }
-        if let usual = block.usualRoom {
+        } else if block.usualRoom != nil {
             Tag(text: block.room, ink: Theme.warn, fill: Theme.warnSoft, fitsWidth: true)
-                .accessibilityLabel("\(block.room), \(t("timetable.notTheUsualRoom", ["room": usual]))")
+        } else {
+            Text(BlockText.firstRoom(block.room))
         }
     }
 

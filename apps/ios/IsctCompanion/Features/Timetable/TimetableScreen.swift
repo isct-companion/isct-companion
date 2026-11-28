@@ -13,6 +13,7 @@ struct TimetableScreen: View {
     private var week: TimetablePage? { model.timetableWeeks[monday] }
     @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
     @State private var showsPicker = false
+    @State private var examDetails: TimetableExamSelection?
     @State private var dragOffset: CGFloat = 0
     @State private var gridWidth: CGFloat = 390
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -105,6 +106,13 @@ struct TimetableScreen: View {
             WeekPicker(year: year, monday: monday) { picked in
                 withAnimation(Motion.base(reduceMotion)) { show(picked) }
                 showsPicker = false
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $examDetails) { selection in
+            TimetableExamDetails(selection: selection) { id in
+                examDetails = nil
+                navigator.push(CourseRoute(id: id, zoom: selection.block.key))
             }
             .presentationDetents([.medium, .large])
         }
@@ -322,7 +330,9 @@ struct TimetableScreen: View {
                         let bottom = axis.offset(block.grid?.endTime ?? block.endTime) * rowHeight
                         let lanes = CGFloat(block.grid?.lanes ?? 1)
                         let width = column.size.width / lanes
-                        blockView(block, height: max(bottom - top - 4, 24), narrow: lanes > 1)
+                        blockView(block, height: max(bottom - top - 4, 24), narrow: lanes > 1) {
+                            examDetails = TimetableExamSelection(block: $0)
+                        }
                             .frame(width: width)
                             // Placed by layout, not by offset, so where a block
                             // is drawn is where it answers a tap.

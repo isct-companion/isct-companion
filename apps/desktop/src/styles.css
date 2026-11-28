@@ -508,6 +508,17 @@ summary,
   font-weight: var(--type-block-weight);
   line-height: 1.35;
 }
+.ttBlockCompactNotice b {
+  -webkit-line-clamp: 1;
+}
+.ttBlock .ttRoomNotice {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: var(--space-1);
+  color: var(--warn);
+  vertical-align: -0.1em;
+}
 .ttBlock span,
 .ttBlock small {
   font-size: calc(var(--type-block-size) * var(--text));

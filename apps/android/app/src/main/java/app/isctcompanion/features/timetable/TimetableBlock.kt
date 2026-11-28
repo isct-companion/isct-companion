@@ -1,7 +1,5 @@
 package app.isctcompanion.features.timetable
 
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -17,8 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +77,7 @@ internal fun Block(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
+    var showsExam by remember(block.key) { mutableStateOf(false) }
     // Core's grid: a block timed inside periods fills the periods it
     // touches, and overlapping blocks sit side by side.
     val grid = block.grid
@@ -87,6 +90,10 @@ internal fun Block(
     val cancelled = block.cancelled == true
     val exam = block.kind == OccurrenceKind.EXAM && !cancelled
     val quiz = exam && block.quiz == true
+    val snapped = grid != null && (grid.startTime != block.startTime || grid.endTime != block.endTime)
+    val usual = block.usualRoom
+    val compactNotice = lanes == 1 && snapped && usual != null
+    val details = if (exam && (lanes > 1 || snapped || usual != null)) examDetails(block) else null
     val tint = courseColor(block.color)
     val surface = Theme.colors.surface
     val shape = RoundedCornerShape(Theme.radiusBlock)
@@ -127,18 +134,25 @@ internal fun Block(
                     },
                 )
                 .combinedClickable(
-                    enabled = id != null || !planned,
-                    onClick = { id?.let { navigator.openCourse(it, block.key) } },
+                    enabled = details != null || id != null || !planned,
+                    onClick = {
+                        if (details != null) showsExam = true
+                        else id?.let { navigator.openCourse(it, block.key) }
+                    },
                     onLongClick = if (state == null) null else ({
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menu = true
                     }),
                 )
+                .then(
+                    if (details == null) Modifier
+                    else Modifier.clearAndSetSemantics { contentDescription = details.accessibilityText },
+                )
                 .padding(Theme.space2),
         ) {
             val style = MaterialTheme.typography.labelSmall
-            // An exam or quiz names itself first, so even a short block says what it is.
-            if (exam) {
+            // Full-width exams with room for a heading use the exam or quiz tag.
+            if (exam && lanes == 1 && !compactNotice) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     ExamTag(quiz, tint)
                     if (block.sourceChanged == true) {
@@ -146,17 +160,27 @@ internal fun Block(
                     }
                 }
             }
-            Text(
-                block.title, style = style, fontWeight = FontWeight.SemiBold, color = ink,
-                textDecoration = if (cancelled) TextDecoration.LineThrough else null,
-                maxLines = if (lanes > 1) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(Theme.space1),
+            ) {
+                if (compactNotice) {
+                    val size = with(LocalDensity.current) { style.fontSize.toDp() }
+                    Icon(Icons.Rounded.LocationOn, null, tint = Theme.colors.warn, modifier = Modifier.size(size))
+                }
+                Text(
+                    block.title, style = style, fontWeight = FontWeight.SemiBold, color = ink,
+                    textDecoration = if (cancelled) TextDecoration.LineThrough else null,
+                    maxLines = when {
+                        compactNotice -> 1
+                        lanes > 1 -> Int.MAX_VALUE
+                        else -> 4
+                    },
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             // Side by side there is room for the title only.
             if (lanes == 1) {
-                // An exam can need its actual times and a room notice together.
-                val snapped = grid != null && (grid.startTime != block.startTime || grid.endTime != block.endTime)
-                val usual = block.usualRoom
                 val line = when {
                     planned -> t("timetable.planned")
                     cancelled -> t("common.noClass")
@@ -169,12 +193,9 @@ internal fun Block(
                         line, style = style, fontWeight = FontWeight.SemiBold, color = ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                }
-                if (usual != null) {
-                    val note = t("timetable.notTheUsualRoom", "room" to usual)
+                } else if (usual != null) {
                     Tag(
                         block.room, color = Theme.colors.warn, soft = Theme.colors.warnSoft,
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = "${block.room}, $note" },
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -207,6 +228,18 @@ internal fun Block(
                 )
             }
         }
+    }
+    if (showsExam && details != null) {
+        TimetableExamDialog(
+            details,
+            dismiss = { showsExam = false },
+            openCourse = id?.let { courseId ->
+                {
+                    showsExam = false
+                    navigator.openCourse(courseId, block.key)
+                }
+            },
+        )
     }
 }
 
