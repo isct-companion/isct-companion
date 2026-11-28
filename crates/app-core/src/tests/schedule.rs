@@ -2571,8 +2571,13 @@ fn exam_room_notices_follow_published_rooms_and_the_session_status() {
     assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("W2-401 / M-278"));
 
     data["courses"][0]["meetings"].as_array_mut().unwrap().pop();
-    data["courses"][0]["meetings"][0]["room"] = json!("W2-401,402");
-    assert!(fluid_on(&data).usual_room.is_none());
+    for usual_rooms in ["W2-401,402", "W2-401／W2-402", "W2-401；W2-402"] {
+        data["courses"][0]["meetings"][0]["room"] = json!(usual_rooms);
+        assert!(
+            fluid_on(&data).usual_room.is_none(),
+            "the usual rooms match the published exam rooms: {usual_rooms}"
+        );
+    }
     data["courses"][0]["meetings"][0]["room"] = json!("");
     assert!(fluid_on(&data).usual_room.is_none());
 

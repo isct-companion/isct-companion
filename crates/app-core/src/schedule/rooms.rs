@@ -7,16 +7,16 @@ use unicode_normalization::UnicodeNormalization;
 /// The rooms one string names, each in one spelling: NFKC, no whitespace,
 /// upper case, one kind of hyphen. A bare `109` after `S8-108` is `S8-109`.
 fn rooms(raw: &str) -> Vec<String> {
+    let normalized: String = raw
+        .nfkc()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| match c {
+            '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
+            c => c.to_ascii_uppercase(),
+        })
+        .collect();
     let mut out: Vec<String> = Vec::new();
-    for segment in raw.split([',', '、', '，', '/', ';', '・']) {
-        let room: String = segment
-            .nfkc()
-            .filter(|c| !c.is_whitespace())
-            .map(|c| match c {
-                '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
-                c => c.to_ascii_uppercase(),
-            })
-            .collect();
+    for room in normalized.split([',', '、', '/', ';', '・']) {
         if room.is_empty() {
             continue;
         }
@@ -30,7 +30,7 @@ fn rooms(raw: &str) -> Vec<String> {
             {
                 out.push(format!("{building}-{room}"))
             }
-            _ => out.push(room),
+            _ => out.push(room.to_owned()),
         }
     }
     out
