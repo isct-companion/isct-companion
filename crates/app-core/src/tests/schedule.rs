@@ -2534,7 +2534,10 @@ fn exam_room_notices_follow_published_rooms_and_the_session_status() {
     assert!(logic.usual_room.is_none());
 
     let mut planned = data.clone();
-    planned["memberships"][0]["hidden"] = json!(true);
+    planned["memberships"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["courseId"] != "fluid");
     planned["planItems"] = json!([{"id":"fluid-plan","courseId":"fluid","termId":"2026-3Q"}]);
     let mut link = super::exams::linked_exam_override(
         &planned,
