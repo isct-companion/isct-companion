@@ -36,7 +36,7 @@ fn rooms(raw: &str) -> Vec<String> {
     out
 }
 
-/// The course's usual rooms, when `exam_room` names a room none of them is.
+/// The course's usual rooms if any of the exam rooms is outside that set.
 /// `None` when the exam has no room, the course has none to compare with, or
 /// every room of the exam is one the course meets in.
 pub(super) fn usual_room_if_elsewhere(exam_room: &str, usual: &[&str]) -> Option<String> {

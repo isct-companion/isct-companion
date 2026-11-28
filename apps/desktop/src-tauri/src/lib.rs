@@ -57,12 +57,12 @@ mod school_webkit;
 mod school_windows;
 mod secrets;
 #[cfg(target_os = "macos")]
+mod traffic_lights_macos;
+#[cfg(target_os = "macos")]
 mod widgets_macos;
 mod window_close;
 #[cfg(target_os = "macos")]
 mod window_close_macos;
-#[cfg(target_os = "macos")]
-mod traffic_lights_macos;
 #[cfg(target_os = "windows")]
 mod window_close_windows;
 mod workspaces;
@@ -499,7 +499,7 @@ pub fn run() {
                 .authorized_providers()
                 .unwrap_or_default();
             app.manage(
-                cloud_sync::CloudSync::new(app_data_dir.join("cloud-sync.json"), &authorized)
+                cloud_sync::CloudSync::new(app_data_dir.join("cloud-sync.sqlite"), &authorized)
                     .map_err(std::io::Error::other)?,
             );
             core_ports::runtime(app.handle())

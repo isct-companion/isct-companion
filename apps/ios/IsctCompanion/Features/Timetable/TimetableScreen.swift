@@ -1,8 +1,7 @@
 import IsctCore
 import SwiftUI
-import TipKit
 
-/// 時間割: a dated week. Blocks come from Core's `ScheduleView` for
+/// 時間割: a dated week. Blocks come from Core's `TimetablePage` for
 /// Monday–Friday, whatever quarter the week is in; the title opens a picker
 /// that names each week's quarter (`TimetableYear`). A long press marks one
 /// session as an exam, a quiz or 休講 (choosing the checked mark again makes
@@ -11,34 +10,56 @@ struct TimetableScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
     @State private var monday = TimetableScreen.monday(of: AppClock.now)
-    private var week: ScheduleView? { model.timetableWeeks[monday] }
-    @State private var year: TimetableYear?
+    private var week: TimetablePage? { model.timetableWeeks[monday] }
+    @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
     @State private var showsPicker = false
     @State private var dragOffset: CGFloat = 0
     @State private var gridWidth: CGFloat = 390
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.exportCalendar) private var exportCalendar
 
     /// Core's equal-row axis for the shown week.
-    @State private var axis: TimetableAxis?
+    private var axis: TimetableAxis? { week?.axis ?? model.lastTimetableAxis }
     @State private var gridHeight: CGFloat = 600
+    @State private var headerHeight: CGFloat = 0
+    @State private var weekdayRowHeight: CGFloat = 0
 
     /// Period rows share the height the screen leaves, so the week fits
     /// without scrolling (with a floor for very short windows).
-    private var rowHeight: CGFloat {
-        max(Self.minimumRow, ((gridHeight - Self.dayHeaderHeight) / CGFloat(axis?.length ?? 12.5)).rounded(.down))
+    private func rowHeight(_ axis: TimetableAxis?) -> CGFloat {
+        max(Self.minimumRow, ((gridHeight - gridHeaderHeight) / CGFloat(axis?.length ?? 12.5)).rounded(.down))
     }
+
+    /// The page at least as tall as the header over a week at the row floor,
+    /// so a short window (split view, a large text size) scrolls to the last
+    /// period instead of cutting it off. Built from the floor, not the drawn
+    /// grid, so the page's height never feeds back into the rows.
+    private func pageHeight(_ window: CGFloat) -> CGFloat {
+        let floor = gridHeaderHeight + Self.minimumRow * CGFloat(axis?.length ?? 12.5)
+        return max(window, headerHeight + Theme.space6 + floor + Theme.space4)
+    }
+
     private static let minimumRow: CGFloat = 30
-    /// Weekday letters and date circles above the columns, plus their gap.
-    private static let dayHeaderHeight: CGFloat = 54
+    /// Budget for the weekday row and its gap, growing with Dynamic Type.
+    private var gridHeaderHeight: CGFloat {
+        max(54, weekdayRowHeight + Theme.space3)
+    }
 
     var body: some View {
         let weekRevision = model.timetableWeeks.revision
-        // A scroll view only for the pull that refreshes from the school;
-        // the page is one screen tall and never scrolls.
+        // A scroll view for the pull that refreshes from the school; the page
+        // is one screen tall and scrolls only past the row floor.
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.space6) {
-                header
+                let thisWeek = Self.monday(of: AppClock.now)
+                TimetableHeader(
+                    monday: monday,
+                    year: year,
+                    exportTerm: shownTerm,
+                    atThisWeek: monday == thisWeek,
+                    openPicker: { showsPicker = true },
+                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } }
+                )
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
                     .frame(maxHeight: .infinity, alignment: .top)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -51,7 +72,7 @@ struct TimetableScreen: View {
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, Theme.space4)
-            .containerRelativeFrame(.vertical, alignment: .top)
+            .containerRelativeFrame(.vertical, alignment: .top) { window, _ in pageHeight(window) }
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .refreshable { model.refreshFromSchool() }
@@ -66,26 +87,18 @@ struct TimetableScreen: View {
         }
         .onAppear {
             model.syncHint(.open(view: .timetable))
-            if axis == nil { axis = model.lastTimetableAxis }
         }
-        .task(id: "\(monday.timeIntervalSince1970)-\(weekRevision)-\(model.today?.term ?? "")") { [monday] in
+        .task(id: "\(monday.timeIntervalSince1970)-\(weekRevision)") { [monday] in
             guard self.monday == monday, model.timetableWeeks.revision == weekRevision else { return }
             guard let loaded = await model.week(starting: monday), !Task.isCancelled else { return }
-            let blocks = loaded.agendas.flatMap(\.occurrences).filter { [.course, .exam].contains($0.kind) }
-            let earliest = blocks.map(\.startTime).min { TimetableAxis.minutes($0) < TimetableAxis.minutes($1) }
-            let latest = blocks.map(\.endTime).max { TimetableAxis.minutes($0) < TimetableAxis.minutes($1) }
-            let shape = await model.timetableAxis(earliest: earliest, latest: latest)
-            guard !Task.isCancelled, self.monday == monday, model.timetableWeeks.revision == weekRevision else { return }
-            if let shape {
-                axis = shape
-                model.lastTimetableAxis = shape
-            }
+            guard self.monday == monday, model.timetableWeeks.revision == weekRevision else { return }
+            model.lastTimetableAxis = loaded.axis
             guard let number = await model.academicYear(of: monday),
-                year?.year != number || year?.quarters.isEmpty == true
+                year?.year != number || yearSnapshot?.revision != weekRevision || year?.quarters.isEmpty == true
             else { return }
             let calendar = await model.timetableYear(number)
             if !Task.isCancelled, self.monday == monday, model.timetableWeeks.revision == weekRevision, let calendar {
-                year = calendar
+                yearSnapshot = (calendar, weekRevision)
             }
         }
         .sheet(isPresented: $showsPicker) {
@@ -97,124 +110,13 @@ struct TimetableScreen: View {
         }
     }
 
-    // MARK: Header
+    private var year: TimetableYear? { yearSnapshot?.calendar }
 
-    /// The week chip on its own row, free to take the full width, with the
-    /// quarter's calendar export; below it the date range, the previous and
-    /// next week, and 今日. Swiping the grid turns weeks too, and a long press
-    /// on the 時間割 tab exports as a shortcut.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Theme.space3) {
-            HStack(spacing: Theme.space4) {
-                Button {
-                    showsPicker = true
-                } label: {
-                    // A chip, so the line reads as the way into the week picker.
-                    Label(subtitle, systemImage: "calendar")
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, Theme.space5)
-                        .padding(.vertical, 5)
-                        .background(Theme.accentSoft, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(t("timetable.chooseAWeek"))
-                Spacer(minLength: 0)
-                exportMenu
-            }
-            HStack(alignment: .center) {
-                Button {
-                    showsPicker = true
-                } label: {
-                    Text(range)
-                        .font(.largeTitle.bold().monospacedDigit())
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .countingFigure(monday, down: false)
-                }
-                .buttonStyle(.plain)
-                // Over the grid rather than above it, so the week keeps its height.
-                .popoverTip(TimetableMarkTip(), arrowEdge: .top)
-                Spacer(minLength: Theme.space4)
-                weekButton(-1, symbol: "chevron.backward", label: t("today.previousWeek"))
-                weekButton(1, symbol: "chevron.forward", label: t("today.nextWeek"))
-                todayButton
-            }
-        }
-        .padding(.top, Theme.space6)
-    }
-
-    private var range: String {
-        let friday = Calendar.tokyo.date(byAdding: .day, value: 4, to: monday) ?? monday
-        return "\(short(monday)) – \(short(friday))"
-    }
-
-    /// "2026年度 · 3Q 第 2 週", from Core's week list; between quarters, 休み.
-    private var subtitle: String {
-        guard let year else { return t("common.timetable") }
-        let label = year.weeks.first { $0.monday == AppModel.civil(monday) }.flatMap { WeekPicker.label($0, in: year) }
-        return [t("timetable.academicYear", ["year": String(year.year)]), label].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func short(_ date: Date) -> String {
-        let parts = Calendar.tokyo.dateComponents([.month, .day], from: date)
-        return "\(parts.month ?? 0)/\(parts.day ?? 0)"
-    }
-
-    /// The shown week's quarter, or this quarter between quarters.
+    /// The shown week's quarter, once its year reflects the current weeks;
+    /// none between quarters.
     private var shownTerm: String? {
-        year?.weeks.first { $0.monday == AppModel.civil(monday) }?.term ?? week?.term
-    }
-
-    /// 今日 rests while this week is shown, which doubles as "you are here".
-    private var todayButton: some View {
-        let thisWeek = TimetableScreen.monday(of: AppClock.now)
-        let atThisWeek = monday == thisWeek
-        return Button {
-            withAnimation(Motion.base(reduceMotion)) { show(thisWeek) }
-        } label: {
-            Text(t("common.today"))
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, Theme.space8)
-                .frame(height: 40)
-        }
-        .buttonStyle(CapsuleButtonStyle(level: .secondary))
-        .disabled(atThisWeek)
-        .opacity(atThisWeek ? 0.35 : 1)
-        .accessibilityLabel(t("timetable.backToThisWeek"))
-    }
-
-    /// The week before or after, turned as a swipe turns it.
-    private func weekButton(_ step: Int, symbol: String, label: String) -> some View {
-        Button {
-            turn(step)
-        } label: {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .frame(width: 40, height: 40)
-        }
-        .buttonStyle(CapsuleButtonStyle(level: .secondary))
-        .accessibilityLabel(label)
-    }
-
-    /// The shown quarter as an .ics, as the 時間割 tab's long press offers it.
-    @ViewBuilder private var exportMenu: some View {
-        if shownTerm ?? model.today?.term != nil {
-            Menu {
-                Button(t("common.coursesOnly"), systemImage: "calendar") { exportCalendar(.courses) }
-                Button(t("common.coursesWeeklyEvents"), systemImage: "calendar.badge.plus") { exportCalendar(.coursesAndEvents) }
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .accessibilityLabel(t("common.exportICS"))
-        }
+        guard yearSnapshot?.revision == model.timetableWeeks.revision else { return nil }
+        return year?.weeks.first { $0.monday == AppModel.civil(monday) }?.term
     }
 
     private func shift(_ weeks: Int) {
@@ -307,18 +209,36 @@ struct TimetableScreen: View {
     private static let columnSpacing: CGFloat = 3
     private static let periodWidth: CGFloat = 26
 
-    private func grid(_ start: Date, week: ScheduleView?) -> some View {
+    private func grid(_ start: Date, week: TimetablePage?) -> some View {
+        let axis = week?.axis ?? self.axis
+        let rowHeight = self.rowHeight(axis)
         let height = rowHeight * CGFloat(axis?.length ?? 12.5)
         let days = days(from: start)
         return VStack(spacing: Theme.space3) {
+            // The weekday group steps to the weeks a swipe turns to. The
+            // pager hides its neighbours from accessibility.
             HStack(spacing: Self.columnSpacing) {
                 Color.clear.frame(width: Self.periodWidth, height: 1)
                 ForEach(days, id: \.self) { day in dayHeader(day).frame(maxWidth: .infinity) }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if start == monday { weekdayRowHeight = height }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(weekDateRange(from: start))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: turn(1)
+                case .decrement: turn(-1)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: Text(t("today.previousWeek"))) { turn(-1) }
+            .accessibilityAction(named: Text(t("today.nextWeek"))) { turn(1) }
             HStack(alignment: .top, spacing: Self.columnSpacing) {
-                periodColumn.frame(width: Self.periodWidth, height: height, alignment: .top)
+                periodColumn(axis, rowHeight: rowHeight).frame(width: Self.periodWidth, height: height, alignment: .top)
                 ForEach(days, id: \.self) { day in
-                    dayColumn(day, week: week).frame(maxWidth: .infinity).frame(height: height)
+                    dayColumn(day, week: week, axis: axis, rowHeight: rowHeight).frame(maxWidth: .infinity).frame(height: height)
                 }
             }
         }
@@ -341,7 +261,7 @@ struct TimetableScreen: View {
 
     /// Period numbers at their rows; each block's start time under its first
     /// period and its end time under its last.
-    private var periodColumn: some View {
+    private func periodColumn(_ axis: TimetableAxis?, rowHeight: CGFloat) -> some View {
         ZStack(alignment: .top) {
             ForEach(axis?.rows ?? [], id: \.top) { row in
                 if let periods = row.periods, periods.count == 2 {
@@ -374,15 +294,15 @@ struct TimetableScreen: View {
             .minimumScaleFactor(0.8)
     }
 
-    private func agenda(_ day: Date, in week: ScheduleView?) -> DatedAgenda? {
+    private func agenda(_ day: Date, in week: TimetablePage?) -> DatedAgenda? {
         let civil = AppModel.civil(day)
         return week?.agendas.first { $0.date == civil }
     }
 
-    private func dayColumn(_ day: Date, week: ScheduleView?) -> some View {
+    private func dayColumn(_ day: Date, week: TimetablePage?, axis: TimetableAxis?, rowHeight: CGFloat) -> some View {
         let agenda = agenda(day, in: week)
         let today = AppClock.isToday(day)
-        let blocks = (agenda?.occurrences ?? []).filter { [.course, .exam].contains($0.kind) }
+        let blocks = agenda?.occurrences ?? []
         let holiday = agenda?.noClasses == true
         let shape = RoundedRectangle(cornerRadius: Theme.radiusColumn, style: .continuous)
         // A day without classes is a flat grey column; stripes belong to the
@@ -391,7 +311,7 @@ struct TimetableScreen: View {
             shape.fill(holiday ? Theme.mix(Theme.muted, 0.08, into: Theme.surface) : Theme.surface)
             if let axis { RowRules(axis: axis, rowHeight: rowHeight).clipShape(shape) }
             if week == nil {
-                skeleton(day).clipShape(shape)
+                skeleton(day, rowHeight: rowHeight).clipShape(shape)
             }
             if let axis {
                 GeometryReader { column in
@@ -418,7 +338,7 @@ struct TimetableScreen: View {
 
     /// Grey stand-ins for a week not read yet, two blocks a day at rows that
     /// shift by weekday so the grid does not read as a real timetable.
-    private func skeleton(_ day: Date) -> some View {
+    private func skeleton(_ day: Date, rowHeight: CGFloat) -> some View {
         let weekday = Calendar.tokyo.component(.weekday, from: day)
         return ZStack(alignment: .topLeading) {
             ForEach([weekday % 3 * 2, weekday % 3 * 2 + 4], id: \.self) { row in
@@ -433,7 +353,6 @@ struct TimetableScreen: View {
         .transition(.opacity)
         .accessibilityHidden(true)
     }
-
 
     func isCurrent(_ block: Occurrence) -> Bool {
         guard let today = model.today, today.phase == .inClass, let hero = today.hero else { return false }

@@ -160,6 +160,7 @@ fun Tag(
     onSolid: Color = Theme.onSolid,
     counting: Boolean = false,
     modifier: Modifier = Modifier,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val shape = RoundedCornerShape(Theme.radiusChip)
     val box = modifier
@@ -181,7 +182,10 @@ fun Tag(
     if (counting) {
         CountingText(text, box, style = style, color = tone, fontWeight = FontWeight.SemiBold)
     } else {
-        Text(text, style = style, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 1, modifier = box)
+        Text(
+            text, style = style, fontWeight = FontWeight.SemiBold, color = tone,
+            maxLines = 1, overflow = overflow, modifier = box,
+        )
     }
 }
 
@@ -340,6 +344,7 @@ fun ActionButton(
     icon: ImageVector? = null,
     danger: Boolean = false,
     enabled: Boolean = true,
+    maxLines: Int = 1,
 ) {
     val colors = Theme.colors
     val role = if (danger) colors.danger else colors.accent
@@ -359,7 +364,7 @@ fun ActionButton(
             .alpha(if (enabled) 1f else 0.35f),
     ) {
         icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(18.dp)) }
-        Text(title, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = ink, fontWeight = FontWeight.SemiBold, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 

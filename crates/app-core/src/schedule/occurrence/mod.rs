@@ -1,5 +1,8 @@
-pub use super::profile_validation::validate_academic_profile;
-pub use planning::{planning_week, CourseConflict, EventCarryOver, PlanningDay, PlanningWeek};
+pub(crate) use super::profile_validation::validate_academic_profile;
+pub(crate) use planning::planning_week;
+pub use planning::PlanningWeek;
+#[cfg(feature = "ts")]
+pub(crate) use {planning::CourseConflict, planning::EventCarryOver, planning::PlanningDay};
 
 use super::SchoolReads;
 use std::collections::{HashMap, HashSet};
@@ -91,9 +94,9 @@ pub struct Occurrence {
     /// exam timetable; the block keeps the user's values until they choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_changed: Option<bool>,
-    /// Set on an exam from the exam timetable held in a room other than the
-    /// ones its course meets in: those usual rooms, joined by ` / `. The
-    /// block's `room` is the exam's.
+    /// The course's usual rooms, joined by ` / `, when an exam from the
+    /// exam timetable takes place elsewhere. Absent on planned or cancelled
+    /// blocks. The block's `room` gives the actual exam rooms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usual_room: Option<String>,
     /// Where the block sits on the period grid, when that differs from its
@@ -125,8 +128,8 @@ pub struct GridSlot {
 
 pub(crate) struct CourseSlot<'a> {
     pub course_id: &'a str,
-    pub start_time: &'a str,
-    pub end_time: &'a str,
+    pub(crate) start_time: &'a str,
+    pub(crate) end_time: &'a str,
     pub room: &'a str,
 }
 
@@ -162,33 +165,33 @@ impl Occurrence {
             }))
     }
 
-    pub fn course_ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn course_ids(&self) -> impl Iterator<Item = &str> {
         self.course_slots().map(|slot| slot.course_id)
     }
 }
 
+#[cfg(any(test, feature = "agent"))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub enum ScheduleProblemKind {
+pub(crate) enum ScheduleProblemKind {
     CourseMeeting,
     ScheduleOverride,
 }
 
+#[cfg(any(test, feature = "agent"))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub struct ScheduleProblem {
-    pub kind: ScheduleProblemKind,
-    pub id: String,
-    pub title: String,
-    pub message: String,
+pub(crate) struct ScheduleProblem {
+    pub(crate) kind: ScheduleProblemKind,
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) message: String,
 }
 
 #[derive(Clone, Debug)]
-pub struct AgendaOptions {
+pub(crate) struct AgendaOptions {
     pub include_personal: bool,
-    pub include_cancelled_courses: bool,
+    pub(crate) include_cancelled_courses: bool,
     pub courses: Option<Arc<[Value]>>,
     pub events: Option<Vec<Value>>,
 }
@@ -198,7 +201,7 @@ mod planning;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub struct CourseTimeline {
+pub(crate) struct CourseTimeline {
     pub last_started: Option<String>,
     pub next: Option<String>,
     pub class_at: Option<String>,
@@ -217,7 +220,7 @@ impl Default for AgendaOptions {
 
 /// The course's meetings around `now` across every quarter it belongs to, so a
 /// 3Q–4Q course keeps its class times when the quarter changes.
-pub fn course_timeline(
+pub(crate) fn course_timeline(
     workspace: &Value,
     school: &SchoolReads,
     course_id: &str,
@@ -286,7 +289,7 @@ pub fn course_timeline(
 /// Courses on the timetable of `term`: those with a live membership or plan
 /// item there. A course running 3Q–4Q is one course (its `termId` is where it
 /// was added) with a row in each quarter.
-pub fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Value> {
+pub(crate) fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Value> {
     let clock = teaching_periods(workspace).unwrap_or_default();
     let ids: HashSet<&str> = placements(workspace)
         .filter(|row| text(row, "termId") == Some(term))
@@ -549,17 +552,12 @@ impl<'a> CourseSessions<'a> {
                     .as_deref()
                     .is_some_and(|id| official.contains(id))
         });
+        let published_start = blocks.len();
         blocks.extend(
             published
                 .iter()
                 .filter(|exam| exam.date == date)
-                .filter_map(|exam| published_block(exam, include_cancelled))
-                .map(|mut block| {
-                    if block.kind == OccurrenceKind::Exam {
-                        block.usual_room = self.usual_room_if_elsewhere(&block);
-                    }
-                    block
-                }),
+                .filter_map(|exam| published_block(exam, include_cancelled)),
         );
         for block in &mut blocks {
             block.term_id = Some(self.term.into());
@@ -568,6 +566,14 @@ impl<'a> CourseSessions<'a> {
                 .as_deref()
                 .is_some_and(|id| !self.enrolled.contains(id))
                 .then_some(true);
+        }
+        for block in &mut blocks[published_start..] {
+            if block.kind == OccurrenceKind::Exam
+                && block.planned != Some(true)
+                && block.cancelled != Some(true)
+            {
+                block.usual_room = self.usual_room_if_elsewhere(block);
+            }
         }
         if !include_cancelled {
             blocks.retain(|block| block.cancelled != Some(true));
@@ -668,7 +674,7 @@ pub(crate) fn personal_occurrences(
     Ok(events
         .iter()
         .filter(|event| visible(event) && occurs_on_weekday(event, day))
-        .map(|event| personal_occurrence(event, date, date))
+        .filter_map(|event| personal_occurrence(event, date, date))
         .collect())
 }
 
@@ -678,9 +684,14 @@ fn occurs_on_weekday(row: &Value, day: u8) -> bool {
         .is_some_and(|days| days.iter().any(|v| v.as_u64() == Some(u64::from(day))))
 }
 
-fn personal_occurrence(event: &Value, date: &str, key: impl std::fmt::Display) -> Occurrence {
+fn personal_occurrence(event: &Value, date: &str, key: impl std::fmt::Display) -> Option<Occurrence> {
     let id = text(event, "id").unwrap_or_default();
-    Occurrence {
+    let start_time = super::timing::canonical_clock(text(event, "startTime")?)?;
+    let end_time = super::timing::canonical_clock(text(event, "endTime")?)?;
+    if end_time <= start_time {
+        return None;
+    }
+    Some(Occurrence {
         key: format!("{id}-{key}"),
         id: id.into(),
         kind: OccurrenceKind::Event,
@@ -690,8 +701,8 @@ fn personal_occurrence(event: &Value, date: &str, key: impl std::fmt::Display) -
         title: text(event, "title").unwrap_or_default().into(),
         subtitle: None,
         room: text(event, "room").unwrap_or_default().into(),
-        start_time: text(event, "startTime").unwrap_or_default().into(),
-        end_time: text(event, "endTime").unwrap_or_default().into(),
+        start_time,
+        end_time,
         end_date: None,
         color: super::event_color(event),
         conflict: None,
@@ -707,12 +718,14 @@ fn personal_occurrence(event: &Value, date: &str, key: impl std::fmt::Display) -
         usual_room: None,
         grid: None,
         mark: None,
-    }
+    })
 }
 
 /// Stored user records the schedule skips or leaves unapplied. Read models
-/// stay available; shells list these so the person can repair or delete them.
-pub fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
+/// stay available; the agent lists these so the person can repair or delete
+/// them.
+#[cfg(any(test, feature = "agent"))]
+pub(crate) fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
     let mut problems = Vec::new();
     if let Ok(teaching_periods) = teaching_periods(workspace) {
         for course in array(workspace, "courses")
@@ -857,7 +870,7 @@ pub(crate) fn overlap(a: &Occurrence, b: &Occurrence) -> Result<bool, ScheduleEr
         && format!("{}T{}", b.date, b.start_time) < end_a)
 }
 
-pub fn resolve_day_agenda(
+pub(crate) fn resolve_day_agenda(
     workspace: &Value,
     school: &SchoolReads,
     term: &str,
@@ -874,11 +887,12 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
     if cancelled && !(include_cancelled && exam.mark.as_deref() == Some("cancelled")) {
         return None;
     }
-    let (id, start, end) = (
-        exam.course_id.as_ref()?,
-        exam.start_time.as_ref()?,
-        exam.end_time.as_ref()?,
-    );
+    let id = exam.course_id.as_ref()?;
+    let start = super::timing::canonical_clock(exam.start_time.as_deref()?)?;
+    let end = super::timing::canonical_clock(exam.end_time.as_deref()?)?;
+    if start >= end {
+        return None;
+    }
     Some(Occurrence {
         key: exam.key.clone(),
         id: id.clone(),
@@ -937,6 +951,10 @@ fn apply_override(
     teaching_periods: &[TeachingPeriod],
 ) -> Result<(), ScheduleError> {
     let clock = override_clock(row, teaching_periods)?;
+    let canonical = |raw| super::timing::canonical_clock(raw)
+        .ok_or_else(|| ScheduleError::InvalidInput("Override time is invalid.".into()));
+    let start = text(row, "startTime").or_else(|| clock.map(|v| v.0)).map(canonical).transpose()?;
+    let end = text(row, "endTime").or_else(|| clock.map(|v| v.1)).map(canonical).transpose()?;
     if let Some(v) = text(row, "date") {
         block.date = v.into()
     }
@@ -949,11 +967,11 @@ fn apply_override(
     if let Some(v) = text(row, "courseId") {
         block.course_id = Some(v.into())
     }
-    if let Some(v) = text(row, "startTime").or_else(|| clock.map(|v| v.0)) {
-        block.start_time = v.into()
+    if let Some(v) = start {
+        block.start_time = v
     }
-    if let Some(v) = text(row, "endTime").or_else(|| clock.map(|v| v.1)) {
-        block.end_time = v.into()
+    if let Some(v) = end {
+        block.end_time = v
     }
     block.overridden = Some(true);
     Ok(())
@@ -997,12 +1015,12 @@ fn meeting_clock(
         let parsed = NaiveTime::parse_from_str(start, "%H:%M")
             .ok()
             .zip(NaiveTime::parse_from_str(end, "%H:%M").ok());
-        if !parsed.is_some_and(|(start, end)| start < end) {
+        let Some((start, end)) = parsed.filter(|(start, end)| start < end) else {
             return Err(ScheduleError::InvalidInput(
                 "Meeting start and end times are invalid.".into(),
             ));
-        }
-        Ok((start.to_string(), end.to_string()))
+        };
+        Ok((start.format("%H:%M").to_string(), end.format("%H:%M").to_string()))
     };
     let Some(values) = meeting.get("periods").and_then(Value::as_array) else {
         return stored();
@@ -1033,7 +1051,7 @@ fn meeting_clock(
     Ok((start.into(), end.into()))
 }
 
-pub fn intensive_days(
+pub(crate) fn intensive_days(
     teaching_periods: &[TeachingPeriod],
     from: &str,
     to: &str,

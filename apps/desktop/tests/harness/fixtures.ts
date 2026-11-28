@@ -220,6 +220,7 @@ export function planningWeekFor(
     ),
   );
   return {
+    axis: DEFAULT_TIMETABLE_AXIS,
     courses: active,
     days: Array.from({ length: 7 }, (_, index) => ({
       day: index + 1,
@@ -241,19 +242,6 @@ export function lectureListFor(workspace: Workspace) {
     nextByCourse: {},
     exams: [],
     examGroups: { upcomingKeys: [], classKeys: [], endedKeys: [] },
-  };
-}
-
-export function scheduleViewFor(
-  workspace: Workspace,
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
-  return {
-    ...overviewFor(workspace),
-    agendas: [],
-    exams: [],
-    problems: [],
-    ...overrides,
   };
 }
 

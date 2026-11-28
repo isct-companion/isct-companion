@@ -6,14 +6,8 @@ import type { Alternation } from "../../lib/model";
 import { ContextMenu, Tag, type ContextAction } from "../ui";
 import { GuideTip } from "../guide";
 import { zoomFrom } from "./course-zoom";
-import {
-  axisPosition,
-  axisRows,
-  axisSpan,
-  nowPercent,
-} from "../../lib/timetable-layout";
+import { axisPosition, axisRows, nowPercent } from "../../lib/timetable-layout";
 import { jstMinutes } from "../../lib/civil-date";
-import { useScheduleQuery } from "../../platform/core-query";
 import type {
   GridSlot,
   SessionMark,
@@ -118,6 +112,7 @@ function blockHalves(
 
 export function WeekTimetable({
   days,
+  axis,
   onSelect,
   selectedId,
   now,
@@ -127,6 +122,7 @@ export function WeekTimetable({
   zoom,
 }: {
   days: DayColumn[];
+  axis?: TimetableAxis;
   onSelect?: (block: Block) => void;
   selectedId?: string;
   /** The shell clock (`useClock`); draws the now line in the column marked
@@ -142,14 +138,6 @@ export function WeekTimetable({
    * that page's title (`course-zoom`). */
   zoom?: boolean;
 }) {
-  // Every period is one row; Core places times on that axis
-  // (`timetable_axis`), widened around classes outside the teaching day.
-  const span = axisSpan(days.flatMap((column) => column.blocks));
-  const axis = useScheduleQuery<TimetableAxis>({
-    kind: "timetableAxis",
-    earliest: span.earliest ?? null,
-    latest: span.latest ?? null,
-  }).value;
   const rows = axis ? axisRows(axis) : [];
   const nowOffset =
     now && axis ? nowPercent(axis, jstMinutes(new Date(now))) : undefined;
@@ -361,12 +349,18 @@ export function WeekTimetable({
                   ) : (
                     <b>{block.title}</b>
                   )}
-                  {/* A block drawn over whole periods names its own times;
-                    a cancelled one says so instead of its room, and an exam
-                    away from the usual room shows that room, flagged. */}
+                  {/* An exam can need its actual times and a room notice together. */}
                   {cancelled ? (
                     <small className="ttRoom">{t("common.noClass")}</small>
-                  ) : exam && block.usualRoom ? (
+                  ) : snapped ? (
+                    <small className="ttRoom">
+                      {block.startTime}–{block.endTime}
+                    </small>
+                  ) : (
+                    !block.usualRoom &&
+                    block.room && <small className="ttRoom">{block.room}</small>
+                  )}
+                  {block.usualRoom && (
                     <Tag
                       tone="warn"
                       className="ttRoom ttRoomElsewhere"
@@ -376,12 +370,6 @@ export function WeekTimetable({
                     >
                       {block.room}
                     </Tag>
-                  ) : snapped ? (
-                    <small className="ttRoom">
-                      {block.startTime}–{block.endTime}
-                    </small>
-                  ) : (
-                    block.room && <small className="ttRoom">{block.room}</small>
                   )}
                   {block.alternation && (
                     <small className="ttAlternation">

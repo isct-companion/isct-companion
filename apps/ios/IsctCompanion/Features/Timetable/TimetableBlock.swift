@@ -13,11 +13,10 @@ enum BlockText {
     static let titleFont = Font.block
     static let roomFont = Font.block
 
-    /// Title lines that fit beside the tag line above and the room line
-    /// below, at least one.
-    static func titleLines(height: CGFloat, tagged: Bool, footer: Bool) -> Int {
+    /// Title lines left between the header tag and footer, at least one.
+    static func titleLines(height: CGFloat, tagged: Bool, footerLines: Int) -> Int {
         let line = UIFont.preferredFont(forTextStyle: .caption2).lineHeight
-        let taken = CGFloat((tagged ? 1 : 0) + (footer ? 1 : 0))
+        let taken = CGFloat((tagged ? 1 : 0) + footerLines)
         return max(1, Int(((height - taken * (line + spacing) - 2 * padding) / line).rounded(.down)))
     }
 
@@ -91,6 +90,8 @@ extension TimetableScreen {
         let tint = Color(hex: block.color)
         let shape = RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
         let tagged = exam && !narrow
+        let snapped = block.grid.map { $0.startTime != block.startTime || $0.endTime != block.endTime } ?? false
+        let footerLines = narrow ? 0 : (snapped && block.usualRoom != nil ? 2 : 1)
         let content = VStack(alignment: .leading, spacing: BlockText.spacing) {
             if tagged {
                 HStack(spacing: 3) {
@@ -106,10 +107,10 @@ extension TimetableScreen {
             Text(block.title)
                 .strikethrough(cancelled)
                 .font(BlockText.titleFont)
-                .lineLimit(BlockText.titleLines(height: height, tagged: tagged, footer: !narrow))
+                .lineLimit(BlockText.titleLines(height: height, tagged: tagged, footerLines: footerLines))
             if !narrow {
                 Spacer(minLength: 0)
-                bottomLine(block, planned: planned, cancelled: cancelled, exam: exam)
+                footer(block, planned: planned, cancelled: cancelled, snapped: snapped)
                     .font(BlockText.roomFont)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -150,24 +151,21 @@ extension TimetableScreen {
         .sessionMarks(block)
     }
 
-    /// 計画, 休講, an exam's room flagged when Core says it is not the
-    /// course's usual one, the real times of a block drawn over whole
-    /// periods, or the first room; every room stays on the course page.
+    /// An exam can need its actual times and a room notice together.
     @ViewBuilder
-    private func bottomLine(_ block: Occurrence, planned: Bool, cancelled: Bool, exam: Bool) -> some View {
+    private func footer(_ block: Occurrence, planned: Bool, cancelled: Bool, snapped: Bool) -> some View {
         if planned {
             Text(t("timetable.planned"))
         } else if cancelled {
             Text(t("common.noClass"))
-        } else if exam, let usual = block.usualRoom {
-            Tag(text: BlockText.firstRoom(block.room), ink: Theme.warn, fill: Theme.warnSoft)
-                .accessibilityLabel("\(block.room), \(t("timetable.notTheUsualRoom", ["room": usual]))")
-        } else if let grid = block.grid,
-            grid.startTime != block.startTime || grid.endTime != block.endTime
-        {
+        } else if snapped {
             Text("\(Self.clock(block.startTime))–\(Self.clock(block.endTime))").monospacedDigit()
-        } else {
+        } else if block.usualRoom == nil {
             Text(BlockText.firstRoom(block.room))
+        }
+        if let usual = block.usualRoom {
+            Tag(text: block.room, ink: Theme.warn, fill: Theme.warnSoft, fitsWidth: true)
+                .accessibilityLabel("\(block.room), \(t("timetable.notTheUsualRoom", ["room": usual]))")
         }
     }
 

@@ -4,11 +4,21 @@
 /// (`#[cfg(tool = "campus-printer")]`), and the page lists what the binary
 /// reports (`__ISCT_COMPANION_TOOLS__`).
 const TOOLS: &[(&str, &[&str])] = &[
-    ("campus-wifi", &["aarch64-apple-darwin", "x86_64-apple-darwin"]),
-    ("campus-vpn", &["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]),
+    (
+        "campus-wifi",
+        &["aarch64-apple-darwin", "x86_64-apple-darwin"],
+    ),
+    (
+        "campus-vpn",
+        &["aarch64-apple-darwin", "x86_64-pc-windows-msvc"],
+    ),
     (
         "campus-printer",
-        &["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"],
+        &[
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        ],
     ),
 ];
 
@@ -220,6 +230,9 @@ fn main() {
     if apple && !isolated && (os != "macos" || !debug || entitled) {
         println!("cargo::rustc-cfg=icloud");
     }
+    // `tests/school_ingest_boundaries.rs` reads a course list saved from a
+    // real account; it compiles only when its directory is given.
+    capture_gate::dir("moodle_ws_captures", "MOODLE_WS_CAPTURES");
     // Windows reads the Matrix card with LiteRT. app-ocr's build fetched the
     // pinned DLL; stage it where tauri.windows.conf.json bundles it beside
     // the executable (before tauri_build checks that the resource exists).

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -38,8 +37,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,7 +48,6 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.Occurrence
 import app.isctcompanion.core.OccurrenceKind
-import app.isctcompanion.core.ScheduleView
 import app.isctcompanion.core.SessionMark
 import app.isctcompanion.core.TimetableAxis
 import app.isctcompanion.design.Tag
@@ -67,7 +65,6 @@ internal val laneGap = 2.dp
 @Composable
 internal fun Block(
     block: Occurrence,
-    week: ScheduleView?,
     axis: TimetableAxis,
     rowHeight: Dp,
     columnWidth: Dp,
@@ -153,33 +150,32 @@ internal fun Block(
                 block.title, style = style, fontWeight = FontWeight.SemiBold, color = ink,
                 textDecoration = if (cancelled) TextDecoration.LineThrough else null,
                 maxLines = if (lanes > 1) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
             // Side by side there is room for the title only.
             if (lanes == 1) {
-                Spacer(Modifier.weight(1f))
-                // 計画, 休講, an exam's room flagged when Core says it is not
-                // the course's usual one, the times of a block drawn over
-                // whole periods, or the first room; every room stays on the
-                // course page.
-                val moved = grid != null && (grid.startTime != block.startTime || grid.endTime != block.endTime)
-                val usual = block.usualRoom.takeIf { exam && !planned }
-                if (usual != null) {
-                    val note = t("timetable.notTheUsualRoom", "room" to usual)
-                    Tag(
-                        firstRoom(block.room), color = Theme.colors.warn, soft = Theme.colors.warnSoft,
-                        modifier = Modifier.semantics { contentDescription = "${block.room}, $note" },
-                    )
-                } else {
-                    val line = when {
-                        planned -> t("timetable.planned")
-                        cancelled -> t("common.noClass")
-                        moved -> "${block.startTime.removePrefix("0")}–${block.endTime.removePrefix("0")}"
-                        else -> firstRoom(block.room)
-                    }
+                // An exam can need its actual times and a room notice together.
+                val snapped = grid != null && (grid.startTime != block.startTime || grid.endTime != block.endTime)
+                val usual = block.usualRoom
+                val line = when {
+                    planned -> t("timetable.planned")
+                    cancelled -> t("common.noClass")
+                    snapped -> "${block.startTime.removePrefix("0")}–${block.endTime.removePrefix("0")}"
+                    usual != null -> null
+                    else -> firstRoom(block.room)
+                }
+                if (line != null) {
                     Text(
                         line, style = style, fontWeight = FontWeight.SemiBold, color = ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (usual != null) {
+                    val note = t("timetable.notTheUsualRoom", "room" to usual)
+                    Tag(
+                        block.room, color = Theme.colors.warn, soft = Theme.colors.warnSoft,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = "${block.room}, $note" },
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
