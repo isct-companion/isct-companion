@@ -2494,12 +2494,20 @@ fn exam_room_notices_follow_published_rooms_and_the_session_status() {
             .collect(),
     );
     data["currentTerm"] = json!("2026-3Q");
-    data["academicCalendar"] = json!([]);
+    let calendar: Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/academic-calendar.json"
+    ))
+    .unwrap();
+    let quarter = &calendar["quarters"]["3Q"];
+    data["academicCalendar"] = json!([
+        {"id":"calendar:2026:quarter-start:3Q","academicYear":2026,"quarter":"3Q","type":"quarter-start","date":quarter["start"]},
+        {"id":"calendar:2026:quarter-end:3Q","academicYear":2026,"quarter":"3Q","type":"quarter-end","date":quarter["end"]}
+    ]);
     // Regular rooms and periods from the corresponding university syllabus entries:
     // https://syllabus.s.isct.ac.jp/courses/2026/2/0-902-321500-0-0/202601895?hl=en
     // https://syllabus.s.isct.ac.jp/courses/2026/4/0-904-342300-0-0/202602425?hl=en
     data["courses"] = json!([
-        {"id":"fluid","termId":"2026-3Q","code":"MEC.F201","title":"Fundamentals of Fluid Mechanics","meetings":[{"days":[4],"periods":[5,8],"room":"M-278"}]},
+        {"id":"fluid","termId":"2026-3Q","code":"MEC.F201","title":"Fundamentals of Fluid Mechanics","meetings":[{"days":[4],"periods":[5,6,7,8],"room":"M-278"}]},
         {"id":"logic","termId":"2026-3Q","code":"CSC.T261","title":"Logic in Computer Science","meetings":[{"days":[2,5],"periods":[5,6],"room":"S2-203"}]}
     ]);
     data["memberships"] = json!([
@@ -2508,20 +2516,12 @@ fn exam_room_notices_follow_published_rooms_and_the_session_status() {
     ]);
     let fluid_key = "2026-3Q-undergraduate-MEC.F201-final";
     let exam_on = |data: &Value, date, key| {
-        resolve_day_agenda(
-            data,
-            &SchoolReads::fixture(data),
-            "2026-3Q",
-            date,
-            AgendaOptions {
-                include_cancelled_courses: true,
-                ..Default::default()
-            },
-        )
-        .unwrap()
-        .into_iter()
-        .find(|block| block.key == key)
-        .unwrap()
+        calendar_between(data, &SchoolReads::fixture(data), date, date)
+            .unwrap()
+            .into_iter()
+            .flat_map(|agenda| agenda.occurrences)
+            .find(|block| block.key == key)
+            .unwrap()
     };
     let fluid_on = |data: &Value| exam_on(data, "2026-11-26", fluid_key);
     let fluid = fluid_on(&data);
@@ -2566,6 +2566,11 @@ fn exam_room_notices_follow_published_rooms_and_the_session_status() {
     // These are personal edits to the usual room. The published exam is unchanged.
     data["courses"][0]["meetings"][0]["room"] = json!("W2-401");
     assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("W2-401"));
+    let meetings = data["courses"][0]["meetings"].as_array_mut().unwrap();
+    meetings.push(json!({"days":[5],"periods":[5,6,7,8],"room":"M-278"}));
+    assert_eq!(fluid_on(&data).usual_room.as_deref(), Some("W2-401 / M-278"));
+
+    data["courses"][0]["meetings"].as_array_mut().unwrap().pop();
     data["courses"][0]["meetings"][0]["room"] = json!("W2-401,402");
     assert!(fluid_on(&data).usual_room.is_none());
     data["courses"][0]["meetings"][0]["room"] = json!("");
