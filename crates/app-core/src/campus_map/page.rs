@@ -754,6 +754,14 @@ impl Page {
             Selection::Entrance { entrance, .. } => Some(entrance),
             _ => None,
         };
+        // The export lists a building's entrances in no particular order:
+        // the card lists them by name, 玄関2 before 玄関10, unnamed last.
+        let names: Vec<_> = (0..record.entrances.len()).map(entrance_name).collect();
+        let mut order: Vec<usize> = (0..names.len()).collect();
+        order.sort_by(|&a, &b| match (&names[a], &names[b]) {
+            (Some(a), Some(b)) => alphanumeric_sort::compare_str(a, b),
+            (a, b) => a.is_none().cmp(&b.is_none()),
+        });
         let maps = self.preferences.maps;
         let pin = |index: usize| {
             let label = match entrance_name(index) {
@@ -769,16 +777,15 @@ impl Page {
         let maps_url = match chosen {
             Some(entrance) => pin(entrance),
             None if record.entrances.is_empty() => maps_url(maps, record.center, &place),
-            None => pin(0),
+            None => pin(order[0]),
         };
         let parent = (kind != CampusMapCardKind::Building).then(|| CampusMapPlace::Building {
             id: record.id.clone(),
         });
         let entrances = if kind == CampusMapCardKind::Building {
-            record
-                .entrances
+            order
                 .iter()
-                .enumerate()
+                .map(|&index| (index, &record.entrances[index]))
                 .map(|(index, entrance)| CampusMapEntranceRow {
                     entrance_id: entrance.id.clone(),
                     name: entrance_name(index),

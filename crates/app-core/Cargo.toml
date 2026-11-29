@@ -24,8 +24,8 @@ campus-printer = ["dep:adpt-printer", "dep:ipp", "tokio/net"]
 campus-vpn = ["dep:vpn-protocol", "adpt-isct/campus-vpn"]
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
-# floor photo uploads.
-campus-map = ["dep:flate2", "dep:hmac"]
+# floor photo uploads; `alphanumeric-sort` orders a building's entrances.
+campus-map = ["dep:flate2", "dep:hmac", "dep:alphanumeric-sort"]
 
 [dependencies]
 adpt-isct = { path = "../adpt-isct" }
@@ -72,6 +72,8 @@ prost = "0.14"
 data-encoding = "2"
 # The campus map file is gzip (`campus_map::export`).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
+# Entrance names in number order: 玄関2 before 玄関10 (`campus_map::page`).
+alphanumeric-sort = { version = "1.5", optional = true }
 futures-util = "0.3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 schemars = { version = "1.2", optional = true, features = ["chrono04"] }

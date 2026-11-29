@@ -309,7 +309,8 @@ pub struct CampusMapCard {
     pub maps_url: String,
     /// On a room's card, its building: picking it shows the building's card.
     pub building: Option<CampusMapPlace>,
-    /// On a building's card, each of its entrances in the export's order.
+    /// On a building's card, each of its entrances by name (numbers by
+    /// value), unnamed ones last.
     pub entrances: Vec<CampusMapEntranceRow>,
     /// The building to send floor photos of, unless its data is marked
     /// complete or this build cannot send them: the card offers "Upload
