@@ -295,7 +295,11 @@ jobs:
         run: cargo check -p app-ffi --features campus-map --locked
       - name: Test Core and FFI contracts
         if: needs.route.outputs.core-contracts == 'true'
-        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map --locked ${{ inputs.warm && '--no-run' || '' }}
+        env:
+          ISCT_EXAM_TIMETABLE_FIXTURE: ${{ runner.temp }}/isct-exam-timetable.json
+        run: |
+          bash crates/app-core/tests/fixtures/schedule/fetch-exam-feed.sh "$ISCT_EXAM_TIMETABLE_FIXTURE"
+          cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map --locked ${{ inputs.warm && '--no-run' || '' }}
 
   ios-syntax:
     name: Swift syntax

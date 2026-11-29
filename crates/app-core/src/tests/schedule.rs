@@ -2473,21 +2473,24 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
 }
 
 #[test]
-fn exam_room_notices_follow_published_rooms_and_the_session_status() {
-    // Two unmodified entries from Isct-Data's public 2026-3Q undergraduate feed:
-    // https://github.com/isct-companion/Isct-Data/blob/fbc21733caf08841030cb5b724d1a9693fab2240/exam/undergraduate/2026-3q.json
-    let feed: Value = serde_json::from_str(include_str!(
-        "../../tests/fixtures/schedule/exam-rooms-2026-3q.json"
-    ))
-    .unwrap();
+#[cfg(published_exam_feed)]
+fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
+    // CI prepares this input with tests/fixtures/schedule/fetch-exam-feed.sh.
+    let feed: Value =
+        serde_json::from_str(include_str!(env!("ISCT_EXAM_TIMETABLE_FIXTURE"))).unwrap();
+    let fluid_key = "2026-3Q-undergraduate-MEC.F201-final";
+    let logic_key = "2026-3Q-undergraduate-CSC.T261-final";
+    let entries = feed["entries"].as_array().unwrap();
     let mut data = workspace();
     data["exams"] = Value::Array(
-        feed["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .cloned()
-            .map(|mut exam| {
+        [fluid_key, logic_key]
+            .into_iter()
+            .map(|id| {
+                let mut exam = entries
+                    .iter()
+                    .find(|exam| exam["id"] == id)
+                    .unwrap_or_else(|| panic!("published exam {id} is missing from the fixture"))
+                    .clone();
                 exam["academicYear"] = feed["academicYear"].clone();
                 exam
             })
@@ -2514,7 +2517,6 @@ fn exam_room_notices_follow_published_rooms_and_the_session_status() {
         {"id":"fluid-member","termId":"2026-3Q","courseId":"fluid","status":"registered","evidence":{"provider":"school"}},
         {"id":"logic-member","termId":"2026-3Q","courseId":"logic","status":"registered","evidence":{"provider":"school"}}
     ]);
-    let fluid_key = "2026-3Q-undergraduate-MEC.F201-final";
     let exam_on = |data: &Value, date, key| {
         calendar_between(data, &SchoolReads::fixture(data), date, date)
             .unwrap()
@@ -2530,7 +2532,7 @@ fn exam_room_notices_follow_published_rooms_and_the_session_status() {
 
     // The user's spelling of the regular room does not change whether it matches.
     data["courses"][1]["meetings"][0]["room"] = json!("Ｓ２－２０３");
-    let logic = exam_on(&data, "2026-12-01", "2026-3Q-undergraduate-CSC.T261-final");
+    let logic = exam_on(&data, "2026-12-01", logic_key);
     assert!(logic.usual_room.is_none());
 
     let mut planned = data.clone();
@@ -2580,8 +2582,10 @@ fn exam_room_notices_follow_published_rooms_and_the_session_status() {
     }
     data["courses"][0]["meetings"][0]["room"] = json!("");
     assert!(fluid_on(&data).usual_room.is_none());
+}
 
-    // An unknown exam room never creates a notice.
+#[test]
+fn an_unknown_exam_room_does_not_show_a_usual_room() {
     assert!(super::rooms::usual_room_if_elsewhere("", &["M-278"]).is_none());
 }
 
