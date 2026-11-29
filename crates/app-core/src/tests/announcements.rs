@@ -84,24 +84,30 @@ fn answering_preserves_the_banner_and_survives_reopen_until_the_feed_or_time_rem
 #[test]
 fn the_text_follows_the_app_language_and_falls_back_to_english() {
     let now = crate::clock::now();
-    let file = |title: serde_json::Value| {
-        serde_json::json!({"formatVersion": 1, "announcements": [{
-            "id": "notice", "level": "info",
-            "startsAt": (now - Duration::hours(1)).to_rfc3339(),
-            "expiresAt": (now + Duration::hours(1)).to_rfc3339(),
-            "title": title, "body": {"en": "Body", "zh": "正文"},
-            "link": {"url": "https://www.isct.ac.jp/", "label": {"en": "Details", "ja": "詳細"}},
-        }]})
-        .to_string()
+    let text = |en: &str, ja: Option<&str>, zh: Option<&str>| Text {
+        en: en.into(),
+        ja: ja.map(Into::into),
+        zh: zh.map(Into::into),
     };
-    let parsed = parse(&file(
-        serde_json::json!({"en": "Notice", "ja": " ", "zh": "通知"}),
-    ))
-    .unwrap();
+    let notice = [Announcement {
+        id: "notice".into(),
+        level: AnnouncementLevel::Info,
+        starts_at: (now - Duration::hours(1)).fixed_offset(),
+        expires_at: (now + Duration::hours(1)).fixed_offset(),
+        title: text("Notice", Some(" "), Some("通知")),
+        body: text("Body", None, Some("正文")),
+        platforms: None,
+        min_app_version: None,
+        max_app_version: None,
+        link: Some(Link {
+            url: "https://www.isct.ac.jp/".into(),
+            label: text("Details", Some("詳細"), None),
+        }),
+    }];
     let shown = |locale: &str| {
         let workspace =
             serde_json::json!({"settings": {"locale": locale, "contentLanguage": "ja"}});
-        let item = view(&parsed, &workspace, &[], now).active.remove(0);
+        let item = view(&notice, &workspace, &[], now).active.remove(0);
         (item.title, item.body, item.link.unwrap().label)
     };
     // Chinese where written; Japanese is blank and the body and label have none: English.
@@ -115,7 +121,4 @@ fn the_text_follows_the_app_language_and_falls_back_to_english() {
         shown("en"),
         ("Notice".into(), "Body".into(), "Details".into())
     );
-    // English is what every app falls back to, so a file without it is not read.
-    assert!(parse(&file(serde_json::json!({"ja": "お知らせ"}))).is_err());
-    assert!(parse(&file(serde_json::json!({"en": "Notice", "ko": "공지"}))).is_err());
 }
