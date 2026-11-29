@@ -113,6 +113,7 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import app.isctcompanion.design.RowOrStack
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.ButtonLevel
 
@@ -294,11 +295,19 @@ fun OtpImportField(
                     // and keep a border of the same width on both. Each fills
                     // its whole touch target, so the two read as one group,
                     // taller than the scan and photo chips that follow them.
+                    // A radio circle, as on the two ways in above, says that
+                    // exactly one of the two applies.
                     FilterChip(
                         selected = selected, onClick = { path = value },
                         modifier = Modifier.height(LocalMinimumInteractiveComponentSize.current),
                         shape = RoundedCornerShape(Theme.radiusControl),
                         label = { Text(title) },
+                        leadingIcon = {
+                            RadioButton(
+                                selected, onClick = null, modifier = Modifier.size(20.dp),
+                                colors = RadioButtonDefaults.colors(selectedColor = Theme.colors.accentInk, unselectedColor = Theme.colors.muted),
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             labelColor = Theme.colors.ink,
                             selectedContainerColor = Theme.colors.accent,
