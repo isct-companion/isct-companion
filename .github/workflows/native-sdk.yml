@@ -33,6 +33,8 @@ jobs:
       - uses: ./.github/actions/rust-caches
         with:
           key: native-sdk-rust-contracts
+      - name: Prepare Isct-Data fixtures
+        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Rust contracts and lint
         run: |
           cargo test -p app-core -p app-ffi --locked -j 2

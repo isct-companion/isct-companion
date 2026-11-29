@@ -8,7 +8,7 @@ native platform adapters and the desktop MCP transport. The browser build is a r
 
 ## Development
 
-Requirements: Node.js 22+, Yarn 4 (via Corepack), Rust and the platform dependencies required by
+Requirements: Node.js 22+, Yarn 4 (via Corepack), Rust, curl and the platform dependencies required by
 Tauri.
 
 ```sh
@@ -21,6 +21,7 @@ yarn desktop:dev     # native app with the Rust backend
 Production checks and builds:
 
 ```sh
+node crates/app-core/tests/fixtures/fetch-isct-data.mjs  # verify pinned test inputs
 yarn test                              # unit + e2e suites
 yarn test:types                        # typecheck the tests
 yarn backend:test                      # Rust workspace tests
@@ -29,7 +30,8 @@ yarn backend:check
 yarn desktop:build
 ```
 
-All JavaScript/TypeScript tests live in one place; see
+See [Isct-Data fixtures](../crates/app-core/tests/fixtures/subscriptions/README.md)
+for the test data sources. All JavaScript/TypeScript tests live in one place; see
 [apps/desktop/tests/README.md](../apps/desktop/tests/README.md) for the suites, the shared harness, and the
 rule that a new test joins an existing suite rather than the file it covers.
 Behaviour that cannot be automated — a real school sign-in, a provider consent
@@ -116,8 +118,7 @@ Platform manifests and build configuration stay beside the owning app. The
 root Yarn/Cargo workspaces retain one lockfile each and the Rust build output
 remains at root `target/`. Root commands delegate to the desktop workspace.
 Generate desktop TypeScript contracts with `yarn core:types`; the exporter
-belongs to Core and does not require compiling Tauri. Subscription test data
-remains in `crates/app-core/tests/fixtures/subscriptions/`.
+belongs to Core and does not require compiling Tauri.
 
 Desktop releases build independently; platform checks continue to compile
 shared Core for iOS and Android.

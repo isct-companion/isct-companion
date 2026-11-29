@@ -45,7 +45,7 @@ const label = english;
 const DEPARTMENTS_PATH =
   "crates/app-core/tests/fixtures/subscriptions/data/2026/departments.json";
 
-type BundledDepartment = {
+type PublishedDepartment = {
   id: string;
   name: { ja?: string; en?: string };
   syllabusScope: string;
@@ -54,7 +54,7 @@ type BundledDepartment = {
   recommended: unknown[];
 };
 
-const bundled2026 = repositoryJson<{ departments: BundledDepartment[] }>(
+const published2026 = repositoryJson<{ departments: PublishedDepartment[] }>(
   DEPARTMENTS_PATH,
 );
 
@@ -68,13 +68,15 @@ const SYLLABUS_DEPARTMENTS = repositoryJson<
   }[]
 >("crates/app-core/src/course_query/departments.json");
 
-describe("the bundled undergraduate departments", () => {
-  it("matches the bundled 2026 departments and their official fields", () => {
+describe("undergraduate departments", () => {
+  it("matches the department identities in the published 2026 guide", () => {
     const shipped = SYLLABUS_DEPARTMENTS.map((department) => department.id);
-    const bundled = bundled2026.departments.map((department) => department.id);
+    const published = published2026.departments.map(
+      (department) => department.id,
+    );
     expect(shipped.length).toBeGreaterThan(0);
     expect(new Set(shipped).size).toBe(shipped.length);
-    expect([...shipped].sort()).toEqual([...bundled].sort());
+    expect([...shipped].sort()).toEqual([...published].sort());
     const scopes = SYLLABUS_DEPARTMENTS.map((department) => department.scope);
     const unitCodes = SYLLABUS_DEPARTMENTS.map(
       (department) => department.unitCode,
@@ -87,11 +89,11 @@ describe("the bundled undergraduate departments", () => {
       expect(department.name.ja, department.id).toBeTruthy();
       expect(department.name.en, department.id).toBeTruthy();
     }
-    const bundledById = new Map(
-      bundled2026.departments.map((department) => [department.id, department]),
+    const publishedById = new Map(
+      published2026.departments.map((department) => [department.id, department]),
     );
     for (const department of SYLLABUS_DEPARTMENTS) {
-      const source = bundledById.get(department.id);
+      const source = publishedById.get(department.id);
       expect(source, department.id).toBeDefined();
       expect(department.name, department.id).toEqual(source!.name);
       expect(department.unitCode, department.id).toBe(source!.unitCode);

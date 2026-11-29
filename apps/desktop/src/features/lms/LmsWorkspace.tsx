@@ -287,7 +287,6 @@ export function LmsWorkspaceBody({
     shownId,
     lessonId,
     rail,
-    railIndicator,
     goLesson,
     revealAssignment,
     recordPosition,
@@ -825,11 +824,6 @@ export function LmsWorkspaceBody({
                   aria-label={t("lms.lessons")}
                   ref={rail}
                 >
-                  <span
-                    className="lmsRailIndicator"
-                    ref={railIndicator}
-                    aria-hidden="true"
-                  />
                   {lessons.map((l, index) => {
                     const tick = (
                       <button
@@ -844,7 +838,9 @@ export function LmsWorkspaceBody({
                         onClick={() => goLesson(l.id)}
                         onDoubleClick={() => markThisClass(l.id)}
                       >
-                        {l.label}
+                        <span className="lmsRailLabel" data-label={l.label}>
+                          <span>{l.label}</span>
+                        </span>
                       </button>
                     );
                     // The tip points at the lesson the course is at, the
