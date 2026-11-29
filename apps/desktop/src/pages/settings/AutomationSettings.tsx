@@ -102,8 +102,7 @@ export function AutomationSettings({
                 task.lastRunAt,
                 locale,
                 {
-                  hour: "2-digit",
-                  minute: "2-digit",
+                  time: true,
                 },
               )}${task.lastResult ? ` · ${RESULT_KEYS[task.lastResult] ? t(RESULT_KEYS[task.lastResult]) : task.lastResult}` : ""}`
             : t("settings.automation.notRunYet");

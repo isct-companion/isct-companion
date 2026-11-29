@@ -17,7 +17,7 @@ import { useClock } from "../../platform/use-clock";
 import {
   addCivilDays,
   civilWeekday,
-  formatCivilDate,
+  formatDay,
   tokyoDate,
 } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
@@ -98,15 +98,9 @@ export function CalendarView({
             <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
           </UiButton>
           <span className="calendarRange toolPillLabel">
-            {formatCivilDate(visibleFrom, data.settings.locale, {
-              month: "short",
-              day: "numeric",
-            })}{" "}
+            {formatDay(visibleFrom, data.settings.locale)}{" "}
             –{" "}
-            {formatCivilDate(visibleTo, data.settings.locale, {
-              month: "short",
-              day: "numeric",
-            })}
+            {formatDay(visibleTo, data.settings.locale)}
           </span>
           <UiButton
             aria-label={t("today.nextWeek")}

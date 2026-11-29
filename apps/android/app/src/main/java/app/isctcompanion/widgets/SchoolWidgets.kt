@@ -43,6 +43,7 @@ import app.isctcompanion.design.MessageCatalog
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class ClassesWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ClassesWidget
@@ -121,7 +122,7 @@ private fun WidgetContent(context: Context, display: WidgetDisplay, catalog: Mes
             if (size.height >= 110.dp) display.updated?.let { at ->
                 Spacer(GlanceModifier.height(IsctTokens.space2))
                 Text(
-                    catalog.string("widget.updated", "time" to formatted(at, display.zone, catalog, true)),
+                    catalog.string("widget.updated", "time" to formatted(at, display.zone, true)),
                     style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
                     maxLines = 1,
                 )
@@ -139,8 +140,8 @@ private fun RowView(context: Context, row: WidgetRow, zone: ZoneId, catalog: Mes
             style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = if (hero) 16.sp else 13.sp, fontWeight = FontWeight.Bold),
             maxLines = if (hero) 2 else 1,
         )
-        val start = row.starts?.let { formatted(it, zone, catalog, row.dated) }
-        val end = row.ends?.let { formatted(it, zone, catalog, false) }
+        val start = row.starts?.let { formatted(it, zone, row.dated) }
+        val end = row.ends?.let { formatted(it, zone, false) }
         val interval = when {
             start == null -> null
             end != null -> "$start–$end"
@@ -160,8 +161,8 @@ private fun RowView(context: Context, row: WidgetRow, zone: ZoneId, catalog: Mes
     }
 }
 
-private fun formatted(at: Instant, zone: ZoneId, catalog: MessageCatalog, date: Boolean): String =
-    DateTimeFormatter.ofPattern(if (date) "MMM d, HH:mm" else "HH:mm", catalog.locale).withZone(zone).format(at)
+private fun formatted(at: Instant, zone: ZoneId, date: Boolean): String =
+    DateTimeFormatter.ofPattern(if (date) "uuuu-MM-dd HH:mm" else "HH:mm", Locale.ROOT).withZone(zone).format(at)
 
 private fun open(context: Context, uri: Uri): Action =
     actionStartActivity(Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java))

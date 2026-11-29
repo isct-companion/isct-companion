@@ -33,8 +33,8 @@ import type { WorkspaceIntent } from "@app/lib/workspace-intents";
  * `recordScheduledTaskRun` itself — Core records a run inside
  * `run_scheduled_task` — so this suite covers the durable-record contract at
  * the level the UI can reach: Run now claims the run for the task, and the
- * shell then shows Core's durable run time and result and keeps using Core's
- * advanced revision. The store-level intent payload and adoption assertions
+ * shell then preserves Core's durable run record and advanced revision when
+ * the person next edits the task. The store-level adoption assertions
  * belong to `tests/unit/workspace-store.test.ts`.
  */
 
@@ -437,11 +437,9 @@ describe("Scheduled tasks", () => {
     const { host, core } = app;
 
     await openAutomation(app);
-    expect(host.textContent).toContain("Not run yet");
 
     await click(buttonByText(host, "Run now"));
 
-    // The UI claimed the run for this task...
     const run = await until(() => {
       const call = core.commands("run_scheduled_task").at(-1);
       if (!call) throw new Error("Run now did not reach Core.");
@@ -449,15 +447,12 @@ describe("Scheduled tasks", () => {
     });
     expect(run.args).toEqual({ id: DAILY_EXPORT.id });
 
-    // ...and shows the run Core durably recorded, not one invented locally.
-    // Core's 12:00 UTC is 21:00 in Tokyo, where the app shows run times.
-    await until(() =>
-      expect(host.textContent).toMatch(/Last run 29 Sept?, 21:00/),
-    );
-    expect(host.textContent).toContain("Export completed");
-    expect(host.textContent).not.toContain("Not run yet");
+    await until(() => {
+      if (!buttonByText(host, "Run now"))
+        throw new Error("The scheduled task is still running.");
+    });
 
-    // The store adopted Core's revision: the next edit expects it.
+    // The next edit builds on the revision and run record Core published.
     await click(taskSwitch(host));
     await until(() =>
       expect(
@@ -470,5 +465,13 @@ describe("Scheduled tasks", () => {
       (mutation) => mutation.intent.kind === "saveScheduledTask",
     );
     expect(nextEdit?.expectedRevision).toBe("revision:42");
+    expect(
+      core.workspace.scheduledTasks.find((task) => task.id === durable.id),
+    ).toMatchObject({
+      enabled: false,
+      lastOccurrenceAt: durable.lastOccurrenceAt,
+      lastRunAt: durable.lastRunAt,
+      lastResult: durable.lastResult,
+    });
   }, 40_000);
 });

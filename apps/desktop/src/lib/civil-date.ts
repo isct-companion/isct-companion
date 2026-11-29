@@ -72,48 +72,27 @@ export function jstClock(date: Date): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-/** Display timestamps in the academic zone; malformed legacy values never reach Intl. */
+type DateDisplay = {
+  date?: boolean;
+  weekday?: "short" | "long";
+  time?: boolean;
+};
+
+/** Display a complete date and time in the academic zone. */
 export function formatTimestamp(
   value: unknown,
   locale: string,
-  options: Intl.DateTimeFormatOptions = {},
 ): string | undefined {
   const date = value instanceof Date ? value : parseIsoTimestamp(value);
   if (!date) return undefined;
-  return formatJst(date, locale, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    ...options,
-  }) || undefined;
+  return formatJst(date, locale, { date: true, time: true }) || undefined;
 }
 
-/** One display boundary for academic civil dates; an ISO date is JST midnight. */
-export function formatCivilDate(
-  value: string,
-  locale: string,
-  options: Intl.DateTimeFormatOptions = {},
-): string {
-  if (!isCivilDate(value)) return "";
-  return (
-    formatTimestamp(`${value}T00:00:00+09:00`, locale, {
-      year: undefined,
-      month: "short",
-      day: "numeric",
-      hour: undefined,
-      minute: undefined,
-      ...options,
-    }) ?? ""
-  );
-}
-
-/** Locale affects presentation only; every instant and civil date is shown in JST. */
+/** Full dates use ISO 8601. Only the weekday name follows the UI language. */
 export function formatJst(
   value: Date | string,
   locale: string,
-  options: Intl.DateTimeFormatOptions,
+  { date: showDate, weekday, time }: DateDisplay,
 ): string {
   const date =
     value instanceof Date
@@ -122,27 +101,23 @@ export function formatJst(
         ? parseIsoTimestamp(`${value}T00:00:00+09:00`)
         : parseIsoTimestamp(value);
   if (!date || !Number.isFinite(date.getTime())) return "";
-  return new Intl.DateTimeFormat(intlLocale(locale), {
-    hourCycle: "h23",
-    ...options,
-    timeZone: JST,
-    calendar: "gregory",
-  }).format(date);
+  const day = showDate ? tokyoDate(date) : undefined;
+  const name = weekday
+    ? new Intl.DateTimeFormat(intlLocale(locale), {
+        weekday,
+        timeZone: JST,
+        calendar: "gregory",
+      }).format(date)
+    : undefined;
+  const label = day && name ? `${day} (${name})` : day ?? name;
+  return [label, time ? jstClock(date) : undefined].filter(Boolean).join(" ");
 }
 
-/** "3 Oct" / "10月3日" for an ISO timestamp or civil date, in Japan time. */
+/** Complete Tokyo date for an ISO timestamp or civil date. */
 export function formatDay(
   value: string,
   locale: string,
-  options: Intl.DateTimeFormatOptions = {},
-) {
-  const date = isCivilDate(value)
-    ? new Date(`${value}T12:00:00+09:00`)
-    : parseIsoTimestamp(value);
-  if (!date) return value;
-  return formatJst(date, locale, {
-    month: "short",
-    day: "numeric",
-    ...options,
-  });
+  options: Omit<DateDisplay, "date"> = {},
+): string {
+  return formatJst(value, locale, { date: true, ...options });
 }

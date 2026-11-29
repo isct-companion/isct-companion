@@ -291,9 +291,10 @@ private struct ContentView: View {
 
     private func formatted(_ at: Date, date: Bool) -> String {
         let formatter = DateFormatter()
-        formatter.locale = entry.messages.locale
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = entry.zone
-        formatter.setLocalizedDateFormatFromTemplate(date ? "MMMdHm" : "Hm")
+        formatter.dateFormat = date ? "yyyy-MM-dd HH:mm" : "HH:mm"
         return formatter.string(from: at)
     }
 

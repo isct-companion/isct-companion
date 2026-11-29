@@ -13,7 +13,7 @@ function nextHint(choice: ClassGroupChoice): string | undefined {
       ? "courses.dateIsTheGroupSLab"
       : "courses.dateIsTheGroupS",
     {
-      date: next.date.slice(5).replace("-", "/"),
+      date: next.date,
       group: classGroupLabel(next.turn),
       course: next.courseTitle,
     },

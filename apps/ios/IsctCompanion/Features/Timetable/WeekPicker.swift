@@ -107,7 +107,7 @@ struct WeekPicker: View {
     private func months(_ year: TimetableYear?) -> [Month] {
         var months: [Month] = []
         for week in year?.weeks ?? [] {
-            let title = Format.civilDate(week.monday).map { Format.written($0, "yMMMM") } ?? week.monday
+            let title = String(week.monday.prefix(7))
             if months.last?.title == title {
                 months[months.count - 1].weeks.append(week)
             } else {

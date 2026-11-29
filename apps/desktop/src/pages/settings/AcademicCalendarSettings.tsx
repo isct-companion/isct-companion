@@ -31,7 +31,6 @@ function weekdayName(day: number, locale: Workspace["settings"]["locale"]) {
   // 2024-01-01 was a Monday; day 1 = Monday … 7 = Sunday.
   return formatJst(new Date(Date.UTC(2024, 0, day)), locale, {
     weekday: "long",
-    timeZone: "UTC",
   });
 }
 

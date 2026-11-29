@@ -63,11 +63,8 @@ export const runText = (run: RunView) => {
 
 const clock = (at: string, locale: string) =>
   formatJst(at, locale, {
-    ...(Math.abs(Date.parse(at) - wallNow()) > 12 * 3_600_000
-      ? { month: "numeric", day: "numeric" }
-      : {}),
-    hour: "2-digit",
-    minute: "2-digit",
+    date: Math.abs(Date.parse(at) - wallNow()) > 12 * 3_600_000,
+    time: true,
   });
 
 /** What an account's waiting reads wait for. */

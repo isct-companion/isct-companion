@@ -88,8 +88,7 @@ export function Today({
       <TitleRow nav sidebar={sidebar} className="todayHeader">
         <h1>
           {formatJst(viewDate, data.settings.locale, {
-            day: "numeric",
-            month: "long",
+            date: true,
           })}
           <span className="todayEyebrow">
             {formatJst(viewDate, data.settings.locale, {

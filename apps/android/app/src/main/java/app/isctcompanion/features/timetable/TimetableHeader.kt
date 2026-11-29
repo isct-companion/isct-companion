@@ -181,5 +181,5 @@ private fun weekChip(year: TimetableYear?, week: TimetableWeek?): String {
 
 internal fun weekDateRange(monday: LocalDate): String {
     val friday = monday.plusDays(4)
-    return "${monday.monthValue}/${monday.dayOfMonth} – ${friday.monthValue}/${friday.dayOfMonth}"
+    return "${Format.civil(monday)} – ${Format.civil(friday)}"
 }

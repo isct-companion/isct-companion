@@ -156,7 +156,7 @@ private fun rows(weeks: List<TimetableWeek>): List<PickerRow> {
     val rows = mutableListOf<PickerRow>()
     var month: String? = null
     for (week in weeks) {
-        val title = Format.civilDate(week.monday)?.let { Format.written(it, "yMMMM") } ?: week.monday
+        val title = week.monday.take(7)
         if (title != month) {
             rows.add(PickerRow.Month(title))
             month = title

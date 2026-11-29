@@ -10,10 +10,13 @@ enum Format {
         raw.flatMap(AppModel.date)
     }
 
-    /// `10月15日(木)`, `Thu 15 Oct`
+    /// A complete Tokyo date followed by the localized weekday.
     static func dayTitle(_ civil: String) -> String {
-        guard let date = civilDate(civil) else { return civil }
-        return written(date, "MMMdEEE")
+        civilDate(civil).map(dayTitle) ?? ""
+    }
+
+    private static func dayTitle(_ date: Date) -> String {
+        "\(AppModel.civil(date)) (\(weekday(date)))"
     }
 
     /// Short weekday names from Sunday, as Core numbers days (`日`, `Sun`, `周日`).
@@ -23,17 +26,16 @@ enum Format {
         return formatter.shortStandaloneWeekdaySymbols
     }
 
-    /// A Tokyo date written from a template in the UI language.
-    static func written(_ date: Date, _ template: String) -> String {
+    private static func weekday(_ date: Date) -> String {
         let locale = Localizer.shared.locale
-        let key = "\(locale.identifier) \(template)"
+        let key = locale.identifier
         formatterLock.lock()
         defer { formatterLock.unlock() }
         if let formatter = formatters[key] { return formatter.string(from: date) }
         let formatter = DateFormatter()
         formatter.locale = locale
         formatter.timeZone = .tokyo
-        formatter.setLocalizedDateFormatFromTemplate(template)
+        formatter.setLocalizedDateFormatFromTemplate("EEE")
         formatters[key] = formatter
         return formatter.string(from: date)
     }
@@ -58,7 +60,7 @@ enum Format {
         return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
-    /// `今日 23:59`, `Tomorrow 23:59`, `10/18(日) 23:59`
+    /// `今日 23:59`, `Tomorrow 23:59`, `2026-10-18 (Sun) 23:59`
     static func due(_ raw: String?, now: Date = AppClock.now) -> String {
         guard let due = date(raw) else { return t("common.noDeadline") }
         let calendar = Calendar.tokyo
@@ -67,7 +69,7 @@ enum Format {
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(due, inSameDayAs: tomorrow) {
             return t("format.tomorrowTime", ["time": time])
         }
-        return "\(written(due, "MdEEE")) \(time)"
+        return "\(dayTitle(due)) \(time)"
     }
 
     /// Minutes until `date`, rounded up so "1 min left" lasts until the minute.

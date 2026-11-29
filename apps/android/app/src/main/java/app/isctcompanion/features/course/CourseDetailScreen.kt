@@ -202,8 +202,7 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
     val scope = rememberCoroutineScope()
     val row = rememberLazyListState()
     LaunchedEffect(pager.currentPage) { row.animateScrollToItem(maxOf(pager.currentPage - 2, 0)) }
-    // `11/27` in Tokyo time.
-    val classDay = Format.date(content.classAt)?.let { Format.tokyo(it) }?.let { "${it.monthValue}/${it.dayOfMonth}" }
+    val classDay = Format.date(content.classAt)?.let { Format.civil(Format.tokyo(it).toLocalDate()) }
     LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
         itemsIndexed(lessons, key = { _, lesson -> lesson.section }) { index, lesson ->
             val selected = index == pager.currentPage
@@ -346,10 +345,9 @@ private fun subtitle(course: JSONObject): String {
     return parts.joinToString(" · ")
 }
 
-/** `試験 · 11/27 5–6限 · W9-202`, one line per exam or quiz of this course. */
+/** `試験 · 2026-11-27 5–6限 · W9-202`, one line per exam or quiz of this course. */
 private fun examLine(exam: ExamView): String {
-    val day = Format.civilDate(exam.date)
-    var time = day?.let { "${it.monthValue}/${it.dayOfMonth}" } ?: exam.date
+    var time = exam.date
     val periods = Format.periods(exam.periods)
     val start = exam.startTime
     val end = exam.endTime

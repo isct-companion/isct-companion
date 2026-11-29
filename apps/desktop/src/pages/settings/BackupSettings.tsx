@@ -85,7 +85,7 @@ export function BackupSettings({
   }, [syncAvailable, bridge]);
 
   const when = (iso: string) =>
-    formatDay(iso, locale, { hour: "2-digit", minute: "2-digit" });
+    formatDay(iso, locale, { time: true });
   const run = async (failure: MessageKey, action: () => Promise<void>) => {
     try {
       setFailure(undefined);
