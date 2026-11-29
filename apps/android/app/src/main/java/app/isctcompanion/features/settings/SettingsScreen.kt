@@ -453,6 +453,10 @@ private fun WidgetCard() {
         RowDivider(inset = ICON_ROW_INSET)
         ActionRow(t("widget.assignments"), Icons.Rounded.Widgets) { pin(AssignmentsWidgetReceiver::class.java) }
     }
+    // Some phones (HyperOS, ColorOS, OriginOS) gate pinning behind their own
+    // home-screen shortcut permission, with no API to read or ask for it, and
+    // drop the request silently while it is off.
+    Footer(t("widget.pinHint"))
 }
 
 @Composable
