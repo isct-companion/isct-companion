@@ -3,9 +3,10 @@ import { CalendarCheck } from "lucide-react";
 import { useState } from "react";
 import { t } from "../../i18n";
 import { periodsLabel } from "../../lib/periods";
-import { UiButton, EmptyState, Skeleton } from "../../components/ui";
+import { UiButton, EmptyState, Skeleton, Tag } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
+import "./today.css";
 import type {
   AgendaRow,
   AgendaStatus,
@@ -74,6 +75,57 @@ export function TodayAgenda({
       });
     }
   };
+  const selected = (block: Occurrence) =>
+    selection?.courseId === block.id && !selection.assignmentId;
+  // One row for today's blocks and the card for the next day's: the time
+  // column holds only the start time (and the day, on that card), so an
+  // exam's kind and slot go in the detail line under the title.
+  const row = (
+    block: Occurrence,
+    state: string,
+    focus: boolean,
+    day?: string,
+  ) => {
+    const exam = block.kind === "exam";
+    const detail = [
+      block.room || block.subtitle,
+      exam ? periodsLabel(block.periods) : undefined,
+      block.conflictWith?.length
+        ? t("today.overlapsCourses", {
+            courses: block.conflictWith.join(", "),
+          })
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <UiButton
+        className={`dayAgendaRow ${block.kind}${focus ? " focus" : ""}${day ? " nextClass" : ""}${selected(block) ? " selected" : ""}${block.conflict ? " conflict" : ""}`}
+        aria-current={selected(block) ? "true" : undefined}
+        style={{ "--course": block.color } as React.CSSProperties}
+        onClick={(event) => openBlock(block, event.currentTarget)}
+        key={block.key}
+      >
+        <span className="agendaState">{state}</span>
+        <time>
+          {day && <small>{day}</small>}
+          {timeLabel(block.startTime)}
+        </time>
+        <span className="agendaLine" aria-hidden="true" />
+        <span className="agendaCourse">
+          <b>{block.title}</b>
+          <small>
+            {exam && (
+              <Tag tone="course" variant={block.quiz ? "outline" : "solid"}>
+                {t(block.quiz ? "common.quiz" : "common.exam")}
+              </Tag>
+            )}
+            {detail || (exam ? "" : "—")}
+          </small>
+        </span>
+      </UiButton>
+    );
+  };
   const more = (hidden: number, expanded: boolean, toggle: () => void) =>
     hidden > 0 || expanded ? (
       <UiButton className="textButton moreToggle" onClick={toggle}>
@@ -94,52 +146,12 @@ export function TodayAgenda({
           className={`dayAgenda${scheduleReveal ? ` ${scheduleReveal}` : ""}`}
         >
           {(allClasses ? rows : rows.slice(0, CLASS_ROWS)).map(
-            ({ occurrence: block, status, highlighted }) => {
-              return (
-                <UiButton
-                  className={`dayAgendaRow ${block.kind}${highlighted ? " focus" : ""}${selection?.courseId === block.id && !selection.assignmentId ? " selected" : ""}${block.conflict ? " conflict" : ""}`}
-                  aria-current={
-                    selection?.courseId === block.id && !selection.assignmentId
-                      ? "true"
-                      : undefined
-                  }
-                  style={{ "--course": block.color } as React.CSSProperties}
-                  onClick={(event) => openBlock(block, event.currentTarget)}
-                  key={block.key}
-                >
-                  <span className="agendaState">
-                    {status ? t(agendaLabel[status]) : ""}
-                  </span>
-                  <time>
-                    {timeLabel(block.startTime)}
-                    {block.kind === "exam" && (
-                      <small>
-                        {t(block.quiz ? "common.quiz" : "common.exam")}
-                        {block.periods
-                          ? ` · ${periodsLabel(block.periods)}`
-                          : ""}
-                      </small>
-                    )}
-                  </time>
-                  <span className="agendaLine" aria-hidden="true" />
-                  <span className="agendaCourse">
-                    <b>{block.title}</b>
-                    <small>
-                      {[
-                        block.room || block.subtitle,
-                        block.conflictWith?.length
-                          ? t("today.overlapsCourses", {
-                              courses: block.conflictWith.join(", "),
-                            })
-                          : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </small>
-                  </span>
-                </UiButton>
-              );
-            },
+            ({ occurrence, status, highlighted }) =>
+              row(
+                occurrence,
+                status ? t(agendaLabel[status]) : "",
+                highlighted,
+              ),
           )}
           {rows.length > CLASS_ROWS &&
             more(allClasses ? 0 : rows.length - CLASS_ROWS, allClasses, () =>
@@ -150,34 +162,18 @@ export function TodayAgenda({
               {t("today.nothingScheduledToday")}
             </EmptyState>
           )}
-          {nextClass && (
-            <UiButton
-              className={`dayAgendaRow ${nextClass.kind} focus nextClass${selection?.courseId === nextClass.id && !selection.assignmentId ? " selected" : ""}`}
-              style={{ "--course": nextClass.color } as React.CSSProperties}
-              onClick={(event) => openBlock(nextClass, event.currentTarget)}
-            >
-              <span className="agendaState">{t("today.next")}</span>
-              <time>
-                <small>
-                  {nextClass.date === addDays(todayIso, 1)
-                    ? t("common.tomorrow")
-                    : formatJst(nextClass.date, data.settings.locale, {
-                        weekday: "short",
-                        month: "numeric",
-                        day: "numeric",
-                      })}
-                  {nextClass.kind === "exam" &&
-                    ` · ${t(nextClass.quiz ? "common.quiz" : "common.exam")}`}
-                </small>
-                {timeLabel(nextClass.startTime)}
-              </time>
-              <span className="agendaLine" aria-hidden="true" />
-              <span className="agendaCourse">
-                <b>{nextClass.title}</b>
-                <small>{nextClass.room || nextClass.subtitle || "—"}</small>
-              </span>
-            </UiButton>
-          )}
+          {nextClass &&
+            row(
+              nextClass,
+              t("today.next"),
+              true,
+              nextClass.date === addDays(todayIso, 1)
+                ? t("common.tomorrow")
+                : formatJst(nextClass.date, data.settings.locale, {
+                    date: true,
+                    weekday: "short",
+                  }),
+            )}
         </div>
       )}
     </section>

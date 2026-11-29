@@ -5,12 +5,19 @@ import app.isctcompanion.design.Skeleton
 import app.isctcompanion.design.Loading
 import app.isctcompanion.design.Motion
 import app.isctcompanion.design.LocalReducedMotion
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.derivedStateOf
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,10 +43,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,19 +54,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.isctcompanion.LocalModel
@@ -72,16 +77,14 @@ import app.isctcompanion.core.TimetableYear
 import app.isctcompanion.core.TodayPhase
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
-import app.isctcompanion.design.RefreshBox
+import app.isctcompanion.design.PageRelease
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.courseMix
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -93,6 +96,10 @@ private val weekGap = 24.dp
 /** Weekday letters and date circles above the columns, plus their gap. */
 private val dayHeaderHeight = 54.dp
 private val periodWidth = 26.dp
+/** Pages enough for any week a person reaches; the first one shown sits in
+ * the middle. */
+private const val weekPages = 20_000
+private const val weekCenter = weekPages / 2
 
 /** 時間割: a dated week. Blocks come from Core's `TimetablePage` for
  * Monday–Friday, whatever quarter the week is in; the week chip opens a picker
@@ -104,22 +111,28 @@ private val periodWidth = 26.dp
 fun TimetableScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    var monday by rememberSaveable { mutableStateOf(monday(Format.today())) }
+    // Weeks are a pager's pages around the week first shown; the shown week is
+    // the page the pager rests on.
+    val anchor = rememberSaveable { monday(Format.today()) }
+    val pager = rememberPagerState(initialPage = weekCenter) { weekPages }
+    fun mondayOf(page: Int): LocalDate = anchor.plusWeeks((page - weekCenter).toLong())
+    fun pageOf(date: LocalDate): Int = weekCenter + ChronoUnit.WEEKS.between(anchor, monday(date)).toInt()
+    val monday by remember { derivedStateOf { mondayOf(pager.settledPage) } }
     val weekRevision = model.timetableWeeks.revision
     val week = model.timetableWeeks[monday]
     val axis = week?.axis ?: model.lastTimetableAxis
     var yearSnapshot by remember { mutableStateOf<TimetableYearSnapshot?>(null) }
     var picker by remember { mutableStateOf(false) }
-    // The grid's horizontal travel while weeks change, and its fade when the
-    // system asks for less motion (slotledger `approach/motion-week-swipe`).
-    val shift = remember { Animatable(0f) }
+    // The grid's fade for a jump, and for every week change when the system
+    // asks for less motion (slotledger `approach/motion-week-swipe`).
     val fade = remember { Animatable(1f) }
+    var jumps by remember { mutableIntStateOf(0) }
     val reduced = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { model.open(SyncView.Timetable) }
     LaunchedEffect(navigator.timetableDate) {
         val date = navigator.timetableDate ?: return@LaunchedEffect
-        monday = monday(LocalDate.parse(date))
+        pager.scrollToPage(pageOf(LocalDate.parse(date)))
         navigator.timetableDate = null
     }
     val requestedMonday = monday
@@ -141,129 +154,108 @@ fun TimetableScreen() {
             }
         }
     }
-    val swipe = with(LocalDensity.current) { 60.dp.toPx() }
-    var width by remember { mutableFloatStateOf(1f) }
-    // The week and its blocks change together. Set apart (the blocks a frame
-    // later, from the effect above), the grid slid in empty and its cards
-    // popped in where they stand.
-    fun show(to: LocalDate) {
-        monday = to
-    }
-    val gap = with(LocalDensity.current) { weekGap.toPx() }
-    // The weeks lie side by side and follow the finger; a swipe glides the
-    // strip on to the neighbouring week, which then becomes the middle one
-    // without anything moving. A jump further (the picker, 今日) fades.
-    fun go(to: LocalDate, slow: Boolean) = scope.launch {
-        if (to == monday) {
-            shift.animateTo(0f, Motion.slowSpring())
-            return@launch
-        }
-        val adjacent = to == monday.plusWeeks(1) || to == monday.minusWeeks(1)
-        if (reduced || !adjacent) {
-            shift.animateTo(0f, Motion.fast())
-            fade.animateTo(0f, Motion.fast())
-            show(to)
-            fade.animateTo(1f, Motion.fast())
-            return@launch
-        }
-        val direction = if (to.isAfter(monday)) -1f else 1f
-        val spec = if (slow) Motion.slow<Float>() else Motion.base<Float>()
-        shift.animateTo(direction * (width + gap), spec)
-        show(to)
-        shift.snapTo(0f)
-    }
-    val year = yearSnapshot?.calendar
-    val shownWeek = year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }
-    val exportTerm = shownWeek?.term?.takeIf { yearSnapshot?.revision == weekRevision }
-
-    RefreshBox(
-        { model.refreshFromSchool() },
-        Modifier
-            .fillMaxSize()
-            .background(Theme.colors.bg)
-            .windowInsetsPadding(WindowInsets.statusBars),
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                // Passing weeks reach the page's edge but never draw over the
-                // rail beside it on a tablet.
-                .clipToBounds()
-                .padding(horizontal = Theme.space6)
-                .padding(bottom = Theme.space4),
-            verticalArrangement = Arrangement.spacedBy(Theme.space6),
-        ) {
-        TimetableHeader(
-            monday, year, exportTerm,
-            openPicker = { picker = true },
-            toToday = { go(thisWeek(), slow = false) },
-        )
-        GuideTip("timetable-marks", "timetable.longPressAClassTo")
-        // Period rows share the height the screen leaves, so the week fits
-        // without scrolling; past the floor (a tablet on its side, split
-        // screen) the grid scrolls instead of cutting off the last periods.
-        // The swipe sits on the frame around the weeks, so the blocks inside
-        // still take taps and long presses.
-        BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth()
-                .pointerInput(Unit) {
-                        val tracker = VelocityTracker()
-                        var total = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                total = 0f
-                                tracker.resetTracking()
-                            },
-                            onDragEnd = {
-                                // Past 60 dp, or a fling, turns the week.
-                                val fling = tracker.calculateVelocity().x
-                                val turn = abs(total) > swipe || abs(fling) > 1_000f
-                                val forward = if (abs(total) > swipe) total < 0 else fling < 0
-                                go(if (!turn) monday else if (forward) monday.plusWeeks(1) else monday.minusWeeks(1), slow = true)
-                                total = 0f
-                            },
-                            onDragCancel = {
-                                total = 0f
-                                go(monday, slow = true)
-                            },
-                        ) { change, amount ->
-                            change.consume()
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            total += amount
-                            // The grid follows the finger; with less motion it stays put.
-                            if (!reduced) scope.launch { shift.snapTo(total) }
-                        }
-                    },
-        ) {
-            val columns = constraints.maxWidth.toFloat()
-            SideEffect { width = columns }
-            // The previous, shown and next weeks, one page apart. The
-            // neighbours draw from the weeks already read around this one (a
-            // skeleton otherwise), so a swipe shows the next week coming in.
-            for (slot in -1..1) {
-                val start = monday.plusWeeks(slot.toLong())
-                val page = model.timetableWeeks[start]
-                val pageAxis = page?.axis ?: axis
-                val length = pageAxis?.length ?: 12.5
-                val rowHeight = maxOf(minimumRow, floor(((maxHeight - dayHeaderHeight).value / length)).dp)
-                key(slot) {
-                    Grid(
-                        start, page, pageAxis, rowHeight,
-                        step = if (slot == 0) ({ weeks -> go(monday.plusWeeks(weeks), slow = false) }) else null,
-                        modifier = Modifier
-                            .offset { IntOffset((slot * (width + gap) + shift.value).roundToInt(), 0) }
-                            .graphicsLayer { alpha = fade.value }
-                            .verticalScroll(rememberScrollState()),
-                    )
+    PageRelease.Ticks(pager)
+    val haptics = LocalHapticFeedback.current
+    // The neighbouring week glides in as a swipe would; a jump further (the
+    // picker, 今日) or any change with less motion fades.
+    fun go(to: LocalDate) {
+        val page = pageOf(to)
+        scope.launch {
+            if (!reduced && abs(page - pager.targetPage) == 1) {
+                pager.animateScrollToPage(page, animationSpec = PageRelease.spring())
+            } else if (page != pager.targetPage) {
+                val jump = ++jumps
+                try {
+                    fade.animateTo(0f, Motion.fast())
+                    pager.scrollToPage(page)
+                } finally {
+                    // A drag or a glide that cuts the fade short still brings
+                    // the grid back; a newer jump brings it back itself.
+                    if (jump == jumps) scope.launch { fade.animateTo(1f, Motion.fast()) }
                 }
             }
         }
     }
+    // Weeks counted from the one the pager heads for; a turn ticks as a
+    // swipe does.
+    fun turn(weeks: Int) {
+        if (weeks != 0) PageRelease.tick(haptics)
+        go(mondayOf(pager.targetPage + weeks))
+    }
+    val density = LocalDensity.current
+    // With less motion the grid stays put under the finger and the release
+    // fades to the week it chose.
+    var travel by remember { mutableFloatStateOf(0f) }
+    val still = rememberDraggableState { travel += it }
+    val year = yearSnapshot?.calendar
+    val shownWeek = year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }
+    val exportTerm = shownWeek?.term?.takeIf { yearSnapshot?.revision == weekRevision }
+
+    // No pull to refresh: opening the page renews the grid's data, and a
+    // vertical pull would fight the week swipe.
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Theme.colors.bg)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(bottom = Theme.space4),
+        verticalArrangement = Arrangement.spacedBy(Theme.space6),
+    ) {
+        Column(Modifier.padding(horizontal = Theme.space6), verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
+            TimetableHeader(
+                monday, year, exportTerm,
+                openPicker = { picker = true },
+                toToday = { go(thisWeek()) },
+            )
+            GuideTip("timetable-marks", "timetable.longPressAClassTo")
+        }
+        // Period rows share the height the screen leaves, so the week fits
+        // without scrolling; past the floor (a tablet on its side, split
+        // screen) the grid scrolls instead of cutting off the last periods.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val gridHeight = maxHeight
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = fade.value }
+                    .draggable(
+                        still, Orientation.Horizontal, enabled = reduced,
+                        onDragStarted = { travel = 0f },
+                        onDragStopped = { velocity ->
+                            turn(PageRelease.step(travel, velocity, pager.layoutInfo.pageSize.toFloat(), density))
+                        },
+                    ),
+                // Passing weeks reach the screen's edge (never the rail beside
+                // the page on a tablet); at rest a neighbour never peeks in.
+                contentPadding = PaddingValues(horizontal = Theme.space6),
+                pageSpacing = weekGap,
+                beyondViewportPageCount = 1,
+                verticalAlignment = Alignment.Top,
+                userScrollEnabled = !reduced,
+                flingBehavior = PageRelease.flingBehavior(pager),
+                key = { it },
+            ) { page ->
+                // The neighbours draw from the weeks already read around this
+                // one (a skeleton otherwise), so a swipe shows the next week
+                // coming in.
+                val start = mondayOf(page)
+                val data = model.timetableWeeks[start]
+                val pageAxis = data?.axis ?: axis
+                val length = pageAxis?.length ?: 12.5
+                val rowHeight = maxOf(minimumRow, floor(((gridHeight - dayHeaderHeight).value / length)).dp)
+                Grid(
+                    start, data, pageAxis, rowHeight,
+                    step = if (start == monday) ({ weeks -> turn(weeks.toInt()) }) else null,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            }
+        }
     }
     if (picker) {
         WeekPicker(year, monday, dismiss = { picker = false }) { picked ->
             picker = false
-            go(picked, slow = false)
+            go(picked)
         }
     }
 }

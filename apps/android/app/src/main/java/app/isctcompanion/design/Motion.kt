@@ -60,19 +60,17 @@ fun reducedMotion(context: Context): Boolean {
         scale(Settings.Global.TRANSITION_ANIMATION_SCALE) == 0f
 }
 
-/** The three lengths of design/tokens/motion.json, as tweens on the desktop's
- * curves and as critically damped springs of about the same length. */
+/** The fast and base lengths of design/tokens/motion.json, as tweens on the
+ * desktop's standard curve, and the base length as a spring. The slow length
+ * moves pages, as a spring that carries on from the finger (`PageRelease`). */
 object Motion {
     private val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    private val emphasized = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
     fun <T> fast() = tween<T>(IsctTokens.motionDurationFast, easing = standard)
     fun <T> base() = tween<T>(IsctTokens.motionDurationBase, easing = standard)
-    fun <T> slow() = tween<T>(IsctTokens.motionDurationSlow, easing = emphasized)
 
-    fun <T> fastSpring() = spring<T>(Spring.DampingRatioNoBouncy, Spring.StiffnessHigh)
+    /** A critically damped spring of about the base length. */
     fun <T> baseSpring() = spring<T>(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium)
-    fun <T> slowSpring() = spring<T>(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
 }
 
 /** A placeholder in the shape of what is loading, while a view has no data

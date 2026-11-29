@@ -15,6 +15,11 @@ struct TimetableScreen: View {
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
     @State private var dragOffset: CGFloat = 0
+    /// The turn whose strip is still gliding, numbered so that a turn landed
+    /// early never lands again when its animation ends.
+    @State private var passing: (step: Int, turn: Int)?
+    @State private var turns = 0
+    @State private var ticks = PageTicks()
     @State private var gridWidth: CGFloat = 390
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -47,8 +52,9 @@ struct TimetableScreen: View {
 
     var body: some View {
         let weekRevision = model.timetableWeeks.revision
-        // A scroll view for the pull that refreshes from the school; the page
-        // is one screen tall and scrolls only past the row floor.
+        // One screen tall, so it stays still; only a window too short for the
+        // row floor scrolls. No pull to refresh: opening the page renews the
+        // grid's data, and a vertical pull would fight the week swipe.
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.space6) {
                 let thisWeek = Self.monday(of: AppClock.now)
@@ -67,6 +73,10 @@ struct TimetableScreen: View {
                         gridHeight = size.height
                         gridWidth = size.width
                     }
+                    // The whole frame takes the drag: while a turn glides, the
+                    // week under the finger is a neighbour that takes no touches,
+                    // and a swipe then must still reach the pan.
+                    .contentShape(Rectangle())
                     // The pager offsets each week; the UIKit pan fails a block's
                     // tap once it begins, so a swipe never opens a course.
                     .gesture(PagePan(moved: follow, ended: release))
@@ -75,14 +85,14 @@ struct TimetableScreen: View {
             .padding(.bottom, Theme.space4)
             .containerRelativeFrame(.vertical, alignment: .top) { window, _ in pageHeight(window) }
         }
-        .scrollBounceBehavior(.always, axes: .vertical)
-        .refreshable { model.refreshFromSchool() }
+        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         .background(Theme.bg)
+        .sensoryFeedback(.selection, trigger: ticks.count)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: shownTerm, initial: true) { _, term in navigator.timetableTerm = term }
         .onChange(of: navigator.timetableDate, initial: true) { _, date in
             if let date, let day = AppModel.date(date + "T00:00:00+09:00") {
-                monday = Self.monday(of: day)
+                show(Self.monday(of: day))
                 navigator.timetableDate = nil
             }
         }
@@ -133,54 +143,59 @@ struct TimetableScreen: View {
 
     /// The week and its blocks change in the same update. Set apart (the
     /// blocks a frame later, from `onChange`), the grid slid in empty and its
-    /// cards popped in where they stand.
+    /// cards popped in where they stand. A jump (今日, the picker, a link)
+    /// drops a turn still gliding, so that turn never lands on top of it.
     private func show(_ next: Date) {
+        passing = nil
+        dragOffset = 0
         monday = next
     }
 
-    /// The weeks lie side by side and follow the finger; past the threshold
-    /// the strip glides on to the neighbouring week, otherwise it settles
-    /// back (slotledger `approach/motion-week-swipe`). With Reduce Motion the
-    /// grid stays put and the week cross-fades.
+    /// The weeks lie side by side and follow the finger; a release turns or
+    /// settles as `PageRelease` decides (slotledger `approach/motion-week-swipe`).
+    /// With Reduce Motion the grid stays put and the week cross-fades.
     private func follow(_ dx: CGFloat) {
+        // A drag that starts before a turn rests takes over from the new week.
+        if passing != nil { land() }
+        ticks.follow(dx, page: gridWidth + Self.weekGap)
         if !reduceMotion { dragOffset = dx }
     }
 
-    /// Past 60 pt, or thrown far enough to coast past half the grid, turns
-    /// the week the grid was pulled; a throw back the other way settles it.
     private func release(_ dx: CGFloat, velocity: CGFloat) {
-        let end = dx + Self.coast(velocity)
-        guard abs(dx) > 60 || abs(end) > gridWidth / 2, (end < 0) == (dx < 0) else {
-            withAnimation(Motion.base(reduceMotion)) { dragOffset = 0 }
+        guard let step = PageRelease.step(travel: dx, velocity: velocity, page: gridWidth + Self.weekGap) else {
+            ticks.land(nil)
+            withAnimation(PageRelease.settle(from: dragOffset, to: 0, velocity: velocity)) { dragOffset = 0 }
             return
         }
-        turn(dx < 0 ? 1 : -1)
+        turn(step == .next ? 1 : -1, velocity: velocity)
     }
 
-    /// How far a release at this velocity (pt/s) coasts at a scroll view's
-    /// normal deceleration (the projection from WWDC18 "Designing Fluid
-    /// Interfaces"), standing in for `DragGesture`'s predicted end.
-    private static func coast(_ velocity: CGFloat) -> CGFloat {
-        let rate = UIScrollView.DecelerationRate.normal.rawValue
-        return velocity / 1000 * rate / (1 - rate)
-    }
-
-    private func turn(_ step: Int) {
+    private func turn(_ step: Int, velocity: CGFloat = 0) {
+        if passing != nil { land() }
+        ticks.land(step > 0 ? .next : .previous)
         guard !reduceMotion else {
             withAnimation(Motion.fast(true)) { shift(step) }
             return
         }
         // The strip of weeks carries on to the neighbour; once it rests there,
         // the neighbour becomes the middle week without anything moving.
-        let page = gridWidth + Self.weekGap
-        withAnimation(.smooth(duration: Theme.motionSlow)) { dragOffset = -CGFloat(step) * page } completion: {
-            var settle = Transaction()
-            settle.disablesAnimations = true
-            withTransaction(settle) {
-                shift(step)
-                dragOffset = 0
-            }
+        let rest = -CGFloat(step) * (gridWidth + Self.weekGap)
+        turns += 1
+        let number = turns
+        passing = (step, number)
+        withAnimation(PageRelease.settle(from: dragOffset, to: rest, velocity: velocity), completionCriteria: .removed) {
+            dragOffset = rest
+        } completion: {
+            if passing?.turn == number { land() }
         }
+    }
+
+    /// Makes the neighbour the middle week where the strip has carried it.
+    private func land() {
+        guard let step = passing?.step else { return }
+        var settle = Transaction()
+        settle.disablesAnimations = true
+        withTransaction(settle) { shift(step) }
     }
 
     // MARK: Grid

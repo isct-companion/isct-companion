@@ -61,10 +61,8 @@ export function DueChip({
       className={`dueChip ${tone}`}
       title={t("course.dueDate", {
         date: formatJst(view.at, locale, {
-          month: "short",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
+          date: true,
+          time: true,
         }),
       })}
     >

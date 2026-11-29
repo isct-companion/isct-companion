@@ -35,7 +35,11 @@ export function renderMarkdown(report, limit) {
   return `${lines.join("\n")}\n`;
 }
 
-function styleSection({ findings, repeated, tokenReferences }, link, limit) {
+function styleSection(
+  { findings, repeated, tokenReferences, unclipped },
+  link,
+  limit,
+) {
   const lines = [
     "",
     "## UI style candidates",
@@ -62,6 +66,17 @@ function styleSection({ findings, repeated, tokenReferences }, link, limit) {
       `- ${platform} · ${rule} · ${code(property)} ${code(value)} · ${group.length} occurrences in ${distinct.length} files · ${distinct.slice(0, 3).map(link).join(", ")}`,
     );
   }
+  lines.push(
+    "",
+    "### One-line text in a fixed grid column",
+    "",
+    "`white-space: nowrap` with no overflow handling, under a class whose grid has a fixed-size column. Longer text (another locale, a larger text size) paints over the next column.",
+    "",
+  );
+  for (const hit of unclipped)
+    lines.push(
+      `- ${code(hit.selector)} · in ${code(`.${hit.grid}`)} · ${link(hit)}`,
+    );
   lines.push("", "### Candidate locations", "");
   for (const hit of findings) {
     lines.push(

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ExamView } from "../../generated/persistence";
 import { ExamEditor } from "./ExamEditor";
 import { t } from "../../i18n";
+import { shownDate } from "../../lib/civil-date";
 import "./exams.css";
 
 /** A class the exam timetable lists in the exam period is not an exam. */
@@ -24,11 +25,11 @@ export const examConflictLabel = (exam: Pick<ExamView, "conflict">) =>
       : "common.timetableChanged",
   );
 
-/** "2026-12-08 · 10:45–12:25", or the date with "Time not announced". */
+/** "2026/12/08 · 10:45–12:25", or the date with "Time not announced". */
 export const examWhen = (
   exam: Pick<ExamView, "date" | "startTime" | "endTime">,
 ) =>
-  `${exam.date} · ${
+  `${shownDate(exam.date)} · ${
     exam.startTime && exam.endTime
       ? `${exam.startTime}–${exam.endTime}`
       : t("exam.timeNotAnnounced")

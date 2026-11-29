@@ -7,6 +7,7 @@ import { TitleRow } from "../../components/TitleRow";
 import { useState, type ReactNode } from "react";
 import { FoldToggle } from "../../components/ui";
 import { t } from "../../i18n";
+import { shownDate } from "../../lib/civil-date";
 import { type LectureList } from "../../platform/core-query";
 import type { LectureSearch } from "../../generated/persistence";
 
@@ -70,7 +71,7 @@ export function LectureExamList({
     >
       <b>{exam.title || exam.code}</b>
       <small>
-        {exam.code} · {exam.date}
+        {exam.code} · {shownDate(exam.date)}
         {exam.startTime && exam.endTime
           ? ` · ${exam.startTime}–${exam.endTime}`
           : ""}
