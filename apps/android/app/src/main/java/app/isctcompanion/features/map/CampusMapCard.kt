@@ -6,8 +6,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -133,8 +131,8 @@ internal fun Notice(title: String, detail: String, actionLabel: String? = null, 
 }
 
 /** The building (on a room's card) and the maps app: the
- * card moves the map, and only this button leaves the app. */
-@OptIn(ExperimentalLayoutApi::class)
+ * card moves the map, and only this button leaves the app. One button per
+ * line, each as wide as the card, whatever the labels' lengths. */
 @Composable
 private fun Actions(
     card: CampusMapCard,
@@ -143,10 +141,8 @@ private fun Actions(
     photos: FloorPhotoUploads?,
     takePhoto: () -> Unit,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
-        verticalArrangement = Arrangement.spacedBy(Theme.space3),
-    ) {
+    val wide = Modifier.fillMaxWidth()
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
         // Each tap opens the camera; the label tells how the photos went.
         if (photos != null) {
             ActionButton(
@@ -156,6 +152,7 @@ private fun Actions(
                     else -> t("campusMap.photos.upload")
                 },
                 onClick = takePhoto,
+                modifier = wide,
                 level = ButtonLevel.Secondary,
                 maxLines = Int.MAX_VALUE,
                 icon = Icons.Rounded.PhotoCamera,
@@ -165,7 +162,7 @@ private fun Actions(
             ActionButton(
                 card.buildingName,
                 onClick = { select(building) },
-                modifier = Modifier.semantics { contentDescription = t("campusMap.showBuilding", "name" to card.buildingName) },
+                modifier = wide.semantics { contentDescription = t("campusMap.showBuilding", "name" to card.buildingName) },
                 level = ButtonLevel.Secondary,
                 maxLines = Int.MAX_VALUE,
             )
@@ -173,6 +170,7 @@ private fun Actions(
         ActionButton(
             t("campusMap.openInMaps"),
             onClick = openInMaps,
+            modifier = wide,
             level = ButtonLevel.Secondary,
             maxLines = Int.MAX_VALUE,
             icon = Icons.Rounded.Map,
