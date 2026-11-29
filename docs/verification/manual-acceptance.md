@@ -284,7 +284,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-HIDDEN-VIEW-KEYBOARD-FOCUS` | native | Narrow window, keyboard only | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-WRITES-PUBLISH-THEMSELVES` | desktop | Two devices, interrupted work | —<br>not run | apps/desktop/src-tauri/src/commands/workspace.rs<br>apps/desktop/src-tauri/src/lms_files.rs<br>apps/desktop/src-tauri/src/agent_server.rs<br>crates/app-core/src/data/mod.rs<br>crates/app-core/src/facade.rs<br>crates/app-core/src/runtime.rs<br>crates/app-core/src/notes.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/workspace_changes.rs<br>apps/desktop/src/store/workspace.ts<br>apps/desktop/src/platform/view-query.ts |
 | `DESKTOP-CALENDAR-MARK-LATENCY` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/store/workspace.ts<br>apps/desktop/src-tauri/src/commands/workspace.rs<br>crates/app-core/src/data/views.rs<br>crates/app-core/src/data/migrations.rs<br>crates/app-core/src/lms_ingest.rs |
-| `IOS-TIMETABLE-WEEK-AND-MARKS` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableHeader.swift<br>apps/ios/IsctCompanion/Design/PageDrag.swift<br>apps/ios/IsctCompanion/Design/TabItemPress.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableExport.swift<br>apps/ios/IsctCompanion/Shared/ShareSheet.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableAxisLayout.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift |
+| `IOS-TIMETABLE-WEEK-AND-MARKS` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableHeader.swift<br>apps/ios/IsctCompanion/Design/PageDrag.swift<br>apps/ios/IsctCompanion/App/IsctCompanionApp.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableExport.swift<br>apps/ios/IsctCompanion/Shared/ShareSheet.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableAxisLayout.swift<br>apps/ios/IsctCompanion/Core/AppModel.swift |
 | `TIMETABLE-BLOCK-STATES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableBlock.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/styles.css<br>design/tokens/course.json |
 | `BACKGROUND-THEMES` | native | 理工学系 1年生・初学期 | —<br>not run | design/tokens/theme.json<br>apps/ios/IsctCompanion/Design/Theme.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Theme.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx<br>crates/app-core/src/data/settings.rs |
 | `MOTION-AND-LOADING` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift<br>apps/ios/IsctCompanion/Design/Polish.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Motion.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/timetable/TimetableScreen.kt<br>apps/desktop/src/styles.css<br>apps/android/app/src/main/java/app/isctcompanion/design/Components.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/today/TodayScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/lectures/LecturesScreen.kt<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx<br>apps/desktop/src/pages/today/TodayAgenda.tsx<br>apps/desktop/src/pages/today/TodayAssignments.tsx |
@@ -6086,19 +6086,18 @@ between the first period's start and the last period's end (Tokyo time).
      blocks with the header; blocks that arrive after the date range
      changed mean the window cache was skipped.
 10. On iPhone and on iPad in portrait, landscape and narrow Split View,
-   open a dated week in another quarter. Tap the share icon next to
-   今日 and check the menu title against the week label. With VoiceOver
+   open a dated week in another quarter. Check that the week chip,
+   今日 and the share icon share one row with the share icon at the
+   trailing edge. Tap it and check the menu title against the week label. With VoiceOver
    on, check that the icon is announced as ICSを書き出す. On a quarter with
    both classes and weekly events, export each scope to Files and
    open both files in Calendar. Visit a week marked 休み and check the
-   export button there. Then long-press the 時間割 tab (on iPad, the
-   rail row's menu), choose 授業のみ and open that file too.
+   export button there.
    - *Why:* The page header must fit independently of the tab or rail. Calendar
      must offer to add the named quarter's classes with their rooms,
      and only the broader export includes weekly events. A week with
-     no quarter cannot start an export from the header. The tab's long
-     press and the rail share the header's export, so their file names
-     the same quarter.
+     no quarter cannot start an export from the header, the only place
+     the export starts.
 
 **Where to look**
 
@@ -6123,7 +6122,6 @@ covered by Core's timing tests and the desktop `nowPercent` unit tests.
 - `apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift`
 - `apps/ios/IsctCompanion/Features/Timetable/TimetableHeader.swift`
 - `apps/ios/IsctCompanion/Design/PageDrag.swift`
-- `apps/ios/IsctCompanion/Design/TabItemPress.swift`
 - `apps/ios/IsctCompanion/App/IsctCompanionApp.swift`
 - `apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift`
 - `apps/ios/IsctCompanion/Features/Timetable/TimetableExport.swift`
@@ -7389,8 +7387,9 @@ between the first period's start and the last period's end (Tokyo time).
      iOS, so each swipe within that reach draws its blocks at once.
      Columns that flash empty before filling mean each week is still
      queried on its own.
-10. Open a week in another quarter. Tap the share button in the header,
-   read the menu's academic year and quarter, choose 授業のみ and open
+10. Open a week in another quarter. Check that the week chip, 今日 and
+   the share button share one row with the share button at the
+   trailing edge. Tap it, read the menu's academic year and quarter, choose 授業のみ and open
    the file from Files or a calendar app. Visit a week marked 休み.
    - *Why:* The menu and .ics must follow the week, including when it differs
      from today's quarter. The export button is disabled for 休み.

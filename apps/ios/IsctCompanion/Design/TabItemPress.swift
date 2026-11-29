@@ -3,8 +3,8 @@ import SwiftUI
 private let tabPressPanelInset = Theme.space3
 
 // A long press on a tab bar item raises a glass panel of rows above it: the
-// ウェブ tab's site picker and the 時間割 tab's calendar export. The finger can
-// slide to a row and lift to choose it, or lift first and tap.
+// ウェブ tab's site picker. The finger can slide to a row and lift to choose
+// it, or lift first and tap.
 
 /// The long-press state of one tab item, fed by `TabBarLongPress` and drawn
 /// by `TabPressPanel` in the root.

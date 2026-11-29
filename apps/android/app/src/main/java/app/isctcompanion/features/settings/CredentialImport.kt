@@ -106,8 +106,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import app.isctcompanion.design.RowOrStack
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.ButtonLevel
 
@@ -277,7 +283,43 @@ fun OtpImportField(
             }, level = ButtonLevel.Secondary)
         }
         OtpBranchCard(branch == "import", t("otpEnrollment.import"), t("otpEnrollment.importHint"), { branch = "import" }) {
-            Choices(listOf("export" to t("settings.credentialImport.sourceAuthenticator"), "paste" to t("settings.credentialImport.sourceTitechApp")), path) { path = it }
+            // Side by side while both labels fit whole, else one per line as
+            // wide as the card: a segmented row halves the width and wraps
+            // the longer label into a taller segment than its neighbour.
+            RowOrStack(Modifier.selectableGroup()) {
+                listOf("export" to t("settings.credentialImport.sourceAuthenticator"), "paste" to t("settings.credentialImport.sourceTitechApp")).forEach { (value, title) ->
+                    val selected = path == value
+                    // The card is accent-soft once chosen, which is also
+                    // Material's selected-chip fill, and a selected chip
+                    // drops its border: fill the chosen one with the accent
+                    // and keep a border of the same width on both. Each fills
+                    // its whole touch target, so the two read as one group,
+                    // taller than the scan and photo chips that follow them.
+                    // A radio circle, as on the two ways in above, says that
+                    // exactly one of the two applies.
+                    FilterChip(
+                        selected = selected, onClick = { path = value },
+                        modifier = Modifier.height(LocalMinimumInteractiveComponentSize.current),
+                        shape = RoundedCornerShape(Theme.radiusControl),
+                        label = { Text(title) },
+                        leadingIcon = {
+                            RadioButton(
+                                selected, onClick = null, modifier = Modifier.size(20.dp),
+                                colors = RadioButtonDefaults.colors(selectedColor = Theme.colors.accentInk, unselectedColor = Theme.colors.muted),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            labelColor = Theme.colors.ink,
+                            selectedContainerColor = Theme.colors.accent,
+                            selectedLabelColor = Theme.colors.accentInk,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true, selected = selected,
+                            borderColor = Theme.colors.line, selectedBorderColor = Theme.colors.accent,
+                        ),
+                    )
+                }
+            }
             if (path == "export") {
                 ChipRow {
                     SourceChip(t("settings.credentialImport.scanQR"), Icons.Rounded.QrCodeScanner) {

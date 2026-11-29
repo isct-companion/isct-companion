@@ -89,7 +89,6 @@ struct TimetableScreen: View {
         .background(Theme.bg)
         .sensoryFeedback(.selection, trigger: ticks.count)
         .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: shownTerm, initial: true) { _, term in navigator.timetableTerm = term }
         .onChange(of: navigator.timetableDate, initial: true) { _, date in
             if let date, let day = AppModel.date(date + "T00:00:00+09:00") {
                 show(Self.monday(of: day))

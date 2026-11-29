@@ -46,6 +46,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
@@ -331,6 +332,41 @@ enum class ButtonLevel {
     Secondary,
     /** Accent text alone. */
     Text,
+}
+
+/** Buttons side by side when each fits at its own width; otherwise one per
+ * line, each as wide as the space, as iOS's `ViewThatFits` picks between an
+ * `HStack` and a `VStack`. Compose has no fit-or-stack layout (`FlowRow`
+ * leaves a wrapped button at its own width), so this measures them itself. */
+@Composable
+fun RowOrStack(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val spacing = Theme.space4
+    Layout(content, modifier) { measurables, constraints ->
+        val gap = spacing.roundToPx()
+        val gaps = gap * (measurables.size - 1).coerceAtLeast(0)
+        val natural = measurables.sumOf { it.maxIntrinsicWidth(constraints.maxHeight) }
+        if (natural + gaps <= constraints.maxWidth) {
+            val buttons = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+            val height = buttons.maxOfOrNull { it.height } ?: 0
+            layout(buttons.sumOf { it.width } + gaps, height) {
+                var x = 0
+                buttons.forEach {
+                    it.placeRelative(x, (height - it.height) / 2)
+                    x += it.width + gap
+                }
+            }
+        } else {
+            val width = constraints.maxWidth
+            val buttons = measurables.map { it.measure(constraints.copy(minWidth = width, minHeight = 0)) }
+            layout(width, buttons.sumOf { it.height } + gaps) {
+                var y = 0
+                buttons.forEach {
+                    it.placeRelative(0, y)
+                    y += it.height + gap
+                }
+            }
+        }
+    }
 }
 
 /** The app's capsule button. [danger] puts the danger role in the accent's

@@ -2,6 +2,7 @@ package app.isctcompanion.features.timetable
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,13 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -23,7 +22,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import app.isctcompanion.core.TimetableWeek
@@ -32,13 +30,12 @@ import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.ButtonLevel
 import app.isctcompanion.design.CountingText
 import app.isctcompanion.design.Format
-import app.isctcompanion.design.Localizer
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import java.time.LocalDate
 
-/** The week chip, the quarter export and 今日 above the week's date range,
+/** The week chip, 今日 and the quarter export above the week's date range,
  * which rolls on one line across the full width. Weeks change by swiping
  * the grid; the chip and the range open the week picker. */
 @Composable
@@ -50,28 +47,18 @@ internal fun TimetableHeader(
     toToday: () -> Unit,
 ) {
     val atThisWeek = monday == thisWeek()
-    // The chip's labels across the shown year, widest by ActionButton's own label style.
-    val labelStyle = LocalTextStyle.current.copy(fontWeight = FontWeight.SemiBold)
-    val measurer = rememberTextMeasurer()
-    val widest = remember(year, Localizer.language, labelStyle, measurer) {
-        (year?.weeks.orEmpty().map { weekChip(year, it) } + weekChip(year, null))
-            .distinct()
-            .maxBy { measurer.measure(it, labelStyle).size.width }
-    }
     Column(
         Modifier.fillMaxWidth().padding(top = Theme.space6, start = Theme.space2, end = Theme.space2),
         verticalArrangement = Arrangement.spacedBy(Theme.space3),
     ) {
-        Controls(
-            widest = {
-                Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                    WeekChip(widest) {}
-                    Actions(term, atThisWeek = false) {}
-                }
-            },
-            chip = { WeekChip(weekChip(year, year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }), openPicker) },
-            actions = { Actions(term, atThisWeek, toToday) },
-        )
+        // One row: the chip takes what the actions leave and ellipsizes a
+        // label that does not fit, so the export stays at the trailing edge.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+            Box(Modifier.weight(1f)) {
+                WeekChip(weekChip(year, year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }), openPicker)
+            }
+            Actions(term, atThisWeek, toToday)
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val typography = MaterialTheme.typography
             val style = typography.headlineLarge.tabular().copy(
@@ -94,39 +81,6 @@ internal fun TimetableHeader(
     }
 }
 
-/** The chip and the actions share a row while the shown year's widest chip
- * fits beside them; otherwise the actions sit under the chip. [widest] is
- * measured and never placed, so the choice follows the window and the font
- * size, not the week on screen: a longer exam-week label does not reshape
- * the header, or the grid's rows, mid-swipe. */
-@Composable
-private fun Controls(widest: @Composable () -> Unit, chip: @Composable () -> Unit, actions: @Composable () -> Unit) {
-    val gap = Theme.space4
-    val rowGap = Theme.space2
-    Layout(contents = listOf(widest, chip, actions)) { (reference, label, tools), constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val width = constraints.maxWidth
-        val oneRow = reference.single().maxIntrinsicWidth(Constraints.Infinity) <= width
-        val trailing = tools.single().measure(loose)
-        val leading = label.single().measure(
-            if (oneRow) loose.copy(maxWidth = (width - gap.roundToPx() - trailing.width).coerceAtLeast(0)) else loose,
-        )
-        if (oneRow) {
-            val height = maxOf(leading.height, trailing.height)
-            layout(width, height) {
-                leading.place(0, (height - leading.height) / 2)
-                trailing.place(width - trailing.width, (height - trailing.height) / 2)
-            }
-        } else {
-            val below = leading.height + rowGap.roundToPx()
-            layout(width, below + trailing.height) {
-                leading.place(0, 0)
-                trailing.place(0, below)
-            }
-        }
-    }
-}
-
 /** The way into the week picker, a secondary button. */
 @Composable
 private fun WeekChip(label: String, openPicker: () -> Unit) {
@@ -141,7 +95,6 @@ private fun WeekChip(label: String, openPicker: () -> Unit) {
 @Composable
 private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ExportButton(term)
         // 今日 rests while this week is shown, which doubles as "you are here".
         ActionButton(
             t("common.today"), toToday,
@@ -149,6 +102,7 @@ private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit) {
             level = ButtonLevel.Secondary,
             enabled = !atThisWeek,
         )
+        ExportButton(term)
     }
 }
 

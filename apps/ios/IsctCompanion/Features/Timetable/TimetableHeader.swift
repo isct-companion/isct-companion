@@ -2,7 +2,7 @@ import IsctCore
 import SwiftUI
 import TipKit
 
-/// The week chip, the quarter export and 今日 above the week's date range,
+/// The week chip, 今日 and the quarter export above the week's date range,
 /// which rolls on one line across the full width. Weeks change by swiping the
 /// grid; the chip and the range open the week picker.
 struct TimetableHeader: View {
@@ -17,24 +17,13 @@ struct TimetableHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space3) {
-            // One row while the shown year's widest chip fits beside the
-            // actions, stacked otherwise. The widest label, laid out hidden
-            // under the chip, makes the choice follow the window and the text
-            // size rather than the week on screen, so a longer exam-week label
-            // does not reshape the header, or the grid's rows, mid-swipe.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.space4) {
-                    ZStack(alignment: .leading) {
-                        ForEach(chipTitles, id: \.self) { chipLabel($0).hidden() }
-                        weekPicker
-                    }
-                    Spacer(minLength: 0)
-                    actions
-                }
-                VStack(alignment: .leading, spacing: Theme.space2) {
-                    weekPicker
-                    actions
-                }
+            // One row: the chip takes what the actions leave and shrinks or
+            // truncates a label that does not fit, so the export stays at the
+            // trailing edge.
+            HStack(spacing: Theme.space4) {
+                weekPicker
+                Spacer(minLength: 0)
+                actions.fixedSize()
             }
             Button(action: openPicker) {
                 Text(weekDateRange(from: monday))
@@ -80,21 +69,25 @@ struct TimetableHeader: View {
         return [t("timetable.academicYear", ["year": String(year.year)]), label].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// Every label the chip can show in the shown year, once each.
-    private var chipTitles: [String] {
-        var seen = Set<String>()
-        return ((year?.weeks ?? []).map { chipTitle($0) } + [chipTitle(nil)]).filter { seen.insert($0).inserted }
-    }
-
     private var actions: some View {
         HStack(spacing: Theme.space4) {
+            Button(action: toToday) {
+                Text(t("common.today"))
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, Theme.space8)
+                    .padding(.vertical, Theme.space5)
+            }
+            .buttonStyle(CapsuleButtonStyle(level: .secondary))
+            .disabled(atThisWeek)
+            .opacity(atThisWeek ? 0.35 : 1)
+            .accessibilityLabel(t("timetable.backToThisWeek"))
             // Shown but disabled for a week outside a quarter, so its place
             // stays and 今日 never moves.
             Menu {
                 if let exportTerm {
                     Section(CalendarExportPick.title(exportTerm)) {
-                        Button(t("common.coursesOnly"), systemImage: "calendar") { exportCalendar(.courses) }
-                        Button(t("common.coursesWeeklyEvents"), systemImage: "calendar.badge.plus") { exportCalendar(.coursesAndEvents) }
+                        Button(t("common.coursesOnly"), systemImage: "calendar") { exportCalendar(exportTerm, .courses) }
+                        Button(t("common.coursesWeeklyEvents"), systemImage: "calendar.badge.plus") { exportCalendar(exportTerm, .coursesAndEvents) }
                     }
                 }
             } label: {
@@ -106,16 +99,6 @@ struct TimetableHeader: View {
             }
             .disabled(exportTerm == nil)
             .accessibilityLabel(t("common.exportICS"))
-            Button(action: toToday) {
-                Text(t("common.today"))
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, Theme.space8)
-                    .padding(.vertical, Theme.space5)
-            }
-            .buttonStyle(CapsuleButtonStyle(level: .secondary))
-            .disabled(atThisWeek)
-            .opacity(atThisWeek ? 0.35 : 1)
-            .accessibilityLabel(t("timetable.backToThisWeek"))
         }
     }
 }

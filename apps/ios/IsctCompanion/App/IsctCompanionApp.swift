@@ -133,8 +133,6 @@ final class Navigator {
     var lectureTerm: String?
     /// Whether 授業 lists the quarter's courses or its assignments.
     var lectureMode = LectureMode.courses
-    /// The quarter 時間割 shows, for its tab's calendar export.
-    var timetableTerm: String?
     var timetableDate: String?
     /// The workstation is up: 今日 opens what its column points at beside
     /// itself instead of pushing it.
@@ -202,7 +200,6 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigator = Navigator()
     @State private var sitePress = SitePickerPress()
-    @State private var exportPress = TabItemPress<CalendarExportPick>()
     @State private var calendarFile: QuarterCalendarFile?
     /// A quarter's .ics is being written; another pick waits for it.
     @State private var exportingCalendar = false
@@ -214,7 +211,7 @@ struct RootView: View {
     var body: some View {
         content
             .environment(\.openCampusMap) { campusMapRequest = CampusMapRequest(room: $0) }
-            .environment(\.exportCalendar, CalendarExportAction { export($0) })
+            .environment(\.exportCalendar, CalendarExportAction { export(term: $0, $1) })
             // Keep the cover independent of list rows and the current window layout.
             .fullScreenCover(item: $campusMapRequest, onDismiss: model.campusMapClose) { request in
                 CampusMapScreen(request: request)
@@ -320,21 +317,8 @@ struct RootView: View {
                 }
                 .frame(width: 0, height: 0)
             }
-            // Long-pressing 時間割 offers the shown quarter as a calendar file.
-            .background {
-                TabBarLongPress(index: tabs.firstIndex(of: .timetable) ?? 0) { event in
-                    guard exportTerm != nil else { return }
-                    if let choice = exportPress.handle(event) { export(choice) }
-                }
-                .frame(width: 0, height: 0)
-            }
             TabPressPanel(press: sitePress, pick: pickSite) { highlighted, report, pick in
                 SitePickerRows(highlighted: highlighted, report: report, pick: pick)
-            }
-            TabPressPanel(press: exportPress, pick: export) { highlighted, report, pick in
-                if let term = exportTerm {
-                    CalendarExportRows(term: term, highlighted: highlighted, report: report, pick: pick)
-                }
             }
         }
         // A page the tab bar lacks falls back to 今日.
@@ -383,13 +367,8 @@ struct RootView: View {
         web.perform(choice)
     }
 
-    /// The quarter the timetable shows, or this quarter before it is opened.
-    private var exportTerm: String? {
-        navigator.timetableTerm ?? model.today?.term
-    }
-
-    private func export(_ pick: CalendarExportPick) {
-        guard let term = exportTerm, !exportingCalendar, calendarFile == nil else { return }
+    private func export(term: String, _ pick: CalendarExportPick) {
+        guard !exportingCalendar, calendarFile == nil else { return }
         exportingCalendar = true
         Task {
             defer { exportingCalendar = false }
@@ -409,8 +388,6 @@ struct RootView: View {
             PageRail(selection: selection) { tab in
                 switch tab {
                 case .web: SitePickerRows { pickSite($0) }
-                case .timetable:
-                    if let term = exportTerm { CalendarExportRows(term: term) { export($0) } }
                 default: EmptyView()
                 }
             }

@@ -5335,20 +5335,19 @@ checks:
           changed mean the window cache was skipped.
       - action: |
           On iPhone and on iPad in portrait, landscape and narrow Split View,
-          open a dated week in another quarter. Tap the share icon next to
-          今日 and check the menu title against the week label. With VoiceOver
+          open a dated week in another quarter. Check that the week chip,
+          今日 and the share icon share one row with the share icon at the
+          trailing edge. Tap it and check the menu title against the week label. With VoiceOver
           on, check that the icon is announced as ICSを書き出す. On a quarter with
           both classes and weekly events, export each scope to Files and
           open both files in Calendar. Visit a week marked 休み and check the
-          export button there. Then long-press the 時間割 tab (on iPad, the
-          rail row's menu), choose 授業のみ and open that file too.
+          export button there.
         reason: |
           The page header must fit independently of the tab or rail. Calendar
           must offer to add the named quarter's classes with their rooms,
           and only the broader export includes weekly events. A week with
-          no quarter cannot start an export from the header. The tab's long
-          press and the rail share the header's export, so their file names
-          the same quarter.
+          no quarter cannot start an export from the header, the only place
+          the export starts.
     observe: The timetable header, system share sheet, and Calendar preview on the devices.
     expected: |
       The header reads and steps as described, blocks use their height, marks
@@ -5364,7 +5363,6 @@ checks:
       - apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift
       - apps/ios/IsctCompanion/Features/Timetable/TimetableHeader.swift
       - apps/ios/IsctCompanion/Design/PageDrag.swift
-      - apps/ios/IsctCompanion/Design/TabItemPress.swift
       - apps/ios/IsctCompanion/App/IsctCompanionApp.swift
       - apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift
       - apps/ios/IsctCompanion/Features/Timetable/TimetableExport.swift
@@ -6522,8 +6520,9 @@ checks:
           Columns that flash empty before filling mean each week is still
           queried on its own.
       - action: |
-          Open a week in another quarter. Tap the share button in the header,
-          read the menu's academic year and quarter, choose 授業のみ and open
+          Open a week in another quarter. Check that the week chip, 今日 and
+          the share button share one row with the share button at the
+          trailing edge. Tap it, read the menu's academic year and quarter, choose 授業のみ and open
           the file from Files or a calendar app. Visit a week marked 休み.
         reason: |
           The menu and .ics must follow the week, including when it differs
