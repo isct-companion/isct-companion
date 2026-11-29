@@ -193,6 +193,9 @@ jobs:
       - run: yarn install --immutable
       - run: yarn build
         if: '!inputs.warm'
+      - name: Prepare Isct-Data fixtures
+        if: '!inputs.warm'
+        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - run: yarn test
         if: '!inputs.warm'
       - run: yarn test:types
@@ -223,6 +226,9 @@ jobs:
         run: |
           cargo check -p isct-companion -p vpn-helper --locked --message-format short --color never 2>&1 | tee check.log
           ! grep -E '^[^ ]+: (warning|error)' check.log
+      - name: Prepare Isct-Data fixtures
+        if: inputs.full
+        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       # The same lint as the Mac job: each OS compiles code the other never sees.
       - name: Desktop lint
         if: inputs.full
@@ -267,6 +273,9 @@ jobs:
         run: |
           cargo check -p isct-companion -p vpn-helper --locked --target ${{ matrix.target }} --message-format short --color never 2>&1 | tee check.log
           ! grep -E '^[^ ]+: (warning|error)' check.log
+      - name: Prepare Isct-Data fixtures
+        if: inputs.full && matrix.target == 'aarch64-apple-darwin'
+        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Desktop Rust contracts
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
         run: cargo test --workspace --locked
@@ -293,13 +302,12 @@ jobs:
       - name: Check portable Rust and FFI
         if: inputs.warm || needs.route.outputs.core-contracts != 'true'
         run: cargo check -p app-ffi --features campus-map --locked
+      - name: Prepare Isct-Data fixtures
+        if: needs.route.outputs.core-contracts == 'true'
+        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Test Core and FFI contracts
         if: needs.route.outputs.core-contracts == 'true'
-        env:
-          ISCT_EXAM_TIMETABLE_FIXTURE: ${{ runner.temp }}/isct-exam-timetable.json
-        run: |
-          bash crates/app-core/tests/fixtures/schedule/fetch-exam-feed.sh "$ISCT_EXAM_TIMETABLE_FIXTURE"
-          cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map --locked ${{ inputs.warm && '--no-run' || '' }}
+        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map --locked ${{ inputs.warm && '--no-run' || '' }}
 
   ios-syntax:
     name: Swift syntax

@@ -33,11 +33,10 @@ jobs:
       - uses: ./.github/actions/rust-caches
         with:
           key: native-sdk-rust-contracts
+      - name: Prepare Isct-Data fixtures
+        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Rust contracts and lint
-        env:
-          ISCT_EXAM_TIMETABLE_FIXTURE: ${{ runner.temp }}/isct-exam-timetable.json
         run: |
-          bash crates/app-core/tests/fixtures/schedule/fetch-exam-feed.sh "$ISCT_EXAM_TIMETABLE_FIXTURE"
           cargo test -p app-core -p app-ffi --locked -j 2
           cargo test -p app-ffi --features ocr --locked -j 2
           # The map's geometry tests; its rules over the published export run

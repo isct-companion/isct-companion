@@ -1,0 +1,66 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const published = "fbc21733caf08841030cb5b724d1a9693fab2240";
+// These published guides include the groups and marks exercised by the tests.
+const groupedGuides = "7bae277807634cf9eec9554bfad5a44a4a77d3ab";
+const files = [
+  [
+    published,
+    "exam/undergraduate/2026-3q.json",
+    "schedule/published-exams.json",
+    "84528c2e8ef2e188a045c33b78e4431ce3b27640b18079ae4affe84db050fd59",
+  ],
+  [
+    published,
+    "academic-calendar/2026.json",
+    "subscriptions/data/2026/academic-calendar.json",
+    "2400e72a9bfe9053060590231364f2d06252a6106a95e8851829abe2e32a24b2",
+  ],
+  [
+    groupedGuides,
+    "departments/2025/departments.json",
+    "subscriptions/data/2025/departments.json",
+    "977f37ddaa36672d3bd5d8247d9072f4c50245667f8944a4cd6e0f03f3a99f94",
+  ],
+  [
+    groupedGuides,
+    "departments/2026/departments.json",
+    "subscriptions/data/2026/departments.json",
+    "9420f349eac6a4ee293183925c24ca1b236e386bb5615b3105f84e89d1198ee9",
+  ],
+];
+
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+await Promise.all(
+  files.map(async ([revision, source, target, digest]) => {
+    const path = fileURLToPath(new URL(target, import.meta.url));
+    const cached = await readFile(path).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (cached && sha256(cached) === digest) return;
+
+    const url = `https://raw.githubusercontent.com/isct-companion/Isct-Data/${revision}/${source}`;
+    const { stdout: bytes } = await run(
+      "curl",
+      ["-fsSL", "--retry", "3", "--retry-all-errors", url],
+      { encoding: "buffer" },
+    );
+    if (sha256(bytes) !== digest) throw new Error(`SHA-256 mismatch for ${url}`);
+    await mkdir(dirname(path), { recursive: true });
+    const temporary = `${path}.${process.pid}.tmp`;
+    try {
+      await writeFile(temporary, bytes);
+      await rename(temporary, path);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+    console.log(`Verified ${target}`);
+  }),
+);

@@ -2473,11 +2473,11 @@ fn exam_timetable_rows_replace_the_weekly_sessions_of_their_day_but_not_manual_e
 }
 
 #[test]
-#[cfg(published_exam_feed)]
 fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
-    // CI prepares this input with tests/fixtures/schedule/fetch-exam-feed.sh.
-    let feed: Value =
-        serde_json::from_str(include_str!(env!("ISCT_EXAM_TIMETABLE_FIXTURE"))).unwrap();
+    let feed: Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/schedule/published-exams.json"
+    ))
+    .unwrap();
     let fluid_key = "2026-3Q-undergraduate-MEC.F201-final";
     let logic_key = "2026-3Q-undergraduate-CSC.T261-final";
     let entries = feed["entries"].as_array().unwrap();
@@ -2503,7 +2503,12 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     .unwrap();
     let quarter = &calendar["quarters"]["3Q"];
     data["academicCalendar"] = json!([
-        {"id":"calendar:2026:quarter-start:3Q","academicYear":2026,"quarter":"3Q","type":"quarter-start","date":quarter["start"]},
+        {
+            "id":"calendar:2026:quarter-start:3Q","academicYear":2026,"quarter":"3Q",
+            "type":"quarter-start","date":quarter["start"],
+            "teachingRanges":calendar["teachingRanges"]["3Q"],
+            "examRanges":calendar["examRanges"]["3Q"]
+        },
         {"id":"calendar:2026:quarter-end:3Q","academicYear":2026,"quarter":"3Q","type":"quarter-end","date":quarter["end"]}
     ]);
     // Regular rooms and periods from the corresponding university syllabus entries:

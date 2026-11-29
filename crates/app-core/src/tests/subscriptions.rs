@@ -173,7 +173,11 @@ fn fixture_selection(
 }
 
 #[test]
-fn calendar_validation_rejects_missing_fields_bad_dates_and_unknown_types() {
+fn accepts_legacy_calendar_subscriptions_and_rejects_invalid_calendar_data() {
+    validate_academic_calendar(include_str!(
+        "../../tests/fixtures/subscriptions/academic-calendar-v1.json"
+    ))
+    .expect("v1 subscriptions still import");
     let official: Value =
         serde_json::from_str(FIXTURE_ACADEMIC_CALENDAR_2026).expect("fixture JSON");
 
@@ -294,21 +298,12 @@ fn subscription_update_is_idempotent_and_changes_only_the_edited_day() {
 }
 
 #[test]
-fn calendar_v2_preserves_disjoint_teaching_ranges_and_rejects_exam_overlap() {
-    let mut raw: Value = serde_json::from_str(FIXTURE_ACADEMIC_CALENDAR_2026).unwrap();
-    raw["schemaVersion"] = 2.into();
-    raw["teachingRanges"] = serde_json::json!({});
-    for q in ["1Q", "2Q", "3Q", "4Q"] {
-        raw["teachingRanges"][q] = serde_json::json!([raw["quarters"][q].clone()]);
-    }
-    raw["teachingRanges"]["1Q"] = serde_json::json!([
-        {"start":"2026-04-07","end":"2026-05-27"},
-        {"start":"2026-05-30","end":"2026-06-01"},
-        {"start":"2026-06-03","end":"2026-06-03"}
-    ]);
-    let calendar = validate_academic_calendar(&raw.to_string()).unwrap();
+fn calendar_preserves_the_published_teaching_ranges_and_rejects_overlap() {
+    let calendar = validate_academic_calendar(FIXTURE_ACADEMIC_CALENDAR_2026).unwrap();
     assert_eq!(calendar.teaching_ranges["1Q"].len(), 3);
-    raw["teachingRanges"]["1Q"][1]["start"] = "2026-05-27".into();
+
+    let mut raw: Value = serde_json::from_str(FIXTURE_ACADEMIC_CALENDAR_2026).unwrap();
+    raw["teachingRanges"]["1Q"][1]["start"] = raw["teachingRanges"]["1Q"][0]["end"].clone();
     assert!(validate_academic_calendar(&raw.to_string()).is_err());
 }
 

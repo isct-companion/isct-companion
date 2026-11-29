@@ -10,6 +10,10 @@ apps/desktop/src-tauri/vendor/
 *.tsbuildinfo
 coverage/
 
+# Pinned public test inputs prepared by crates/app-core/tests/fixtures/fetch-isct-data.mjs
+/crates/app-core/tests/fixtures/schedule/published-exams.json*
+/crates/app-core/tests/fixtures/subscriptions/data/
+
 # Local tool and assistant state
 .cache/
 .claude/*
