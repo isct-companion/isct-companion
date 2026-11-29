@@ -193,10 +193,12 @@ statistics show whether the compiler output was reused. `cargo clippy` replaces
 `RUSTC_WORKSPACE_WRAPPER` with clippy-driver, so lint steps do not use the
 compiler cache; the reuse is in `cargo test` and `cargo check` steps.
 
-Main publishes the shared Rust and Gradle caches. Warm caches runs the quick
-jobs for changed build inputs on main and runs the full release checks weekly.
-To prewarm a single release cache on main, run **Warm caches** with `ios-sdk`,
-`rust-contracts`, or `android-sdk`. The selected job builds the SDK or
+Main publishes the shared Rust and Gradle caches. On each main push, Warm
+caches selects quick jobs for changed build inputs and checks the iOS SDK
+dependency cache using the release job's runner and key. An exact match skips
+the archive download and SDK build. The workflow also runs the full release
+checks weekly. To prewarm a single release cache on main, run **Warm caches**
+with `ios-sdk`, `rust-contracts`, or `android-sdk`. The selected job builds the SDK or
 compiles the Rust test targets without running simulators or Rust tests.
 The Android job compiles Kotlin to populate Gradle's dependencies. The quick
 and full desktop suites keep separate keys, and the Android suites share one
