@@ -1719,6 +1719,7 @@
   "widget.openToUpdate": "Open the app to update",
   "widget.pin": "Add widget to Home screen",
   "widget.pinHint": "If nothing happens, allow “Home screen shortcuts” in this app’s permissions, then try again.",
+  "widget.onHomeScreen": "On Home screen",
   "widget.noClasses": "No upcoming classes",
   "widget.noAssignments": "No outstanding assignments",
   "widget.updated": "Updated {{time}}",

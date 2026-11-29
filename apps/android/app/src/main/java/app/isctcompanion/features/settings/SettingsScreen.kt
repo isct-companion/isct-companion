@@ -60,6 +60,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -395,7 +400,7 @@ private fun UpdateRows() {
 
 /** An action row; with an icon it reads as a settings row, as on iOS. */
 @Composable
-private fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolean = true, detail: String? = null, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
@@ -409,7 +414,9 @@ private fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolean
                 icon != null -> Theme.colors.ink
                 else -> Theme.colors.accent
             },
+            modifier = Modifier.weight(1f),
         )
+        detail?.let { Text(it, color = Theme.colors.muted) }
     }
 }
 
@@ -445,13 +452,32 @@ private fun WidgetCard() {
     val context = LocalContext.current
     val widgets = context.getSystemService(AppWidgetManager::class.java) ?: return
     if (!widgets.isRequestPinAppWidgetSupported) return
-    fun pin(receiver: Class<*>) = widgets.requestPinAppWidget(ComponentName(context, receiver), null, null)
+    // Each request pins one more widget, so a widget already on the Home
+    // screen is not offered again. The count is read again whenever the page
+    // resumes, and for a few seconds after a tap: some launchers place the
+    // widget without a prompt that pauses the app.
+    val scope = rememberCoroutineScope()
+    var checks by remember { mutableIntStateOf(0) }
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val receivers = listOf<Class<*>>(ClassesWidgetReceiver::class.java, AssignmentsWidgetReceiver::class.java)
+    val placed = remember(checks, resumed) {
+        receivers.filter { widgets.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }.toSet()
+    }
+    fun pin(receiver: Class<*>) {
+        widgets.requestPinAppWidget(ComponentName(context, receiver), null, null)
+        scope.launch { repeat(10) { delay(500); checks++ } }
+    }
+    @Composable
+    fun PinRow(title: String, receiver: Class<*>) {
+        val on = receiver in placed
+        ActionRow(title, Icons.Rounded.Widgets, enabled = !on, detail = if (on) t("widget.onHomeScreen") else null) { pin(receiver) }
+    }
     Spacer(Modifier.height(Theme.space4))
     SectionLabel(t("widget.pin"))
     Card {
-        ActionRow(t("widget.courses"), Icons.Rounded.Widgets) { pin(ClassesWidgetReceiver::class.java) }
+        PinRow(t("widget.courses"), ClassesWidgetReceiver::class.java)
         RowDivider(inset = ICON_ROW_INSET)
-        ActionRow(t("widget.assignments"), Icons.Rounded.Widgets) { pin(AssignmentsWidgetReceiver::class.java) }
+        PinRow(t("widget.assignments"), AssignmentsWidgetReceiver::class.java)
     }
     // Some phones (HyperOS, ColorOS, OriginOS) gate pinning behind their own
     // home-screen shortcut permission, with no API to read or ask for it, and

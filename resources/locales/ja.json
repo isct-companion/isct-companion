@@ -1719,6 +1719,7 @@
   "widget.openToUpdate": "アプリを開いて更新",
   "widget.pin": "ホーム画面にウィジェットを追加",
   "widget.pinHint": "タップしても何も起きない場合は、このアプリの権限設定で「ホーム画面のショートカット」を許可してから、もう一度お試しください。",
+  "widget.onHomeScreen": "ホーム画面に追加済み",
   "widget.noClasses": "予定されている授業はありません",
   "widget.noAssignments": "未提出の課題はありません",
   "widget.updated": "最終更新 {{time}}",
