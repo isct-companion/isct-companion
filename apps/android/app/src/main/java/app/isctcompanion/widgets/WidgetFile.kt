@@ -4,8 +4,7 @@ import android.content.Context
 import android.net.Uri
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.NoSuchFileException
-import java.nio.file.Files
+import java.io.FileNotFoundException
 import java.time.Instant
 import java.time.ZoneId
 
@@ -16,9 +15,11 @@ internal enum class Purpose(val entries: String, val label: String) {
 
 internal fun widgetFile(context: Context) = File(context.filesDir, "Widgets/current.json")
 
+// `Files.readString` compiles against compileSdk 37 but is missing below API
+// 37 (NoSuchMethodError on Android 16), so this reads with Kotlin's own call.
 internal fun File.current(): String? = try {
-    Files.readString(toPath())
-} catch (_: NoSuchFileException) {
+    readText()
+} catch (_: FileNotFoundException) {
     null
 }
 
