@@ -1619,7 +1619,11 @@ export type Occurrence = {
   conflict: boolean | null;
   dim: boolean | null;
   cancelled: boolean | null;
-  timeLabel: string | null;
+  /**
+   * The teaching periods a published exam spans, when the exam timetable
+   * lists them. Shells word them with `format.periodsRange`.
+   */
+  periods: [number, number] | null;
   conflictWith: Array<string> | null;
   overridden: boolean | null;
   /**
@@ -1641,6 +1645,12 @@ export type Occurrence = {
    * exam timetable; the block keeps the user's values until they choose.
    */
   sourceChanged?: boolean | null;
+  /**
+   * The course's usual rooms, joined by ` / `, when an exam from the
+   * exam timetable takes place elsewhere. Absent on planned or cancelled
+   * blocks. The block's `room` gives the actual exam rooms.
+   */
+  usualRoom?: string | null;
   /**
    * Where the block sits on the period grid, when that differs from its
    * own times or it shares the time with another block.

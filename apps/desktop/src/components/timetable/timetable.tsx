@@ -1,9 +1,11 @@
+import { MapPin } from "lucide-react";
 import { primaryModifierName } from "../../lib/shortcuts";
 import { nativeOs } from "../../platform/desktop-bridge";
 import { t, type MessageKey } from "../../i18n";
 import { alternationLabel } from "../../lib/alternation";
+import { periodsLabel } from "../../lib/periods";
 import type { Alternation } from "../../lib/model";
-import { ContextMenu, type ContextAction } from "../ui";
+import { ContextMenu, Tag, type ContextAction } from "../ui";
 import { GuideTip } from "../guide";
 import { zoomFrom } from "./course-zoom";
 import { axisPosition, axisRows, nowPercent } from "../../lib/timetable-layout";
@@ -54,7 +56,7 @@ export type Block = {
   conflict?: boolean;
   dim?: boolean;
   cancelled?: boolean;
-  timeLabel?: string;
+  periods?: [number, number];
   conflictWith?: string[];
   overridden?: boolean;
   alternation?: Alternation;
@@ -62,6 +64,8 @@ export type Block = {
   quiz?: boolean;
   /** The published exam changed after the user corrected it. */
   sourceChanged?: boolean;
+  /** Core's usual rooms of the course, set on an exam held elsewhere. */
+  usualRoom?: string | null;
   /** A course only planned for the block's quarter: drawn as an outline. */
   planned?: boolean | null;
   /** Core's place for the block on the period grid (`GridSlot`). */
@@ -290,6 +294,20 @@ export function WeekTimetable({
                   grid.endTime !== block.endTime);
               const cancelled = block.cancelled;
               const exam = block.kind === "exam" && !cancelled;
+              const compactNotice = Boolean(snapped && block.usualRoom);
+              const roomNotice = block.usualRoom
+                ? t("timetable.notTheUsualRoom", { room: block.usualRoom })
+                : undefined;
+              const times = `${block.startTime}–${block.endTime}`;
+              const summary = [
+                block.title,
+                block.subtitle,
+                snapped ? times : (periodsLabel(block.periods) ?? times),
+                block.room,
+                roomNotice,
+              ]
+                .filter(Boolean)
+                .join(" · ");
               const button = (
                 <UiButton
                   type="button"
@@ -301,6 +319,7 @@ export function WeekTimetable({
                     cancelled ? "cancelled" : "",
                     block.quiz ? "quiz" : "",
                     block.sourceChanged ? "sourceChanged" : "",
+                    compactNotice ? "ttBlockCompactNotice" : "",
                     selectedId === block.id ? "selected" : "",
                   ]
                     .filter(Boolean)
@@ -320,7 +339,18 @@ export function WeekTimetable({
                       }),
                     } as React.CSSProperties
                   }
-                  title={`${block.title}${block.subtitle ? ` · ${block.subtitle}` : ""} · ${block.timeLabel ?? `${block.startTime}–${block.endTime}`}${block.room ? ` · ${block.room}` : ""}`}
+                  title={summary}
+                  aria-label={
+                    compactNotice
+                      ? [
+                          t(block.quiz ? "common.quiz" : "common.exam"),
+                          summary,
+                          block.sourceChanged && t("common.timetableChanged"),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : undefined
+                  }
                   onClick={(event) => {
                     if (zoom && block.kind === "course")
                       zoomFrom(event.currentTarget);
@@ -342,28 +372,38 @@ export function WeekTimetable({
                           !
                         </span>
                       )}
+                      {compactNotice && (
+                        <MapPin className="ttRoomNotice" aria-hidden />
+                      )}
                       {block.title}
                     </b>
                   ) : (
                     <b>{block.title}</b>
                   )}
-                  {/* A block drawn over whole periods names its own times;
-                    a cancelled one says so instead of its room. */}
+                  {/* An exam can need its actual times and a room notice together. */}
                   {cancelled ? (
                     <small className="ttRoom">{t("common.noClass")}</small>
                   ) : snapped ? (
-                    <small className="ttRoom">
-                      {block.startTime}–{block.endTime}
-                    </small>
+                    <small className="ttRoom">{times}</small>
                   ) : (
+                    !block.usualRoom &&
                     block.room && <small className="ttRoom">{block.room}</small>
+                  )}
+                  {roomNotice && !compactNotice && (
+                    <Tag
+                      tone="warn"
+                      className="ttRoom ttRoomElsewhere"
+                      title={roomNotice}
+                    >
+                      {block.room}
+                    </Tag>
                   )}
                   {block.alternation && (
                     <small className="ttAlternation">
                       {alternationLabel(block.alternation)}
                     </small>
                   )}
-                  {block.subtitle && (
+                  {block.subtitle && !compactNotice && (
                     <span className="ttCode">{block.subtitle}</span>
                   )}
                 </UiButton>

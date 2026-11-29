@@ -2,6 +2,7 @@ import { zoomFrom } from "../../components/timetable/course-zoom";
 import { CalendarCheck } from "lucide-react";
 import { useState } from "react";
 import { t } from "../../i18n";
+import { periodsLabel } from "../../lib/periods";
 import { UiButton, EmptyState, Skeleton } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { addCivilDays as addDays, formatJst } from "../../lib/civil-date";
@@ -114,7 +115,9 @@ export function TodayAgenda({
                     {block.kind === "exam" && (
                       <small>
                         {t(block.quiz ? "common.quiz" : "common.exam")}
-                        {block.timeLabel ? ` · ${block.timeLabel}` : ""}
+                        {block.periods
+                          ? ` · ${periodsLabel(block.periods)}`
+                          : ""}
                       </small>
                     )}
                   </time>

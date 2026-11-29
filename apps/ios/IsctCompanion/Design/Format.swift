@@ -105,6 +105,7 @@ struct Tag: View {
     /// The role's strong colour and its soft fill.
     var ink: Color = Theme.accent
     var fill: Color = Theme.accentSoft
+    var fitsWidth = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
@@ -121,7 +122,7 @@ struct Tag: View {
                 case .outline: shape.strokeBorder(ink, lineWidth: 1)
                 }
             }
-            .fixedSize()
+            .fixedSize(horizontal: !fitsWidth, vertical: true)
     }
 }
 

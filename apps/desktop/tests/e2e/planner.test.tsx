@@ -1513,8 +1513,8 @@ const departments = (year: 2025 | 2026) =>
   ) as OfficialDepartments;
 
 /** Core returns one block per meeting day; the harness fixture only uses day 2. */
-describe("the committed school fixtures", () => {
-  it("renders the committed CSC.T354 offering with its real meetings and guide mark", async () => {
+describe("published school data", () => {
+  it("shows CSC.T354 with its published meetings and guide mark", async () => {
     const source = parsedCourses().find(
       (course) => course.code === "CSC.T354",
     )!;

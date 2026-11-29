@@ -160,6 +160,7 @@ fun Tag(
     onSolid: Color = Theme.onSolid,
     counting: Boolean = false,
     modifier: Modifier = Modifier,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val shape = RoundedCornerShape(Theme.radiusChip)
     val box = modifier
@@ -181,7 +182,10 @@ fun Tag(
     if (counting) {
         CountingText(text, box, style = style, color = tone, fontWeight = FontWeight.SemiBold)
     } else {
-        Text(text, style = style, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 1, modifier = box)
+        Text(
+            text, style = style, fontWeight = FontWeight.SemiBold, color = tone,
+            maxLines = 1, overflow = overflow, modifier = box,
+        )
     }
 }
 

@@ -73,8 +73,10 @@ pub struct Occurrence {
     pub dim: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<bool>,
+    /// The teaching periods a published exam spans, when the exam timetable
+    /// lists them. Shells word them with `format.periodsRange`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_label: Option<String>,
+    pub periods: Option<[u8; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conflict_with: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -94,6 +96,11 @@ pub struct Occurrence {
     /// exam timetable; the block keeps the user's values until they choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_changed: Option<bool>,
+    /// The course's usual rooms, joined by ` / `, when an exam from the
+    /// exam timetable takes place elsewhere. Absent on planned or cancelled
+    /// blocks. The block's `room` gives the actual exam rooms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usual_room: Option<String>,
     /// Where the block sits on the period grid, when that differs from its
     /// own times or it shares the time with another block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -547,6 +554,7 @@ impl<'a> CourseSessions<'a> {
                     .as_deref()
                     .is_some_and(|id| official.contains(id))
         });
+        let published_start = blocks.len();
         blocks.extend(
             published
                 .iter()
@@ -561,10 +569,39 @@ impl<'a> CourseSessions<'a> {
                 .is_some_and(|id| !self.enrolled.contains(id))
                 .then_some(true);
         }
+        for block in &mut blocks[published_start..] {
+            if block.kind == OccurrenceKind::Exam
+                && block.planned != Some(true)
+                && block.cancelled != Some(true)
+            {
+                block.usual_room = self.usual_room_if_elsewhere(block);
+            }
+        }
         if !include_cancelled {
             blocks.retain(|block| block.cancelled != Some(true));
         }
         Ok(blocks)
+    }
+
+    /// The course's usual rooms when a linked exam meets elsewhere: the
+    /// rooms of its weekly meetings and intensive days, as the course record
+    /// states them, not a single session the person re-roomed.
+    fn usual_room_if_elsewhere(&self, exam: &Occurrence) -> Option<String> {
+        let course_id = exam.course_id.as_deref()?;
+        let course = self
+            .courses
+            .iter()
+            .find(|row| visible(row) && text(row, "id") == Some(course_id))?;
+        let usual: Vec<&str> = array(course, "meetings")
+            .iter()
+            .chain(
+                array(self.workspace, "intensiveSchedules")
+                    .iter()
+                    .filter(|row| visible(row) && text(row, "courseId") == Some(course_id)),
+            )
+            .filter_map(|row| text(row, "room"))
+            .collect();
+        super::rooms::usual_room_if_elsewhere(&exam.room, &usual)
     }
 
     pub(super) fn agenda_on(
@@ -673,13 +710,14 @@ fn personal_occurrence(event: &Value, date: &str, key: impl std::fmt::Display) -
         conflict: None,
         dim: None,
         cancelled: None,
-        time_label: None,
+        periods: None,
         conflict_with: None,
         overridden: None,
         alternation: None,
         planned: None,
         quiz: None,
         source_changed: None,
+        usual_room: None,
         grid: None,
         mark: None,
     })
@@ -771,13 +809,14 @@ fn course_occurrence(
         conflict: None,
         dim: Some(false),
         cancelled,
-        time_label: None,
+        periods: None,
         conflict_with: None,
         overridden: None,
         alternation: None,
         planned: None,
         quiz: None,
         source_changed: None,
+        usual_room: None,
         grid: None,
         mark: None,
     }
@@ -870,10 +909,7 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
         title: exam.title.clone(),
         subtitle: Some(exam.code.clone()),
         room: exam.room.clone(),
-        time_label: Some(exam.periods.map_or_else(
-            || format!("{start}–{end}"),
-            |p| format!("{}–{}限", p[0], p[1]),
-        )),
+        periods: exam.periods,
         start_time: start.clone(),
         end_time: end.clone(),
         end_date: None,
@@ -887,6 +923,7 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
         planned: None,
         quiz: (exam.kind == "quiz").then_some(true),
         source_changed: exam.conflict.is_some().then_some(true),
+        usual_room: None,
         grid: None,
         mark: None,
     })
