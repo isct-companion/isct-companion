@@ -415,12 +415,11 @@ fun TabPage(
     }
 }
 
-/** Material's pull to refresh around a page's scrolling content, spinning
- * until `onRefresh` returns; [TabPage] uses it, and so does a page with a
- * header of its own (時間割). */
+/** Material's pull to refresh around a [TabPage]'s scrolling content,
+ * spinning until `onRefresh` returns. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RefreshBox(onRefresh: suspend () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun RefreshBox(onRefresh: suspend () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     PullToRefreshBox(

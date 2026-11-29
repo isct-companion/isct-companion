@@ -1,6 +1,6 @@
 {
   "motion": {
-    "$description": "Quiet motion that only serves continuity: no overshoot. Phones use critically damped springs of about these lengths (Motion.swift, Motion.kt).",
+    "$description": "Quiet motion that only serves continuity: no overshoot, except that a page, card or section settles into place with a slight bounce (gesture.settle-bounce). Phones use critically damped springs of about these lengths (Motion in Polish.swift and Motion.kt; PageRelease moves pages at the slow length).",
     "duration": {
       "$type": "duration",
       "fast": {
@@ -39,6 +39,22 @@
           1
         ],
         "$description": "slow"
+      }
+    },
+    "gesture": {
+      "$type": "dimension",
+      "turn-distance": {
+        "$value": "56px",
+        "$description": "A page drag released this far along turns the page (half the page when that is shorter); Compose turns a dragged pager page at the same distance. Phones only."
+      },
+      "flick-velocity": {
+        "$value": "400px",
+        "$description": "Per second: a release this fast in the drag's direction turns the page however short the drag; Compose's pager fixes the same. Phones only."
+      },
+      "settle-bounce": {
+        "$type": "number",
+        "$value": 0.15,
+        "$description": "How springy a page, a card or a section settles into place: SwiftUI's bounce, a spring of damping ratio 1 - bounce (0.15 springs about 0.6% past its place from rest, more after a throw). Every shell."
       }
     }
   }

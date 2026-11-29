@@ -174,7 +174,7 @@ export function WeekTimetable({
             >
               <b>{t(dayShort[dayNames.indexOf(column.label)])}</b>
               {column.date && (
-                <small>{column.date.slice(5).replace("-", "/")}</small>
+                <small title={column.date}>{Number(column.date.slice(-2))}</small>
               )}
               {column.calendarNotice && (
                 <span

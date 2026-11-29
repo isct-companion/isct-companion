@@ -97,8 +97,7 @@ export function DataUpdatesSettings({
             {lastChecked
               ? t("settings.dataUpdates.lastCheckedDate", {
                   date: formatDay(lastChecked, locale, {
-                    hour: "2-digit",
-                    minute: "2-digit",
+                    time: true,
                   }),
                 })
               : t("settings.dataUpdates.notCheckedYet")}

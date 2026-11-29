@@ -195,14 +195,17 @@ private struct ClassStack: View {
     var spread = false
     @State private var front = 0
     @State private var pull: CGFloat = 0
+    @State private var ticks = PageTicks()
 
     private static let cardHeight: CGFloat = 150
     /// How far each card behind shows below the one in front.
     private static let step: CGFloat = 16
     /// How much narrower each card behind is.
     private static let shrink: CGFloat = 0.07
-    /// The pull that turns a card.
+    /// How far a pull brings the next card all the way forward: one page.
     private static let turn: CGFloat = 60
+    /// How much of the pull past either end the front card follows.
+    private static let stretch: CGFloat = 0.2
 
     var body: some View {
         if spread {
@@ -280,22 +283,37 @@ private struct ClassStack: View {
             }
             .frame(height: Self.cardHeight + Self.step * CGFloat(min(items.count - 1, 2)), alignment: .top)
             .contentShape(Rectangle())
-            .gesture(StackPan(
-                changed: { travel in
-                    let open = travel < 0 ? index < items.count - 1 : index > 0
+            .gesture(PagePan(
+                axis: .vertical,
+                moved: { travel in
+                    let open = opens(travel, at: index)
                     // Past an end the card stretches a little and springs back.
-                    pull = open ? travel : travel * 0.2
+                    pull = open ? travel : travel * Self.stretch
+                    ticks.follow(travel, page: Self.turn, open: open)
                 },
                 ended: { travel, velocity in
-                    withAnimation(.smooth(duration: Theme.motionBase)) {
-                        if travel < -Self.turn / 2 || velocity < -500 { front = min(index + 1, items.count - 1) }
-                        if travel > Self.turn / 2 || velocity > 500 { front = max(index - 1, 0) }
+                    let open = opens(travel, at: index)
+                    let step = open ? PageRelease.step(travel: travel, velocity: velocity, page: Self.turn) : nil
+                    ticks.land(step)
+                    let rest = step == nil ? 0 : travel < 0 ? -Self.turn : Self.turn
+                    withAnimation(PageRelease.settle(from: pull, to: rest, velocity: open ? velocity : velocity * Self.stretch)) {
+                        if let step { front = step == .next ? index + 1 : index - 1 }
                         pull = 0
                     }
                 }))
-            .accessibilityAction(named: t("today.nextClass")) { withAnimation(.smooth(duration: Theme.motionBase)) { front = min(index + 1, items.count - 1) } }
+            .accessibilityAction(named: t("today.nextClass")) {
+                guard index < items.count - 1 else { return }
+                ticks.land(.next)
+                withAnimation(PageRelease.turn) { front = index + 1 }
+            }
             .onChange(of: items.first?.startsAt) { front = 0 }
+            .sensoryFeedback(.selection, trigger: ticks.count)
         }
+    }
+
+    /// Whether a card lies the way `travel` pulls: up to the next, down back.
+    private func opens(_ travel: CGFloat, at index: Int) -> Bool {
+        travel < 0 ? index < items.count - 1 : index > 0
     }
 
     /// The front card follows the finger; cards behind sit a step lower per
@@ -386,53 +404,6 @@ private struct StackCard: View {
                     }
                 shape.fill(Theme.surface)
             }
-        }
-    }
-}
-
-/// A vertical pan the page's own scrolling waits for, so a swipe that starts
-/// on the stack turns its cards and never scrolls or refreshes the page.
-/// SwiftUI's DragGesture cannot make the list's pan wait for it; a UIKit
-/// failure requirement can. Horizontal swipes are left to the page.
-private struct StackPan: UIGestureRecognizerRepresentable {
-    var changed: (CGFloat) -> Void
-    var ended: (_ travel: CGFloat, _ velocity: CGFloat) -> Void
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-        let travel = pan.translation(in: pan.view).y
-        switch pan.state {
-        case .changed: changed(travel)
-        case .ended, .cancelled: ended(travel, pan.velocity(in: pan.view).y)
-        default: break
-        }
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.y) >= abs(velocity.x)
-        }
-
-        /// The list's pan, its pull to refresh among it, waits for this one.
-        func gestureRecognizer(
-            _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
-        ) -> Bool {
-            other.view is UIScrollView
-        }
-
-        func gestureRecognizer(
-            _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-        ) -> Bool {
-            false
         }
     }
 }

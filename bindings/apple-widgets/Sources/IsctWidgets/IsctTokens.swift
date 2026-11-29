@@ -46,6 +46,9 @@ public class IsctTokens {
     public static let motionDurationFast = 0.15 /** Hover, press, small state */
     public static let motionDurationGuideTap = 1.6 /** Period of one tap-marker pulse in the OTP setup illustration. */
     public static let motionDurationSlow = 0.25 /** Week change, panels, pages */
+    public static let motionGestureFlickVelocity = CGFloat(400) /** Per second: a release this fast in the drag's direction turns the page however short the drag; Compose's pager fixes the same. Phones only. */
+    public static let motionGestureSettleBounce = 0.15 /** How springy a page, a card or a section settles into place: SwiftUI's bounce, a spring of damping ratio 1 - bounce (0.15 springs about 0.6% past its place from rest, more after a throw). Every shell. */
+    public static let motionGestureTurnDistance = CGFloat(56) /** A page drag released this far along turns the page (half the page when that is shorter); Compose turns a dragged pager page at the same distance. Phones only. */
     public static let radiusBlock = CGFloat(8)
     public static let radiusChip = CGFloat(8)
     public static let radiusColumn = CGFloat(12)

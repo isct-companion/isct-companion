@@ -5295,8 +5295,9 @@ checks:
           period's class.
         reason: |
           Past the row floor the page scrolls instead of cutting the last
-          periods off under the tab bar; pull to refresh and the week swipe
-          still work from the top.
+          periods off under the tab bar; the week swipe still works from the
+          top, and a slanted drag either scrolls the page or turns the week,
+          never both.
       - action: |
           With VoiceOver on, focus the weekday row above the grid, swipe up
           and down on it, then use the rotor's actions for 前の週 and 次の週.
@@ -5362,7 +5363,7 @@ checks:
     covers:
       - apps/ios/IsctCompanion/Features/Timetable/TimetableScreen.swift
       - apps/ios/IsctCompanion/Features/Timetable/TimetableHeader.swift
-      - apps/ios/IsctCompanion/Design/HorizontalPager.swift
+      - apps/ios/IsctCompanion/Design/PageDrag.swift
       - apps/ios/IsctCompanion/Design/TabItemPress.swift
       - apps/ios/IsctCompanion/App/IsctCompanionApp.swift
       - apps/ios/IsctCompanion/Features/Timetable/TimetableBlock.swift
@@ -7462,7 +7463,7 @@ checks:
       - apps/desktop/src/features/lms/useOutlineReading.ts
       - apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift
       - apps/ios/IsctCompanion/Design/HTMLText.swift
-      - apps/ios/IsctCompanion/Design/HorizontalPager.swift
+      - apps/ios/IsctCompanion/Design/PageDrag.swift
     verified: null
 
 

@@ -64,6 +64,12 @@ enum Theme {
     static let motionBase = IsctTokens.motionDurationBase
     static let motionSlow = IsctTokens.motionDurationSlow
     static let motionGuideTap = IsctTokens.motionDurationGuideTap
+    /// Page drag thresholds (design/tokens `motion.gesture`): a release this
+    /// far along, or this fast (pt/s) the way it was pulled, turns the page.
+    static let pageTurnDistance = IsctTokens.motionGestureTurnDistance
+    static let pageFlickVelocity = IsctTokens.motionGestureFlickVelocity
+    /// How far a page springs past its place before it rests.
+    static let pageSettleBounce = IsctTokens.motionGestureSettleBounce
 
     /// The course colour mixed into `base` as a solid colour, as desktop's
     /// `color-mix`, so rules and bands under a block never show through.

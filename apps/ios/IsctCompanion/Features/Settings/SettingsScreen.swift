@@ -214,7 +214,7 @@ struct SettingsScreen: View {
     }
 
     private static var today: String {
-        AppClock.now.formatted(.iso8601.year().month().day())
+        AppModel.civil(AppClock.now)
     }
 
     /// The system this build runs on, as the log and the feedback form name

@@ -1,8 +1,11 @@
+import { settle } from "../../generated/design/motion";
+
 /**
  * Scrolls an element to `target` along a damped spring instead of the
- * browser's fixed smooth-scroll curve: it moves off quickly and eases in
- * without a visible bounce. Any input from the person (wheel, touch, keys,
- * pointer) stops it at once.
+ * browser's fixed smooth-scroll curve: the settle the phones' pages use
+ * (design/tokens `motion.gesture.settle-bounce` at the slow length), which
+ * moves off quickly and springs a little past its place before it rests. Any
+ * input from the person (wheel, touch, keys, pointer) stops it at once.
  */
 export type SpringScroll = { cancel: () => void };
 
@@ -13,7 +16,7 @@ export function springStep(
   target: number,
   dt: number,
   stiffness: number,
-  damping = 0.92,
+  damping = 1 - settle.bounce,
 ) {
   // Semi-implicit Euler in small substeps stays stable at any frame rate.
   const steps = Math.max(1, Math.ceil(dt / 0.004));
@@ -27,9 +30,11 @@ export function springStep(
   return { position, velocity };
 }
 
-/** A softer spring for longer distances, so a long jump never looks frantic. */
+/** The slow length's spring, softer for longer distances, so a long jump
+ * never looks frantic. */
 export function stiffnessFor(distance: number) {
-  return 14 * Math.min(1, Math.max(0.55, Math.sqrt(520 / Math.max(1, distance))));
+  const natural = (2 * Math.PI) / settle.duration;
+  return natural * Math.min(1, Math.max(0.55, Math.sqrt(520 / Math.max(1, distance))));
 }
 
 export function springScroll(

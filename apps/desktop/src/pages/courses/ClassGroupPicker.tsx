@@ -2,9 +2,10 @@ import { SegmentedControl, Stack, Text } from "../../components/ui";
 import type { NoticeDialog } from "../../components/confirm";
 import { t } from "../../i18n";
 import { classGroupLabel, semesterLabel } from "../../lib/alternation";
+import { shownDate } from "../../lib/civil-date";
 import type { ClassGroup, ClassGroupChoice } from "../../lib/model";
 
-/** "10/16 is the Red group's exercise", to help recognise one's group. */
+/** "2026/10/16 is the Red group's exercise", to help recognise one's group. */
 function nextHint(choice: ClassGroupChoice): string | undefined {
   const next = choice.next;
   if (!next || next.turn === "all") return undefined;
@@ -13,7 +14,7 @@ function nextHint(choice: ClassGroupChoice): string | undefined {
       ? "courses.dateIsTheGroupSLab"
       : "courses.dateIsTheGroupS",
     {
-      date: next.date.slice(5).replace("-", "/"),
+      date: shownDate(next.date),
       group: classGroupLabel(next.turn),
       course: next.courseTitle,
     },

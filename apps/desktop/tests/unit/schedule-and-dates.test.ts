@@ -100,21 +100,12 @@ describe("machine dates under a non-Gregorian device locale", () => {
 });
 
 describe("JST timestamp display", () => {
-  it("renders Japan time in the requested locale whatever zone is asked, and nothing for malformed timestamps", () => {
-    expect(formatTimestamp("2026-12-31T15:01:00Z", "en-GB")).toBe(
-      "1 Jan 2027, 00:01",
-    );
-    for (const locale of ["zh", "ja"]) {
-      const text = formatTimestamp("2026-12-31T15:01:00Z", locale)!;
-      expect(text).toContain("2027");
-      expect(text).toContain("00:01");
-      expect(text).not.toContain("2026");
+  it("uses the Tokyo calendar date across a year boundary in every app language", () => {
+    for (const locale of ["en", "zh", "ja"]) {
+      expect(formatTimestamp("2026-12-31T15:01:00Z", locale)).toBe(
+        "2027/01/01 00:01",
+      );
     }
-    expect(
-      formatTimestamp("2026-12-31T15:01:00Z", "en-GB", {
-        timeZone: "America/Los_Angeles",
-      }),
-    ).toBe("1 Jan 2027, 00:01");
     for (const invalid of [
       "Invalid Date",
       "2026-02-30T10:00:00Z",
@@ -201,17 +192,18 @@ describe("timetable axis placement", () => {
 });
 
 describe("subscription status day formatting", () => {
-  it("formats a timestamp or civil date in the display language, without shifting the day", () => {
+  it("shows civil dates and timestamps as year/month/day while translating the weekday", () => {
     for (const value of ["2026-10-06T12:00:00Z", "2026-10-06"]) {
-      expect(formatDay(value, "en"), value).toBe("6 Oct");
-      expect(formatDay(value, "ja"), value).toBe("10月6日");
+      expect(formatDay(value, "en"), value).toBe("2026/10/06");
+      expect(formatDay(value, "ja"), value).toBe("2026/10/06");
     }
-    // Caller options pass through, as the quarter ranges ask for a weekday.
-    expect(formatDay("2026-10-06", "en", { weekday: "short" })).toBe(
-      "Tue 6 Oct",
+    expect(formatDay("2026-12-01", "en", { weekday: "short" })).toBe(
+      "2026/12/01 (Tue)",
     );
-    // Malformed source dates come back unchanged instead of reaching Intl.
-    expect(formatDay("not-a-date", "en")).toBe("not-a-date");
-    expect(formatDay("10/06/2026", "en")).toBe("10/06/2026");
+    expect(formatDay("2026-12-01", "ja", { weekday: "short" })).toBe(
+      "2026/12/01 (火)",
+    );
+    expect(formatDay("not-a-date", "en")).toBe("");
+    expect(formatDay("10/06/2026", "en")).toBe("");
   });
 });

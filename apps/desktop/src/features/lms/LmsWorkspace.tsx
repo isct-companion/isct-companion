@@ -1,4 +1,5 @@
 import { downloadLimit } from "../../lib/course-file-policy";
+import { shownDate } from "../../lib/civil-date";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { GuideTip } from "../../components/guide";
@@ -736,7 +737,7 @@ export function LmsWorkspaceBody({
               <div className="lmsHeaderActions">
                 {entry.date && (
                   <span className="lmsEntryTime">
-                    {entry.date}{" "}
+                    {shownDate(entry.date)}{" "}
                     {entry.startTime && `· ${entry.startTime}–${entry.endTime}`}
                   </span>
                 )}

@@ -407,7 +407,7 @@ describe("outline scroll gravity", () => {
 // ---------------------------------------------------------------------------
 
 describe("spring scroll", () => {
-  it("arrives within about a third of a second without overshooting visibly, softer for long jumps", () => {
+  it("arrives within about a third of a second, springing a little past its place, softer for long jumps", () => {
     let state = { position: 0, velocity: 0 };
     let arrivedAt: number | undefined;
     let furthest = 0;
@@ -429,8 +429,9 @@ describe("spring scroll", () => {
     }
     expect(arrivedAt).toBeGreaterThan(0.2);
     expect(arrivedAt).toBeLessThan(0.6);
-    // At most a hair past the target.
-    expect(furthest - 400).toBeLessThan(2);
+    // It springs a little past its place (the settle's bounce), never far.
+    expect(furthest).toBeGreaterThan(400);
+    expect(furthest - 400).toBeLessThan(400 * 0.02);
     // Long jumps are softer.
     expect(stiffnessFor(3000)).toBeLessThan(stiffnessFor(300));
   });
