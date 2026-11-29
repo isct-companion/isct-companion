@@ -142,7 +142,7 @@ export async function javaDependencies() {
     kotlinLibrary("kotlinx-coroutines-core-jvm.jar");
   return { jna: jar, coroutines };
 }
-export function generate() {
+export function generate(languages = ["swift", "kotlin"]) {
   mkdirSync(generated, { recursive: true });
   const library = join(
     target,
@@ -153,10 +153,7 @@ export function generate() {
   run(join(target, "debug/isct-bindgen"), [
     "generate",
     library,
-    "--language",
-    "swift",
-    "--language",
-    "kotlin",
+    ...languages.flatMap((language) => ["--language", language]),
     "--no-format",
     "--out-dir",
     generated,

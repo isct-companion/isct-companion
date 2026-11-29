@@ -6,12 +6,18 @@ on:
       ios:
         required: true
         type: boolean
+      rust-contracts:
+        required: true
+        type: boolean
       android:
         required: true
         type: boolean
       full:
         type: boolean
         default: true
+      warm-only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,7 +28,7 @@ env:
 jobs:
   rust-contracts:
     name: Rust contracts and lint
-    if: inputs.ios
+    if: inputs.rust-contracts
     runs-on: macos-15
     timeout-minutes: 50
     steps:
@@ -36,12 +42,16 @@ jobs:
       - name: Prepare Isct-Data fixtures
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Rust contracts and lint
+        env:
+          WARM_ONLY: ${{ inputs.warm-only }}
         run: |
-          cargo test -p app-core -p app-ffi --locked -j 2
-          cargo test -p app-ffi --features ocr --locked -j 2
+          test_args=()
+          if [[ "$WARM_ONLY" == true ]]; then test_args=(--no-run); fi
+          cargo test -p app-core -p app-ffi --locked -j 2 "${test_args[@]}"
+          cargo test -p app-ffi --features ocr --locked -j 2 "${test_args[@]}"
           # The map's geometry tests; its rules over the published export run
           # in campus-map.yml.
-          cargo test -p app-core --features campus-map --locked -j 2 campus_map
+          cargo test -p app-core --features campus-map --locked -j 2 "${test_args[@]}" campus_map
           # The campus map is compiled into the phone SDKs only; its lint runs
           # with the feature. Its data is checked in the map's own repository.
           cargo clippy -p app-core -p app-ffi --all-targets --locked -j 2 -- -D warnings
@@ -61,26 +71,40 @@ jobs:
       # A fresh runner's first simulator boot takes one to two minutes. It runs
       # in the background while Rust builds; the smoke run waits for it.
       - name: Start booting the iOS Simulator
+        if: '!inputs.warm-only'
         run: node scripts/bindings/boot-ios-simulator.mjs > "$RUNNER_TEMP/simulator-boot.log" 2>&1 &
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
-      - uses: ./.github/actions/rust-caches
+      - id: cache-clock
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - id: rust-cache
+        uses: ./.github/actions/rust-caches
         with:
           key: native-sdk-ios
           compiler-cache: true
-      - name: Install host Kotlin compiler
+      - name: Record Rust cache timing
+        env:
+          CACHE_START: ${{ steps.cache-clock.outputs.start }}
+          EXACT_HIT: ${{ steps.rust-cache.outputs.dependency-cache-hit }}
         run: |
-          if ! command -v kotlinc >/dev/null; then brew install kotlin; fi
-      - name: Swift 6 and Kotlin host clients with OCR
-        run: node scripts/bindings/host-smoke.mjs --ocr
+          elapsed=$(( $(date +%s) - CACHE_START ))
+          printf 'Rust cache setup and restore: **%s s** (exact dependency cache hit: `%s`).\n\n' \
+            "$elapsed" "$EXACT_HIT" >> "$GITHUB_STEP_SUMMARY"
       - name: Build device and simulator XCFramework
         run: node scripts/bindings/build-ios.mjs
+      - name: Swift 6 and Kotlin host clients with OCR
+        if: '!inputs.warm-only'
+        run: |
+          if ! command -v kotlinc >/dev/null; then brew install kotlin; fi
+          node scripts/bindings/host-smoke.mjs --use-built-sdk
       - name: Run real SDK and OCR on iOS Simulator
+        if: '!inputs.warm-only'
         run: node scripts/bindings/ios-smoke.mjs
       # The same check as iOS release, which otherwise first compiles the app
       # on a version tag. Last, as the smoke run uses the runner's default Xcode.
       - name: Compile the app against this SDK
+        if: '!inputs.warm-only'
         working-directory: apps/ios
         run: |
           # The app adopts iOS 26 APIs behind availability checks, so it needs
@@ -94,6 +118,7 @@ jobs:
           xcodebuild -project IsctCompanion.xcodeproj -scheme IsctCompanion -configuration Debug \
             -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build
       - uses: actions/upload-artifact@v7
+        if: '!inputs.warm-only'
         with:
           name: app-core-swift-sdk-dev-ci
           path: bindings/swift/
@@ -118,7 +143,7 @@ jobs:
       # runs) take over a minute to download. They install in the background
       # while Rust builds; the emulator step then finds them installed.
       - name: Start installing the emulator
-        if: inputs.full
+        if: inputs.full && !inputs.warm-only
         run: sdkmanager emulator "system-images;android-34;google_apis;x86_64" > "$RUNNER_TEMP/emulator-install.log" 2>&1 &
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
@@ -153,13 +178,13 @@ jobs:
         working-directory: apps/android
         run: ./gradlew :app:compileDebugKotlin --no-daemon
       - name: Enable Android emulator acceleration
-        if: inputs.full
+        if: inputs.full && !inputs.warm-only
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Load AAR on Android ART
-        if: inputs.full
+        if: inputs.full && !inputs.warm-only
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         timeout-minutes: 12
         with:
@@ -170,7 +195,7 @@ jobs:
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim
           script: node scripts/bindings/android-smoke.mjs
       - uses: actions/upload-artifact@v7
-        if: inputs.full
+        if: inputs.full && !inputs.warm-only
         with:
           name: app-core-android-sdk-dev-ci
           path: bindings/kotlin/

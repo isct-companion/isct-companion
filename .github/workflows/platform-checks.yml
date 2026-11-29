@@ -163,6 +163,7 @@ jobs:
           bundler-cache: true
           working-directory: scripts/app-store
       - name: Load the release lane without App Store credentials
+        if: '!inputs.warm'
         working-directory: scripts/app-store
         env:
           FASTLANE_SKIP_UPDATE_CHECK: 'true'
@@ -342,6 +343,7 @@ jobs:
     uses: ./.github/workflows/native-sdk.yml
     with:
       ios: ${{ needs.route.outputs.native-ios == 'true' }}
+      rust-contracts: ${{ needs.route.outputs.native-ios == 'true' }}
       android: ${{ needs.route.outputs.native-android == 'true' }}
       full: ${{ inputs.full == true }}
 

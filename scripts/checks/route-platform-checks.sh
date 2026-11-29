@@ -91,6 +91,8 @@ quick() {
 native_ios=false
 native_android=$(has android)
 android_config=false
+ios_syntax=false
+if [[ $warm == false ]]; then ios_syntax=$(quick ios); fi
 if [[ $full == true ]]; then native_ios=$(has ios); fi
 # Kotlin compilation evaluates Gradle itself. During prewarming, populate the
 # separate lightweight configuration cache when its inputs have changed too.
@@ -107,7 +109,7 @@ printf '%s=%s\n' \
   app-store-tools "$(has app-store-tools)" \
   rust "$(quick rust)" \
   core-contracts "$(quick core-contracts)" \
-  ios-syntax "$(quick ios)" \
+  ios-syntax "$ios_syntax" \
   android-config "$android_config" \
   native-sdk "$native_sdk" \
   native-ios "$native_ios" \

@@ -4,6 +4,12 @@ on:
   pull_request_target:
     types: [closed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      refresh_tag:
+        description: Existing stable release tag to rebuild from the checked main commit
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -12,9 +18,10 @@ jobs:
   tag:
     name: Tag verified release
     if: >-
-      github.event.pull_request.merged &&
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.pull_request.merged &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'release/')
+      startsWith(github.event.pull_request.head.ref, 'release/'))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -24,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
           sparse-checkout: scripts/release
           persist-credentials: false
       - name: Verify the candidate and create the tag
@@ -35,14 +42,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
-          MERGED_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGED_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          REFRESH_TAG: ${{ inputs.refresh_tag }}
         run: |
           verify=scripts/release/verify-candidate.sh
-          version=$(bash "$verify" version "$RELEASE_BRANCH")
-          bash "$verify" candidate "$RELEASE_BRANCH" "$CANDIDATE_SHA" "$MERGED_SHA"
-          tag="v$version"
-          if ! gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
-            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$MERGED_SHA" >/dev/null
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="$REFRESH_TAG"
+            bash "$verify" refresh "$tag" "$MERGED_SHA"
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$tag" \
+              -f sha="$MERGED_SHA" -F force=false >/dev/null
+          else
+            version=$(bash "$verify" version "$RELEASE_BRANCH")
+            bash "$verify" candidate "$RELEASE_BRANCH" "$CANDIDATE_SHA" "$MERGED_SHA"
+            tag="v$version"
+            if ! gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+              gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$MERGED_SHA" >/dev/null
+            fi
           fi
           test "$(bash "$verify" tag-commit "$tag")" = "$MERGED_SHA" ||
             { echo "$tag already points to another commit." >&2; exit 1; }
@@ -72,4 +87,8 @@ jobs:
           WORKFLOW: ${{ matrix.workflow }}
           INPUTS: ${{ matrix.inputs }}
           RELEASE_TAG: ${{ needs.tag.outputs.tag }}
-        run: gh workflow run "$WORKFLOW" --ref "$RELEASE_TAG" --json <<< "$INPUTS"
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$WORKFLOW" == desktop-release.yml ]]; then
+            INPUTS='{"publish":"true","replace_existing":"true"}'
+          fi
+          gh workflow run "$WORKFLOW" --ref "$RELEASE_TAG" --json <<< "$INPUTS"

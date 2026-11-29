@@ -2,6 +2,12 @@ name: Warm caches
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Cache to warm
+        type: choice
+        options: [quick, ios-sdk, rust-contracts, android-sdk]
+        default: quick
   push:
     branches: [main]
     paths:
@@ -34,12 +40,23 @@ permissions:
 jobs:
   quick:
     name: Warm quick caches
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'quick'
     uses: ./.github/workflows/platform-checks.yml
     with:
       warm: true
 
+  native:
+    name: Warm a release target
+    if: github.event_name == 'workflow_dispatch' && inputs.target != 'quick'
+    uses: ./.github/workflows/native-sdk.yml
+    with:
+      ios: ${{ inputs.target == 'ios-sdk' }}
+      rust-contracts: ${{ inputs.target == 'rust-contracts' }}
+      android: ${{ inputs.target == 'android-sdk' }}
+      warm-only: true
+
   release:
-    name: Warm release caches
+    name: Weekly release checks
     if: github.event_name == 'schedule'
     uses: ./.github/workflows/platform-checks.yml
     with:
