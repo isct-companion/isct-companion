@@ -6,6 +6,7 @@
 
 mod assignments;
 mod dto;
+mod logs;
 mod reads;
 mod registry;
 #[cfg(debug_assertions)]
@@ -39,6 +40,8 @@ pub enum AgentError {
     Storage(String),
     #[error("{0}")]
     Unavailable(String),
+    #[error(transparent)]
+    Diagnostics(#[from] crate::diagnostics::DiagnosticsError),
     /// An LMS write tool's failure, under its `submission-*` code.
     #[error(transparent)]
     Submission(SubmissionError),
