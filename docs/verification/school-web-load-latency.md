@@ -1,0 +1,169 @@
+# LMS Web tab load latency
+
+## Findings on November 30, 2026
+
+On an Intel Mac running macOS 15.8.1 and IsctCompanion 1.4.1, the first LMS
+Web tab open in that app session took **28.574 s**. The app displayed the
+sign-in cover for **19.967 s**. The longest interval, **16.043 s**, started
+after Core had signed in and dispatched the second navigation. Desktop hides
+the actual school WebView until Core receives the page-finished event. The
+latency inside that final navigation is still unresolved.
+
+The local Settings export `IsctCompanion-Web-RCA-20261130.txt` had 102 entries.
+Operation 3 ran from 23:11:29.770 to 23:11:58.344 JST and operation 6 from
+23:13:28.001 to 23:13:30.457 JST. The table uses the unrounded log timestamps.
+Both opens used the site selector's configured LMS homepage
+(`https://lms.s.isct.ac.jp/2025/`) on the same running app and network,
+without clearing website data.
+The app had been running for about 107 minutes before operation 3. Operation 6
+started 89.658 s after operation 3 ended. Selecting LMS again explicitly opens
+its home in the resident view. Returning to an existing presenter can instead
+reveal the page already there.
+
+| From → to | First LMS open | What the app recorded |
+|---|---:|---|
+| Open intent → native sign-in cover | 8.607 s | Dispatched the first navigation after 1 ms and mounted the LMS WebView after 75 ms. The browser reached the school's sign-in boundary. |
+| Cover → identity verdict | 0.835 s | Four GETs. The saved Science identity was expired. |
+| Verdict → full sign-in starts | 0.048 s | Core admitted a credential attempt. |
+| Full sign-in starts → verified | 2.982 s | Nine GETs and three POSTs, including one password, one TOTP and the SAML hand-off. |
+| Verified → target dispatched again | 0.059 s | The verified identity was delivered to the school WebView. |
+| Second dispatch → uncover | 16.043 s | Desktop reported the navigation finished and gave the native page back. |
+| **Total** | **28.574 s** | Two native navigations. No logged retry, timeout or HTTP failure in this operation. |
+| **Second LMS open** | **2.456 s** | One native navigation, zero Core authentication requests and no sign-in cover. |
+
+About 80% of the **cover** interval followed the second dispatch. The two native
+navigation intervals accounted for about 86% of the **total**. Native navigation
+includes redirects and time in the school/browser. Neither percentage estimates
+a speedup. Opening the Web tab also restored Library before the user selected
+LMS. That separate operation overlapped the first visit and ended 44.680 s
+after it started. The release log has no main-document commit, paint or resource
+waterfall with which to distinguish the effects of that overlap.
+
+### Other observations
+
+- The complete iPhone 1.3.3 export on November 16 shows another LMS recovery.
+  It took 4.069 s. The saved identity passed SSO in 1.193 s with five HTTP
+  requests and no password or TOTP. After that check the WebView received the
+  target a second time and took another 1.735 s to finish.
+- In the November 13 Windows 1.3.3 export, the Science and Tokyo Tech portal
+  opens took 2.295 s and 2.157 s. Their covers lasted 1.573 s and 1.272 s.
+  Tokyo Mail took 1.805 s with one browser open and zero Core requests. These
+  are other sites, useful for comparing the different paths.
+- A separate macOS WKWebView with an empty, nonpersistent website store opened
+  the real LMS selector URL. The first visit followed three redirects to the
+  official sign-in page. The main document committed at 0.646 s and finished
+  at 0.993 s. A repeat on that view produced 0.338 s and 0.589 s. This measures
+  the anonymous sign-in document. The authenticated LMS dashboard may behave
+  differently.
+- A separate cross-process cookie-lifetime probe lost its persistent positive
+  control. It supplies no evidence about the school's session lifetime. The
+  five-minute value in Core is the recency threshold for a verified identity.
+  It does not specify a school session expiry or trigger a periodic login.
+
+## Where the wait comes from
+
+All shells take the sign-in cover from Core. An app link first opens its actual
+target, optionally writing the identity when Core has a recent verification.
+A return to the existing surface can reuse the resident view without a new
+navigation. An app deep link or a reselect of LMS home navigates. On an allowed
+interactive sign-in landing, Core can validate its saved identity through the
+school, sign in once if needed, write the identity to the native store and
+reopen the original target. A configured manual/unsigned entry, the user's
+sign-out and cancellation take their own paths. The browser and Core HTTP
+client hold distinct site sessions.
+
+The desktop forwards the finished navigation to Core. While the operation owns
+the cover, Core publishes `SigningIn` and the desktop hides the resident view.
+A later page event can therefore determine when the user sees LMS long after
+the password/TOTP exchange succeeded. The 1.4.1 and investigated main revisions
+have the same school-browser and school-session implementation. [Recovery
+operation](../../crates/app-core/src/school_browser/engine/operation.rs) · [Core
+page state](../../crates/app-core/src/school_browser/engine/mod.rs) · [Native
+visibility](../../apps/desktop/src-tauri/src/school_browser_native.rs)
+
+The transport already pools connections. Identity-provider request starts are
+spaced at least 300 ms apart per host. The operation deadline caps a slow
+attempt. In these Mac traces the long post-login interval followed the native
+dispatch, outside Core's HTTP exchange. An engineering issue worth keeping
+separate is the classification of HTTP 408/429. The transport counts them as
+transient, while a response reaching the login walk as HTTP below 500 can
+become an unknown page and, after sending credentials, a recorded refusal.
+Neither status occurred in the two LMS opens. [Transport classifications](../../crates/app-core/src/net/mod.rs)
+· [Login outcomes](../../crates/app-core/src/school_session/login.rs)
+
+## Diagnosing the next slow open
+
+The two new MCP tools expose the desktop's normal Web tab and the measurements
+below. Their implementation has been reviewed as source. A build containing
+them and a real signed-in slow visit are still needed to obtain the missing
+measurement. Version 1.4.1 supplies only the baseline above.
+
+1. On the user's usual Mac and network, open LMS from the Web tab as usual,
+   or call `school_web_open` with `{"target":{"kind":"lms"}}`. Read
+   `school_web_status` with the returned `operationId`. For a manual visit,
+   call it without arguments while LMS is still in front and keep the ID.
+2. Read again after the page finishes. Repeat once in the same process. Note
+   whether the app had been idle, the original entry (site, course or
+   assignment), and whether a VPN/network transition actually occurred.
+   `application_logs` supplies the timestamped Core identity checks, credential
+   attempts, cover events and the same native observations. A user sharing a
+   manually observed incident only needs to identify the entry and approximate
+   local time when the agent can read the running app.
+3. Compare the two operations. The operation milestones use monotonic
+   milliseconds from the same app-session origin as the view events. Each
+   view has a generation. The foreground status includes the requested cover,
+   a history of cover transitions, the host's last successful show/hide and
+   the category of the current page.
+   Native events describe that view. Wry does not supply an action ID in the
+   callback. Overlapping navigations can therefore make association ambiguous.
+   A finished sample and its own optional timing share a document sample ID.
+4. On an official LMS reading page, the desktop captures numerical Navigation
+   Timing and Resource Timing from the existing document. The sample includes
+   request start, first and last response byte, DNS and connection durations,
+   TLS when available, DOM content loaded, load end, optional first contentful
+   paint, and the longest
+   recorded resource's initiator class, origin relation, duration and end time.
+   The document's own clock at sampling and its hidden flag are included. The
+   script executed between its native finish and timing records. To place a
+   paint on Core's clock, subtract `sampledMs - firstContentfulPaintMs` from
+   each native timestamp. The result is an interval with that uncertainty.
+   The page returns aggregates only. No additional school request is sent.
+   The script is skipped on login and submission-action pages.
+
+| Observed pattern | What it distinguishes |
+|---|---|
+| Long dispatch → first native document, especially with repeated hand-off or sign-in documents | Investigate redirects, identity recovery and time before document content starts. Cross-origin redirects may be opaque to the page's timing API. |
+| Long request start → first response byte on the final document | The delay is before the HTML response starts. It includes network transit and school/server processing. An origin-side request trace or a school-provided Server-Timing metric is needed to separate them. |
+| Large DNS/connect interval, or a long response body transfer | Investigate connection establishment or HTML transfer on that device/network. Reused connections and cached responses can show zero-duration phases. |
+| HTML arrives quickly, then DOM/paint/load trails it | Inspect resource count, longest observed resource and its end relative to the load event. An expensive resource is a lead, not proof it blocked rendering. Main-thread script work may also delay parsing or paint. |
+| HTML and paint complete well before the host reports the page shown | Inspect the interval from Core's identity write through the finish callback and the native show call. A native show is presentation state. Paint timing is a browser-reported milestone and can be unavailable on a hidden document. |
+| Resource/paint details are missing | Check whether the final document qualified for sampling and remained current. Use native milestones for the available interval. Cross-origin privacy, the resource buffer, and browser support affect which details can be observed. |
+
+The comparison above localizes a single occurrence. A distribution over
+ordinary opens, separated by whether the school identity actually expired,
+is needed to estimate typical time or a p95. [Navigation Timing](https://www.w3.org/TR/navigation-timing-2/)
+· [Resource Timing](https://www.w3.org/TR/resource-timing/) · [Paint Timing](https://www.w3.org/TR/paint-timing/)
+· [Server Timing](https://www.w3.org/TR/server-timing/)
+
+## Architectural recommendation
+
+Keep the direct native navigation for a healthy site and the existing Core
+credential flow for an expired identity. The smallest presentation change
+would switch the message to “Opening LMS” after identity delivery. To give the
+user the page earlier, recognize a current official sign-in main document
+when it commits and release the cover when a presentable target document for
+the corresponding navigation commits and its identity write has ended. Keep
+full load completion as its own fact. A URL or a commit alone does not
+authenticate the global account. Preserve the existing cancellation, manual
+sign-in and sign-out semantics, and keep credential submissions and other
+non-idempotent requests out of automatic replay. [WebKit navigation](https://developer.apple.com/documentation/webkit/wknavigationdelegate/webview%28_%3Adidcommit%3A%29)
+· [WebView2 events](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/navigation-events)
+· [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+Trying a previously issued local identity once on the confirmed sign-in page
+could save the independent 1.193 s verification in the iPhone case. The Mac's
+old identity had expired, so an optimistic retry there could add another native
+round trip. That policy would change the existing identity-write agreement.
+Measure the division above before considering it. The MCP instrumentation and
+foreground opener leave the current recovery and cover policy in force.
+[Prior real-school session experiments](school-http-sign-in.md#5-session-experiment-one-identity-many-site-sessions)

@@ -44,6 +44,7 @@ impl Fixture {
             self.workspaces(),
             Arc::new(Err(UNOPENED.into())),
             self.sessions.clone(),
+            Default::default(),
         )
     }
 
@@ -622,6 +623,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
             let workspaces = fixture.workspaces();
             let cx = Context {
                 store: &fixture.store,
+                browser: &Default::default(),
                 workspaces: &workspaces,
                 submissions: Err(UNOPENED),
                 view,

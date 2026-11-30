@@ -36,9 +36,8 @@ Every answer is a JSON object, returned as text and as structured content. A
 failure is an error result whose text is `{"code", "message"}`; `code` is one
 of Core's stable error codes, such as `agent-disabled` or `invalid-input`.
 
-Read tools carry `readOnlyHint` and answer from the local database, through
-the same read models the app's screens use, so a person's own changes reach an
-agent exactly as they reach the app:
+Read tools carry `readOnlyHint`. Schedule, course and assignment reads use the
+same database views as the app, including the person's own changes.
 
 - `schedule(from, to)` answers what actually happens on each date, as the
   calendar draws it: holidays and replacement days applied, the person's
@@ -96,6 +95,26 @@ client shows its own.
 The server returns the local result while cloud capture stays owned background
 work. If the connection breaks before a reply, read the current state before
 retrying a create.
+
+### Desktop diagnostics and the school Web tab
+
+- `application_logs({})` returns the latest 50 entries in the current app's
+  redacted diagnostic ring. Pass `{"after":0,"limit":100}` to start at the oldest
+  retained entry, then pass the returned `cursor` to continue. The limit is 1–100.
+- `school_web_status({})` reads the foreground school site, cover, native
+  visibility, current page category and latest operation. Pass `{"operationId":42}`
+  to follow one open in this app session. Operations carry monotonic milestones.
+  Native view events may overlap and carry no operation attribution.
+- `school_web_open` brings the main window to the foreground and opens a target
+  in the resident Web tab. Pass one of `{"target":{"kind":"lms"}}`,
+  `{"target":{"kind":"course","courseId":"…"}}` or
+  `{"target":{"kind":"assignment","assignmentId":"…"}}`, using the app's IDs.
+  The receipt means the request was accepted for presentation. A later pending
+  foreground open supersedes an earlier pending one. This tool can trigger the
+  usual school sign-in and uses the same agent access switch as other local actions.
+
+The [LMS Web tab latency investigation](verification/school-web-load-latency.md)
+defines the timing fields and shows how to diagnose a slow visit.
 
 ## Handing work in to the LMS
 

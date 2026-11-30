@@ -6,6 +6,12 @@ mod port;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
+#[cfg(feature = "agent")]
+pub use engine::{DocumentTiming, PageKind, PendingSchoolOpen, ViewFact, WebStatus};
+#[cfg(feature = "agent")]
+pub(crate) use policy::lms_page_path;
+pub(crate) type BrowserSlot =
+    std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<SchoolBrowserEngine>>>>;
 pub(crate) use policy::{domain_under, outside_school, school_domains};
 pub use port::*;
 pub use submission::SubmissionFile;

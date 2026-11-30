@@ -108,9 +108,9 @@ pub(crate) fn go(webview: &NativeWebview, back: bool) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// A resident school view. School pages get no script of the app's: only
-/// Core's own page scripts, which Core evaluates itself. The
-/// platform host decides navigation and windows (`school_webkit/mod.rs`; the
+/// A resident school view. Core runs its page actions, and the desktop reads
+/// document performance metrics at load completion. The platform host decides
+/// navigation and windows (`school_webkit/mod.rs`; the
 /// Windows interim's wry callbacks in `school_windows.rs`).
 pub(crate) fn create_webview(
     app: &AppHandle,
@@ -129,9 +129,13 @@ pub(crate) fn create_webview(
         app,
         WebviewBuilder::new(site.webview_label(), WebviewUrl::External(start)),
     )?
-    .on_page_load(move |_, payload| {
+    .on_page_load(move |view, payload| {
+        let document = callbacks.document.observe(payload.event(), payload.url());
         if payload.event() == PageLoadEvent::Finished {
             (callbacks.loaded)(payload.url().as_str());
+            if let Some(sequence) = document {
+                callbacks.document.sample(&view, payload.url(), sequence);
+            }
         }
     })
     .on_download(move |_, event| (callbacks.download)(event));

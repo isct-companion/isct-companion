@@ -254,8 +254,9 @@ impl Inner {
         browser: BrowserId,
         profile: SchoolAuthProfile,
         start: Start,
+        reserved: Option<u64>,
     ) {
-        let id = self.next_action.fetch_add(1, Ordering::Relaxed);
+        let id = reserved.unwrap_or_else(|| self.next_action.fetch_add(1, Ordering::Relaxed));
         let cancel = CancellationToken::new();
         let (landed, receiver) = mpsc::unbounded_channel();
         let open_first = matches!(start, Start::Go(_));
@@ -289,6 +290,13 @@ impl Inner {
                 landed,
                 covering,
             });
+            #[cfg(feature = "agent")]
+            {
+                if let Some(old) = &previous {
+                    state.inspection.mark(old.id, super::WebPhase::Superseded);
+                }
+                state.inspection.started(id, browser);
+            }
             Some((target, previous))
         });
         let Some((target, previous)) = planned else {
@@ -319,6 +327,8 @@ impl Inner {
             inner.run(plan, receiver, cancel).await;
         });
         if !started {
+            #[cfg(feature = "agent")]
+            self.mark(id, super::WebPhase::Cancelled);
             self.finish(site, id, None);
         }
     }
@@ -361,6 +371,14 @@ impl Inner {
                 ended = work => ended,
             }
         };
+        #[cfg(feature = "agent")]
+        let end_phase = if cancel.is_cancelled() || self.tasks.is_closed() {
+            super::WebPhase::Cancelled
+        } else if ended.is_none() {
+            super::WebPhase::TimedOut
+        } else {
+            super::WebPhase::Ended
+        };
         let problem = match ended {
             Some(problem) => problem,
             // Out of time: a view still covered never got its sign-in.
@@ -394,6 +412,15 @@ impl Inner {
         }
         self.end_write(&plan);
         self.finish(plan.site, plan.id, problem);
+        #[cfg(feature = "agent")]
+        self.mark(
+            plan.id,
+            if problem.is_some() && end_phase == super::WebPhase::Ended {
+                super::WebPhase::Failed
+            } else {
+                end_phase
+            },
+        );
     }
 
     async fn operate(
@@ -431,6 +458,8 @@ impl Inner {
             self.cover(plan, true);
         }
         // ② The identity: as it is, verified, or signed in (the one chance).
+        #[cfg(feature = "agent")]
+        self.mark(plan.id, super::WebPhase::PreparingIdentity);
         let ready = match self
             .sessions
             .prepare_web(plan.profile, plan.past_pause)
@@ -442,6 +471,15 @@ impl Inner {
         if !self.still(plan) {
             return None;
         }
+        #[cfg(feature = "agent")]
+        self.mark(
+            plan.id,
+            if ready.signed_in {
+                super::WebPhase::SignedIn
+            } else {
+                super::WebPhase::IdentityReady
+            },
+        );
         // ③ Into the web view, through the one exit, and the target again.
         let identity = match self.write(plan, ready.identity, write).await {
             Ok(identity) => identity,
@@ -458,6 +496,8 @@ impl Inner {
             return Some(SchoolWebProblem::StillSignIn);
         }
         log::info!(target: "app_core::school_browser", "web operation {} signing in: the page refused the verified identity", plan.id);
+        #[cfg(feature = "agent")]
+        self.mark(plan.id, super::WebPhase::SigningIn);
         let identity = match self
             .sessions
             .sign_in_web(plan.profile, identity, plan.past_pause)
@@ -469,6 +509,8 @@ impl Inner {
         if !self.still(plan) {
             return None;
         }
+        #[cfg(feature = "agent")]
+        self.mark(plan.id, super::WebPhase::SignedIn);
         if let Err(stop) = self.write(plan, identity, write).await {
             return problem(stop);
         }
@@ -490,8 +532,18 @@ impl Inner {
         landed: &mut mpsc::UnboundedReceiver<Landing>,
     ) -> Option<Landing> {
         while landed.try_recv().is_ok() {}
-        self.open_target(plan)?;
-        Some(landed.recv().await.unwrap_or(Landing::Failed))
+        let opened = self.open_target(plan);
+        #[cfg(feature = "agent")]
+        if opened.is_none() {
+            self.mark(plan.id, super::WebPhase::Failed);
+        }
+        opened?;
+        let landing = landed.recv().await.unwrap_or(Landing::Failed);
+        #[cfg(feature = "agent")]
+        if landing == Landing::Failed {
+            self.mark(plan.id, super::WebPhase::Failed);
+        }
+        Some(landing)
     }
 
     /// Writes `identity`, or the verified generation that replaced it while
@@ -542,7 +594,11 @@ impl Inner {
             }
             let answer = answer.unwrap_or(Err(WebStop::Storage));
             match answer {
-                Ok(()) => return Ok(identity),
+                Ok(()) => {
+                    #[cfg(feature = "agent")]
+                    self.mark(plan.id, super::WebPhase::IdentityWritten);
+                    return Ok(identity);
+                }
                 Err(WebStop::Stale) => match self.sessions.fresh(plan.profile) {
                     Some(newer) if newer != identity => identity = newer,
                     _ => return Err(WebStop::Stale),
@@ -570,6 +626,8 @@ impl Inner {
     }
 
     fn open_target(&self, plan: &Plan) -> Option<()> {
+        #[cfg(feature = "agent")]
+        self.mark(plan.id, super::WebPhase::Navigating);
         let url = plan.target.clone();
         log::info!(target: "app_core::school_browser", "web operation {} opens host={} path={}", plan.id, url.host_str().unwrap_or("-"), url.path());
         let action = self
@@ -665,10 +723,16 @@ impl Inner {
         let change = self.state.with(|state| {
             let view = state.views.get_mut(&site)?;
             let wanted = view.wants_cover();
-            (view.covered != wanted).then(|| {
-                view.covered = wanted;
-                (view.id, wanted)
-            })
+            if view.covered == wanted {
+                return None;
+            }
+            view.covered = wanted;
+            let browser = view.id;
+            #[cfg(feature = "agent")]
+            state
+                .inspection
+                .observe(browser, None, super::ViewFact::Cover { covered: wanted });
+            Some((browser, wanted))
         });
         if let Some((view, covered)) = change {
             if let Err(error) = self.browser.cover(view, covered) {
@@ -718,7 +782,7 @@ impl Inner {
             Some(recover)
         });
         match recover {
-            Some(true) => self.start(site, browser, profile, Start::Landed),
+            Some(true) => self.start(site, browser, profile, Start::Landed, None),
             Some(false) => self.publish_page(site),
             None => {}
         }

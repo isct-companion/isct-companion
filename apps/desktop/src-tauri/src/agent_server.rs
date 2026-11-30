@@ -169,10 +169,18 @@ impl AgentAccess {
                 }
             }
             (enabled, _) => {
+                if let Ok(browser) = self.core.school_browser() {
+                    browser.cancel_pending_open();
+                }
                 if let AccessState::Listening(server) =
                     std::mem::replace(&mut *state, AccessState::Off)
                 {
                     server.shutdown().await;
+                }
+                // Calls admitted under the previous setting have now drained;
+                // none may leave a route for the next authorization period.
+                if let Ok(browser) = self.core.school_browser() {
+                    browser.cancel_pending_open();
                 }
                 if let Err(error) = enabled {
                     log::error!("[mcp] agent access setting unavailable: {error}");

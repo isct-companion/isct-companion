@@ -51,6 +51,7 @@ mod school_browser_native;
 mod school_cookies;
 mod school_downloads;
 mod school_web;
+mod school_web_timing;
 #[cfg(target_os = "macos")]
 mod school_webkit;
 #[cfg(windows)]
@@ -372,6 +373,8 @@ pub fn run() {
             commands::school::resolve_school_url,
             commands::school::configure_school_web_policy,
             commands::school::open_school_site,
+            commands::school::pending_school_web_open,
+            commands::school::abandon_school_web_open,
             commands::school::school_web_page,
             commands::school::school_otp_intent,
             commands::school::set_school_web_bounds,

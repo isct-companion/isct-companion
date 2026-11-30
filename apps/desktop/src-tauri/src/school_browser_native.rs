@@ -69,6 +69,7 @@ impl WebBounds {
 /// platform host instead (`school_webkit/mod.rs`; `school_windows.rs` for now).
 #[derive(Clone)]
 pub(crate) struct ViewCallbacks {
+    pub document: crate::school_web_timing::DocumentObserver,
     pub loaded: Arc<dyn Fn(&str) + Send + Sync>,
     pub download: Arc<dyn Fn(tauri::webview::DownloadEvent<'_>) -> bool + Send + Sync>,
 }
@@ -489,6 +490,7 @@ impl NativeBrowser {
         #[cfg(windows)]
         let interim_weak = weak.clone();
         let callbacks = ViewCallbacks {
+            document: crate::school_web_timing::DocumentObserver::new(id, weak.clone()),
             loaded: Arc::new(move |raw| {
                 let Ok(url) = Url::parse(raw) else { return };
                 let page = PageId {
@@ -566,6 +568,7 @@ impl NativeBrowser {
             view.hide()
                 .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
         }
+        self.report_visibility(id, visible);
         Ok(())
     }
 
@@ -603,6 +606,12 @@ impl NativeBrowser {
             .flatten()
     }
 
+    fn report_visibility(&self, id: BrowserId, shown: bool) {
+        if let Some(listener) = self.listener() {
+            listener.view_observed(id, None, ViewFact::Visibility { shown });
+        }
+    }
+
     fn apply_visibility(&self) -> Result<(), String> {
         let (views, visible, bounds) = {
             let p = self
@@ -635,7 +644,7 @@ impl NativeBrowser {
         // A file panel answers a page the person can see.
         #[cfg(target_os = "macos")]
         self.end_file_panels(move |owner| Some(owner.site) != visible);
-        for (site, _, covered, view) in views {
+        for (site, id, covered, view) in views {
             if visible == Some(site) && !covered {
                 apply_bounds(&view, bounds)?;
                 view.show().map_err(|e| e.to_string())?;
@@ -643,6 +652,7 @@ impl NativeBrowser {
             } else {
                 view.hide().map_err(|e| e.to_string())?;
             }
+            self.report_visibility(id, visible == Some(site) && !covered);
         }
         #[cfg(target_os = "macos")]
         self.arrange_popups();
@@ -669,6 +679,13 @@ impl SchoolBrowser for NativeBrowser {
         HostCapabilities {
             inline_popups: cfg!(target_os = "macos"),
         }
+    }
+    fn request_foreground(&self) -> Result<(), BrowserError> {
+        use tauri::Emitter;
+        let app = self.app()?;
+        crate::window_close::present_main(&app).map_err(BrowserError::Unavailable)?;
+        app.emit_to("main", "agent-school-web-open", ())
+            .map_err(|e| BrowserError::Dispatch(e.to_string()))
     }
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError> {
         *self.listener.lock().map_err(|_| BrowserError::Stopped)? = Some(listener);
@@ -748,10 +765,15 @@ impl SchoolBrowser for NativeBrowser {
 pub(crate) struct SchoolWebController {
     native: Arc<NativeBrowser>,
     pub(crate) engine: Arc<SchoolBrowserEngine>,
+    pub(crate) agent_presentation: Arc<tokio::sync::Mutex<()>>,
 }
 impl SchoolWebController {
     pub(crate) fn new(native: Arc<NativeBrowser>, engine: Arc<SchoolBrowserEngine>) -> Self {
-        Self { native, engine }
+        Self {
+            native,
+            engine,
+            agent_presentation: Default::default(),
+        }
     }
     pub(crate) fn configure(
         &self,
@@ -797,23 +819,20 @@ impl SchoolWebController {
     pub(crate) async fn open(
         &self,
         site: SchoolSite,
-        css: String,
-        js: String,
+        customization: SchoolPageCustomization,
         bounds: Option<WebBounds>,
         surface: &str,
         entry: SchoolWebEntry,
+        agent_operation_id: Option<u64>,
     ) -> Result<SchoolWebResult, crate::CommandError> {
         self.native.visible(Some(site), bounds)?;
         self.engine
-            .set_customization(
-                site,
-                SchoolPageCustomization {
-                    css,
-                    javascript: js,
-                },
-            )
+            .set_customization(site, customization)
             .map_err(|e| e.to_string())?;
-        let result = self.engine.open(site, surface, entry).await;
+        let result = match agent_operation_id {
+            Some(id) => self.engine.open_claimed(id, site, surface, entry),
+            None => self.engine.open(site, surface, entry).await,
+        };
         if result.is_err() {
             let _ = self.native.visible(None, None);
             let _ = self.engine.user_browsing(None);

@@ -86,9 +86,15 @@ fn to_background(app: &AppHandle) {
 /// Brings the hidden window back: the Dock icon, the tray icon or a second
 /// launch.
 pub(crate) fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    let _ = present_main(app);
+}
+
+pub(crate) fn present_main(app: &AppHandle) -> Result<(), String> {
+    let window = app
+        .get_window("main")
+        .ok_or("The main window is unavailable.")?;
+    let restored = window.unminimize();
+    let shown = window.show();
+    let focused = window.set_focus();
+    restored.and(shown).and(focused).map_err(|e| e.to_string())
 }

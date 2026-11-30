@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { UiButton, UiInput } from "../../components/ui";
 import { t } from "../../i18n";
 import type { SchoolWebEntry } from "../../platform/desktop-bridge";
+import { abandonSchoolWebOpen } from "../../features/school-web/useSchoolWebNavigation";
 import { serviceTiers } from "./services";
 import {
   boundsOf,
@@ -61,6 +62,7 @@ function WebBody({
   schoolWebAvailable,
   requestedUrl,
   request,
+  agentOperationId,
   returnLabel,
   onReturn,
   openAccounts,
@@ -75,6 +77,7 @@ function WebBody({
   schoolWebAvailable: boolean;
   requestedUrl?: string;
   request?: number;
+  agentOperationId?: number;
   returnLabel?: string;
   onReturn?: () => void;
   openAccounts?: () => void;
@@ -201,6 +204,7 @@ function WebBody({
             boundsOf(host.current),
             surface,
             entry,
+            target ? agentOperationId : undefined,
           );
         });
       })
@@ -213,7 +217,11 @@ function WebBody({
         await desktopBridge?.setSchoolWebZoom?.(site, resolvedZoom);
       })
       .catch((error) => {
-        if (!cancelled) setStatus(errorText(error) ?? t("web.unavailable"));
+        if (!cancelled) {
+          if (target && agentOperationId)
+            abandonSchoolWebOpen(agentOperationId, true);
+          setStatus(errorText(error) ?? t("web.unavailable"));
+        }
       });
     const stop = followBounds(
       () => host.current,
@@ -229,6 +237,10 @@ function WebBody({
 
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
+    if (agentOperationId) {
+      abandonSchoolWebOpen(agentOperationId, false);
+      openedRequest.current = requestKey;
+    }
     // Choosing the site already shown returns its view to the start page, as
     // an app link: Core closes the popups over it first. The open effect only
     // runs when `site` changes, so this opens it itself.

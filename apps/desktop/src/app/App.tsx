@@ -85,6 +85,7 @@ import type {
   AnnouncementsView,
   SchoolProfileSession,
 } from "../generated/persistence";
+import { useSchoolWebNavigation } from "../features/school-web/useSchoolWebNavigation";
 import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
 import { PageErrorBoundary } from "./PageErrorBoundary";
@@ -283,12 +284,12 @@ export function WorkspaceApp() {
   }, [page]);
   const pagePath = (next: Page) =>
     pageLocations.current[next] ?? paths.page(next);
-  const [webContext, setWebContext] = useState<{
-    page: "home" | "lectures";
-    label: string;
-    url: string;
-    request: number;
-  } | null>(null);
+  const { webContext, clearWebContext, failWebOpen, openWeb } =
+    useSchoolWebNavigation(
+      Boolean(storeReady && data && overview.value),
+      page,
+      () => navigate(paths.web()),
+    );
   // Hidden Activities keep their last route props so another page's params
   // cannot replace retained subpages. Visible navigation always reads the URL.
   const renderedRoutes = useRef({
@@ -354,6 +355,7 @@ export function WorkspaceApp() {
       (page === "web" || (page === "lectures" && Boolean(params.courseId))) &&
       parseRoute(nextLocation.pathname).page !== page,
   );
+  const agentOpen = webContext?.agentOperationId;
   useEffect(() => {
     if (blocker.state !== "blocked") return;
     let cancelled = false;
@@ -367,13 +369,15 @@ export function WorkspaceApp() {
       })
       .catch((error) => {
         if (cancelled) return;
+        if (agentOpen && parseRoute(blocker.location.pathname).page === "web")
+          failWebOpen(agentOpen);
         notify.error(error);
         blocker.reset();
       });
     return () => {
       cancelled = true;
     };
-  }, [blocker, page]);
+  }, [blocker, page, agentOpen, failWebOpen]);
   useEffect(() => {
     if (!sourceData) return;
     const target = routeRedirect(location.pathname + location.search, {
@@ -465,15 +469,6 @@ export function WorkspaceApp() {
     about: t("settings.main.about"),
   };
   const todayTerm = workspaceView.todayTerm;
-  const openWeb = (url: string, from: "home" | "lectures" = "home") => {
-    setWebContext({
-      page: from,
-      label: navigation[from],
-      url,
-      request: Date.now(),
-    });
-    void navigate(paths.web());
-  };
   /** Opens a lecture on Lecture Desk, optionally at one assignment. */
   const openLecture = (
     courseId: string,
@@ -505,7 +500,7 @@ export function WorkspaceApp() {
   // the sync snapshot.
   const canSync = syncAvailable() && !readOnly;
   const navigatePage = (next: Page) => {
-    if (next === "web") setWebContext(null);
+    if (next === "web") clearWebContext();
     void navigate(pagePath(next));
   };
 
@@ -691,13 +686,14 @@ export function WorkspaceApp() {
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       requestedUrl={webContext?.url}
       request={webContext?.request}
-      returnLabel={webContext?.label}
+      agentOperationId={webContext?.agentOperationId}
+      returnLabel={webContext?.page ? navigation[webContext.page] : undefined}
       onReturn={
-        webContext
+        webContext?.page
           ? () => {
               const destination = webContext.page;
-              setWebContext(null);
-              void navigate(pagePath(destination));
+              clearWebContext();
+              if (destination) void navigate(pagePath(destination));
             }
           : undefined
       }
