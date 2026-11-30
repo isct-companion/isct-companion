@@ -145,6 +145,39 @@ is needed to estimate typical time or a p95. [Navigation Timing](https://www.w3.
 · [Resource Timing](https://www.w3.org/TR/resource-timing/) · [Paint Timing](https://www.w3.org/TR/paint-timing/)
 · [Server Timing](https://www.w3.org/TR/server-timing/)
 
+## Cost of the MCP implementation on ordinary desktop visits
+
+Source review of `31088310` on December 1, 2026 found that turning off
+**Allow local agents** stops the MCP listener. Both desktop builds still
+compile the `agent` feature and collect WebView diagnostics when a person
+opens a school page. Leaving the switch on with no client produces the same
+per-page collection. The 1.4.1 measurements above predate these changes.
+There is no timing comparison for a build containing them.
+
+| Path | Work added by this branch |
+|---|---|
+| Desktop workspace becomes ready | The renderer registers a foreground-open listener and reads the pending slot once. Subsequent deliveries are event-driven. An ordinary click bypasses the agent's presentation mutex and access-setting lookup. |
+| School WebView navigates or changes visibility | Each HTTP(S) main-document start and finish is classified. Native visibility and Core cover changes also reach the recorder. The finish observation runs synchronously before the original loaded handler. |
+| Core opens or recovers a school page | Operation milestones and view events are retained for up to 32 operations and 128 view events. The recorder writes INFO entries while holding the browser state mutex. The logger formats and redacts the message, locks its own buffer and writes to stderr. Lock contention and log cost on the presentation path have not been timed. |
+| An eligible LMS document finishes | After invoking the existing loaded handler, the host schedules one JavaScript evaluation. It reads the document's performance entries, visits each buffered resource and returns a numerical summary. Collection adds a WebView round trip and work proportional to the buffered resource count. The school navigation and credentials flow issue their usual requests. |
+
+The `application_logs` tool paginates the existing diagnostic buffer when
+called. The WebView additions carry a foreground operation ID through React,
+the native bridge and the browser engine, and put diagnostic history beside
+the engine's navigation state. This adds a maintenance dependency between
+diagnostics and changes to the login flow. [Desktop callback](../../apps/desktop/src-tauri/src/school_web.rs)
+· [Core recorder](../../crates/app-core/src/school_browser/engine/inspection.rs)
+· [Application logger](../../crates/app-core/src/diagnostics.rs)
+
+An alternative for production is to use the existing application log for
+ordinary opens and read the current document's browser timings when requested.
+A diagnostic open could attach a recorder for that operation, with a generic
+operation ID and the same navigation path as a manual open. This would cover
+repeatable investigations and allow inspection of a manual visit while its
+document is still current. After that document is replaced, only observations
+already recorded could be recovered. Keeping the full retrospective detail for
+every manual visit requires collecting it during those visits.
+
 ## Architectural recommendation
 
 Keep the direct native navigation for a healthy site and the existing Core
