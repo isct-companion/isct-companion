@@ -312,8 +312,14 @@ targets:
       - path: IsctPrint
       - path: Privacy/Extensions/PrivacyInfo.xcprivacy
         buildPhase: resources
-      - path: ExtensionShared
+      - path: IsctCompanion/Design/Localization.swift
+      - path: ../../resources/locales
+        buildPhase: resources
+      - path: ../../crates/app-core/src/campus_printer/max-document-mib.json
+        buildPhase: resources
       - path: IsctCompanion/Shared/SharedInbox.swift
+    dependencies:
+      - package: IsctWidgets
     info:
       path: IsctPrint/Info.plist
       properties:
@@ -327,7 +333,7 @@ targets:
           NSExtensionAttributes:
             NSExtensionActionWantsFullScreenPresentation: false
             # One PDF or one picture: what the print screen prints.
-            NSExtensionActivationRule: 'SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf" || ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image").@count == 1).@count == 1'
+            NSExtensionActivationRule: 'extensionItems.@count == 1 AND SUBQUERY(extensionItems, $item, $item.attachments.@count == 1 AND SUBQUERY($item.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf" OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image").@count == 1).@count == 1'
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(ISCT_APP_ID).print

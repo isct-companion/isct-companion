@@ -38,10 +38,10 @@ final class CampusPrintRun {
         refresh(model)
     }
 
-    func start(_ model: AppModel, job: CampusPrintJob, document: @escaping @Sendable () throws -> Data?) {
+    func start(_ model: AppModel, job: CampusPrintJob, document: @escaping @Sendable () throws -> Data?) -> UInt64? {
         guard let op = try? model.session?.campusPrint(source: PrintSource(document), job: job) else {
             refresh(model)
-            return
+            return nil
         }
         refresh(model)
         var background = UIBackgroundTaskIdentifier.invalid
@@ -65,6 +65,7 @@ final class CampusPrintRun {
             try? await UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: "campus-print", content: content, trigger: nil))
         }
+        return op.id()
     }
 
     /// Core's words for how a print ended or why it would not go through.

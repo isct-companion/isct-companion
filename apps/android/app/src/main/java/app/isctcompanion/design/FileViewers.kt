@@ -5,9 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color as AndroidColor
-import android.graphics.pdf.PdfRenderer
-import android.graphics.pdf.LoadParams
 import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.KeyboardActions
@@ -17,7 +14,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -63,10 +59,6 @@ import androidx.core.content.FileProvider
 import app.isctcompanion.core.Viewer
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // The app's own file viewers, one per `Viewer` Core decides (`file_preview`).
@@ -212,24 +204,16 @@ private const val MAX_PAGE_PIXELS = 2000
 fun PdfReader(file: File, fallback: @Composable () -> Unit) {
     // The open password a protected PDF asked for, as a browser's viewer asks.
     var password by remember(file) { mutableStateOf<String?>(null) }
-    val document by produceState<Result<PdfPages>?>(null, file, password) {
-        value = null
-        val opened = withContext(Dispatchers.IO) { runCatching { PdfPages.open(file, password) } }
-        value = opened
-        try {
-            awaitCancellation()
-        } finally {
-            // A page may still be rendering; it finishes before the file closes.
-            withContext(NonCancellable) { opened.getOrNull()?.close() }
-        }
-    }
-    val pages = document ?: return Spinner()
+    val pages = rememberPdfPages(file, password) ?: return Spinner()
     val failure = pages.exceptionOrNull()
     // PdfRenderer reads a password from Android 15; before, another app opens it.
     if (failure is SecurityException && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
         return PdfPassword(wrong = password != null) { password = it }
     }
     val pdf = pages.getOrNull() ?: return fallback()
+    val ratios by produceState<Result<List<Float>>?>(null, pdf) { value = runCatching { pdf.ratios() } }
+    val measured = ratios ?: return Spinner()
+    val pageRatios = measured.getOrNull() ?: return fallback()
     var zoom by remember(file) { mutableFloatStateOf(1f) }
     BoxWithConstraints(
         Modifier
@@ -257,7 +241,7 @@ fun PdfReader(file: File, fallback: @Composable () -> Unit) {
                 Modifier.width(viewport * zoom).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(Theme.space4),
             ) {
-                itemsIndexed(pdf.ratios) { index, ratio ->
+                itemsIndexed(pageRatios) { index, ratio ->
                     PdfPage(pdf, index, ratio, pixels)
                 }
             }
@@ -298,55 +282,5 @@ private fun PdfPage(pdf: PdfPages, index: Int, ratio: Float, pixels: Int) {
     }
     Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(androidx.compose.ui.graphics.Color.White)) {
         bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
-    }
-}
-
-/** An open PdfRenderer with its pages' shapes. PdfRenderer opens one page at
- * a time and is not thread-safe, so pages render one after another. */
-private class PdfPages(
-    private val descriptor: ParcelFileDescriptor,
-    private val renderer: PdfRenderer,
-    /** Each page's width over its height. */
-    val ratios: List<Float>,
-) {
-    private val lock = Mutex()
-
-    suspend fun render(index: Int, width: Int): Bitmap = lock.withLock {
-        withContext(Dispatchers.IO) {
-            renderer.openPage(index).use { page ->
-                val height = (width.toLong() * page.height / page.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
-                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                    it.eraseColor(AndroidColor.WHITE)
-                    page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                }
-            }
-        }
-    }
-
-    suspend fun close() = lock.withLock {
-        runCatching { renderer.close() }
-        runCatching { descriptor.close() }
-    }
-
-    companion object {
-        /** Opens `file`; a protected one throws SecurityException until
-         * `password` is right (Android 15 and later read one). */
-        fun open(file: File, password: String?): PdfPages {
-            val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val renderer = try {
-                if (password != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                    PdfRenderer(descriptor, LoadParams.Builder().setPassword(password).build())
-                } else {
-                    PdfRenderer(descriptor)
-                }
-            } catch (error: Exception) {
-                descriptor.close()
-                throw error
-            }
-            val ratios = (0 until renderer.pageCount).map { index ->
-                renderer.openPage(index).use { it.width.toFloat() / it.height.coerceAtLeast(1) }
-            }
-            return PdfPages(descriptor, renderer, ratios)
-        }
     }
 }

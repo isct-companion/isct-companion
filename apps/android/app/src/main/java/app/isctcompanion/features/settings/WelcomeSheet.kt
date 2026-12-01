@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.SegmentedChoices
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,12 +56,12 @@ fun WelcomeSheet(onClosed: () -> Unit, connect: () -> Unit) {
                 TextButton(onClick = { close() }) { Text(t(if (model.needsAccount) "common.later" else "common.done")) }
             }
             SectionLabel(t("common.appLanguage"))
-            Choices(
+            SegmentedChoices(
                 listOf("en" to "English", "ja" to "日本語", "zh" to "中文"),
                 settings.optString("locale").ifEmpty { "en" },
             ) { set("locale", it) }
             SectionLabel(t("guide.courseAndSyllabusLanguage"))
-            Choices(
+            SegmentedChoices(
                 listOf("auto" to t("common.automatic"), "en" to "English", "ja" to "日本語"),
                 settings.optString("contentLanguage").ifEmpty { "auto" },
             ) { set("contentLanguage", it) }

@@ -13,6 +13,7 @@ struct CampusPrintScreen: View {
     let request: CampusPrintRequest
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var submittedID: UInt64?
     @State private var loaded: Loaded = .loading
     private var run: CampusPrintRun { .shared }
 
@@ -31,7 +32,6 @@ struct CampusPrintScreen: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(t("common.close")) {
-                            if case let .ended(id, _, _) = run.state { run.acknowledge(model, id: id) }
                             dismiss()
                         }
                     }
@@ -52,8 +52,8 @@ struct CampusPrintScreen: View {
         case let .ended(id, title, report):
             EndedView(title: title, printed: report.printed, message: CampusPrintRun.text(report.message), done: {
                 run.acknowledge(model, id: id)
-                dismiss()
-            }, again: { run.acknowledge(model, id: id) })
+                if id == submittedID { dismiss() }
+            }, again: id == submittedID ? { run.acknowledge(model, id: id) } : nil)
         case .idle:
             switch loaded {
             case .loading:
@@ -66,7 +66,7 @@ struct CampusPrintScreen: View {
                 }
             case let .ready(document):
                 if let capabilities = try? campusPrinterCapabilities() {
-                    PrintSettings(document: document, capabilities: capabilities)
+                    PrintSettings(document: document, capabilities: capabilities, submittedID: $submittedID)
                 } else {
                     Text(t("campusPrint.screen.checkFailed"))
                 }
@@ -99,7 +99,10 @@ private struct PrintSettings: View {
     @State private var check = PrinterCheck.checking
     let capabilities: CampusPrinterCapabilities
 
-    init(document: PrintDocument, capabilities: CampusPrinterCapabilities) {
+    @Binding var submittedID: UInt64?
+
+    init(document: PrintDocument, capabilities: CampusPrinterCapabilities, submittedID: Binding<UInt64?>) {
+        _submittedID = submittedID
         self.document = document
         self.capabilities = capabilities
         _sides = State(initialValue: capabilities.defaultSides)
@@ -354,7 +357,11 @@ private struct PrintSettings: View {
         let job = CampusPrintJob(
             title: document.name, copies: UInt32(copies), sides: sides, color: color, pages: pages)
         let (file, placed, margin, limit) = (document, layout, marginMils, maxBytes)
-        CampusPrintRun.shared.start(model, job: job) { try file.bytes(placed, marginMils: margin, limit: limit) }
+        if let id = CampusPrintRun.shared.start(model, job: job, document: {
+            try file.bytes(placed, marginMils: margin, limit: limit)
+        }) {
+            submittedID = id
+        }
     }
 }
 
@@ -369,7 +376,7 @@ private struct PageThumb: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space2) {
             ZStack(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
                     .fill(.white)
                     .overlay {
                         if let picture {
@@ -377,7 +384,7 @@ private struct PageThumb: View {
                         }
                     }
                     .overlay {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
                             .strokeBorder(marked ? Theme.accent : Theme.line, lineWidth: marked ? 2 : 1)
                     }
                     .frame(width: 52, height: 72)
@@ -387,7 +394,7 @@ private struct PageThumb: View {
                     .padding(.trailing, 9)
                 if marked {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 18))
+                        .font(.headline)
                         .foregroundStyle(Theme.accentInk, Theme.accent)
                 }
             }
@@ -419,7 +426,7 @@ private struct ImagePage: View {
         let margin = width * (CGFloat(marginMils) * 72 / 1000) / page.width
         HStack(spacing: Theme.space9) {
             Spacer(minLength: 0)
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
                 .fill(.white)
                 .overlay {
                     if let preview {
@@ -427,10 +434,9 @@ private struct ImagePage: View {
                     }
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.line)
+                    RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous).strokeBorder(Theme.line)
                 }
                 .frame(width: width, height: height)
-                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                 .animation(.snappy, value: layout)
             Button(action: turn) {
                 VStack(spacing: Theme.space2) {
@@ -460,7 +466,7 @@ private struct SendingView: View {
     let leave: () -> Void
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: Theme.space9) {
             Spacer()
             ProgressView().controlSize(.large)
             Text(t("campusPrint.window.sending")).font(.title3.weight(.bold))
@@ -483,13 +489,13 @@ private struct EndedView: View {
     let printed: Bool
     let message: String
     let done: () -> Void
-    let again: () -> Void
+    let again: (() -> Void)?
 
     var body: some View {
         VStack(spacing: Theme.space8) {
             Spacer()
             Image(systemName: printed ? "checkmark" : "exclamationmark.triangle")
-                .font(.system(size: 40, weight: .semibold))
+                .font(.largeTitle.weight(.semibold))
                 .foregroundStyle(printed ? Theme.ok : Theme.warn)
                 .frame(width: 88, height: 88)
                 .background(printed ? Theme.okSoft : Theme.warnSoft, in: Circle())
@@ -500,10 +506,12 @@ private struct EndedView: View {
                 Text(t("common.done")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
             }
             .buttonStyle(.borderedProminent)
-            Button(action: again) {
-                Text(t("campusPrint.screen.printAgain")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
+            if let again {
+                Button(action: again) {
+                    Text(t("campusPrint.screen.printAgain")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity)
         .padding(Theme.gutter)

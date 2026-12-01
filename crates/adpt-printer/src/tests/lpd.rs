@@ -20,21 +20,6 @@ pub(crate) fn student() -> StudentId {
 }
 
 #[test]
-fn control_file_sets_user_and_prints_data_file_as_is() {
-    let user = student();
-    let job = Job {
-        number: 42,
-        host: "myhost",
-        user: &user,
-        title: "report.pdf",
-    };
-    assert_eq!(
-        job.control_file(),
-        "Hmyhost\nP00B12345\nJreport.pdf\nldfA042myhost\nUdfA042myhost\nNreport.pdf\n"
-    );
-}
-
-#[test]
 fn control_file_truncates_long_fields() {
     let long_host = "h".repeat(40);
     let long_title = "t".repeat(200);
@@ -130,7 +115,10 @@ fn send_transfers_control_file_then_data_file() {
             format!("\x03{} dfA042myhost\n", data.len()),
         ]
     );
-    assert_eq!(control, job.control_file());
+    assert_eq!(
+        control,
+        "Hmyhost\nP00B12345\nJreport.pdf\nldfA042myhost\nUdfA042myhost\nNreport.pdf\n"
+    );
     assert_eq!(received, data);
 }
 

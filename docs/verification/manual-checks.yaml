@@ -6028,7 +6028,8 @@ checks:
     steps:
       - action: |
           On each phone, share the PDF from Files to "学内プリンタで印刷"
-          ("Print via campus printer"), and read the screen that opens.
+          ("Print via campus printer"). On iOS, check the saved-file message,
+          tap Done and open IsctCompanion. Read the print settings on each phone.
         reason: |
           No account is saved, so the screen must say to save the Tokyo Tech
           account first and keep 印刷 off; the share sheet must also list
@@ -6044,7 +6045,15 @@ checks:
           student, and only pages 2 and 3 must come out, twice; the send
           must finish with the app in the background and a notification
           must say how it ended. With notifications disabled, return to the
-          app: the same result must remain until dismissed.
+          app: the same result must remain until acknowledged.
+      - action: |
+          While a send is pending, share a different PDF and return to the app.
+          Acknowledge the first result, check the new filename and close the
+          settings without printing.
+        reason: |
+          Confirming the earlier result must release its job without sending
+          or discarding the new document. The printer must show only the
+          originally submitted job.
       - action: |
           Share the landscape photo, switch it between 縦 and 横, turn it
           once, and print it in colour on A4.
@@ -6088,9 +6097,12 @@ checks:
     covers:
       - apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt
+      - apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt
+      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt
       - apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift
+      - apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift
       - apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift
       - apps/ios/IsctCompanion/Features/Print/CampusPrint.swift
       - apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift

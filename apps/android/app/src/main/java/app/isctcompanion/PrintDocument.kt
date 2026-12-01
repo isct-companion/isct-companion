@@ -1,9 +1,7 @@
 package app.isctcompanion
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
@@ -14,20 +12,16 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Log
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import app.isctcompanion.core.CampusPrintPaper
 import app.isctcompanion.core.campusPrinterCapabilities
 import java.io.ByteArrayOutputStream
-import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.max
 import kotlin.math.min
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /** A document larger than Core takes (`maxDocumentBytes`): not read whole,
  * and not sent. */
@@ -36,6 +30,12 @@ internal class DocumentTooLarge : IOException()
 /** The most Core sends in one job. */
 internal fun maxDocumentBytes(): Long =
     campusPrinterCapabilities().maxDocumentBytes.toLong()
+
+/** On the first import in each process, every existing copy belongs to an ended session. */
+internal fun preparePrintShareDirectory(cacheDir: File): File = File(cacheDir, "print-share").apply {
+    listFiles()?.forEach { it.delete() }
+    mkdirs()
+}
 
 /** A reader-owned file or a bounded cache copy of an external share. [pages] is 0 when a PDF's pages
  * cannot be counted (one locked with a password): it prints whole. */
@@ -63,22 +63,21 @@ internal sealed interface LoadedPrintDocument {
     data object TooLarge : LoadedPrintDocument
 }
 
-internal fun loadPrintDocument(context: Context, uri: Uri?, localFile: File?, given: String?): LoadedPrintDocument {
+internal suspend fun loadPrintDocument(app: IsctApplication, uri: Uri?, localFile: File?, given: String?): LoadedPrintDocument {
     var temporary: File? = null
     try {
         val file = localFile ?: run {
             if (uri == null) return LoadedPrintDocument.Unsupported
-            val root = File(context.cacheDir, "print-share").apply { mkdirs() }
-            root.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY_MS }?.forEach { it.deleteRecursively() }
-            val copy = File.createTempFile("print-", null, root)
+            val copy = File.createTempFile("print-", null, app.printShareDirectory)
             temporary = copy
             val limit = maxDocumentBytes()
-            val source = context.contentResolver.openInputStream(uri) ?: return LoadedPrintDocument.Unsupported
+            val source = app.contentResolver.openInputStream(uri) ?: return LoadedPrintDocument.Unsupported
             source.use { input ->
                 copy.outputStream().use { output ->
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                     var remaining = limit
                     while (true) {
+                        currentCoroutineContext().ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
                         remaining -= count
@@ -90,7 +89,7 @@ internal fun loadPrintDocument(context: Context, uri: Uri?, localFile: File?, gi
             copy
         }
         val name = given ?: uri?.let {
-            context.contentResolver.query(it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            app.contentResolver.query(it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
             }
         } ?: "document"
@@ -107,6 +106,8 @@ internal fun loadPrintDocument(context: Context, uri: Uri?, localFile: File?, gi
         }
         temporary = null
         return LoadedPrintDocument.Ready(document)
+    } catch (error: CancellationException) {
+        throw error
     } catch (error: Exception) {
         Log.w("isct-print", "Could not read the shared document", error)
         return LoadedPrintDocument.Unsupported
@@ -194,36 +195,4 @@ internal fun documentBytes(document: PrintDocument, layout: ImageLayout, marginM
     }
 }
 
-/** Page pictures for the thumbnails, drawn one at a time (a renderer
- * keeps one page open) off the main thread. */
-internal class Thumbnails(private val document: PrintDocument) : Closeable {
-    private val lock = Mutex()
-    private var descriptor: ParcelFileDescriptor? = null
-    private var renderer: PdfRenderer? = null
-
-    suspend fun page(index: Int, widthPx: Int): ImageBitmap? = lock.withLock {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val open = renderer ?: ParcelFileDescriptor.open(document.file, ParcelFileDescriptor.MODE_READ_ONLY).let { opened ->
-                    descriptor = opened
-                    PdfRenderer(opened).also { renderer = it }
-                }
-                open.openPage(index).use { page ->
-                    val heightPx = (widthPx.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
-                    val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-                    bitmap.eraseColor(AndroidColor.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    bitmap.asImageBitmap()
-                }
-            }.getOrNull()
-        }
-    }
-
-    override fun close() {
-        runCatching { renderer?.close() }
-        runCatching { descriptor?.close() }
-    }
-}
-
-private const val DAY_MS = 24 * 60 * 60 * 1000L
 private const val MAX_PHOTO_SIDE = 4000

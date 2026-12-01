@@ -242,7 +242,7 @@ enum SharedInbox {
         }
     }
 
-    private static func store(_ source: URL, suggested: String?, type: UTType?, into folder: URL) throws -> File {
+    static func store(_ source: URL, suggested: String?, type: UTType?, into folder: URL) throws -> File {
         guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw CocoaError(.fileReadUnsupportedScheme)
         }

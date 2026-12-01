@@ -54,20 +54,19 @@ struct PrintGuideScreen: View {
     }
 
     private func way(systemImage: String, title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: Theme.space5) {
-            HStack(spacing: Theme.space6) {
-                Image(systemName: systemImage)
-                    .font(.title3)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 40, height: 40)
-                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Text(title).font(.headline).foregroundStyle(Theme.ink)
+        Card(padding: Theme.cardPadding) {
+            VStack(alignment: .leading, spacing: Theme.space5) {
+                HStack(spacing: Theme.space6) {
+                    Image(systemName: systemImage)
+                        .font(.title3)
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous))
+                    Text(title).font(.headline).foregroundStyle(Theme.ink)
+                }
+                content()
+                    .foregroundStyle(Theme.ink)
             }
-            content()
-                .foregroundStyle(Theme.ink)
         }
-        .padding(Theme.space8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
     }
 }

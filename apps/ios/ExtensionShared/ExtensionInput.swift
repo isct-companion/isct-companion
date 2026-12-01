@@ -4,10 +4,10 @@ import UIKit
 /// files of their own, and bring the app forward on its inbox.
 enum ExtensionInput {
     @MainActor
-    static func transfer(_ context: NSExtensionContext?, to box: SharedInbox.Box = .handIn) async throws -> SharedInbox.Transfer? {
+    static func transfer(_ context: NSExtensionContext?) async throws -> SharedInbox.Transfer? {
         let providers = (context?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         guard !providers.isEmpty else { return nil }
-        let folder = try SharedInbox.stagingFolder(for: box)
+        let folder = try SharedInbox.stagingFolder(for: .handIn)
         do {
             let files = try await SharedInbox.copy(providers, into: folder)
             guard !files.isEmpty else {
@@ -21,14 +21,13 @@ enum ExtensionInput {
         }
     }
 
-    /// Brings the app forward on its inbox, or on another `page` it opens
-    /// from a link (`print`, the campus print screen). Extensions have no API for this
+    /// Brings the app forward on its hand-in inbox. Extensions have no API for this
     /// (`UIApplication.open` is unavailable to them), so the URL goes to the
     /// application found up the responder chain through the Objective-C
     /// runtime. Should that ever stop working, the files still wait in the
     /// inbox for the next time the app opens.
-    static func openApp(from start: UIResponder, to page: String = "inbox") {
-        guard let url = URL(string: "isctcompanion://\(page)") else { return }
+    static func openApp(from start: UIResponder) {
+        guard let url = URL(string: "isctcompanion://inbox") else { return }
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = start
         while let current = responder {

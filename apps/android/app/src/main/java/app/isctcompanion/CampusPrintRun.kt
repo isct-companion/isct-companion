@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.Manifest
 import android.app.Notification
+import android.app.PendingIntent
+import android.content.Intent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -18,6 +20,7 @@ import android.util.Log
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CampusPrintDocument
 import app.isctcompanion.core.CampusPrintJob
+import app.isctcompanion.core.CampusPrintMessage
 import app.isctcompanion.core.CampusPrintProgress
 import app.isctcompanion.core.NativePrintSource
 import app.isctcompanion.core.value
@@ -28,6 +31,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+/** Core's words for how a print ended or why it would not go through. */
+internal fun text(message: CampusPrintMessage): String =
+    t(message.key, *message.args.map { (name, value) -> Pair<String, Any>(name, value) }.toTypedArray())
 
 /** Presents the retained Rust operation and holds Android's foreground service. */
 internal object CampusPrintRun {
@@ -45,7 +52,7 @@ internal object CampusPrintRun {
         refresh(model)
     }
 
-    fun start(app: IsctApplication, job: CampusPrintJob, release: () -> Unit, document: () -> ByteArray?) {
+    fun start(app: IsctApplication, job: CampusPrintJob, release: () -> Unit, document: () -> ByteArray?): ULong? {
         val source = object : NativePrintSource {
             override fun read(): CampusPrintDocument = try {
                 document()?.let { CampusPrintDocument.Pdf(it) } ?: CampusPrintDocument.Unreadable
@@ -62,8 +69,9 @@ internal object CampusPrintRun {
         if (op == null) {
             release()
             refresh(app.model)
-            return
+            return null
         }
+        val id = op.id()
         CampusPrintSending.hold(app)
         refresh(app.model)
         scope.launch {
@@ -71,11 +79,12 @@ internal object CampusPrintRun {
                 runCatching { op.value() }
                 refresh(app.model)
                 val ended = current.value as? CampusPrintProgress.Ended
-                if (ended?.id == op.id() && visibleScreens == 0) notify(app, ended)
+                if (ended != null && ended.id == id && visibleScreens == 0) notify(app, ended)
             } finally {
                 CampusPrintSending.release(app)
             }
         }
+        return id
     }
 
     private fun notify(context: Context, ended: CampusPrintProgress.Ended) {
@@ -89,6 +98,10 @@ internal object CampusPrintRun {
             .setContentTitle(ended.title)
             .setContentText(text(ended.report.message))
             .setStyle(Notification.BigTextStyle().bigText(text(ended.report.message)))
+            .setContentIntent(PendingIntent.getActivity(
+                context, RESULT_ID, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                PendingIntent.FLAG_IMMUTABLE,
+            ))
             .setAutoCancel(true)
             .build()
         manager.notify(RESULT_ID, notification)

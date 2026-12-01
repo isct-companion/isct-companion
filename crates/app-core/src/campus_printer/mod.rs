@@ -358,7 +358,7 @@ pub const CAPABILITIES: Capabilities = Capabilities {
         color: ColorMode::Mono,
     },
     max_copies: adpt_printer::document::MAX_COPIES,
-    max_document_bytes: 64 * 1024 * 1024,
+    max_document_bytes: include!("max-document-mib.json") * 1024 * 1024,
     margin: 423,
 };
 
