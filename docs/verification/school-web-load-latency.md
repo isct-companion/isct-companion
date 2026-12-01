@@ -133,6 +133,55 @@ before the presenter started. A click in an already interactive Web tab
 needs its own measurement. This captured the covered path with a valid
 identity; the older 28.574 s visit also required a full credential sign-in.
 
+### Manual LMS home open after clearing website and session data
+
+On the same running development app, the Settings reset closed the LMS view,
+cleared school websites and reported the sessions reset at 18:38:35.462 JST.
+Background Science sign-in ran from 18:38:35.582 to its success log at
+18:38:38.625. The user opened LMS home at 18:38:38.722, 97 ms after that log.
+Operation 6 ended at 18:38:42.616 with the new native view visible. The
+earlier manual home open before the reset (operation 4) had taken 668 ms.
+
+| Interval in the post-reset manual visit | Duration |
+|---|---:|
+| Open intent → sign-in cover requested | 1,023 ms |
+| Cover requested → identity ready | 33 ms |
+| Identity ready → identity written and target dispatched | 6 ms |
+| Second dispatch → native LMS view shown | 2,833 ms |
+| **Open intent → native LMS view shown** | **3,895 ms** |
+
+The first navigation reached a completed sign-in document. No successful web
+identity write was recorded before it. During recovery, identity preparation
+itself took 1 ms. The second navigation went through a handoff and reached
+the school document. The sign-in cover lasted 2,869 ms. The foreground did
+not submit credentials a second time.
+
+The final document returned its first byte 464 ms after request start and
+finished receiving the body at 560 ms from document navigation start.
+WebKit recorded first contentful paint at 1,094 ms, DOMContentLoaded at
+1,431 ms and full load at 2,204 ms. It reported the document hidden at
+sampling. Full load trailed paint by **1,110 ms**, and DOMContentLoaded by
+**773 ms**. The host showed the page 4 ms after the native document-finished
+event. The 22 buffered resources included a same-origin script taking 281 ms;
+these timings do not identify a single blocking resource.
+
+Earlier presentation has a measurable opportunity here. Compare time to
+visible, usable LMS content when releasing the cover on a confirmed target
+document ready for display. Preserve cover ownership across sign-in and
+handoff documents. Changing only the post-authentication message can make the
+2.833 s second navigation clearer, but does not advance presentation.
+
+The first trip to sign-in is a separate opportunity. Core already tries to
+seed the WebView before navigating when a fresh identity is writable.
+Background sign-in logs success before finishing local credential and session
+storage work, and an active sign-in can keep the identity unavailable to the
+WebView. This trace does not report the first seed decision or its result.
+Record that decision and the time until the identity becomes writable in the
+development diagnostics before attributing the detour to that window or
+adding a wait to normal opens. [Early write and recovery](../../crates/app-core/src/school_browser/engine/operation.rs)
+· [Web identity availability](../../crates/app-core/src/school_session/mod.rs)
+· [Sign-in completion](../../crates/app-core/src/school_session/identity.rs)
+
 ## Where the wait comes from
 
 All shells take the sign-in cover from Core. An app link first opens its actual
