@@ -56,9 +56,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -257,8 +259,17 @@ private fun ClassStack(items: List<TodayClass>, now: Instant) {
     fun beside(card: Int) = DraggableAnchors {
         for (i in (card - 1).coerceAtLeast(0)..(card + 1).coerceAtMost(items.lastIndex)) i at -i * turn
     }
-    val stack = remember(items.firstOrNull()?.startsAt, items.size, turn) { AnchoredDraggableState(0, beside(0)) }
-    LaunchedEffect(stack, stack.settledValue) { stack.updateAnchors(beside(stack.settledValue)) }
+    // The card in front survives leaving 今日 for the map or a course, as on
+    // iOS, where the page stays under them; other classes start at the first.
+    var front by rememberSaveable(items.firstOrNull()?.startsAt, items.size) { mutableIntStateOf(0) }
+    val stack = remember(items.firstOrNull()?.startsAt, items.size, turn) {
+        val start = front.coerceIn(0, items.lastIndex)
+        AnchoredDraggableState(start, beside(start))
+    }
+    LaunchedEffect(stack, stack.settledValue) {
+        stack.updateAnchors(beside(stack.settledValue))
+        front = stack.settledValue
+    }
     val interactions = remember { MutableInteractionSource() }
     val index = stack.targetValue.coerceAtMost(items.lastIndex)
     // Where the stack stands, in cards: whole at rest, between two while a
@@ -284,6 +295,10 @@ private fun ClassStack(items: List<TodayClass>, now: Instant) {
                 stack, Orientation.Vertical,
                 interactionSource = interactions,
                 overscrollEffect = overscroll,
+                // A tap while a card still settles reaches the card or its
+                // map button; by default it would only stop the settle, and
+                // quick taps kept restarting it. A drag still catches it.
+                startDragImmediately = false,
                 flingBehavior = PageRelease.flingBehavior(stack),
             ),
     ) {
