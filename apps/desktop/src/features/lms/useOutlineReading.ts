@@ -210,20 +210,14 @@ export function useOutlineReading(
     }
     if (found != null && found !== pageRef.current) setPage(found);
   };
-  // One accent bar slides along the rail to the page being read.
+  // Keep the current lesson visible on a rail that scrolls.
   const rail = useRef<HTMLElement>(null);
-  const railIndicator = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const nav = rail.current;
-    const bar = railIndicator.current;
-    if (!nav || !bar) return;
+    if (!nav) return;
     const place = () => {
       const current = nav.querySelector<HTMLElement>("button.current");
-      bar.style.opacity = current ? "1" : "0";
       if (!current) return;
-      bar.style.transform = `translateY(${current.offsetTop + 4}px)`;
-      bar.style.height = `${Math.max(0, current.offsetHeight - 8)}px`;
-      // Keep the current entry in view on a rail that scrolls down.
       if (
         current.offsetTop < nav.scrollTop ||
         current.offsetTop + current.offsetHeight >
@@ -284,7 +278,6 @@ export function useOutlineReading(
     shownId,
     lessonId,
     rail,
-    railIndicator,
     goLesson,
     revealAssignment,
     recordPosition,

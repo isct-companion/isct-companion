@@ -47,6 +47,9 @@ object IsctTokens {
   val motionDurationFast = 150
   val motionDurationGuideTap = 1600
   val motionDurationSlow = 250
+  val motionGestureFlickVelocity = 400.dp
+  val motionGestureSettleBounce = 0.15
+  val motionGestureTurnDistance = 56.dp
   val radiusBlock = 8.dp
   val radiusChip = 8.dp
   val radiusColumn = 12.dp

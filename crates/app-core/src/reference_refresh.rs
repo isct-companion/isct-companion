@@ -448,7 +448,7 @@ pub(crate) fn reference_due(
     let ttl = if kind == "departments" {
         Some(DEPARTMENTS_TTL)
     } else {
-        sync_state::ttl(Dataset::Reference, Term::Current)
+        sync_state::ttl(key, Term::Current)
     };
     let due = match sync_state::due(stored.state.as_ref(), ttl, now) {
         Due::Fresh if stored.held.is_some() || stored.validator(index_url).is_none() => Due::Stale,
@@ -482,7 +482,7 @@ impl Default for ReferenceReader {
     fn default() -> Self {
         Self {
             transport: Arc::new(HttpReferenceTransport),
-            clock: Arc::new(Utc::now),
+            clock: Arc::new(crate::clock::now),
         }
     }
 }
@@ -959,7 +959,7 @@ pub(crate) fn academic_year(workspace: &Value) -> Option<i32> {
 }
 
 /// The settings view uses the same year selection as every reference refresh.
-pub fn subscription_views(workspace: &Value) -> Value {
+pub(crate) fn subscription_views(workspace: &Value) -> Value {
     let mut views = serde_json::Map::new();
     for kind in REFERENCE_KINDS {
         let row = subscription_row(workspace, kind);

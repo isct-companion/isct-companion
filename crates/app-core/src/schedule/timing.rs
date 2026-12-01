@@ -35,7 +35,7 @@ pub fn default_teaching_periods() -> Vec<TeachingPeriod> {
     .collect()
 }
 
-pub fn validate_teaching_periods(periods: &[TeachingPeriod]) -> Result<(), ScheduleError> {
+pub(crate) fn validate_teaching_periods(periods: &[TeachingPeriod]) -> Result<(), ScheduleError> {
     if periods.len() != 6 {
         return Err(ScheduleError::InvalidInput(
             "Teaching periods must define all pairs from 1–2 through 11–12.".into(),
@@ -74,7 +74,7 @@ pub fn validate_teaching_periods(periods: &[TeachingPeriod]) -> Result<(), Sched
 
 /// Missing legacy data selects the product's official table. Once a table is
 /// stored, the whole table must be valid; individual entries never fall back.
-pub fn teaching_periods(workspace: &Value) -> Result<Vec<TeachingPeriod>, ScheduleError> {
+pub(crate) fn teaching_periods(workspace: &Value) -> Result<Vec<TeachingPeriod>, ScheduleError> {
     let Some(value) = workspace
         .pointer("/academicProfile/teachingPeriods")
         .filter(|value| !value.is_null())
@@ -137,11 +137,38 @@ fn clock_minutes(raw: &str) -> Result<u32, ScheduleError> {
     Ok(time.hour() * 60 + time.minute())
 }
 
+pub(super) fn canonical_clock(raw: &str) -> Option<String> {
+    NaiveTime::parse_from_str(raw, "%H:%M")
+        .ok()
+        .map(|time| time.format("%H:%M").to_string())
+}
+
+pub(super) fn axis_for_occurrences<'a>(
+    periods: &[TeachingPeriod],
+    blocks: impl Iterator<Item = &'a super::Occurrence>,
+) -> Result<TimetableAxis, ScheduleError> {
+    let mut earliest: Option<(u32, &str)> = None;
+    let mut latest: Option<(u32, &str)> = None;
+    for block in blocks {
+        let start = block.start_time.as_str();
+        let end = block.end_time.as_str();
+        let start_minutes = clock_minutes(start)?;
+        let end_minutes = clock_minutes(end)?;
+        if earliest.is_none_or(|(minutes, _)| start_minutes < minutes) {
+            earliest = Some((start_minutes, start));
+        }
+        if latest.is_none_or(|(minutes, _)| end_minutes > minutes) {
+            latest = Some((end_minutes, end));
+        }
+    }
+    timetable_axis(periods, earliest.map(|(_, at)| at), latest.map(|(_, at)| at))
+}
+
 /// Every period is one row; a block of two periods is two rows. A class
 /// outside the teaching day (`earliest`, `latest`: the week's first start and
 /// last end) widens the axis at the first or last block's pace instead of
 /// being cut off.
-pub fn timetable_axis(
+pub(super) fn timetable_axis(
     periods: &[TeachingPeriod],
     earliest: Option<&str>,
     latest: Option<&str>,
@@ -279,7 +306,3 @@ pub(crate) fn clock_for_periods(
 pub(crate) fn validate_period_range(periods: [u8; 2]) -> Result<(), ScheduleError> {
     clock_for_periods(&default_teaching_periods(), periods).map(|_| ())
 }
-
-#[cfg(test)]
-#[path = "../tests/schedule__timing.rs"]
-mod tests;

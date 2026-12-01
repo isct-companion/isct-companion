@@ -7,6 +7,7 @@ description = "Institute of Science Tokyo specifics for IsctCompanion Core: page
 
 [features]
 default = []
+campus-vpn = []
 ts = ["dep:ts-rs"]
 
 [dependencies]
@@ -20,3 +21,10 @@ regex = "1"
 unicode-normalization = "0.1"
 scraper = "0.29"
 ego-tree = "0.11"
+
+[build-dependencies]
+# Switches on the tests over captures kept outside the repository.
+capture-gate = { path = "../capture-gate" }
+
+[lints]
+workspace = true

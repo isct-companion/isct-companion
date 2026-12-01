@@ -229,9 +229,73 @@ function cssReferences(value, tokenNames, reference) {
   }
 }
 
-function scanStyles(file, source, tokenNames, emit, reference) {
+// Grid tracks at depth 0 of a grid-template-columns value.
+function tracks(value) {
+  const out = [];
+  let depth = 0;
+  let track = "";
+  for (const char of value) {
+    if (char === "(") depth++;
+    if (char === ")") depth--;
+    if (/\s/.test(char) && !depth) {
+      if (track) out.push(track);
+      track = "";
+    } else track += char;
+  }
+  if (track) out.push(track);
+  return out;
+}
+
+const classesOf = (compound) =>
+  [...compound.matchAll(/\.([\w-]+)/g)].map((match) => match[1]);
+const compounds = (selector) =>
+  selector
+    .trim()
+    .split(/\s*[>+~]\s*|\s+/)
+    .filter(Boolean);
+
+// Text kept on one line with nothing to clip it, inside an element whose
+// grid has a fixed-size column in the same stylesheet: CSS paints the
+// overflow over the next column instead of cutting it, and nothing warns.
+// Columns under 40px hold a mark or an icon, not text, and are left out.
+const textColumn = (track) =>
+  track.startsWith("calc(") ||
+  parseFloat(/^([\d.]+)px$/.exec(track)?.[1]) >= 40;
+function unclippedText(root, emit) {
+  const fixedGrids = new Set();
+  root.walkDecls("grid-template-columns", (decl) => {
+    if (!tracks(decl.value).some(textColumn)) return;
+    for (const selector of decl.parent.selectors ?? [])
+      for (const name of classesOf(compounds(selector).at(-1) ?? ""))
+        fixedGrids.add(name);
+  });
+  root.walkRules((rule) => {
+    const props = new Map(
+      rule.nodes
+        .filter((node) => node.type === "decl")
+        .map((decl) => [decl.prop, decl.value.trim()]),
+    );
+    if (props.get("white-space") !== "nowrap") return;
+    if (/^(?:hidden|clip|auto|scroll)$/.test(props.get("overflow") ?? ""))
+      return;
+    if (/^(?:hidden|clip|auto|scroll)$/.test(props.get("overflow-x") ?? ""))
+      return;
+    if (props.has("text-overflow")) return;
+    for (const selector of rule.selectors) {
+      const grid = compounds(selector)
+        .slice(0, -1)
+        .flatMap(classesOf)
+        .find((name) => fixedGrids.has(name));
+      if (grid) emit(rule.source.start.line, selector.trim(), grid);
+    }
+  });
+}
+
+function scanStyles(file, source, tokenNames, emit, reference, unclipped) {
   if (file.endsWith(".css")) {
-    parseCss(source, { from: file }).walkDecls((decl) => {
+    const root = parseCss(source, { from: file });
+    unclippedText(root, unclipped);
+    root.walkDecls((decl) => {
       cssReferences(decl.value, tokenNames, reference);
       cssSignals(decl.prop, decl.value, tokenNames, (...signal) =>
         emit(decl.source.start.line, ...signal),
@@ -288,6 +352,7 @@ function repeatedStyles(findings) {
 export function createStyleSection({ read }) {
   const tokenNames = readTokenNames(read);
   const findings = [];
+  const unclipped = [];
   const references = new Map();
   return {
     accepts: (file) => /\.(?:css|tsx|kt|swift)$/.test(file),
@@ -319,7 +384,16 @@ export function createStyleSection({ read }) {
         walk(ast(), (node) =>
           scanInlineStyle(node, tokenNames, emit, reference),
         );
-      else scanStyles(file, source, tokenNames, emit, reference);
+      else
+        scanStyles(
+          file,
+          source,
+          tokenNames,
+          emit,
+          reference,
+          (line, selector, grid) =>
+            unclipped.push({ file, line, platform, selector, grid }),
+        );
     },
     finish() {
       findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
@@ -327,7 +401,12 @@ export function createStyleSection({ read }) {
         .sort((a, b) => b.count - a.count)
         .map((ref) => ({ ...ref, files: [...ref.files] }));
       return {
-        data: { findings, repeated: repeatedStyles(findings), tokenReferences },
+        data: {
+          findings,
+          repeated: repeatedStyles(findings),
+          tokenReferences,
+          unclipped,
+        },
         errors: [],
         skipped: [],
       };

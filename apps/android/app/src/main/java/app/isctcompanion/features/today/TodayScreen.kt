@@ -1,10 +1,17 @@
 package app.isctcompanion.features.today
 
 import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.design.AnnouncementBanners
 import app.isctcompanion.design.SkeletonRows
 import app.isctcompanion.design.Skeleton
-import app.isctcompanion.design.Motion
-import androidx.compose.animation.core.Animatable
+import app.isctcompanion.design.PageRelease
+import androidx.compose.foundation.gestures.AnchoredDraggableState
+import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.overscroll
+import androidx.compose.foundation.rememberOverscrollEffect
 import kotlin.math.abs
 import app.isctcompanion.features.assignments.todayAssignments
 import app.isctcompanion.features.timetable.firstRoom
@@ -13,19 +20,10 @@ import app.isctcompanion.core.OccurrenceKind
 import app.isctcompanion.core.SchoolAuthProfile
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.gestures.verticalDrag
-import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -95,7 +93,7 @@ import app.isctcompanion.design.PageSubtitle
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.MaterialRow
 import app.isctcompanion.design.ActionButton
-import app.isctcompanion.design.ProblemBanner
+import app.isctcompanion.design.NoticeBanner
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.features.schoolstatus.FirstLoadCard
@@ -125,8 +123,6 @@ fun TodayScreen() {
     val navigator = LocalNavigator.current
     val now = rememberNow(30)
     LaunchedEffect(Unit) { model.open(SyncView.Today) }
-    // Core's upcoming exams for the next two weeks.
-    val exams = model.upcomingExams
     TabPage(
         t("common.today"),
         actions = {
@@ -144,23 +140,27 @@ fun TodayScreen() {
             item(key = "today") {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
                     PageSubtitle(subtitle(model.today))
+                    AnnouncementBanners(model.announcements?.active.orEmpty())
                     val problem = model.syncSnapshot?.problem
-                    if (model.problem != null) {
-                        ProblemBanner(model.problem!!) { model.refreshFromSchool() }
+                    val failure = model.problem
+                    if (failure != null) {
+                        NoticeBanner(failure, Theme.colors.dangerSoft) {
+                            TextButton(onClick = model::dismissProblem) { Text(t("common.close")) }
+                        }
                     } else if (problem != null) {
                         SyncProblemBanner(problem)
                     }
                     if (model.needsAccount) ConnectCard { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
                     model.syncSnapshot?.let { snapshot ->
                         if (snapshot.showsLoading &&
-                            model.records.courses.isEmpty() && model.records.assignments.isEmpty()
+                            model.today?.hasAcademicRecords != true
                         ) {
                             FirstLoadCard(snapshot)
                         }
                     }
                     val today = model.today
                     if (today != null) {
-                        TodayContent(today, now, exams)
+                        TodayContent(today, now)
                     } else if (!model.needsAccount) {
                         // Before Core's first answer: the shape of a class card and a list.
                         Skeleton(Modifier.fillMaxWidth().height(140.dp), RoundedCornerShape(Theme.radiusPanel))
@@ -185,11 +185,11 @@ private fun subtitle(today: TodayView?): String {
 }
 
 @Composable
-private fun TodayContent(today: TodayView, now: Instant, exams: List<ExamView>) {
+private fun TodayContent(today: TodayView, now: Instant) {
     when (today.phase) {
         TodayPhase.BEFORE_CLASSES, TodayPhase.BETWEEN_CLASSES -> {
             ClassStack(today.upcoming, now)
-            UpcomingExams(exams)
+            UpcomingExams(today.upcomingExams)
         }
         TodayPhase.IN_CLASS -> {
             today.hero?.let { CurrentClassHero(it, now) }
@@ -202,10 +202,10 @@ private fun TodayContent(today: TodayView, now: Instant, exams: List<ExamView>) 
         TodayPhase.AFTER_CLASSES -> {
             today.deadlineHero?.let { TonightHero(it, now) }
             ClassStack(today.upcoming, now)
-            UpcomingExams(exams)
+            UpcomingExams(today.upcomingExams)
         }
         TodayPhase.NO_CLASSES -> {
-            UpcomingExams(exams)
+            UpcomingExams(today.upcomingExams)
             ClassStack(today.upcoming, now)
             if (today.recent.isNotEmpty()) {
                 RecentLabel()
@@ -238,25 +238,34 @@ private val stackCardHeight = 150.dp
 private val stackStep = 16.dp
 /** How much narrower each card behind is. */
 private const val stackShrink = 0.07f
+/** How far a pull brings the next card all the way forward. */
+private val stackTurn = 60.dp
 
 /** The next class and up to two after it (Core's `upcoming`), stacked like
  * grouped notifications: swipe up for the next card, down to go back. The
  * stack keeps one height, so the page never moves while it turns, and it
- * consumes every vertical drag that starts on it: past either end the front
- * card only stretches, so the drag never reaches the list's scrolling or its
- * pull to refresh. */
+ * takes every vertical drag that starts on it: past either end the stack
+ * only stretches (the platform's overscroll), so the drag never reaches the
+ * list's scrolling or its pull to refresh. */
 @Composable
 private fun ClassStack(items: List<TodayClass>, now: Instant) {
     if (items.isEmpty()) return
-    var front by remember(items.firstOrNull()?.startsAt) { mutableIntStateOf(0) }
-    // Where the stack stands, in cards: `front` at rest, between two while a
+    val turn = with(LocalDensity.current) { stackTurn.toPx() }
+    // Card `i` rests at offset -i × turn: pulling up brings later cards. Only
+    // the cards beside the one at rest are anchors, so a drag turns one card,
+    // as on iOS.
+    fun beside(card: Int) = DraggableAnchors {
+        for (i in (card - 1).coerceAtLeast(0)..(card + 1).coerceAtMost(items.lastIndex)) i at -i * turn
+    }
+    val stack = remember(items.firstOrNull()?.startsAt, items.size, turn) { AnchoredDraggableState(0, beside(0)) }
+    LaunchedEffect(stack, stack.settledValue) { stack.updateAnchors(beside(stack.settledValue)) }
+    val interactions = remember { MutableInteractionSource() }
+    val index = stack.targetValue.coerceAtMost(items.lastIndex)
+    // Where the stack stands, in cards: whole at rest, between two while a
     // drag brings the next or previous card in.
-    val position = remember(items.firstOrNull()?.startsAt) { Animatable(0f) }
-    var stretch by remember { mutableFloatStateOf(0f) }
-    val index = front.coerceAtMost(items.lastIndex)
-    val current by rememberUpdatedState(index)
-    val scope = rememberCoroutineScope()
-    val turn = with(LocalDensity.current) { 60.dp.toPx() }
+    val position = -stack.offset / turn
+    val overscroll = rememberOverscrollEffect()
+    PageRelease.Ticks(stack, interactions)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { SectionLabel(stackTitle(items[index], index == 0, now)) }
         if (items.size > 1) {
@@ -270,42 +279,18 @@ private fun ClassStack(items: List<TodayClass>, now: Instant) {
         Modifier
             .fillMaxWidth()
             .height(stackCardHeight + stackStep * minOf(items.size - 1, 2))
-            .pointerInput(items.size) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var travel = 0f
-                    val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
-                        change.consume()
-                        travel = over
-                    } ?: return@awaitEachGesture
-                    verticalDrag(start.id) { change ->
-                        travel += change.positionChange().y
-                        change.consume()
-                        val open = if (travel < 0) current < items.lastIndex else current > 0
-                        if (open) {
-                            stretch = 0f
-                            val progress = (-travel / turn).coerceIn(-1f, 1f)
-                            scope.launch { position.snapTo(current + progress) }
-                        } else {
-                            // Past an end the card stretches a little and springs back.
-                            stretch = travel * 0.2f
-                        }
-                    }
-                    val next = when {
-                        travel < -turn / 2 -> (current + 1).coerceAtMost(items.lastIndex)
-                        travel > turn / 2 -> (current - 1).coerceAtLeast(0)
-                        else -> current
-                    }
-                    stretch = 0f
-                    front = next
-                    scope.launch { position.animateTo(next.toFloat(), Motion.slowSpring()) }
-                }
-            },
+            .overscroll(overscroll)
+            .anchoredDraggable(
+                stack, Orientation.Vertical,
+                interactionSource = interactions,
+                overscrollEffect = overscroll,
+                flingBehavior = PageRelease.flingBehavior(stack),
+            ),
     ) {
         val height = with(LocalDensity.current) { stackCardHeight.toPx() }
         val step = with(LocalDensity.current) { stackStep.toPx() }
         items.forEachIndexed { at, item ->
-            val depth = at - position.value
+            val depth = at - position
             Box(
                 Modifier
                     .zIndex(items.size - abs(depth))
@@ -313,7 +298,7 @@ private fun ClassStack(items: List<TodayClass>, now: Instant) {
                         translationY = when {
                             depth < 0 -> depth * height / 3
                             else -> depth * step
-                        } + if (at == index) stretch else 0f
+                        }
                         val scale = if (depth <= 0) 1f else 1f - depth * stackShrink
                         scaleX = scale
                         scaleY = scale
@@ -599,7 +584,7 @@ private fun UpcomingExams(exams: List<ExamView>) {
                 CourseSquare(exam.color)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
                     Text(exam.title.ifEmpty { exam.code }, color = Theme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(examDetail(exam), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 1)
+                    Text(examDetail(exam), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
                 if (id != null) RowChevron()
@@ -670,7 +655,7 @@ private fun RecentRow(
         CourseSquare(color)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
             Text(title, color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 1) }
+            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         tag()
         if (courseId != null) RowChevron()

@@ -119,19 +119,20 @@ internal fun CardDetails(
 
 /** A state the map cannot be drawn in, with at most one way on. */
 @Composable
-internal fun Notice(title: String, detail: String, retry: (() -> Unit)? = null) {
+internal fun Notice(title: String, detail: String, actionLabel: String? = null, action: () -> Unit = {}) {
     Column(
         Modifier.padding(start = Theme.cardPadding, end = Theme.cardPadding, bottom = Theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(Theme.space3),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
         Text(detail, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
-        if (retry != null) ActionButton(t("common.retry"), onClick = retry, level = ButtonLevel.Secondary)
+        if (actionLabel != null) ActionButton(actionLabel, onClick = action, level = ButtonLevel.Secondary)
     }
 }
 
 /** The building (on a room's card) and the maps app: the
- * card moves the map, and only this button leaves the app. */
+ * card moves the map, and only this button leaves the app. One button per
+ * line, each as wide as the card, whatever the labels' lengths. */
 @Composable
 private fun Actions(
     card: CampusMapCard,
@@ -140,7 +141,8 @@ private fun Actions(
     photos: FloorPhotoUploads?,
     takePhoto: () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+    val wide = Modifier.fillMaxWidth()
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
         // Each tap opens the camera; the label tells how the photos went.
         if (photos != null) {
             ActionButton(
@@ -150,8 +152,9 @@ private fun Actions(
                     else -> t("campusMap.photos.upload")
                 },
                 onClick = takePhoto,
-                modifier = Modifier.weight(1f),
+                modifier = wide,
                 level = ButtonLevel.Secondary,
+                maxLines = Int.MAX_VALUE,
                 icon = Icons.Rounded.PhotoCamera,
             )
         }
@@ -159,16 +162,17 @@ private fun Actions(
             ActionButton(
                 card.buildingName,
                 onClick = { select(building) },
-                modifier = Modifier.weight(1f)
-                    .semantics { contentDescription = t("campusMap.showBuilding", "name" to card.buildingName) },
+                modifier = wide.semantics { contentDescription = t("campusMap.showBuilding", "name" to card.buildingName) },
                 level = ButtonLevel.Secondary,
+                maxLines = Int.MAX_VALUE,
             )
         }
         ActionButton(
             t("campusMap.openInMaps"),
             onClick = openInMaps,
-            modifier = Modifier.weight(1f),
+            modifier = wide,
             level = ButtonLevel.Secondary,
+            maxLines = Int.MAX_VALUE,
             icon = Icons.Rounded.Map,
         )
     }

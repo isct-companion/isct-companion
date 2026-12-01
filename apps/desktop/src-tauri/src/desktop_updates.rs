@@ -4,28 +4,36 @@
 use crate::core_ports;
 use app_core::app_updates::{InstallPhase, InstallRecord, LastInstall};
 use serde::Serialize;
+use std::sync::Mutex;
+#[cfg(not(feature = "demo"))]
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc,
     },
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::Update;
+#[cfg(not(feature = "demo"))]
+use tauri_plugin_updater::UpdaterExt;
 
+#[cfg(not(feature = "demo"))]
 const REPOSITORY: &str = "isct-companion/isct-companion";
 const RELEASES: &str = "https://github.com/isct-companion/isct-companion/releases/latest";
 const INSTALL_RECORD: &str = "updater-install-result.json";
 // A whole-request timeout would cut off a large installer on a slow link, so
 // the download only fails once no bytes have arrived for this long.
+#[cfg(not(feature = "demo"))]
 const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
 
+#[cfg(not(feature = "demo"))]
 struct UpdateSource {
     release_api: String,
     manifest: String,
     fixture_origin: Option<reqwest::Url>,
 }
+#[cfg(not(feature = "demo"))]
 impl UpdateSource {
     fn current(_app: &AppHandle) -> Result<Self, String> {
         // Manual native verification uses signed fixtures on loopback. This
@@ -101,7 +109,7 @@ fn public_key(app: &AppHandle) -> Option<String> {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateStatus {
+pub(crate) struct UpdateStatus {
     phase: &'static str,
     version: Option<String>,
     message: Option<String>,
@@ -115,7 +123,7 @@ pub struct UpdateStatus {
 }
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DownloadProgress {
+pub(crate) struct DownloadProgress {
     downloaded: u64,
     total: Option<u64>,
 }
@@ -138,21 +146,25 @@ struct NativeState {
     status: UpdateStatus,
     pending: Option<(Update, Vec<u8>)>,
     install_requested: bool,
+    #[cfg(not(feature = "demo"))]
     last_checked: Option<String>,
 }
 #[derive(Default)]
-pub struct DesktopUpdates {
+pub(crate) struct DesktopUpdates {
     state: Mutex<NativeState>,
+    #[cfg(not(feature = "demo"))]
     busy: AtomicBool,
 }
+#[cfg(not(feature = "demo"))]
 struct Busy<'a>(&'a AtomicBool);
+#[cfg(not(feature = "demo"))]
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
     }
 }
 
-pub fn snapshot(app: &AppHandle) -> Result<UpdateStatus, String> {
+pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, String> {
     app.state::<DesktopUpdates>()
         .state
         .lock()
@@ -163,6 +175,7 @@ pub fn snapshot(app: &AppHandle) -> Result<UpdateStatus, String> {
         })
         .map_err(|_| "Update state is unavailable.".into())
 }
+#[cfg(not(feature = "demo"))]
 fn phase(
     app: &AppHandle,
     phase: &'static str,
@@ -185,6 +198,7 @@ fn phase(
     Ok(state.status.clone())
 }
 
+#[cfg(not(feature = "demo"))]
 async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u8>, String> {
     update.timeout = None;
     let started = Instant::now();
@@ -223,7 +237,23 @@ async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u
     }
 }
 
-pub async fn check(app: AppHandle, manual: bool, download: bool) -> Result<UpdateStatus, String> {
+#[cfg(feature = "demo")]
+pub(crate) async fn check(
+    app: AppHandle,
+    _manual: bool,
+    _download: bool,
+    _requested: Option<String>,
+) -> Result<UpdateStatus, String> {
+    snapshot(&app)
+}
+
+#[cfg(not(feature = "demo"))]
+pub(crate) async fn check(
+    app: AppHandle,
+    manual: bool,
+    download: bool,
+    requested: Option<String>,
+) -> Result<UpdateStatus, String> {
     let updates = app.state::<DesktopUpdates>();
     if updates
         .busy
@@ -250,7 +280,7 @@ pub async fn check(app: AppHandle, manual: bool, download: bool) -> Result<Updat
     if !app_core::app_updates::check_now(
         &workspace,
         checked.as_deref(),
-        chrono::Utc::now(),
+        app_core::clock::now(),
         asked || waiting_download,
     ) {
         return snapshot(&app);
@@ -272,7 +302,7 @@ pub async fn check(app: AppHandle, manual: bool, download: bool) -> Result<Updat
                 .state
                 .lock()
                 .map_err(|_| "Update state is unavailable.")?
-                .last_checked = Some(chrono::Utc::now().to_rfc3339());
+                .last_checked = Some(app_core::clock::now().to_rfc3339());
             return phase(&app, "unpublished", None, None);
         }
         let response = response.error_for_status().map_err(|e| e.to_string())?;
@@ -288,7 +318,7 @@ pub async fn check(app: AppHandle, manual: bool, download: bool) -> Result<Updat
             .state
             .lock()
             .map_err(|_| "Update state is unavailable.")?
-            .last_checked = Some(chrono::Utc::now().to_rfc3339());
+            .last_checked = Some(app_core::clock::now().to_rfc3339());
         if !newer {
             return phase(&app, "current", Some(version), None);
         }
@@ -299,6 +329,9 @@ pub async fn check(app: AppHandle, manual: bool, download: bool) -> Result<Updat
             .map_err(|_| "Update state is unavailable.")?
             .status
             .prompt = app_core::app_updates::prompts(&workspace, &version, asked);
+        if requested.as_ref().is_some_and(|wanted| wanted != &version) {
+            return snapshot(&app);
+        }
         let Some(public_key) = public_key(&app) else {
             return snapshot(&app);
         };
@@ -317,6 +350,9 @@ pub async fn check(app: AppHandle, manual: bool, download: bool) -> Result<Updat
             .await
             .map_err(|e| e.to_string())?
             .ok_or("The signed update manifest is not available.")?;
+        if update.version != version.trim_start_matches('v') {
+            return Err("The signed manifest is for a different version.".into());
+        }
         if !source.approves(&update.download_url) {
             return Err("The update download source is not approved.".into());
         }
@@ -343,13 +379,15 @@ pub async fn check(app: AppHandle, manual: bool, download: bool) -> Result<Updat
     }
 }
 
-pub fn request_install(app: &AppHandle) -> Result<(), String> {
+pub(crate) fn request_install(app: &AppHandle, version: Option<&str>) -> Result<(), String> {
     let updates = app.state::<DesktopUpdates>();
     let mut state = updates
         .state
         .lock()
         .map_err(|_| "Update state is unavailable.")?;
-    if state.pending.is_none() {
+    if state.pending.is_none()
+        || version.is_some_and(|version| state.status.version.as_deref() != Some(version))
+    {
         return Err("No verified update is ready.".into());
     }
     state.install_requested = true;
@@ -359,7 +397,7 @@ pub fn request_install(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-pub fn install_on_exit(app: &AppHandle) {
+pub(crate) fn install_on_exit(app: &AppHandle) {
     let automatic = core_ports::core(app)
         .store
         .load_fields(&[])
@@ -395,7 +433,7 @@ fn record_install(app: &AppHandle, phase: InstallPhase, version: &str, message: 
         phase,
         version: version.into(),
         message,
-        at: chrono::Utc::now().to_rfc3339(),
+        at: app_core::clock::now().to_rfc3339(),
     };
     let written = app
         .path()
@@ -412,7 +450,7 @@ fn record_install(app: &AppHandle, phase: InstallPhase, version: &str, message: 
 
 /// Reads the record the previous run left before exiting into its installer,
 /// so this launch can say whether that install took effect. It is shown once.
-pub fn load_last_install(app: &AppHandle) {
+pub(crate) fn load_last_install(app: &AppHandle) {
     let Ok(path) = app.path().app_data_dir().map(|d| d.join(INSTALL_RECORD)) else {
         return;
     };

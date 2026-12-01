@@ -18,7 +18,7 @@ mod standby;
 #[cfg(target_os = "windows")]
 mod windows;
 
-pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("campus-vpn")
         .invoke_handler(tauri::generate_handler![
             status, connect, disconnect, on_demand, publishers, install
@@ -150,7 +150,7 @@ fn report(service: &VpnService, state: VpnState) -> VpnStatus {
         publishers: service.publishers(),
         publishers_default: service.publishers_are_default(),
         demand_paused_until: service
-            .demand_paused_until(chrono::Utc::now())
+            .demand_paused_until(app_core::clock::now())
             .map(|at| at.to_rfc3339()),
         ..state.into()
     }
@@ -172,8 +172,7 @@ async fn blocking<T: Send + 'static>(
 async fn status(webview: tauri::Webview, app: tauri::AppHandle) -> Result<VpnStatus, CommandError> {
     require_local_main(&webview)?;
     let status = settled(service(&app), VpnService::refresh).await?;
-    // A build without the payload (Intel Macs) has nothing to offer unless a
-    // helper is already installed.
+    // A development build without a staged payload can still use an installed helper.
     if status.error == Some("helper_not_installed") && !payload(&app)?.exists() {
         return Ok(VpnStatus {
             state: "unavailable",

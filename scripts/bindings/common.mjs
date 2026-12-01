@@ -24,15 +24,18 @@ export const iosDeploymentTarget = "17.0";
 export const androidMinSdk = 34;
 export const androidCompileSdk = 34;
 // `campusMap`: the campus map's reads, built into the iOS and Android SDKs.
+// `demo`: the website screenshot scene, for the separate iOS demo app only.
 export function sdkFeatureArgs({
   bindgen = false,
   ocr = false,
   campusMap = false,
+  demo = false,
 } = {}) {
   const features = [
     bindgen && "bindgen",
     ocr && "ocr",
     campusMap && "campus-map",
+    demo && "demo",
   ].filter(Boolean);
   return features.length > 0 ? ["--features", features.join(",")] : [];
 }
@@ -139,7 +142,7 @@ export async function javaDependencies() {
     kotlinLibrary("kotlinx-coroutines-core-jvm.jar");
   return { jna: jar, coroutines };
 }
-export function generate() {
+export function generate(languages = ["swift", "kotlin"]) {
   mkdirSync(generated, { recursive: true });
   const library = join(
     target,
@@ -150,10 +153,7 @@ export function generate() {
   run(join(target, "debug/isct-bindgen"), [
     "generate",
     library,
-    "--language",
-    "swift",
-    "--language",
-    "kotlin",
+    ...languages.flatMap((language) => ["--language", language]),
     "--no-format",
     "--out-dir",
     generated,

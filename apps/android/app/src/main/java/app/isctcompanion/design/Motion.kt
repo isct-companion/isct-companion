@@ -1,9 +1,6 @@
 package app.isctcompanion.design
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.ResizeMode.Companion.RemeasureToBounds
@@ -60,19 +57,17 @@ fun reducedMotion(context: Context): Boolean {
         scale(Settings.Global.TRANSITION_ANIMATION_SCALE) == 0f
 }
 
-/** The three lengths of design/tokens/motion.json, as tweens on the desktop's
- * curves and as critically damped springs of about the same length. */
+/** The fast and base lengths of design/tokens/motion.json, as tweens on the
+ * desktop's standard curve, and the base length as a spring. The slow length
+ * moves pages, as a spring that carries on from the finger (`PageRelease`). */
 object Motion {
     private val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    private val emphasized = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
     fun <T> fast() = tween<T>(IsctTokens.motionDurationFast, easing = standard)
     fun <T> base() = tween<T>(IsctTokens.motionDurationBase, easing = standard)
-    fun <T> slow() = tween<T>(IsctTokens.motionDurationSlow, easing = emphasized)
 
-    fun <T> fastSpring() = spring<T>(Spring.DampingRatioNoBouncy, Spring.StiffnessHigh)
+    /** A critically damped spring of about the base length. */
     fun <T> baseSpring() = spring<T>(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium)
-    fun <T> slowSpring() = spring<T>(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
 }
 
 /** A placeholder in the shape of what is loading, while a view has no data
@@ -186,17 +181,4 @@ private fun Modifier.courseZoom(zoom: String?, destination: Boolean): Modifier {
         // page keeps its final layout and the animated bounds only clip it.
         if (destination) bounds.skipToLookaheadSize() else bounds
     }
-}
-
-/** A bar that folds away while the person reads down a school page and
- * unfolds again (the web screens' top bars, the navigation bar under them).
- * Under "Remove animations" it only fades. */
-@Composable
-fun CollapsingBar(visible: Boolean, content: @Composable () -> Unit) {
-    val reduced = LocalReducedMotion.current
-    AnimatedVisibility(
-        visible,
-        enter = if (reduced) fadeIn(Motion.fast()) else expandVertically(Motion.base()) + fadeIn(Motion.base()),
-        exit = if (reduced) fadeOut(Motion.fast()) else shrinkVertically(Motion.base()) + fadeOut(Motion.base()),
-    ) { content() }
 }

@@ -19,6 +19,9 @@ final class AppModel {
 
     private(set) var status: Status = .opening
     private(set) var today: TodayView?
+    let notices = AppNotices()
+    private(set) var announcements: AnnouncementsView?
+    private(set) var announcementsReady = false
     private(set) var board: AssignmentBoard?
     private(set) var periods: [TeachingPeriod] = []
     /// Course id → Core's display colour, identical on every surface.
@@ -47,8 +50,7 @@ final class AppModel {
         session: { [weak self] in self?.session },
         refreshWorkspace: { [weak self] in
             await self?.refresh()
-        },
-        reportFailure: { [weak self] error in self?.problem = AppModel.describe(error) }
+        }
     )
     /// A newer release on the App Store, shown in Settings.
     private(set) var availableUpdate: AppRelease?
@@ -68,7 +70,6 @@ final class AppModel {
     private let dashboardReads = ScheduleReads()
     let timetableWeeks = TimetableWeeks()
     @ObservationIgnored private var pendingSessionMark: Task<Void, Never>?
-    private(set) var upcomingExams: [ExamView] = []
     private var boundaryTask: Task<Void, Never>?
     private var settingsWrite: Task<Void, Never>?
     /// The one timer for Core's next deadline (`WakeDirective`).
@@ -81,6 +82,7 @@ final class AppModel {
 
     init() {
         web = WebRouter(browser: browser)
+        browser.onNativeDialog = { [weak notices] id, open in notices?.setFlow(id, open) }
         Self.shared = self
     }
 
@@ -211,6 +213,7 @@ final class AppModel {
             scheduleRefresh(force: true)
             Task { await checkForUpdate() }
         case .background:
+            announcementsReady = false
             deadlineTask?.cancel()
             deadlineTask = nil
             syncHint(.background)
@@ -242,7 +245,7 @@ final class AppModel {
         guard let session, let directive, let raw = directive.at, let at = Self.date(raw) else { return }
         let revision = directive.revision
         deadlineTask = Task {
-            let wait = at.timeIntervalSinceNow
+            let wait = AppClock.until(at)
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard !Task.isCancelled else { return }
             _ = try? session.deadlineReached(revision: revision)
@@ -268,7 +271,7 @@ final class AppModel {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundMaintenance)
         }
         for request in requests {
-            let earliest = Self.date(request.earliest) ?? Date()
+            let earliest = Self.date(request.earliest).map(AppClock.system) ?? Date()
             switch request.work {
             case .network:
                 let task = BGAppRefreshTaskRequest(identifier: Self.backgroundRefresh)
@@ -410,6 +413,7 @@ final class AppModel {
     private func scheduleRefresh(force: Bool = false) -> Task<Void, Never>? {
         guard let session else { return nil }
         if force {
+            announcementsReady = false
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
         } else {
@@ -423,16 +427,13 @@ final class AppModel {
     func refresh() async { await scheduleRefresh(force: true)?.value }
 
     private func readDashboard(_ session: Session, generation: Int) async throws {
-        let date = Date()
-        let now = Self.timestamp(date)
-        let from = Self.civil(date)
-        let last = Self.civil(Calendar.tokyo.date(byAdding: .day, value: 14, to: date) ?? date)
+        let date = AppClock.now
+        let now = Self.timestamp(date, fractional: true)
         let previousRevision = revision
         guard case let .text(current) = try await session.workspaceRevision().value(),
               case var .schedule(result) = try await session.scheduleQuery(queries: [
                 .records(fields: ["courses", "assignments"]), .today(now: now),
-                .upcomingExams(from: from, to: last),
-                .assignmentBoard(now: now, term: nil), .teachingPeriods,
+                .assignmentBoard(now: now, term: nil), .teachingPeriods, .announcements,
               ]).value() else { throw SdkError.Unavailable(detail: "dashboard") }
 
         // A new install may have no term for an overview yet.
@@ -445,7 +446,7 @@ final class AppModel {
         if let boundary = result.values.compactMap({ value -> Date? in
             guard case let .today(view) = value, let raw = view.nextBoundary else { return nil }
             return Self.date(raw)
-        }).first, boundary <= Date() { return }
+        }).first, boundary <= AppClock.now { return }
         guard try dashboardReads.accept(result, started: generation, session: session) else { return }
         if revision == previousRevision { revision = current }
         // No suspension between accepting the snapshot and publishing its views.
@@ -453,11 +454,12 @@ final class AppModel {
             switch value {
             case let .records(json): records = WorkspaceRecords(json: json)
             case let .today(view):
-                if let old = today?.term, old != view.term { timetableWeeks.invalidate() }
                 today = view
-            case let .upcomingExams(exams): upcomingExams = exams
             case let .assignmentBoard(value): board = value; writeShareChoices(value)
             case let .teachingPeriods(value): periods = value
+            case let .announcements(view):
+                announcements = view
+                announcementsReady = true
             default: break
             }
         }
@@ -470,11 +472,12 @@ final class AppModel {
     private func scheduleBoundary() {
         boundaryTask?.cancel()
         guard let raw = today?.nextBoundary, let at = Self.date(raw) else { return }
-        let delay = max(1, at.timeIntervalSinceNow + 1)
+        let delay = max(0, AppClock.until(at))
         boundaryTask = Task {
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
-            await refresh()
+            dashboardReads.invalidate()
+            await scheduleRefresh()?.value
         }
     }
 
@@ -524,15 +527,15 @@ final class AppModel {
         syncSnapshot = snapshot
     }
 
-    func week(starting monday: Date) async -> ScheduleView? {
-        guard let session, let term = today?.term else { return nil }
-        return await timetableWeeks.week(starting: monday, term: term, session: session)
+    func week(starting monday: Date) async -> TimetablePage? {
+        guard let session else { return nil }
+        return await timetableWeeks.week(starting: monday, session: session)
     }
 
     /// A quarter as an iCalendar file, written by Core as the desktop's export.
     func quarterIcs(term: String, scope: CalendarExportScope) async throws -> String {
         guard let session else { throw SdkError.Unavailable(detail: "quarter calendar") }
-        let query = WorkspaceQuery.quarterIcs(term: term, scope: scope, generatedAt: Self.timestamp(Date()))
+        let query = WorkspaceQuery.quarterIcs(term: term, scope: scope, generatedAt: Self.timestamp(AppClock.now))
         guard case let .schedule(result) = try await session.scheduleQuery(queries: [query]).value(),
             case let .quarterIcs(text)? = result.values.first
         else { throw SdkError.Unavailable(detail: "quarter calendar") }
@@ -540,12 +543,12 @@ final class AppModel {
     }
 
     /// The quarter's courses as Core lists them for the course list.
-    func overview(_ term: String) async -> WorkspaceOverview? {
+    func lectureList(_ term: String) async -> LectureList? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .workspaceOverview(term: term)
+                .lectureList(term: term, now: Self.timestamp(Date()))
             ]).value(),
-            case let .workspaceOverview(view)? = result.values.first
+            case let .lectureList(view)? = result.values.first
         else { return nil }
         return view
     }
@@ -572,23 +575,11 @@ final class AppModel {
     func board(term: String) async -> AssignmentBoard? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .assignmentBoard(now: Self.timestamp(Date()), term: term)
+                .assignmentBoard(now: Self.timestamp(AppClock.now), term: term)
             ]).value(),
             case let .assignmentBoard(board)? = result.values.first
         else { return nil }
         return board
-    }
-
-    /// Core's equal-row timetable axis, widened to the week's earliest start
-    /// and latest end when those leave the teaching day.
-    func timetableAxis(earliest: String?, latest: String?) async -> TimetableAxis? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .timetableAxis(earliest: earliest, latest: latest)
-            ]).value(),
-            case let .timetableAxis(axis)? = result.values.first
-        else { return nil }
-        return axis
     }
 
     /// The last axis Core gave, so a timetable draws its rows at once.
@@ -598,7 +589,7 @@ final class AppModel {
     func courseContent(_ id: String) async -> CourseContent? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .courseContent(courseId: id, now: Self.timestamp(Date()))
+                .courseContent(courseId: id, now: Self.timestamp(AppClock.now))
             ]).value(),
             case let .courseContent(content)? = result.values.first
         else { return nil }
@@ -619,7 +610,7 @@ final class AppModel {
     func deadlineDisplay(at: String) async -> TaskDeadlineView? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .deadlineDisplay(at: at, now: Self.timestamp(Date(), fractional: true))
+                .deadlineDisplay(at: at, now: Self.timestamp(AppClock.now, fractional: true))
             ]).value(),
             case let .deadlineDisplay(display)? = result.values.first
         else { return nil }
@@ -657,10 +648,11 @@ final class AppModel {
         return material
     }
 
+    /// A course's page as of now: exams already over are left out.
     func courseDetail(_ id: String) async -> CourseDetail? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .courseDetail(courseId: id)
+                .courseDetail(courseId: id, now: Self.timestamp(Date()))
             ]).value(),
             case let .courseDetail(detail)? = result.values.first
         else { return nil }
@@ -668,25 +660,31 @@ final class AppModel {
     }
 
 
+    func answerAnnouncement(_ id: String) async {
+        await editWorkspace(.answerAnnouncement(id: id))
+    }
+
     // MARK: Intents
 
     func setHidden(_ item: DeadlineItem, _ hidden: Bool) async {
-        // Offered at once: the re-read that follows can take a moment.
-        undo = hidden ? UndoAction(title: item.title, assignmentId: item.assignmentId) : nil
-        await mark(item.assignmentId, hidden: hidden, pinned: nil)
+        if await mark(item.assignmentId, hidden: hidden, pinned: nil), hidden {
+            undo = UndoAction(title: item.title, assignmentId: item.assignmentId)
+        }
     }
 
     func setPinned(_ item: DeadlineItem, _ pinned: Bool) async {
         await mark(item.assignmentId, hidden: nil, pinned: pinned)
     }
 
-    func undoHide() async {
-        guard let undo else { return }
-        self.undo = nil
-        await mark(undo.assignmentId, hidden: false, pinned: nil)
+    func undoHide(_ operation: UndoAction) async {
+        guard undo == operation else { return }
+        undo = nil
+        await mark(operation.assignmentId, hidden: false, pinned: nil)
     }
 
-    func dismissUndo() { undo = nil }
+    func dismissUndo(_ operation: UndoAction) {
+        if undo == operation { undo = nil }
+    }
     func dismissProblem() { problem = nil }
 
     /// Route a committed intent through the same pending read as its event.
@@ -711,7 +709,8 @@ final class AppModel {
         catch { problem = Self.describe(error); return false }
     }
 
-    private func mark(_ id: String, hidden: Bool?, pinned: Bool?) async {
+    @discardableResult
+    private func mark(_ id: String, hidden: Bool?, pinned: Bool?) async -> Bool {
         await editWorkspace(.setAssignmentMark(assignmentId: id, hidden: hidden, pinned: pinned, completedAt: nil))
     }
 
@@ -742,15 +741,19 @@ final class AppModel {
             ).value(),
             checked
         else { return }
-        defaults.set(Date().formatted(.iso8601), forKey: Self.lastUpdateCheck)
+        defaults.set(AppClock.now.formatted(.iso8601), forKey: Self.lastUpdateCheck)
         availableUpdate = release
         upToDate = manual && release == nil
-        if prompt { updateOffer = release }
+        updateOffer = prompt ? release : nil
     }
 
     /// This device stops offering `version`; Core skips it in later checks.
+    func closeUpdate(_ version: String) {
+        if updateOffer?.version == version { updateOffer = nil }
+    }
+
     func skipUpdate(_ version: String) async {
-        updateOffer = nil
+        closeUpdate(version)
         await updateSettings { $0["skippedAppVersion"] = version }
     }
 
@@ -849,6 +852,7 @@ final class AppModel {
 }
 
 struct UndoAction: Equatable {
+    let id = UUID()
     let title: String
     let assignmentId: String
 }
@@ -883,7 +887,10 @@ extension AppModel {
     func reset(_ request: ResetRequest) async throws {
         guard let session else { return }
         do {
-            defer { timetableWeeks.invalidate(discard: true) }
+            defer {
+                timetableWeeks.invalidate(discard: true)
+                lastTimetableAxis = nil
+            }
             _ = try await session.reset(request: request)
         }
         problem = nil

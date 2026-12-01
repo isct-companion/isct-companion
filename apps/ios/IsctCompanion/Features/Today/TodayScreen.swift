@@ -14,8 +14,6 @@ struct TodayScreen: View {
     var columns = false
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
-    /// Core's upcoming exams for the next two weeks.
-    private var exams: [ExamView] { model.upcomingExams }
 
     /// The dashboard's list margin, which its header lines up with.
     private static let margin = Theme.gutter
@@ -26,9 +24,9 @@ struct TodayScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header.padding(.horizontal, Self.margin)
                     HStack(alignment: .top, spacing: 0) {
-                        page { overview(context.date) }
+                        page { overview(AppClock.at(context.date)) }
                         page {
-                            if model.today != nil { TodayAssignmentSections(now: context.date) }
+                            if model.today != nil { TodayAssignmentSections(now: AppClock.at(context.date)) }
                         }
                         .frame(width: 420)
                     }
@@ -40,16 +38,15 @@ struct TodayScreen: View {
                 .frame(maxWidth: .infinity)
             } else {
                 page {
-                    overview(context.date)
+                    overview(AppClock.at(context.date))
                     if model.today != nil {
-                        TodayAssignmentSections(now: context.date)
+                        TodayAssignmentSections(now: AppClock.at(context.date))
                     }
                 }
             }
         }
         .background(Theme.bg)
         .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .bottom) { UndoToast() }
         // What the page points at opens beside it on the workstation.
         .environment(\.push, PushAction { navigator.open($0) })
         .onAppear { model.syncHint(.open(view: .today)) }
@@ -69,19 +66,20 @@ struct TodayScreen: View {
     private func overview(_ now: Date) -> some View {
         Group {
             if !columns { header }
+            AnnouncementBanners(items: model.announcements?.active ?? [])
             if let problem = model.problem {
-                ProblemBanner(text: problem)
+                ProblemBanner(text: problem, dismiss: model.dismissProblem)
             } else if let problem = model.syncSnapshot?.problem {
                 SyncProblemBanner(problem: problem)
             }
             if model.needsAccount { ConnectCard() }
             if let snapshot = model.syncSnapshot, snapshot.showsLoading,
-                model.records.courses.isEmpty, model.records.assignments.isEmpty
+                model.today?.hasAcademicRecords != true
             {
                 FirstLoadCard(snapshot: snapshot)
             }
             if let today = model.today {
-                TodayContent(today: today, now: now, exams: exams, spread: columns)
+                TodayContent(today: today, now: now, spread: columns)
                     .transition(.opacity)
             } else if !model.needsAccount {
                 SkeletonRows(rows: 4).transition(.opacity)
@@ -151,7 +149,6 @@ private struct RecentLabel: View {
 private struct TodayContent: View {
     let today: TodayView
     let now: Date
-    let exams: [ExamView]
     /// The class cards side by side rather than stacked.
     var spread = false
 
@@ -159,7 +156,7 @@ private struct TodayContent: View {
         switch today.phase {
         case .beforeClasses, .betweenClasses:
             ClassStack(items: today.upcoming, now: now, spread: spread)
-            UpcomingExams(exams: exams)
+            UpcomingExams(exams: today.upcomingExams)
         case .inClass:
             if let hero = today.hero { CurrentClassHero(item: hero, now: now) }
             if !today.classMaterials.isEmpty || !today.classAssignments.isEmpty {
@@ -170,9 +167,9 @@ private struct TodayContent: View {
         case .afterClasses:
             if let hero = today.deadlineHero { TonightHero(item: hero, now: now) }
             ClassStack(items: today.upcoming, now: now, spread: spread)
-            UpcomingExams(exams: exams)
+            UpcomingExams(exams: today.upcomingExams)
         case .noClasses:
-            UpcomingExams(exams: exams)
+            UpcomingExams(exams: today.upcomingExams)
             ClassStack(items: today.upcoming, now: now, spread: spread)
             if !today.recent.isEmpty {
                 RecentLabel()
@@ -198,14 +195,17 @@ private struct ClassStack: View {
     var spread = false
     @State private var front = 0
     @State private var pull: CGFloat = 0
+    @State private var ticks = PageTicks()
 
     private static let cardHeight: CGFloat = 150
     /// How far each card behind shows below the one in front.
     private static let step: CGFloat = 16
     /// How much narrower each card behind is.
     private static let shrink: CGFloat = 0.07
-    /// The pull that turns a card.
+    /// How far a pull brings the next card all the way forward: one page.
     private static let turn: CGFloat = 60
+    /// How much of the pull past either end the front card follows.
+    private static let stretch: CGFloat = 0.2
 
     var body: some View {
         if spread {
@@ -283,22 +283,37 @@ private struct ClassStack: View {
             }
             .frame(height: Self.cardHeight + Self.step * CGFloat(min(items.count - 1, 2)), alignment: .top)
             .contentShape(Rectangle())
-            .gesture(StackPan(
-                changed: { travel in
-                    let open = travel < 0 ? index < items.count - 1 : index > 0
+            .gesture(PagePan(
+                axis: .vertical,
+                moved: { travel in
+                    let open = opens(travel, at: index)
                     // Past an end the card stretches a little and springs back.
-                    pull = open ? travel : travel * 0.2
+                    pull = open ? travel : travel * Self.stretch
+                    ticks.follow(travel, page: Self.turn, open: open)
                 },
                 ended: { travel, velocity in
-                    withAnimation(.smooth(duration: Theme.motionBase)) {
-                        if travel < -Self.turn / 2 || velocity < -500 { front = min(index + 1, items.count - 1) }
-                        if travel > Self.turn / 2 || velocity > 500 { front = max(index - 1, 0) }
+                    let open = opens(travel, at: index)
+                    let step = open ? PageRelease.step(travel: travel, velocity: velocity, page: Self.turn) : nil
+                    ticks.land(step)
+                    let rest = step == nil ? 0 : travel < 0 ? -Self.turn : Self.turn
+                    withAnimation(PageRelease.settle(from: pull, to: rest, velocity: open ? velocity : velocity * Self.stretch)) {
+                        if let step { front = step == .next ? index + 1 : index - 1 }
                         pull = 0
                     }
                 }))
-            .accessibilityAction(named: t("today.nextClass")) { withAnimation(.smooth(duration: Theme.motionBase)) { front = min(index + 1, items.count - 1) } }
+            .accessibilityAction(named: t("today.nextClass")) {
+                guard index < items.count - 1 else { return }
+                ticks.land(.next)
+                withAnimation(PageRelease.turn) { front = index + 1 }
+            }
             .onChange(of: items.first?.startsAt) { front = 0 }
+            .sensoryFeedback(.selection, trigger: ticks.count)
         }
+    }
+
+    /// Whether a card lies the way `travel` pulls: up to the next, down back.
+    private func opens(_ travel: CGFloat, at index: Int) -> Bool {
+        travel < 0 ? index < items.count - 1 : index > 0
     }
 
     /// The front card follows the finger; cards behind sit a step lower per
@@ -314,11 +329,11 @@ private struct ClassStack: View {
     private static func title(_ item: TodayClass, first: Bool) -> String {
         let exam = item.occurrence.kind == .exam
         let date = Format.civilDate(item.occurrence.date)
-        if date.map(Calendar.tokyo.isDateInToday) == true {
+        if date.map(AppClock.isToday) == true {
             if first { return exam ? t("today.nextExam") : t("today.nextClass") }
             return t("today.laterToday")
         }
-        if date.map(Calendar.tokyo.isDateInTomorrow) == true {
+        if date.map(AppClock.isTomorrow) == true {
             return exam ? t("today.tomorrowsExam") : t("today.tomorrowsClass")
         }
         return Format.dayTitle(item.occurrence.date)
@@ -389,53 +404,6 @@ private struct StackCard: View {
                     }
                 shape.fill(Theme.surface)
             }
-        }
-    }
-}
-
-/// A vertical pan the page's own scrolling waits for, so a swipe that starts
-/// on the stack turns its cards and never scrolls or refreshes the page.
-/// SwiftUI's DragGesture cannot make the list's pan wait for it; a UIKit
-/// failure requirement can. Horizontal swipes are left to the page.
-private struct StackPan: UIGestureRecognizerRepresentable {
-    var changed: (CGFloat) -> Void
-    var ended: (_ travel: CGFloat, _ velocity: CGFloat) -> Void
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-        let travel = pan.translation(in: pan.view).y
-        switch pan.state {
-        case .changed: changed(travel)
-        case .ended, .cancelled: ended(travel, pan.velocity(in: pan.view).y)
-        default: break
-        }
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.y) >= abs(velocity.x)
-        }
-
-        /// The list's pan, its pull to refresh among it, waits for this one.
-        func gestureRecognizer(
-            _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
-        ) -> Bool {
-            other.view is UIScrollView
-        }
-
-        func gestureRecognizer(
-            _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-        ) -> Bool {
-            false
         }
     }
 }
@@ -762,28 +730,6 @@ private struct RecentCard: View {
 
 // MARK: Feedback
 
-struct ProblemBanner: View {
-    let text: String
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        // One line and one way out (slotledger `approach/feedback-banner-toast`).
-        HStack(alignment: .firstTextBaseline, spacing: Theme.space5) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
-            Text(text).font(.subheadline).foregroundStyle(Theme.ink).lineLimit(2)
-            Spacer()
-            Button(t("common.retry")) {
-                model.dismissProblem()
-                model.refreshFromSchool()
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.accent)
-        }
-        .padding(Theme.space7)
-        .background(Theme.dangerSoft, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
-    }
-}
-
 /// First launch: the real empty Today with one sign-in card.
 private struct ConnectCard: View {
     @Environment(\.push) private var push
@@ -806,33 +752,5 @@ private struct ConnectCard: View {
         }
         .padding(Theme.cardPadding)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous))
-    }
-}
-
-struct UndoToast: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if let undo = model.undo {
-            HStack {
-                Text(t("app.hidTitle", ["title": undo.title])).lineLimit(1)
-                Spacer()
-                Button(t("common.undo")) { Task { await model.undoHide() } }.fontWeight(.semibold)
-            }
-            .font(.subheadline)
-            .foregroundStyle(Theme.ink)
-            .tint(Theme.accent)
-            .padding(.horizontal, Theme.space8)
-            .padding(.vertical, Theme.space6)
-            // A floating layer takes the system material, not a black pill.
-            .floatingGlass(in: Capsule())
-            .padding(.horizontal, Theme.gutter)
-            .padding(.bottom, Theme.space4)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .task(id: undo) {
-                try? await Task.sleep(for: .seconds(4))
-                model.dismissUndo()
-            }
-        }
     }
 }

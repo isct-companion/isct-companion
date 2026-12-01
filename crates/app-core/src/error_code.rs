@@ -23,7 +23,8 @@ macro_rules! codes {
         }
 
         impl ErrorCode {
-            pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
+            #[cfg(test)]
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$variant,)*];
 
             /// The code shells receive, e.g. `note-too-large`.
             pub fn name(self) -> &'static str {
@@ -115,15 +116,21 @@ codes! {
     ExamShareDenied => "exam-share-denied",
     ExamShareConsent => "exam-share-consent",
     ExamShareAdministrator => "exam-share-administrator",
+    ExamShareEmailTaken => "exam-share-email-taken",
     ExamShareNotFound => "exam-share-not-found",
     ExamShareRejected => "exam-share-rejected",
+    ExamShareSharingBlocked => "exam-share-sharing-blocked",
     ExamShareIdentity => "exam-share-identity",
     ExamShareAlreadyReported => "exam-share-already-reported",
     ExamShareQuota => "exam-share-quota",
     ExamShareUploadNoFiles => "exam-share-upload-no-files",
-    ExamShareUploadTeacherName => "exam-share-upload-teacher-name",
-    ExamShareUploadTeacherLength => "exam-share-upload-teacher-length",
-    ExamShareUploadVariantLength => "exam-share-upload-variant-length",
+    ExamShareUploadSubject => "exam-share-upload-subject",
+    ExamShareUploadTeacher => "exam-share-upload-teacher",
+    ExamShareUploadYear => "exam-share-upload-year",
+    ExamShareUploadOccasion => "exam-share-upload-occasion",
+    ExamShareUploadOccasionNumber => "exam-share-upload-occasion-number",
+    ExamShareUploadRole => "exam-share-upload-role",
+    ExamShareUploadNotFound => "exam-share-upload-not-found",
     ExamShareUploadNoteLength => "exam-share-upload-note-length",
     ExamShareUploadFile => "exam-share-upload-file",
     ExamShareUploadMixed => "exam-share-upload-mixed",
@@ -151,7 +158,7 @@ pub struct CoreFailure {
     pub code: ErrorCode,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "ts", ts(type = "Record<string, string> | undefined"))]
-    pub params: BTreeMap<String, String>,
+    pub(crate) params: BTreeMap<String, String>,
     pub detail: String,
 }
 
@@ -259,15 +266,21 @@ coded!(crate::exam_share::ExamError, |e| {
         E::Denied => C::ExamShareDenied,
         E::Consent => C::ExamShareConsent,
         E::Administrator => C::ExamShareAdministrator,
+        E::EmailTaken => C::ExamShareEmailTaken,
         E::NotFound | E::SubjectNotFound => C::ExamShareNotFound,
         E::Rejected => C::ExamShareRejected,
+        E::SharingBlocked => C::ExamShareSharingBlocked,
         E::Identity => C::ExamShareIdentity,
         E::AlreadyReported => C::ExamShareAlreadyReported,
         E::Quota => C::ExamShareQuota,
         E::UploadNoFiles => C::ExamShareUploadNoFiles,
-        E::UploadTeacherName => C::ExamShareUploadTeacherName,
-        E::UploadTeacherLength => C::ExamShareUploadTeacherLength,
-        E::UploadVariantLength => C::ExamShareUploadVariantLength,
+        E::UploadSubject => C::ExamShareUploadSubject,
+        E::UploadTeacher => C::ExamShareUploadTeacher,
+        E::UploadYear => C::ExamShareUploadYear,
+        E::UploadOccasion => C::ExamShareUploadOccasion,
+        E::UploadOccasionNumber => C::ExamShareUploadOccasionNumber,
+        E::UploadRole => C::ExamShareUploadRole,
+        E::UploadNotFound => C::ExamShareUploadNotFound,
         E::UploadNoteLength => C::ExamShareUploadNoteLength,
         E::UploadFile => C::ExamShareUploadFile,
         E::UploadMixed => C::ExamShareUploadMixed,

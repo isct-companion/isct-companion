@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -40,13 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
@@ -161,6 +161,7 @@ fun Tag(
     onSolid: Color = Theme.onSolid,
     counting: Boolean = false,
     modifier: Modifier = Modifier,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val shape = RoundedCornerShape(Theme.radiusChip)
     val box = modifier
@@ -182,7 +183,10 @@ fun Tag(
     if (counting) {
         CountingText(text, box, style = style, color = tone, fontWeight = FontWeight.SemiBold)
     } else {
-        Text(text, style = style, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 1, modifier = box)
+        Text(
+            text, style = style, fontWeight = FontWeight.SemiBold, color = tone,
+            maxLines = 1, overflow = overflow, modifier = box,
+        )
     }
 }
 
@@ -317,6 +321,7 @@ fun MaterialRow(item: MaterialItem) {
             Tag(t("common.addedToday"))
         }
     }
+    opening.Banner()
 }
 
 /** A button's level (slotledger `approach/button-hierarchy`). */
@@ -327,6 +332,41 @@ enum class ButtonLevel {
     Secondary,
     /** Accent text alone. */
     Text,
+}
+
+/** Buttons side by side when each fits at its own width; otherwise one per
+ * line, each as wide as the space, as iOS's `ViewThatFits` picks between an
+ * `HStack` and a `VStack`. Compose has no fit-or-stack layout (`FlowRow`
+ * leaves a wrapped button at its own width), so this measures them itself. */
+@Composable
+fun RowOrStack(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val spacing = Theme.space4
+    Layout(content, modifier) { measurables, constraints ->
+        val gap = spacing.roundToPx()
+        val gaps = gap * (measurables.size - 1).coerceAtLeast(0)
+        val natural = measurables.sumOf { it.maxIntrinsicWidth(constraints.maxHeight) }
+        if (natural + gaps <= constraints.maxWidth) {
+            val buttons = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+            val height = buttons.maxOfOrNull { it.height } ?: 0
+            layout(buttons.sumOf { it.width } + gaps, height) {
+                var x = 0
+                buttons.forEach {
+                    it.placeRelative(x, (height - it.height) / 2)
+                    x += it.width + gap
+                }
+            }
+        } else {
+            val width = constraints.maxWidth
+            val buttons = measurables.map { it.measure(constraints.copy(minWidth = width, minHeight = 0)) }
+            layout(width, buttons.sumOf { it.height } + gaps) {
+                var y = 0
+                buttons.forEach {
+                    it.placeRelative(0, y)
+                    y += it.height + gap
+                }
+            }
+        }
+    }
 }
 
 /** The app's capsule button. [danger] puts the danger role in the accent's
@@ -340,6 +380,7 @@ fun ActionButton(
     icon: ImageVector? = null,
     danger: Boolean = false,
     enabled: Boolean = true,
+    maxLines: Int = 1,
 ) {
     val colors = Theme.colors
     val role = if (danger) colors.danger else colors.accent
@@ -359,7 +400,7 @@ fun ActionButton(
             .alpha(if (enabled) 1f else 0.35f),
     ) {
         icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(18.dp)) }
-        Text(title, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = ink, fontWeight = FontWeight.SemiBold, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -378,36 +419,9 @@ fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier, a
     }
 }
 
-/** A problem that stops the page: one line on the danger tint at the top,
- * with Retry when the page can try again (slotledger
- * `approach/feedback-banner-toast`). */
-@Composable
-fun ProblemBanner(text: String, onRetry: (() -> Unit)? = null) {
-    val model = LocalModel.current
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(Theme.space5),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Theme.radiusSurface))
-            .background(Theme.colors.dangerSoft)
-            .padding(start = Theme.space7, top = Theme.space2, bottom = Theme.space2),
-    ) {
-        Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger, modifier = Modifier.padding(top = Theme.space5))
-        Text(
-            text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink,
-            modifier = Modifier.weight(1f).padding(vertical = Theme.space5),
-        )
-        onRetry?.let { retry ->
-            TextButton(onClick = retry) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold, color = Theme.colors.danger) }
-        }
-        IconButton(onClick = { model.dismissProblem() }) {
-            Icon(Icons.Rounded.Close, t("common.close"), tint = Theme.colors.muted, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-/** A tab's page (or a pushed one, with `navigationIcon`): Material's collapsing large title over scrolling content,
- * pull to refresh when `onRefresh` is given. The content scrolls itself. */
+/** A tab's page (or a pushed one, with `navigationIcon`): a one-line title bar over scrolling content, pull to
+ * refresh when `onRefresh` is given. The content scrolls itself. The bar never grows: Material's large title
+ * folded away on scrolling down and opened again at the top, taking the height from the content each time. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabPage(
@@ -417,19 +431,14 @@ fun TabPage(
     onRefresh: (suspend () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scope = rememberCoroutineScope()
-    var refreshing by remember { mutableStateOf(false) }
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         containerColor = Theme.colors.bg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            LargeTopAppBar(
-                title = { Text(title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            TopAppBar(
+                title = { Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = navigationIcon,
                 actions = actions,
-                scrollBehavior = scroll,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Theme.colors.bg, scrolledContainerColor = Theme.colors.bg,
                 ),
@@ -437,22 +446,32 @@ fun TabPage(
         },
     ) { padding ->
         Box(Modifier.padding(padding)) {
-            if (onRefresh == null) {
-                content()
-            } else {
-                PullToRefreshBox(
-                    isRefreshing = refreshing,
-                    onRefresh = {
-                        scope.launch {
-                            refreshing = true
-                            onRefresh()
-                            refreshing = false
-                        }
-                    },
-                ) { content() }
-            }
+            if (onRefresh == null) content() else RefreshBox(onRefresh) { content() }
         }
     }
+}
+
+/** Material's pull to refresh around a [TabPage]'s scrolling content,
+ * spinning until `onRefresh` returns. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RefreshBox(onRefresh: suspend () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        modifier = modifier,
+        onRefresh = {
+            scope.launch {
+                refreshing = true
+                try {
+                    onRefresh()
+                } finally {
+                    refreshing = false
+                }
+            }
+        },
+    ) { content() }
 }
 
 /** The muted line under a page title: date, quarter, week. */

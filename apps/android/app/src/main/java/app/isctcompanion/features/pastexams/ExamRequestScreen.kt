@@ -24,9 +24,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.ExamAction
 import app.isctcompanion.core.ExamAnswer
+import app.isctcompanion.core.ExamChoices
 import app.isctcompanion.core.ExamRequest
 import app.isctcompanion.core.ExamUploadForm
 import app.isctcompanion.core.ExamUploadStart
@@ -44,12 +46,13 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val links = rememberExamLinks()
+    val model = LocalModel.current
     val calls = rememberExamCalls()
-    val choices by rememberExamChoices(calls)
+    val site by rememberExamSite(calls)
     var request by remember(id) { mutableStateOf(ExamViews.requests[id]) }
     var missing by remember { mutableStateOf(false) }
-    var uploadForm by remember { mutableStateOf<ExamUploadForm?>(null) }
-    var deleting by remember { mutableStateOf(false) }
+    // The open upload form with the choices read as it opened.
+    var upload by remember { mutableStateOf<Pair<ExamUploadForm, ExamChoices>?>(null) }
 
     /** Takes this request from a board Core answered, when it is listed. */
     fun take(answer: ExamAnswer?): Boolean {
@@ -84,9 +87,11 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
                         }
                     }
                     if (!item.mine && item.status == "open") {
-                        Button(enabled = !calls.busy && choices != null, onClick = {
+                        Button(enabled = !calls.busy, onClick = {
                             scope.launch {
-                                uploadForm = (calls.call(ExamAction.UploadForm(ExamUploadStart.Request(item))) as? ExamAnswer.UploadForm)?.v1
+                                val choices = calls.choices() ?: return@launch
+                                val form = (calls.call(ExamAction.UploadForm(ExamUploadStart.Request(item))) as? ExamAnswer.UploadForm)?.v1
+                                upload = form?.let { it to choices }
                             }
                         }, modifier = Modifier.fillMaxWidth()) { Text(t("examShare.upload.answerRequest")) }
                     }
@@ -103,14 +108,24 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(t(if (item.status == "open") "examShare.closeRequest" else "examShare.reopenRequest")) }
-                        TextButton(enabled = !calls.busy, onClick = { deleting = true }, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(enabled = !calls.busy, onClick = {
+                            model.notices.confirm(t("examShare.deleteRequest"), t("common.ok"), destructive = true) {
+                                scope.launch {
+                                    if (take(calls.call(ExamAction.DeleteRequest(id, mine)))) {
+                                        ExamViews.requests.remove(id)
+                                        navigator.back()
+                                    }
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) {
                             Text(t("common.delete"), color = Theme.colors.danger)
                         }
                     }
-                    TextButton(
-                        onClick = { links.open(ExamViews.requestBoardUrl ?: "$EXAM_SITE/request") },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(t("examShare.openOnWeb")) }
+                    site?.let { pages ->
+                        TextButton(onClick = { links.open(pages.requests) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(t("examShare.openOnWeb"))
+                        }
+                    }
                 }
                 missing -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text(t("error.unavailable"), color = Theme.colors.muted) }
                 calls.busy -> Loading()
@@ -120,25 +135,14 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
             }
         }
     }
-    val form = uploadForm
-    val formChoices = choices
-    if (form != null && formChoices != null) {
-        UploadSheet(form, formChoices, dismiss = { uploadForm = null }) {
-            uploadForm = null
-            ExamViews.notice = t("examShare.upload.uploaded")
+    upload?.let { (form, choices) ->
+        UploadSheet(form, choices, dismiss = { upload = null }) {
+            upload = null
+            model.notices.show(t("examShare.upload.uploaded"))
             navigator.back()
         }
     }
-    if (deleting) {
-        ConfirmDialog(Confirmation("examShare.deleteRequest", ExamAction.DeleteRequest(id, mine)), { deleting = false }) { action ->
-            scope.launch {
-                if (take(calls.call(action))) {
-                    ExamViews.requests.remove(id)
-                    navigator.back()
-                }
-            }
-        }
-    }
+
 }
 
 @Composable

@@ -5,11 +5,16 @@ mod contracts;
 mod matching;
 
 pub(crate) use catalog::SyllabusDepartment;
-pub use catalog::{department_name_ja, normalize_offering, FinderCatalog, FinderDepartment};
-pub use conditions::{condition, factors_of, live_text, Condition, Factor, Factors};
+pub(crate) use conditions::{condition, factors_of, live_text, Condition, Factor};
 pub use contracts::*;
-pub use matching::{run, suggest, FinderMatch, IndexedCourse};
-pub use personal::{clashes, clashing_courses, total_credits, BusySlot, FinderPersonal};
+pub(crate) use matching::run;
+pub(crate) use personal::replaceable_drafts;
+pub(crate) use {catalog::department_name_ja, catalog::FinderCatalog, catalog::FinderDepartment};
+pub(crate) use {matching::suggest, matching::IndexedCourse};
+pub(crate) use {
+    personal::clashes, personal::clashing_courses, personal::total_credits, personal::BusySlot,
+    personal::FinderPersonal,
+};
 
 use conditions::normalized;
 
@@ -26,7 +31,6 @@ use std::{
 use ts_rs::TS;
 
 use crate::schedule::{array, text_or_empty as text};
-pub use crate::study_profile::catalog_course_eligibility;
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -41,7 +45,7 @@ pub struct FinderContext {
     #[serde(default)]
     pub official_options: Vec<OfficialFilterOption>,
 }
-pub use adpt_isct::kyomu::search::OfficialFilterOption;
+pub(crate) use adpt_isct::kyomu::search::OfficialFilterOption;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -115,8 +119,8 @@ pub struct FinderPage {
     /// Stored rows this study profile cannot newly plan.
     pub ineligible: usize,
     pub active_slots: Vec<String>,
-    /// Codes on the term's timetable.
-    pub placed_codes: Vec<String>,
+    /// Catalog offering IDs on the term's timetable.
+    pub placed_offering_ids: Vec<String>,
     pub commit_key: Option<String>,
     pub paste_handled: bool,
     pub pasted: Vec<FinderRowView>,
@@ -135,7 +139,7 @@ pub struct FinderPage {
 
 /// What a finder page reads besides the catalog: placed and registered
 /// courses, earned credits, terms, plans, busy events and settings.
-pub const FINDER_READS: &[WorkspaceChange] = &[
+pub(crate) const FINDER_READS: &[WorkspaceChange] = &[
     WorkspaceChange::Courses,
     WorkspaceChange::Registrations,
     WorkspaceChange::Grades,
@@ -166,14 +170,14 @@ pub enum FinderError {
 /// once and the later ones reuse it. The two locks are never held together,
 /// and a build reads only pooled store connections, which never wait.
 #[derive(Default)]
-pub struct FinderCache {
+pub(crate) struct FinderCache {
     catalog: Mutex<Option<CatalogEntry>>,
     personal: Mutex<Option<PersonalEntry>>,
 }
 type CatalogEntry = ((u16, u64, ContentLanguage), Arc<FinderCatalog>);
 type PersonalEntry = (Arc<FinderCatalog>, (String, String), Arc<FinderPersonal>);
 impl FinderCache {
-    pub fn page(
+    pub(crate) fn page(
         &self,
         store: &crate::data::DataStore,
         workspace: &Value,
@@ -279,9 +283,10 @@ fn parse_options(options: Option<&Value>) -> Result<Vec<OfficialFilterOption>, F
         .unwrap_or_default())
 }
 
+#[cfg(test)]
 /// The finder over offerings prepared for this one call; Core keeps them
 /// in a [`FinderCache`] instead. The page names no stored data version.
-pub fn finder_page(
+pub(crate) fn finder_page(
     workspace: &Value,
     offerings: Vec<Value>,
     request: FinderRequest,
@@ -300,8 +305,8 @@ fn page(
     request: FinderRequest,
     (catalog_version, content_revision): (u64, &str),
 ) -> Result<FinderPage, FinderError> {
-    let departments = SyllabusDepartment::all()?
-        .into_iter()
+    let departments = SyllabusDepartment::all()
+        .iter()
         .map(|department| department.shown(catalog.language))
         .collect();
     let ctx = FinderContext {
@@ -423,7 +428,7 @@ fn page(
             if let Some(c) = found {
                 if personal.ineligible(text(&c.course, "id")) {
                     ineligible_codes.push(code);
-                } else if !personal.on_timetable.contains(&code) {
+                } else if !personal.placed_offerings.contains(text(&c.course, "id")) {
                     pasted.push(personal.row(c, Vec::new()));
                 }
             } else {
@@ -444,7 +449,7 @@ fn page(
         stored: catalog.courses.len(),
         ineligible: personal.ineligible,
         active_slots,
-        placed_codes: personal.on_timetable.clone(),
+        placed_offering_ids: personal.placed_offerings.iter().cloned().collect(),
         commit_key,
         paste_handled,
         pasted,
@@ -477,7 +482,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         BusySlot::decl(cfg),
         Condition::decl(cfg),
         Factor::decl(cfg),
-        Factors::decl(cfg),
+        conditions::Factors::decl(cfg),
         FinderRequest::decl(cfg),
         FinderAction::decl(cfg),
         FinderPage::decl(cfg),

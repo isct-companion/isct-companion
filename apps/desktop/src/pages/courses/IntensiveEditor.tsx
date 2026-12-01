@@ -11,6 +11,7 @@ import type { IntensiveSchedule } from "../../lib/model";
 import { scheduleQuery } from "../../platform/core-query";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { t } from "../../i18n";
+import { periodsLabel } from "../../lib/periods";
 
 export function IntensiveEditor({
   value,
@@ -98,10 +99,9 @@ export function IntensiveEditor({
         {days.map((day) => (
           <Group key={day.date} justify="space-between">
             <span>
-              {day.date} ·{" "}
-              {t("format.periodsRange", {
-                range: day.periods?.join("–") ?? "",
-              })}
+              {[day.date, periodsLabel(day.periods)]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
             <Button
               variant="subtle"

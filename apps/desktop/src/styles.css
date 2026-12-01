@@ -508,6 +508,17 @@ summary,
   font-weight: var(--type-block-weight);
   line-height: 1.35;
 }
+.ttBlockCompactNotice b {
+  -webkit-line-clamp: 1;
+}
+.ttBlock .ttRoomNotice {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: var(--space-1);
+  color: var(--warn);
+  vertical-align: -0.1em;
+}
 .ttBlock span,
 .ttBlock small {
   font-size: calc(var(--type-block-size) * var(--text));
@@ -533,6 +544,14 @@ summary,
 .ttBlock .ttCode {
   display: block;
   max-width: 100%;
+}
+/* An exam away from the course's usual room: the room as a warn tag, in
+   the tag's own colour rather than the block's ink. */
+.ttBlock .ttRoomElsewhere {
+  display: block;
+  align-self: flex-start;
+  max-width: 100%;
+  color: var(--tag);
 }
 /* A course only planned for the quarter is intent, not a booked class: an
    outline in the course colour, no fill. */
@@ -1062,6 +1081,10 @@ summary,
   padding: var(--space-6) 0 var(--space-8);
   border-bottom: 1px solid var(--line);
 }
+/* The form only gives Enter its submit; the card lays out its fields. */
+.schoolAccountForm {
+  display: contents;
+}
 .schoolAccount > header,
 .matrixTools {
   display: flex;
@@ -1372,7 +1395,6 @@ summary,
   .otpGuideShot[data-action="screenshot"]::after {
     animation: none !important;
   }
-  .weekStrip::before,
   .lmsRailIndicator,
   .uiProgressIndicator,
   .moreOptions > summary::before {
@@ -1384,11 +1406,6 @@ summary,
     }
   }
   @keyframes todayRise {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes daySwap {
     from {
       opacity: 0;
     }
@@ -1477,9 +1494,6 @@ summary,
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
-.todayWeek {
-  padding: var(--space-4) var(--space-5) 0;
-}
 .todayFlow {
   min-height: 0;
   overflow: auto;
@@ -1533,119 +1547,8 @@ summary,
   color: var(--muted);
   font-size: calc(var(--type-block-size) * var(--text));
 }
-.dayAgenda,
 .dueList {
   display: grid;
-}
-.dayAgendaRow {
-  --course: var(--muted);
-  width: 100%;
-  min-height: 66px;
-  display: grid;
-  grid-template-columns: 58px 58px 16px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-row-gap);
-  padding: var(--space-row-y) var(--space-row-x);
-  border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-  background: transparent;
-  text-align: left;
-}
-.dayAgendaRow:hover {
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
-}
-.dayAgendaRow.focus {
-  margin: 5px 0;
-  border-bottom-color: transparent;
-  border-radius: var(--radius-surface);
-  /* The 'now' tint the phone's hero card uses (design/README.md): the
-     course hue at the theme's hero lightness and capped chroma, fading
-     slightly from top to bottom, with a hairline in the tint. */
-  background: var(--surface);
-  box-shadow: inset 0 0 0 0.5px
-    color-mix(in srgb, var(--course) var(--course-tint-fill), transparent);
-}
-@supports (color: oklch(from red l c h)) {
-  .dayAgendaRow.focus {
-    --hero: oklch(
-      from var(--course) var(--hero-lightness) min(c, var(--hero-chroma)) h
-    );
-    background: linear-gradient(
-      in oklab,
-      var(--hero),
-      color-mix(
-        in oklab,
-        var(--hero) calc(var(--hero-fade) * 100%),
-        var(--surface)
-      )
-    );
-  }
-}
-.agendaState {
-  color: var(--muted);
-  font-size: calc(var(--type-tick-size) * var(--text));
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-/* The focus row draws its hairline as an inset shadow, so its states repeat
-   it under the shared ink layer (ui.css). */
-.dayAgendaRow.focus:hover {
-  box-shadow:
-    inset 0 0 0 0.5px
-      color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
-    inset 0 0 0 100vmax var(--state-hover);
-}
-.dayAgendaRow.focus:active {
-  box-shadow:
-    inset 0 0 0 0.5px
-      color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
-    inset 0 0 0 100vmax var(--state-press);
-}
-.dayAgendaRow.focus .agendaState {
-  color: var(--course);
-}
-.dayAgendaRow time {
-  font-size: calc(var(--type-row-size) * var(--text));
-  font-variant-numeric: tabular-nums;
-}
-.dayAgendaRow time small {
-  display: block;
-  color: var(--course);
-  font-size: calc(var(--type-tick-size) * var(--text));
-  font-weight: 700;
-  white-space: nowrap;
-}
-.dayAgendaRow.exam {
-  background: color-mix(in srgb, var(--course) 5%, transparent);
-}
-.dayAgendaRow.conflict .agendaCourse small {
-  color: var(--danger);
-}
-.agendaLine {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-course-marker);
-  background: var(--course);
-  justify-self: center;
-}
-.agendaCourse {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-2);
-}
-.agendaCourse b,
-.agendaCourse small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agendaCourse b {
-  font-size: calc(var(--type-row-size) * var(--text));
-}
-.agendaCourse small {
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
 }
 .dueRow {
   width: 100%;
@@ -2604,14 +2507,6 @@ summary,
   justify-self: start;
   margin-top: var(--space-2);
 }
-.nextClass time {
-  display: grid;
-  gap: 3px;
-}
-.nextClass time small {
-  color: var(--muted);
-  font-size: calc(var(--type-tick-size) * var(--text));
-}
 .todaySection {
   padding-top: var(--space-8);
 }
@@ -2669,11 +2564,6 @@ summary,
   border-color: var(--line-strong);
 }
 
-.calendarExportActions {
-  display: inline-flex;
-  align-items: center;
-  gap: 0;
-}
 /* One schedule workspace: dated week for viewing, quarter pattern for editing. */
 .scheduleTitleRow {
   display: flex;
@@ -2715,18 +2605,6 @@ summary,
   gap: var(--space-2);
   margin-left: auto;
   min-width: 0;
-}
-.timetableViewBar {
-  min-height: 45px;
-  padding: var(--space-3) var(--space-7);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-5);
-  border-bottom: 1px solid var(--line);
-}
-.timetableViewBar > b {
-  font-size: calc(var(--type-note-size) * var(--text));
 }
 .coursesSide {
   gap: var(--space-6);
@@ -3040,19 +2918,16 @@ summary,
   text-overflow: ellipsis;
 }
 /* ---------- settings: lists, configs ---------- */
-/* One-time notice on data accuracy. */
+/* One-time notice on data accuracy, in the first-run sheet. */
 .dataNotice {
   display: grid;
-  gap: var(--space-5);
-  font-size: calc(var(--type-row-size) * var(--text));
+  gap: var(--space-4);
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
   line-height: 1.6;
 }
 .dataNotice p {
   margin: 0;
-}
-.dataNotice button {
-  justify-self: end;
-  margin-top: var(--space-3);
 }
 
 .row > .actions.reverse,
@@ -3190,95 +3065,6 @@ textarea.codeArea {
   padding-left: var(--space-1);
 }
 
-/* ---------- today: week strip ---------- */
-.todayWeek {
-  display: grid;
-  justify-items: end;
-  gap: var(--space-3);
-}
-.todayWeek .teachingState {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  padding-bottom: 0;
-}
-.todayWeek .teachingState .textButton {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: default;
-}
-.weekStrip {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-1);
-}
-.weekStrip button {
-  border: 0;
-  background: none;
-  cursor: default;
-  color: var(--muted);
-  border-radius: 8px;
-}
-.weekShift {
-  width: 22px;
-  font-size: 16px;
-  line-height: 1;
-}
-.weekShift:hover {
-  color: var(--ink);
-}
-.weekDay {
-  position: relative;
-  width: 34px;
-  padding: 5px 0 9px;
-  display: grid;
-  justify-items: center;
-  gap: 1px;
-}
-.weekDay small {
-  font-size: calc(var(--type-tick-size) * var(--text));
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-.weekDay b {
-  font-size: calc(var(--type-row-size) * var(--text));
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-.weekDay:hover {
-  background: var(--surface-3);
-}
-.weekDay.today b {
-  color: var(--accent);
-}
-.weekDay.active {
-  background: var(--accent);
-}
-.weekDay.active small,
-.weekDay.active b {
-  color: var(--accent-ink);
-}
-.weekDay.busy::after {
-  content: "";
-  position: absolute;
-  bottom: 4px;
-  left: 50%;
-  width: 4px;
-  height: 4px;
-  margin-left: -2px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.55;
-}
-.weekDay.active.busy::after {
-  background: #fff;
-  opacity: 0.85;
-}
 /* ---------- workstation: course finder ---------- */
 .courseFinder {
   position: relative;
@@ -3289,17 +3075,11 @@ textarea.codeArea {
   height: 30px;
   font-size: calc(var(--type-note-size) * var(--text));
 }
-/* Today rises in, and a picked day slides from the side it came from. */
+/* Today rises in. */
 @keyframes todayRise {
   from {
     opacity: 0;
     transform: translate3d(0, 10px, 0);
-  }
-}
-@keyframes daySwap {
-  from {
-    opacity: 0;
-    transform: translate3d(calc(var(--swap, 0) * 14px), 0, 0);
   }
 }
 .todayPage > .todayHeader,
@@ -3315,11 +3095,6 @@ textarea.codeArea {
 }
 .todayPage > .todayFlow > :nth-child(3) {
   animation-delay: 150ms;
-}
-.daySwap,
-.weekDay b {
-  animation: daySwap var(--motion-duration-slow) var(--motion-easing-emphasized)
-    backwards;
 }
 /* Stepping weeks slides the grid in from the arrow's side (approach/
    motion-week-swipe); the first draw and a reload do not move. */
@@ -3339,36 +3114,11 @@ textarea.codeArea {
     transform: translate3d(calc(var(--slide, 0) * 24px), 0, 0);
   }
 }
-/* Sliding highlight behind the picked day. */
-.weekStrip {
-  position: relative;
-}
-.weekStrip::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(24px + var(--day, 0) * 36px);
-  width: 34px;
-  border-radius: 8px;
-  background: var(--accent);
-  transition: left var(--motion-duration-slow) var(--motion-easing-emphasized);
-}
-.weekDay.active {
-  background: none;
-}
-.weekDay {
-  z-index: 1;
-}
-.weekDay.active:hover {
-  background: none;
-}
-
 /* ---------- Home: the day beside the week ---------- */
 .homePage {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   min-width: 0;
   min-height: 0;
@@ -3380,23 +3130,11 @@ textarea.codeArea {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-8) var(--space-9);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-surface);
-}
-.homeSetup > div {
-  flex: 1;
-  min-width: 0;
-}
-.homeSetup p {
-  margin: var(--space-2) 0 0;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--line);
   color: var(--muted);
-  font-size: calc(var(--type-row-size) * var(--text));
-}
-.homeSetup > button {
-  flex-shrink: 0;
+  font-size: calc(var(--type-note-size) * var(--text));
 }
 .homeDay {
   display: flex;
@@ -3410,40 +3148,11 @@ textarea.codeArea {
   min-width: 0;
   min-height: 0;
 }
-/* The week beside the day already shows the days, so the strip and Week link step aside. */
-@media (min-width: 1001px) {
-  .homeDay .weekStrip,
-  .homeDay [data-today-section="classes"] > header > .textButton {
-    display: none;
-  }
-}
-.homeBack {
-  display: none;
-}
 .homePage.planning {
   grid-template-columns: minmax(0, 1fr);
 }
 .homePage.planning .homeDay {
   display: none;
-}
-@media (max-width: 1000px) {
-  .homePage {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .homeDay {
-    padding-right: 0;
-    border-right: 0;
-  }
-  .homePage.day:not(.planning) .homeWeek,
-  .homePage.week .homeDay {
-    display: none;
-  }
-  .homePage.week:not(.planning) .homeBack {
-    display: inline-flex;
-    align-self: flex-start;
-    margin-bottom: var(--space-4);
-    color: var(--accent);
-  }
 }
 
 /* Remaining time before a deadline; tone rises inside three days and one day. */
@@ -3665,7 +3374,8 @@ textarea.codeArea {
 }
 /* A group of related controls: one rounded pill, icon buttons inside. */
 .toolPill,
-.paneToolbar :is(.lmsFileActions, .lmsPdfPagination, .lmsPdfZoom, .lmsImageZoom) {
+.paneToolbar
+  :is(.lmsFileActions, .lmsPdfPagination, .lmsPdfZoom, .lmsImageZoom) {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -3692,7 +3402,9 @@ textarea.codeArea {
   color: var(--muted) !important;
 }
 .toolPill > button:hover:not(:disabled),
-.paneToolbar :is(.lmsFileActions, .lmsPdfZoom, .lmsImageZoom) > :is(button, a):hover:not(:disabled),
+.paneToolbar
+  :is(.lmsFileActions, .lmsPdfZoom, .lmsImageZoom)
+  > :is(button, a):hover:not(:disabled),
 .paneToolbar .lmsPdfFindToggle:hover {
   background: color-mix(in srgb, var(--ink) 8%, transparent) !important;
   color: var(--ink) !important;

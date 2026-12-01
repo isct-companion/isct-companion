@@ -8,7 +8,7 @@ native platform adapters and the desktop MCP transport. The browser build is a r
 
 ## Development
 
-Requirements: Node.js 22+, Yarn 4 (via Corepack), Rust and the platform dependencies required by
+Requirements: Node.js 22+, Yarn 4 (via Corepack), Rust, curl and the platform dependencies required by
 Tauri.
 
 ```sh
@@ -21,6 +21,7 @@ yarn desktop:dev     # native app with the Rust backend
 Production checks and builds:
 
 ```sh
+node crates/app-core/tests/fixtures/fetch-isct-data.mjs  # verify pinned test inputs
 yarn test                              # unit + e2e suites
 yarn test:types                        # typecheck the tests
 yarn backend:test                      # Rust workspace tests
@@ -29,7 +30,8 @@ yarn backend:check
 yarn desktop:build
 ```
 
-All JavaScript/TypeScript tests live in one place; see
+See [Isct-Data fixtures](../crates/app-core/tests/fixtures/subscriptions/README.md)
+for the test data sources. All JavaScript/TypeScript tests live in one place; see
 [apps/desktop/tests/README.md](../apps/desktop/tests/README.md) for the suites, the shared harness, and the
 rule that a new test joins an existing suite rather than the file it covers.
 Behaviour that cannot be automated — a real school sign-in, a provider consent
@@ -116,8 +118,7 @@ Platform manifests and build configuration stay beside the owning app. The
 root Yarn/Cargo workspaces retain one lockfile each and the Rust build output
 remains at root `target/`. Root commands delegate to the desktop workspace.
 Generate desktop TypeScript contracts with `yarn core:types`; the exporter
-belongs to Core and does not require compiling Tauri. Subscription test data
-remains in `crates/app-core/tests/fixtures/subscriptions/`.
+belongs to Core and does not require compiling Tauri.
 
 Desktop releases build independently; platform checks continue to compile
 shared Core for iOS and Android.
@@ -192,14 +193,22 @@ statistics show whether the compiler output was reused. `cargo clippy` replaces
 `RUSTC_WORKSPACE_WRAPPER` with clippy-driver, so lint steps do not use the
 compiler cache; the reuse is in `cargo test` and `cargo check` steps.
 
-Only main writes either cache; the action makes that decision for every job.
-Warm caches runs the quick suite on main whenever Rust build inputs change, and
-both suites weekly. The release suite keys its Windows and macOS jobs apart from
-the quick ones because it lints and tests instead of checking. Release checks on
-`release/X.Y.Z` read main's release-suite caches, falling back to the closest
-older entry after a dependency change. The desktop, Android and iOS release
-builds use neither cache.
+Main publishes the shared Rust and Gradle caches. Warm caches runs the quick
+jobs for changed build inputs on main and runs the full release checks weekly.
+To prewarm a single release cache on main, run **Warm caches** with `ios-sdk`,
+`rust-contracts`, or `android-sdk`. The selected job builds the SDK or
+compiles the Rust test targets without running simulators or Rust tests.
+The Android job compiles Kotlin to populate Gradle's dependencies. The quick
+and full desktop suites keep separate keys, and the Android suites share one
+dependency archive for both ABIs. Release packaging uses neither Rust cache.
+
+The iOS SDK job summary reports cache setup time, exact dependency cache
+matches, and the time and third-party Cargo artifact reuse for each build
+phase.
 
 Platform checks' route job (`scripts/checks/route-platform-checks.sh`) prints
-one `<job>=true|false` line per job for the changed paths and the suite mode
-(`--full` for Release checks). Jobs and the result gate read only those lines.
+one `<job>=true|false` line per job for the changed paths and suite mode.
+A successful push records its verified plan. A same-repository PR can reuse
+the source checks when its merge tree matches that push's tree and its own
+plan matches the verified plan. Frontend checks run against the PR's Git
+history because the manual acceptance tooling uses it.

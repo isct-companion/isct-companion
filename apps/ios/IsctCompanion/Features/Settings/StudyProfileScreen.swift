@@ -30,10 +30,6 @@ struct StudyProfileScreen: View {
                         ForEach(departments, id: \.id) { department in
                             Text(department.name).tag(department.id)
                         }
-                        // A stored id this list does not hold still shows.
-                        if !departmentId.isEmpty, !departments.contains(where: { $0.id == departmentId }) {
-                            Text(departmentId).tag(departmentId)
-                        }
                     }
                     Picker(t("settings.main.admissionYear"), selection: Binding(get: { year }, set: { choose(year: $0, stage: stage) })) {
                         Text(t("settings.studyProfile.notSet")).tag(Int32?.none)
@@ -56,15 +52,14 @@ struct StudyProfileScreen: View {
         .navigationTitle(t("settings.main.studyProfile"))
         .navigationBarTitleDisplayMode(.inline)
         .task { departments = await model.departments() }
-        .task { currentYear = await model.academicYear(of: Date()) }
+        .task { currentYear = await model.academicYear(of: AppClock.now) }
         .task(id: model.contentRevision) { await load() }
     }
 
-    /// The stored department, matched like the desktop's `departmentById`
-    /// (a plain id or a subscription-scoped "2026:cs").
+    /// Core stores only ids of its department table, so the stored id is a
+    /// picker value as it is.
     private var departmentId: String {
-        let raw = model.records.settings["departmentId"] as? String ?? ""
-        return departments.first { raw == $0.id || raw.hasSuffix(":\($0.id)") }?.id ?? raw
+        model.records.settings["departmentId"] as? String ?? ""
     }
 
     private var departmentBinding: Binding<String> {
@@ -81,7 +76,7 @@ struct StudyProfileScreen: View {
 
     /// The desktop's choices: the ten years up to next year, plus a stored one.
     private var years: [Int32] {
-        let now = currentYear ?? Int32(Calendar.tokyo.component(.year, from: Date()))
+        let now = currentYear ?? Int32(Calendar.tokyo.component(.year, from: AppClock.now))
         var list = (0..<10).map { now + 1 - Int32($0) }
         if let year, !list.contains(year) { list.append(year) }
         return list.sorted(by: >)

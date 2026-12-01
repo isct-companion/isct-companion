@@ -50,16 +50,40 @@ Interface changes:
 Report a reproducible problem or propose a focused improvement through [GitHub Issues](https://github.com/isct-companion/isct-companion/issues).
 Include the app version, operating system, steps and expected behaviour. Use sample data in screenshots and logs; remove account identifiers and credentials before sharing.
 
+## Triage labels
+
+Use `area:*` to identify the affected feature or code, such as `area:exam-schedule` for upcoming exam dates
+and `area:past-exams` for the past exam library. Add `platform:*` when the report identifies a platform or
+the change touches platform-specific files. Shared shell changes use `area:desktop`, `area:ios` or
+`area:android`. For example, `is:issue label:area:school-auth label:platform:ipados` finds iPad sign-in
+reports and `is:pr label:area:school-auth label:area:core` finds changes to shared sign-in logic.
+
+New reports and proposals start with `needs-triage` and get area and platform labels from the form choices.
+During triage, correct those labels as needed and remove `needs-triage` after the first review. Use
+`needs-info` when the reporter needs to answer a specific question and `needs-repro` when someone needs to
+reproduce the behaviour. Use impact labels such as `regression` and `data-loss` once supported by the report
+or investigation. Use `release-blocker` when the release must wait for a fix.
+
+PRs get area labels from changed paths. The `fix/`, `feat/`, `enhance/`, `refactor/` and `release/` branch
+prefixes can supply a change kind. `documentation` and `kind:tests` are applied automatically when all
+changed paths are in scope. Maintainers can add labels for impacts that cross shared code and remove stale
+labels when the scope changes.
+
+The [label catalog](.github/labels.yml) stores label descriptions and colours. The `Triage labels` workflow
+syncs it when the catalog changes on `main`. When moving a feature, update its paths in the
+[PR rules](.github/labeler.yml). When changing an issue form option, update the
+[issue rules](.github/issue-labeler.yml) alongside both forms.
+
 ## Make a change
 
 1. Read [AGENTS.md](AGENTS.md) and the [development guide](docs/development.md).
 2. Create a branch from the current `main`, install dependencies with `yarn install --immutable`, and run `yarn desktop:dev`.
 3. Keep domain rules, persistence and mutations in `crates/app-core`; the desktop interface renders Core read models and forwards intents.
-4. Run `yarn test`, `yarn test:types`, `yarn backend:test` and `yarn build` for changes that cross the UI/Core boundary. See the [test guide](apps/desktop/tests/README.md) for narrower checks and existing suites.
-5. Open a pull request to `main` explaining the user-visible result and verification. Include screenshots for visible interface changes. Its title and description become the commit message.
+4. Open a draft pull request to `main` early to get checks on the proposed merge. Explain the user-visible result and verification. Include screenshots for visible interface changes. Its title and description become the commit message.
+5. Use the `Platform checks` result to choose any narrower local checks you need. Try UI changes in the affected apps. See the [test guide](apps/desktop/tests/README.md) for the CI suites.
 6. Fix problems on the same branch until `Platform checks` passes, updating the branch if `main` moved. The pull request is then squashed into one commit on `main`.
 
-Every push to a branch runs `Platform checks`; a merge into `main` does not. `Native Core SDK` runs on pull requests touching Core, the native apps or their SDKs. It does not block the merge, so look at its result first.
+A branch without a PR gets quick checks on push. Once a PR is open, its checks cover subsequent pushes. A PR can also reuse a successful push plan for the same source tree. Core and FFI changes select their Rust contracts. Android app and SDK changes select Kotlin compilation with the arm64 SDK. Run the full suite, including native integration and simulators, on the release candidate.
 
 For work spread over several branches:
 

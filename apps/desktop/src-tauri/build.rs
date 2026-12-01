@@ -1,12 +1,25 @@
-/// The desktop tools, in page order, and the systems each is built for: the
+/// The desktop tools, in page order, and the Rust targets each is built for: the
 /// one place a tool's platforms are named. Each tool is a Tauri plugin of the
 /// same name (`src/plugins/`); the code tests the tool, not the system
 /// (`#[cfg(tool = "campus-printer")]`), and the page lists what the binary
 /// reports (`__ISCT_COMPANION_TOOLS__`).
 const TOOLS: &[(&str, &[&str])] = &[
-    ("campus-wifi", &["macos"]),
-    ("campus-vpn", &["macos", "windows"]),
-    ("campus-printer", &["macos", "windows"]),
+    (
+        "campus-wifi",
+        &["aarch64-apple-darwin", "x86_64-apple-darwin"],
+    ),
+    (
+        "campus-vpn",
+        &["aarch64-apple-darwin", "x86_64-pc-windows-msvc"],
+    ),
+    (
+        "campus-printer",
+        &[
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        ],
+    ),
 ];
 
 /// Commands that each tool grants to the main window.
@@ -144,9 +157,12 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 /// The identifier `scripts/desktop/tauri.mjs` gives development builds.
 const DEV_IDENTIFIER: &str = "app.isctcompanion.dev";
+/// The identifier it gives the demo build (`yarn desktop:demo`).
+const DEMO_IDENTIFIER: &str = "app.isctcompanion.demo";
 
 fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target = std::env::var("TARGET").expect("Rust target is missing");
     if os == "macos" {
         build_widget_bridge();
     }
@@ -161,9 +177,12 @@ fn main() {
         "cargo::rustc-check-cfg=cfg(tool, values({}))",
         ids.join(", ")
     );
+    // The demo app has no campus tools: on launch the VPN plugin would watch
+    // the helper the release app installed, and the scene shows no tools.
+    let demo_build = std::env::var_os("CARGO_FEATURE_DEMO").is_some();
     let tools = TOOLS
         .iter()
-        .filter(|(_, systems)| systems.contains(&os.as_str()))
+        .filter(|(_, targets)| !demo_build && targets.contains(&target.as_str()))
         .map(|(id, _)| *id)
         .collect::<Vec<_>>();
     for tool in &tools {
@@ -179,11 +198,21 @@ fn main() {
     // is compiled out with `isolated_dev`.
     println!("cargo::rustc-check-cfg=cfg(isolated_dev)");
     println!("cargo::rerun-if-env-changed=TAURI_CONFIG");
-    let isolated = std::env::var("TAURI_CONFIG").is_ok_and(|config| {
+    let identifier = std::env::var("TAURI_CONFIG").ok().map(|config| {
         let config: serde_json::Value =
             serde_json::from_str(&config).expect("TAURI_CONFIG is not JSON");
-        config["identifier"] == DEV_IDENTIFIER
+        config["identifier"].as_str().unwrap_or_default().to_owned()
     });
+    // The demo scene and the demo identifier come only together, so the
+    // fictional workspace can never land in the release or dev app's data.
+    assert_eq!(
+        demo_build,
+        identifier.as_deref() == Some(DEMO_IDENTIFIER),
+        "the `demo` feature builds only as {DEMO_IDENTIFIER} (`yarn desktop:demo`)"
+    );
+    let isolated = identifier
+        .as_deref()
+        .is_some_and(|identifier| [DEV_IDENTIFIER, DEMO_IDENTIFIER].contains(&identifier));
     if isolated {
         println!("cargo::rustc-cfg=isolated_dev");
     }
@@ -201,6 +230,9 @@ fn main() {
     if apple && !isolated && (os != "macos" || !debug || entitled) {
         println!("cargo::rustc-cfg=icloud");
     }
+    // `tests/school_ingest_boundaries.rs` reads a course list saved from a
+    // real account; it compiles only when its directory is given.
+    capture_gate::dir("moodle_ws_captures", "MOODLE_WS_CAPTURES");
     // Windows reads the Matrix card with LiteRT. app-ocr's build fetched the
     // pinned DLL; stage it where tauri.windows.conf.json bundles it beside
     // the executable (before tauri_build checks that the resource exists).

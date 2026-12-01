@@ -165,12 +165,13 @@ impl DataStore {
 
     /// The user-intent revision a mutation is checked against, without the
     /// workspace.
-    pub fn intent_revision(&self) -> Result<String, DataError> {
+    pub(crate) fn intent_revision(&self) -> Result<String, DataError> {
         intent_revision(&*self.open()?)
     }
 
+    #[cfg(test)]
     /// Every workspace field, owned (`load_reads`).
-    pub fn load_workspace(&self) -> Result<Value, DataError> {
+    pub(crate) fn load_workspace(&self) -> Result<Value, DataError> {
         Ok(Value::clone(&self.load_reads()?.0))
     }
 
@@ -194,7 +195,7 @@ impl DataStore {
             .view_reader
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let today = crate::schedule::japan_today(Utc::now());
+        let today = crate::schedule::japan_today(crate::clock::now());
         // Before the rows. A commit that landed but has not moved its tables'
         // versions yet stamps its rows as older than they are, which reads
         // them once more; the other way round would keep old rows for good.
@@ -261,6 +262,19 @@ impl DataStore {
             SchoolReads {
                 catalog,
                 exams: exams.timetable.clone(),
+                answered_announcements: if fields.contains("announcements") {
+                    read_setting(connection, crate::announcements::ANSWERED)?
+                        .map(serde_json::from_value)
+                        .transpose()?
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                },
+                announcements: if fields.contains("announcements") {
+                    crate::announcements::stored(connection)?
+                } else {
+                    Vec::new()
+                },
             },
         ))
     }
@@ -318,7 +332,7 @@ impl DataStore {
             .view_reader
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let today = crate::schedule::japan_today(Utc::now());
+        let today = crate::schedule::japan_today(crate::clock::now());
         let every = every_field();
         let mut writer = self.connections.writer();
         let ((result, revision, shared), tables) = commit_then(
@@ -402,6 +416,9 @@ impl DataStore {
                 workspace[*field] = Value::Array(read_visible_rows(connection, table)?);
             }
         }
+        if let Some(plans) = workspace["planItems"].as_array_mut() {
+            catalog_drafts::project_plan_courses(connection, plans)?;
+        }
         // Courses as their sources' writes merged them (`course_merge`).
         if wants("courses") {
             workspace["courses"] = Value::Array(course_merge::read(connection, "course")?);
@@ -411,7 +428,8 @@ impl DataStore {
                 .get_mut("memberships")
                 .and_then(Value::as_array_mut)
             {
-                memberships.extend(read_rows(connection, "manual_memberships")?);
+                let choices = read_rows(connection, "manual_memberships")?;
+                memberships.extend(lms_visibility::visible_choices(&choices).cloned());
                 memberships.extend(course_merge::read(connection, "membership")?);
             }
         }
@@ -521,7 +539,7 @@ impl DataStore {
                 meeting["room"] = shown(meeting.get("roomNames"), &meeting["room"]).into();
             }
         }
-        let today_jst = crate::schedule::japan_today(Utc::now());
+        let today_jst = crate::schedule::japan_today(crate::clock::now());
         workspace["currentTerm"] = Value::String(
             current_term_for(&workspace, today_jst)
                 .ok_or_else(|| "current academic term is not configured".to_string())?,

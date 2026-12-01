@@ -9,8 +9,7 @@ import SwiftUI
 /// pages from a keyboard, as on desktop.
 struct PageRail<Menu: View>: View {
     @Binding var selection: AppTab
-    /// A row's context menu: the site picker on ウェブ, the calendar export on
-    /// 時間割.
+    /// A row's context menu: the site picker on ウェブ.
     @ViewBuilder var menu: (AppTab) -> Menu
 
     var body: some View {

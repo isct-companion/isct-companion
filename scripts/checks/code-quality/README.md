@@ -52,7 +52,10 @@ no source left to scan. Markdown rankings honor `--limit`. The JSON file keeps
 all candidate locations, function rows, and source counts for selected sections.
 
 Style results include common token references and direct styling literals in
-CSS, JSX inline styles, SwiftUI, and Compose. Function metrics count declared
+CSS, JSX inline styles, SwiftUI, and Compose. They also list CSS rules that
+keep text on one line with no overflow handling under a class whose grid has
+a fixed column of 40px or more in the same stylesheet: CSS paints such text
+over the next column instead of clipping it. Function metrics count declared
 parameters, top-level TS/TSX destructuring, explicit branches, and nesting. An
 `else if` continues its chain at the same depth in every language, so a long
 chain ranks by branches, not by nesting.

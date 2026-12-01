@@ -1,0 +1,133 @@
+/* Today's schedule: the agenda rows and the next day's card (TodayAgenda). */
+/* The agenda's columns are the list's, and every row takes them as a
+   subgrid: the state and time columns grow to their widest label in any row
+   instead of letting it paint over the course square, and stay aligned. A
+   row's inline padding counts toward its edge columns, so the first floor
+   adds it back. */
+.dayAgenda {
+  display: grid;
+  grid-template-columns:
+    minmax(calc(58px + var(--space-row-x)), max-content)
+    minmax(58px, max-content) 16px minmax(0, 1fr);
+  column-gap: var(--space-row-gap);
+}
+.dayAgenda > * {
+  grid-column: 1 / -1;
+}
+.dayAgendaRow {
+  --course: var(--muted);
+  width: 100%;
+  min-height: 66px;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: var(--space-row-y) var(--space-row-x);
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  background: transparent;
+  text-align: left;
+}
+/* Before :hover and .focus, which share its specificity and must win. */
+.dayAgendaRow.exam {
+  background: color-mix(in srgb, var(--course) 5%, transparent);
+}
+.dayAgendaRow:hover {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+}
+.dayAgendaRow.focus {
+  margin: var(--space-2) 0;
+  border-bottom-color: transparent;
+  border-radius: var(--radius-surface);
+  /* The 'now' tint the phone's hero card uses (design/README.md): the
+     course hue at the theme's hero lightness and capped chroma, fading
+     slightly from top to bottom, with a hairline in the tint. */
+  background: var(--surface);
+  box-shadow: inset 0 0 0 0.5px
+    color-mix(in srgb, var(--course) var(--course-tint-fill), transparent);
+}
+@supports (color: oklch(from red l c h)) {
+  .dayAgendaRow.focus {
+    --hero: oklch(
+      from var(--course) var(--hero-lightness) min(c, var(--hero-chroma)) h
+    );
+    background: linear-gradient(
+      in oklab,
+      var(--hero),
+      color-mix(
+        in oklab,
+        var(--hero) calc(var(--hero-fade) * 100%),
+        var(--surface)
+      )
+    );
+  }
+}
+.agendaState {
+  color: var(--muted);
+  font-size: calc(var(--type-tick-size) * var(--text));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/* The focus row draws its hairline as an inset shadow, so its states repeat
+   it under the shared ink layer (ui.css). */
+.dayAgendaRow.focus:hover {
+  box-shadow:
+    inset 0 0 0 0.5px
+      color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
+    inset 0 0 0 100vmax var(--state-hover);
+}
+.dayAgendaRow.focus:active {
+  box-shadow:
+    inset 0 0 0 0.5px
+      color-mix(in srgb, var(--course) var(--course-tint-fill), transparent),
+    inset 0 0 0 100vmax var(--state-press);
+}
+.dayAgendaRow.focus .agendaState {
+  color: var(--course);
+}
+.dayAgendaRow time {
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-variant-numeric: tabular-nums;
+}
+.dayAgendaRow time small {
+  display: block;
+  color: var(--muted);
+  font-size: calc(var(--type-tick-size) * var(--text));
+  font-weight: 700;
+  white-space: nowrap;
+}
+.agendaCourse .uiTag {
+  margin-inline-end: var(--space-2);
+}
+.dayAgendaRow.conflict .agendaCourse small {
+  color: var(--danger);
+}
+.agendaLine {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-course-marker);
+  background: var(--course);
+  justify-self: center;
+}
+.agendaCourse {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.agendaCourse b,
+.agendaCourse small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agendaCourse b {
+  font-size: calc(var(--type-row-size) * var(--text));
+}
+.agendaCourse small {
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.nextClass time {
+  display: grid;
+  gap: var(--space-1);
+}

@@ -1,6 +1,6 @@
 package app.isctcompanion
 
-import app.isctcompanion.design.CollapsingBar
+import app.isctcompanion.design.AppNoticeLayer
 import app.isctcompanion.design.reducedMotion
 import app.isctcompanion.design.LocalReducedMotion
 import android.Manifest
@@ -45,14 +45,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -114,9 +112,11 @@ import app.isctcompanion.features.pastexams.ExamSubjectEntry
 import app.isctcompanion.features.pastexams.ExamSubjectScreen
 import app.isctcompanion.features.pastexams.PastExamsScreen
 import app.isctcompanion.features.map.CampusMapScreen
+import app.isctcompanion.features.settings.SETTINGS_PAGE_ROUTE
+import app.isctcompanion.features.settings.SettingsPage
+import app.isctcompanion.features.settings.SettingsPageScreen
 import app.isctcompanion.features.settings.SettingsScreen
-import app.isctcompanion.features.settings.UpdatePrompt
-import app.isctcompanion.features.settings.WelcomeSheet
+import app.isctcompanion.features.settings.settingsPageRoute
 import app.isctcompanion.features.timetable.TimetableScreen
 import app.isctcompanion.features.today.TodayScreen
 import app.isctcompanion.features.web.WebPageScreen
@@ -133,9 +133,6 @@ class IsctApplication : Application() {
         super.onCreate()
         Localizer.attach(this)
         Guide.attach(this)
-        // The periodic wake of earlier releases; Core's directive schedules
-        // one-time work now (`BackgroundWake.schedule`).
-        androidx.work.WorkManager.getInstance(this).cancelUniqueWork("core-background-wake")
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = model.foreground(true)
             override fun onStop(owner: LifecycleOwner) = model.foreground(false)
@@ -265,14 +262,19 @@ class Navigator(private val controller: NavHostController) {
     /** Opens the campus map full screen, on a room string or on none to browse. */
     fun openMap(room: String?) = controller.navigate("map?room=${Uri.encode(room.orEmpty())}")
 
-    /** The account page 設定 should open on, taken (and cleared) by it. */
-    var settingsAccount by mutableStateOf<SchoolAuthProfile?>(null)
-
     /** Switches to the 設定 tab, as tapping it would, or onto an account page. */
     fun openSettings(account: SchoolAuthProfile? = null) {
-        settingsAccount = account
         openTab("tab/settings")
+        if (account != null) {
+            controller.navigate(settingsPageRoute(SettingsPage.Account(account))) { launchSingleTop = true }
+        }
     }
+
+    /** A page below 設定's root, pushed inside the tab's graph. */
+    internal fun openSettingsPage(page: SettingsPage) = controller.navigate(settingsPageRoute(page))
+
+    /** A running reset holds navigation until it finishes. */
+    internal var resetBusy by mutableStateOf(false)
 
     /** Switches tabs, keeping each tab's stack. */
     fun openTab(route: String) = controller.navigate(route) {
@@ -327,6 +329,7 @@ private fun RootView(widgetLink: String?, consumed: () -> Unit) {
             Icon(Icons.Rounded.WarningAmber, null, tint = Theme.colors.muted)
             Text(t("common.couldNotStart"), style = MaterialTheme.typography.titleLarge)
             Text(status.message, color = Theme.colors.muted, textAlign = TextAlign.Center)
+            TextButton(onClick = { model.retryStart() }) { Text(t("common.retry")) }
         }
         AppModel.Status.Ready -> Tabs(widgetLink, consumed)
     }
@@ -388,7 +391,6 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
     } != true
     val snackbar = remember { SnackbarHostState() }
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     // A file a school page handed over opens in the app's viewer for it,
     // as a browser opens what it downloaded (WebView shows no PDF).
     val viewing = model.web.viewing
@@ -425,6 +427,7 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
     // Tapping the current tab returns it to its root; for ウェブ, to the
     // shown site's start page.
     fun select(tab: AppTab) {
+        if (navigator.resetBusy) return
         if (tab == current) {
             controller.popBackStack(tab.start, inclusive = false)
             if (tab == AppTab.Web) model.web.goHome(model.web.tabSite)
@@ -432,35 +435,21 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
             navigator.openTab(tab.route)
         }
     }
-    // Hiding offers its undo in the platform snackbar, above the navigation bar.
-    LaunchedEffect(model.undo) {
-        val undo = model.undo ?: return@LaunchedEffect
-        val result = snackbar.showSnackbar(
-            t("app.hidTitle", "title" to undo.title), actionLabel = t("common.undo"), duration = SnackbarDuration.Short,
-        )
-        // undoHide clears `undo`, which restarts this effect; run it outside so
-        // the restart cannot cancel the mutation.
-        if (result == SnackbarResult.ActionPerformed) scope.launch { model.undoHide() } else model.dismissUndo()
-    }
     CompositionLocalProvider(LocalNavigator provides navigator) {
         Scaffold(
             containerColor = Theme.colors.bg,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 // Six entries crowd a bottom bar: a tablet's sit in the side rail.
-                // It folds away while a school page is read down, with the
-                // page's own top bar.
                 if (showsBar && !wide) {
-                    CollapsingBar(!(current == AppTab.Web && model.web.barsHidden)) {
-                        NavigationBar {
-                            for (tab in tabs) {
-                                NavigationBarItem(
-                                    selected = tab == current,
-                                    onClick = { select(tab) },
-                                    icon = { Icon(tab.icon, null) },
-                                    label = { Text(t(tab.label)) },
-                                )
-                            }
+                    NavigationBar {
+                        for (tab in tabs) {
+                            NavigationBarItem(
+                                selected = tab == current,
+                                onClick = { select(tab) },
+                                icon = { Icon(tab.icon, null) },
+                                label = { Text(t(tab.label)) },
+                            )
                         }
                     }
                 }
@@ -493,7 +482,11 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
                 tab(AppTab.Lectures) { LecturesScreen() }
                 tab(AppTab.Web) { WebTabScreen() }
                 tab(AppTab.PastExams) { PastExamsScreen() }
-                tab(AppTab.Settings) { SettingsScreen() }
+                tab(AppTab.Settings, {
+                    destination(SETTINGS_PAGE_ROUTE, listOf(navArgument("page") { type = NavType.StringType })) {
+                        SettingsPageScreen(it.arguments?.getString("page").orEmpty())
+                    }
+                }) { SettingsScreen() }
                 destination(
                     PAST_EXAMS_DETAIL,
                     listOf(navArgument("course") { type = NavType.StringType; defaultValue = "" }),
@@ -599,14 +592,16 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
             }
             }
         }
-        WelcomeSheet { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
-        UpdatePrompt()
+        AppNoticeLayer(snackbar, userFlow = SharedInbox.selection != null) { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
     }
 }
 
-private fun NavGraphBuilder.tab(tab: AppTab, content: @Composable () -> Unit) {
+/** A tab's graph; `pages` adds destinations that belong to the tab (設定's
+ * pages), so the tab stays selected on them. */
+private fun NavGraphBuilder.tab(tab: AppTab, pages: NavGraphBuilder.() -> Unit = {}, content: @Composable () -> Unit) {
     navigation(startDestination = tab.start, route = tab.route) {
         destination(tab.start) { content() }
+        pages()
     }
 }
 

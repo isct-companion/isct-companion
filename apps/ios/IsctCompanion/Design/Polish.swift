@@ -129,11 +129,11 @@ private struct CountingFigure<Value: Equatable>: ViewModifier {
 
 /// Motion that serves continuity (slotledger `approach/motion-*`): no
 /// overshoot, the token lengths, and with Reduce Motion a cross-fade of the
-/// fast length in place of any movement.
+/// fast length in place of any movement. Pages move at the slow length, as a
+/// spring that carries on from the finger (`PageRelease`).
 enum Motion {
     static func fast(_ reduce: Bool) -> Animation { reduce ? .easeInOut(duration: Theme.motionFast) : .smooth(duration: Theme.motionFast) }
     static func base(_ reduce: Bool) -> Animation { reduce ? .easeInOut(duration: Theme.motionFast) : .smooth(duration: Theme.motionBase) }
-    static func slow(_ reduce: Bool) -> Animation { reduce ? .easeInOut(duration: Theme.motionFast) : .smooth(duration: Theme.motionSlow) }
 }
 
 // MARK: Skeleton

@@ -28,30 +28,30 @@ const GETACCESS_HOST: &str = "portal.nap.gsic.titech.ac.jp";
 const MENU: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx";
 /// `KeyOutcome::Unavailable` reason when the search answers for another
 /// academic year (the next year opens on the school's schedule).
-pub const YEAR_NOT_OFFERED: &str =
+pub(crate) const YEAR_NOT_OFFERED: &str =
     "教務Web did not return the requested academic year. The current year is available after sign-in.";
 
 /// Whole-department rows from the official course search.
 #[derive(Clone, Debug)]
-pub struct CatalogRows {
+pub(crate) struct CatalogRows {
     /// Rows in the course shape `DataStore::catalog_upsert_offerings` merges.
     pub courses: Vec<serde_json::Value>,
-    pub search_options: Vec<OfficialFilterOption>,
+    pub(crate) search_options: Vec<OfficialFilterOption>,
     /// The school's per-search cap was reached (or another page remained):
     /// split the search further to read everything.
-    pub truncated: bool,
+    pub(crate) truncated: bool,
 }
 
 /// What the course search is asked for. Every field maps to a query
 /// parameter of the search URL; empty fields are left out.
 #[derive(Clone, Debug, Default)]
-pub struct CatalogSearch {
+pub(crate) struct CatalogSearch {
     /// Course code or code prefix (`ShinkokuNoS`).
     pub code: String,
     /// Course name words (`Name`).
     pub name: String,
     /// Instructor name (`KyouinName`).
-    pub teacher: String,
+    pub(crate) teacher: String,
     /// One quarter, 1–4 (`Quarters`); 0 searches every quarter.
     pub quarter: u8,
 }
@@ -108,13 +108,6 @@ fn redirect_target(location: Option<&str>) -> String {
         || "nowhere".into(),
         |url| format!("{}{}", url.host_str().unwrap_or_default(), url.path()),
     )
-}
-
-enum Fetched {
-    Html(String),
-    SignedOut,
-    /// A redirect within 教務Web.
-    Redirected(u16),
 }
 
 fn invalid(error: impl std::fmt::Display) -> NetError {
@@ -180,14 +173,7 @@ async fn menu(attempt: &Attempt, cache: &MenuCache) -> Result<Arc<kyomu::Menu>, 
         }
     }
     let url = Url::parse(kyomu::STUDENT_TOP).map_err(invalid)?;
-    let html = match send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await? {
-        Fetched::Html(html) => html,
-        Fetched::SignedOut => return Err(NetError::SignInRequired),
-        Fetched::Redirected(status) => return Err(NetError::Http(status)),
-    };
-    if let Some(notice) = adpt_isct::maintenance_notice(&url, &html) {
-        return Err(attempt.maintenance(Some(notice)));
-    }
+    let html = send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await?;
     let menu = Arc::new(kyomu::Menu::read(url.as_str(), &html).map_err(invalid)?);
     *slot = Some((instance, menu.clone()));
     Ok(menu)
@@ -209,73 +195,15 @@ pub(crate) async fn page(
 ) -> Result<KyomuPayload, NetError> {
     let address = menu(attempt, cache).await?.url(kind).map_err(invalid)?;
     let url = Url::parse(&address).map_err(invalid)?;
-    let html = match send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await? {
-        Fetched::Html(html) => html,
-        Fetched::SignedOut => return Err(NetError::SignInRequired),
-        Fetched::Redirected(status) => return Err(NetError::Http(status)),
-    };
+    let html = send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await?;
     let payload = kyomu::extract_page(url.as_str(), &html);
-    match payload.status.as_str() {
-        "maintenance" => return Err(attempt.maintenance(Some(payload.message))),
-        "login" => return Err(NetError::SignInRequired),
-        _ => {}
-    }
     // The same trust boundary every 教務 payload has always passed:
     // source identity, completeness, size and record caps.
     let raw = serde_json::to_string(&payload).map_err(invalid)?;
     match kyomu::parse_payload(&raw).map_err(invalid)? {
         (KyomuStage::Ready | KyomuStage::Unavailable, Some(payload)) => Ok(payload),
-        (KyomuStage::ReconnectRequired, _) => Err(NetError::SignInRequired),
         _ => Err(NetError::Invalid("kyomu extraction was incomplete".into())),
     }
-}
-
-/// Whole-department official catalog: GET the search for one code prefix,
-/// then one ViewState postback to the largest page size. A prefix over the
-/// school's per-search cap is read again one quarter at a time; still
-/// `truncated` means some rows were not read. On the English site the rows
-/// are in the `search::read_english` shape.
-pub(crate) async fn catalog(
-    attempt: &Attempt,
-    year: u16,
-    code_prefix: &str,
-) -> Result<KeyOutcome<CatalogRows>, NetError> {
-    let whole = CatalogSearch {
-        code: code_prefix.into(),
-        ..CatalogSearch::default()
-    };
-    let first = match search(attempt, year, &whole).await? {
-        KeyOutcome::Complete(rows) if rows.truncated => rows,
-        other => return Ok(other),
-    };
-    let mut seen = std::collections::HashSet::new();
-    let mut merged = CatalogRows {
-        courses: Vec::new(),
-        search_options: first.search_options,
-        truncated: false,
-    };
-    for quarter in 1..=4 {
-        let part = CatalogSearch {
-            quarter,
-            ..whole.clone()
-        };
-        let rows = match search(attempt, year, &part).await? {
-            KeyOutcome::Complete(rows) => rows,
-            other => return Ok(other),
-        };
-        merged.truncated |= rows.truncated;
-        // A course of several quarters is listed once per quarter.
-        for course in rows.courses {
-            let id = course
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-            if id.is_none_or(|id| seen.insert(id)) {
-                merged.courses.push(course);
-            }
-        }
-    }
-    Ok(KeyOutcome::Complete(merged))
 }
 
 /// The official course search for any query the URL can carry.
@@ -289,16 +217,12 @@ pub(crate) async fn search(
         Site::KyomuEnglish => search::read_english,
         _ => search::read_search,
     };
-    let fetched_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let html = match send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await? {
-        Fetched::Html(html) => html,
-        Fetched::SignedOut => return Err(NetError::SignInRequired),
-        Fetched::Redirected(status) => return Err(NetError::Http(status)),
-    };
+    let fetched_at = crate::clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let html = send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await?;
     let read = match parse(&html, true, &fetched_at).map_err(invalid)? {
         SearchRead::Expand(fields) => {
             // A 1000-row page is about 3 MB.
-            let html = match send(
+            let html = send(
                 attempt,
                 Method::POST,
                 &url,
@@ -306,19 +230,13 @@ pub(crate) async fn search(
                 Body::Form(fields),
                 Limits::bulk(),
             )
-            .await?
-            {
-                Fetched::Html(html) => html,
-                Fetched::SignedOut => return Err(NetError::SignInRequired),
-                Fetched::Redirected(status) => return Err(NetError::Http(status)),
-            };
+            .await?;
             parse(&html, false, &fetched_at).map_err(invalid)?
         }
         read => read,
     };
     let results = match read {
         SearchRead::Results(results) => results,
-        SearchRead::Maintenance(notice) => return Err(attempt.maintenance(Some(notice))),
         SearchRead::Expand(_) => {
             return Err(NetError::Invalid(
                 "The search paging controls changed.".into(),
@@ -340,6 +258,10 @@ pub(crate) async fn search(
 }
 
 /// One request with the site instance's cookies; never follows redirects.
+/// The one place a 教務 answer is classified (`d/wm1bwz`): the page, or the
+/// session gone (a redirect to the sign-in, or a sign-in form served with
+/// 200), the site in maintenance (the host pauses), or an unexpected
+/// redirect or status. Every 教務 read starts from what this returns.
 async fn send(
     attempt: &Attempt,
     method: Method,
@@ -347,7 +269,7 @@ async fn send(
     referer: &str,
     body: Body,
     limits: Limits,
-) -> Result<Fetched, NetError> {
+) -> Result<String, NetError> {
     let response = attempt
         .send(NetRequest {
             host: Host::Kyomu,
@@ -358,9 +280,9 @@ async fn send(
             limits,
         })
         .await?;
-    match classify(response.status, response.location().as_deref()) {
-        Reply::Page => Ok(Fetched::Html(response.text()?)),
-        Reply::SessionExpired => Ok(Fetched::SignedOut),
+    let html = match classify(response.status, response.location().as_deref()) {
+        Reply::Page => response.text()?,
+        Reply::SessionExpired => return Err(NetError::SignInRequired),
         Reply::Unexpected(status) if (300..400).contains(&status) => {
             log::warn!(
                 target: "app_core::kyomu",
@@ -368,17 +290,21 @@ async fn send(
                 url.path(),
                 redirect_target(response.location().as_deref())
             );
-            Ok(Fetched::Redirected(status))
+            return Err(NetError::Http(status));
         }
-        // A maintenance page may come with an error status: it is the page,
-        // for the caller's maintenance check.
+        // A maintenance page may come with an error status.
         Reply::Unexpected(status) => match response.text() {
-            Ok(html) if adpt_isct::maintenance_notice(url, &html).is_some() => {
-                Ok(Fetched::Html(html))
-            }
-            _ => Err(NetError::Http(status)),
+            Ok(html) if adpt_isct::maintenance_notice(url, &html).is_some() => html,
+            _ => return Err(NetError::Http(status)),
         },
+    };
+    if let Some(notice) = adpt_isct::maintenance_notice(url, &html) {
+        return Err(attempt.maintenance(Some(notice)));
     }
+    if kyomu::is_login_page(url, &html) {
+        return Err(NetError::SignInRequired);
+    }
+    Ok(html)
 }
 
 #[cfg(test)]

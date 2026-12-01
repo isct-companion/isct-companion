@@ -93,12 +93,12 @@ impl CloudTransport for NoopCloud {
     fn versions<'a>(&'a self, _provider: CloudProvider) -> CloudFuture<'a, Vec<CloudVersion>> {
         Box::pin(async { Ok(Vec::new()) })
     }
-    fn version_document<'a>(
+    fn restore_documents<'a>(
         &'a self,
         _provider: CloudProvider,
         _revision: u64,
-    ) -> CloudFuture<'a, serde_json::Value> {
-        Box::pin(async { Ok(serde_json::json!({})) })
+    ) -> CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
+        Box::pin(async { Err(CloudSyncError::Transport("version missing".into())) })
     }
 }
 
@@ -168,7 +168,7 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     let directive = tokio::time::timeout(
         Duration::from_secs(5),
         directives.wait_for(|directive| {
-            directive.at.is_some_and(|at| at > chrono::Utc::now())
+            directive.at.is_some_and(|at| at > crate::clock::now())
                 && directive
                     .background
                     .iter()
@@ -179,7 +179,7 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     .unwrap()
     .unwrap()
     .clone();
-    assert!(directive.at.unwrap() <= chrono::Utc::now() + chrono::Duration::minutes(2));
+    assert!(directive.at.unwrap() <= crate::clock::now() + chrono::Duration::minutes(2));
     core.deadline_reached(directive.revision);
     core.deadline_reached(0);
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -537,7 +537,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
     // search form's new choices count as a change of their year.
     land(2026, &[offering("202600002", 2026, "CSC.T201")]);
     store
-        .record_kyomu_search_options(2026, &json!([]), chrono::Utc::now())
+        .record_kyomu_search_options(2026, &json!([]), crate::clock::now())
         .unwrap();
     land(2025, &[offering("202500001", 2025, "CSC.T101")]);
     let held = catalog_events(0).len();
@@ -562,7 +562,7 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
     // the window has passed.
     std::thread::sleep(Duration::from_millis(300));
     store
-        .record_kyomu_search_options(2026, &json!([]), chrono::Utc::now())
+        .record_kyomu_search_options(2026, &json!([]), crate::clock::now())
         .unwrap();
     land(2026, &[offering("202600002", 2026, "CSC.T201")]);
     assert_eq!(catalog_events(0).len(), 3);
@@ -716,7 +716,7 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
         Arc::new(SchoolAuthService::new(MemoryVault::default())),
     );
     let cloud =
-        CloudSync::new(root.join("cloud.json"), &[CloudProvider::GoogleDrive], &[]).unwrap();
+        CloudSync::new(root.join("cloud.sqlite"), &[CloudProvider::GoogleDrive], &[]).unwrap();
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     assert_eq!(cloud.next_due(), None, "no ports, nothing due");
     cloud.attach(crate::cloud_sync::CloudServices {
@@ -724,13 +724,13 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
         transport: Arc::new(NoopCloud),
         events: Arc::new(NoopEvents),
     });
-    assert!(cloud.next_due().is_some_and(|at| at <= chrono::Utc::now()));
+    assert!(cloud.next_due().is_some_and(|at| at <= crate::clock::now()));
     cloud.run_due().await.unwrap();
     assert_eq!(cloud.next_due(), None, "captured; idle until a change");
 
     admission_year(&core, core.workspace.read_back().unwrap().revision, 2026).unwrap();
     let due = cloud.next_due().unwrap();
-    assert!(due > chrono::Utc::now() && due <= chrono::Utc::now() + chrono::Duration::seconds(5));
+    assert!(due > crate::clock::now() && due <= crate::clock::now() + chrono::Duration::seconds(5));
 
     core.shutdown().await;
     let _ = std::fs::remove_dir_all(root);
@@ -773,7 +773,7 @@ fn seeded_store(name: &str) -> DataStore {
     .unwrap();
     store
         .write(Some(WorkspaceChangeSource::SchoolPull), |tx| {
-            let now = chrono::Utc::now();
+            let now = crate::clock::now();
             crate::lms_ingest::apply_lms_enrolment(tx, &enrolment, now)?;
             crate::lms_ingest::apply_lms_course(tx, &outline, now)?;
             crate::lms_ingest::apply_lms_deadlines(tx, &deadlines, now)?;
@@ -882,7 +882,6 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
     let now = "2026-10-05T09:00:00+09:00";
     let queries = [
         json!({"kind":"teachingPeriods"}),
-        json!({"kind":"timetableAxis"}),
         json!({"kind":"workspaceOverview","term":"2026-3Q"}),
         json!({"kind":"subscriptionViews"}),
         json!({"kind":"planningWeek","term":"2026-3Q"}),
@@ -891,11 +890,12 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         json!({"kind":"today","now":now}),
         json!({"kind":"today","now":"2026-10-14T12:00:00+09:00"}),
         json!({"kind":"assignmentBoard","now":now}),
-        json!({"kind":"courseDetail","courseId":course}),
+        json!({"kind":"courseDetail","courseId":course,"now":now}),
         json!({"kind":"courseContent","courseId":course,"now":now}),
         json!({"kind":"assignmentDetail","assignmentId":"lms-assignment:1001"}),
         json!({"kind":"lectureSearch","term":"2026-3Q","query":"handout"}),
-        json!({"kind":"scheduleView","term":"2026-3Q","from":"2026-09-28","to":"2026-10-25"}),
+        json!({"kind":"timetableWeeks","monday":"2026-10-05","reach":1,"mode":"classes"}),
+        json!({"kind":"todayAgenda","date":null,"now":now}),
         json!({"kind":"dayAgenda","term":"2026-3Q","date":"2026-10-05"}),
         json!({"kind":"calendarState","date":"2026-10-14"}),
         json!({"kind":"quarterRange","term":"2026-3Q"}),
@@ -1017,10 +1017,11 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     mutate(WorkspaceIntent::ReplaceSettings { settings });
     let first = format!("{course}-weekly-0-2026-04-20");
     let second = format!("{course}-weekly-0-2026-06-08");
-    let detail = || {
+    let detail_at = |now: &str| {
         let answer = core
             .schedule_query(vec![WorkspaceQuery::CourseDetail {
                 course_id: course.clone(),
+                now: now.into(),
             }])
             .unwrap();
         let WorkspaceQueryResult::CourseDetail(view) = &answer.values[0] else {
@@ -1028,6 +1029,8 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
         };
         view.clone()
     };
+    // Before every session the test moves, so none is over.
+    let detail = || detail_at("2026-04-01T00:00:00+09:00");
     // A quiz mark survives schedule edits; clearing a correction follows the
     // source again without turning the quiz back into a normal class.
     let mark = "quiz";
@@ -1074,6 +1077,10 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
         (mark, "2026-04-20", Some("08:50"), Some("10:30"), "Studio")
     );
     assert!(!exam.edited);
+    // The course page leaves the session out once it ends, not before.
+    let listed = |now: &str| detail_at(now).exams.iter().any(|exam| exam.key == first);
+    assert!(listed("2026-04-20T10:29:00+09:00"));
+    assert!(!listed("2026-04-20T10:30:00+09:00"));
     // Two source quarters move into one reminder window. With no official
     // exams, scanning only the current/selected quarter necessarily misses one.
     for (key, start, end) in [(&first, "08:50", "10:30"), (&second, "10:45", "12:25")] {

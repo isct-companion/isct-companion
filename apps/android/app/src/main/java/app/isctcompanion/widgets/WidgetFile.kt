@@ -4,8 +4,7 @@ import android.content.Context
 import android.net.Uri
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.NoSuchFileException
-import java.nio.file.Files
+import java.io.FileNotFoundException
 import java.time.Instant
 import java.time.ZoneId
 
@@ -16,9 +15,11 @@ internal enum class Purpose(val entries: String, val label: String) {
 
 internal fun widgetFile(context: Context) = File(context.filesDir, "Widgets/current.json")
 
+// `Files.readString` compiles against compileSdk 37 but is missing below API
+// 37 (NoSuchMethodError on Android 16), so this reads with Kotlin's own call.
 internal fun File.current(): String? = try {
-    Files.readString(toPath())
-} catch (_: NoSuchFileException) {
+    readText()
+} catch (_: FileNotFoundException) {
     null
 }
 
@@ -37,10 +38,17 @@ internal data class WidgetDisplay(
     val locale: String?,
     val zone: ZoneId,
     val destination: Uri,
+    /** The class or assignment shown first, and the ones after it. */
     val primary: WidgetRow? = null,
-    val additional: List<WidgetRow> = emptyList(),
+    val upcoming: List<WidgetRow> = emptyList(),
+    /** Every class of the content's day, for the large widget. */
+    val today: List<WidgetRow> = emptyList(),
+    /** Core's `TodayPhase` (`inClass`, `afterClasses`, …), for the classes' heading. */
+    val phase: String? = null,
     val message: String? = null,
     val updated: Instant? = null,
+    /** No current snapshot: the file is missing, unreadable or past its coverage. */
+    val stale: Boolean = false,
 )
 
 internal object WidgetFile {
@@ -59,7 +67,7 @@ internal object WidgetFile {
             val start = Instant.parse(file.getString("coverageStart"))
             val end = Instant.parse(file.getString("coverageEnd"))
             if (now < start || now >= end) {
-                return WidgetDisplay(locale, zone, terminal.destination(), message = terminal.getString("messageKey"))
+                return WidgetDisplay(locale, zone, terminal.destination(), message = terminal.getString("messageKey"), stale = true)
             }
             val entries = file.getJSONArray(purpose.entries)
             val entry = (entries.length() - 1 downTo 0).asSequence().map(entries::getJSONObject)
@@ -73,25 +81,27 @@ internal object WidgetFile {
                 Purpose.Courses -> {
                     val date = entry.getString("date")
                     val primary = entry.optJSONObject("primary")?.course(date)
-                    val upcoming = entry.rows("upcoming") { course(date) }
                     WidgetDisplay(
-                        locale, zone, destination, primary, upcoming,
-                        if (primary != null) null else if (complete) "widget.noClasses" else "widget.openToUpdate",
-                        updated,
+                        locale, zone, destination, primary,
+                        upcoming = entry.rows("upcoming") { course(date) },
+                        today = entry.rows("today") { course(date) },
+                        phase = entry.getString("phase"),
+                        message = if (primary != null) null else if (complete) "widget.noClasses" else "widget.openToUpdate",
+                        updated = updated,
                     )
                 }
                 Purpose.Assignments -> {
                     val rows = entry.rows("rows") { assignment() }
                     WidgetDisplay(
                         locale, zone, destination, rows.firstOrNull(), rows.drop(1),
-                        if (rows.isNotEmpty()) null else if (complete) "widget.noAssignments" else "widget.openToUpdate",
-                        updated,
+                        message = if (rows.isNotEmpty()) null else if (complete) "widget.noAssignments" else "widget.openToUpdate",
+                        updated = updated,
                     )
                 }
             }
         }.getOrElse { unavailable() }
 
-    private fun unavailable() = WidgetDisplay(null, tokyo, sync, message = "widget.openToUpdate")
+    private fun unavailable() = WidgetDisplay(null, tokyo, sync, message = "widget.openToUpdate", stale = true)
 
     private fun JSONObject.course(day: String) = WidgetRow(
         getString("title"), optional("room"), getString("color"), time("startsAt"), time("endsAt"),

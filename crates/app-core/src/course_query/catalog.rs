@@ -1,8 +1,7 @@
 use super::IndexedCourse;
-use crate::{
-    locale::{ContentLanguage, Localized},
-    schedule::text_or_empty as text,
-};
+use crate::locale::{ContentLanguage, Localized};
+#[cfg(not(feature = "demo"))]
+use crate::schedule::text_or_empty as text;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(feature = "ts")]
@@ -30,43 +29,51 @@ pub struct FinderDepartment {
 pub(crate) struct SyllabusDepartment {
     pub id: String,
     pub name: Localized,
-    pub unit_code: String,
+    pub(crate) unit_code: String,
     #[serde(default)]
-    pub code_prefix: String,
+    pub(crate) code_prefix: String,
     #[serde(default)]
     pub scope: Option<String>,
 }
 impl SyllabusDepartment {
-    pub(crate) fn all() -> Result<Vec<Self>, serde_json::Error> {
-        serde_json::from_str(include_str!("departments.json"))
+    /// Every department in `departments.json`, parsed once. The file ships
+    /// inside the binary, so a table that does not parse is a build defect
+    /// the courses-and-eligibility suite catches; it reads as empty here.
+    pub(crate) fn all() -> &'static [Self] {
+        static DEPARTMENTS: std::sync::OnceLock<Vec<SyllabusDepartment>> =
+            std::sync::OnceLock::new();
+        DEPARTMENTS
+            .get_or_init(|| serde_json::from_str(include_str!("departments.json")).unwrap_or_default())
     }
-    pub(super) fn shown(self, language: ContentLanguage) -> FinderDepartment {
+    /// The department a stored `settings.departmentId` names. Ids are the
+    /// table's own; nothing else is ever stored (`validate_department`).
+    pub(crate) fn by_id(id: &str) -> Option<&'static Self> {
+        Self::all().iter().find(|department| department.id == id)
+    }
+    pub(super) fn shown(&self, language: ContentLanguage) -> FinderDepartment {
         let name = self
             .name
             .pick(language)
             .map_or_else(|| self.id.clone(), str::to_owned);
         FinderDepartment {
-            id: self.id,
+            id: self.id.clone(),
             name,
-            unit_code: self.unit_code,
-            code_prefix: self.code_prefix,
-            scope: self.scope,
-            names: self.name,
+            unit_code: self.unit_code.clone(),
+            code_prefix: self.code_prefix.clone(),
+            scope: self.scope.clone(),
+            names: self.name.clone(),
         }
     }
 }
 
-pub fn department_name_ja(id: &str) -> Result<Option<String>, serde_json::Error> {
-    Ok(SyllabusDepartment::all()?
-        .into_iter()
-        .find(|department| department.id == id || id.ends_with(&format!(":{}", department.id)))
-        .and_then(|department| department.name.ja))
+pub(crate) fn department_name_ja(id: &str) -> Option<String> {
+    SyllabusDepartment::by_id(id).and_then(|department| department.name.ja.clone())
 }
 
 /// One year's stored catalog prepared for the finder: the rows it can list,
 /// with syllabus links and search text, and the 教務 guide fields of every
 /// stored row, listable or not.
-pub struct FinderCatalog {
+pub(crate) struct FinderCatalog {
     pub(super) courses: Vec<IndexedCourse>,
     pub(super) guide: Vec<GuideRow>,
     pub(super) language: ContentLanguage,
@@ -78,7 +85,7 @@ pub(super) struct GuideRow {
     pub(super) mark: Option<String>,
 }
 impl FinderCatalog {
-    pub fn new(offerings: Vec<Value>, language: ContentLanguage) -> Self {
+    pub(crate) fn new(offerings: Vec<Value>, language: ContentLanguage) -> Self {
         let guide = offerings
             .iter()
             .filter_map(|r| {
@@ -101,9 +108,15 @@ impl FinderCatalog {
         let courses = offerings
             .into_iter()
             .filter_map(normalize_offering)
-            .map(|mut course| {
-                let url = crate::catalog::syllabus_url(text(&course, "id"), language.code());
-                course["syllabusUrl"] = url.into();
+            .map(|course| {
+                // The demo scene's offerings have no syllabus page.
+                #[cfg(not(feature = "demo"))]
+                let course = {
+                    let mut course = course;
+                    let url = crate::catalog::syllabus_url(text(&course, "id"), language.code());
+                    course["syllabusUrl"] = url.into();
+                    course
+                };
                 IndexedCourse::new(course, language)
             })
             .collect();
@@ -115,7 +128,7 @@ impl FinderCatalog {
     }
 }
 
-pub fn normalize_offering(mut row: Value) -> Option<Value> {
+pub(crate) fn normalize_offering(mut row: Value) -> Option<Value> {
     if !row.is_object()
         || !row.get("id").is_some_and(Value::is_string)
         || !row.get("code").is_some_and(Value::is_string)

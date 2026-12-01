@@ -876,6 +876,7 @@ export type SyncHint =
   | { kind: "suspend" }
   | { kind: "resume" }
   | { kind: "network"; network: SyncNetwork }
+  | { kind: "network-path" }
   | { kind: "power-saver"; on: boolean }
   | { kind: "open"; view: SyncView }
   | { kind: "refresh"; scope: SyncScope };
@@ -1022,19 +1023,41 @@ export type ExamClass = {
 export type ExamDocument = {
   id: string;
   subjects: Array<ExamSubject>;
+  /**
+   * No teachers and `all_teachers` false is "teacher unknown".
+   */
   teachers: Array<ExamTeacher>;
+  /**
+   * The material is common to every teacher of the subject.
+   */
+  allTeachers: boolean;
   academicYear: number | null;
+  /**
+   * The API's occasion code; a code this build does not know is shown as
+   * "other".
+   */
   occasion: string | null;
+  /**
+   * The name of an `other` occasion; empty otherwise.
+   */
+  occasionText: string;
+  /**
+   * Shown when above 0.
+   */
   occasionNumber: number;
   variant: string;
   role: string | null;
+  /**
+   * The name of an `other` role; empty otherwise.
+   */
+  roleText: string;
   note: string | null;
   fileName: string;
   fileType: string;
   /**
-   * In a sitting (`ExamSet`) with several documents of this one role, its
-   * place among them from 1, so they can be told apart ("Question 2");
-   * otherwise none.
+   * In a sitting (`ExamSet`) with several documents of this one role and
+   * role name, its place among them from 1, so they can be told apart
+   * ("Question 2"); otherwise none.
    */
   number: number | null;
 };
@@ -1053,8 +1076,8 @@ export type ExamSubjectPage = {
   webUrl: string;
   /**
    * The subject's documents by sitting: the class's own first, then newest
-   * first and in the forms' occasion order. A question and its answer are
-   * one row on every shell.
+   * first and in occasion order. A question and its answer are one row on
+   * every shell.
    */
   sets: Array<ExamSet>;
 };
@@ -1062,13 +1085,23 @@ export type ExamSubjectPage = {
 export type ExamSet = {
   academicYear: number | null;
   occasion: string | null;
+  occasionText: string;
   occasionNumber: number;
   variant: string;
   teachers: Array<ExamTeacher>;
+  allTeachers: boolean;
   /**
-   * A teacher of the course's own class is among `teachers`.
+   * The sitting belongs to the course's own class, as the service decides
+   * it: only on a page with a class, for a class with no teachers listed,
+   * a material common to all teachers, or one naming a class teacher.
    */
   mine: boolean;
+  /**
+   * Whether a row names the sitting's teachers (`teachers`, else common
+   * to all or unknown): all but a sitting of the class's own listed
+   * teachers, which would only repeat them.
+   */
+  showTeachers: boolean;
   documents: Array<ExamDocument>;
 };
 
@@ -1077,8 +1110,11 @@ export type ExamRequest = {
   subject: ExamSubject;
   teachers: Array<ExamTeacher>;
   academicYear: number | null;
-  occasion: string | null;
-  wantedRole: string | null;
+  /**
+   * None when the request names none, or one this build does not know.
+   */
+  occasion: ExamOccasion | null;
+  wantedRole: ExamRole | null;
   description: string;
   status: string;
   answerExamId: string | null;
@@ -1090,10 +1126,6 @@ export type ExamRequestCursor = { createdAt: number; id: string };
 export type ExamRequestPage = {
   items: Array<ExamRequest>;
   cursor: ExamRequestCursor | null;
-  /**
-   * The requests board on the ScienceTokyoExam website.
-   */
-  webUrl: string;
 };
 
 export type ExamRequestDraft = {
@@ -1132,10 +1164,6 @@ export type ExamLibrary = {
   saved: Array<ExamDocument>;
   downloaded: Array<ExamDocument>;
   submitted: Array<ExamDocument>;
-  /**
-   * The person's library on the ScienceTokyoExam website.
-   */
-  webUrl: string;
 };
 
 export type ExamAccountStatus =
@@ -1148,7 +1176,12 @@ export type ExamAccount = {
 };
 
 export type ExamReportReason =
-  "copyright" | "inappropriate" | "wrongAnswer" | "brokenFile" | "other";
+  | "copyright"
+  | "inappropriate"
+  | "wrongInfo"
+  | "wrongAnswer"
+  | "brokenFile"
+  | "other";
 
 export type ExamUploadFile = { path: string; name: string };
 
@@ -1158,11 +1191,26 @@ export type ExamUploadDraft = {
   subjectCodes: Array<string>;
   teacherIds: Array<string>;
   newTeachers: Array<ExamNewTeacher>;
+  /**
+   * Common to every teacher; then it names none.
+   */
+  allTeachers: boolean;
   academicYear: number | null;
-  occasion: ExamOccasion;
+  /**
+   * None until the person picks one, as on the website.
+   */
+  occasion: ExamOccasion | null;
+  /**
+   * The name of an `other` occasion.
+   */
+  occasionText: string;
   occasionNumber: number;
   variant: string;
   role: ExamRole;
+  /**
+   * The name of an `other` role.
+   */
+  roleText: string;
   provenance: ExamProvenance;
   answerSource: ExamAnswerSource | null;
   note: string;
@@ -1172,17 +1220,7 @@ export type ExamUploadDraft = {
 export type ExamRole = "question" | "answer" | "both" | "notes" | "other";
 
 export type ExamOccasion =
-  | "unknown"
-  | "final"
-  | "midterm"
-  | "makeup"
-  | "quiz"
-  | "check"
-  | "report"
-  | "exercise"
-  | "textbook"
-  | "mock"
-  | "none";
+  "final" | "midterm" | "quiz" | "report" | "other" | "none";
 
 export type ExamProvenance = "original" | "reconstructed";
 
@@ -1190,6 +1228,9 @@ export type ExamAnswerSource = "unknown" | "official" | "student";
 
 export type ExamRoleChoice = {
   role: ExamRole;
+  /**
+   * A single entry is set without asking (`none` for notes).
+   */
   occasions: Array<ExamOccasion>;
   /**
    * Empty when the role has no answer.
@@ -1210,30 +1251,43 @@ export type ExamChoices = {
   limits: ExamLimits;
 };
 
+export type ExamSitePages = {
+  search: string;
+  requests: string;
+  library: string;
+  terms: string;
+  privacy: string;
+};
+
 export type ExamLimits = {
   /**
    * Subjects one upload may list.
    */
-  subjects: number;
+  subjects: number | null;
   /**
-   * Listed teachers one upload may name, and as many new ones.
+   * Listed teachers one upload may name.
    */
-  teachers: number;
-  occasionNumber: number;
-  variant: number;
-  note: number;
-  requestDescription: number;
-  reportDetail: number;
-  query: number;
+  teachers: number | null;
   /**
-   * A new teacher's family and given name, each.
+   * Teachers one upload may add to the list.
    */
-  teacherName: number;
+  newTeachers: number | null;
   /**
-   * The academic years an upload or a request may name.
+   * A variant, an occasion or role name, a new teacher's family or given
+   * name.
    */
-  earliestYear: number;
-  latestYear: number;
+  metadataText: number | null;
+  note: number | null;
+  reportDetail: number | null;
+  occasionNumberMax: number | null;
+  requestDescription: number | null;
+  searchQuery: number | null;
+  maxUploadBytes: number | null;
+  /**
+   * The academic years an upload may name.
+   */
+  earliestYear: number | null;
+  latestYear: number | null;
 };
 
 export type ExamUploadSubject = {
@@ -1289,11 +1343,14 @@ export type ExamUploadStatus = {
 
 export type ExamAction =
   | { kind: "account" }
+  | { kind: "site" }
   | { kind: "choices" }
   | { kind: "connect" }
   | { kind: "cancelConnect" }
   | { kind: "acceptTerms" }
+  | { kind: "decline" }
   | { kind: "disconnect" }
+  | { kind: "deleteAccount" }
   | { kind: "search"; query: string }
   | {
       kind: "subject";
@@ -1316,11 +1373,7 @@ export type ExamAction =
   | { kind: "deleteRequest"; id: string; mine: boolean }
   | { kind: "uploadForm"; start: ExamUploadStart }
   | { kind: "editUpload"; form: ExamUploadForm; edit: ExamUploadEdit }
-  | {
-      kind: "uploadReadiness";
-      files: Array<ExamUploadFile>;
-      draft: ExamUploadDraft;
-    }
+  | { kind: "uploadReadiness"; files: Array<ExamUploadFile> }
   | { kind: "upload"; files: Array<ExamUploadFile>; draft: ExamUploadDraft }
   | { kind: "cancelUpload" }
   | { kind: "recoverUpload" };
@@ -1333,6 +1386,7 @@ export type ExamAnswer =
   | { kind: "library"; value: ExamLibrary }
   | { kind: "saved"; value: boolean }
   | { kind: "requests"; value: ExamRequestPage }
+  | { kind: "site"; value: ExamSitePages }
   | { kind: "choices"; value: ExamChoices }
   | { kind: "uploadForm"; value: ExamUploadForm }
   | { kind: "uploadReadiness"; value: ExamUploadReadiness }
@@ -1565,7 +1619,11 @@ export type Occurrence = {
   conflict: boolean | null;
   dim: boolean | null;
   cancelled: boolean | null;
-  timeLabel: string | null;
+  /**
+   * The teaching periods a published exam spans, when the exam timetable
+   * lists them. Shells word them with `format.periodsRange`.
+   */
+  periods: [number, number] | null;
   conflictWith: Array<string> | null;
   overridden: boolean | null;
   /**
@@ -1588,6 +1646,12 @@ export type Occurrence = {
    */
   sourceChanged?: boolean | null;
   /**
+   * The course's usual rooms, joined by ` / `, when an exam from the
+   * exam timetable takes place elsewhere. Absent on planned or cancelled
+   * blocks. The block's `room` gives the actual exam rooms.
+   */
+  usualRoom?: string | null;
+  /**
    * Where the block sits on the period grid, when that differs from its
    * own times or it shares the time with another block.
    */
@@ -1598,15 +1662,6 @@ export type Occurrence = {
    * that has no mark to clear (it has no sessions of its own yet).
    */
   mark?: SessionMark | null;
-};
-
-export type ScheduleProblemKind = "courseMeeting" | "scheduleOverride";
-
-export type ScheduleProblem = {
-  kind: ScheduleProblemKind;
-  id: string;
-  title: string;
-  message: string;
 };
 
 export type NotificationLocale = "ja" | "en";
@@ -1688,6 +1743,7 @@ export type CourseConflict = {
 export type PlanningWeek = {
   courses: unknown[];
   days: Array<PlanningDay>;
+  axis: TimetableAxis;
   conflictCount: number;
   /**
    * Every clash, once per course involved, so a shell can explain a
@@ -1717,11 +1773,13 @@ export type CourseDetail = {
   sections: Array<number>;
   assignmentIds: Array<string>;
   /**
-   * The course's exams and quizzes.
+   * The course's exams and quizzes. The `CourseDetail` query leaves out
+   * those already over.
    */
   exams: Array<ExamView>;
   /**
-   * The exam timetable's exam-week rows that hold an ordinary class.
+   * The exam timetable's exam-week rows that hold an ordinary class, also
+   * without those over in the query.
    */
   examClasses: Array<ExamView>;
   /**
@@ -1965,7 +2023,10 @@ export type ExamConflict = {
   removed: boolean;
 };
 
+export type ExamLinkCourse = { id: string; title: string; code: string };
+
 export type ExamAssociation = {
+  courses: Array<ExamLinkCourse>;
   /**
    * Other exams (not exam-week classes) already linked to the course.
    */
@@ -2097,6 +2158,10 @@ export type TodayView = {
   date: string;
   term: string;
   /**
+   * Enough course or assignment data to leave the first-load state.
+   */
+  hasAcademicRecords: boolean;
+  /**
    * Week of the quarter, counted from its first day.
    */
   teachingWeek: number | null;
@@ -2112,6 +2177,7 @@ export type TodayView = {
    * the following class days, at most `UPCOMING_CLASSES`.
    */
   upcoming: Array<TodayClass>;
+  upcomingExams: Array<ExamView>;
   /**
    * In class: the current course's newest materials and open work.
    */
@@ -2129,6 +2195,23 @@ export type TodayView = {
    * When the phase or hero changes next; shells re-query then.
    */
   nextBoundary: string | null;
+};
+
+export type AnnouncementLevel = "info" | "important";
+
+export type AnnouncementLink = { url: string; label: string };
+
+export type AnnouncementView = {
+  id: string;
+  level: AnnouncementLevel;
+  title: string;
+  body: string;
+  link: AnnouncementLink | null;
+};
+
+export type AnnouncementsView = {
+  active: Array<AnnouncementView>;
+  pending: Array<AnnouncementView>;
 };
 
 export type DeadlineGroups = {
@@ -2149,6 +2232,16 @@ export type AssignmentBoard = {
 
 export type AcademicYearIndex = { currentYear: number; years: Array<number> };
 
+export type CourseTimetableControl =
+  | { kind: "manual"; visible: boolean }
+  | { kind: "lms"; visible: boolean; canRestore: boolean };
+
+export type CoursePlacementActions = {
+  canRemovePlan: boolean;
+  canDeleteCourse: boolean;
+  timetable: CourseTimetableControl | null;
+};
+
 export type WorkspaceOverview = {
   term: string;
   currentTerm: string;
@@ -2158,15 +2251,14 @@ export type WorkspaceOverview = {
   range: QuarterRange | null;
   courses: unknown[];
   /**
-   * Every visible course belonging to `term` (own quarter or placed
-   * there), on its timetable or not.
+   * The quarter's lecture roster, including courses with no meeting time.
    */
   termCourseIds: Array<string>;
   declaredCredits: number | null;
   termCredits: number;
   colors: { [key in string]: string };
   enrolledCourseIds: Array<string>;
-  onTimetableCourseIds: Array<string>;
+  placements: { [key in string]: CoursePlacementActions };
   allTerms: Array<string>;
   defaultFinderKeys: Array<string>;
 };
@@ -2190,53 +2282,107 @@ export type ExamCourse = {
 
 export type ExamCourseList = { courses: Array<ExamCourse> };
 
-export type ScheduleView = {
-  term: string;
-  range: QuarterRange | null;
-  courses: unknown[];
-  agendas: Array<DatedAgenda>;
-  exams: Array<ExamView>;
-  declaredCredits: number | null;
-  colors: { [key in string]: string };
-  enrolledCourseIds: Array<string>;
-  onTimetableCourseIds: Array<string>;
-  allTerms: Array<string>;
-  /**
-   * Stored plans and overrides left out of `agendas`.
-   */
-  problems: Array<ScheduleProblem>;
+export type LectureCourse = {
+  id: string;
+  title: string;
+  code: string;
+  color: string;
 };
+
+export type LectureMeeting = {
+  date: string;
+  startTime: string;
+  room: string;
+  inClass: boolean;
+};
+
+export type LectureExamGroups = {
+  /**
+   * Exams and quizzes that are not over.
+   */
+  upcomingKeys: Array<string>;
+  /**
+   * Exam-week classes that are not over.
+   */
+  classKeys: Array<string>;
+  /**
+   * Exams, quizzes and exam-week classes that are over.
+   */
+  endedKeys: Array<string>;
+};
+
+export type LectureList = {
+  courses: Array<LectureCourse>;
+  nextByCourse: { [key in string]: LectureMeeting };
+  exams: Array<ExamView>;
+  /**
+   * `exams` by key, in the order the exam list shows them.
+   */
+  examGroups: LectureExamGroups;
+  allTerms: Array<string>;
+};
+
+export type TimetablePage = {
+  monday: string;
+  agendas: Array<DatedAgenda>;
+  axis: TimetableAxis;
+};
+
+export type TimetableMode = "calendar" | "classes";
+
+export type TodayAgenda = {
+  date: string;
+  today: string;
+  week: Array<AgendaDate>;
+  rows: Array<AgendaRow>;
+  importantDates: unknown[];
+  calendarNotice: string | null;
+  dayKind: AgendaDayKind;
+  nextClass: Occurrence | null;
+  exams: Array<ExamView>;
+  tasks: TaskView;
+  nextBoundary: string;
+};
+
+export type AgendaDate = { date: string; hasItems: boolean };
+
+export type AgendaRow = {
+  occurrence: Occurrence;
+  status: AgendaStatus | null;
+  highlighted: boolean;
+};
+
+export type AgendaStatus = "earlier" | "now" | "next" | "later";
+
+export type AgendaDayKind =
+  "teachingDay" | "weekend" | "examPeriod" | "noClasses";
 
 export type ScheduleIntensiveDay = { date: string; periods: [number, number] };
 
 export type WorkspaceQuery =
+  | { kind: "announcements" }
   | { kind: "teachingPeriods" }
-  | { kind: "timetableAxis"; earliest: string | null; latest: string | null }
   | { kind: "workspaceOverview"; term: string }
   | { kind: "subscriptionViews" }
   | { kind: "planningWeek"; term: string }
   | { kind: "academicYears"; date: string; selectedYear: number }
   | { kind: "taskView"; now: string }
   | { kind: "today"; now: string }
-  | { kind: "upcomingExams"; from: string; to: string | null }
-  | { kind: "calendarRange"; from: string; to: string }
+  | { kind: "todayAgenda"; date: string | null; now: string }
+  | {
+      kind: "timetableWeeks";
+      monday: string;
+      reach: number;
+      mode: TimetableMode;
+    }
   | { kind: "assignmentBoard"; now: string; term: string | null }
-  | { kind: "courseDetail"; courseId: string }
+  | { kind: "courseDetail"; courseId: string; now: string }
   | { kind: "courseContent"; courseId: string; now: string }
   | { kind: "deadlineDisplay"; at: string; now: string }
   | { kind: "assignmentDetail"; assignmentId: string }
-  | { kind: "examAssociation"; examKey: string; courseId: string }
+  | { kind: "examAssociation"; examKey: string; courseId: string | null }
   | { kind: "lectureSearch"; term: string | null; query: string }
-  | {
-      kind: "scheduleView";
-      /**
-       * Toolbar/credit context only; agendas include every term in the date range.
-       */
-      term: string;
-      from: string;
-      to: string;
-      includePersonal: boolean;
-    }
+  | { kind: "lectureList"; term: string; now: string }
   | {
       kind: "dayAgenda";
       term: string;
@@ -2277,7 +2423,6 @@ export type WorkspaceQuery =
 
 export type WorkspaceQueryResult =
   | { kind: "teachingPeriods"; value: Array<TeachingPeriod> }
-  | { kind: "timetableAxis"; value: TimetableAxis }
   | { kind: "workspaceOverview"; value: WorkspaceOverview }
   | { kind: "subscriptionViews"; value: unknown }
   | { kind: "planningWeek"; value: PlanningWeek }
@@ -2285,15 +2430,16 @@ export type WorkspaceQueryResult =
   | { kind: "taskView"; value: TaskView }
   | { kind: "deadlineDisplay"; value: TaskDeadlineView }
   | { kind: "today"; value: TodayView }
-  | { kind: "upcomingExams"; value: Array<ExamView> }
-  | { kind: "calendarRange"; value: Array<DatedAgenda> }
+  | { kind: "announcements"; value: AnnouncementsView }
+  | { kind: "todayAgenda"; value: TodayAgenda }
+  | { kind: "timetableWeeks"; value: Array<TimetablePage> }
   | { kind: "assignmentBoard"; value: AssignmentBoard }
   | { kind: "courseDetail"; value: CourseDetail }
   | { kind: "assignmentDetail"; value: AssignmentDetail | null }
   | { kind: "courseContent"; value: CourseContent | null }
   | { kind: "examAssociation"; value: ExamAssociation }
   | { kind: "lectureSearch"; value: LectureSearch }
-  | { kind: "scheduleView"; value: ScheduleView }
+  | { kind: "lectureList"; value: LectureList }
   | { kind: "dayAgenda"; value: Array<Occurrence> }
   | { kind: "calendarState"; value: unknown | null }
   | { kind: "quarterRange"; value: QuarterRange | null }
@@ -2347,6 +2493,7 @@ export type WorkspaceIntent =
   | { kind: "removeTerm"; termId: string }
   | { kind: "saveCourse"; draft: unknown; termId: string; existingId?: string }
   | { kind: "deleteCourseBatch"; courseIds: Array<string> }
+  | { kind: "removeCatalogPlans"; courseIds: Array<string>; termId: string }
   | {
       kind: "editCourseBatch";
       courseIds: Array<string>;
@@ -2413,6 +2560,7 @@ export type WorkspaceIntent =
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }
   | { kind: "setClassGroup"; semester: string; group: ClassGroup | null }
+  | { kind: "answerAnnouncement"; id: string }
   | { kind: "setCloseWindow"; action: "ask" | "quit" | "background" };
 
 export type CourseBatchChanges = {
@@ -2435,7 +2583,8 @@ export type WorkspaceChange =
   | "subscriptions"
   | "scheduled-tasks"
   | "settings"
-  | "freshness";
+  | "freshness"
+  | "announcements";
 
 export type TimeValue = { day?: number; from?: number; to?: number };
 
@@ -2583,9 +2732,9 @@ export type FinderPage = {
   ineligible: number;
   activeSlots: Array<string>;
   /**
-   * Codes on the term's timetable.
+   * Catalog offering IDs on the term's timetable.
    */
-  placedCodes: Array<string>;
+  placedOfferingIds: Array<string>;
   commitKey: string | null;
   pasteHandled: boolean;
   pasted: Array<FinderRowView>;
@@ -2780,15 +2929,21 @@ export type ErrorCode =
   | "exam-share-denied"
   | "exam-share-consent"
   | "exam-share-administrator"
+  | "exam-share-email-taken"
   | "exam-share-not-found"
   | "exam-share-rejected"
+  | "exam-share-sharing-blocked"
   | "exam-share-identity"
   | "exam-share-already-reported"
   | "exam-share-quota"
   | "exam-share-upload-no-files"
-  | "exam-share-upload-teacher-name"
-  | "exam-share-upload-teacher-length"
-  | "exam-share-upload-variant-length"
+  | "exam-share-upload-subject"
+  | "exam-share-upload-teacher"
+  | "exam-share-upload-year"
+  | "exam-share-upload-occasion"
+  | "exam-share-upload-occasion-number"
+  | "exam-share-upload-role"
+  | "exam-share-upload-not-found"
   | "exam-share-upload-note-length"
   | "exam-share-upload-file"
   | "exam-share-upload-mixed"

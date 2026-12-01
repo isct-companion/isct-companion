@@ -19,9 +19,11 @@ pub struct CourseDetail {
     pub material_ids: Vec<String>,
     pub sections: Vec<i32>,
     pub assignment_ids: Vec<String>,
-    /// The course's exams and quizzes.
+    /// The course's exams and quizzes. The `CourseDetail` query leaves out
+    /// those already over.
     pub exams: Vec<ExamView>,
-    /// The exam timetable's exam-week rows that hold an ordinary class.
+    /// The exam timetable's exam-week rows that hold an ordinary class, also
+    /// without those over in the query.
     pub exam_classes: Vec<ExamView>,
     /// The class format of the catalog offering the course names, when the
     /// catalog holds it.
@@ -36,6 +38,15 @@ pub struct CourseDetail {
     /// filtered to when the person asks for one language.
     #[cfg_attr(feature = "ts", ts(type = "\"ja\" | \"en\""))]
     pub content_language: String,
+}
+
+impl CourseDetail {
+    /// The course page lists only exams and exam-week classes still to come.
+    pub(crate) fn without_ended(mut self, now: DateTime<FixedOffset>) -> Self {
+        self.exams.retain(|exam| !exam.ended(now));
+        self.exam_classes.retain(|exam| !exam.ended(now));
+        self
+    }
 }
 
 fn lms_url(workspace: &Value, course: &Value) -> Option<String> {
@@ -82,6 +93,7 @@ pub(super) fn lms_record<'a>(workspace: &'a Value, course: &Value) -> Option<&'a
 
 /// The course's シラバス page in the content language, from its offering or
 /// a シラバス link the course or its materials carry.
+#[cfg(not(feature = "demo"))]
 fn syllabus_url(workspace: &Value, course: &Value, materials: &[&Value]) -> Option<String> {
     let linked = || {
         std::iter::once(text(course, "url"))
@@ -95,7 +107,11 @@ fn syllabus_url(workspace: &Value, course: &Value, materials: &[&Value]) -> Opti
         .map(|id| crate::catalog::syllabus_url(&id, ContentLanguage::of(workspace).code()))
 }
 
-pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -> CourseDetail {
+pub(crate) fn course_detail(
+    workspace: &Value,
+    school: &SchoolReads,
+    course_id: &str,
+) -> CourseDetail {
     let content_language = ContentLanguage::of(workspace).code().to_owned();
     let Some(course) = super::visible_by_id(workspace, "courses", course_id) else {
         return CourseDetail {
@@ -112,7 +128,11 @@ pub fn course_detail(workspace: &Value, school: &SchoolReads, course_id: &str) -
                 && !matches!(text(row, "module"), Some("assign" | "quiz"))
         })
         .collect();
+    #[cfg(not(feature = "demo"))]
     let syllabus_url = syllabus_url(workspace, course, &materials);
+    // The demo scene's offerings have no syllabus page.
+    #[cfg(feature = "demo")]
+    let syllabus_url = None;
     let lms_url = lms_url(workspace, course);
     let section = |row: &&Value| {
         row.get("sectionNumber")
@@ -208,7 +228,7 @@ pub struct AssignmentAttachment {
 
 /// The rules the desktop assignment card applied in the shell
 /// (`LmsWorkspace.tsx`): its text is the LMS module row with the same cmid.
-pub fn assignment_detail(
+pub(crate) fn assignment_detail(
     workspace: &Value,
     assignment_id: &str,
     now: DateTime<FixedOffset>,

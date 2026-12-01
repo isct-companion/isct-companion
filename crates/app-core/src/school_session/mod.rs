@@ -40,6 +40,7 @@ mod presentation;
 mod site;
 mod snapshot;
 mod store;
+#[cfg(feature = "campus-vpn")]
 mod vpn;
 mod walk;
 mod web;
@@ -47,16 +48,18 @@ mod web;
 pub(crate) use identity::{Ended, SignInAdmission};
 pub(crate) use login::fresh_otp;
 pub(crate) use owner::Permit;
-pub use presentation::{
-    SchoolConnectOutcome, SchoolSessionState, SchoolSignInProblem, SchoolSignInProblemKind,
-    SignInPresentation, SignInRecovery,
-};
+pub use presentation::SchoolConnectOutcome;
 pub(crate) use site::{Attempt, Blocked, OpError, Operation, RunError, Site};
-pub use snapshot::{
-    SchoolMaintenance, SchoolProfileSession, SchoolSessionProfiles, SchoolSessionSnapshot,
-};
-pub use vpn::{CampusVpnError, CampusVpnLogin, APM_ENTRY};
 pub use web::{is_school_domain, WebCookie, WebCookieSeed};
+pub use {
+    presentation::SchoolSessionState, presentation::SchoolSignInProblem,
+    presentation::SchoolSignInProblemKind, presentation::SignInPresentation,
+    presentation::SignInRecovery,
+};
+pub use {snapshot::SchoolMaintenance, snapshot::SchoolSessionSnapshot};
+pub use {snapshot::SchoolProfileSession, snapshot::SchoolSessionProfiles};
+#[cfg(feature = "campus-vpn")]
+pub use {vpn::CampusVpnError, vpn::CampusVpnLogin};
 
 use self::{
     identity::{Checked, Identity},
@@ -73,10 +76,12 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+#[cfg(not(feature = "demo"))]
+use std::sync::atomic::AtomicBool;
 use std::{
     collections::HashSet,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
         Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
     },
     time::Duration,
@@ -86,27 +91,27 @@ use url::Url;
 /// One account sign-in, waiting for the one-time password window included.
 /// A sign-in does not stop when the caller that started it stops waiting,
 /// so it needs its own bound.
-pub const SIGN_IN_DEADLINE: Duration = Duration::from_secs(60);
+pub(crate) const SIGN_IN_DEADLINE: Duration = Duration::from_secs(60);
 /// A one-time password window with less left than this is skipped for the
 /// next one (Extic's clock runs a little ahead).
-pub const OTP_MARGIN: Duration = Duration::from_secs(8);
+pub(crate) const OTP_MARGIN: Duration = Duration::from_secs(8);
 /// After a network failure, the earliest the next sign-in may start.
-pub const RETRY_NOT_BEFORE: Duration = Duration::from_secs(60);
+pub(crate) const RETRY_NOT_BEFORE: Duration = Duration::from_secs(60);
 /// The longest a web operation waits for the shell to write the identity
 /// cookies into the web view. Only the caller stops waiting: the write stays
 /// queued, and nothing behind it overtakes it.
-pub const SEED_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const SEED_WAIT: Duration = Duration::from_secs(10);
 /// A web cookie call the platform has not answered after this makes the
 /// store unusable until it does: no write is admitted meanwhile. Within it,
 /// shutdown waits for the answer.
-pub const WEB_STORE_LIMIT: Duration = Duration::from_secs(10);
+pub(crate) const WEB_STORE_LIMIT: Duration = Duration::from_secs(10);
 /// One verification of an identity, everything included.
-pub const VERIFY_DEADLINE: Duration = Duration::from_secs(30);
+pub(crate) const VERIFY_DEADLINE: Duration = Duration::from_secs(30);
 /// A web operation uses an identity verified less long ago as it is.
-pub const VERIFIED_FRESH: Duration = Duration::from_secs(5 * 60);
+pub(crate) const VERIFIED_FRESH: Duration = Duration::from_secs(5 * 60);
 /// One web operation, everything included: getting the identity ready (a
 /// verification, a sign-in), its writes and its page loads.
-pub const WEB_OPERATION_DEADLINE: Duration = Duration::from_secs(150);
+pub(crate) const WEB_OPERATION_DEADLINE: Duration = Duration::from_secs(150);
 
 const _: () = assert!(SEED_WAIT.as_secs() <= WEB_STORE_LIMIT.as_secs());
 const _: () = assert!(
@@ -273,6 +278,11 @@ pub(crate) trait Transport: Send + Sync {
     fn report_maintenance(&self, host: Host);
     /// The end of the host's current pause, in Unix seconds.
     fn paused_until(&self, host: Host) -> Option<i64>;
+    /// Lets a paused host's next request be its probe now. A transport with
+    /// no breaker has nothing to let through.
+    fn probe_early(&self, _host: Host) -> bool {
+        false
+    }
 }
 
 impl Transport for Http {
@@ -286,6 +296,10 @@ impl Transport for Http {
 
     fn paused_until(&self, host: Host) -> Option<i64> {
         Http::paused_until(self, host)
+    }
+
+    fn probe_early(&self, host: Host) -> bool {
+        Http::probe_early(self, host)
     }
 }
 
@@ -329,6 +343,7 @@ struct Inner {
     /// one lock, so a revision always carries the view it was taken with.
     published: Mutex<Option<SchoolSessionSnapshot>>,
     /// The shell reports no network: a sign-in sends nothing.
+    #[cfg(not(feature = "demo"))]
     offline: AtomicBool,
     credentials: Arc<CredentialSignal>,
 }
@@ -434,7 +449,7 @@ impl WebWrite {
 impl SchoolSessions {
     /// Sessions over `http`; without one (it could not be built) every
     /// request fails as offline.
-    pub fn new(http: Option<Http>, auth: Arc<SchoolAuthService>) -> Self {
+    pub(crate) fn new(http: Option<Http>, auth: Arc<SchoolAuthService>) -> Self {
         let transport: Arc<dyn Transport> = match http {
             Some(http) => Arc::new(http),
             None => Arc::new(Offline),
@@ -481,6 +496,7 @@ impl SchoolSessions {
             views: Mutex::new(None),
             tasks: RuntimeTasks::default(),
             published: Mutex::new(None),
+            #[cfg(not(feature = "demo"))]
             offline: AtomicBool::new(false),
             credentials: Arc::new(CredentialSignal::default()),
         }))
@@ -519,7 +535,7 @@ impl SchoolSessions {
     }
 
     /// The shell's write-only web cookie port. Set once.
-    pub fn attach_web(&self, seed: Arc<dyn WebCookieSeed>) -> bool {
+    pub(crate) fn attach_web(&self, seed: Arc<dyn WebCookieSeed>) -> bool {
         self.0.web.attach(seed)
     }
 
@@ -796,7 +812,7 @@ impl SchoolSessions {
 
     /// The verified credentials as the synchronized bundle, for an
     /// encrypted credential backup. Never crosses the WebView IPC boundary.
-    pub fn export_credentials(&self) -> Result<String, SchoolAuthError> {
+    pub(crate) fn export_credentials(&self) -> Result<String, SchoolAuthError> {
         self.0.auth.export_sync_payload()
     }
 
@@ -888,7 +904,7 @@ impl SchoolSessions {
             .filter_map(|account| account.identity.pause_end())
             .min()
             .map(|until| {
-                chrono::Utc::now()
+                crate::clock::now()
                     + chrono::Duration::from_std(until.saturating_duration_since(now))
                         .unwrap_or_default()
             })
@@ -908,6 +924,7 @@ impl SchoolSessions {
 
     /// The network the shell reports (`Hint::Network`). While it is
     /// offline a sign-in ends without sending anything.
+    #[cfg(not(feature = "demo"))]
     pub(crate) fn network(&self, network: crate::plan::Network) {
         self.0
             .offline
@@ -924,6 +941,12 @@ impl SchoolSessions {
     /// A permit for one operation on `profile`'s account.
     pub(crate) fn permit(&self, profile: SchoolAuthProfile) -> Option<Permit> {
         self.0.account(profile).owner.permit()
+    }
+
+    /// Lets a paused school host's next request be its probe now, for a
+    /// refresh the person asked for or a network that came back.
+    pub(crate) fn probe_early(&self, host: Host) -> bool {
+        self.0.transport.probe_early(host)
     }
 
     /// The signal sync listens to, shared with the LMS token's holder.
@@ -1103,6 +1126,17 @@ fn slot(profile: SchoolAuthProfile) -> usize {
 }
 
 impl Inner {
+    #[cfg(not(feature = "demo"))]
+    fn is_offline(&self) -> bool {
+        self.offline.load(Ordering::SeqCst)
+    }
+
+    // The demo scene stays offline whatever the shell reports.
+    #[cfg(feature = "demo")]
+    fn is_offline(&self) -> bool {
+        true
+    }
+
     fn account(&self, profile: SchoolAuthProfile) -> &Account {
         match profile {
             SchoolAuthProfile::Science => &self.accounts[0],

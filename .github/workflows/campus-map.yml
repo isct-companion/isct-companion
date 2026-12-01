@@ -2,8 +2,9 @@ name: Campus map rules
 
 # The map page's rules (focus, taps, search, selection) checked against the
 # published export, by fixed real places. They need the file, which this
-# repository does not hold, so they run only when the map's code changes,
-# against one pinned export (slotledger `approach/campus-map-tests`).
+# repository does not hold (they compile only when ISCT_CAMPUS_MAP_EXPORT names
+# it), so they run only when the map's code changes, against one pinned export
+# (slotledger `approach/campus-map-tests`).
 on:
   workflow_call:
 
@@ -31,7 +32,9 @@ jobs:
         run: |
           curl -fsSL --retry 3 --retry-all-errors "$EXPORT_URL" -o "$RUNNER_TEMP/campus-map.json.gz"
           echo "$EXPORT_SHA256  $RUNNER_TEMP/campus-map.json.gz" | sha256sum -c -
+      - name: Prepare Isct-Data fixtures
+        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Run the rules
         env:
           ISCT_CAMPUS_MAP_EXPORT: ${{ runner.temp }}/campus-map.json.gz
-        run: cargo test -p app-core --features campus-map --locked campus_map -- --ignored
+        run: cargo test -p app-core --features campus-map --locked campus_map

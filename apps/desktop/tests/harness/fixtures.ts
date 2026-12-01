@@ -186,7 +186,7 @@ export function overviewFor(
     termCredits: active.reduce((total, row) => total + row.credits, 0),
     colors,
     enrolledCourseIds: active.map((row) => row.id),
-    onTimetableCourseIds: active.map((row) => row.id),
+    placements: {},
     allTerms: [TERM],
     defaultFinderKeys: [],
     ...overrides,
@@ -220,6 +220,7 @@ export function planningWeekFor(
     ),
   );
   return {
+    axis: DEFAULT_TIMETABLE_AXIS,
     courses: active,
     days: Array.from({ length: 7 }, (_, index) => ({
       day: index + 1,
@@ -233,16 +234,14 @@ export function planningWeekFor(
   };
 }
 
-export function scheduleViewFor(
-  workspace: Workspace,
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+export function lectureListFor(workspace: Workspace) {
+  const { courses, allTerms } = overviewFor(workspace);
   return {
-    ...overviewFor(workspace),
-    agendas: [],
+    courses,
+    allTerms,
+    nextByCourse: {},
     exams: [],
-    problems: [],
-    ...overrides,
+    examGroups: { upcomingKeys: [], classKeys: [], endedKeys: [] },
   };
 }
 

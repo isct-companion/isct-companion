@@ -9,19 +9,20 @@ import {
   generated,
   sdkFeatureArgs,
 } from "./common.mjs";
-const ocr = process.argv.includes("--ocr");
-// The campus map is in both phone SDKs, so the host clients run against the
-// bindings that ship; with --ocr this is also build-ios.mjs's host build.
-run("cargo", [
-  "build",
-  "-p",
-  "app-ffi",
-  ...sdkFeatureArgs({ bindgen: true, ocr, campusMap: true }),
-  "--locked",
-  "-j",
-  "2",
-]);
-generate();
+// CI runs this after build-ios.mjs has built the host library and bindings.
+if (!process.argv.includes("--use-built-sdk")) {
+  const ocr = process.argv.includes("--ocr");
+  run("cargo", [
+    "build",
+    "-p",
+    "app-ffi",
+    ...sdkFeatureArgs({ bindgen: true, ocr, campusMap: true }),
+    "--locked",
+    "-j",
+    "2",
+  ]);
+  generate();
+}
 const fixture = "crates/app-ffi/tests/foreign";
 if (process.platform === "darwin") {
   run("swiftc", [

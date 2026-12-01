@@ -11,7 +11,7 @@ const MESSAGE_LIMIT: usize = 2048;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LogEntry {
+pub(crate) struct LogEntry {
     pub id: u64,
     pub at: String,
     pub level: String,
@@ -22,8 +22,8 @@ pub struct LogEntry {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogSnapshot {
-    pub entries: Vec<LogEntry>,
-    pub cursor: u64,
+    pub(crate) entries: Vec<LogEntry>,
+    pub(crate) cursor: u64,
     pub dropped: bool,
 }
 
@@ -45,7 +45,7 @@ impl Buffer {
         self.cursor = self.cursor.saturating_add(1);
         self.entries.push_back(LogEntry {
             id: self.cursor,
-            at: chrono::Utc::now().to_rfc3339(),
+            at: crate::clock::now().to_rfc3339(),
             level: level.into(),
             target: target.chars().take(128).collect(),
             message: redact_text(message).chars().take(MESSAGE_LIMIT).collect(),
@@ -106,7 +106,7 @@ pub fn snapshot(after: Option<u64>) -> Result<LogSnapshot, DiagnosticsError> {
 pub fn export_text(about: &str) -> Result<String, DiagnosticsError> {
     buffer()
         .lock()
-        .map(|buffer| buffer.export(about, &chrono::Utc::now().to_rfc3339()))
+        .map(|buffer| buffer.export(about, &crate::clock::now().to_rfc3339()))
         .map_err(|_| DiagnosticsError::Unavailable)
 }
 

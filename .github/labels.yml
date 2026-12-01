@@ -1,0 +1,168 @@
+# Managed GitHub labels. Triage labels syncs this catalog from main.
+# Platforms
+- name: platform:macos
+  color: "a2a9b1"
+  description: Reported on macOS or touching macOS-specific desktop code
+- name: platform:windows
+  color: "00a4ef"
+  description: Reported on Windows or touching Windows-specific desktop code
+- name: platform:ios
+  color: "5856d6"
+  description: Reported on iPhone
+- name: platform:ipados
+  color: "af52de"
+  description: Reported on iPad
+- name: platform:android
+  color: "3ddc84"
+  description: Reported on Android
+
+# Implementation
+- name: area:desktop
+  color: "1d76db"
+  description: Shared macOS and Windows desktop app
+- name: area:ios
+  color: "3f3ab0"
+  description: Apple mobile shell shared by iPhone and iPad
+- name: area:android
+  color: "1a7f37"
+  description: Android app shell
+- name: area:core
+  color: "b7410e"
+  description: Shared Rust domain logic in app-core
+- name: area:native-sdk
+  color: "8a4baf"
+  description: UniFFI boundary, Swift and Kotlin bindings and SDK packaging
+- name: area:design-system
+  color: "e4609b"
+  description: Design tokens and shared UI primitives
+- name: area:ci
+  color: "6e7781"
+  description: GitHub Actions, automated checks and repository automation
+
+# Features and integrations
+- name: area:schedule
+  color: "e3b341"
+  description: Today, the timetable, calendar and class occurrences
+- name: area:course-catalog
+  color: "0099a8"
+  description: Course search, personal course plans and study profiles
+- name: area:exam-schedule
+  color: "d93f0b"
+  description: Dates, times and rooms for upcoming exams
+- name: area:past-exams
+  color: "f0883e"
+  description: Past exam search, requests, uploads and ScienceTokyoExam accounts
+- name: area:assignments
+  color: "2da44e"
+  description: Assignment lists, due dates and completion shown from the LMS
+- name: area:submission
+  color: "f9d0c4"
+  description: Hand-in, the share inbox, attachments and LMS submission
+- name: area:course-files
+  color: "c5def5"
+  description: Course materials, downloads and local course workspaces
+- name: area:file-preview
+  color: "c2e0c6"
+  description: In-app PDF, Markdown and archive previews
+- name: area:school-auth
+  color: "5a32a3"
+  description: School accounts, sign-in, session renewal and two-factor authentication
+- name: area:school-web
+  color: "0e6e61"
+  description: Opening and using the LMS and academic affairs sites in the app
+- name: area:cloud-sync
+  color: "4fc3f7"
+  description: Sync between devices through iCloud or Google Drive
+- name: area:backup
+  color: "795548"
+  description: Creating, importing and restoring backups or transferred settings
+- name: area:vpn
+  color: "ff7b72"
+  description: Campus VPN setup, connections and routing
+- name: area:campus-printer
+  color: "fef2c0"
+  description: Campus printer setup, system print integration and print jobs
+- name: area:campus-map
+  color: "7cb342"
+  description: Buildings, floors, rooms, indoor routes and map search
+- name: area:matrix-ocr
+  color: "67e8f9"
+  description: Matrix card camera capture and character recognition
+- name: area:notifications
+  color: "c297ff"
+  description: Permissions, scheduling and delivery of app reminders
+- name: area:widgets
+  color: "9c27b0"
+  description: Course and assignment widgets and their published timelines
+- name: area:mcp
+  color: "cc317c"
+  description: Local MCP server, tools and agent integration
+- name: area:localization
+  color: "1f6feb"
+  description: Translations, locale selection and localized formatting
+- name: area:release
+  color: "57606a"
+  description: Packaging, distribution, installation and built-in updates
+
+# Kinds
+- name: bug
+  color: "d73a4a"
+  description: Something does not work as expected
+- name: enhancement
+  color: "a2eeef"
+  description: A new feature or improvement
+- name: documentation
+  color: "0075ca"
+  description: Documentation work
+- name: dependencies
+  color: "0366d6"
+  description: Dependency updates
+- name: kind:refactor
+  color: "bfdadc"
+  description: Internal restructuring for existing behaviour
+- name: kind:tests
+  color: "bfdadc"
+  description: Changes limited to tests or their fixtures
+- name: kind:release
+  color: "bfdadc"
+  description: A release or release promotion PR
+
+# Impact
+- name: regression
+  color: "e99695"
+  description: Previously working behaviour broke after an identifiable change or release
+- name: crash
+  color: "e99695"
+  description: The app exits unexpectedly
+- name: data-loss
+  color: "e99695"
+  description: User data is lost, overwritten or becomes inaccessible
+- name: performance
+  color: "e99695"
+  description: Slow, stalled or resource-heavy behaviour or work to improve it
+- name: accessibility
+  color: "f143ab"
+  description: A barrier affecting people with disabilities
+- name: release-blocker
+  color: "b60205"
+  description: Must be resolved before the affected release can ship
+
+# Triage and contribution
+- name: needs-triage
+  color: "fbca04"
+  description: Awaiting an initial maintainer review
+- name: needs-info
+  color: "d4c5f9"
+  description: Waiting for specific information from the reporter
+- name: needs-repro
+  color: "d4c5f9"
+  description: Needs a reproducible case or confirmation on an affected platform
+- name: blocked
+  color: "b60205"
+  description: Progress depends on an identified external action or prerequisite
+- name: good first issue
+  color: "7057ff"
+  description: A scoped task with enough guidance for a first contribution
+- name: help wanted
+  color: "008672"
+  description: Extra help is welcome on this work

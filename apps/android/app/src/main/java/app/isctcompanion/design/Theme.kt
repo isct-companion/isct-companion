@@ -205,12 +205,14 @@ fun IsctTheme(themeId: String = "warm", content: @Composable () -> Unit) {
     }
 }
 
-/** Course colours arrive from Core as `#rrggbb`. */
 @Composable
-fun courseColor(hex: String?): Color {
+fun courseColor(hex: String?): Color = parseCourseColor(hex) ?: Theme.colors.muted
+
+/** Course colours arrive from Core as `#rrggbb`. */
+internal fun parseCourseColor(hex: String?): Color? {
     val digits = hex.orEmpty().trimStart('#')
     val value = if (digits.length == 6) digits.toLongOrNull(16) else null
-    return value?.let { Color(0xff000000 or it) } ?: Theme.colors.muted
+    return value?.let { Color(0xff000000 or it) }
 }
 
 /** White rounded card on the warm background, the phone's one container. */

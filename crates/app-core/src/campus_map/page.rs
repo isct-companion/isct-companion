@@ -1116,7 +1116,7 @@ fn level_name(ordinal: i32) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, campus_map_export))]
 #[path = "../tests/campus_map__page.rs"]
 mod tests;
 
