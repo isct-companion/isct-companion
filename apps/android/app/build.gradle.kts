@@ -157,7 +157,7 @@ dependencies {
     // card too.
     // Only its native library is used: the Kotlin API it brings is built
     // with a newer Kotlin than this app's and is never called.
-    implementation("com.google.ai.edge.litert:litert:2.3.2") {
+    implementation("com.google.ai.edge.litert:litert:2.4.1") {
         exclude(group = "com.google.ai.edge.litert", module = "litert-api")
     }
     // The campus map's drawing surface (features/map): MapLibre over
