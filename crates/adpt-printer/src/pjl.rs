@@ -10,7 +10,7 @@ pub(crate) const JOB_END: &[u8] = b"\x1b%-12345X@PJL EOJ\n\x1b%-12345X";
 const PDF_HEADER_WINDOW: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Language {
+pub enum Language {
     Pdf,
     PostScript,
 }
@@ -19,7 +19,7 @@ impl Language {
     /// PDF readers accept the `%PDF-` header anywhere in the first 1024
     /// bytes (a BOM or a mail gateway's junk before it); the bytes are sent
     /// unchanged, so the file's own offsets stay valid.
-    pub(crate) fn detect(head: &[u8]) -> Option<Language> {
+    pub fn detect(head: &[u8]) -> Option<Language> {
         let window = &head[..head.len().min(PDF_HEADER_WINDOW)];
         if window.windows(5).any(|bytes| bytes == b"%PDF-") {
             Some(Language::Pdf)
