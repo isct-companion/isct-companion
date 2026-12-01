@@ -169,6 +169,7 @@ impl AgentAccess {
                 }
             }
             (enabled, _) => {
+                #[cfg(feature = "dev-web-diagnostics")]
                 if let Ok(browser) = self.core.school_browser() {
                     browser.cancel_pending_open();
                 }
@@ -179,6 +180,7 @@ impl AgentAccess {
                 }
                 // Calls admitted under the previous setting have now drained;
                 // none may leave a route for the next authorization period.
+                #[cfg(feature = "dev-web-diagnostics")]
                 if let Ok(browser) = self.core.school_browser() {
                     browser.cancel_pending_open();
                 }

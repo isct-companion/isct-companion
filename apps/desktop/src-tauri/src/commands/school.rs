@@ -56,6 +56,37 @@ pub(crate) fn configure_school_web_policy(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn open_school_site(
     webview: tauri::Webview,
+    controller: tauri::State<'_, SchoolWebController>,
+    site: SchoolSite,
+    css: String,
+    js: String,
+    bounds: Option<WebBounds>,
+    surface: String,
+    entry: SchoolWebEntry,
+) -> Result<SchoolWebResult, CommandError> {
+    require_local_main(&webview)?;
+    controller
+        .open(
+            site,
+            SchoolPageCustomization {
+                css,
+                javascript: js,
+            },
+            bounds,
+            &surface,
+            entry,
+            #[cfg(feature = "dev-web-diagnostics")]
+            None,
+        )
+        .await
+}
+
+/// Presents the exact pending route delivered by the development MCP.
+#[cfg(feature = "dev-web-diagnostics")]
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn present_school_web_open(
+    webview: tauri::Webview,
     app: tauri::AppHandle,
     controller: tauri::State<'_, SchoolWebController>,
     site: SchoolSite,
@@ -64,25 +95,18 @@ pub(crate) async fn open_school_site(
     bounds: Option<WebBounds>,
     surface: String,
     entry: SchoolWebEntry,
-    agent_operation_id: Option<u64>,
+    agent_operation_id: u64,
 ) -> Result<SchoolWebResult, CommandError> {
     require_local_main(&webview)?;
-    if css.len() > 256 * 1024 || js.len() > 256 * 1024 {
-        return Err("school customization exceeds the safe size".into());
-    }
-    // Claim and dispatch one foreground request before the next presenter claims
-    // its own. Opening dispatches immediately; school I/O runs in Core afterwards.
-    let _presentation = match agent_operation_id {
-        Some(_) => Some(controller.agent_presentation.lock().await),
-        None => None,
+    let _presentation = controller.agent_presentation.lock().await;
+    agent_web_enabled(&app, &controller)?;
+    let SchoolWebEntry::Go { url } = &entry else {
+        return Err("A foreground web request must open its own target.".into());
     };
-    if let Some(id) = agent_operation_id {
-        agent_web_enabled(&app, &controller)?;
-        let SchoolWebEntry::Go { url } = &entry else {
-            return Err("A foreground web request must open its own target.".into());
-        };
-        controller.engine.claim_open(id, site, url).map_err(coded)?;
-    }
+    controller
+        .engine
+        .claim_open(agent_operation_id, site, url)
+        .map_err(coded)?;
     let result = controller
         .open(
             site,
@@ -93,15 +117,16 @@ pub(crate) async fn open_school_site(
             bounds,
             &surface,
             entry,
-            agent_operation_id,
+            Some(agent_operation_id),
         )
         .await;
-    if let (Some(id), Err(_)) = (agent_operation_id, &result) {
-        controller.engine.presentation_failed(id);
+    if result.is_err() {
+        controller.engine.presentation_failed(agent_operation_id);
     }
     result
 }
 
+#[cfg(feature = "dev-web-diagnostics")]
 fn agent_web_enabled(
     app: &tauri::AppHandle,
     controller: &SchoolWebController,
@@ -118,6 +143,7 @@ fn agent_web_enabled(
 }
 
 /// The foreground listener subscribes first, then reads this slot so a startup open survives.
+#[cfg(feature = "dev-web-diagnostics")]
 #[tauri::command]
 pub(crate) fn pending_school_web_open(
     webview: tauri::Webview,
@@ -132,6 +158,7 @@ pub(crate) fn pending_school_web_open(
     Ok(pending)
 }
 
+#[cfg(feature = "dev-web-diagnostics")]
 #[tauri::command]
 pub(crate) fn abandon_school_web_open(
     webview: tauri::Webview,

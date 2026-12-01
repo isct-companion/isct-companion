@@ -29,15 +29,15 @@ use std::{
 };
 use url::Url;
 
-#[cfg(feature = "agent")]
+#[cfg(feature = "dev-web-diagnostics")]
 mod foreground;
-#[cfg(feature = "agent")]
+#[cfg(feature = "dev-web-diagnostics")]
 mod inspection;
-#[cfg(feature = "agent")]
+#[cfg(feature = "dev-web-diagnostics")]
 pub use foreground::PendingSchoolOpen;
-#[cfg(feature = "agent")]
+#[cfg(feature = "dev-web-diagnostics")]
 use inspection::WebPhase;
-#[cfg(feature = "agent")]
+#[cfg(feature = "dev-web-diagnostics")]
 pub use inspection::{DocumentTiming, PageKind, ViewFact, WebStatus};
 mod operation;
 mod otp;
@@ -87,9 +87,9 @@ struct Inner {
 
 #[derive(Default)]
 struct State {
-    #[cfg(feature = "agent")]
+    #[cfg(feature = "dev-web-diagnostics")]
     inspection: inspection::Inspection,
-    #[cfg(feature = "agent")]
+    #[cfg(feature = "dev-web-diagnostics")]
     pending_open: Option<PendingSchoolOpen>,
     views: HashMap<SchoolSite, ViewState>,
     /// The site on screen; only its page is published.
@@ -133,7 +133,7 @@ struct ViewState {
     problem: Option<SchoolWebProblem>,
     /// The host was told to cover the view.
     covered: bool,
-    #[cfg(feature = "agent")]
+    #[cfg(feature = "dev-web-diagnostics")]
     native_shown: Option<bool>,
     visit: Visit,
     /// Windows its pages opened, in opening order: a popup's parent is the
@@ -424,7 +424,13 @@ impl SchoolBrowserEngine {
         surface: &str,
         entry: SchoolWebEntry,
     ) -> Result<SchoolWebResult, SchoolBrowserError> {
-        self.open_page(site, surface, entry, None)
+        self.open_page(
+            site,
+            surface,
+            entry,
+            #[cfg(feature = "dev-web-diagnostics")]
+            None,
+        )
     }
 
     fn open_page(
@@ -432,7 +438,7 @@ impl SchoolBrowserEngine {
         site: SchoolSite,
         surface: &str,
         entry: SchoolWebEntry,
-        reserved: Option<u64>,
+        #[cfg(feature = "dev-web-diagnostics")] reserved: Option<u64>,
     ) -> Result<SchoolWebResult, SchoolBrowserError> {
         let (view, current, presenter) = {
             let state = self.0.state.guard();
@@ -505,7 +511,7 @@ impl SchoolBrowserEngine {
                     }
                 });
             }
-            #[cfg(feature = "agent")]
+            #[cfg(feature = "dev-web-diagnostics")]
             if let Some(id) = reserved.filter(|_| operation.is_none()) {
                 self.0.state.guard().inspection.started(id, browser);
             }
@@ -520,10 +526,14 @@ impl SchoolBrowserEngine {
                 return Ok(());
             }
             match operation {
-                Some(profile) => {
-                    self.0
-                        .start(site, browser, profile, Start::Go(url.clone()), reserved)
-                }
+                Some(profile) => self.0.start(
+                    site,
+                    browser,
+                    profile,
+                    Start::Go(url.clone()),
+                    #[cfg(feature = "dev-web-diagnostics")]
+                    reserved,
+                ),
                 None if already_open && navigates => {
                     self.dispatch(browser, BrowserAction::Navigate(url.clone()))?;
                 }
@@ -546,7 +556,7 @@ impl SchoolBrowserEngine {
             let _ = self.user_browsing(None);
             return Err(error);
         }
-        #[cfg(feature = "agent")]
+        #[cfg(feature = "dev-web-diagnostics")]
         if let Some(id) = reserved.filter(|_| operation.is_none()) {
             self.0.mark(id, WebPhase::Dispatched);
         }
@@ -639,7 +649,14 @@ impl SchoolBrowserEngine {
         if let Some(profile) =
             site_profile(site).filter(|_| on_sign_in && self.0.sessions.seeds_web())
         {
-            self.0.start(site, browser, profile, Start::Reload, None);
+            self.0.start(
+                site,
+                browser,
+                profile,
+                Start::Reload,
+                #[cfg(feature = "dev-web-diagnostics")]
+                None,
+            );
             return Ok(true);
         }
         let Some(url) = reopen else {
@@ -890,7 +907,7 @@ impl SchoolBrowserEngine {
                     deferred_navigation: None,
                     problem: None,
                     covered: false,
-                    #[cfg(feature = "agent")]
+                    #[cfg(feature = "dev-web-diagnostics")]
                     native_shown: None,
                     visit: Visit::default(),
                     popups: Vec::new(),
@@ -929,7 +946,7 @@ impl SchoolBrowserEngine {
 }
 
 impl SchoolBrowserListener for Listener {
-    #[cfg(feature = "agent")]
+    #[cfg(feature = "dev-web-diagnostics")]
     fn view_observed(&self, browser: BrowserId, document: Option<u64>, fact: ViewFact) {
         if let Some(inner) = self.0.upgrade() {
             inner.state.with(|state| {
@@ -1167,7 +1184,7 @@ impl Inner {
             return;
         }
         let browser = event.page.browser;
-        #[cfg(feature = "agent")]
+        #[cfg(feature = "dev-web-diagnostics")]
         self.state.with(|s| {
             if s.alive(browser) {
                 s.inspection.observe(

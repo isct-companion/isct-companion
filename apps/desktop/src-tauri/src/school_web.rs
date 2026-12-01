@@ -129,12 +129,14 @@ pub(crate) fn create_webview(
         app,
         WebviewBuilder::new(site.webview_label(), WebviewUrl::External(start)),
     )?
-    .on_page_load(move |view, payload| {
+    .on_page_load(move |_view, payload| {
+        #[cfg(feature = "dev-web-diagnostics")]
         let document = callbacks.document.observe(payload.event(), payload.url());
         if payload.event() == PageLoadEvent::Finished {
             (callbacks.loaded)(payload.url().as_str());
+            #[cfg(feature = "dev-web-diagnostics")]
             if let Some(sequence) = document {
-                callbacks.document.sample(&view, payload.url(), sequence);
+                callbacks.document.sample(&_view, payload.url(), sequence);
             }
         }
     })

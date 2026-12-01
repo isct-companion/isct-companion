@@ -101,6 +101,13 @@ retrying a create.
 - `application_logs({})` returns the latest 50 entries in the current app's
   redacted diagnostic ring. Pass `{"after":0,"limit":100}` to start at the oldest
   retained entry, then pass the returned `cursor` to continue. The limit is 1–100.
+
+The next two tools require an explicit desktop development build. Use
+`yarn desktop:dev --features dev-web-diagnostics` or
+`yarn desktop:build --debug --features dev-web-diagnostics`. The normal
+agent access setting still controls client access. In this build manual
+visits are also measured so they can be inspected after the fact.
+
 - `school_web_status({})` reads the foreground school site, cover, native
   visibility, current page category and latest operation. Pass `{"operationId":42}`
   to follow one open in this app session. Operations carry monotonic milestones.

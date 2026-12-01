@@ -85,12 +85,11 @@ import type {
   AnnouncementsView,
   SchoolProfileSession,
 } from "../generated/persistence";
-import { useSchoolWebNavigation } from "../features/school-web/useSchoolWebNavigation";
+import { useSchoolWebNavigation } from "#school-web-navigation";
 import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
-import { traceRouter } from "./interaction-trace";
 import type { TermId, Workspace } from "../lib/model";
 import { useRecords } from "../platform/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
@@ -286,7 +285,12 @@ export function WorkspaceApp() {
     pageLocations.current[next] ?? paths.page(next);
   const { webContext, clearWebContext, failWebOpen, openWeb } =
     useSchoolWebNavigation(
-      Boolean(storeReady && data && overview.value),
+      Boolean(
+        import.meta.env.ISCT_DEV_WEB_DIAGNOSTICS &&
+        storeReady &&
+        data &&
+        overview.value,
+      ),
       page,
       () => navigate(paths.web()),
     );
@@ -355,7 +359,8 @@ export function WorkspaceApp() {
       (page === "web" || (page === "lectures" && Boolean(params.courseId))) &&
       parseRoute(nextLocation.pathname).page !== page,
   );
-  const agentOpen = webContext?.agentOperationId;
+  const agentOpen =
+    import.meta.env.ISCT_DEV_WEB_DIAGNOSTICS && webContext?.agentOperationId;
   useEffect(() => {
     if (blocker.state !== "blocked") return;
     let cancelled = false;
@@ -370,7 +375,7 @@ export function WorkspaceApp() {
       .catch((error) => {
         if (cancelled) return;
         if (agentOpen && parseRoute(blocker.location.pathname).page === "web")
-          failWebOpen(agentOpen);
+          failWebOpen?.(agentOpen);
         notify.error(error);
         blocker.reset();
       });
@@ -686,7 +691,9 @@ export function WorkspaceApp() {
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       requestedUrl={webContext?.url}
       request={webContext?.request}
-      agentOperationId={webContext?.agentOperationId}
+      {...(import.meta.env.ISCT_DEV_WEB_DIAGNOSTICS && {
+        agentOperationId: webContext?.agentOperationId,
+      })}
       returnLabel={webContext?.page ? navigation[webContext.page] : undefined}
       onReturn={
         webContext?.page
@@ -854,7 +861,12 @@ let defaultRouter: ReturnType<typeof createHashRouter> | undefined;
 const getDefaultRouter = () => {
   if (defaultRouter) return defaultRouter;
   defaultRouter = createHashRouter(workspaceRoutes(WorkspaceApp));
-  if (import.meta.env.DEV) traceRouter(defaultRouter);
+  if (import.meta.env.ISCT_INTERACTION_TRACE) {
+    const router = defaultRouter;
+    void import("./interaction-trace").then(({ traceRouter }) =>
+      traceRouter(router),
+    );
+  }
   return defaultRouter;
 };
 

@@ -93,7 +93,8 @@ Neither status occurred in the two LMS opens. [Transport classifications](../../
 
 ## Diagnosing the next slow open
 
-The two new MCP tools expose the desktop's normal Web tab and the measurements
+In a desktop development build made with `--features dev-web-diagnostics`,
+the two MCP tools expose the desktop's normal Web tab and the measurements
 below. Their implementation has been reviewed as source. A build containing
 them and a real signed-in slow visit are still needed to obtain the missing
 measurement. Version 1.4.1 supplies only the baseline above.
@@ -147,14 +148,15 @@ is needed to estimate typical time or a p95. [Navigation Timing](https://www.w3.
 
 ## Cost of the MCP implementation on ordinary desktop visits
 
-Source review of `31088310` on December 1, 2026 found that turning off
-**Allow local agents** stops the MCP listener. Both desktop builds still
-compile the `agent` feature and collect WebView diagnostics when a person
-opens a school page. Leaving the switch on with no client produces the same
-per-page collection. The 1.4.1 measurements above predate these changes.
-There is no timing comparison for a build containing them.
+The initial implementation at `31088310` collected the following data on all
+desktop visits, even with agent access turned off. The development feature
+`dev-web-diagnostics` now isolates these costs. Select it with
+`yarn desktop:dev --features dev-web-diagnostics`. The renderer, native host
+and Core all participate in the diagnostic build. A default desktop build
+uses the ordinary presenter and load callback. Release builds reject the
+diagnostic feature. The 1.4.1 measurements above predate both changes.
 
-| Path | Work added by this branch |
+| Path | Work in a diagnostic build |
 |---|---|
 | Desktop workspace becomes ready | The renderer registers a foreground-open listener and reads the pending slot once. Subsequent deliveries are event-driven. An ordinary click bypasses the agent's presentation mutex and access-setting lookup. |
 | School WebView navigates or changes visibility | Each HTTP(S) main-document start and finish is classified. Native visibility and Core cover changes also reach the recorder. The finish observation runs synchronously before the original loaded handler. |
@@ -169,14 +171,27 @@ diagnostics and changes to the login flow. [Desktop callback](../../apps/desktop
 · [Core recorder](../../crates/app-core/src/school_browser/engine/inspection.rs)
 · [Application logger](../../crates/app-core/src/diagnostics.rs)
 
-An alternative for production is to use the existing application log for
-ordinary opens and read the current document's browser timings when requested.
-A diagnostic open could attach a recorder for that operation, with a generic
-operation ID and the same navigation path as a manual open. This would cover
-repeatable investigations and allow inspection of a manual visit while its
-document is still current. After that document is replaced, only observations
-already recorded could be recovered. Keeping the full retrospective detail for
-every manual visit requires collecting it during those visits.
+Ordinary visits retain the product's Settings log. Detailed retrospective
+timings require reproducing the visit in the instrumented development app.
+A wall-clock comparison between build variants remains unmeasured.
+
+### Related source audit
+
+- macOS drag hit testing and desktop view enumeration formatted traces on the
+  normal input and visibility paths. The web diagnostics feature now owns
+  these traces. The native drag acceptance and focus rules serve every build.
+- The desktop interaction recorder previously wrapped Tauri calls under every
+  Vite dev server and initialized its clock through ordinary frontend imports.
+  Its server middleware, IPC wrapper and frontend recorder now share the
+  existing opt-in, `VITE_INTERACTION_TRACE=1` with the dev server.
+- Matrix camera capture also retains per-frame timings and writes
+  `matrix-scan/latest.json` at session end. The camera acceptance procedure
+  consumes that report. This separate production cost remains. The native
+  frame capture timestamps also drive tracking. [Camera capture](../../apps/desktop/src/platform/matrix-camera.ts)
+- The iOS and Android shells use the mobile Core feature set. Their school
+  browsing path does not register these MCP tools. Desktop submission recovery
+  and the Settings diagnostics export have product consumers independent of
+  a connected agent.
 
 ## Architectural recommendation
 

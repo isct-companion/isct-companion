@@ -49,7 +49,7 @@ impl CourseDetail {
     }
 }
 
-#[cfg(feature = "agent")]
+#[cfg(feature = "dev-web-diagnostics")]
 pub(crate) fn course_lms_page(workspace: &Value, course_id: &str) -> Option<String> {
     lms_url(
         workspace,

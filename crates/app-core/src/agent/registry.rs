@@ -4,7 +4,9 @@
 //! types themselves.
 #[cfg(debug_assertions)]
 use super::school;
-use super::{assignments, logs, reads, submissions, web, writes, AgentError, Context};
+#[cfg(feature = "dev-web-diagnostics")]
+use super::web;
+use super::{assignments, logs, reads, submissions, writes, AgentError, Context};
 use crate::workspace_changes::WorkspaceChange;
 use schemars::{generate::SchemaSettings, JsonSchema};
 use serde::{de::DeserializeOwned, Serialize};
@@ -105,7 +107,9 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<assignments::Assignment>(),
         entry::<assignments::WorkspaceStatus>(),
         entry::<logs::ApplicationLogs>(),
+        #[cfg(feature = "dev-web-diagnostics")]
         entry::<web::Status>(),
+        #[cfg(feature = "dev-web-diagnostics")]
         entry::<web::Open>(),
         entry::<writes::PlanAdd>(),
         entry::<writes::PlanRemove>(),

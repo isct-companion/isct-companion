@@ -13,6 +13,8 @@ desktop-workspaces = []
 mobile-reminders = []
 # The tools of the local MCP server; only the desktop serves one.
 agent = ["dep:schemars", "desktop-workspaces"]
+# Instruments ordinary Web visits in an explicitly selected development build.
+dev-web-diagnostics = ["agent"]
 ts = ["dep:ts-rs", "adpt-isct/ts"]
 # The fictional workspace and fixed clock of the website screenshots; only
 # the separate debug demo apps turn it on (`yarn desktop:demo`, the iOS

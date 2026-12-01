@@ -47,7 +47,7 @@ pub(crate) fn automation_target(raw: &str) -> Option<Url> {
 }
 
 /// A reading or action path under an official LMS school-year root.
-#[cfg(feature = "agent")]
+#[cfg(feature = "dev-web-diagnostics")]
 pub(crate) fn lms_page_path(url: &Url) -> Option<&str> {
     if !adpt_isct::lms::is_lms_origin(url) {
         return None;

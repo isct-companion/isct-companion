@@ -18,8 +18,29 @@ const command = process.argv.slice(2).filter((arg) => arg !== "--demo");
 const cargoSeparator = command.indexOf("--");
 const flags =
   cargoSeparator === -1 ? command : command.slice(0, cargoSeparator);
+// Tauri accepts repeated -f/--features and multiple names per occurrence.
+const features = new Set();
+let readingFeatures = false;
+for (const arg of flags) {
+  if (arg.startsWith("-")) {
+    const option = /^(?:--features(?:=(.*))?|-f(.*))$/.exec(arg);
+    readingFeatures = Boolean(option);
+    if (option) {
+      const inline = (option[1] ?? option[2] ?? "").replace(/^=/, "");
+      for (const name of inline.split(/[,\s]+/).filter(Boolean)) features.add(name);
+    }
+  } else if (readingFeatures) {
+    for (const name of arg.split(/[,\s]+/)) features.add(name);
+  }
+}
+const webDiagnostics = features.has("dev-web-diagnostics") ||
+  features.has("isct-companion/dev-web-diagnostics");
 const dev = command[0] === "dev";
 const debug = flags.includes("--debug") || flags.includes("-d");
+if (webDiagnostics && !(dev && !flags.includes("--release")) && !(command[0] === "build" && debug)) {
+  console.error("dev-web-diagnostics requires desktop:dev or desktop:build --debug.");
+  process.exit(1);
+}
 if (demo && !dev && !(command[0] === "build" && debug && flags.includes("--no-sign"))) {
   console.error("--demo runs only with `dev` or `build --debug --no-sign`.");
   process.exit(1);
@@ -144,6 +165,7 @@ const child = spawn(
       ...childEnv,
       // Always set, so a stale exported value cannot reach a release frontend.
       ISCT_APP_VERSION: version ?? packageVersion,
+      ISCT_DEV_WEB_DIAGNOSTICS: webDiagnostics ? "1" : "",
       // build.rs compiles iCloud into a macOS debug build only when it will be
       // signed with the entitlements; always set, so a stale value cannot leak.
       ISCT_APPLE_ENTITLED: signing.entitled ? "1" : "",

@@ -369,7 +369,9 @@ impl Core {
             store.clone(),
             assignment_workspaces.clone(),
             submissions.clone(),
+            #[cfg(debug_assertions)]
             sessions.clone(),
+            #[cfg(feature = "dev-web-diagnostics")]
             school_browser.clone(),
         );
         Self {

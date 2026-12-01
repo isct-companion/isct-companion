@@ -15,6 +15,7 @@ crate-type = ["rlib"]
 [features]
 # The website screenshot scene (app-core's `demo`); `yarn desktop:demo` only.
 demo = ["app-core/demo"]
+dev-web-diagnostics = ["app-core/dev-web-diagnostics"]
 
 [build-dependencies]
 capture-gate = { path = "../../../crates/capture-gate" }

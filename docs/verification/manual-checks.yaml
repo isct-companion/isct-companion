@@ -1487,7 +1487,7 @@ checks:
           itself without looking at its subviews, so a file dropped on the
           popup went to the page underneath. Popups are siblings of their
           view now, kept at its frame and visibility by the host; switching
-          surfaces and resizing move and hide them, and the application log
+          surfaces and resizing move and hide them, and the web diagnostic build log
           shows "drag entered site=ScienceLms popup" when the popup gets the
           drag. Repeating after view changes also exercises the intermittent
           loss of drag delivery reported on macOS.

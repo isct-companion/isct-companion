@@ -233,7 +233,7 @@ jobs:
       # The same lint as the Mac job: each OS compiles code the other never sees.
       - name: Desktop lint
         if: inputs.full
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --features isct-companion/dev-web-diagnostics --locked -- -D warnings
       # GitHub's Windows Server image cannot start the Tauri GUI test host
       # (STATUS_ENTRYPOINT_NOT_FOUND), so the shell's tests only compile and link.
       - if: inputs.full
@@ -287,7 +287,7 @@ jobs:
           cargo test -p app-ocr-adapter --no-default-features --locked
       - name: Desktop lint
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --features isct-companion/dev-web-diagnostics --locked -- -D warnings
 
   rust:
     name: ${{ needs.route.outputs.core-contracts == 'true' && 'Core and FFI contracts' || 'Portable Rust and FFI' }}

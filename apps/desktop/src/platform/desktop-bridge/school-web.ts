@@ -174,7 +174,6 @@ export interface SchoolWebBridge {
     bounds: SchoolWebBounds | undefined,
     surface: string,
     entry: SchoolWebEntry,
-    agentOperationId?: number,
   ): Promise<{
     site: SchoolSite;
     url: string;
@@ -224,7 +223,7 @@ export function schoolWebCommands(
   return {
     resolveSchoolUrl: (url, site) =>
       result("resolve_school_url", { url, site }),
-    openSchoolSite: (site, css, js, bounds, surface, entry, agentOperationId) =>
+    openSchoolSite: (site, css, js, bounds, surface, entry) =>
       result("open_school_site", {
         site,
         css,
@@ -232,7 +231,6 @@ export function schoolWebCommands(
         bounds: bounds ?? null,
         surface,
         entry,
-        ...(agentOperationId !== undefined && { agentOperationId }),
       }),
     schoolWebPage: async (site) => {
       const page = await result<SchoolWebPage>("school_web_page", { site });

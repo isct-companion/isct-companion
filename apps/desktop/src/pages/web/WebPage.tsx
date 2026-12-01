@@ -14,7 +14,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { UiButton, UiInput } from "../../components/ui";
 import { t } from "../../i18n";
 import type { SchoolWebEntry } from "../../platform/desktop-bridge";
-import { abandonSchoolWebOpen } from "../../features/school-web/useSchoolWebNavigation";
+import {
+  abandonSchoolWebOpen,
+  presentSchoolWebOpen,
+} from "#school-web-navigation";
 import { serviceTiers } from "./services";
 import {
   boundsOf,
@@ -197,14 +200,25 @@ function WebBody({
             : pending !== null
               ? (JSON.parse(pending) as SchoolWebEntry)
               : { kind: "resume" };
+          const bounds = boundsOf(host.current);
+          if (presentSchoolWebOpen && target && agentOperationId) {
+            return presentSchoolWebOpen(
+              agentOperationId,
+              resolved.site,
+              css,
+              js,
+              bounds,
+              surface,
+              entry,
+            );
+          }
           return desktopBridge!.openSchoolSite(
             resolved.site,
             css,
             js,
-            boundsOf(host.current),
+            bounds,
             surface,
             entry,
-            target ? agentOperationId : undefined,
           );
         });
       })
@@ -218,8 +232,12 @@ function WebBody({
       })
       .catch((error) => {
         if (!cancelled) {
-          if (target && agentOperationId)
-            abandonSchoolWebOpen(agentOperationId, true);
+          if (
+            import.meta.env.ISCT_DEV_WEB_DIAGNOSTICS &&
+            target &&
+            agentOperationId
+          )
+            abandonSchoolWebOpen?.(agentOperationId, true);
           setStatus(errorText(error) ?? t("web.unavailable"));
         }
       });
@@ -237,8 +255,8 @@ function WebBody({
 
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
-    if (agentOperationId) {
-      abandonSchoolWebOpen(agentOperationId, false);
+    if (import.meta.env.ISCT_DEV_WEB_DIAGNOSTICS && agentOperationId) {
+      abandonSchoolWebOpen?.(agentOperationId, false);
       openedRequest.current = requestKey;
     }
     // Choosing the site already shown returns its view to the start page, as
