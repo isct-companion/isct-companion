@@ -60,6 +60,51 @@ waterfall with which to distinguish the effects of that overlap.
   five-minute value in Core is the recency threshold for a verified identity.
   It does not specify a school session expiry or trigger a periodic login.
 
+## Instrumented Mac run on December 1, 2026
+
+The same Intel Mac on macOS 15.8.1 ran the signed development build
+`1.4.1-dev.20261201092124+g8a19635` with `dev-web-diagnostics`. The local
+desktop MCP opened the configured LMS home twice in the same process. The
+development app used its own existing school account and website store.
+Neither operation cleared website data or forced a sign-out.
+
+The application log recorded LMS expiry at 18:24:19.363 JST, Science sign-in
+starting at 18:24:20.123, and the LMS session ready at 18:24:24.781. Background
+recovery took **5.419 s** from expiry detection to ready. The first foreground
+open arrived **3.500 s later**. Both operations wrote the available identity,
+reached a school document and ended with the native view shown. Neither
+displayed the sign-in cover. The repeat began 11.913 s after the first ended.
+
+| Measurement | First open, op 1 | Repeat, op 3 |
+|---|---:|---:|
+| MCP open queued (JST) | 18:24:28.282 | 18:24:43.778 |
+| Queued → presenter started | 351 ms | 112 ms |
+| Presenter started → target navigation dispatched | 46 ms | 3 ms |
+| Dispatch → Core operation ended | 3,187 ms | 545 ms |
+| **Queued → ended** | **3,584 ms** | **660 ms** |
+| Finished document sequence in native view generation 1 | 2 (handoff), 4 (school) | 6 (school) |
+| Final document request start → first response byte | 413 ms | 228 ms |
+| Final document response body complete | 855 ms | 293 ms |
+| First contentful paint | 1,347 ms | 428 ms |
+| DOMContentLoaded | 2,196 ms | 504 ms |
+| Window load complete | 2,390 ms | 514 ms |
+| Buffered resources / longest observed duration | 22 / 673 ms (same-origin script) | 20 / 0 ms (rounded) |
+
+Document milestones are relative to the final document's navigation start;
+they overlap the operation intervals. Each timing sample matched the native
+finish by view generation and document sequence. Both documents reported
+visible at sampling. On the first visit, paint preceded full load by 1,043 ms.
+The longest resource alone does not establish what delayed paint.
+
+Of the 2,924 ms difference between these opens, 2,642 ms was in native
+navigation after dispatch. The first visit also completed a handoff document.
+These timings characterize a foreground open after background identity
+recovery. The November 30 slow open recovered its identity *during* the
+foreground operation; its 16.043 s final navigation still has no matching
+document timing sample. Capture the next naturally slow covered visit in this
+development app before choosing between earlier cover release and improving
+the page or redirect path.
+
 ## Where the wait comes from
 
 All shells take the sign-in cover from Core. An app link first opens its actual
@@ -95,9 +140,9 @@ Neither status occurred in the two LMS opens. [Transport classifications](../../
 
 In a desktop development build made with `--features dev-web-diagnostics`,
 the two MCP tools expose the desktop's normal Web tab and the measurements
-below. Their implementation has been reviewed as source. A build containing
-them and a real signed-in slow visit are still needed to obtain the missing
-measurement. Version 1.4.1 supplies only the baseline above.
+below. The December 1 run verified both tools and their timing samples against
+the real LMS. The remaining measurement is an instrumented visit that recovers
+its identity while the foreground sign-in cover is visible.
 
 1. On the user's usual Mac and network, open LMS from the Web tab as usual,
    or call `school_web_open` with `{"target":{"kind":"lms"}}`. Read
