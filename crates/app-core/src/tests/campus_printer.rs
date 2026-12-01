@@ -155,3 +155,18 @@ async fn a_send_waits_for_the_one_before_it() {
         CampusPrintOutcome::Unreachable { printed: 0 }
     );
 }
+
+// Editing a field and tapping thumbnails must select the same physical pages.
+#[test]
+fn choosing_pages_and_toggling_thumbnails_share_the_print_selection() {
+    use super::selection::selection;
+    let selected = selection(5, Some("3，1–2、2".into()), Some(5), true);
+    assert_eq!(selected.text.as_deref(), Some("1-3, 5"));
+    assert_eq!(selected.pages, Some(vec![1, 2, 3, 5]));
+    assert_eq!(selected.sheets, 2);
+    let all = selection(5, selected.text, Some(4), false);
+    assert_eq!((all.text, all.pages, all.sheets), (None, Some(vec![]), 5));
+    for field in ["", "+2", "4-2", "1-6", "1-2-3"] {
+        assert_eq!(selection(5, Some(field.into()), None, false).pages, None);
+    }
+}

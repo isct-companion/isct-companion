@@ -41,6 +41,8 @@ use std::time::Duration;
 
 #[cfg(windows)]
 pub mod ipp;
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
+pub mod selection;
 
 /// The account whose name is the student ID.
 const STUDENT_ACCOUNT: SchoolAuthProfile = SchoolAuthProfile::TokyoTech;

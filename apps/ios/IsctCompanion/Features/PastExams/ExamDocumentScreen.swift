@@ -57,7 +57,7 @@ struct ExamDocumentScreen: View {
                 if file.viewer == .pdf || file.viewer == .image {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(t("campusPrint.window.printToCampusPrinter"), systemImage: "printer") {
-                            openCampusPrint(URL(fileURLWithPath: file.path), file.exportName)
+                            openCampusPrint(CampusPrintRequest(url: URL(fileURLWithPath: file.path), name: file.exportName))
                         }
                     }
                 }

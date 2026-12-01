@@ -10,7 +10,6 @@ struct PrintGuideRoute: Hashable {}
 struct PrintGuideScreen: View {
     @Environment(\.openCampusPrint) private var openCampusPrint
     @State private var picking = false
-    @State private var unreadable = false
 
     var body: some View {
         ScrollView {
@@ -50,14 +49,7 @@ struct PrintGuideScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf, .image]) { result in
             guard case let .success(url) = result else { return }
-            if let copy = Self.copy(url) {
-                openCampusPrint(copy, url.lastPathComponent)
-            } else {
-                unreadable = true
-            }
-        }
-        .alert(t("campusPrint.window.couldNotReadTheFile"), isPresented: $unreadable) {
-            Button(t("common.close"), role: .cancel) {}
+            openCampusPrint(CampusPrintRequest(url: url, name: url.lastPathComponent, scoped: true))
         }
     }
 
@@ -77,24 +69,5 @@ struct PrintGuideScreen: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
-    }
-
-    /// The picked file, copied out of its security scope into the app's
-    /// temporary folder, so the print screen can read it after the picker
-    /// is gone.
-    private static func copy(_ url: URL) -> URL? {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("print-pick", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let copy = folder.appendingPathComponent(url.lastPathComponent)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: url, to: copy)
-            return copy
-        } catch {
-            return nil
-        }
     }
 }

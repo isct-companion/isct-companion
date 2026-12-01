@@ -49,7 +49,7 @@ struct CourseDocumentScreen: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(t("campusPrint.window.printToCampusPrinter"), systemImage: "printer") {
-                        openCampusPrint(file, route.title.isEmpty ? file.lastPathComponent : route.title)
+                        openCampusPrint(CampusPrintRequest(url: file, name: route.title.isEmpty ? file.lastPathComponent : route.title))
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {

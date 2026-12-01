@@ -4,10 +4,10 @@ import UIKit
 /// files of their own, and bring the app forward on its inbox.
 enum ExtensionInput {
     @MainActor
-    static func transfer(_ context: NSExtensionContext?) async throws -> SharedInbox.Transfer? {
+    static func transfer(_ context: NSExtensionContext?, to box: SharedInbox.Box = .handIn) async throws -> SharedInbox.Transfer? {
         let providers = (context?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         guard !providers.isEmpty else { return nil }
-        let folder = try SharedInbox.temporaryFolder()
+        let folder = try SharedInbox.stagingFolder(for: box)
         do {
             let files = try await SharedInbox.copy(providers, into: folder)
             guard !files.isEmpty else {

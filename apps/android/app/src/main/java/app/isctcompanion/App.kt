@@ -320,6 +320,7 @@ private fun Context.largeScreen(): Boolean {
 private fun RootView(widgetLink: String?, consumed: () -> Unit) {
     val model = LocalModel.current
     NotificationPermissionAsk()
+    CampusPrintResultDialog()
     when (val status = model.status) {
         AppModel.Status.Opening -> Box(Modifier.fillMaxSize().background(Theme.colors.bg), Alignment.Center) {
             CircularProgressIndicator()

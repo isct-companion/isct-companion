@@ -11,6 +11,7 @@ import SwiftUI
 /// screen (`CampusPrintRun`).
 struct CampusPrintScreen: View {
     let request: CampusPrintRequest
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var loaded: Loaded = .loading
     private var run: CampusPrintRun { .shared }
@@ -29,16 +30,16 @@ struct CampusPrintScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(t("common.close")) { dismiss() }
+                        Button(t("common.close")) {
+                            if case let .ended(id, _, _) = run.state { run.acknowledge(model, id: id) }
+                            dismiss()
+                        }
                     }
                 }
         }
-        .onAppear { run.watching = true }
-        .onDisappear { run.watching = false }
+        .onAppear { run.refresh(model) }
         .task {
-            run.forget()
-            let (url, name) = (request.url, request.name)
-            let document = await Task.detached { PrintDocument.load(url, name: name) }.value
+            let document = await Task.detached { [request] in PrintDocument.load(request) }.value
             loaded = document.map(Loaded.ready) ?? .unsupported
         }
     }
@@ -48,8 +49,11 @@ struct CampusPrintScreen: View {
         switch run.state {
         case let .sending(title):
             SendingView(title: title) { dismiss() }
-        case let .ended(title, printed, message):
-            EndedView(title: title, printed: printed, message: message, done: { dismiss() }, again: { run.forget() })
+        case let .ended(id, title, report):
+            EndedView(title: title, printed: report.printed, message: CampusPrintRun.text(report.message), done: {
+                run.acknowledge(model, id: id)
+                dismiss()
+            }, again: { run.acknowledge(model, id: id) })
         case .idle:
             switch loaded {
             case .loading:
@@ -61,7 +65,11 @@ struct CampusPrintScreen: View {
                     Text(t("campusPrint.screen.otherFiles"))
                 }
             case let .ready(document):
-                PrintSettings(document: document)
+                if let capabilities = try? campusPrinterCapabilities() {
+                    PrintSettings(document: document, capabilities: capabilities)
+                } else {
+                    Text(t("campusPrint.screen.checkFailed"))
+                }
             }
         }
     }
@@ -89,14 +97,14 @@ private struct PrintSettings: View {
     @State private var pagesText = ""
     @State private var checkRound = 0
     @State private var check = PrinterCheck.checking
-    private let capabilities = try? campusPrinterCapabilities()
+    let capabilities: CampusPrinterCapabilities
 
-    init(document: PrintDocument) {
+    init(document: PrintDocument, capabilities: CampusPrinterCapabilities) {
         self.document = document
-        let capabilities = try? campusPrinterCapabilities()
-        _sides = State(initialValue: capabilities?.defaultSides ?? .longEdge)
-        _color = State(initialValue: capabilities?.defaultColor ?? .mono)
-        _media = State(initialValue: capabilities?.media.first ?? .a4)
+        self.capabilities = capabilities
+        _sides = State(initialValue: capabilities.defaultSides)
+        _color = State(initialValue: capabilities.defaultColor)
+        _media = State(initialValue: capabilities.media[0].media)
         if case let .image(image) = document.kind {
             _landscape = State(initialValue: image.size.width > image.size.height)
         } else {
@@ -106,17 +114,17 @@ private struct PrintSettings: View {
 
     private var total: Int { document.pages }
     private var canChoose: Bool { document.isPDF && total > 1 }
-    private var chosen: Set<Int>? { choosing && canChoose ? parsePages(pagesText, total: total) : nil }
-    private var pagesBad: Bool { choosing && canChoose && chosen == nil }
-    private var count: Int {
-        if !canChoose { return max(total, 1) }
-        if choosing { return chosen?.count ?? 0 }
-        return total
+    private func selection(toggling page: UInt32? = nil) -> CampusPrintSelection? {
+        try? campusPrintSelection(total: UInt32(total), text: choosing && canChoose ? pagesText : nil, toggle: page, sides: sides)
     }
-    private var sheets: Int { sides == .oneSided ? count : (count + 1) / 2 }
-    private var maxCopies: Int { Int(capabilities?.maxCopies ?? 99) }
-    private var marginMils: Int32 { capabilities?.marginMils ?? 167 }
-    private var layout: ImageLayout { ImageLayout(media: media, landscape: landscape, turns: turns) }
+    private var pagesBad: Bool { selection()?.pages == nil }
+    private var maxCopies: Int { Int(capabilities.maxCopies) }
+    private var marginMils: Int32 { capabilities.marginMils }
+    private var layout: ImageLayout {
+        let paper = capabilities.media.first { $0.media == media } ?? capabilities.media[0]
+        let size = CGSize(width: CGFloat(paper.widthPoints), height: CGFloat(paper.heightPoints))
+        return ImageLayout(portrait: size, landscape: landscape, turns: turns)
+    }
 
     var body: some View {
         Form {
@@ -164,8 +172,8 @@ private struct PrintSettings: View {
                 // A PDF prints on the paper its pages are made for; only a
                 // picture is laid out on the paper chosen here.
                 if !document.isPDF {
-                    option(t("campusPrint.screen.paper"), $media, (capabilities?.media ?? [.a4, .letter]).map {
-                        ($0, $0 == .a4 ? "A4" : "Letter")
+                    option(t("campusPrint.screen.paper"), $media, capabilities.media.map {
+                        ($0.media, $0.media == .a4 ? "A4" : "Letter")
                     })
                 }
             } footer: {
@@ -259,7 +267,8 @@ private struct PrintSettings: View {
     }
 
     private func pageStrip(_ pdf: PDFDocument) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let chosen = selection()?.pages.map { Set($0.map(Int.init)) }
+        return VStack(alignment: .leading, spacing: 6) {
             if canChoose {
                 HStack {
                     Text(choosing && chosen != nil
@@ -298,20 +307,14 @@ private struct PrintSettings: View {
     /// The first tap prints only that page; later taps add or remove one,
     /// and choosing every page is printing all of them.
     private func toggle(_ page: Int) {
-        guard choosing else {
-            choosing = true
-            pagesText = "\(page)"
-            return
-        }
-        var next = parsePages(pagesText, total: total) ?? []
-        if next.contains(page) { next.remove(page) } else { next.insert(page) }
-        pagesText = formatPages(next)
-        if next.count == total { choosing = false }
+        guard let next = selection(toggling: UInt32(page)) else { return }
+        choosing = next.text != nil
+        pagesText = next.text ?? ""
     }
 
     /// Larger than Core takes: refused here, before anything is read.
     private var tooLarge: Bool { document.isPDF && document.tooLarge(maxBytes) }
-    private var maxBytes: UInt64 { capabilities?.maxDocumentBytes ?? 64 * 1024 * 1024 }
+    private var maxBytes: UInt64 { capabilities.maxDocumentBytes }
 
     private var blocked: Bool {
         if pagesBad || tooLarge { return true }
@@ -322,12 +325,12 @@ private struct PrintSettings: View {
     private var bottomBar: some View {
         VStack(spacing: 10) {
             if tooLarge {
-                Text(CampusPrintRun.tooLargeText)
+                Text(t("campusPrint.notice.tooLarge", ["megabytes": maxBytes / (1024 * 1024)]))
                     .font(.footnote)
                     .foregroundStyle(Theme.warn)
                     .multilineTextAlignment(.center)
-            } else if !pagesBad, !(document.isPDF && total == 0) {
-                Text(t("campusPrint.screen.summary", ["pages": count, "sheets": sheets, "copies": copies]))
+            } else if let selected = selection(), selected.pages != nil, total > 0 {
+                Text(t("campusPrint.screen.summary", ["pages": selected.count, "sheets": selected.sheets, "copies": copies]))
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
             }
@@ -347,7 +350,7 @@ private struct PrintSettings: View {
     }
 
     private func send() {
-        let pages = choosing ? (chosen ?? []).sorted().map { UInt32($0) } : []
+        guard let pages = selection()?.pages else { return }
         let job = CampusPrintJob(
             title: document.name, copies: UInt32(copies), sides: sides, color: color, pages: pages)
         let (file, placed, margin, limit) = (document, layout, marginMils, maxBytes)

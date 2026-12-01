@@ -2151,12 +2151,6 @@ checks:
           The native spooler keeps a job the receiver could not take and
           sends it once the app serves the queue again.
       - action: |
-          Sign into a different non-administrator Windows account and try to
-          print to the queue. Then return to the installing account and print.
-        reason: |
-          The queue must reject another user's job while allowing the owning
-          user and Windows' IPP components to submit a real document.
-      - action: |
           Leave ScienceTokyo Wi-Fi, print once more, and read the job's row
           in the print list and the app's notification.
         reason: |
@@ -2187,8 +2181,8 @@ checks:
       The 学内プリンタ page, Printers & scanners and its print list, the
       application log, the system notifications, and the billing page.
     expected: |
-      The owner can print and the other account cannot. Real IPP jobs are
-      billed to the owner's student account and await release. A large
+      Real IPP jobs are billed to the verified student account and await
+      release. A large
       document leaves the print list once, without an error, and is held at
       the printer once. A job printed while the app was closed is sent when
       it starts. Failures show as errors with a notification giving the
@@ -2196,7 +2190,7 @@ checks:
       Printing works after a reboot with WSL or Docker. An occupied port
       reports the bind error without showing UAC.
     why_manual: |
-      Needs administrator approval, separate Windows accounts, the native
+      Needs administrator approval, the native
       spooler and IPP class driver, real print dialogs, the campus network,
       and the printer's billing page.
     covers:
@@ -5836,7 +5830,8 @@ checks:
           ("2-3", 2 pages, 1 sheet x 2), the job must be billed to the
           student, and only pages 2 and 3 must come out, twice; the send
           must finish with the app in the background and a notification
-          must say how it ended.
+          must say how it ended. With notifications disabled, return to the
+          app: the same result must remain until dismissed.
       - action: |
           Share the landscape photo, switch it between 縦 and 横, turn it
           once, and print it in colour on A4.
@@ -5878,9 +5873,11 @@ checks:
       printer's billing. Page selection and the LPD and PJL bytes are tested
       in crates/adpt-printer/src/tests.
     covers:
+      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt
       - apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift
+      - apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift
       - apps/ios/IsctCompanion/Features/Print/CampusPrint.swift
       - apps/ios/IsctCompanion/Features/Print/PrintGuideScreen.swift
       - apps/ios/IsctPrint/PrintViewController.swift

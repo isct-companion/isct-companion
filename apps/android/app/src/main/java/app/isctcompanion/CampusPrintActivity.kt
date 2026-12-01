@@ -1,9 +1,5 @@
 package app.isctcompanion
 
-import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -103,7 +99,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.isctcompanion.core.CampusPrintColor
 import app.isctcompanion.core.CampusPrintJob
+import app.isctcompanion.core.CampusPrintPaper
+import app.isctcompanion.core.campusPrintSelection
 import app.isctcompanion.core.CampusPrintMedia
+import app.isctcompanion.core.CampusPrintProgress
 import app.isctcompanion.core.CampusPrintMessage
 import app.isctcompanion.core.CampusPrintSides
 import app.isctcompanion.core.campusPrinterCapabilities
@@ -116,13 +115,7 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -148,27 +141,27 @@ class CampusPrintActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // A new share starts over after a finished print; one still sending
-        // keeps the screen on it until it ends.
-        if (savedInstanceState == null) CampusPrintRun.forget()
         // A file one of the app's readers handed over, or one shared in.
         val handed = handOver.takeIf { it != null && intent.getStringExtra(EXTRA_HAND_OVER) == it.token }
-        val uri = handed?.let { Uri.fromFile(it.file) } ?: sharedUri(intent)
-        val name = handed?.name
+        val uri = sharedUri(intent)?.takeIf {
+            it.scheme == "content" && it.authority?.substringAfterLast('@') != "${packageName}.files" &&
+                checkUriPermission(it, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        }
         setContent {
             IsctTheme(model.records.settings.optString("theme").ifEmpty { "warm" }) {
-                PrintScreen(uri, name, onClose = ::finish)
+                PrintScreen(uri, handed?.file, handed?.name, onClose = ::finish)
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        CampusPrintRun.watching = true
+        CampusPrintRun.visibleScreens++
+        CampusPrintRun.refresh(model)
     }
 
     override fun onStop() {
-        CampusPrintRun.watching = false
+        CampusPrintRun.visibleScreens--
         super.onStop()
     }
 
@@ -198,95 +191,19 @@ class CampusPrintActivity : ComponentActivity() {
     }
 }
 
-/** One send at a time, in the process rather than the screen, so leaving
- * the screen does not stop it. While it runs, [CampusPrintSending] keeps
- * HyperOS from freezing the app; when it ends unseen, a notification says
- * how. */
-internal object CampusPrintRun {
-    sealed interface State {
-        data object Idle : State
-        data class Sending(val title: String) : State
-        data class Ended(val title: String, val printed: Boolean, val message: String) : State
-    }
-
-    private val current = MutableStateFlow<State>(State.Idle)
-    val state: StateFlow<State> = current
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-
-    /** Set while the print screen is on screen; then no notification. */
-    @Volatile
-    var watching = false
-
-    fun forget() {
-        if (current.value is State.Ended) current.value = State.Idle
-    }
-
-    fun start(app: IsctApplication, job: CampusPrintJob, document: suspend () -> ByteArray?) {
-        if (current.value is State.Sending) return
-        current.value = State.Sending(job.title)
-        scope.launch {
-            CampusPrintSending.hold(app)
-            val ended = try {
-                val bytes = withContext(Dispatchers.IO) { document() }
-                if (bytes == null) {
-                    State.Ended(job.title, false, t("campusPrint.window.couldNotReadTheFile"))
-                } else {
-                    val report = app.model.campusPrint(bytes, job)
-                    if (report == null) {
-                        State.Ended(job.title, false, t("campusPrint.notice.queueFailed"))
-                    } else {
-                        State.Ended(job.title, report.printed, text(report.message))
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: DocumentTooLarge) {
-                State.Ended(job.title, false, tooLargeText())
-            } catch (error: Exception) {
-                Log.w(TAG, "campus print", error)
-                State.Ended(job.title, false, t("campusPrint.notice.queueFailed"))
-            } finally {
-                CampusPrintSending.release(app)
-            }
-            current.value = ended
-            if (!watching) notify(app, ended)
-        }
-    }
-
-    private fun notify(context: Context, ended: State.Ended) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(RESULT_CHANNEL, t("tools.campusPrinter.campusPrinter"), NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        val notification = Notification.Builder(context, RESULT_CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(ended.title)
-            .setContentText(ended.message)
-            .setStyle(Notification.BigTextStyle().bigText(ended.message))
-            .setAutoCancel(true)
-            .build()
-        manager.notify(RESULT_ID, notification)
-    }
-
-    private const val TAG = "isct-print"
-    private const val RESULT_CHANNEL = "campus-print-result"
-    private const val RESULT_ID = 7303
-}
-
 /** A document larger than Core takes (`maxDocumentBytes`): not read whole,
  * and not sent. */
-private class DocumentTooLarge : IOException()
+internal class DocumentTooLarge : IOException()
 
 /** The most Core sends in one job. */
 private fun maxDocumentBytes(): Long =
-    runCatching { campusPrinterCapabilities().maxDocumentBytes.toLong() }.getOrDefault(64L * 1024 * 1024)
+    campusPrinterCapabilities().maxDocumentBytes.toLong()
 
 /** Core's words for a document past its limit. */
 private fun tooLargeText(): String = t("campusPrint.notice.tooLarge", "megabytes" to maxDocumentBytes() / (1024 * 1024))
 
 /** Core's words for how a print ended or why it would not go through. */
-private fun text(message: CampusPrintMessage): String =
+internal fun text(message: CampusPrintMessage): String =
     t(message.key, *message.args.map { (name, value) -> Pair<String, Any>(name, value) }.toTypedArray())
 
 // ---- The shared document ----
@@ -294,52 +211,74 @@ private fun text(message: CampusPrintMessage): String =
 /** The shared file, copied into the cache. [pages] is 0 when a PDF's pages
  * cannot be counted (one locked with a password): it prints whole. */
 private class SharedDocument(
-    val file: File,
-    val name: String,
-    val isPdf: Boolean,
-    val pages: Int,
-    /** For an image: whether it is wider than tall, as shown. */
-    val landscape: Boolean,
-)
+    val file: File, val name: String, val isPdf: Boolean, val pages: Int, val landscape: Boolean,
+    private val temporary: Boolean,
+) {
+    // The screen and a reader on Rust's blocking pool may overlap.
+    private var owners = 1
+    @Synchronized fun retain() { owners++ }
+    @Synchronized fun release() {
+        owners--
+        if (temporary && owners == 0) file.delete()
+    }
+}
 
 private sealed interface Loaded {
     data object Loading : Loaded
     data class Ready(val document: SharedDocument) : Loaded
-    /** Not a PDF or an image, or nothing was shared. */
     data object Unsupported : Loaded
+    data object TooLarge : Loaded
 }
 
-private fun load(context: Context, uri: Uri?, given: String?): Loaded {
-    if (uri == null) return Loaded.Unsupported
-    return try {
-        val root = File(context.cacheDir, "print-share")
-        root.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY_MS }?.forEach { it.deleteRecursively() }
-        val folder = File(root, System.nanoTime().toString()).apply { mkdirs() }
-        val file = File(folder, "document")
-        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("No stream for $uri")
-        input.use { source -> file.outputStream().use { source.copyTo(it) } }
-        val name = given?.takeIf { it.isNotBlank() } ?: context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+private fun load(context: Context, uri: Uri?, localFile: File?, given: String?): Loaded {
+    var temporary: File? = null
+    try {
+        val file = localFile ?: run {
+            if (uri == null) return Loaded.Unsupported
+            val root = File(context.cacheDir, "print-share").apply { mkdirs() }
+            root.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY_MS }?.forEach { it.deleteRecursively() }
+            val copy = File.createTempFile("print-", null, root)
+            temporary = copy
+            val limit = maxDocumentBytes()
+            val source = context.contentResolver.openInputStream(uri) ?: return Loaded.Unsupported
+            source.use { input ->
+                copy.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var remaining = limit
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        remaining -= count
+                        if (remaining < 0) return Loaded.TooLarge
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            copy
+        }
+        val name = given ?: uri?.let {
+            context.contentResolver.query(it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
         } ?: "document"
-        if (isPdf(file)) {
+        val document = if (isPdf(file)) {
             val pages = runCatching {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
                     PdfRenderer(descriptor).use { it.pageCount }
                 }
             }.getOrDefault(0)
-            Loaded.Ready(SharedDocument(file, name, isPdf = true, pages = pages, landscape = false))
+            SharedDocument(file, name, true, pages, false, temporary != null)
         } else {
-            val size = imageSize(file)
-            if (size == null) {
-                folder.deleteRecursively()
-                Loaded.Unsupported
-            } else {
-                Loaded.Ready(SharedDocument(file, name, isPdf = false, pages = 1, landscape = size.first > size.second))
-            }
+            val size = imageSize(file) ?: return Loaded.Unsupported
+            SharedDocument(file, name, false, 1, size.first > size.second, temporary != null)
         }
+        temporary = null
+        return Loaded.Ready(document)
     } catch (error: Exception) {
         Log.w("isct-print", "Could not read the shared document", error)
-        Loaded.Unsupported
+        return Loaded.Unsupported
+    } finally {
+        temporary?.delete()
     }
 }
 
@@ -385,15 +324,11 @@ private fun decodeUpright(file: File, maxSide: Int, turn: Int = 0): Bitmap? {
 
 /** How an image is put on its page: the paper, which way the page lies,
  * and how far the person turned the image. */
-private data class ImageLayout(val media: CampusPrintMedia, val landscape: Boolean, val turn: Int) {
+private data class ImageLayout(val paper: CampusPrintPaper, val landscape: Boolean, val turn: Int) {
     /** The page in points. */
     val page: Pair<Int, Int>
         get() {
-            val (width, height) = when (media) {
-                CampusPrintMedia.A4 -> 595 to 842
-                CampusPrintMedia.LETTER -> 612 to 792
-            }
-            return if (landscape) height to width else width to height
+            return if (landscape) paper.heightPoints to paper.widthPoints else paper.widthPoints to paper.heightPoints
         }
 }
 
@@ -459,37 +394,6 @@ private class Thumbnails(private val document: SharedDocument) : Closeable {
     }
 }
 
-// ---- Pages ----
-
-/** "1-3, 5" as page numbers, or `null` if it is not a valid list within
- * [total] pages. Spaces, full-width commas and en dashes are taken. */
-private fun parsePages(text: String, total: Int): Set<Int>? {
-    val pages = sortedSetOf<Int>()
-    for (part in text.split(Regex("[,，、\\s]+"))) {
-        if (part.isEmpty()) continue
-        val match = Regex("^(\\d+)(?:[-–~〜](\\d+))?$").matchEntire(part) ?: return null
-        val first = match.groupValues[1].toIntOrNull() ?: return null
-        val last = match.groupValues[2].ifEmpty { match.groupValues[1] }.toIntOrNull() ?: return null
-        if (first < 1 || last > total || first > last) return null
-        pages.addAll(first..last)
-    }
-    return pages.ifEmpty { null }
-}
-
-/** Page numbers as runs: {1, 2, 3, 5} is "1-3, 5". */
-private fun formatPages(pages: Set<Int>): String {
-    val sorted = pages.sorted()
-    val parts = mutableListOf<String>()
-    var index = 0
-    while (index < sorted.size) {
-        var end = index
-        while (end + 1 < sorted.size && sorted[end + 1] == sorted[end] + 1) end++
-        parts += if (end > index) "${sorted[index]}-${sorted[end]}" else "${sorted[index]}"
-        index = end + 1
-    }
-    return parts.joinToString(", ")
-}
-
 // ---- The screen ----
 
 private sealed interface PrinterCheck {
@@ -499,12 +403,23 @@ private sealed interface PrinterCheck {
 }
 
 @Composable
-private fun PrintScreen(uri: Uri?, name: String?, onClose: () -> Unit) {
+private fun PrintScreen(uri: Uri?, localFile: File?, name: String?, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as IsctApplication
     val run by CampusPrintRun.state.collectAsState()
-    val loaded by produceState<Loaded>(Loaded.Loading, uri) {
-        value = withContext(Dispatchers.IO) { load(context, uri, name) }
+    val loaded by produceState<Loaded>(Loaded.Loading, uri, localFile) {
+        var opened: Loaded? = null
+        try {
+            withContext(Dispatchers.IO) { opened = load(context, uri, localFile, name) }
+            value = opened ?: Loaded.Unsupported
+            awaitDispose {}
+        } finally {
+            (opened as? Loaded.Ready)?.document?.release()
+        }
+    }
+    fun close() {
+        (run as? CampusPrintProgress.Ended)?.let { CampusPrintRun.acknowledge(app.model, it.id) }
+        onClose()
     }
     Column(
         Modifier
@@ -512,14 +427,15 @@ private fun PrintScreen(uri: Uri?, name: String?, onClose: () -> Unit) {
             .background(Theme.colors.bg)
             .safeDrawingPadding(),
     ) {
-        TopBar(onClose)
+        TopBar(::close)
         when (val current = run) {
-            is CampusPrintRun.State.Sending -> SendingView(current.title, onClose)
-            is CampusPrintRun.State.Ended -> EndedView(current, onClose, onAgain = { CampusPrintRun.forget() })
-            CampusPrintRun.State.Idle -> when (val document = loaded) {
+            is CampusPrintProgress.Sending -> SendingView(current.title, onClose)
+            is CampusPrintProgress.Ended -> EndedView(current, ::close, onAgain = { CampusPrintRun.acknowledge(app.model, current.id) })
+            CampusPrintProgress.Idle -> when (val document = loaded) {
                 Loaded.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Theme.colors.accent)
                 }
+                Loaded.TooLarge -> Message(Icons.Rounded.ErrorOutline, tooLargeText(), Theme.colors.warn)
                 Loaded.Unsupported -> Message(Icons.Rounded.ErrorOutline, t("campusPrint.screen.otherFiles"), Theme.colors.warn)
                 is Loaded.Ready -> SettingsView(app, document.document)
             }
@@ -555,18 +471,19 @@ private fun TopBar(onClose: () -> Unit) {
 
 @Composable
 private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocument) {
-    val capabilities = remember { runCatching { campusPrinterCapabilities() }.getOrNull() }
-    val maxCopies = capabilities?.maxCopies?.toInt() ?: 99
+    val capabilities = remember { campusPrinterCapabilities() }
+    val maxCopies = capabilities.maxCopies.toInt()
     val total = document.pages
     var copies by rememberSaveable { mutableIntStateOf(1) }
-    var sides by rememberSaveable { mutableStateOf(capabilities?.defaultSides ?: CampusPrintSides.LONG_EDGE) }
-    var color by rememberSaveable { mutableStateOf(capabilities?.defaultColor ?: CampusPrintColor.MONO) }
-    var media by rememberSaveable { mutableStateOf(capabilities?.media?.firstOrNull() ?: CampusPrintMedia.A4) }
+    var sides by rememberSaveable { mutableStateOf(capabilities.defaultSides) }
+    var color by rememberSaveable { mutableStateOf(capabilities.defaultColor) }
+    var media by rememberSaveable { mutableStateOf(capabilities.media.first().media) }
     // An image's page lies the way the image does until the person says
     // otherwise; turning the image turns the page with it.
     var landscape by rememberSaveable { mutableStateOf(document.landscape) }
     var turn by rememberSaveable { mutableIntStateOf(0) }
-    val margin = capabilities?.marginMils ?: 167
+    val paper = capabilities.media.first { it.media == media }
+    val margin = capabilities.marginMils
     var choosing by rememberSaveable { mutableStateOf(false) }
     var pagesText by rememberSaveable { mutableStateOf("") }
     var checkRound by rememberSaveable { mutableIntStateOf(0) }
@@ -586,24 +503,16 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocum
     }
 
     val canChoose = document.isPdf && total > 1
-    val chosen: Set<Int>? = if (choosing && canChoose) parsePages(pagesText, total) else null
-    val pagesBad = choosing && canChoose && chosen == null
-    val count = when {
-        !canChoose -> max(total, 1)
-        choosing -> chosen?.size ?: 0
-        else -> total
-    }
-    val sheets = if (sides == CampusPrintSides.ONE_SIDED) count else (count + 1) / 2
+    val field = pagesText.takeIf { choosing && canChoose }
+    val selection = remember(total, field, sides) { campusPrintSelection(total.toUInt(), field, null, sides) }
+    val chosen = remember(selection) { selection.pages?.map { it.toInt() }?.toSet() }
+    val pagesBad = selection.pages == null
+    val count = selection.count.toInt()
+    val sheets = selection.sheets.toInt()
     fun toggle(page: Int) {
-        if (!choosing) {
-            choosing = true
-            pagesText = "$page"
-            return
-        }
-        val next = (parsePages(pagesText, total) ?: emptySet()).toMutableSet()
-        if (!next.add(page)) next.remove(page)
-        pagesText = formatPages(next)
-        if (next.size == total) choosing = false
+        val next = campusPrintSelection(total.toUInt(), field, page.toUInt(), sides)
+        choosing = next.text != null
+        pagesText = next.text.orEmpty()
     }
 
     Column(
@@ -636,7 +545,7 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocum
             if (!document.isPdf) {
                 ImagePage(
                     document,
-                    ImageLayout(media, landscape, turn),
+                    ImageLayout(paper, landscape, turn),
                     margin,
                     onTurn = {
                         turn = (turn + 90) % 360
@@ -737,8 +646,8 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocum
             if (!document.isPdf) {
                 OptionRow(t("campusPrint.screen.paper"), last = true) {
                     Segmented(
-                        (capabilities?.media ?: listOf(CampusPrintMedia.A4, CampusPrintMedia.LETTER)).map {
-                            it to when (it) {
+                        capabilities.media.map {
+                            it.media to when (it.media) {
                                 CampusPrintMedia.A4 -> "A4"
                                 CampusPrintMedia.LETTER -> "Letter"
                             }
@@ -770,10 +679,11 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocum
                 copies = copies.toUInt(),
                 sides = sides,
                 color = color,
-                pages = if (choosing && chosen != null) chosen.sorted().map { it.toUInt() } else emptyList(),
+                pages = selection.pages ?: return@PrimaryButton,
             )
-            val layout = ImageLayout(media, landscape, turn)
-            CampusPrintRun.start(app, job) { documentBytes(document, layout, margin) }
+            val layout = ImageLayout(paper, landscape, turn)
+            document.retain()
+            CampusPrintRun.start(app, job, release = document::release) { documentBytes(document, layout, margin) }
         }
     }
 }
@@ -949,7 +859,7 @@ private fun ColumnScope.SendingView(title: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.EndedView(ended: CampusPrintRun.State.Ended, onClose: () -> Unit, onAgain: () -> Unit) {
+private fun ColumnScope.EndedView(ended: CampusPrintProgress.Ended, onClose: () -> Unit, onAgain: () -> Unit) {
     Column(
         Modifier
             .weight(1f)
@@ -963,17 +873,17 @@ private fun ColumnScope.EndedView(ended: CampusPrintRun.State.Ended, onClose: ()
             Modifier
                 .size(88.dp)
                 .clip(CircleShape)
-                .background(if (ended.printed) Theme.colors.okSoft else Theme.colors.warnSoft),
+                .background(if (ended.report.printed) Theme.colors.okSoft else Theme.colors.warnSoft),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                if (ended.printed) Icons.Rounded.Check else Icons.Rounded.ErrorOutline,
+                if (ended.report.printed) Icons.Rounded.Check else Icons.Rounded.ErrorOutline,
                 contentDescription = null,
-                tint = if (ended.printed) Theme.colors.ok else Theme.colors.warn,
+                tint = if (ended.report.printed) Theme.colors.ok else Theme.colors.warn,
                 modifier = Modifier.size(44.dp),
             )
         }
-        Text(ended.message, fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = Theme.colors.ink, textAlign = TextAlign.Center)
+        Text(text(ended.report.message), fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = Theme.colors.ink, textAlign = TextAlign.Center)
         Text(ended.title, fontSize = 14.sp, color = Theme.colors.muted, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     BottomBar(summary = "", plain = true) {

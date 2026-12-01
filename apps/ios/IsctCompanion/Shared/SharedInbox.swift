@@ -53,6 +53,13 @@ enum SharedInbox {
 
     private static func folder(for box: Box) -> URL? { container?.appendingPathComponent(box.rawValue, isDirectory: true) }
 
+    static func stagingFolder(for box: Box) throws -> URL {
+        guard let transfers = folder(for: box) else { throw CocoaError(.fileNoSuchFile) }
+        let staging = transfers.appendingPathComponent(".\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        return staging
+    }
+
     static func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -74,16 +81,9 @@ enum SharedInbox {
     /// Publish an entire selection so the app cannot consume a partial one.
     static func publish(_ transfer: Transfer, choice: Choice?, to box: Box = .handIn) throws {
         guard let transfers = folder(for: box) else { throw CocoaError(.fileNoSuchFile) }
-        let id = UUID().uuidString
-        let staging = transfers.appendingPathComponent(".\(id)", isDirectory: true)
-        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: staging) }
-        for file in transfer.files {
-            try FileManager.default.copyItem(at: file.url(in: transfer.folder), to: file.url(in: staging))
-        }
         let handoff = try JSONEncoder().encode(Handoff(files: transfer.files, choice: choice))
-        try handoff.write(to: staging.appendingPathComponent("handoff.json"))
-        try FileManager.default.moveItem(at: staging, to: transfers.appendingPathComponent(id, isDirectory: true))
+        try handoff.write(to: transfer.folder.appendingPathComponent("handoff.json"), options: .atomic)
+        try FileManager.default.moveItem(at: transfer.folder, to: transfers.appendingPathComponent(UUID().uuidString))
     }
 
     static func take(from box: Box = .handIn) -> Transfer? {

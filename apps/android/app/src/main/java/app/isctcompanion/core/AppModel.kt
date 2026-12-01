@@ -215,17 +215,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         }
     }
 
-    /** One job from the campus print screen (`CampusPrintActivity`): Core
-     * verifies the student ID it is billed to, keeps the chosen pages, sends
-     * the PDF and words how it ended. The session opens here if it has not
-     * (the screen opens from the share sheet). `null` when there is no
-     * session to print with. */
-    suspend fun campusPrint(document: ByteArray, job: CampusPrintJob): CampusPrintReport? {
-        start()
-        val session = session ?: return null
-        return (withContext(Dispatchers.IO) { session.campusPrint(document, job) }.value() as? OperationResult.CampusPrint)?.report
-    }
-
     /** Whether a print would go through now, for the app's own print screen
      * (`CampusPrintActivity`) as it opens and when the person checks again:
      * Core verifies the student ID and tries the printer. `null` when there

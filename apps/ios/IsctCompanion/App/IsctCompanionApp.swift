@@ -220,19 +220,14 @@ struct RootView: View {
             }
             // The campus print screen, for a reader's print button and the
             // share sheet's "Print via campus printer".
-            .environment(\.openCampusPrint) { url, name in openPrint(CampusPrintRequest(url: url, name: name)) }
+            .environment(\.openCampusPrint) { printRequest = $0 }
             .sheet(item: $printRequest) { request in
                 CampusPrintScreen(request: request)
-                    .onDisappear {
-                        // A send still running reads the file first.
-                        if case .sending = CampusPrintRun.shared.state { return }
-                        request.transfer?.discard()
-                    }
             }
             // How a print ended, when it ended off the print screen.
             .alert(unseenPrint?.title ?? "", isPresented: Binding(
                 get: { unseenPrint != nil },
-                set: { if !$0 { CampusPrintRun.shared.unseen = nil } }
+                set: { if !$0, let ended = unseenPrint { CampusPrintRun.shared.acknowledge(model, id: ended.id) } }
             )) {
                 Button(t("common.done"), role: .cancel) {}
             } message: {
@@ -261,19 +256,13 @@ struct RootView: View {
     /// print screen is open.
     private func takeSharedPrint() {
         guard printRequest == nil, let shared = CampusPrintRequest.shared() else { return }
-        openPrint(shared)
+        printRequest = shared
     }
 
     /// A send that ended off the print screen, as its title and words.
-    private var unseenPrint: (title: String, message: String)? {
-        guard case let .ended(title, _, message)? = CampusPrintRun.shared.unseen else { return nil }
-        return (title, message)
-    }
-
-    private func openPrint(_ request: CampusPrintRequest) {
-        CampusPrintRun.shared.forget()
-        CampusPrintRun.shared.unseen = nil
-        printRequest = request
+    private var unseenPrint: (id: UInt64, title: String, message: String)? {
+        guard printRequest == nil, case let .ended(id, title, report) = CampusPrintRun.shared.state else { return nil }
+        return (id, title, CampusPrintRun.text(report.message))
     }
 
     @ViewBuilder

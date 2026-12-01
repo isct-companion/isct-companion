@@ -14,7 +14,7 @@ final class PrintViewController: UIViewController {
         started = true
         Task {
             do {
-                if let transfer = try await ExtensionInput.transfer(extensionContext) {
+                if let transfer = try await ExtensionInput.transfer(extensionContext, to: .print) {
                     defer { transfer.discard() }
                     try SharedInbox.publish(transfer, choice: nil, to: .print)
                 }
