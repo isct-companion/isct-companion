@@ -1,0 +1,30 @@
+name: Monthly dependency report
+
+on:
+  schedule:
+    - cron: '17 0 1 * *' # The first of each month at 09:17 in Japan.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '^24.22.3'
+      - name: Look up available dependency updates
+        env:
+          RENOVATE_CONFIG_FILE: scripts/checks/dependency-report.config.mjs
+          RENOVATE_REPORT_TYPE: file
+          RENOVATE_REPORT_PATH: ${{ runner.temp }}/dependencies.json
+          RENOVATE_GITHUB_COM_TOKEN: ${{ github.token }}
+        run: npm exec --yes --package=renovate@45.6.6 -- renovate
+      - name: Publish the dependency report
+        run: node scripts/checks/dependency-report.mjs "$RUNNER_TEMP/dependencies.json" >> "$GITHUB_STEP_SUMMARY"

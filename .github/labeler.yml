@@ -253,7 +253,7 @@ area:design-system:
 
 area:ci:
   - changed-files:
-      - any-glob-to-any-file: ['.github/{actions,workflows}/**', .github/*label*.yml, .github/dependabot.yml, scripts/checks/**]
+      - any-glob-to-any-file: ['.github/{actions,workflows}/**', .github/*label*.yml, scripts/checks/**]
 
 area:release:
   - changed-files:

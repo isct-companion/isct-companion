@@ -3,8 +3,8 @@ name: androidx.pdf watch
 # Android shows PDFs on the platform's PdfRenderer with the app's own reader
 # (design/FileViewers.kt, PdfReader) because androidx.pdf was a beta: its
 # sandboxed service failed to start in the app and its page scroller needed
-# library internals overridden. Dependabot cannot watch a dependency the
-# build no longer declares, so this checks Google's Maven each month and
+# library internals overridden. The monthly dependency report scans packages
+# declared in the build, so this checks Google's Maven for androidx.pdf and
 # opens one issue when a stable release (no -alpha, -beta or -rc) is out.
 on:
   schedule:
