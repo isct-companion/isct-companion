@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * First-run guidance, as desktop's `components/guide.tsx`: one welcome sheet,
@@ -70,8 +69,8 @@ object Guide {
 
 /** Shows `title` (and `text`, if any) once, after the welcome sheet is done, until
  * "Got it". Strings are iOS `Design/Guide.swift`'s, so all shells share them.
- * A tip with no `text` is one line with a close button, for a page whose
- * content needs the height (the timetable). */
+ * A tip with no `text` is the title beside a close button, with no "Got it"
+ * row, for a page whose content needs the height (the timetable). */
 @Composable
 fun GuideTip(id: String, title: String, text: String? = null, modifier: Modifier = Modifier) {
     if (!Guide.shows(id)) return
@@ -84,9 +83,10 @@ fun GuideTip(id: String, title: String, text: String? = null, modifier: Modifier
                 .padding(start = Theme.space8),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The whole hint wraps, as iOS's and desktop's popovers show it.
             Text(
                 t(title), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(vertical = Theme.space6),
             )
             IconButton(onClick = { Guide.dismiss(id) }) {
                 Icon(Icons.Rounded.Close, t("common.close"), tint = Theme.colors.muted)
