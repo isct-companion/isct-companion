@@ -176,11 +176,50 @@ seed the WebView before navigating when a fresh identity is writable.
 Background sign-in logs success before finishing local credential and session
 storage work, and an active sign-in can keep the identity unavailable to the
 WebView. This trace does not report the first seed decision or its result.
-Record that decision and the time until the identity becomes writable in the
-development diagnostics before attributing the detour to that window or
-adding a wait to normal opens. [Early write and recovery](../../crates/app-core/src/school_browser/engine/operation.rs)
+The one-off experiment below captured that decision in a new post-reset visit. [Early write and recovery](../../crates/app-core/src/school_browser/engine/operation.rs)
 · [Web identity availability](../../crates/app-core/src/school_session/mod.rs)
 · [Sign-in completion](../../crates/app-core/src/school_session/identity.rs)
+
+### One-off test of the first identity write after reset
+
+On December 1 at 18:50 JST the same development app ran the Settings
+school-cache reset once, with website sign-out on and download removal off.
+The MCP client requested LMS home as soon as the existing Science sign-in
+success message appeared. This deliberately sampled the boundary between
+successful school authentication and the end of the local sign-in operation.
+
+| JST | Observation |
+|---|---|
+| 18:50:19.131 | Website clearing and session reset had finished. |
+| 18:50:22.061 | Core recorded that the school accepted the Science identity. |
+| 18:50:22.070 | MCP queued LMS home (operation 4). |
+| 18:50:22.116 | Core found a recently verified identity. Account state was still `SigningIn`, so the first navigation proceeded without attempting a WebView identity write. |
+| 18:50:22.124 | The local Science sign-in operation finished. |
+| 18:50:22.870 | After reaching the sign-in page, Core found the recent identity with account state `Normal` and admitted the write. |
+| 18:50:22.899 | Write succeeded and Core dispatched the LMS target again. |
+| 18:50:29.177 | The native LMS page was visible. |
+
+The local eligibility check missed sign-in completion by **8 ms**. The first
+dispatch to preparation after the sign-in landing took **754 ms** on the
+operation clock. This reproduces a specific reason for the extra trip after a
+reset. The original manual visit had no first-write decision trace, and this
+deliberately timed run does not establish how often clicks encounter the window.
+For comparison, on ordinary restart at 18:49 the same probe found **no recent
+verified identity** on the first check; that is a different reason for skipping
+the initial write.
+
+This visit took **7.107 s** from MCP acceptance, including **6.278 s** after the
+second dispatch. The native handoff document alone took **4.435 s** from its
+start callback to finish, about 71% of that second interval. The final LMS
+document reported first paint at 1.007 s and load at 1.479 s from its own
+navigation start. The handoff measurement localizes the wait to an intermediate
+document; it does not separate server, network and browser time within it.
+Treating the first-write window alone would leave the longer handoff unchanged
+in this sample if the school's path and latency remained the same.
+
+The temporary identity-decision traces and the one-shot reset invocation were
+removed after this measurement. The existing development-only navigation
+timings supplied the handoff and final-page measurements.
 
 ## Where the wait comes from
 
