@@ -62,11 +62,12 @@ struct TimetableHeader: View {
             .background(Theme.accentSoft, in: Capsule())
     }
 
-    /// "2026年度 · 3Q 第 2 週", from Core's week list; between quarters, 休み.
+    /// "3Q 第 2 週", from Core's week list; between quarters, 休み. The year
+    /// shows only for a week the calendar does not name, so the chip is never
+    /// empty; the picker's title names the year.
     private func chipTitle(_ week: TimetableWeek?) -> String {
         guard let year else { return t("common.timetable") }
-        let label = week.flatMap { WeekPicker.label($0, in: year) }
-        return [t("timetable.academicYear", ["year": String(year.year)]), label].compactMap { $0 }.joined(separator: " · ")
+        return week.flatMap { WeekPicker.label($0, in: year) } ?? t("timetable.academicYear", ["year": String(year.year)])
     }
 
     private var actions: some View {
