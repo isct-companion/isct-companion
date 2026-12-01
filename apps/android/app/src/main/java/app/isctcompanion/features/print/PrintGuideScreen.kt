@@ -102,8 +102,8 @@ fun PrintGuideScreen() {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Theme.radiusSurface))
                     .background(Theme.colors.warnSoft)
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(Theme.space8),
+                horizontalArrangement = Arrangement.spacedBy(Theme.space5),
             ) {
                 Icon(Icons.Rounded.Info, null, tint = Theme.colors.warn, modifier = Modifier.size(20.dp))
                 Text(t("campusPrint.guide.formats"), fontSize = 14.sp, lineHeight = 21.sp, color = Theme.colors.ink)
@@ -120,10 +120,10 @@ private fun Way(icon: ImageVector, title: String, content: @Composable ColumnSco
             .fillMaxWidth()
             .clip(RoundedCornerShape(Theme.radiusSurface))
             .background(Theme.colors.surface)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(Theme.space8),
+        verticalArrangement = Arrangement.spacedBy(Theme.space5),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space6)) {
             Box(
                 Modifier
                     .size(40.dp)

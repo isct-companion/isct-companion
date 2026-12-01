@@ -3,20 +3,8 @@ package app.isctcompanion
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Color as AndroidColor
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.pdf.PdfDocument
-import android.graphics.pdf.PdfRenderer
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
-import android.os.ParcelFileDescriptor
-import android.provider.OpenableColumns
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -69,12 +57,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -99,7 +87,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.isctcompanion.core.CampusPrintColor
 import app.isctcompanion.core.CampusPrintJob
-import app.isctcompanion.core.CampusPrintPaper
 import app.isctcompanion.core.campusPrintSelection
 import app.isctcompanion.core.CampusPrintMedia
 import app.isctcompanion.core.CampusPrintProgress
@@ -109,15 +96,10 @@ import app.isctcompanion.core.campusPrinterCapabilities
 import app.isctcompanion.design.IsctTheme
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import java.io.ByteArrayOutputStream
-import java.io.Closeable
 import java.io.File
-import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -135,21 +117,21 @@ import kotlinx.coroutines.withContext
  * The shared file is copied into the cache first: the sender's read grant
  * ends with this activity, and the thumbnails and the send read it later.
  */
-class CampusPrintActivity : ComponentActivity() {
+open class CampusPrintActivity : ComponentActivity() {
+    protected open val readerFile: File? get() = null
+    protected open val readerName: String? get() = null
     private val model get() = (application as IsctApplication).model
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // A file one of the app's readers handed over, or one shared in.
-        val handed = handOver.takeIf { it != null && intent.getStringExtra(EXTRA_HAND_OVER) == it.token }
-        val uri = sharedUri(intent)?.takeIf {
+        val uri = if (readerFile != null) null else sharedUri(intent)?.takeIf {
             it.scheme == "content" && it.authority?.substringAfterLast('@') != "${packageName}.files" &&
                 checkUriPermission(it, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
         }
         setContent {
             IsctTheme(model.records.settings.optString("theme").ifEmpty { "warm" }) {
-                PrintScreen(uri, handed?.file, handed?.name, onClose = ::finish)
+                PrintScreen(uri, readerFile, readerName, onClose = ::finish)
             }
         }
     }
@@ -170,34 +152,19 @@ class CampusPrintActivity : ComponentActivity() {
             ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
             ?: intent.data
 
-    /** A file the app holds, named for the person; [token] proves the
-     * screen was opened by [print], not by another app naming one of the
-     * app's own files. */
-    private class HandOver(val file: File, val name: String, val token: String)
-
     companion object {
-        private const val EXTRA_HAND_OVER = "app.isctcompanion.print.HAND_OVER"
-
-        @Volatile
-        private var handOver: HandOver? = null
-
-        /** The print screen on a file one of the app's readers shows: the
-         * reader's print button. */
         fun print(context: Context, file: File, name: String) {
-            val token = java.util.UUID.randomUUID().toString()
-            handOver = HandOver(file, name, token)
-            context.startActivity(Intent(context, CampusPrintActivity::class.java).putExtra(EXTRA_HAND_OVER, token))
+            context.startActivity(Intent(context, ReaderPrintActivity::class.java)
+                .putExtra(Intent.EXTRA_STREAM, file.path).putExtra(Intent.EXTRA_TITLE, name))
         }
     }
 }
 
-/** A document larger than Core takes (`maxDocumentBytes`): not read whole,
- * and not sent. */
-internal class DocumentTooLarge : IOException()
-
-/** The most Core sends in one job. */
-private fun maxDocumentBytes(): Long =
-    campusPrinterCapabilities().maxDocumentBytes.toLong()
+/** Only the non-exported activity accepts a path in the app's own storage. */
+class ReaderPrintActivity : CampusPrintActivity() {
+    override val readerFile get() = intent.getStringExtra(Intent.EXTRA_STREAM)?.let(::File)
+    override val readerName get() = intent.getStringExtra(Intent.EXTRA_TITLE)
+}
 
 /** Core's words for a document past its limit. */
 private fun tooLargeText(): String = t("campusPrint.notice.tooLarge", "megabytes" to maxDocumentBytes() / (1024 * 1024))
@@ -205,194 +172,6 @@ private fun tooLargeText(): String = t("campusPrint.notice.tooLarge", "megabytes
 /** Core's words for how a print ended or why it would not go through. */
 internal fun text(message: CampusPrintMessage): String =
     t(message.key, *message.args.map { (name, value) -> Pair<String, Any>(name, value) }.toTypedArray())
-
-// ---- The shared document ----
-
-/** The shared file, copied into the cache. [pages] is 0 when a PDF's pages
- * cannot be counted (one locked with a password): it prints whole. */
-private class SharedDocument(
-    val file: File, val name: String, val isPdf: Boolean, val pages: Int, val landscape: Boolean,
-    private val temporary: Boolean,
-) {
-    // The screen and a reader on Rust's blocking pool may overlap.
-    private var owners = 1
-    @Synchronized fun retain() { owners++ }
-    @Synchronized fun release() {
-        owners--
-        if (temporary && owners == 0) file.delete()
-    }
-}
-
-private sealed interface Loaded {
-    data object Loading : Loaded
-    data class Ready(val document: SharedDocument) : Loaded
-    data object Unsupported : Loaded
-    data object TooLarge : Loaded
-}
-
-private fun load(context: Context, uri: Uri?, localFile: File?, given: String?): Loaded {
-    var temporary: File? = null
-    try {
-        val file = localFile ?: run {
-            if (uri == null) return Loaded.Unsupported
-            val root = File(context.cacheDir, "print-share").apply { mkdirs() }
-            root.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY_MS }?.forEach { it.deleteRecursively() }
-            val copy = File.createTempFile("print-", null, root)
-            temporary = copy
-            val limit = maxDocumentBytes()
-            val source = context.contentResolver.openInputStream(uri) ?: return Loaded.Unsupported
-            source.use { input ->
-                copy.outputStream().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var remaining = limit
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        remaining -= count
-                        if (remaining < 0) return Loaded.TooLarge
-                        output.write(buffer, 0, count)
-                    }
-                }
-            }
-            copy
-        }
-        val name = given ?: uri?.let {
-            context.contentResolver.query(it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
-            }
-        } ?: "document"
-        val document = if (isPdf(file)) {
-            val pages = runCatching {
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-                    PdfRenderer(descriptor).use { it.pageCount }
-                }
-            }.getOrDefault(0)
-            SharedDocument(file, name, true, pages, false, temporary != null)
-        } else {
-            val size = imageSize(file) ?: return Loaded.Unsupported
-            SharedDocument(file, name, false, 1, size.first > size.second, temporary != null)
-        }
-        temporary = null
-        return Loaded.Ready(document)
-    } catch (error: Exception) {
-        Log.w("isct-print", "Could not read the shared document", error)
-        return Loaded.Unsupported
-    } finally {
-        temporary?.delete()
-    }
-}
-
-private fun isPdf(file: File): Boolean = file.inputStream().use { input ->
-    val head = ByteArray(1024)
-    val read = input.read(head).coerceAtLeast(0)
-    String(head, 0, read, Charsets.ISO_8859_1).contains("%PDF-")
-}
-
-/** An image's size as shown (EXIF rotation applied); `null` if not an image. */
-private fun imageSize(file: File): Pair<Int, Int>? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    return if (rotation(file) % 180 == 0) bounds.outWidth to bounds.outHeight else bounds.outHeight to bounds.outWidth
-}
-
-private fun rotation(file: File): Int = try {
-    when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> 90
-        ExifInterface.ORIENTATION_ROTATE_180 -> 180
-        ExifInterface.ORIENTATION_ROTATE_270 -> 270
-        else -> 0
-    }
-} catch (_: IOException) {
-    0
-}
-
-/** The image at most [maxSide] pixels on its longer side, upright and
- * then turned [turn] degrees clockwise more. */
-private fun decodeUpright(file: File, maxSide: Int, turn: Int = 0): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    var sample = 1
-    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-    val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-    val degrees = (rotation(file) + turn) % 360
-    if (degrees == 0) return decoded
-    val turned = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
-    if (turned !== decoded) decoded.recycle()
-    return turned
-}
-
-/** How an image is put on its page: the paper, which way the page lies,
- * and how far the person turned the image. */
-private data class ImageLayout(val paper: CampusPrintPaper, val landscape: Boolean, val turn: Int) {
-    /** The page in points. */
-    val page: Pair<Int, Int>
-        get() {
-            return if (landscape) paper.heightPoints to paper.widthPoints else paper.widthPoints to paper.heightPoints
-        }
-}
-
-/** The bytes to send: a PDF as it is, read at most one byte past Core's
- * limit so a larger one is refused ([DocumentTooLarge]) without being read
- * whole; an image as [layout] puts it, as large as fits inside the
- * printer's margin and centred. */
-private fun documentBytes(document: SharedDocument, layout: ImageLayout, marginMils: Int): ByteArray? {
-    if (document.isPdf) {
-        val limit = maxDocumentBytes()
-        val bytes = document.file.inputStream().use { input -> input.readNBytes((limit + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
-        if (bytes.size > limit) throw DocumentTooLarge()
-        return bytes
-    }
-    val bitmap = decodeUpright(document.file, MAX_PHOTO_SIDE, layout.turn) ?: return null
-    val (pageWidth, pageHeight) = layout.page
-    val margin = marginMils * 72f / 1000f
-    val pdf = PdfDocument()
-    try {
-        val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())
-        val scale = min((pageWidth - 2 * margin) / bitmap.width, (pageHeight - 2 * margin) / bitmap.height)
-        val drawnWidth = bitmap.width * scale
-        val drawnHeight = bitmap.height * scale
-        val left = (pageWidth - drawnWidth) / 2
-        val top = (pageHeight - drawnHeight) / 2
-        page.canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawnWidth, top + drawnHeight), Paint(Paint.FILTER_BITMAP_FLAG))
-        pdf.finishPage(page)
-        return ByteArrayOutputStream().also { pdf.writeTo(it) }.toByteArray()
-    } finally {
-        pdf.close()
-        bitmap.recycle()
-    }
-}
-
-/** Page pictures for the thumbnails, drawn one at a time (a renderer
- * keeps one page open) off the main thread. */
-private class Thumbnails(private val document: SharedDocument) : Closeable {
-    private val lock = Mutex()
-    private var descriptor: ParcelFileDescriptor? = null
-    private var renderer: PdfRenderer? = null
-
-    suspend fun page(index: Int, widthPx: Int): ImageBitmap? = lock.withLock {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val open = renderer ?: ParcelFileDescriptor.open(document.file, ParcelFileDescriptor.MODE_READ_ONLY).let { opened ->
-                    descriptor = opened
-                    PdfRenderer(opened).also { renderer = it }
-                }
-                open.openPage(index).use { page ->
-                    val heightPx = (widthPx.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
-                    val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
-                    bitmap.eraseColor(AndroidColor.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    bitmap.asImageBitmap()
-                }
-            }.getOrNull()
-        }
-    }
-
-    override fun close() {
-        runCatching { renderer?.close() }
-        runCatching { descriptor?.close() }
-    }
-}
 
 // ---- The screen ----
 
@@ -407,14 +186,14 @@ private fun PrintScreen(uri: Uri?, localFile: File?, name: String?, onClose: () 
     val context = LocalContext.current
     val app = context.applicationContext as IsctApplication
     val run by CampusPrintRun.state.collectAsState()
-    val loaded by produceState<Loaded>(Loaded.Loading, uri, localFile) {
-        var opened: Loaded? = null
+    val loaded by produceState<LoadedPrintDocument>(LoadedPrintDocument.Loading, uri, localFile) {
+        var opened: LoadedPrintDocument? = null
         try {
-            withContext(Dispatchers.IO) { opened = load(context, uri, localFile, name) }
-            value = opened ?: Loaded.Unsupported
+            withContext(Dispatchers.IO) { opened = loadPrintDocument(context, uri, localFile, name) }
+            value = opened ?: LoadedPrintDocument.Unsupported
             awaitDispose {}
         } finally {
-            (opened as? Loaded.Ready)?.document?.release()
+            (opened as? LoadedPrintDocument.Ready)?.document?.release()
         }
     }
     fun close() {
@@ -432,12 +211,12 @@ private fun PrintScreen(uri: Uri?, localFile: File?, name: String?, onClose: () 
             is CampusPrintProgress.Sending -> SendingView(current.title, onClose)
             is CampusPrintProgress.Ended -> EndedView(current, ::close, onAgain = { CampusPrintRun.acknowledge(app.model, current.id) })
             CampusPrintProgress.Idle -> when (val document = loaded) {
-                Loaded.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                LoadedPrintDocument.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Theme.colors.accent)
                 }
-                Loaded.TooLarge -> Message(Icons.Rounded.ErrorOutline, tooLargeText(), Theme.colors.warn)
-                Loaded.Unsupported -> Message(Icons.Rounded.ErrorOutline, t("campusPrint.screen.otherFiles"), Theme.colors.warn)
-                is Loaded.Ready -> SettingsView(app, document.document)
+                LoadedPrintDocument.TooLarge -> Message(Icons.Rounded.ErrorOutline, tooLargeText(), Theme.colors.warn)
+                LoadedPrintDocument.Unsupported -> Message(Icons.Rounded.ErrorOutline, t("campusPrint.screen.otherFiles"), Theme.colors.warn)
+                is LoadedPrintDocument.Ready -> SettingsView(app, document.document)
             }
         }
     }
@@ -449,7 +228,7 @@ private fun TopBar(onClose: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = Theme.space2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose) {
@@ -470,7 +249,7 @@ private fun TopBar(onClose: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocument) {
+private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocument) {
     val capabilities = remember { campusPrinterCapabilities() }
     val maxCopies = capabilities.maxCopies.toInt()
     val total = document.pages
@@ -520,12 +299,12 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocum
             .weight(1f)
             .verticalScroll(rememberScrollState())
             .padding(start = Theme.gutter, end = Theme.gutter, bottom = Theme.gutter),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Theme.space6),
     ) {
         StatusLine(check, onCheckAgain = { checkRound++ })
 
         Panel {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space6)) {
                 Box(
                     Modifier
                         .size(44.dp)
@@ -535,7 +314,7 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocum
                 ) {
                     Icon(Icons.Rounded.Description, contentDescription = null, tint = Theme.colors.accent)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
                     Text(document.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (canChoose) {
                         Text(t("campusPrint.screen.allPages", "count" to total), fontSize = 13.sp, color = Theme.colors.muted)
@@ -570,7 +349,7 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocum
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(role = Role.Button) { choosing = false }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                .padding(horizontal = Theme.space4, vertical = Theme.space5),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Theme.colors.accent,
@@ -660,7 +439,7 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: SharedDocum
 
         Text(
             t("campusPrint.screen.rules"),
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = Theme.space2),
             fontSize = 12.sp,
             lineHeight = 18.sp,
             color = Theme.colors.muted,
@@ -709,10 +488,10 @@ private fun StatusLine(check: PrinterCheck, onCheckAgain: () -> Unit) {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Theme.radiusSurface))
                 .background(Theme.colors.warnSoft)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(Theme.space8),
+            verticalArrangement = Arrangement.spacedBy(Theme.space5),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space5)) {
                 Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Theme.colors.warn)
                 Text(check.message, fontSize = 14.sp, lineHeight = 21.sp, color = Theme.colors.ink, modifier = Modifier.weight(1f))
             }
@@ -721,9 +500,9 @@ private fun StatusLine(check: PrinterCheck, onCheckAgain: () -> Unit) {
                     .clip(RoundedCornerShape(Theme.radiusControl))
                     .clickable(role = Role.Button, onClick = onCheckAgain)
                     .background(Theme.colors.surface)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = Theme.space7, vertical = Theme.space5),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(Theme.space3),
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Theme.colors.accent, modifier = Modifier.size(18.dp))
                 Text(t("tools.checkAgain"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Theme.colors.accent)
@@ -735,7 +514,7 @@ private fun StatusLine(check: PrinterCheck, onCheckAgain: () -> Unit) {
 /** The image's page as it will print: the paper the way it lies, the
  * printer's margin, the image fitted inside; and a button to turn it. */
 @Composable
-private fun ImagePage(document: SharedDocument, layout: ImageLayout, marginMils: Int, onTurn: () -> Unit) {
+private fun ImagePage(document: PrintDocument, layout: ImageLayout, marginMils: Int, onTurn: () -> Unit) {
     val picture by produceState<ImageBitmap?>(null, document.file, layout.turn) {
         value = withContext(Dispatchers.IO) {
             runCatching { decodeUpright(document.file, PREVIEW_SIDE, layout.turn)?.asImageBitmap() }.getOrNull()
@@ -748,7 +527,7 @@ private fun ImagePage(document: SharedDocument, layout: ImageLayout, marginMils:
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(Theme.space8, Alignment.CenterHorizontally),
     ) {
         Box(
             Modifier
@@ -762,7 +541,7 @@ private fun ImagePage(document: SharedDocument, layout: ImageLayout, marginMils:
         ) {
             picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
             RoundIcon(Icons.Rounded.RotateRight, onTurn, t("campusPrint.screen.rotate"))
             Text(t("campusPrint.screen.rotate"), fontSize = 12.sp, color = Theme.colors.muted)
         }
@@ -770,11 +549,11 @@ private fun ImagePage(document: SharedDocument, layout: ImageLayout, marginMils:
 }
 
 @Composable
-private fun PageStrip(document: SharedDocument, chosen: Set<Int>?, enabled: Boolean, onToggle: (Int) -> Unit) {
+private fun PageStrip(document: PrintDocument, chosen: Set<Int>?, enabled: Boolean, onToggle: (Int) -> Unit) {
     val thumbnails = remember(document.file) { Thumbnails(document) }
     DisposableEffect(thumbnails) { onDispose { thumbnails.close() } }
     val widthPx = with(LocalDensity.current) { THUMB_WIDTH.roundToPx() }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
         items((1..max(document.pages, 1)).toList(), key = { it }) { number ->
             val picture by produceState<ImageBitmap?>(null, number) { value = thumbnails.page(number - 1, widthPx) }
             val on = chosen == null || number in chosen
@@ -785,9 +564,9 @@ private fun PageStrip(document: SharedDocument, chosen: Set<Int>?, enabled: Bool
                     .alpha(if (on) 1f else 0.45f)
                     .toggleable(value = marked, enabled = enabled, role = Role.Checkbox) { onToggle(number) }
                     .semantics { contentDescription = label }
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = Theme.space2),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(Theme.space2),
             ) {
                 // The page sits low and left in a box a badge's half larger,
                 // so the check mark on its corner is drawn whole.
@@ -802,7 +581,7 @@ private fun PageStrip(document: SharedDocument, chosen: Set<Int>?, enabled: Bool
                             .border(if (marked) 2.dp else 1.dp, if (marked) Theme.colors.accent else Theme.colors.line, shape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(2.dp)) }
+                        picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(Theme.space1)) }
                     }
                     if (marked) {
                         Box(
@@ -836,10 +615,10 @@ private fun ColumnScope.SendingView(title: String, onClose: () -> Unit) {
         Modifier
             .weight(1f)
             .padding(horizontal = Theme.gutter),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Theme.space6),
     ) {
         Panel {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space6)) {
                 CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp, color = Theme.colors.accent)
                 Text(t("campusPrint.window.sending"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Theme.colors.ink)
             }
@@ -847,7 +626,7 @@ private fun ColumnScope.SendingView(title: String, onClose: () -> Unit) {
         }
         Text(
             t("campusPrint.screen.leaveNote"),
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = Theme.space2),
             fontSize = 13.sp,
             lineHeight = 19.sp,
             color = Theme.colors.muted,
@@ -865,9 +644,9 @@ private fun ColumnScope.EndedView(ended: CampusPrintProgress.Ended, onClose: () 
             .weight(1f)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = Theme.space10, vertical = Theme.space11),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Theme.space8),
     ) {
         Box(
             Modifier
@@ -897,9 +676,9 @@ private fun Message(icon: ImageVector, message: String, tint: Color) {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(32.dp),
+            .padding(Theme.space11),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(Theme.space8, Alignment.CenterVertically),
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(44.dp))
         Text(message, fontSize = 15.sp, lineHeight = 22.sp, color = Theme.colors.ink, textAlign = TextAlign.Center)
@@ -915,8 +694,8 @@ private fun Panel(padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Un
             .fillMaxWidth()
             .clip(RoundedCornerShape(Theme.radiusSurface))
             .background(Theme.colors.surface)
-            .padding(horizontal = 16.dp, vertical = padding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = Theme.space8, vertical = padding),
+        verticalArrangement = Arrangement.spacedBy(Theme.space6),
         content = content,
     )
 }
@@ -927,9 +706,9 @@ private fun Pill(background: Color, ink: Color, content: @Composable () -> Unit)
         Modifier
             .clip(RoundedCornerShape(Theme.radiusControl))
             .background(background)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = Theme.space6, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
     ) {
         content()
     }
@@ -944,7 +723,7 @@ private fun OptionRow(label: String, inline: Boolean = false, last: Boolean = fa
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = Theme.space4),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(label, modifier = Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
@@ -954,8 +733,8 @@ private fun OptionRow(label: String, inline: Boolean = false, last: Boolean = fa
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(vertical = Theme.space6),
+                verticalArrangement = Arrangement.spacedBy(Theme.space5),
             ) {
                 Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
                 content()
@@ -980,9 +759,9 @@ private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect:
             .fillMaxWidth()
             .clip(track)
             .background(Theme.colors.line)
-            .padding(2.dp)
+            .padding(Theme.space1)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(Theme.space1),
     ) {
         options.forEach { (value, label) ->
             val on = value == selected
@@ -1003,7 +782,7 @@ private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect:
                     color = if (on) Theme.colors.ink else Theme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 6.dp),
+                    modifier = Modifier.padding(horizontal = Theme.space3),
                 )
             }
         }
@@ -1012,7 +791,7 @@ private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect:
 
 @Composable
 private fun Stepper(value: Int, onLess: () -> Unit, onMore: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space2)) {
         RoundIcon(Icons.Rounded.Remove, onLess)
         Text(
             "$value",
@@ -1047,8 +826,8 @@ private fun BottomBar(summary: String, plain: Boolean = false, content: @Composa
         Modifier
             .fillMaxWidth()
             .background(if (plain) Theme.colors.bg else Theme.colors.surface)
-            .padding(start = Theme.gutter, end = Theme.gutter, top = 10.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(start = Theme.gutter, end = Theme.gutter, top = Theme.space5, bottom = Theme.space6),
+        verticalArrangement = Arrangement.spacedBy(Theme.space5),
     ) {
         if (summary.isNotEmpty()) {
             Text(summary, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 13.sp, color = Theme.colors.muted)
@@ -1097,6 +876,4 @@ private fun SecondaryButton(label: String, onClick: () -> Unit) {
 private val THUMB_WIDTH = 52.dp
 private val THUMB_HEIGHT = 72.dp
 private val BADGE = 18.dp
-private const val DAY_MS = 24 * 60 * 60 * 1000L
-private const val MAX_PHOTO_SIDE = 4000
 private const val PREVIEW_SIDE = 800

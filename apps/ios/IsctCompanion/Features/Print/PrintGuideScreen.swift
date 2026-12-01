@@ -26,7 +26,7 @@ struct PrintGuideScreen: View {
                         Label(t("campusPrint.guide.pickButton"), systemImage: "folder")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, Theme.space3)
                     }
                     .buttonStyle(.borderedProminent)
                     .padding(.top, Theme.space2)
@@ -37,7 +37,7 @@ struct PrintGuideScreen: View {
                     Image(systemName: "info.circle.fill").foregroundStyle(Theme.warn)
                 }
                 .font(.subheadline)
-                .padding(16)
+                .padding(Theme.space8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.warnSoft, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
             }
@@ -54,8 +54,8 @@ struct PrintGuideScreen: View {
     }
 
     private func way(systemImage: String, title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.space5) {
+            HStack(spacing: Theme.space6) {
                 Image(systemName: systemImage)
                     .font(.title3)
                     .foregroundStyle(Theme.accent)
@@ -66,7 +66,7 @@ struct PrintGuideScreen: View {
             content()
                 .foregroundStyle(Theme.ink)
         }
-        .padding(16)
+        .padding(Theme.space8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
     }

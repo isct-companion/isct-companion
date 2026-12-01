@@ -6086,6 +6086,7 @@ checks:
       printer's billing. Page selection and the LPD and PJL bytes are tested
       in crates/adpt-printer/src/tests.
     covers:
+      - apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt
       - apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/print/PrintGuideScreen.kt

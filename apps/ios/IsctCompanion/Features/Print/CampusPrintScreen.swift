@@ -131,7 +131,7 @@ private struct PrintSettings: View {
             Section { status }
             Section {
                 Label {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.space1) {
                         Text(document.name).font(.headline).lineLimit(1)
                         if canChoose {
                             Text(t("campusPrint.screen.allPages", ["count": total]))
@@ -201,7 +201,7 @@ private struct PrintSettings: View {
     private var status: some View {
         switch check {
         case .checking:
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.space4) {
                 ProgressView()
                 Text(t("campusPrint.screen.checking")).foregroundStyle(Theme.muted)
             }
@@ -214,18 +214,18 @@ private struct PrintSettings: View {
             }
             .foregroundStyle(Theme.ok)
         case let .problem(message):
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Theme.space5) {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.warn)
                 Button(t("tools.checkAgain"), systemImage: "arrow.clockwise") { checkRound += 1 }
                     .buttonStyle(.bordered)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Theme.space2)
         }
     }
 
     private var pagesRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.space5) {
             Text(t("campusPrint.screen.pages"))
             Picker(t("campusPrint.screen.pages"), selection: $choosing) {
                 Text(t("campusPrint.screen.allPages", ["count": total])).tag(false)
@@ -249,11 +249,11 @@ private struct PrintSettings: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.space2)
     }
 
     private func option<Value: Hashable>(_ label: String, _ selection: Binding<Value>, _ choices: [(Value, String)]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.space5) {
             Text(label)
             Picker(label, selection: selection) {
                 ForEach(choices.indices, id: \.self) { index in
@@ -263,12 +263,12 @@ private struct PrintSettings: View {
             .pickerStyle(.segmented)
             .labelsHidden()
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.space2)
     }
 
     private func pageStrip(_ pdf: PDFDocument) -> some View {
         let chosen = selection()?.pages.map { Set($0.map(Int.init)) }
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: Theme.space3) {
             if canChoose {
                 HStack {
                     Text(choosing && chosen != nil
@@ -285,7 +285,7 @@ private struct PrintSettings: View {
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 10) {
+                LazyHStack(spacing: Theme.space5) {
                     ForEach(1...max(total, 1), id: \.self) { number in
                         let marked = choosing && (chosen?.contains(number) ?? false)
                         Button { toggle(number) } label: {
@@ -298,8 +298,8 @@ private struct PrintSettings: View {
                         .accessibilityAddTraits(marked ? .isSelected : [])
                     }
                 }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 4)
+                .padding(.vertical, Theme.space4)
+                .padding(.horizontal, Theme.space2)
             }
         }
     }
@@ -323,7 +323,7 @@ private struct PrintSettings: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.space5) {
             if tooLarge {
                 Text(t("campusPrint.notice.tooLarge", ["megabytes": maxBytes / (1024 * 1024)]))
                     .font(.footnote)
@@ -338,14 +338,14 @@ private struct PrintSettings: View {
                 Label(t("campusPrint.window.print"), systemImage: "printer")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, Theme.space3)
             }
             .buttonStyle(.borderedProminent)
             .disabled(blocked)
         }
         .padding(.horizontal, Theme.gutter)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
+        .padding(.top, Theme.space5)
+        .padding(.bottom, Theme.space3)
         .background(.bar)
     }
 
@@ -367,13 +367,13 @@ private struct PageThumb: View {
     @State private var picture: UIImage?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.space2) {
             ZStack(alignment: .topTrailing) {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(.white)
                     .overlay {
                         if let picture {
-                            Image(uiImage: picture).resizable().scaledToFit().padding(2)
+                            Image(uiImage: picture).resizable().scaledToFit().padding(Theme.space1)
                         }
                     }
                     .overlay {
@@ -417,7 +417,7 @@ private struct ImagePage: View {
         let height: CGFloat = layout.landscape ? 150 : 210
         let width = height * page.width / page.height
         let margin = width * (CGFloat(marginMils) * 72 / 1000) / page.width
-        HStack(spacing: 20) {
+        HStack(spacing: Theme.space9) {
             Spacer(minLength: 0)
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(.white)
@@ -433,7 +433,7 @@ private struct ImagePage: View {
                 .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                 .animation(.snappy, value: layout)
             Button(action: turn) {
-                VStack(spacing: 4) {
+                VStack(spacing: Theme.space2) {
                     Image(systemName: "rotate.right")
                         .font(.title3)
                         .frame(width: 44, height: 44)
@@ -444,7 +444,7 @@ private struct ImagePage: View {
             .buttonStyle(.plain)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Theme.space4)
         .task(id: layout.turns) {
             let (image, turns) = (image, layout.turns)
             preview = await Task.detached {
@@ -469,7 +469,7 @@ private struct SendingView: View {
                 .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             Spacer()
             Button(action: leave) {
-                Text(t("campusPrint.screen.inBackground")).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Text(t("campusPrint.screen.inBackground")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
             }
             .buttonStyle(.bordered)
         }
@@ -486,7 +486,7 @@ private struct EndedView: View {
     let again: () -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Theme.space8) {
             Spacer()
             Image(systemName: printed ? "checkmark" : "exclamationmark.triangle")
                 .font(.system(size: 40, weight: .semibold))
@@ -497,11 +497,11 @@ private struct EndedView: View {
             Text(title).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.center)
             Spacer()
             Button(action: done) {
-                Text(t("common.done")).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Text(t("common.done")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
             }
             .buttonStyle(.borderedProminent)
             Button(action: again) {
-                Text(t("campusPrint.screen.printAgain")).frame(maxWidth: .infinity).padding(.vertical, 6)
+                Text(t("campusPrint.screen.printAgain")).frame(maxWidth: .infinity).padding(.vertical, Theme.space3)
             }
             .buttonStyle(.bordered)
         }
