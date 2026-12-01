@@ -37,7 +37,7 @@ fn view(width: f64, height: f64, quarter_turns: usize) -> Viewport {
         }
     }
     let corners = corners.map(|(east, north)| at(east, north));
-    Viewport::new(corners).expect("a view with area")
+    Viewport::new(corners, ORIGIN).expect("a view with area")
 }
 
 #[test]
@@ -56,8 +56,15 @@ fn a_view_measures_along_its_own_sides_however_the_map_is_turned() {
     // A view inside one large building still meets it: no vertex of either
     // lies in the other's edges.
     assert!(view(20.0, 20.0, 1).meets(&square(0.0, 0.0, 300.0)));
+    // Collinear edges on separated boxes do not touch.
+    assert!(!segments_meet(
+        at(0.0, 0.0),
+        at(1.0, 0.0),
+        at(2.0, 0.0),
+        at(3.0, 0.0)
+    ));
     // A box with no width is no view.
-    assert!(Viewport::new([ORIGIN; 4]).is_none());
+    assert!(Viewport::new([ORIGIN; 4], ORIGIN).is_none());
 }
 
 #[test]

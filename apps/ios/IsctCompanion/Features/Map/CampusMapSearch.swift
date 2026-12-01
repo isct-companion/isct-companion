@@ -34,9 +34,9 @@ extension CampusMapScreen {
         .onTapGesture { if load.isReady { searchFocused = true } }
     }
 
-    func searchRow(_ result: CampusMapSearchResult) -> some View {
+    func searchRow(_ result: CampusMapSearchResult, from hash: String) -> some View {
         Button {
-            pick(result)
+            pick(result, from: hash)
         } label: {
             VStack(alignment: .leading, spacing: Theme.space1) {
                 Text(result.title)

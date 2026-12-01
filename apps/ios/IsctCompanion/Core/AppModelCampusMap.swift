@@ -7,11 +7,8 @@ extension AppModel {
 
     // MARK: Campus map
 
-    /// Whether Core's map knows a room string, or with `nil` whether a map
-    /// is stored at all; false (also before Core has the map's file) means
-    /// no map button. A failure also hides the button, but is not silent.
-    func campusMapHas(_ room: String?) async -> Bool {
-        if room?.isEmpty == true { return false }
+    /// Whether Core can place the course on the locally stored map.
+    func campusMapHas(_ room: String) async -> Bool {
         guard let session else { return false }
         do {
             guard case let .flag(known) = try await session.campusMapHas(room: room).value() else { return false }
@@ -43,10 +40,10 @@ extension AppModel {
 
     /// One intent on an open map page; `nil` when nothing drawn changed or
     /// the page is gone. A failure is logged: the page keeps its last scene.
-    func campusMapSend(_ page: UInt64, _ intent: CampusMapIntent) async -> CampusMapScene? {
+    func campusMapSend(_ page: UInt64, _ hash: String, _ intent: CampusMapIntent) async -> CampusMapScene? {
         guard let session else { return nil }
         do {
-            guard case let .campusMapScene(scene) = try await session.campusMapSend(page: page, intent: intent).value()
+            guard case let .campusMapScene(scene) = try await session.campusMapSend(page: page, dataHash: hash, intent: intent).value()
             else { return nil }
             return scene
         } catch {
@@ -57,10 +54,10 @@ extension AppModel {
 
     /// What a map search's text names; Core echoes the text so the page can
     /// drop answers to text since changed.
-    func campusMapSearch(_ query: String) async -> Result<CampusMapSearch, CampusMapFailure> {
+    func campusMapSearch(_ page: UInt64, _ query: String) async -> Result<CampusMapSearch, CampusMapFailure> {
         guard let session else { return .failure(CampusMapFailure(message: t("error.internal"))) }
         do {
-            guard case let .campusMapSearch(search) = try await session.campusMapSearch(query: query).value() else {
+            guard case let .campusMapSearch(search) = try await session.campusMapSearch(page: page, query: query).value() else {
                 return .failure(CampusMapFailure(message: t("error.internal")))
             }
             return .success(search)

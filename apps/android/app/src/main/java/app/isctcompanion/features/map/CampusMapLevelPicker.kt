@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.R
 import app.isctcompanion.core.CampusMapLevel
+import app.isctcompanion.design.LocalReducedMotion
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
@@ -50,9 +51,13 @@ internal fun LevelPicker(
 ) {
     val scroll = rememberScrollState()
     val cell = with(LocalDensity.current) { Control.roundToPx() }
-    LaunchedEffect(selected, levels.size) {
+    val reduceMotion = LocalReducedMotion.current
+    LaunchedEffect(selected, levels.size, reduceMotion) {
         val index = levels.indexOfFirst { it.id == selected }
-        if (index >= 0) scroll.animateScrollTo((index * cell - (scroll.viewportSize - cell) / 2).coerceAtLeast(0))
+        if (index >= 0) {
+            val offset = (index * cell - (scroll.viewportSize - cell) / 2).coerceAtLeast(0)
+            if (reduceMotion) scroll.scrollTo(offset) else scroll.animateScrollTo(offset)
+        }
     }
     Column(modifier.floating(RoundedCornerShape(Theme.radiusChip)).verticalScroll(scroll)) {
         for (level in levels) {
@@ -90,7 +95,7 @@ internal fun LevelPicker(
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)
-                            .padding(5.dp)
+                            .padding(Theme.space3)
                             .size(6.dp)
                             .clip(CircleShape)
                             .background(mark),
@@ -100,7 +105,7 @@ internal fun LevelPicker(
                     Icon(
                         painterResource(R.drawable.campus_map_entrance), null,
                         tint = if (level.street) mark else if (isSelected) Theme.colors.accentInk else Theme.colors.muted,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(3.dp).size(11.dp),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(Theme.space2).size(11.dp),
                     )
                 }
             }

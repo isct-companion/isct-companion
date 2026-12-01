@@ -136,13 +136,6 @@ pub(super) struct Building {
     /// building with no floors.
     pub(crate) street_level_id: Option<String>,
     pub(crate) entrances: Vec<Entrance>,
-    /// The maintainers marked the building's data complete: the map asks
-    /// for no more photos of it. Not in the published format 2, which is
-    /// frozen for the builds that read it (Isct-Data
-    /// `docs/campus-map-export.md`, "Versioning"); it arrives with the next
-    /// format, and this build reads it when present.
-    #[serde(default)]
-    pub complete: bool,
 }
 
 #[derive(Debug, Deserialize)]

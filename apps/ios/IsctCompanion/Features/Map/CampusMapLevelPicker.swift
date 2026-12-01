@@ -9,6 +9,7 @@ import SwiftUI
 /// no plan (the stack lists the ones between two that have one) is greyed
 /// and cannot be picked.
 struct LevelPicker: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let levels: [CampusMapLevel]
     let selected: String?
     let marked: String?
@@ -22,7 +23,7 @@ struct LevelPicker: View {
                 ScrollView(.vertical, showsIndicators: false) { column }
                     .onAppear { if let selected { proxy.scrollTo(selected, anchor: .center) } }
                     .onChange(of: selected) { _, id in
-                        if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                        if let id { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(id, anchor: .center) } }
                     }
             }
         }
@@ -54,7 +55,7 @@ struct LevelPicker: View {
                                 Circle()
                                     .fill(isSelected ? Theme.accentInk : Theme.accent)
                                     .frame(width: 6, height: 6)
-                                    .padding(5)
+                                    .padding(Theme.space3)
                                     .accessibilityHidden(true)
                             }
                         }
@@ -66,7 +67,7 @@ struct LevelPicker: View {
                                     .frame(width: 11, height: 11)
                                     .foregroundStyle(
                                         isSelected ? Theme.accentInk : level.street ? Theme.accent : Theme.muted)
-                                    .padding(3)
+                                    .padding(Theme.space2)
                                     .accessibilityHidden(true)
                             }
                         }

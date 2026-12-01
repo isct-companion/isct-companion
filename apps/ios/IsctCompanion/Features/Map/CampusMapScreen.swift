@@ -71,8 +71,6 @@ struct CampusMapScreen: View {
     @State private var locates = 0
     /// Floors picked in the picker: each gives a tick and a cross-fade.
     @State private var levelPicks = 0
-    /// The floor just picked, lit in the picker before Core answers.
-    @State private var pickedLevel: String?
     /// Rooms, buildings and entrances picked on the map: each gives a tick.
     @State var mapPicks = 0
     /// The card's and the results' content, measured: each panel is as tall
@@ -114,7 +112,7 @@ struct CampusMapScreen: View {
     private var showsCard: Bool { scene?.card != nil && !searching }
 
     private var cardSpring: Animation? {
-        reduceMotion ? nil : .smooth(duration: 0.3)
+        reduceMotion ? nil : .smooth(duration: Theme.motionSlow)
     }
 
     private var layoutRequest: CampusMapLayoutRequest {
@@ -135,6 +133,7 @@ struct CampusMapScreen: View {
 
     var body: some View {
         @Bindable var location = location
+        let drawnHash = scene?.dataHash
         floorPhotoCamera(ZStack {
             FloorMapView(
                 scene: scene,
@@ -143,11 +142,11 @@ struct CampusMapScreen: View {
                 showsPosition: location.allowed,
                 locates: locates,
                 levelPicks: levelPicks,
-                onCamera: { send(.camera(camera: $0)) },
+                onCamera: { send(.camera(camera: $0), from: drawnHash) },
                 // Core ignores a tap on a floor it has already left.
-                onTap: { selectOnMap(.tap(point: $0, levelId: $1, metresPerPoint: $2, roomsOnly: $3)) },
-                onSelect: { selectOnMap(.select(place: $0)) },
-                onLocated: { selectOnMap(.locate(point: $0)) },
+                onTap: { selectOnMap(.tap(point: $0, levelId: $1, metresPerPoint: $2, mark: $3), from: drawnHash) },
+                onSelect: { selectOnMap(.activate(place: $0, levelId: $1), from: drawnHash) },
+                onLocated: { selectOnMap(.locate(point: $0), from: drawnHash) },
                 )
                 .ignoresSafeArea()
             GeometryReader { proxy in
@@ -177,8 +176,9 @@ struct CampusMapScreen: View {
         .onChange(of: location.allowed) { _, allowed in
             if allowed && location.asked { locates += 1 }
         }
-        .onChange(of: model.contentRevision) { _, _ in
-            if downloading, case .missing = load { Task { await open() } }
+        .task(id: "\(scene?.page ?? 0)|\(model.contentRevision)|\(model.syncSource("references")?.lastUpdated ?? "")") {
+            if scene != nil { send(.refresh) }
+            else if case .missing = load { await open() }
         }
         .onChange(of: model.syncSnapshot?.generation) { _, generation in
             guard downloading else { return }
@@ -201,7 +201,7 @@ struct CampusMapScreen: View {
         .task {
             if case .loading = load { await open() }
         }
-        .task(id: query) { await search(query) })
+        .task(id: [query, scene?.dataHash ?? ""]) { await search(query) })
     }
 
     private func open() async {
@@ -221,13 +221,13 @@ struct CampusMapScreen: View {
 
     /// Sends an intent after the ones before it and draws the answer unless
     /// a newer scene is already drawn.
-    func send(_ intent: CampusMapIntent, completion: ((CampusMapScene?) -> Void)? = nil) {
-        guard let page = scene?.page else { return }
+    func send(_ intent: CampusMapIntent, from sourceHash: String? = nil, completion: ((CampusMapScene?) -> Void)? = nil) {
+        guard let page = scene?.page, let hash = sourceHash ?? scene?.dataHash else { return }
         let previous = sending
         sending = Task {
             await previous?.value
             guard scene?.page == page else { return }
-            let next = await model.campusMapSend(page, intent)
+            let next = await model.campusMapSend(page, hash, intent)
             guard let current = scene, current.page == page else { return }
             if let next, next.revision > current.revision {
                 if (current.card == nil) != (next.card == nil) {
@@ -236,13 +236,13 @@ struct CampusMapScreen: View {
                     scene = next
                 }
             }
-            completion?(next)
+            completion?(next?.dataHash == hash ? next : nil)
         }
     }
 
-    private func selectOnMap(_ intent: CampusMapIntent) {
+    private func selectOnMap(_ intent: CampusMapIntent, from hash: String?) {
         let before = scene?.card
-        send(intent) { next in
+        send(intent, from: hash) { next in
             guard let next else { return }
             if next.card != nil, next.card != before { mapPicks += 1 }
             if searching, next.card != nil { endSearch() }
@@ -377,7 +377,7 @@ struct CampusMapScreen: View {
             // Under the compass, the stack's button, then the floors.
             if let scene, !scene.levels.isEmpty, available >= 2 * header {
                 VStack(spacing: CampusMapChrome.controlGap) {
-                    stackButton(scene.stacked)
+                    stackButton(scene.stacked, from: scene.dataHash)
                     if pickerHeight >= CampusMapChrome.controlSide {
                         levels.frame(height: pickerHeight, alignment: .top)
                     }
@@ -390,10 +390,10 @@ struct CampusMapScreen: View {
     }
 
     /// The building's floors as a stack seen at an angle, and back.
-    private func stackButton(_ stacked: Bool) -> some View {
+    private func stackButton(_ stacked: Bool, from hash: String) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
         return Button {
-            send(.stack(on: !stacked))
+            send(.stack(on: !stacked), from: hash)
         } label: {
             Image(systemName: "square.3.layers.3d")
                 .font(.body.weight(.semibold))
@@ -412,13 +412,10 @@ struct CampusMapScreen: View {
     @ViewBuilder
     private var levels: some View {
         if let scene, !scene.levels.isEmpty {
-            LevelPicker(levels: scene.levels, selected: pickedLevel ?? scene.levelId, marked: scene.markedLevelId) { id in
-                guard id != (pickedLevel ?? scene.levelId) else { return }
-                pickedLevel = id
+            LevelPicker(levels: scene.levels, selected: scene.levelId, marked: scene.markedLevelId) { id in
+                guard scene.stacked || id != scene.levelId else { return }
                 levelPicks += 1
-                send(.level(id: id)) { _ in
-                    if pickedLevel == id { pickedLevel = nil }
-                }
+                send(.level(id: id), from: scene.dataHash)
             }
         }
     }
@@ -451,6 +448,7 @@ struct CampusMapScreen: View {
     /// it rests at one of three heights, dragged by its top or stepped by
     /// tapping its grabber; beside the map it is as tall as its content.
     private func cardPanel(_ card: CampusMapCard, window: CGFloat, adjustable: Bool) -> some View {
+        let drawnHash = scene?.dataHash
         let heights = detentHeights(window)
         let resting = heights[cardDetent] ?? 0
         let lowest = heights[.peek] ?? 0
@@ -465,7 +463,7 @@ struct CampusMapScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(spacing: 0) {
                     if adjustable { cardGrabber(heights) }
-                    cardHeader(card)
+                    cardHeader(card, from: drawnHash)
                 }
                 .padding(.top, adjustable ? 0 : Theme.space3)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured in
@@ -476,8 +474,8 @@ struct CampusMapScreen: View {
                 ScrollView {
                     CampusMapCardView(
                         card: card,
-                        choose: { send(.choose(index: UInt32($0))) },
-                        select: { selectOnMap(.select(place: $0)) },
+                        choose: { send(.choose(index: UInt32($0)), from: drawnHash) },
+                        select: { selectOnMap(.select(place: $0), from: drawnHash) },
                         open: { if let url = URL(string: $0) { openURL(url) } },
                         photos: card.photoBuildingId.map { photoUploads[$0] ?? FloorPhotoUploads() },
                         takePhoto: {
@@ -585,22 +583,23 @@ struct CampusMapScreen: View {
         searchAnswer = nil
         searchFailure = nil
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let answer = await model.campusMapSearch(text)
+        guard let page = scene?.page else { return }
+        let answer = await model.campusMapSearch(page, text)
         guard !Task.isCancelled, searching, text == query else { return }
         switch answer {
-        case let .success(found) where found.query == query:
+        case let .success(found) where found.query == query && found.dataHash == scene?.dataHash && found.page == scene?.page:
             searchAnswer = found
-        case .success:
-            break
+        case let .success(found):
+            if found.page == scene?.page, found.dataHash != scene?.dataHash { send(.refresh) }
         case let .failure(failure):
             searchFailure = failure.message
         }
     }
 
-    func pick(_ result: CampusMapSearchResult) {
+    func pick(_ result: CampusMapSearchResult, from hash: String) {
         guard scene != nil, !pickingResult else { return }
         pickingResult = true
-        send(.select(place: result.place)) { next in
+        send(.select(place: result.place), from: hash) { next in
             pickingResult = false
             if next?.card != nil { endSearch() }
         }
@@ -624,7 +623,7 @@ struct CampusMapScreen: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: min(maximum, 180)))
-        } else if let answer = searchAnswer, answer.query == query {
+        } else if let answer = searchAnswer, answer.query == query, answer.dataHash == scene?.dataHash, answer.page == scene?.page {
             if answer.results.isEmpty {
                 glass(
                     ContentUnavailableView.search(text: query)
@@ -635,7 +634,7 @@ struct CampusMapScreen: View {
                     ScrollView {
                         VStack(spacing: 0) {
                             ForEach(answer.results, id: \.place) { result in
-                                searchRow(result)
+                                searchRow(result, from: answer.dataHash)
                             }
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured in

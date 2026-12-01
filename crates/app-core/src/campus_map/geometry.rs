@@ -103,6 +103,11 @@ pub(super) type Rect = [f64; 4];
 
 /// Whether segments `a`–`b` and `c`–`d` cross or touch.
 fn segments_meet(a: Position, b: Position, c: Position, d: Position) -> bool {
+    if (0..2).any(|axis| {
+        a[axis].max(b[axis]) < c[axis].min(d[axis]) || c[axis].max(d[axis]) < a[axis].min(b[axis])
+    }) {
+        return false;
+    }
     let side = |p: Position, q: Position, r: Position| {
         (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
     };
@@ -154,11 +159,7 @@ pub(super) struct Viewport {
 
 impl Viewport {
     /// `None` for a box with no area.
-    pub(super) fn new(corners: [Position; 4]) -> Option<Self> {
-        let center = [
-            corners.iter().map(|corner| corner[0]).sum::<f64>() / 4.0,
-            corners.iter().map(|corner| corner[1]).sum::<f64>() / 4.0,
-        ];
+    pub(super) fn new(corners: [Position; 4], center: Position) -> Option<Self> {
         let [top_left, top_right, _, bottom_left] = corners;
         let length = |(x, y): (f64, f64)| (x * x + y * y).sqrt();
         // Use one tangent plane for the extent. Using a corner's latitude

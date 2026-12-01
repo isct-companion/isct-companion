@@ -54,7 +54,7 @@ UniFFI checks signatures when the library loads.
 | `CampusPrintService.kt` | The campus printer as a system print service: every app's print dialog lists it, the system renders the PDF, Core verifies the student ID and sends it over LPD |
 | `BackgroundWake.kt` | The WorkManager wake that runs Core's `backgroundWake` out of front |
 | `features/*` | 今日 (class stack, exams and the quarter's assignments) · 時間割 (week picker, session marks, quarter .ics) · 授業 (wide windows) · ウェブ · 設定 (school accounts with the OTP authenticator setup, notifications, study profile, data updates, backup, ウェブ, reset), course and assignment pages |
-| `features/map` | The campus map: a MapLibre `MapView` over OpenFreeMap's base map (OpenStreetMap data; no key, no Google Play services) drawing Core's map page. Core owns the page (`campusMapOpen`, `campusMapSend`, `campusMapSearch`, `campusMapClose`), as on iOS: what is selected (one way in by stable id for taps, marks, search and course rooms), which building and floor the visible part of the map brings into focus, the card and its maps links (always Google Maps on Android, which has no Apple Maps; Core ignores the `mapsApp` setting there) and where the camera goes. `FloorMapView.kt` paints each scene by role in theme colours (one GeoJSON source and style layer per role, line widths in metres, MapLibre's own symbol collision), reports the part of the map the controls leave visible and tells its own framings from the person's moves; `CampusMapScreen.kt` holds the one bottom panel that search, its results and the place card share, the level picker and the position button. `CampusMapSearch.kt`, `CampusMapCard.kt` and `CampusMapLevelPicker.kt` draw the controls, and `CampusMapLocation.kt` handles position permission and lookup. Opened full screen from a course's rooms, 今日's next class, or 今日's map button to browse; the blue dot is asked for when the person taps the position button. `yarn sdk:android` builds the SDK with the `campus-map` feature |
+| `features/map` | The campus map: a MapLibre `MapView` over OpenFreeMap's base map (OpenStreetMap data; no key, no Google Play services) drawing Core's map page. Core owns the page (`campusMapOpen`, `campusMapSend`, `campusMapSearch`, `campusMapClose`), as on iOS: what is selected (one way in by stable id for taps, marks, search and course rooms), which building and floor the visible part of the map brings into focus, the card and its maps links (always Google Maps on Android, which has no Apple Maps; Core ignores the `mapsApp` setting there) and where the camera goes. `FloorPainter.kt` paints each scene by role in theme colours (one GeoJSON source and style layer per role, line widths in metres, MapLibre's own symbol collision), reports the part of the map the controls leave visible and tells its own framings from the person's moves; `CampusMapScreen.kt` holds the one bottom panel that search, its results and the place card share, the level picker and the position button. `CampusMapSearch.kt`, `CampusMapCard.kt` and `CampusMapLevelPicker.kt` draw the controls, and `CampusMapLocation.kt` handles position permission and lookup. Opened full screen from a course's rooms, 今日's next class, or 今日's map button to browse; the blue dot is asked for when the person taps the position button. The browse button also opens the download screen on first use. The manual overview in `StackOverview.kt` draws floor plates at their heights; the accessible floor picker opens any mapped floor. `yarn sdk:android` builds the SDK with the `campus-map` feature |
 | `res/drawable/campus_map_*.xml` | The map's 14 amenity and entrance icons, converted from the iOS SVGs and tinted where drawn; `amenityDrawable` names each by Core's amenity key |
 | `design/LmsContent.kt` | LMS text (`fromHtml`) and the material opener: Core downloads, a viewer app shows it through the `FileProvider` |
 | `design/SyncStatus.kt` | Core's sync snapshot in words: the title-bar indicator, the connection sheet, the 今日 banner |
@@ -80,25 +80,11 @@ UniFFI checks signatures when the library loads.
   window size (iOS moves it to the leading edge in a wide one), and a card
   folds to its header, its one other stop; the position button follows the
   person until they move the map, with no heading mode.
-- The building's floors as a stack seen at an angle (`Stack`), to show
-  whether a room is above or below the way in, are drawn as on iOS (this
-  fork): Core gives each floor a height (the export's street floor at 0)
-  and its shapes, and the shell draws the stack over the map rather than in
-  it, needing only the map's ground projection: each point at a height is
-  projected through the ground point on the same line of sight from
-  MapLibre's camera (`Sight`), which stands where MapLibre's field of view
-  puts it (MapKit gives its camera's distance instead). The floors are outlines, the floor picked
-  with its corridors and rooms and each floor named at its side; the
-  building's footprint at the street floor is the ground over the floors
-  under it, and thins while one of them is picked; the selected room is a
-  block in the accent over everything; the entrances keep the flat map's
-  icons on the floor picked, and every floor with a way in is named so,
-  in the stack and in the level picker. Picking a building goes to its
-  street floor. Panning the stack onto another building moves it there,
-  by the flat map's focus rule over the near half of the view (the far
-  half is foreshortened); turning or tilting does not. A room string that
-  names a room on the plans (from a course
-  or 今日) opens the map as the stack straight away.
+- Course rooms and search results open their floor plan. The overview button
+  shows the whole building, including underground levels, street level and
+  entrance floors. Selecting any mapped floor in the native picker returns to
+  its plan. Leaving a building clears its selection; ordinary entry starts on
+  the new building's street level.
 - Logins stay on the device (Keystore); there is no iCloud Keychain to share
   them with the desktop app.
 - The quarter export is a share button in the 時間割 header rather than a long
