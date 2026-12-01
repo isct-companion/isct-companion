@@ -101,11 +101,9 @@ export function LmsAssignmentCard({
             <time dateTime={deadline?.at}>
               {t("lms.due")}{" "}
               {formatJst(due, locale, {
-                month: "short",
-                day: "numeric",
+                date: true,
                 weekday: "short",
-                hour: "2-digit",
-                minute: "2-digit",
+                time: true,
               })}
             </time>
           )}

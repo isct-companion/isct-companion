@@ -74,7 +74,12 @@ jobs:
           if [[ "$MODE" == submit ]]; then
             tag="v$version"
             sha="${IOS_RUN_SHA:-$(bash scripts/release/verify-candidate.sh tag-commit "$tag")}"
-            bash scripts/release/verify-candidate.sh tag "$tag" "$sha"
+            source=$(bash scripts/release/verify-candidate.sh tag "$tag" "$sha")
+            if [[ -n "$IOS_RUN_ID" && "$source" == refresh ]]; then
+              echo "The refreshed build stays in TestFlight until explicitly selected or submitted."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           echo "APP_STORE_VERSION=$version" >> "$GITHUB_ENV"
       - uses: ruby/setup-ruby@v1

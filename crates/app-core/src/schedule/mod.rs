@@ -1,7 +1,7 @@
 //! Calendar and schedule read models shared by every application shell.
 
 mod agenda_layout;
-pub mod alternation;
+pub(crate) mod alternation;
 mod calendar;
 mod civil;
 mod colors;
@@ -13,11 +13,12 @@ mod credits;
 mod exam_courses;
 mod exams;
 mod ics;
-pub mod lms_html;
+pub(crate) mod lms_html;
 mod occurrence;
 mod profile_validation;
 mod range;
 mod reminders;
+mod rooms;
 pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
 mod lecture_list;
@@ -26,6 +27,7 @@ mod school;
 mod search;
 mod tasks;
 mod today;
+mod today_agenda;
 pub mod widgets;
 
 #[cfg(test)]
@@ -41,79 +43,102 @@ use thiserror::Error;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-pub use alternation::{
-    class_group_choices, validate_class_groups, validate_semester, Alternation, ClassGroup,
-    ClassGroupChoice, ClassGroupCourse, ClassGroupSession, PairedCourse, Turn,
-};
-pub use calendar::{
-    academic_term_for_date, academic_year_calendar, calendar_state, AcademicYearCalendar,
-    CalendarDayView, QuarterRange, QuarterView, TeachingRange, TimetableQuarter, TimetableWeek,
-    TimetableYear,
-};
-pub use civil::{add_days, japan_today, parse_civil_date, tokyo_date, Term};
+pub use calendar::TimetableYear;
+pub(crate) use civil::{add_days, japan_today, parse_civil_date, tokyo_date, Term};
 pub(crate) use colors::is_hex_color;
-pub use colors::{display_color, event_color, COURSE_PALETTE};
-pub use course_content::{
-    course_content, CourseContent, LessonContent, LessonItem, LessonItemKind,
-};
+pub use colors::COURSE_PALETTE;
+pub(crate) use course_content::course_content;
+pub use course_content::CourseContent;
 pub(crate) use course_detail::files_of;
-pub use course_detail::{
-    assignment_detail, course_detail, AssignmentAttachment, AssignmentDetail, CourseDetail,
-};
-pub use credits::declared_term_credits;
-pub use exam_courses::{ExamCourse, ExamCourseList};
+#[cfg(all(test, feature = "desktop-workspaces"))]
+pub(crate) use course_detail::AssignmentAttachment;
+pub use course_detail::CourseDetail;
+pub(crate) use course_scope::placement_terms;
+pub(crate) use course_scope::{course_terms, term_courses};
+pub(crate) use credits::declared_term_credits;
+pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, exam_association, exam_views,
     linked_exam_override, marked_session_override, removed_exam_override, ExamCorrection,
 };
-pub use exams::{ExamAssociation, ExamConflict, ExamLinkCourse, ExamSchedule, ExamView};
-pub use ics::{export_calendar_ics, export_quarter_ics, CalendarExportScope};
-pub use lecture_list::{LectureCourse, LectureList, LectureMeeting};
+pub(crate) use exams::{ExamAssociation, ExamView};
+pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
+pub(crate) use lecture_list::LectureList;
 #[cfg(test)]
 pub(crate) use occurrence::occurrences_on_date;
-pub(crate) use course_scope::placement_terms;
-pub use course_scope::{course_terms, term_courses};
-pub use occurrence::{
-    course_timeline, intensive_days, planning_week, resolve_day_agenda,
-    schedule_problems, scheduled_courses, validate_academic_profile, AgendaOptions,
-    CourseConflict, CourseTimeline, EventCarryOver, GridSlot, Occurrence, OccurrenceKind,
-    PlanningDay, PlanningWeek, ScheduleProblem, ScheduleProblemKind, SessionMark,
-};
-pub use range::calendar_between;
+pub use occurrence::PlanningWeek;
+pub(crate) use range::{calendar_between, TimetablePage};
+// Named by callers building a `WorkspaceQuery::TimetableWeeks`.
+pub use range::TimetableMode;
 pub(crate) use reminders::ReminderChanges;
-pub use reminders::{
-    glance, notification_plan, GlanceSnapshot, NotificationItem, NotificationLocale,
-    NotificationPlan, NotificationPriority, NotificationSink, NotificationSinkError, ReminderError,
-    ReminderService, DEFAULT_ASSIGNMENT_LEADS, REMINDER_LOG,
-};
-#[cfg(any(test, feature = "mobile-reminders"))]
-pub use reminders::{
-    PendingReminder, PendingReminderState, ReminderDeliveryPlan, ReminderPort, ReminderPortFacts,
-    ReminderReceipt,
-};
-pub use requests::{ColorCourse, ColorOverrides};
-pub use school::SchoolReads;
+pub(crate) use requests::ColorCourse;
+pub(crate) use school::SchoolReads;
 pub(crate) use school::{CatalogEntry, ExamTimetable};
 pub(crate) use search::subject_codes;
 pub use search::LectureSearch;
+#[cfg(any(test, feature = "mobile-reminders"))]
+pub(crate) use tasks::assignment_state;
 pub(crate) use tasks::assignment_submitted;
-pub use tasks::{
-    assignment_state, deadline_view, task_view, AssignmentGroups, AssignmentState,
-    CountdownComponent, CountdownUnit, DeadlineState, HandInAvailability, TaskDeadlineView,
-    TaskView, TermTaskView,
-};
+pub use tasks::TaskView;
 pub(crate) use timing::{clock_for_periods, validate_period_range};
-pub use timing::{
-    default_teaching_periods, teaching_periods, timetable_axis, validate_teaching_periods, AxisRow,
-    AxisStop, TeachingPeriod, TimetableAxis,
-};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;
-pub use today::{
-    assignment_board, today_view, AssignmentBoard, DeadlineGroups, DeadlineItem, MaterialItem,
-    RecentItem, RecentKind, TodayClass, TodayPhase, TodayView,
-};
+pub use today::AssignmentBoard;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
+pub(crate) use {
+    alternation::class_group_choices, alternation::validate_class_groups,
+    alternation::validate_semester, alternation::ClassGroup, alternation::ClassGroupChoice,
+};
+#[cfg(feature = "agent")]
+pub(crate) use {
+    alternation::Alternation, alternation::PairedCourse, exams::ExamConflict, exams::ExamSchedule,
+};
+pub(crate) use {
+    calendar::academic_term_for_date, calendar::academic_year_calendar,
+    calendar::AcademicYearCalendar, calendar::QuarterRange,
+};
+pub(crate) use {colors::display_color, colors::event_color};
+pub(crate) use {
+    course_detail::assignment_detail, course_detail::course_detail, course_detail::AssignmentDetail,
+};
+pub(crate) use {
+    occurrence::intensive_days, occurrence::planning_week, occurrence::resolve_day_agenda,
+    occurrence::scheduled_courses, occurrence::validate_academic_profile,
+    occurrence::AgendaOptions, occurrence::GridSlot, occurrence::Occurrence,
+    occurrence::OccurrenceKind, occurrence::SessionMark,
+};
+#[cfg(any(test, feature = "agent"))]
+pub(crate) use occurrence::schedule_problems;
+#[cfg(feature = "agent")]
+pub(crate) use occurrence::ScheduleProblem;
+pub use {
+    reminders::glance, reminders::NotificationItem, reminders::NotificationPlan,
+    reminders::NotificationSink, reminders::NotificationSinkError, reminders::ReminderError,
+};
+pub(crate) use {
+    reminders::notification_plan, reminders::GlanceSnapshot, reminders::NotificationLocale,
+    reminders::ReminderService, reminders::DEFAULT_ASSIGNMENT_LEADS,
+};
+#[cfg(any(test, feature = "mobile-reminders"))]
+pub use {
+    reminders::ReminderDeliveryPlan, reminders::ReminderPort, reminders::ReminderPortFacts,
+    reminders::ReminderReceipt,
+};
+pub(crate) use {
+    tasks::deadline_view, tasks::task_view, tasks::AssignmentState, tasks::HandInAvailability,
+    tasks::TaskDeadlineView,
+};
+pub use {timing::default_teaching_periods, timing::TeachingPeriod};
+pub(crate) use {
+    timing::teaching_periods, timing::validate_teaching_periods, timing::TimetableAxis,
+};
+#[cfg(test)]
+use timing::timetable_axis;
+pub(crate) use {
+    today::assignment_board, today::today_view, today::RecentKind, today::TodayClass,
+    today::TodayPhase, today::TodayView,
+};
+pub(crate) use today_agenda::TodayAgenda;
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
 pub enum ScheduleError {
@@ -149,15 +174,8 @@ pub struct AgendaRequestOptions {
     rename_all_fields = "camelCase"
 )]
 pub enum WorkspaceQuery {
+    Announcements,
     TeachingPeriods,
-    /// The equal-row axis timetables place times on, widened to the week's
-    /// earliest start and latest end when those leave the teaching day.
-    TimetableAxis {
-        #[serde(default)]
-        earliest: Option<String>,
-        #[serde(default)]
-        latest: Option<String>,
-    },
     WorkspaceOverview {
         term: String,
     },
@@ -172,19 +190,20 @@ pub enum WorkspaceQuery {
     TaskView {
         now: String,
     },
-    /// Phone Today: phase, hero and sections for this moment.
+    /// Today: phase, hero and sections for this moment.
     Today {
         now: String,
     },
-    /// Upcoming exams in this inclusive range of civil dates.
-    UpcomingExams {
-        from: String,
-        to: Option<String>,
+    /// The selected date's agenda, with the surrounding week for navigation.
+    TodayAgenda {
+        date: Option<String>,
+        now: String,
     },
-    /// All visible items in an inclusive civil-date range, across terms.
-    CalendarRange {
-        from: String,
-        to: String,
+    /// Calendar pages and their axes. Reach counts weeks on either side.
+    TimetableWeeks {
+        monday: String,
+        reach: u8,
+        mode: TimetableMode,
     },
     /// Phone assignment lists: a quarter's timeline as rows, the current
     /// quarter's unless `term` names another (the iPad 授業 page's 課題).
@@ -193,8 +212,10 @@ pub enum WorkspaceQuery {
         #[serde(default)]
         term: Option<String>,
     },
+    /// A course's page. Exams over at `now` are left out.
     CourseDetail {
         course_id: String,
+        now: String,
     },
     /// A course's LMS content lesson by lesson.
     CourseContent {
@@ -220,14 +241,6 @@ pub enum WorkspaceQuery {
     LectureList {
         term: String,
         now: String,
-    },
-    ScheduleView {
-        /// Toolbar/credit context only; agendas include every term in the date range.
-        term: String,
-        from: String,
-        to: String,
-        #[serde(default = "default_true")]
-        include_personal: bool,
     },
     DayAgenda {
         term: String,
@@ -299,6 +312,7 @@ pub enum WorkspaceQuery {
     },
 }
 
+use crate::announcements::AnnouncementsView;
 use crate::workspace_changes::WorkspaceChange::{self, *};
 
 /// Dated agendas: courses and everything else placed on a day.
@@ -354,7 +368,6 @@ impl WorkspaceQuery {
             | Self::ValidateAcademicProfile { .. }
             | Self::AcademicTermForDate { .. } => &[],
             Self::TeachingPeriods
-            | Self::TimetableAxis { .. }
             | Self::IntensiveDays { .. }
             | Self::AcademicYears { .. }
             | Self::CalendarState { .. }
@@ -375,7 +388,7 @@ impl WorkspaceQuery {
                 Plans,
                 Settings,
             ],
-            Self::ScheduleView { .. } | Self::LectureList { .. } => &[
+            Self::LectureList { .. } => &[
                 Courses,
                 Registrations,
                 Finder,
@@ -386,8 +399,7 @@ impl WorkspaceQuery {
                 Subscriptions,
                 Settings,
             ],
-            Self::CalendarRange { .. }
-            | Self::UpcomingExams { .. }
+            Self::TimetableWeeks { .. }
             | Self::PlanningWeek { .. }
             | Self::DayAgenda { .. }
             | Self::QuarterIcs { .. } => AGENDA,
@@ -404,6 +416,7 @@ impl WorkspaceQuery {
                 Settings,
             ],
             Self::DeadlineDisplay { .. } => &[],
+            Self::Announcements => &[Announcements, Settings],
             Self::AssignmentDetail { .. } => &[
                 Courses,
                 Registrations,
@@ -433,7 +446,10 @@ impl WorkspaceQuery {
                 Plans,
                 Settings,
             ],
-            Self::Today { .. } | Self::CourseContent { .. } | Self::Glance { .. } => &[
+            Self::Today { .. }
+            | Self::TodayAgenda { .. }
+            | Self::CourseContent { .. }
+            | Self::Glance { .. } => &[
                 Courses,
                 Registrations,
                 Finder,
@@ -452,7 +468,9 @@ impl WorkspaceQuery {
 
 /// The union of what `queries` read, sorted, for a page that caches them
 /// together.
-pub fn reads_of<'a>(queries: impl IntoIterator<Item = &'a WorkspaceQuery>) -> Vec<WorkspaceChange> {
+pub(crate) fn reads_of<'a>(
+    queries: impl IntoIterator<Item = &'a WorkspaceQuery>,
+) -> Vec<WorkspaceChange> {
     let mut reads: Vec<_> = queries
         .into_iter()
         .flat_map(WorkspaceQuery::reads)
@@ -474,31 +492,17 @@ pub struct DatedAgenda {
     pub important_dates: Vec<Value>,
     pub no_classes: bool,
     pub calendar_notice: Option<String>,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct ScheduleView {
-    pub term: String,
-    pub range: Option<QuarterRange>,
-    #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-    pub courses: Vec<Value>,
-    pub agendas: Vec<DatedAgenda>,
-    pub exams: Vec<ExamView>,
-    pub declared_credits: Option<f64>,
-    pub colors: std::collections::BTreeMap<String, String>,
-    pub enrolled_course_ids: Vec<String>,
-    pub all_terms: Vec<String>,
-    /// Stored plans and overrides left out of `agendas`.
-    pub problems: Vec<ScheduleProblem>,
+    #[serde(skip)]
+    pub(crate) exam_period: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum CourseTimetableControl {
-    Manual { visible: bool },
+    Manual {
+        visible: bool,
+    },
     Lms {
         visible: bool,
         #[serde(rename = "canRestore")]
@@ -554,7 +558,6 @@ pub struct AcademicYearIndex {
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum WorkspaceQueryResult {
     TeachingPeriods(Vec<TeachingPeriod>),
-    TimetableAxis(TimetableAxis),
     WorkspaceOverview(WorkspaceOverview),
     SubscriptionViews(#[cfg_attr(feature = "ts", ts(type = "unknown"))] Value),
     PlanningWeek(PlanningWeek),
@@ -562,8 +565,9 @@ pub enum WorkspaceQueryResult {
     TaskView(TaskView),
     DeadlineDisplay(TaskDeadlineView),
     Today(TodayView),
-    UpcomingExams(Vec<ExamView>),
-    CalendarRange(Vec<DatedAgenda>),
+    Announcements(AnnouncementsView),
+    TodayAgenda(TodayAgenda),
+    TimetableWeeks(Vec<TimetablePage>),
     AssignmentBoard(AssignmentBoard),
     CourseDetail(CourseDetail),
     AssignmentDetail(Option<AssignmentDetail>),
@@ -571,7 +575,6 @@ pub enum WorkspaceQueryResult {
     ExamAssociation(ExamAssociation),
     LectureSearch(LectureSearch),
     LectureList(LectureList),
-    ScheduleView(ScheduleView),
     DayAgenda(Vec<Occurrence>),
     CalendarState(#[cfg_attr(feature = "ts", ts(type = "unknown | null"))] Option<Value>),
     QuarterRange(Option<QuarterRange>),
@@ -629,13 +632,6 @@ pub fn query(
         WorkspaceQuery::TeachingPeriods => Ok(WorkspaceQueryResult::TeachingPeriods(
             teaching_periods(workspace)?,
         )),
-        WorkspaceQuery::TimetableAxis { earliest, latest } => {
-            Ok(WorkspaceQueryResult::TimetableAxis(timetable_axis(
-                &teaching_periods(workspace)?,
-                earliest.as_deref(),
-                latest.as_deref(),
-            )?))
-        }
         WorkspaceQuery::WorkspaceOverview { term } => Ok(WorkspaceQueryResult::WorkspaceOverview(
             workspace_overview(workspace, school, &term)?,
         )),
@@ -674,20 +670,27 @@ pub fn query(
                 years,
             }))
         }
+        WorkspaceQuery::Announcements => Ok(WorkspaceQueryResult::Announcements(
+            crate::announcements::view(
+                &school.announcements,
+                workspace,
+                &school.answered_announcements,
+                crate::clock::now(),
+            ),
+        )),
         WorkspaceQuery::Today { now } => Ok(WorkspaceQueryResult::Today(today_view(
             workspace,
             school,
             parse_timestamp(&now)?,
         )?)),
-        WorkspaceQuery::CalendarRange { from, to } => Ok(WorkspaceQueryResult::CalendarRange(
-            calendar_between(workspace, school, &from, &to)?,
+        WorkspaceQuery::TodayAgenda { date, now } => Ok(WorkspaceQueryResult::TodayAgenda(
+            today_agenda::read(workspace, school, date.as_deref(), parse_timestamp(&now)?)?,
         )),
-        WorkspaceQuery::UpcomingExams { from, to } => Ok(WorkspaceQueryResult::UpcomingExams(
-            exams::upcoming_exams(workspace, school, &from)
-                .into_iter()
-                .filter(|exam| to.as_ref().is_none_or(|last| &exam.date <= last))
-                .collect(),
-        )),
+        WorkspaceQuery::TimetableWeeks { monday, reach, mode } => {
+            Ok(WorkspaceQueryResult::TimetableWeeks(range::timetable_weeks(
+                workspace, school, &monday, reach, mode,
+            )?))
+        }
         WorkspaceQuery::AssignmentBoard { now, term } => {
             let term = term.map(|term| Term::parse(&term)).transpose()?;
             Ok(WorkspaceQueryResult::AssignmentBoard(assignment_board(
@@ -696,8 +699,8 @@ pub fn query(
                 term.map(|term| term.to_string()),
             )?))
         }
-        WorkspaceQuery::CourseDetail { course_id } => Ok(WorkspaceQueryResult::CourseDetail(
-            course_detail(workspace, school, &course_id),
+        WorkspaceQuery::CourseDetail { course_id, now } => Ok(WorkspaceQueryResult::CourseDetail(
+            course_detail(workspace, school, &course_id).without_ended(parse_timestamp(&now)?),
         )),
         WorkspaceQuery::CourseContent { course_id, now } => {
             Ok(WorkspaceQueryResult::CourseContent(course_content(
@@ -724,35 +727,6 @@ pub fn query(
         WorkspaceQuery::LectureList { term, now } => Ok(WorkspaceQueryResult::LectureList(
             lecture_list::lecture_list(workspace, school, &term, parse_timestamp(&now)?)?,
         )),
-        WorkspaceQuery::ScheduleView {
-            term,
-            from,
-            to,
-            include_personal,
-        } => {
-            let term = Term::parse(&term)?.to_string();
-            let overview = workspace_overview(workspace, school, &term)?;
-            let agendas = range::calendar_between_with_personal(
-                workspace,
-                school,
-                &from,
-                &to,
-                include_personal,
-            )?;
-            let exams = exam_views(workspace, school, &term);
-            Ok(WorkspaceQueryResult::ScheduleView(ScheduleView {
-                term,
-                range: overview.range,
-                courses: overview.courses,
-                agendas,
-                exams,
-                colors: overview.colors,
-                enrolled_course_ids: overview.enrolled_course_ids,
-                all_terms: overview.all_terms,
-                declared_credits: overview.declared_credits,
-                problems: schedule_problems(workspace),
-            }))
-        }
         WorkspaceQuery::DayAgenda {
             term,
             date,
@@ -909,7 +883,11 @@ fn workspace_terms(
     } else {
         current
     };
-    let shown = if requested.is_empty() { planning } else { requested };
+    let shown = if requested.is_empty() {
+        planning
+    } else {
+        requested
+    };
     Ok(WorkspaceTerms {
         current: current_term,
         selected: selected.into(),
@@ -968,10 +946,7 @@ fn workspace_overview(
         .pointer("/settings/departmentId")
         .and_then(Value::as_str);
     let department_name = department_id
-        .map(crate::course_query::department_name_ja)
-        .transpose()
-        .map_err(|error| ScheduleError::Compatibility(error.to_string()))?
-        .flatten();
+        .and_then(crate::course_query::department_name_ja);
     if let Some(name) = department_name {
         if !name.is_empty() {
             default_finder_keys.push(name);
@@ -1005,10 +980,6 @@ const ALWAYS_RECORDS: [&str; 6] = [
     "currentTerm",
     "terms",
 ];
-
-fn default_true() -> bool {
-    true
-}
 
 pub(crate) fn parse_timestamp(raw: &str) -> Result<DateTime<FixedOffset>, ScheduleError> {
     static RFC3339: std::sync::LazyLock<Result<regex::Regex, regex::Error>> =
@@ -1069,33 +1040,31 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     vec![
         TeachingPeriod::decl(cfg),
         TimetableAxis::decl(cfg),
-        AxisStop::decl(cfg),
-        AxisRow::decl(cfg),
+        timing::AxisStop::decl(cfg),
+        timing::AxisRow::decl(cfg),
         Term::decl(cfg),
-        TeachingRange::decl(cfg),
+        calendar::TeachingRange::decl(cfg),
         QuarterRange::decl(cfg),
-        CalendarDayView::decl(cfg),
-        QuarterView::decl(cfg),
+        calendar::CalendarDayView::decl(cfg),
+        calendar::QuarterView::decl(cfg),
         AcademicYearCalendar::decl(cfg),
-        TimetableWeek::decl(cfg),
-        TimetableQuarter::decl(cfg),
+        calendar::TimetableWeek::decl(cfg),
+        calendar::TimetableQuarter::decl(cfg),
         TimetableYear::decl(cfg),
         CalendarExportScope::decl(cfg),
         ClassGroup::decl(cfg),
-        Turn::decl(cfg),
-        Alternation::decl(cfg),
-        PairedCourse::decl(cfg),
-        ClassGroupCourse::decl(cfg),
-        ClassGroupSession::decl(cfg),
+        alternation::Turn::decl(cfg),
+        alternation::Alternation::decl(cfg),
+        alternation::PairedCourse::decl(cfg),
+        alternation::ClassGroupCourse::decl(cfg),
+        alternation::ClassGroupSession::decl(cfg),
         ClassGroupChoice::decl(cfg),
         OccurrenceKind::decl(cfg),
         SessionMark::decl(cfg),
         GridSlot::decl(cfg),
         Occurrence::decl(cfg),
-        ScheduleProblemKind::decl(cfg),
-        ScheduleProblem::decl(cfg),
         NotificationLocale::decl(cfg),
-        NotificationPriority::decl(cfg),
+        reminders::NotificationPriority::decl(cfg),
         NotificationItem::decl(cfg),
         NotificationPlan::decl(cfg),
         ReminderLeadOptions::decl(cfg),
@@ -1103,55 +1072,66 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         GlanceSnapshot::decl(cfg),
         AgendaRequestOptions::decl(cfg),
         DatedAgenda::decl(cfg),
-        PlanningDay::decl(cfg),
-        CourseConflict::decl(cfg),
+        occurrence::PlanningDay::decl(cfg),
+        occurrence::CourseConflict::decl(cfg),
         PlanningWeek::decl(cfg),
-        EventCarryOver::decl(cfg),
+        occurrence::EventCarryOver::decl(cfg),
         ColorCourse::decl(cfg),
-        ColorOverrides::decl(cfg),
+        requests::ColorOverrides::decl(cfg),
         CourseDetail::decl(cfg),
         AssignmentDetail::decl(cfg),
         AssignmentState::decl(cfg),
         HandInAvailability::decl(cfg),
         CourseContent::decl(cfg),
-        LessonContent::decl(cfg),
-        LessonItem::decl(cfg),
-        LessonItemKind::decl(cfg),
+        course_content::LessonContent::decl(cfg),
+        course_content::LessonItem::decl(cfg),
+        course_content::LessonItemKind::decl(cfg),
         lms_html::LocalizedLmsHtml::decl(cfg),
-        AssignmentAttachment::decl(cfg),
+        course_detail::AssignmentAttachment::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),
         ExamView::decl(cfg),
-        ExamSchedule::decl(cfg),
-        ExamConflict::decl(cfg),
-        ExamLinkCourse::decl(cfg),
+        exams::ExamSchedule::decl(cfg),
+        exams::ExamConflict::decl(cfg),
+        exams::ExamLinkCourse::decl(cfg),
         ExamAssociation::decl(cfg),
         LectureSearch::decl(cfg),
         TaskDeadlineView::decl(cfg),
-        DeadlineState::decl(cfg),
-        CountdownUnit::decl(cfg),
-        CountdownComponent::decl(cfg),
-        AssignmentGroups::decl(cfg),
-        TermTaskView::decl(cfg),
+        tasks::DeadlineState::decl(cfg),
+        tasks::CountdownUnit::decl(cfg),
+        tasks::CountdownComponent::decl(cfg),
+        tasks::AssignmentGroups::decl(cfg),
+        tasks::TermTaskView::decl(cfg),
         TaskView::decl(cfg),
         TodayPhase::decl(cfg),
         TodayClass::decl(cfg),
-        DeadlineItem::decl(cfg),
-        MaterialItem::decl(cfg),
-        RecentItem::decl(cfg),
+        today::DeadlineItem::decl(cfg),
+        today::MaterialItem::decl(cfg),
+        today::RecentItem::decl(cfg),
         RecentKind::decl(cfg),
         TodayView::decl(cfg),
-        DeadlineGroups::decl(cfg),
+        crate::announcements::AnnouncementLevel::decl(cfg),
+        crate::announcements::AnnouncementLink::decl(cfg),
+        crate::announcements::AnnouncementView::decl(cfg),
+        crate::announcements::AnnouncementsView::decl(cfg),
+        today::DeadlineGroups::decl(cfg),
         AssignmentBoard::decl(cfg),
         AcademicYearIndex::decl(cfg),
         CourseTimetableControl::decl(cfg),
         CoursePlacementActions::decl(cfg),
         WorkspaceOverview::decl(cfg),
-        ExamCourse::decl(cfg),
+        exam_courses::ExamCourse::decl(cfg),
         ExamCourseList::decl(cfg),
-        LectureCourse::decl(cfg),
-        LectureMeeting::decl(cfg),
+        lecture_list::LectureCourse::decl(cfg),
+        lecture_list::LectureMeeting::decl(cfg),
+        lecture_list::LectureExamGroups::decl(cfg),
         LectureList::decl(cfg),
-        ScheduleView::decl(cfg),
+        TimetablePage::decl(cfg),
+        TimetableMode::decl(cfg),
+        TodayAgenda::decl(cfg),
+        today_agenda::AgendaDate::decl(cfg),
+        today_agenda::AgendaRow::decl(cfg),
+        today_agenda::AgendaStatus::decl(cfg),
+        today_agenda::AgendaDayKind::decl(cfg),
         ScheduleIntensiveDay::decl(cfg),
         WorkspaceQuery::decl(cfg),
         WorkspaceQueryResult::decl(cfg),

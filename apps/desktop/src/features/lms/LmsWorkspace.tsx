@@ -1,4 +1,5 @@
 import { downloadLimit } from "../../lib/course-file-policy";
+import { shownDate } from "../../lib/civil-date";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { GuideTip } from "../../components/guide";
@@ -143,6 +144,7 @@ export function LmsWorkspaceBody({
   const workspaceSize = useResizeObserver({ ref: workspaceRef });
   const narrow =
     (workspaceSize.width ?? 0) > 0 && (workspaceSize.width ?? 0) < 640;
+  const readerOnly = narrow && viewing;
   const viewerActive = active && (!narrow || viewing);
 
   const limit = downloadLimit(data.settings);
@@ -163,9 +165,11 @@ export function LmsWorkspaceBody({
       ),
     [data.materials, course.id],
   );
+  const timelineNow = useClock(active);
   const courseDetail = useScheduleQuery<CourseDetail>({
     kind: "courseDetail",
     courseId: course.id,
+    now: timelineNow,
   }).value;
   const syllabus = courseDetail?.syllabusUrl;
   // Exams first; the timetable's exam-week classes follow as their own group.
@@ -207,7 +211,6 @@ export function LmsWorkspaceBody({
       ),
     [detailState.value],
   );
-  const timelineNow = useClock(active);
   const contentQuery = useScheduleQuery<CourseContent>({
     kind: "courseContent",
     courseId: course.id,
@@ -285,7 +288,6 @@ export function LmsWorkspaceBody({
     shownId,
     lessonId,
     rail,
-    railIndicator,
     goLesson,
     revealAssignment,
     recordPosition,
@@ -605,9 +607,6 @@ export function LmsWorkspaceBody({
             <LmsIcon name="plus" />
           </button>
         </div>
-        {!isOpen && section.summaryHtml && (
-          <p className="lmsSectionPreview">{t("lms.sectionCollapsed")}</p>
-        )}
         {isOpen && (
           <div id={`lms-panel-${section.id}`} className="lmsSectionBody">
             {section.summaryHtml && (
@@ -682,12 +681,13 @@ export function LmsWorkspaceBody({
                   }
                 >
                   <FileTile family="note" />
+                  {/* The name is the note's first line; that it stays on
+                      this device is said once, in the note itself. */}
                   <span>
                     <b>
                       {note.name.trim() ||
                         `${section.title} · ${t("lms.note")}`}
                     </b>
-                    <small>{t("lms.localNoteStoredOnlyOn")}</small>
                   </span>
                   <LmsIcon name="chevron" className="lmsRowAction" />
                 </button>
@@ -728,7 +728,7 @@ export function LmsWorkspaceBody({
         >
           <aside className="lmsOutline">
             <TitleRow className="lmsWorkspaceHeader">
-              {headerStart}
+              {!readerOnly && headerStart}
               <div className="lmsCourseIdentity">
                 <h1 title={course.title}>{course.title}</h1>
                 <small>{course.code}</small>
@@ -737,7 +737,7 @@ export function LmsWorkspaceBody({
               <div className="lmsHeaderActions">
                 {entry.date && (
                   <span className="lmsEntryTime">
-                    {entry.date}{" "}
+                    {shownDate(entry.date)}{" "}
                     {entry.startTime && `· ${entry.startTime}–${entry.endTime}`}
                   </span>
                 )}
@@ -825,11 +825,6 @@ export function LmsWorkspaceBody({
                   aria-label={t("lms.lessons")}
                   ref={rail}
                 >
-                  <span
-                    className="lmsRailIndicator"
-                    ref={railIndicator}
-                    aria-hidden="true"
-                  />
                   {lessons.map((l, index) => {
                     const tick = (
                       <button
@@ -839,11 +834,14 @@ export function LmsWorkspaceBody({
                         aria-current={
                           l.id === lessonId && paged ? "step" : undefined
                         }
-                        title={l.title}
+                        // The one-time tip fades; the tooltip keeps saying it.
+                        title={`${l.title}\n${t("lms.doubleClickALessonNumber")}`}
                         onClick={() => goLesson(l.id)}
                         onDoubleClick={() => markThisClass(l.id)}
                       >
-                        {l.label}
+                        <span className="lmsRailLabel" data-label={l.label}>
+                          <span>{l.label}</span>
+                        </span>
                       </button>
                     );
                     // The tip points at the lesson the course is at, the
@@ -981,9 +979,7 @@ export function LmsWorkspaceBody({
                       aria-label={t("common.exams")}
                     >
                       <h2>{t("common.exams")}</h2>
-                      <ExamCards
-                        exams={courseExams}
-                      />
+                      <ExamCards exams={courseExams} />
                     </section>
                   )}
                   {!paged && <h2>{t("syncStatus.dataset.courseContent")}</h2>}
@@ -1029,6 +1025,7 @@ export function LmsWorkspaceBody({
             <LmsReader
               opened={opened}
               shown={shown}
+              titleStart={readerOnly ? headerStart : undefined}
               viewerActive={viewerActive}
               course={course}
               locale={data.settings.locale}

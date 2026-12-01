@@ -6,6 +6,7 @@ import { useScheduleQuery } from "../../platform/core-query";
 import { workspaceActions } from "../../store/workspace";
 import { notify } from "../notifications/notify";
 import { t } from "../../i18n";
+import { shownDate } from "../../lib/civil-date";
 import "./exams.css";
 
 const timeRange = (start: string | null, end: string | null) =>
@@ -179,7 +180,7 @@ export function ExamEditor({
         <p className="examEditorNote">
           {t("exam.thisCourseAlsoHasExams", {
             exams: conflicts
-              .map((other) => `${other.title || other.code} · ${other.date}`)
+              .map((other) => `${other.title || other.code} · ${shownDate(other.date)}`)
               .join(", "),
           })}
         </p>

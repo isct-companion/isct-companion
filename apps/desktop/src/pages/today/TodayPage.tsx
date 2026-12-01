@@ -1,47 +1,50 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { t } from "../../i18n";
-import { UiButton, useReveal } from "../../components/ui";
+import { useReveal } from "../../components/ui";
 import {
   type PersonalEvent,
   type TermId,
   type Workspace,
 } from "../../lib/model";
-import {
-  addCivilDays as addDays,
-  civilWeekday,
-  formatJst,
-  tokyoDate,
-} from "../../lib/civil-date";
-import {
-  useScheduleQueries,
-  useScheduleQuery,
-  type DatedAgenda,
-  type TaskView,
-} from "../../platform/core-query";
-import { useClock } from "../../platform/use-clock";
-import type { ExamView, TodayView } from "../../generated/persistence";
+import { formatJst, tokyoDate } from "../../lib/civil-date";
+import { wallNow } from "../../platform/use-clock";
+import { AnnouncementBanners } from "../../components/notifications/AnnouncementBanners";
+import type {
+  AgendaDayKind,
+  AnnouncementView,
+} from "../../generated/persistence";
+import type { ImportantDateView } from "../../platform/core-query";
+import { useTodayAgenda } from "./use-today-agenda";
 import { TodayAssignments } from "./TodayAssignments";
 import { TodayAgenda } from "./TodayAgenda";
+
+const teachingLabel = {
+  teachingDay: "today.teachingDay",
+  weekend: "today.weekend",
+  examPeriod: "today.examPeriod",
+  noClasses: "today.noClasses",
+} as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
 
 export function Today({
   data,
   term,
+  announcements,
   open,
   openExam,
   openEvent,
   openTask,
   openAssignments,
   hideAssignment,
-  openSchedule,
   focusSection,
   selection,
+  sidebar,
   active = true,
 }: {
   data: Workspace;
   term: TermId;
+  announcements?: readonly AnnouncementView[];
   open: (
     courseId: string,
     tab?: "assignments",
@@ -53,10 +56,11 @@ export function Today({
   /** Lecture Desk's full list of the quarter's assignments. */
   openAssignments?: () => void;
   hideAssignment: (assignmentId: string) => void;
-  openSchedule: () => void;
   active?: boolean;
   selection?: { courseId: string; assignmentId?: string };
   focusSection?: { section: "classes" | "assignments"; request: number };
+  /** The button that folds Today away beside the calendar. */
+  sidebar?: ReactNode;
 }) {
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -65,70 +69,26 @@ export function Today({
         ?.querySelector(`[data-today-section="${focusSection.section}"]`)
         ?.scrollIntoView?.({ block: "start" });
   }, [focusSection]);
-  const nowIso = useClock(active);
-  const now = new Date(nowIso);
-  const todayIso = tokyoDate(now);
-  // Schedule can show another day of the week; assignments stay relative to now.
-  const [pickedDate, setPickedDate] = useState<string | null>(null);
-  // -1 / 1 slides the swapped day in from the side it came from.
-  const [direction, setDirection] = useState(0);
-  const viewIso = pickedDate ?? todayIso;
-  const pick = (date: string | null) => {
-    const target = date ?? todayIso;
-    if (target === viewIso) return;
-    setDirection(target > viewIso ? 1 : -1);
-    setPickedDate(date);
-  };
-  const swap = { "--swap": direction } as React.CSSProperties;
-  const isToday = viewIso === todayIso;
-  const viewDate = new Date(`${viewIso}T12:00:00+09:00`);
-  const weekStart = addDays(viewIso, 1 - civilWeekday(viewIso));
-  // Apart from the rest: another week's days must not draw under this one,
-  // while the answers below stay on screen when only the minute changes.
-  const weekQuery = useScheduleQuery<DatedAgenda[]>(
-    { kind: "calendarRange", from: weekStart, to: addDays(weekStart, 6) },
-    active,
-  );
-  const dashboard = useScheduleQueries<[ExamView[], TodayView, TaskView]>(
-    [
-      { kind: "upcomingExams", from: viewIso, to: null },
-      { kind: "today", now: isToday ? nowIso : `${viewIso}T00:00:00+09:00` },
-      { kind: "taskView", now: nowIso },
-    ],
-    active,
-  );
-  const agendas = weekQuery.value;
-  const [exams, today, taskView] = dashboard.value ?? [];
-  const scheduleLoading = weekQuery.pending && !agendas;
-  const scheduleReveal = useReveal(scheduleLoading);
-  const agenda = agendas?.find((day) => day.date === viewIso);
-  const teachingState = agenda?.calendarState;
-  const effectiveDay = civilWeekday(viewIso);
-  const importantDates = agenda?.importantDates ?? [];
-  const week = Array.from({ length: 7 }, (_, index) => {
-    const date = addDays(weekStart, index);
-    return {
-      date,
-      busy: Boolean(
-        agendas
-          ?.find((day) => day.date === date)
-          ?.occurrences.some((item) => !item.cancelled),
-      ),
-    };
-  });
-  const tasksLoading = dashboard.pending && !taskView;
+  const dashboard = useTodayAgenda(null, active);
+  const todayIso = tokyoDate(new Date(wallNow()));
+  const agenda =
+    dashboard.value?.today === todayIso ? dashboard.value : undefined;
+  const viewDate = new Date(`${todayIso}T12:00:00+09:00`);
+  const importantDates = (agenda?.importantDates ?? []) as ImportantDateView[];
+  const scheduleLoading = dashboard.pending && !agenda;
+  const reveal = useReveal(scheduleLoading);
+  const tasks = agenda?.tasks;
+  const tasksLoading = dashboard.pending && !tasks;
   const tasksReveal = useReveal(tasksLoading);
   const stateLabel =
-    teachingState?.label ||
-    t(effectiveDay > 5 ? "today.weekend" : "today.teachingDay");
+    agenda?.calendarNotice || (agenda ? t(teachingLabel[agenda.dayKind]) : "");
 
   return (
     <div className="page todayPage" ref={page}>
-      <TitleRow nav className="todayHeader">
-        <h1 className="daySwap" key={viewIso} style={swap}>
+      <TitleRow nav sidebar={sidebar} className="todayHeader">
+        <h1>
           {formatJst(viewDate, data.settings.locale, {
-            day: "numeric",
-            month: "long",
+            date: true,
           })}
           <span className="todayEyebrow">
             {formatJst(viewDate, data.settings.locale, {
@@ -137,61 +97,11 @@ export function Today({
           </span>
         </h1>
         <span className="titleRowSpacer" />
-        <span className="teachingState">
-          {!isToday && (
-            <UiButton className="textButton" onClick={() => pick(null)}>
-              {t("common.today")}
-            </UiButton>
-          )}
-          {stateLabel}
-        </span>
+        <span className="teachingState">{stateLabel}</span>
       </TitleRow>
-      <div className="todayWeek">
-        <div
-          className="weekStrip"
-          role="group"
-          aria-label={t("today.week")}
-          style={
-            {
-              "--day": effectiveDay - 1,
-              "--swap": direction,
-            } as React.CSSProperties
-          }
-        >
-          <UiButton
-            className="weekShift"
-            aria-label={t("today.previousWeek")}
-            onClick={() => pick(addDays(viewIso, -7))}
-          >
-            <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
-          </UiButton>
-          {week.map(({ date, busy }) => (
-            <UiButton
-              key={date}
-              className={`weekDay${date === viewIso ? " active" : ""}${date === todayIso ? " today" : ""}${busy ? " busy" : ""}`}
-              aria-pressed={date === viewIso}
-              aria-label={date}
-              onClick={() => pick(date === todayIso ? null : date)}
-            >
-              <small>
-                {formatJst(date, data.settings.locale, {
-                  weekday: "narrow",
-                })}
-              </small>
-              <b>{Number(date.slice(8))}</b>
-            </UiButton>
-          ))}
-          <UiButton
-            className="weekShift"
-            aria-label={t("today.nextWeek")}
-            onClick={() => pick(addDays(viewIso, 7))}
-          >
-            <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
-          </UiButton>
-        </div>
-      </div>
 
       <div className="todayFlow">
+        <AnnouncementBanners items={announcements} />
         {importantDates.length > 0 && (
           <aside
             className="importantDates"
@@ -209,7 +119,7 @@ export function Today({
             ))}
           </aside>
         )}
-        {Boolean(exams?.length) && (
+        {agenda && agenda.exams.length > 0 && (
           <section
             className="todaySection"
             aria-label={t("today.upcomingExams")}
@@ -218,7 +128,7 @@ export function Today({
               <h2>{t("today.upcomingExams")}</h2>
             </header>
             <ExamCards
-              exams={exams?.slice(0, 3) ?? []}
+              exams={agenda.exams}
               open={(id) => open(id)}
               openExam={openExam}
             />
@@ -226,24 +136,20 @@ export function Today({
         )}
         <TodayAgenda
           data={data}
-          agenda={agenda}
-          today={today?.date === viewIso ? today : undefined}
-          now={now}
-          viewIso={viewIso}
-          isToday={isToday}
-          swap={swap}
+          rows={agenda?.rows}
+          nextClass={agenda?.nextClass}
+          todayIso={todayIso}
           scheduleLoading={scheduleLoading}
-          scheduleReveal={scheduleReveal}
+          scheduleReveal={reveal}
           selection={selection}
           open={open}
           openExam={openExam}
           openEvent={openEvent}
-          openSchedule={openSchedule}
         />
         <TodayAssignments
           data={data}
           term={term}
-          taskView={taskView}
+          taskView={tasks}
           tasksLoading={tasksLoading}
           tasksReveal={tasksReveal}
           selection={selection}

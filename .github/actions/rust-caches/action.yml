@@ -1,8 +1,5 @@
 name: Rust caches
-description: Restore Rust build caches on every branch and save them only on main
-# Branches can read only their own caches and the default branch's, and one set
-# nearly fills the repository's 10 GB, so this is the one place that decides who
-# writes: main. Warm caches runs both suites there.
+description: Restore Rust build caches and save shared archives on main
 inputs:
   key:
     description: Extra dependency-cache key, for jobs that share an OS but build different output
@@ -10,19 +7,27 @@ inputs:
   cache-on-failure:
     description: Save the dependency cache even when the job fails
     default: 'false'
+  dependency-cache-save:
+    description: Allow main to save this dependency archive
+    default: 'true'
   compiler-cache:
     description: Also cache workspace crates by compiler input (sccache)
     default: 'false'
+outputs:
+  dependency-cache-hit:
+    description: Whether the dependency archive matched the requested key exactly
+    value: ${{ steps.dependencies.outputs.cache-hit }}
 runs:
   using: composite
   steps:
     # External dependencies.
-    - uses: Swatinem/rust-cache@v2
+    - id: dependencies
+      uses: Swatinem/rust-cache@v2
       with:
         workspaces: . -> target
         key: ${{ inputs.key }}
         cache-on-failure: ${{ inputs.cache-on-failure }}
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.dependency-cache-save == 'true' }}
     # Workspace libraries, keyed by content so a fresh checkout's mtimes do not
     # force unchanged crates through code generation.
     - if: inputs.compiler-cache == 'true'

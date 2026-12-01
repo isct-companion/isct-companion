@@ -26,7 +26,20 @@ verify_candidate() {
     -f branch="$branch" -f head_sha="$candidate" -f event=workflow_dispatch -f status=success \
     --jq '.workflow_runs[0].html_url // empty')
   [[ -n "$run" ]] || fail "Run Release checks on $branch at $candidate before publishing."
-  echo "Release candidate verified: $run"
+  echo "Release candidate verified: $run" >&2
+}
+
+verify_refresh() {
+  local tag=$1 sha=$2
+  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $sha =~ ^[0-9a-f]{40}$ ]] ||
+    fail "Expected a release tag and source commit."
+  gh release view "$tag" --repo "$GH_REPO" --json isDraft,isPrerelease |
+    jq -e '(.isDraft or .isPrerelease) | not' >/dev/null ||
+    fail "$tag must already be a published stable release."
+  gh api "repos/$GH_REPO/compare/$sha...main" |
+    jq -e '.status == "ahead" or .status == "identical"' >/dev/null ||
+    fail "$sha must be on main to refresh $tag."
+  verify_candidate "release/${tag#v}" "$sha" "$sha"
 }
 
 tag_commit() {
@@ -42,6 +55,7 @@ tag_commit() {
 case "$1" in
   version) release_version "$2" ;;
   candidate) verify_candidate "$2" "$3" "$4" ;;
+  refresh) verify_refresh "$2" "$3" ;;
   tag-commit) tag_commit "$2" ;;
   tag)
     tag=$2
@@ -53,8 +67,13 @@ case "$1" in
       --arg branch "$branch" --arg repo "$GH_REPO" --arg sha "$sha" '
       [ .[][] | select(.merged_at != null and .merge_commit_sha == $sha and
         .base.ref == "main" and .head.repo.full_name == $repo and .head.ref == $branch) ][0].head.sha // empty')
-    [[ -n "$candidate" ]] || fail "$tag must point to the merge of $branch into main."
-    verify_candidate "$branch" "$candidate" "$sha"
+    if [[ -n "$candidate" ]]; then
+      verify_candidate "$branch" "$candidate" "$sha"
+      echo initial
+    else
+      verify_refresh "$tag" "$sha"
+      echo refresh
+    fi
     ;;
-  *) fail "Usage: verify-candidate.sh version BRANCH | candidate BRANCH TESTED_SHA MERGED_SHA | tag-commit TAG | tag TAG SOURCE_SHA" ;;
+  *) fail "Usage: verify-candidate.sh version BRANCH | candidate BRANCH TESTED_SHA MERGED_SHA | refresh TAG SOURCE_SHA | tag-commit TAG | tag TAG SOURCE_SHA" ;;
 esac

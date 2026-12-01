@@ -1,5 +1,6 @@
 package app.isctcompanion.features.web
 
+import app.isctcompanion.design.NoticeBanner
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.t
 import android.content.ActivityNotFoundException
@@ -12,16 +13,10 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.rounded.ArrowDropDown
-import app.isctcompanion.design.GuideTip
 import android.net.Uri
-import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalDensity
-import app.isctcompanion.design.CollapsingBar
-import kotlin.math.abs
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -73,11 +68,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import app.isctcompanion.LocalModel
@@ -102,15 +95,11 @@ private fun ResidentWebView(
     site: SchoolSite,
     host: SchoolBrowserHost,
     revision: Int,
-    onReading: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val web = LocalModel.current.web
     // Read so a newly created view is attached.
     val created = host.revision
-    val reading by rememberUpdatedState(onReading)
-    val travel = with(LocalDensity.current) { BarsTravel.toPx() }
-    val listener = remember(travel) { ReadingListener(travel) { reading(it) } }
     AndroidView(
         factory = { context ->
             val container = FrameLayout(context)
@@ -132,53 +121,18 @@ private fun ResidentWebView(
             revision + created
             val webView = host.front(site)
             val shown = (0 until container.childCount).map { container.getChildAt(it) }
-            for (child in shown) if (child !== webView && child is WebView) {
-                child.setOnScrollChangeListener(null)
-                host.park(child)
-            }
+            for (child in shown) if (child !== webView && child is WebView) host.park(child)
             if (webView != null && webView.parent !== container) {
                 (webView.parent as? ViewGroup)?.removeView(webView)
                 container.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
-            webView?.setOnScrollChangeListener(listener)
         },
         onRelease = { pull ->
             val container = pull.tag as FrameLayout
-            (0 until container.childCount).map { container.getChildAt(it) }.filterIsInstance<WebView>().forEach {
-                it.setOnScrollChangeListener(null)
-                host.park(it)
-            }
+            (0 until container.childCount).map { container.getChildAt(it) }.filterIsInstance<WebView>().forEach { host.park(it) }
         },
         modifier = modifier,
     )
-}
-
-/** How far the page scrolls one way before the bars follow, so a small
- * correction does not flick them, as on iOS. */
-private val BarsTravel = 24.dp
-
-/** Turns a page's scrolling into reading down (true) or back up or at the
- * top (false), as iOS's resident container does. */
-private class ReadingListener(
-    private val travelPx: Float,
-    private val reading: (Boolean) -> Unit,
-) : View.OnScrollChangeListener {
-    private var travel = 0f
-
-    override fun onScrollChange(view: View, x: Int, y: Int, oldX: Int, oldY: Int) {
-        // At the top the bars always show.
-        if (y <= travelPx) {
-            travel = 0f
-            reading(false)
-            return
-        }
-        val delta = (y - oldY).toFloat()
-        travel = if ((travel >= 0f) == (delta >= 0f)) travel + delta else delta
-        if (abs(travel) >= travelPx) {
-            reading(travel > 0f)
-            travel = 0f
-        }
-    }
 }
 
 /** The page menu both web screens share, as on iOS: reload, share, open in
@@ -261,7 +215,7 @@ private fun HistoryBack(site: SchoolSite, onExhausted: (() -> Unit)?) {
  * asks for. A page that did not load is covered by the notice, so WebView's
  * own error page never shows. */
 @Composable
-private fun SchoolPage(site: SchoolSite, onReading: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+private fun SchoolPage(site: SchoolSite, modifier: Modifier = Modifier) {
     val web = LocalModel.current.web
     val context = LocalContext.current
     val page = web.pages[site]
@@ -300,7 +254,7 @@ private fun SchoolPage(site: SchoolSite, onReading: (Boolean) -> Unit, modifier:
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            ResidentWebView(site, web.browser, web.attachRevision, onReading, Modifier.fillMaxSize())
+            ResidentWebView(site, web.browser, web.attachRevision, Modifier.fillMaxSize())
             if (failure != null && failure.reason != LoadFailure.CLEARTEXT) FailedPage(site, failure)
         }
     }
@@ -334,17 +288,6 @@ private fun problemText(problem: SchoolWebProblem): String = when (problem) {
     SchoolWebProblem.REJECTED -> "web.signIn.rejected"
     SchoolWebProblem.STORAGE -> "web.signIn.storage"
     SchoolWebProblem.STILL_SIGN_IN -> "web.signIn.stillSignIn"
-}
-
-@Composable
-private fun NoticeBanner(text: String, color: Color, actions: @Composable () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().background(color).padding(start = Theme.space8, end = Theme.space4, top = Theme.space2, bottom = Theme.space2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = Theme.space4))
-        actions()
-    }
 }
 
 /** Core's notice in place of a page that did not load: reopen it (a form
@@ -461,34 +404,23 @@ fun WebTabScreen() {
     DisposableEffect(Unit) {
         web.showTab(web.tabSite)
         web.setVisible(web.tabSite)
-        onDispose {
-            web.barsHidden = false
-            web.setVisible(null)
-        }
+        onDispose { web.setVisible(null) }
     }
     HistoryBack(web.tabSite, onExhausted = null)
-    // The status bar's inset stays when the top bar folds away.
     Column(Modifier.fillMaxSize().background(Theme.colors.bg).statusBarsPadding()) {
-        CollapsingBar(!web.barsHidden) {
-            CenterAlignedTopAppBar(
-                navigationIcon = { Row { HistoryButtons(web.tabSite) } },
-                title = { SiteTitle() },
-                actions = { PageMenu(web.tabSite) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.bg),
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            )
-        }
+        CenterAlignedTopAppBar(
+            navigationIcon = { Row { HistoryButtons(web.tabSite) } },
+            title = { SiteTitle() },
+            actions = { PageMenu(web.tabSite) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.bg),
+            windowInsets = WindowInsets(0, 0, 0, 0),
+        )
         Box(Modifier.fillMaxSize()) {
-            SchoolPage(web.tabSite, { web.barsHidden = it }, Modifier.fillMaxSize())
+            SchoolPage(web.tabSite, Modifier.fillMaxSize())
             if (web.loading == web.tabSite && web.browser.webView(web.tabSite) == null) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
             web.error?.let { ProblemNote(it, Modifier.align(Alignment.TopCenter)) }
-            // The one thing drawn over the page, once: how to reach the other sites.
-            GuideTip(
-                "web-sites", "common.switchSites", "web.tapTheTitleToSwitch",
-                Modifier.align(Alignment.BottomCenter).padding(Theme.space6),
-            )
         }
     }
 }
@@ -538,7 +470,6 @@ fun WebPageScreen(page: WebRouter.PushedPage) {
                 web.cancelHandIn(id)
                 SharedInbox.closeUpload(id)
             }
-            web.barsHidden = false
             web.setVisible(null)
         }
     }
@@ -547,19 +478,17 @@ fun WebPageScreen(page: WebRouter.PushedPage) {
     }
     HistoryBack(page.site) { navigator.back() }
     Column(Modifier.fillMaxSize().background(Theme.colors.surface).statusBarsPadding()) {
-        CollapsingBar(!web.barsHidden) {
-            TopAppBar(
-                navigationIcon = {
-                    BackButton { navigator.back() }
-                },
-                title = { Text(page.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = { PageMenu(page.site) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.surface),
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            )
-        }
+        TopAppBar(
+            navigationIcon = {
+                BackButton { navigator.back() }
+            },
+            title = { Text(page.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            actions = { PageMenu(page.site) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.surface),
+            windowInsets = WindowInsets(0, 0, 0, 0),
+        )
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            SchoolPage(page.site, { web.barsHidden = it }, Modifier.fillMaxSize())
+            SchoolPage(page.site, Modifier.fillMaxSize())
             val id = page.uploadId
             if (id != null && SharedInbox.failedUpload == id) {
                 Column(
@@ -573,7 +502,7 @@ fun WebPageScreen(page: WebRouter.PushedPage) {
                 web.error?.let { ProblemNote(it, Modifier.align(Alignment.Center)) }
             }
         }
-        CollapsingBar(!web.barsHidden) { BottomBar(page.site) }
+        BottomBar(page.site)
     }
 }
 

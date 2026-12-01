@@ -79,6 +79,7 @@ import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
 import app.isctcompanion.design.HtmlText
 import app.isctcompanion.design.MaterialButton
+import app.isctcompanion.design.PageRelease
 import app.isctcompanion.design.PageSubtitle
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.TabPage
@@ -180,7 +181,11 @@ private fun Lessons(
             model.courseContent(courseId)?.let(reread)
         }
     }
-    HorizontalPager(pager, verticalAlignment = Alignment.Top, pageSpacing = 16.dp) { index ->
+    PageRelease.Ticks(pager)
+    HorizontalPager(
+        pager, verticalAlignment = Alignment.Top, pageSpacing = 16.dp,
+        flingBehavior = PageRelease.flingBehavior(pager),
+    ) { index ->
         val lesson = lessons[index]
         // Assignments outside any section go with the first page.
         val set = lesson.assignmentIds + if (index == 0) content.otherAssignmentIds else emptyList()
@@ -202,8 +207,7 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
     val scope = rememberCoroutineScope()
     val row = rememberLazyListState()
     LaunchedEffect(pager.currentPage) { row.animateScrollToItem(maxOf(pager.currentPage - 2, 0)) }
-    // `11/27` in Tokyo time.
-    val classDay = Format.date(content.classAt)?.let { Format.tokyo(it) }?.let { "${it.monthValue}/${it.dayOfMonth}" }
+    val classDay = Format.date(content.classAt)?.let { Format.shownDate(Format.tokyo(it).toLocalDate()) }
     LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
         itemsIndexed(lessons, key = { _, lesson -> lesson.section }) { index, lesson ->
             val selected = index == pager.currentPage
@@ -219,7 +223,7 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
                             .clip(CircleShape)
                             .background(if (selected) Theme.colors.accent else Theme.colors.surface)
                             .combinedClickable(
-                                onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                                onClick = { scope.launch { pager.animateScrollToPage(index, animationSpec = PageRelease.spring()) } },
                                 onLongClick = { if (classDay != null && lesson.sectionId != null) menu = true },
                             )
                             .defaultMinSize(minWidth = 34.dp)
@@ -346,10 +350,9 @@ private fun subtitle(course: JSONObject): String {
     return parts.joinToString(" · ")
 }
 
-/** `試験 · 11/27 5–6限 · W9-202`, one line per exam or quiz of this course. */
+/** `試験 · 2026/11/27 5–6限 · W9-202`, one line per exam or quiz of this course. */
 private fun examLine(exam: ExamView): String {
-    val day = Format.civilDate(exam.date)
-    var time = day?.let { "${it.monthValue}/${it.dayOfMonth}" } ?: exam.date
+    var time = Format.shownDate(exam.date)
     val periods = Format.periods(exam.periods)
     val start = exam.startTime
     val end = exam.endTime

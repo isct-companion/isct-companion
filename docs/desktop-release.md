@@ -37,6 +37,12 @@ For a build without publishing, dispatch **Desktop release** with
 `publish=true`. Supply `source_run_id` to reuse a successful Desktop release
 build for the same tagged commit.
 
+To refresh an existing stable release, point `release/X.Y.Z` at the new
+`main` commit and dispatch **Release checks** on that branch. After the checks
+pass, dispatch **Tag merged release** on `main` with `refresh_tag=vX.Y.Z`.
+The workflow advances the existing tag and rebuilds all installers. The iOS
+build goes to TestFlight and can be selected in App Store Connect separately.
+
 All three desktop builds must succeed before publication. Publication uses the source
 repository's `GITHUB_TOKEN`. The Desktop workflow opens the version's draft after validating the source,
 while the desktop builds run, so the iOS and Android workflows can attach their builds
@@ -96,6 +102,7 @@ synchronizable Keychain access in the distributed desktop app.
 
 macOS bundles require Xcode and XcodeGen for the WidgetKit extension.
 The extension is signed before Tauri places it in `Contents/PlugIns`.
+Campus VPN is built for Apple Silicon and Windows x64.
 For a standalone development bundle, run
 `yarn desktop:build --debug --bundles app`. The app and widget use the same
 Apple Development identity as `yarn desktop:dev`. A Mac with one valid

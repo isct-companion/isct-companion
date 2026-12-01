@@ -207,13 +207,14 @@ struct RemoteCheck {
 pub struct CloudSync(Arc<Inner>);
 
 impl CloudSync {
+    /// Opens the sync journal at `journal`, a SQLite file.
     pub fn new(
-        legacy: PathBuf,
+        journal: PathBuf,
         supported: &[CloudProvider],
         authorized: &[CloudProvider],
     ) -> Result<Self, CloudSyncError> {
         Ok(Self(Arc::new(Inner {
-            journal: JournalStore::open(legacy, supported, authorized)?,
+            journal: JournalStore::open(journal, supported, authorized)?,
             run: tokio::sync::Mutex::new(()),
             tasks: RuntimeTasks::default(),
             pass: Arc::new(tokio::sync::Semaphore::new(1)),
@@ -334,7 +335,7 @@ impl CloudSync {
 
     /// Local content changed: a pass a few seconds on captures it, so a
     /// burst of commits makes one capture.
-    pub fn request_capture(&self) {
+    pub(crate) fn request_capture(&self) {
         let soon = crate::clock::now() + CAPTURE_DELAY;
         if let Ok(mut at) = self.0.capture_at.lock() {
             *at = Some(at.map_or(soon, |at| at.min(soon)));

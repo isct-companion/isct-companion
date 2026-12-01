@@ -147,7 +147,7 @@ struct CourseDetailScreen: View {
         // update, and WebKit's HTML import spins the run loop (`HTMLText`).
         DispatchQueue.main.async {
             HTMLCache.warm(html)
-            withAnimation(.smooth(duration: Theme.motionBase)) { lesson = target }
+            withAnimation(PageRelease.turn) { lesson = target }
         }
     }
 
@@ -257,8 +257,7 @@ struct CourseDetailScreen: View {
     }
 
     static func examLine(_ exam: ExamView) -> String {
-        let day = exam.date.split(separator: "-").compactMap { Int($0) }
-        var when = day.count == 3 ? "\(day[1])/\(day[2])" : exam.date
+        var when = Format.shownDate(exam.date)
         if let periods = Format.periods(exam.periods) {
             when += " \(periods)"
         } else if let start = exam.startTime, let end = exam.endTime {
@@ -300,12 +299,8 @@ private struct LessonChips: View {
     let select: (Int) -> Void
     let mark: (LessonContent) -> Void
 
-    /// `11/27` in Tokyo time.
     private var classDay: String? {
-        classAt.map { date in
-            let parts = Calendar.tokyo.dateComponents([.month, .day], from: date)
-            return "\(parts.month ?? 0)/\(parts.day ?? 0)"
-        }
+        classAt.map { Format.shownDate($0) }
     }
 
     var body: some View {

@@ -133,8 +133,6 @@ final class Navigator {
     var lectureTerm: String?
     /// Whether 授業 lists the quarter's courses or its assignments.
     var lectureMode = LectureMode.courses
-    /// The quarter 時間割 shows, for its tab's calendar export.
-    var timetableTerm: String?
     var timetableDate: String?
     /// The workstation is up: 今日 opens what its column points at beside
     /// itself instead of pushing it.
@@ -202,11 +200,11 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigator = Navigator()
     @State private var sitePress = SitePickerPress()
-    @State private var exportPress = TabItemPress<CalendarExportPick>()
     @State private var calendarFile: QuarterCalendarFile?
+    /// A quarter's .ics is being written; another pick waits for it.
+    @State private var exportingCalendar = false
     @State private var campusMapRequest: CampusMapRequest?
     @State private var printRequest: CampusPrintRequest?
-    @State private var exportError: String?
     @State private var widgetURL: URL?
     @Environment(\.openURL) private var openURL
     @Namespace private var zoom
@@ -214,6 +212,7 @@ struct RootView: View {
     var body: some View {
         content
             .environment(\.openCampusMap) { campusMapRequest = CampusMapRequest(room: $0) }
+            .environment(\.exportCalendar, CalendarExportAction { export(term: $0, $1) })
             // Keep the cover independent of list rows and the current window layout.
             .fullScreenCover(item: $campusMapRequest, onDismiss: model.campusMapClose) { request in
                 CampusMapScreen(request: request)
@@ -314,23 +313,25 @@ struct RootView: View {
         ), onDismiss: inbox.refresh) { selection in
             InboxSheet(selection: selection)
         }
-        .alert(inbox.error ?? "", isPresented: Binding(get: { inbox.error != nil }, set: { if !$0 { inbox.error = nil } })) {
-            Button("OK", role: .cancel) {}
+        .onChange(of: inbox.error) { _, error in
+            if let error {
+                model.notices.show(error)
+                inbox.error = nil
+            }
         }
         .environment(navigator)
         .environment(\.push, PushAction { navigator.push($0) })
         .environment(\.courseZoom, zoom)
-        .welcomeSheet {
-            navigator.tab = .today
-            navigator.open(SettingsRoute.account(.science))
-        }
         .sheet(item: $calendarFile) { file in
             ShareSheet(url: file.url).presentationDetents([.medium, .large])
         }
-        .alert(exportError ?? "", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
-            Button("OK", role: .cancel) {}
-        }
-        .modifier(UpdateOffer(model: model))
+        .modifier(AppNoticeLayer(
+            blocked: inbox.transfer != nil || calendarFile != nil || campusMapRequest != nil || !web.downloads.isEmpty,
+            connect: {
+                navigator.tab = .today
+                navigator.open(SettingsRoute.account(.science))
+            }
+        ))
     }
 
     private func tabs(_ tabs: [AppTab]) -> some View {
@@ -350,21 +351,8 @@ struct RootView: View {
                 }
                 .frame(width: 0, height: 0)
             }
-            // Long-pressing 時間割 offers the shown quarter as a calendar file.
-            .background {
-                TabBarLongPress(index: tabs.firstIndex(of: .timetable) ?? 0) { event in
-                    guard exportTerm != nil else { return }
-                    if let choice = exportPress.handle(event) { export(choice) }
-                }
-                .frame(width: 0, height: 0)
-            }
             TabPressPanel(press: sitePress, pick: pickSite) { highlighted, report, pick in
                 SitePickerRows(highlighted: highlighted, report: report, pick: pick)
-            }
-            TabPressPanel(press: exportPress, pick: export) { highlighted, report, pick in
-                if let term = exportTerm {
-                    CalendarExportRows(term: term, highlighted: highlighted, report: report, pick: pick)
-                }
             }
         }
         // A page the tab bar lacks falls back to 今日.
@@ -413,18 +401,15 @@ struct RootView: View {
         web.perform(choice)
     }
 
-    /// The quarter the timetable shows, or this quarter before it is opened.
-    private var exportTerm: String? {
-        navigator.timetableTerm ?? model.today?.term
-    }
-
-    private func export(_ pick: CalendarExportPick) {
-        guard let term = exportTerm else { return }
+    private func export(term: String, _ pick: CalendarExportPick) {
+        guard !exportingCalendar, calendarFile == nil else { return }
+        exportingCalendar = true
         Task {
+            defer { exportingCalendar = false }
             do {
                 calendarFile = try await QuarterCalendarFile.write(model: model, term: term, pick: pick)
             } catch {
-                exportError = t("settings.main.exportFailedReason", ["reason": AppModel.describe(error)])
+                model.notices.show(t("settings.main.exportFailedReason", ["reason": AppModel.describe(error)]))
             }
         }
     }
@@ -437,17 +422,17 @@ struct RootView: View {
             PageRail(selection: selection) { tab in
                 switch tab {
                 case .web: SitePickerRows { pickSite($0) }
-                case .timetable:
-                    if let term = exportTerm { CalendarExportRows(term: term) { export($0) } }
                 default: EmptyView()
                 }
             }
             Divider().ignoresSafeArea()
             VStack(spacing: 0) {
-                switch navigator.tab {
-                case .today: TodayWorkbench()
-                case .lectures: LecturesSplit()
-                default: page(navigator.tab)
+                Group {
+                    switch navigator.tab {
+                    case .today: TodayWorkbench()
+                    case .lectures: LecturesSplit()
+                    default: page(navigator.tab)
+                    }
                 }
                 SchoolStatusBar()
             }
@@ -514,28 +499,5 @@ extension View {
         .navigationDestination(for: ExamDocumentRoute.self) { ExamDocumentScreen(route: $0) }
         .navigationDestination(for: ExamRequestRoute.self) { ExamRequestScreen(route: $0) }
         .navigationDestination(for: SettingsRoute.self) { SettingsDestination(route: $0) }
-    }
-}
-
-/// A newer release a check of its own found: the App Store installs it, or
-/// the person skips this version for good. Turning the checks off is in
-/// Settings › About.
-private struct UpdateOffer: ViewModifier {
-    @Environment(\.openURL) private var openURL
-    let model: AppModel
-
-    func body(content: Content) -> some View {
-        content.alert(
-            model.updateOffer.map { t("appUpdate.prompt.available", ["version": $0.version]) } ?? "",
-            isPresented: Binding(get: { model.updateOffer != nil }, set: { if !$0 { model.updateOffer = nil } }),
-            presenting: model.updateOffer
-        ) { release in
-            Button(t("common.later"), role: .cancel) {}
-            Button(t("appUpdate.prompt.skip")) { Task { await model.skipUpdate(release.version) } }
-            if let button = OpenReleaseButton(release: release, openURL: openURL) {
-                // The preferred action: bold, and Return picks it.
-                button.keyboardShortcut(.defaultAction)
-            }
-        }
     }
 }

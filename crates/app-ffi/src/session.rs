@@ -709,12 +709,12 @@ pub fn decode_school_session(payload: JsonValue) -> Result<SchoolSessionSnapshot
 }
 /// Decodes the payload of an `exam-account` stream event.
 #[uniffi::export]
-pub fn decode_exam_account(payload: JsonValue) -> Result<ExamAccount, SdkError> {
+pub(crate) fn decode_exam_account(payload: JsonValue) -> Result<ExamAccount, SdkError> {
     project_input(payload.0)
 }
 /// Decodes the payload of a `wake-directive` stream event.
 #[uniffi::export]
-pub fn decode_wake_directive(payload: JsonValue) -> Result<WakeDirective, SdkError> {
+pub(crate) fn decode_wake_directive(payload: JsonValue) -> Result<WakeDirective, SdkError> {
     project_input(payload.0)
 }
 pub(crate) fn unavailable(name: &str) -> SdkError {
@@ -842,7 +842,7 @@ async fn initialize(
             }
         }
         let sync = CloudSync::new(
-            data.join("cloud-sync-state.json"),
+            data.join("cloud-sync-state.sqlite"),
             &project_input::<_, Vec<app_core::cloud_sync::CloudProvider>>(supported)?,
             &project_input::<_, Vec<app_core::cloud_sync::CloudProvider>>(authorized)?,
         )?;
@@ -851,6 +851,7 @@ async fn initialize(
     .await
     .map_err(app_core::runtime_tasks::RuntimeTaskError::from)??;
     let events = Events::new();
+    app_core::announcements::set_app_version(&config.app_version);
     let core = Arc::new(Core::with_events(store, auth, events.clone()));
     #[cfg(not(feature = "demo"))]
     core.open_exam_share(exam_vault, exam_sign_in, config.app_version.clone());

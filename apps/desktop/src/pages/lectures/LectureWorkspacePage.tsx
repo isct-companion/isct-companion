@@ -195,11 +195,10 @@ export function LectureWorkspacePage({
                         });
                         // Say which class the mark is for: today's, or a later one.
                         const when = new Date(occurrence);
-                        const format = (options: Intl.DateTimeFormatOptions) =>
+                        const format = (options: { date?: boolean; weekday?: "short" }) =>
                           formatJst(when, data.settings.locale, {
                             ...options,
-                            hour: "2-digit",
-                            minute: "2-digit",
+                            time: true,
                           });
                         notify.info(
                           occurrence.startsWith(tokyoDate(new Date(wallNow())))
@@ -209,8 +208,7 @@ export function LectureWorkspacePage({
                               })
                             : t("app.yourNextClassDateIs", {
                                 date: format({
-                                  month: "numeric",
-                                  day: "numeric",
+                                  date: true,
                                   weekday: "short",
                                 }),
                                 lesson: label,

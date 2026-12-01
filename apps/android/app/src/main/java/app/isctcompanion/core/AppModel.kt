@@ -50,6 +50,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     var status: Status by mutableStateOf(Status.Opening)
         private set
+    val notices = app.isctcompanion.design.AppNotices()
+    var announcements: AnnouncementsView? by mutableStateOf(null)
+        private set
+    var announcementsReady by mutableStateOf(false)
+        private set
     var today: TodayView? by mutableStateOf(null)
         private set
     var board: AssignmentBoard? by mutableStateOf(null)
@@ -104,20 +109,17 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     val browser = SchoolBrowserHost(context)
     /** Google Drive sign-in; the activity in front attaches its consent screen. */
     val drive = DriveTokens(context)
-    val web = WebRouter(browser, scope, context)
+    val web = WebRouter(browser, scope, context, notices::show)
     internal var session: Session? = null
         private set
     internal val backup = CloudBackup(
         session = { session },
         refreshWorkspace = { refresh() },
-        reportFailure = { problem = describe(it) },
     )
     private var revision = ""
     private val dashboardReads = ScheduleReads()
     internal val timetableWeeks = TimetableWeeks()
     private val sessionMarks = Mutex()
-    var upcomingExams by mutableStateOf(emptyList<ExamView>())
-        private set
     private var boundaryJob: Job? = null
     /** The one timer for Core's next deadline (`WakeDirective`). */
     private var deadlineJob: Job? = null
@@ -135,36 +137,18 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     // Lifecycle
 
-    /** Opens the session once for the activity, background work or printing.
+    /** Whether the session was opened running rather than suspended. */
+    private var openedInFront = false
+
+    /** Opens the session once for the activity, background work or printing,
+     * and again after a failed start (the Retry of the failure screen).
      * Other system entry points can run without loading the SDK. */
     suspend fun start() = opening.withLock {
-        if (session != null) return@withLock
+        if (status == Status.Ready) return@withLock
+        status = Status.Opening
         try {
-            TlsVerifier.install(context)
-            val data = File(context.filesDir, "core").apply { mkdirs() }
-            val files = File(context.filesDir, "files").apply { mkdirs() }
-            // Google Drive is Android's provider; Core reads whether it was
-            // connected and owns every Drive request.
-            val inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            val config = SessionConfig(
-                dataDirectory = data.absolutePath, filesDirectory = files.absolutePath,
-                appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
-                initialNetwork = SyncNetwork.UNKNOWN, startSuspended = !inFront, cloudProviders = listOf(CloudProvider.GOOGLE_DRIVE),
-                authorizedCloudProviders = emptyList(),
-            )
-            val session = Session.open(
-                config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,
-            )
-            session.attachWidgets(WidgetStorage(context))
-            val model = java.lang.ref.WeakReference(this)
-            session.attachReminderPort(NotificationScheduler(context) { needed ->
-                model.get()?.notificationsBlocked = needed
-            })
-            this.session = session
-            val stream = session.subscribe()
-            scope.launch { listen(stream) }
-            // The web screen reads page snapshots only once events stream.
-            web.session = session
+            // A retry after a failure past this point keeps the open session.
+            val session = session ?: openSession()
             refresh()
             refreshAccounts()
             readSync()
@@ -176,14 +160,54 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             hint(if (foreground) Hint.Foreground else Hint.Background)
             runCatching { session.wakeDirective() }.onSuccess(::applyDirective)
-            if (foreground && !inFront) runCatching { session.resume() }
-            if (!foreground && inFront) runCatching { session.suspend() }
+            if (foreground && !openedInFront) runCatching { session.resume() }
+            if (!foreground && openedInFront) runCatching { session.suspend() }
             // The launch's first foreground came before the session opened, so
             // its update check never ran.
             if (foreground) scope.launch { updater.check(session, launch = true) }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             status = Status.Failed(describe(error))
         }
+    }
+
+    /** Retries a failed start on the process scope so leaving the failure
+     * screen does not cancel it. */
+    fun retryStart() {
+        scope.launch { start() }
+    }
+
+    /** Opens Core's session and starts listening to it; [start] runs the
+     * reads that follow. */
+    private suspend fun openSession(): Session {
+        TlsVerifier.install(context)
+        val data = File(context.filesDir, "core").apply { mkdirs() }
+        val files = File(context.filesDir, "files").apply { mkdirs() }
+        // Google Drive is Android's provider; Core reads whether it was
+        // connected and owns every Drive request.
+        val inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        openedInFront = inFront
+        val config = SessionConfig(
+            dataDirectory = data.absolutePath, filesDirectory = files.absolutePath,
+            appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
+            initialNetwork = SyncNetwork.UNKNOWN, startSuspended = !inFront, cloudProviders = listOf(CloudProvider.GOOGLE_DRIVE),
+            authorizedCloudProviders = emptyList(),
+        )
+        val session = Session.open(
+            config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,
+        )
+        session.attachWidgets(WidgetStorage(context))
+        val model = java.lang.ref.WeakReference(this)
+        session.attachReminderPort(NotificationScheduler(context) { needed ->
+            model.get()?.notificationsBlocked = needed
+        })
+        this.session = session
+        val stream = session.subscribe()
+        scope.launch { listen(stream) }
+        // The web screen reads page snapshots only once events stream.
+        web.session = session
+        return session
     }
 
     suspend fun widgetRoute(url: String): WidgetRoute? {
@@ -207,6 +231,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             scheduleRefresh(force = true)
             scope.launch { checkForUpdate() }
         } else {
+            announcementsReady = false
             deadlineJob?.cancel()
             deadlineJob = null
             hint(Hint.Background)
@@ -393,6 +418,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     private fun scheduleRefresh(force: Boolean = false): Job? {
         val session = session ?: return null
         if (force) {
+            announcementsReady = false
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
         } else {
@@ -405,14 +431,12 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     private suspend fun readDashboard(session: Session, generation: Long) {
         val instant = Instant.now()
-        val now = Format.timestamp(instant)
-        val date = Format.today(instant)
+        val now = instant.toString()
         val previousRevision = revision
         val current = (session.workspaceRevision().value() as OperationResult.Text).value
         val queries = listOf(
             WorkspaceQuery.Records(listOf("courses", "assignments")), WorkspaceQuery.Today(now),
-            WorkspaceQuery.UpcomingExams(Format.civil(date), Format.civil(date.plusDays(14))),
-            WorkspaceQuery.AssignmentBoard(now, null), WorkspaceQuery.TeachingPeriods,
+            WorkspaceQuery.AssignmentBoard(now, null), WorkspaceQuery.TeachingPeriods, WorkspaceQuery.Announcements,
         )
         val result = (session.scheduleQuery(queries).value() as OperationResult.Schedule).snapshot
         val overview = try {
@@ -431,13 +455,13 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         for (value in result.values) {
             when (value) {
                 is WorkspaceQueryResult.Records -> records = WorkspaceRecords(value.v1)
-                is WorkspaceQueryResult.Today -> {
-                    if (today?.term?.let { it != value.v1.term } == true) timetableWeeks.invalidate()
-                    today = value.v1
-                }
-                is WorkspaceQueryResult.UpcomingExams -> upcomingExams = value.v1
+                is WorkspaceQueryResult.Today -> today = value.v1
                 is WorkspaceQueryResult.AssignmentBoard -> board = value.v1
                 is WorkspaceQueryResult.TeachingPeriods -> periods = value.v1
+                is WorkspaceQueryResult.Announcements -> {
+                    announcements = value.v1
+                    announcementsReady = true
+                }
                 else -> Unit
             }
         }
@@ -450,10 +474,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     private fun scheduleBoundary() {
         boundaryJob?.cancel()
         val at = Format.date(today?.nextBoundary) ?: return
-        val delayMs = maxOf(1_000L, at.toEpochMilli() - System.currentTimeMillis() + 1_000L)
+        val delayMs = maxOf(1L, at.toEpochMilli() - System.currentTimeMillis())
         boundaryJob = scope.launch {
             delay(delayMs)
-            refresh()
+            dashboardReads.invalidate()
+            scheduleRefresh()?.join()
         }
     }
 
@@ -507,10 +532,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         if (shown == null || snapshot.generation >= shown.generation) syncSnapshot = snapshot
     }
 
-    suspend fun week(monday: LocalDate): ScheduleView? {
+    suspend fun week(monday: LocalDate): TimetablePage? {
         val session = session ?: return null
-        val term = today?.term ?: return null
-        return timetableWeeks.week(monday, term, session) { scheduleSnapshot(session, it) }
+        return timetableWeeks.week(monday, session) { scheduleSnapshot(session, it) }
     }
 
     /** The academic year (April–March) a date belongs to. */
@@ -521,8 +545,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun timetableYear(year: Int): TimetableYear? =
         (query(WorkspaceQuery.TimetableYear(year)) as? WorkspaceQueryResult.TimetableYear)?.v1
 
+    /** A course's page as of now: exams already over are left out. */
     suspend fun courseDetail(id: String): CourseDetail? =
-        (query(WorkspaceQuery.CourseDetail(id)) as? WorkspaceQueryResult.CourseDetail)?.v1
+        (query(WorkspaceQuery.CourseDetail(id, Format.timestamp(Instant.now()))) as? WorkspaceQueryResult.CourseDetail)?.v1
 
     /** A course's LMS content lesson by lesson. */
     suspend fun courseContent(id: String): CourseContent? =
@@ -553,16 +578,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     suspend fun examCourses(): ExamCourseList? =
         (query(WorkspaceQuery.ExamCourses) as? WorkspaceQueryResult.ExamCourses)?.v1
-
-    /** Core's equal-row timetable axis, widened to the week's earliest start
-     * and latest end when those leave the teaching day. */
-    suspend fun timetableAxis(week: ScheduleView): TimetableAxis? {
-        val blocks = week.agendas.flatMap { it.occurrences }
-            .filter { it.kind == OccurrenceKind.COURSE || it.kind == OccurrenceKind.EXAM }
-        val earliest = blocks.map { it.startTime }.minByOrNull(::clockMinutes)
-        val latest = blocks.map { it.endTime }.maxByOrNull(::clockMinutes)
-        return (query(WorkspaceQuery.TimetableAxis(earliest, latest)) as? WorkspaceQueryResult.TimetableAxis)?.v1
-    }
 
     /** The last axis Core gave, so a timetable draws its rows at once. */
     var lastTimetableAxis: TimetableAxis? = null
@@ -618,35 +633,38 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (result as? OperationResult.Schedule)?.snapshot
     }
 
+    suspend fun answerAnnouncement(id: String) {
+        commit(WorkspaceIntent.AnswerAnnouncement(id))
+    }
+
     // Intents
 
     suspend fun setHidden(item: DeadlineItem, hidden: Boolean) {
-        // Offered at once: the re-read that follows can take a moment.
-        undo = if (hidden) UndoAction(item.title, item.assignmentId) else null
-        mark(item.assignmentId, hidden = hidden, pinned = null)
+        if (mark(item.assignmentId, hidden = hidden, pinned = null) && hidden) {
+            undo = UndoAction(item.title, item.assignmentId)
+        }
     }
 
     suspend fun setPinned(item: DeadlineItem, pinned: Boolean) {
         mark(item.assignmentId, hidden = null, pinned = pinned)
     }
 
-    suspend fun undoHide() {
-        val undo = undo ?: return
-        this.undo = null
-        mark(undo.assignmentId, hidden = false, pinned = null)
+    suspend fun undoHide(operation: UndoAction) {
+        if (undo != operation) return
+        undo = null
+        mark(operation.assignmentId, hidden = false, pinned = null)
     }
 
-    fun dismissUndo() {
-        undo = null
+    fun dismissUndo(operation: UndoAction) {
+        if (undo == operation) undo = null
     }
 
     fun dismissProblem() {
         problem = null
     }
 
-    private suspend fun mark(id: String, hidden: Boolean?, pinned: Boolean?) {
+    private suspend fun mark(id: String, hidden: Boolean?, pinned: Boolean?) =
         commit(WorkspaceIntent.SetAssignmentMark(id, hidden, pinned, null))
-    }
 
     /** Opening an item of 今日's 新着: Core stops listing it until it changes. */
     suspend fun markRecentSeen(list: RecentKind, id: String) {
@@ -781,6 +799,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             session.reset(request)
         } finally {
             timetableWeeks.invalidate(discard = true)
+            lastTimetableAxis = null
         }
         problem = null
         refreshAccounts()
@@ -848,7 +867,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 }
 
-data class UndoAction(val title: String, val assignmentId: String)
+data class UndoAction(val title: String, val assignmentId: String, val id: java.util.UUID = java.util.UUID.randomUUID())
 
 /** What opening Core's campus map page answered. */
 sealed interface CampusMapOpening {

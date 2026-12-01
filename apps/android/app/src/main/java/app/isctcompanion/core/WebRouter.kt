@@ -21,7 +21,7 @@ import org.json.JSONObject
  * (`schoolBrowsing`), which publishes that site's page. What the screen says
  * about the page (address, popups, Back and Forward, a failed load) is Core's
  * `SchoolWebPage`, never read from the views. */
-class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScope, context: Context) {
+class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScope, context: Context, feedback: (String) -> Unit) {
     /** The site the ウェブ tab opens on at launch, kept on this device (設定 › ウェブ). */
     private val preferences = context.getSharedPreferences("web", Context.MODE_PRIVATE)
     var firstSite: SchoolSite by mutableStateOf(
@@ -46,17 +46,13 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    /** The web screens' bars are out of the way while the person reads down
-     * a page; scrolling back up or reaching the top brings them back. Shell
-     * state only: the screens set it, and App's navigation bar follows it. */
-    var barsHidden by mutableStateOf(false)
     /** Bumped when Core opened a page, so containers re-attach its view. */
     var attachRevision by mutableIntStateOf(0)
         private set
     var session: Session? = null
     private val opened = mutableSetOf<SchoolSite>()
 
-    private val downloads = SchoolDownloads(context)
+    private val downloads = SchoolDownloads(context, feedback)
 
     /** A file a school page handed over that the app shows itself; the
      * screen on top opens it and clears this. */

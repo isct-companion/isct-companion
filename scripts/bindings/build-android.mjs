@@ -12,7 +12,6 @@ import {
   run,
   generate,
   javaDependencies,
-  androidJna,
   androidAnnotations,
   androidCompileSdk,
   androidMinSdk,
@@ -63,7 +62,7 @@ run("cargo", [
   "-j",
   "2",
 ]);
-generate();
+generate(["kotlin"]);
 const windows = process.platform === "win32";
 const host =
   { darwin: "darwin-x86_64", win32: "windows-x86_64" }[process.platform] ??
@@ -227,7 +226,6 @@ writeFileSync(
       : ""
   }</dependencies></project>`,
 );
-await androidJna();
 writeFileSync(
   join(artifacts, "sdk-build.json"),
   JSON.stringify(

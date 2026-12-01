@@ -16,6 +16,7 @@ import {
   output,
   generated,
 } from "./common.mjs";
+import { reportCargo, reportStep } from "./ios-build-report.mjs";
 if (process.platform !== "darwin")
   throw new Error("Building XCFrameworks requires Xcode");
 const profile = process.env.ISCT_SDK_PROFILE ?? "release";
@@ -31,7 +32,7 @@ if (demo && profile !== "dev")
 // campus map's records and calls are in the Swift package.
 const bindingFeatures = sdkFeatureArgs({ bindgen: true, ocr, campusMap: true });
 const targetFeatures = sdkFeatureArgs({ ocr, campusMap: true, demo });
-run("cargo", [
+reportCargo("Host Rust and bindgen", [
   "build",
   "-p",
   "app-ffi",
@@ -40,7 +41,7 @@ run("cargo", [
   "-j",
   "2",
 ]);
-generate();
+reportStep("Generate bindings", generate);
 const headers = join(output, "headers");
 mkdirSync(headers, { recursive: true });
 copyFileSync(join(generated, "IsctCoreFFI.h"), join(headers, "IsctCoreFFI.h"));
@@ -60,8 +61,8 @@ const triples = process.argv.includes("--simulator-only")
     ? ["aarch64-apple-ios"]
     : ["aarch64-apple-ios", simulator];
 for (const triple of triples) {
-  run(
-    "cargo",
+  reportCargo(
+    triple,
     [
       "build",
       "-p",
@@ -103,7 +104,9 @@ const framework = join(artifacts, "IsctCore.xcframework");
 // none rather than a stale one.
 rmSync(join(artifacts, "sdk-build.json"), { force: true });
 rmSync(framework, { recursive: true, force: true });
-run("xcodebuild", ["-create-xcframework", ...options, "-output", framework]);
+reportStep("Assemble XCFramework", () =>
+  run("xcodebuild", ["-create-xcframework", ...options, "-output", framework]),
+);
 copyFileSync(
   join(generated, "IsctCore.swift"),
   join(root, "bindings/swift/Sources/IsctCore/Generated.swift"),

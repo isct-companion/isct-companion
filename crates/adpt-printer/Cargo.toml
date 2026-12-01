@@ -23,3 +23,6 @@ lopdf = { version = "0.47", default-features = false }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dev-dependencies]
 socket2 = "0.6"
+
+[lints]
+workspace = true

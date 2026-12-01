@@ -23,6 +23,7 @@ export const outputs = {
     "apps/android/app/src/main/java/app/isct/design/IsctTokensDark.kt",
   desktopThemes: "apps/desktop/src/generated/design/themes.css",
   desktopThemePreviews: "apps/desktop/src/generated/design/theme-previews.ts",
+  desktopMotion: "apps/desktop/src/generated/design/motion.ts",
   swiftThemes: "apps/ios/IsctCompanion/Design/Generated/IsctThemes.swift",
   composeThemes: "apps/android/app/src/main/java/app/isct/design/IsctThemes.kt",
   androidColors: "apps/android/app/src/main/res/values/isct_tokens.xml",
@@ -33,6 +34,9 @@ const group =
   (token) =>
     names.includes(token.path[0]);
 const not = (filter) => (token) => !filter(token);
+// Page drag thresholds: only the phones drag pages.
+const isGesture = (token) =>
+  token.path[0] === "motion" && token.path[1] === "gesture";
 const isTint = (token) =>
   token.path[0] === "course" && token.path[1] === "tint";
 const isPalette = (token) =>
@@ -292,6 +296,20 @@ function themesCompose(themes) {
   ].join("\n");
 }
 
+// The desktop's own springs (spring-scroll.ts) read the settle as numbers.
+async function desktopMotion() {
+  const { motion } = JSON.parse(await readFile(tokens("motion.json"), "utf8"));
+  const seconds = (token) => parseFloat(token.$value) / 1000;
+  return `// ${generated("design/tokens/motion.json")}\n\nexport const settle = ${JSON.stringify(
+    {
+      duration: seconds(motion.duration.slow),
+      bounce: motion.gesture["settle-bounce"].$value,
+    },
+    null,
+    2,
+  )} as const;\n`;
+}
+
 async function buildThemes(out) {
   const themes = await readThemes();
   for (const [file, text] of [
@@ -300,6 +318,7 @@ async function buildThemes(out) {
     [outputs.swiftThemes, themesSwift(themes)],
     [outputs.composeThemes, themesCompose(themes)],
     [outputs.androidColors, androidColors(themes.warm.light)],
+    [outputs.desktopMotion, await desktopMotion()],
   ]) {
     const target = path.join(out, file);
     await mkdir(path.dirname(target), { recursive: true });
@@ -330,7 +349,7 @@ async function build(out) {
               destination: name(outputs.desktopCss),
               format: "css/variables",
               filter: (token) =>
-                group(
+                (group(
                   "color",
                   "shadow",
                   "radius",
@@ -340,7 +359,8 @@ async function build(out) {
                   "workspace",
                   "hero",
                   "motion",
-                )(token) ||
+                )(token) &&
+                  !isGesture(token)) ||
                 isTint(token) ||
                 isOnSolid(token),
             },

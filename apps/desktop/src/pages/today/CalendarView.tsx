@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { TitleRow } from "../../components/TitleRow";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Paper, Input, Skeleton } from "../../components/ui";
 import { UiButton } from "../../components/ui";
 import {
@@ -9,12 +9,15 @@ import {
   type BlockAction,
 } from "../../components/timetable/timetable";
 import { agendaColumns } from "../../components/timetable/workspace";
-import { useScheduleQuery, type DatedAgenda } from "../../platform/core-query";
+import {
+  useScheduleQuery,
+  type TimetablePage,
+} from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
 import {
   addCivilDays,
   civilWeekday,
-  formatCivilDate,
+  formatDay,
   tokyoDate,
 } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
@@ -25,8 +28,12 @@ export function CalendarView({
   data,
   open,
   mark,
+  titleStart,
 }: {
   data: Workspace;
+  /** Back, Forward and Today's button, once Today is folded away and the
+   * calendar is the first column. */
+  titleStart?: ReactNode;
   open: (block: Block) => void;
   /** Marks one session; absent when the workspace is read-only. */
   mark?: (block: Block, as: "exam" | "quiz" | "cancelled" | "class") => void;
@@ -65,17 +72,19 @@ export function CalendarView({
   };
   const date = anchor ?? today;
   const from = addCivilDays(date, 1 - civilWeekday(date));
-  const to = addCivilDays(from, 6);
-  const view = useScheduleQuery<DatedAgenda[]>({
-    kind: "calendarRange",
-    from,
-    to,
+  const view = useScheduleQuery<TimetablePage[]>({
+    kind: "timetableWeeks",
+    monday: from,
+    reach: 0,
+    mode: "calendar",
   });
-  const visibleFrom = view.value?.[0]?.date ?? from;
-  const visibleTo = view.value?.at(-1)?.date ?? to;
+  const week = view.value?.[0];
+  const visibleFrom = week?.monday ?? from;
+  const visibleTo = week?.agendas.at(-1)?.date ?? addCivilDays(from, 6);
   return (
     <section className="calendarWorkspace" aria-label={t("today.calendar")}>
       <TitleRow className="calendarTitle">
+        {titleStart}
         <h1>{t("today.calendar")}</h1>
       </TitleRow>
       {/* Stepping through weeks is the calendar's own tool: it sits on the
@@ -89,15 +98,9 @@ export function CalendarView({
             <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
           </UiButton>
           <span className="calendarRange toolPillLabel">
-            {formatCivilDate(visibleFrom, data.settings.locale, {
-              month: "short",
-              day: "numeric",
-            })}{" "}
+            {formatDay(visibleFrom, data.settings.locale)}{" "}
             –{" "}
-            {formatCivilDate(visibleTo, data.settings.locale, {
-              month: "short",
-              day: "numeric",
-            })}
+            {formatDay(visibleTo, data.settings.locale)}
           </span>
           <UiButton
             aria-label={t("today.nextWeek")}
@@ -135,7 +138,8 @@ export function CalendarView({
             style={{ "--slide": slide } as React.CSSProperties}
           >
             <WeekTimetable
-              days={agendaColumns(view.value ?? [], today)}
+              days={agendaColumns(week?.agendas ?? [], today)}
+              axis={week?.axis}
               onSelect={open}
               actionsFor={actionsFor}
               now={now}

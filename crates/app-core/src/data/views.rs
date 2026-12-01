@@ -165,12 +165,13 @@ impl DataStore {
 
     /// The user-intent revision a mutation is checked against, without the
     /// workspace.
-    pub fn intent_revision(&self) -> Result<String, DataError> {
+    pub(crate) fn intent_revision(&self) -> Result<String, DataError> {
         intent_revision(&*self.open()?)
     }
 
+    #[cfg(test)]
     /// Every workspace field, owned (`load_reads`).
-    pub fn load_workspace(&self) -> Result<Value, DataError> {
+    pub(crate) fn load_workspace(&self) -> Result<Value, DataError> {
         Ok(Value::clone(&self.load_reads()?.0))
     }
 
@@ -261,6 +262,19 @@ impl DataStore {
             SchoolReads {
                 catalog,
                 exams: exams.timetable.clone(),
+                answered_announcements: if fields.contains("announcements") {
+                    read_setting(connection, crate::announcements::ANSWERED)?
+                        .map(serde_json::from_value)
+                        .transpose()?
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                },
+                announcements: if fields.contains("announcements") {
+                    crate::announcements::stored(connection)?
+                } else {
+                    Vec::new()
+                },
             },
         ))
     }

@@ -1,32 +1,27 @@
 import IsctCore
 import SwiftUI
 
-/// What the 時間割 tab's long press offers: the shown quarter as an .ics.
+extension EnvironmentValues {
+    /// Writes the shown quarter as an .ics and offers it in the share sheet;
+    /// the root view owns the sheet the header's export menu opens.
+    @Entry var exportCalendar = CalendarExportAction()
+}
+
+struct CalendarExportAction {
+    var action: (_ term: String, CalendarExportPick) -> Void = { _, _ in }
+
+    func callAsFunction(_ term: String, _ pick: CalendarExportPick) { action(term, pick) }
+}
+
+/// What 時間割's header export offers: the shown quarter as an .ics.
 enum CalendarExportPick: Hashable {
     case courses, coursesAndEvents
 
     var scope: CalendarExportScope { self == .courses ? .courses : .coursesAndEvents }
-}
 
-/// The export panel's rows; the workstation's rail row shows the same in a menu.
-struct CalendarExportRows: View {
-    let term: String
-    var highlighted: CalendarExportPick?
-    var report: ((CalendarExportPick, CGRect) -> Void)?
-    let pick: (CalendarExportPick) -> Void
-
-    var body: some View {
-        Text(t("common.exportICS") + " · " + Format.quarter(term))
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.space7)
-            .padding(.top, Theme.space3)
-            .padding(.bottom, Theme.space1)
-        TabPressRow(choice: CalendarExportPick.courses, title: t("common.coursesOnly"), icon: "calendar",
-                    highlighted: highlighted, report: report, pick: pick)
-        TabPressRow(choice: CalendarExportPick.coursesAndEvents, title: t("common.coursesWeeklyEvents"),
-                    icon: "calendar.badge.plus", highlighted: highlighted, report: report, pick: pick)
+    /// "ICSを書き出す · 2026 3Q", over the choices.
+    static func title(_ term: String) -> String {
+        t("common.exportICS") + " · " + term.replacingOccurrences(of: "-", with: " ")
     }
 }
 
