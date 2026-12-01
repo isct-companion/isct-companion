@@ -65,6 +65,8 @@ internal class FloorPainter(private val view: MapView) {
     private var startZoom = 0.0
     private var touchRevision: ULong? = null
     private var doubleTap = false
+    private var planKey: Pair<String, String>? = null
+    private var floorPlan: StackFloorPlan? = null
 
     init {
         val taps = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
@@ -154,7 +156,15 @@ internal class FloorPainter(private val view: MapView) {
         this.showsPosition = showsPosition
         this.chrome = chrome
         render()
-        if (sceneChanged) raise()
+        if (sceneChanged) {
+            val level = scene?.levels?.firstOrNull { it.plan != null }
+            val key = if (level != null && scene != null) scene.dataHash to level.id else null
+            if (key != planKey) {
+                floorPlan = level?.let { floor -> floor.plan?.let { StackFloorPlan(it, floor.outline) } }
+                planKey = key
+            }
+            raise()
+        }
     }
 
     /** MapLibre's compass and attribution button sit clear of the page's
@@ -193,7 +203,7 @@ internal class FloorPainter(private val view: MapView) {
     private fun raise() {
         val map = map ?: return
         val current = scene
-        onStack(if (current?.stacked == true && view.height > 0) StackPicture.project(current, map, view.height) else null)
+        onStack(if (current?.stacked == true && view.height > 0) StackPicture.project(current, map, view.height, floorPlan) else null)
     }
 
     /** The stack is seen at an angle and may be turned and tilted; a single

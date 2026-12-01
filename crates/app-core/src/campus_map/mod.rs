@@ -82,6 +82,17 @@ pub struct CampusMapLevel {
     pub base_m: f64,
     /// The floor plate including interior rings, only in the whole-building overview.
     pub outline: Vec<CampusMapPolygon>,
+    /// Only the current plate carries its read-only indoor drawing.
+    pub plan: Option<CampusMapFloorPlan>,
+}
+
+/// The same interior layers and room labels as the flat map, registered to this floor.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampusMapFloorPlan {
+    pub bounds: CampusMapBounds,
+    pub layers: Vec<CampusMapLayer>,
+    pub labels: Vec<CampusMapMark>,
 }
 
 /// Where the camera settled after the person moved it: the part of the map

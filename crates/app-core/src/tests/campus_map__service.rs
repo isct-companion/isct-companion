@@ -85,6 +85,28 @@ fn course_and_browse_share_one_place_and_the_overview_opens_any_mapped_floor() {
         assert_eq!(found.level_id, course.level_id);
         let overview = send(service, &found, CampusMapIntent::Stack { on: true });
         assert!(overview.stacked && overview.card.is_none());
+        let drawings: Vec<_> = overview
+            .levels
+            .iter()
+            .filter_map(|level| level.plan.as_ref().map(|plan| (&level.id, plan)))
+            .collect();
+        let [(level, plan)] = drawings.as_slice() else {
+            panic!("only the selected floor has a plan")
+        };
+        assert_eq!(Some(*level), found.level_id.as_ref());
+        for role in [CampusMapLayerRole::Classroom, CampusMapLayerRole::WallLine] {
+            let flat = found
+                .layers
+                .iter()
+                .find(|layer| layer.role == role)
+                .unwrap();
+            let raised = plan.layers.iter().find(|layer| layer.role == role).unwrap();
+            assert_eq!(raised.polygons, flat.polygons);
+            assert_eq!(raised.lines, flat.lines);
+        }
+        assert!(plan.labels.iter().any(|mark| matches!(&mark.kind,
+            CampusMapMarkKind::Room { label, .. } if label == "W9-324")));
+        assert!(overview.marks.is_empty());
         assert_eq!(
             overview.levels.iter().find(|l| l.street).unwrap().base_m,
             0.0

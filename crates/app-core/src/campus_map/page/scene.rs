@@ -6,15 +6,33 @@ impl Page {
         let map = &self.map;
         let floor = self.floor;
         let stacked = self.overview.is_some();
-        let levels = floor.map_or_else(Vec::new, |(building, _)| map.floors(building, stacked));
+        let mut levels = floor.map_or_else(Vec::new, |(building, _)| map.floors(building, stacked));
         let level_id = self.level_id().map(str::to_owned);
         let marked_level_id = match self.selection {
             Selection::Room(_) | Selection::Unit { .. } => level_id.clone(),
             _ => None,
         };
         let mut layers = self.footprints();
-        if !stacked {
-            layers.extend(self.floor_layers());
+        if let Some((building, level)) = floor {
+            let record = &map.export.buildings[building].levels[level];
+            let interior = self.interior_layers(&record.id);
+            if stacked {
+                if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
+                    plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
+                        bounds: rect_bounds(map.building_bounds(building)),
+                        layers: interior,
+                        labels: self.room_marks(&record.id).collect(),
+                    });
+                }
+            } else {
+                let mut outline = Self::layer(
+                    format!("outline/{}", record.id),
+                    CampusMapLayerRole::LevelOutline,
+                );
+                outline.polygons = record.outline.iter().map(polygon).collect();
+                layers.push(outline);
+                layers.extend(interior);
+            }
         }
         for layer in &mut layers {
             layer.id = format!("{}/{}", map.hash, layer.id);
@@ -91,24 +109,14 @@ impl Page {
             .collect()
     }
 
-    /// The floor shown: its outline, classrooms, detail lines under wall
-    /// lines, then the highlighted room over them.
-    fn floor_layers(&self) -> Vec<CampusMapLayer> {
-        let Some((building, level)) = self.floor else {
-            return Vec::new();
-        };
+    /// The indoor drawing shared by the flat view and the selected overview plate.
+    fn interior_layers(&self, level_id: &str) -> Vec<CampusMapLayer> {
         let map = &self.map;
         let lit = self.highlighted();
-        let level = &map.export.buildings[building].levels[level];
         let on_level = |index: &std::collections::HashMap<String, Vec<usize>>| {
-            index.get(&level.id).cloned().unwrap_or_default()
+            index.get(level_id).cloned().unwrap_or_default()
         };
         let units = on_level(&map.units_by_level);
-        let mut outline = Self::layer(
-            format!("outline/{}", level.id),
-            CampusMapLayerRole::LevelOutline,
-        );
-        outline.polygons = level.outline.iter().map(polygon).collect();
         let highlighted_id = units
             .iter()
             .filter(|unit| lit.contains(unit))
@@ -119,11 +127,11 @@ impl Page {
         // new selection replaces the highlight alone and the floor's
         // classrooms stay drawn.
         let mut classrooms = Self::layer(
-            format!("classrooms/{}", level.id),
+            format!("classrooms/{}", level_id),
             CampusMapLayerRole::Classroom,
         );
         let mut highlight = Self::layer(
-            format!("highlight/{}/{}", level.id, highlighted_id),
+            format!("highlight/{}/{}", level_id, highlighted_id),
             CampusMapLayerRole::Highlight,
         );
         for unit in &units {
@@ -159,7 +167,7 @@ impl Page {
                             LineTone::Wall => "wall-lines",
                         };
                         let mut layer = Self::layer(
-                            format!("{name}/{}/{:016x}", level.id, width.to_bits()),
+                            format!("{name}/{}/{:016x}", level_id, width.to_bits()),
                             role,
                         );
                         layer.width_m = width;
@@ -176,16 +184,33 @@ impl Page {
                 );
             }
         }
-        [outline, classrooms]
+        [classrooms]
             .into_iter()
             .chain(line_layers)
             .chain([highlight])
-            .filter(|layer| {
-                layer.role == CampusMapLayerRole::LevelOutline
-                    || !layer.polygons.is_empty()
-                    || !layer.lines.is_empty()
-            })
+            .filter(|layer| !layer.polygons.is_empty() || !layer.lines.is_empty())
             .collect()
+    }
+
+    fn room_marks<'a>(&'a self, level_id: &str) -> impl Iterator<Item = CampusMapMark> + 'a {
+        let lit = self.highlighted();
+        self.map
+            .units_by_level
+            .get(level_id)
+            .into_iter()
+            .flatten()
+            .filter_map(move |index| {
+                let unit = &self.map.export.units[*index];
+                Some(CampusMapMark {
+                    id: format!("unit/{}", unit.id),
+                    point: point(unit.center),
+                    kind: CampusMapMarkKind::Room {
+                        unit_id: unit.id.clone(),
+                        label: unit.label.clone()?,
+                        highlighted: lit.contains(index),
+                    },
+                })
+            })
     }
 
     /// Building names under everything, then room labels and amenities on
@@ -213,27 +238,18 @@ impl Page {
         let mut plain = Vec::new();
         let mut amenities = Vec::new();
         let mut highlighted = Vec::new();
-        let selected = self.highlighted();
         let level_id = self
             .floor
             .map(|(building, level)| map.export.buildings[building].levels[level].id.as_str());
         if let Some(level_id) = level_id {
-            for index in map.units_by_level.get(level_id).into_iter().flatten() {
-                let unit = &map.export.units[*index];
-                let Some(label) = &unit.label else {
-                    continue;
-                };
-                let lit = selected.contains(index);
-                let mark = CampusMapMark {
-                    id: format!("unit/{}", unit.id),
-                    point: point(unit.center),
-                    kind: CampusMapMarkKind::Room {
-                        unit_id: unit.id.clone(),
-                        label: label.clone(),
-                        highlighted: lit,
-                    },
-                };
-                if lit {
+            for mark in self.room_marks(level_id) {
+                if matches!(
+                    mark.kind,
+                    CampusMapMarkKind::Room {
+                        highlighted: true,
+                        ..
+                    }
+                ) {
                     highlighted.push(mark);
                 } else {
                     plain.push(mark);

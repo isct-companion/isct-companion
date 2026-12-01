@@ -668,6 +668,7 @@ struct FloorMapView: UIViewRepresentable {
             for mark in marks.values {
                 (map.view(for: mark) as? FloorMarkView)?.show(mark, traits: map.traitCollection)
             }
+            stackView?.invalidatePlanAppearance()
             stackView?.setNeedsDisplay()
         }
 

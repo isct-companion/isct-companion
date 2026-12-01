@@ -33,7 +33,7 @@ import kotlin.math.tan
 
 /** Local tangent plane about the SDK camera target, in metres. A point at
  * height h is drawn at the SDK projection of the ground on the same ray. */
-private class Sight(val map: MapLibreMap, val target: LatLng, height: Int) {
+internal class Sight(val map: MapLibreMap, val target: LatLng, height: Int) {
     val focal = height / (2 * tan(Math.toRadians(map.cameraPosition.fov) / 2))
     val east = cos(Math.toRadians(target.latitude)) * EAST_METRES
     private val center = map.projection.toScreenLocation(target)
@@ -55,8 +55,8 @@ private class Sight(val map: MapLibreMap, val target: LatLng, height: Int) {
     }
 }
 
-private const val EAST_METRES = 111_320.0
-private const val NORTH_METRES = 110_574.0
+internal const val EAST_METRES = 111_320.0
+internal const val NORTH_METRES = 110_574.0
 
 /** Fit each corner at both extreme heights in the padded viewport. At a
  * fixed pitch and bearing the depth of a corner is distance + forward:
@@ -97,9 +97,11 @@ internal data class FloorPlate(
     val street: Boolean, val entered: Boolean, val dashed: Boolean,
 )
 
-internal data class StackPicture(val floors: List<FloorPlate>, val ground: List<Path>) {
+internal data class StackPicture(
+    val floors: List<FloorPlate>, val ground: List<Path>, val plan: StackFloorPlan.Projected?,
+) {
     companion object {
-        fun project(scene: CampusMapScene, map: MapLibreMap, height: Int): StackPicture? {
+        fun project(scene: CampusMapScene, map: MapLibreMap, height: Int, plan: StackFloorPlan?): StackPicture? {
             val sight = Sight(map, map.cameraPosition.target ?: return null, height)
             fun plate(polygons: List<CampusMapPolygon>, z: Double): Pair<List<Path>, Offset?> {
                 var label: Offset? = null
@@ -122,7 +124,9 @@ internal data class StackPicture(val floors: List<FloorPlate>, val ground: List<
                 FloorPlate(paths, level.name, label, level.id == scene.levelId, level.street, level.entered,
                     !level.hasPlan || level.baseM < 0)
             }
-            return StackPicture(floors, plate(scene.stackGround, 0.0).first)
+            val selected = scene.levels.firstOrNull { it.plan != null }
+            return StackPicture(floors, plate(scene.stackGround, 0.0).first,
+                selected?.let { plan?.project(sight, it.baseM) })
         }
     }
 }
@@ -152,5 +156,6 @@ internal fun StackDrawing(picture: StackPicture?) {
                 drawContext.canvas.nativeCanvas.drawText(title, at.x, at.y, text)
             }
         }
+        picture.plan?.draw(drawContext.canvas.nativeCanvas, colors, density, fontSize.toPx())
     }
 }

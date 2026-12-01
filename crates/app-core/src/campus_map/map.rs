@@ -382,6 +382,7 @@ impl Map {
                     has_plan: source.is_some(),
                     base_m: f64::from(ordinal - street.ordinal) * 8.0,
                     outline: Vec::new(),
+                    plan: None,
                 }
             })
             .collect()

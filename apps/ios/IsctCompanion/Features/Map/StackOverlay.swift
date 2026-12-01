@@ -2,10 +2,16 @@ import IsctCore
 import MapKit
 import SwiftUI
 
-/// Floor plates only. The native level picker handles touch and VoiceOver.
+/// The floor plates and the selected indoor plan. The native picker handles selection.
 final class StackOverlayView: UIView {
     private weak var map: MKMapView?
     private var scene: CampusMapScene?
+    private var drawing: StackFloorPlan?
+    private var drawnFloor: String?
+    private var drawnHash: String?
+    private var drawnTraits: UITraitCollection?
+
+    func invalidatePlanAppearance() { drawnTraits = nil }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -24,7 +30,33 @@ final class StackOverlayView: UIView {
         self.scene = scene
         self.map = map
         isHidden = scene?.stacked != true
-        if !isHidden { setNeedsDisplay() }
+        guard !isHidden, let scene else {
+            drawing?.layer.removeFromSuperlayer()
+            drawing?.labelLayer.removeFromSuperlayer()
+            drawing = nil
+            drawnFloor = nil
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if let floor = scene.levels.first(where: { $0.plan != nil }), let plan = floor.plan {
+            if drawnFloor != floor.id || drawnHash != scene.dataHash || drawnTraits != traitCollection {
+                drawing?.layer.removeFromSuperlayer()
+                drawing?.labelLayer.removeFromSuperlayer()
+                let fresh = StackFloorPlan(plan, outline: floor.outline, traits: traitCollection)
+                layer.addSublayer(fresh.layer)
+                layer.addSublayer(fresh.labelLayer)
+                drawing = fresh
+                drawnFloor = floor.id
+                drawnHash = scene.dataHash
+                drawnTraits = traitCollection
+            }
+            if let sight = StackSight(map: map, in: self) {
+                drawing?.place(using: sight, height: floor.baseM, in: bounds)
+            }
+        }
+        setNeedsDisplay()
     }
 
     override func draw(_ rect: CGRect) {
