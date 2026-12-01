@@ -105,6 +105,34 @@ document timing sample. Capture the next naturally slow covered visit in this
 development app before choosing between earlier cover release and improving
 the page or redirect path.
 
+### Opening LMS immediately after a process restart
+
+On the same Mac at 18:37 JST, the development app quit normally and restarted
+with its existing storage. MCP requested LMS home 1.540 s after the application
+startup log, as soon as the listener became available. The foreground operation
+took **6.143 s** and displayed the sign-in cover for **3.714 s**. The previous
+run had already established a valid Science identity. This time the WebView
+reached the sign-in page and Core verified the saved identity.
+
+| Interval in operation 1 of the new process | Duration |
+|---|---:|
+| MCP accepted open → presenter started | 1.806 s |
+| Presenter started → sign-in cover requested | 0.617 s |
+| Cover requested → identity written and navigation dispatched again | 1.593 s |
+| Second dispatch → native LMS view shown and operation ended | 2.127 s |
+
+The second navigation completed a handoff document before the final school
+document. On that final document, request start to first byte took 364 ms.
+Body completion, first contentful paint and window load occurred at 710,
+1,011 and 1,456 ms from its own navigation start. The native finish triggered
+cover removal 1 ms later, then the view became visible another 6 ms later.
+WebKit reported the document hidden at sampling. Its paint milestone preceded
+window load by 445 ms; that is a rendering measurement inside the hidden view.
+The 1.806 s queue reflects a request accepted during application startup,
+before the presenter started. A click in an already interactive Web tab
+needs its own measurement. This captured the covered path with a valid
+identity; the older 28.574 s visit also required a full credential sign-in.
+
 ## Where the wait comes from
 
 All shells take the sign-in cover from Core. An app link first opens its actual
@@ -141,8 +169,8 @@ Neither status occurred in the two LMS opens. [Transport classifications](../../
 In a desktop development build made with `--features dev-web-diagnostics`,
 the two MCP tools expose the desktop's normal Web tab and the measurements
 below. The December 1 run verified both tools and their timing samples against
-the real LMS. The remaining measurement is an instrumented visit that recovers
-its identity while the foreground sign-in cover is visible.
+the real LMS. The restart run also captured a covered recovery. An instrumented visit with
+the long final navigation seen on November 30 is still missing.
 
 1. On the user's usual Mac and network, open LMS from the Web tab as usual,
    or call `school_web_open` with `{"target":{"kind":"lms"}}`. Read
