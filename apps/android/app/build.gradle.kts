@@ -118,7 +118,7 @@ dependencies {
 
     // material3 1.4.0 at least: its top app bar no longer measures a negative
     // height once a collapsed large title is squeezed (keyboard, split screen).
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
@@ -137,10 +137,10 @@ dependencies {
     // scrolling cannot see into.
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
     // Matrix live scanning: YUV frames for Core's camera session.
-    implementation("androidx.camera:camera-camera2:1.6.2")
-    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
     // The live preview and tap-to-focus points, as the system camera shows them.
-    implementation("androidx.camera:camera-view:1.6.2")
+    implementation("androidx.camera:camera-view:1.7.0")
     // OTP QR codes: Google's scanner UI for the camera, ML Kit for screenshots.
     // Both run in Google Play services, which also holds the barcode model
     // (the bundled ML Kit adds about 5 MB of native code per ABI).
