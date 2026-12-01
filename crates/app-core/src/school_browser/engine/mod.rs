@@ -29,16 +29,6 @@ use std::{
 };
 use url::Url;
 
-#[cfg(feature = "dev-web-diagnostics")]
-mod foreground;
-#[cfg(feature = "dev-web-diagnostics")]
-mod inspection;
-#[cfg(feature = "dev-web-diagnostics")]
-pub use foreground::PendingSchoolOpen;
-#[cfg(feature = "dev-web-diagnostics")]
-use inspection::WebPhase;
-#[cfg(feature = "dev-web-diagnostics")]
-pub use inspection::{DocumentTiming, PageKind, ViewFact, WebStatus};
 mod operation;
 mod otp;
 mod restore;
@@ -87,10 +77,6 @@ struct Inner {
 
 #[derive(Default)]
 struct State {
-    #[cfg(feature = "dev-web-diagnostics")]
-    inspection: inspection::Inspection,
-    #[cfg(feature = "dev-web-diagnostics")]
-    pending_open: Option<PendingSchoolOpen>,
     views: HashMap<SchoolSite, ViewState>,
     /// The site on screen; only its page is published.
     browsing: Option<SchoolSite>,
@@ -133,8 +119,6 @@ struct ViewState {
     problem: Option<SchoolWebProblem>,
     /// The host was told to cover the view.
     covered: bool,
-    #[cfg(feature = "dev-web-diagnostics")]
-    native_shown: Option<bool>,
     visit: Visit,
     /// Windows its pages opened, in opening order: a popup's parent is the
     /// view or a popup before it. They live and close with the view.
@@ -424,22 +408,6 @@ impl SchoolBrowserEngine {
         surface: &str,
         entry: SchoolWebEntry,
     ) -> Result<SchoolWebResult, SchoolBrowserError> {
-        self.open_page(
-            site,
-            surface,
-            entry,
-            #[cfg(feature = "dev-web-diagnostics")]
-            None,
-        )
-    }
-
-    fn open_page(
-        &self,
-        site: SchoolSite,
-        surface: &str,
-        entry: SchoolWebEntry,
-        #[cfg(feature = "dev-web-diagnostics")] reserved: Option<u64>,
-    ) -> Result<SchoolWebResult, SchoolBrowserError> {
         let (view, current, presenter) = {
             let state = self.0.state.guard();
             let view = state.views.get(&site);
@@ -511,10 +479,6 @@ impl SchoolBrowserEngine {
                     }
                 });
             }
-            #[cfg(feature = "dev-web-diagnostics")]
-            if let Some(id) = reserved.filter(|_| operation.is_none()) {
-                self.0.state.guard().inspection.started(id, browser);
-            }
             // An app link lands in the view itself, never under a popup.
             if already_open && explicit_target {
                 self.0.close_popups(site);
@@ -526,14 +490,7 @@ impl SchoolBrowserEngine {
                 return Ok(());
             }
             match operation {
-                Some(profile) => self.0.start(
-                    site,
-                    browser,
-                    profile,
-                    Start::Go(url.clone()),
-                    #[cfg(feature = "dev-web-diagnostics")]
-                    reserved,
-                ),
+                Some(profile) => self.0.start(site, browser, profile, Start::Go(url.clone())),
                 None if already_open && navigates => {
                     self.dispatch(browser, BrowserAction::Navigate(url.clone()))?;
                 }
@@ -555,10 +512,6 @@ impl SchoolBrowserEngine {
         if let Err(error) = opened {
             let _ = self.user_browsing(None);
             return Err(error);
-        }
-        #[cfg(feature = "dev-web-diagnostics")]
-        if let Some(id) = reserved.filter(|_| operation.is_none()) {
-            self.0.mark(id, WebPhase::Dispatched);
         }
         self.0.publish_page(site);
         Ok(SchoolWebResult {
@@ -649,14 +602,7 @@ impl SchoolBrowserEngine {
         if let Some(profile) =
             site_profile(site).filter(|_| on_sign_in && self.0.sessions.seeds_web())
         {
-            self.0.start(
-                site,
-                browser,
-                profile,
-                Start::Reload,
-                #[cfg(feature = "dev-web-diagnostics")]
-                None,
-            );
+            self.0.start(site, browser, profile, Start::Reload);
             return Ok(true);
         }
         let Some(url) = reopen else {
@@ -907,8 +853,6 @@ impl SchoolBrowserEngine {
                     deferred_navigation: None,
                     problem: None,
                     covered: false,
-                    #[cfg(feature = "dev-web-diagnostics")]
-                    native_shown: None,
                     visit: Visit::default(),
                     popups: Vec::new(),
                     history: None,
@@ -946,29 +890,6 @@ impl SchoolBrowserEngine {
 }
 
 impl SchoolBrowserListener for Listener {
-    #[cfg(feature = "dev-web-diagnostics")]
-    fn view_observed(&self, browser: BrowserId, document: Option<u64>, fact: ViewFact) {
-        if let Some(inner) = self.0.upgrade() {
-            inner.state.with(|state| {
-                if state.alive(browser) {
-                    if let ViewFact::Visibility { shown } = &fact {
-                        if let Some(view) = state
-                            .views
-                            .get_mut(&browser.site)
-                            .filter(|view| view.id == browser)
-                        {
-                            if view.native_shown == Some(*shown) {
-                                return;
-                            }
-                            view.native_shown = Some(*shown);
-                        }
-                    }
-                    state.inspection.observe(browser, document, fact);
-                }
-            });
-        }
-    }
-
     fn page_loaded(&self, event: PageLoaded) {
         if let Some(inner) = self.0.upgrade() {
             let owner = inner.clone();
@@ -1184,18 +1105,6 @@ impl Inner {
             return;
         }
         let browser = event.page.browser;
-        #[cfg(feature = "dev-web-diagnostics")]
-        self.state.with(|s| {
-            if s.alive(browser) {
-                s.inspection.observe(
-                    browser,
-                    None,
-                    ViewFact::LoadFailed {
-                        reason: event.reason,
-                    },
-                );
-            }
-        });
         log::info!(
             target: "app_core::school_browser",
             "load failed site={:?} reason={:?} host={} path={}: {}",

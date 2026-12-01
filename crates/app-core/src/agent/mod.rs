@@ -12,8 +12,6 @@ mod registry;
 #[cfg(debug_assertions)]
 mod school;
 mod submissions;
-#[cfg(feature = "dev-web-diagnostics")]
-mod web;
 mod writes;
 
 pub use registry::{tools, Effect, ToolSpec};
@@ -96,8 +94,6 @@ pub(crate) type Submissions = Arc<Result<SubmissionService, String>>;
 #[derive(Clone)]
 pub struct AgentService {
     store: DataStore,
-    #[cfg(feature = "dev-web-diagnostics")]
-    browser: crate::school_browser::BrowserSlot,
     workspaces: AssignmentWorkspaces,
     /// Core's submission service, or why it could not open.
     submissions: Submissions,
@@ -114,12 +110,9 @@ impl AgentService {
         workspaces: AssignmentWorkspaces,
         submissions: Submissions,
         #[cfg(debug_assertions)] sessions: crate::school_session::SchoolSessions,
-        #[cfg(feature = "dev-web-diagnostics")] browser: crate::school_browser::BrowserSlot,
     ) -> Self {
         Self {
             store,
-            #[cfg(feature = "dev-web-diagnostics")]
-            browser,
             workspaces,
             submissions,
             now: crate::clock::now,
@@ -150,8 +143,6 @@ impl AgentService {
         tool.run(
             &Context {
                 store: &self.store,
-                #[cfg(feature = "dev-web-diagnostics")]
-                browser: &self.browser,
                 workspaces: &self.workspaces,
                 submissions: self.submissions.as_ref().as_ref().map_err(String::as_str),
                 view: &view,
@@ -170,8 +161,6 @@ type View = (Arc<Value>, Arc<crate::schedule::SchoolReads>);
 /// load (tests swap in a view over every field).
 pub(crate) struct Context<'a> {
     store: &'a DataStore,
-    #[cfg(feature = "dev-web-diagnostics")]
-    browser: &'a crate::school_browser::BrowserSlot,
     workspaces: &'a AssignmentWorkspaces,
     submissions: Result<&'a SubmissionService, &'a str>,
     view: &'a dyn Fn() -> Result<View, AgentError>,
@@ -182,15 +171,6 @@ pub(crate) struct Context<'a> {
 }
 
 impl Context<'_> {
-    #[cfg(feature = "dev-web-diagnostics")]
-    fn browser(&self) -> Result<Arc<crate::school_browser::SchoolBrowserEngine>, AgentError> {
-        self.browser
-            .lock()
-            .ok()
-            .and_then(|guard| guard.clone())
-            .ok_or_else(|| AgentError::Unavailable("School web host is unavailable.".into()))
-    }
-
     fn view(&self) -> Result<View, AgentError> {
         (self.view)()
     }

@@ -6,15 +6,6 @@ mod port;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
-#[cfg(feature = "dev-web-diagnostics")]
-pub use engine::{DocumentTiming, PageKind, PendingSchoolOpen, ViewFact, WebStatus};
-#[cfg(feature = "dev-web-diagnostics")]
-pub(crate) use policy::lms_page_path;
-type ResidentBrowser = std::sync::Mutex<Option<std::sync::Arc<SchoolBrowserEngine>>>;
-#[cfg(feature = "dev-web-diagnostics")]
-pub(crate) type BrowserSlot = std::sync::Arc<ResidentBrowser>;
-#[cfg(not(feature = "dev-web-diagnostics"))]
-pub(crate) type BrowserSlot = ResidentBrowser;
 pub(crate) use policy::{domain_under, outside_school, school_domains};
 pub use port::*;
 pub use submission::SubmissionFile;

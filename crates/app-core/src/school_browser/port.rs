@@ -83,7 +83,6 @@ pub struct History {
 /// own error codes onto.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-#[cfg_attr(feature = "dev-web-diagnostics", derive(schemars::JsonSchema))]
 pub enum LoadFailure {
     /// Superseded or cancelled by policy; never shown.
     Cancelled,
@@ -236,12 +235,6 @@ pub type BrowserFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, BrowserErr
 /// Native views dispatch commands on their required UI thread. Successful
 /// return means accepted for dispatch; completion arrives through the listener.
 pub trait SchoolBrowser: Send + Sync {
-    #[cfg(feature = "dev-web-diagnostics")]
-    fn request_foreground(&self) -> Result<(), BrowserError> {
-        Err(BrowserError::Unavailable(
-            "School web presentation is unavailable.".into(),
-        ))
-    }
     fn capabilities(&self) -> HostCapabilities;
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError>;
     fn ensure(&self, browser: BrowserId, initial: Url) -> Result<(), BrowserError>;
@@ -255,8 +248,6 @@ pub trait SchoolBrowser: Send + Sync {
 }
 
 pub trait SchoolBrowserListener: Send + Sync {
-    #[cfg(feature = "dev-web-diagnostics")]
-    fn view_observed(&self, _browser: BrowserId, _document: Option<u64>, _fact: super::ViewFact) {}
     fn page_loaded(&self, event: PageLoaded);
     /// Recheck at native execution time, after any queued visibility or
     /// navigation changes. A result is reported even when evaluation fails.

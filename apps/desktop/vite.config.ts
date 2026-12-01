@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { defineConfig, loadEnv, normalizePath } from "vite";
@@ -34,25 +33,10 @@ const pdfjsData = [
 ].map((target) => ({ ...target, rename: { stripBase: true as const } }));
 
 export default defineConfig(({ command, mode }) => {
-  const webDiagnostics =
-    process.env.TAURI_ENV_DEBUG === "true" &&
-    process.env.ISCT_DEV_WEB_DIAGNOSTICS === "1";
   const trace =
     command === "serve" &&
     loadEnv(mode, process.cwd(), "VITE_").VITE_INTERACTION_TRACE === "1";
   return {
-    resolve: {
-      alias: {
-        "#school-web-navigation": fileURLToPath(
-          new URL(
-            webDiagnostics
-              ? "./src/features/school-web/useDiagnosticSchoolWebNavigation.ts"
-              : "./src/features/school-web/useSchoolWebNavigation.ts",
-            import.meta.url,
-          ),
-        ),
-      },
-    },
     plugins: [
       react(),
       viteStaticCopy({ targets: pdfjsData }),
@@ -65,14 +49,11 @@ export default defineConfig(({ command, mode }) => {
     },
     server: {
       port: 4173,
-      strictPort: true,
       watch: {
         ignored: ["**/target/**"],
       },
     },
     define: {
-      "import.meta.env.ISCT_DEV_WEB_DIAGNOSTICS":
-        JSON.stringify(webDiagnostics),
       "import.meta.env.ISCT_INTERACTION_TRACE": JSON.stringify(trace),
       "import.meta.env.ISCT_CAMPUS_VPN": JSON.stringify(
         !process.env.TAURI_ENV_TARGET_TRIPLE ||
@@ -82,9 +63,7 @@ export default defineConfig(({ command, mode }) => {
         process.env.ISCT_APP_VERSION ??
           (command === "serve" ? developmentVersion(version) : version),
       ),
-      __GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(
-        googleDriveClientId("desktop"),
-      ),
+      __GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(googleDriveClientId("desktop")),
     },
   };
 });

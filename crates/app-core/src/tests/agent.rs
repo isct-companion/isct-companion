@@ -48,8 +48,6 @@ impl Fixture {
             Arc::new(Err(UNOPENED.into())),
             #[cfg(debug_assertions)]
             self.sessions.clone(),
-            #[cfg(feature = "dev-web-diagnostics")]
-            Default::default(),
         )
     }
 
@@ -628,8 +626,6 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
             let workspaces = fixture.workspaces();
             let cx = Context {
                 store: &fixture.store,
-                #[cfg(feature = "dev-web-diagnostics")]
-                browser: &Default::default(),
                 workspaces: &workspaces,
                 submissions: Err(UNOPENED),
                 view,

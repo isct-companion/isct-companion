@@ -46,16 +46,6 @@ pub(crate) fn automation_target(raw: &str) -> Option<Url> {
     .then_some(url)
 }
 
-/// A reading or action path under an official LMS school-year root.
-#[cfg(feature = "dev-web-diagnostics")]
-pub(crate) fn lms_page_path(url: &Url) -> Option<&str> {
-    if !adpt_isct::lms::is_lms_origin(url) {
-        return None;
-    }
-    let (year, path) = url.path().strip_prefix('/')?.split_once('/')?;
-    (year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit())).then_some(path)
-}
-
 /// A URL Core fetches a school file from: HTTPS on the default port to a
 /// host under the school domains, without embedded credentials. Wider than
 /// `automation_target`: a page the person reads may link a file on

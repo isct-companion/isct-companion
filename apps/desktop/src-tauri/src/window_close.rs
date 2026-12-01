@@ -87,21 +87,8 @@ fn to_background(app: &AppHandle) {
 /// launch.
 pub(crate) fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_window("main") {
-        let _ = raise_main(&window);
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
     }
-}
-
-fn raise_main(window: &tauri::Window) -> tauri::Result<()> {
-    let restored = window.unminimize();
-    let shown = window.show();
-    let focused = window.set_focus();
-    restored.and(shown).and(focused)
-}
-
-#[cfg(feature = "dev-web-diagnostics")]
-pub(crate) fn present_main(app: &AppHandle) -> Result<(), String> {
-    let window = app
-        .get_window("main")
-        .ok_or("The main window is unavailable.")?;
-    raise_main(&window).map_err(|e| e.to_string())
 }

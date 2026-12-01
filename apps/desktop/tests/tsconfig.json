@@ -16,7 +16,6 @@
     "allowJs": true,
     "types": ["node"],
     "paths": {
-      "#school-web-navigation": ["../src/features/school-web/useSchoolWebNavigation.ts"],
       "@app/*": ["../src/*"],
       "@tests/*": ["./*"],
       "@repo/*": ["../../../*"]

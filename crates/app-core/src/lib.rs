@@ -37,11 +37,6 @@ pub mod deadlines;
 // release build that asks for it does not compile.
 #[cfg(all(feature = "demo", not(debug_assertions)))]
 compile_error!("the `demo` feature is for debug builds only");
-
-#[cfg(all(feature = "dev-web-diagnostics", not(debug_assertions)))]
-compile_error!("the `dev-web-diagnostics` feature is for debug builds only");
-/// Lets the desktop host verify its matching compile-time feature.
-pub const DEV_WEB_DIAGNOSTICS: bool = cfg!(feature = "dev-web-diagnostics");
 #[cfg(feature = "demo")]
 pub mod demo;
 /// Whether this Core is the demo scene's. Each shell asserts at compile time

@@ -9,10 +9,8 @@ const _: () = assert!(
     "app-core's `demo` feature must match the desktop app's"
 );
 
-const _: () = assert!(
-    app_core::DEV_WEB_DIAGNOSTICS == cfg!(feature = "dev-web-diagnostics"),
-    "enable dev-web-diagnostics on the desktop crate so its renderer and Core agree"
-);
+#[cfg(all(feature = "dev-school-drag-diagnostics", not(debug_assertions)))]
+compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds only");
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -56,8 +54,6 @@ mod school_browser_native;
 mod school_cookies;
 mod school_downloads;
 mod school_web;
-#[cfg(feature = "dev-web-diagnostics")]
-mod school_web_timing;
 #[cfg(target_os = "macos")]
 mod school_webkit;
 #[cfg(windows)]
@@ -379,12 +375,6 @@ pub fn run() {
             commands::school::resolve_school_url,
             commands::school::configure_school_web_policy,
             commands::school::open_school_site,
-            #[cfg(feature = "dev-web-diagnostics")]
-            commands::school::present_school_web_open,
-            #[cfg(feature = "dev-web-diagnostics")]
-            commands::school::pending_school_web_open,
-            #[cfg(feature = "dev-web-diagnostics")]
-            commands::school::abandon_school_web_open,
             commands::school::school_web_page,
             commands::school::school_otp_intent,
             commands::school::set_school_web_bounds,

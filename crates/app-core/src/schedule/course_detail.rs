@@ -49,14 +49,6 @@ impl CourseDetail {
     }
 }
 
-#[cfg(feature = "dev-web-diagnostics")]
-pub(crate) fn course_lms_page(workspace: &Value, course_id: &str) -> Option<String> {
-    lms_url(
-        workspace,
-        super::visible_by_id(workspace, "courses", course_id)?,
-    )
-}
-
 fn lms_url(workspace: &Value, course: &Value) -> Option<String> {
     let provider = course.pointer("/source/provider").and_then(Value::as_str);
     if let Some(url) = text(course, "url").filter(|url| {

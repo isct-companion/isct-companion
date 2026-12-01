@@ -69,8 +69,6 @@ impl WebBounds {
 /// platform host instead (`school_webkit/mod.rs`; `school_windows.rs` for now).
 #[derive(Clone)]
 pub(crate) struct ViewCallbacks {
-    #[cfg(feature = "dev-web-diagnostics")]
-    pub document: crate::school_web_timing::DocumentObserver,
     pub loaded: Arc<dyn Fn(&str) + Send + Sync>,
     pub download: Arc<dyn Fn(tauri::webview::DownloadEvent<'_>) -> bool + Send + Sync>,
 }
@@ -491,8 +489,6 @@ impl NativeBrowser {
         #[cfg(windows)]
         let interim_weak = weak.clone();
         let callbacks = ViewCallbacks {
-            #[cfg(feature = "dev-web-diagnostics")]
-            document: crate::school_web_timing::DocumentObserver::new(id, weak.clone()),
             loaded: Arc::new(move |raw| {
                 let Ok(url) = Url::parse(raw) else { return };
                 let page = PageId {
@@ -570,8 +566,6 @@ impl NativeBrowser {
             view.hide()
                 .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
         }
-        #[cfg(feature = "dev-web-diagnostics")]
-        self.report_visibility(id, visible);
         Ok(())
     }
 
@@ -609,13 +603,6 @@ impl NativeBrowser {
             .flatten()
     }
 
-    #[cfg(feature = "dev-web-diagnostics")]
-    fn report_visibility(&self, id: BrowserId, shown: bool) {
-        if let Some(listener) = self.listener() {
-            listener.view_observed(id, None, ViewFact::Visibility { shown });
-        }
-    }
-
     fn apply_visibility(&self) -> Result<(), String> {
         let (views, visible, bounds) = {
             let p = self
@@ -632,7 +619,7 @@ impl NativeBrowser {
             )
         };
         // Drag diagnostics: which views are mounted, which one is shown.
-        #[cfg(feature = "dev-web-diagnostics")]
+        #[cfg(all(target_os = "macos", feature = "dev-school-drag-diagnostics"))]
         log::info!(
             "[school-web] presentation visible={visible:?} views={:?}",
             views
@@ -650,16 +637,13 @@ impl NativeBrowser {
         #[cfg(target_os = "macos")]
         self.end_file_panels(move |owner| Some(owner.site) != visible);
         for (id, covered, view) in views {
-            let shown = visible == Some(id.site) && !covered;
-            if shown {
+            if visible == Some(id.site) && !covered {
                 apply_bounds(&view, bounds)?;
                 view.show().map_err(|e| e.to_string())?;
                 let _ = view.set_focus();
             } else {
                 view.hide().map_err(|e| e.to_string())?;
             }
-            #[cfg(feature = "dev-web-diagnostics")]
-            self.report_visibility(id, shown);
         }
         #[cfg(target_os = "macos")]
         self.arrange_popups();
@@ -686,14 +670,6 @@ impl SchoolBrowser for NativeBrowser {
         HostCapabilities {
             inline_popups: cfg!(target_os = "macos"),
         }
-    }
-    #[cfg(feature = "dev-web-diagnostics")]
-    fn request_foreground(&self) -> Result<(), BrowserError> {
-        use tauri::Emitter;
-        let app = self.app()?;
-        crate::window_close::present_main(&app).map_err(BrowserError::Unavailable)?;
-        app.emit_to("main", "agent-school-web-open", ())
-            .map_err(|e| BrowserError::Dispatch(e.to_string()))
     }
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError> {
         *self.listener.lock().map_err(|_| BrowserError::Stopped)? = Some(listener);
@@ -773,17 +749,10 @@ impl SchoolBrowser for NativeBrowser {
 pub(crate) struct SchoolWebController {
     native: Arc<NativeBrowser>,
     pub(crate) engine: Arc<SchoolBrowserEngine>,
-    #[cfg(feature = "dev-web-diagnostics")]
-    pub(crate) agent_presentation: Arc<tokio::sync::Mutex<()>>,
 }
 impl SchoolWebController {
     pub(crate) fn new(native: Arc<NativeBrowser>, engine: Arc<SchoolBrowserEngine>) -> Self {
-        Self {
-            native,
-            engine,
-            #[cfg(feature = "dev-web-diagnostics")]
-            agent_presentation: Default::default(),
-        }
+        Self { native, engine }
     }
     pub(crate) fn configure(
         &self,
@@ -829,25 +798,22 @@ impl SchoolWebController {
     pub(crate) async fn open(
         &self,
         site: SchoolSite,
-        customization: SchoolPageCustomization,
+        css: String,
+        js: String,
         bounds: Option<WebBounds>,
         surface: &str,
         entry: SchoolWebEntry,
-        #[cfg(feature = "dev-web-diagnostics")] agent_operation_id: Option<u64>,
     ) -> Result<SchoolWebResult, crate::CommandError> {
-        if customization.css.len() > 256 * 1024 || customization.javascript.len() > 256 * 1024 {
-            return Err("school customization exceeds the safe size".into());
-        }
         self.native.visible(Some(site), bounds)?;
         self.engine
-            .set_customization(site, customization)
+            .set_customization(
+                site,
+                SchoolPageCustomization {
+                    css,
+                    javascript: js,
+                },
+            )
             .map_err(|e| e.to_string())?;
-        #[cfg(feature = "dev-web-diagnostics")]
-        let result = match agent_operation_id {
-            Some(id) => self.engine.open_claimed(id, site, surface, entry),
-            None => self.engine.open(site, surface, entry).await,
-        };
-        #[cfg(not(feature = "dev-web-diagnostics"))]
         let result = self.engine.open(site, surface, entry).await;
         if result.is_err() {
             let _ = self.native.visible(None, None);

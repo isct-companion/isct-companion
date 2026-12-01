@@ -14,10 +14,6 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { UiButton, UiInput } from "../../components/ui";
 import { t } from "../../i18n";
 import type { SchoolWebEntry } from "../../platform/desktop-bridge";
-import {
-  abandonSchoolWebOpen,
-  presentSchoolWebOpen,
-} from "#school-web-navigation";
 import { serviceTiers } from "./services";
 import {
   boundsOf,
@@ -65,7 +61,6 @@ function WebBody({
   schoolWebAvailable,
   requestedUrl,
   request,
-  agentOperationId,
   returnLabel,
   onReturn,
   openAccounts,
@@ -80,7 +75,6 @@ function WebBody({
   schoolWebAvailable: boolean;
   requestedUrl?: string;
   request?: number;
-  agentOperationId?: number;
   returnLabel?: string;
   onReturn?: () => void;
   openAccounts?: () => void;
@@ -200,23 +194,11 @@ function WebBody({
             : pending !== null
               ? (JSON.parse(pending) as SchoolWebEntry)
               : { kind: "resume" };
-          const bounds = boundsOf(host.current);
-          if (presentSchoolWebOpen && target && agentOperationId) {
-            return presentSchoolWebOpen(
-              agentOperationId,
-              resolved.site,
-              css,
-              js,
-              bounds,
-              surface,
-              entry,
-            );
-          }
           return desktopBridge!.openSchoolSite(
             resolved.site,
             css,
             js,
-            bounds,
+            boundsOf(host.current),
             surface,
             entry,
           );
@@ -231,15 +213,7 @@ function WebBody({
         await desktopBridge?.setSchoolWebZoom?.(site, resolvedZoom);
       })
       .catch((error) => {
-        if (!cancelled) {
-          if (
-            import.meta.env.ISCT_DEV_WEB_DIAGNOSTICS &&
-            target &&
-            agentOperationId
-          )
-            abandonSchoolWebOpen?.(agentOperationId, true);
-          setStatus(errorText(error) ?? t("web.unavailable"));
-        }
+        if (!cancelled) setStatus(errorText(error) ?? t("web.unavailable"));
       });
     const stop = followBounds(
       () => host.current,
@@ -255,10 +229,6 @@ function WebBody({
 
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
-    if (import.meta.env.ISCT_DEV_WEB_DIAGNOSTICS && agentOperationId) {
-      abandonSchoolWebOpen?.(agentOperationId, false);
-      openedRequest.current = requestKey;
-    }
     // Choosing the site already shown returns its view to the start page, as
     // an app link: Core closes the popups over it first. The open effect only
     // runs when `site` changes, so this opens it itself.

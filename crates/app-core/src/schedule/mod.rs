@@ -52,8 +52,6 @@ pub use course_content::CourseContent;
 pub(crate) use course_detail::files_of;
 #[cfg(all(test, feature = "desktop-workspaces"))]
 pub(crate) use course_detail::AssignmentAttachment;
-#[cfg(feature = "dev-web-diagnostics")]
-pub(crate) use course_detail::course_lms_page;
 pub use course_detail::CourseDetail;
 pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};

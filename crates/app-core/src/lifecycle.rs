@@ -3,7 +3,6 @@ use url::Url;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "dev-web-diagnostics", derive(schemars::JsonSchema))]
 pub enum SchoolSite {
     #[serde(rename = "science-portal")]
     SciencePortal,

@@ -20,12 +20,7 @@ export default defineConfig({
   root: app,
   plugins: [react()],
   resolve: {
-    alias: {
-      "#school-web-navigation": `${app}/src/features/school-web/useSchoolWebNavigation.ts`,
-      "@app": `${app}/src`,
-      "@tests": tests,
-      "@repo": repo,
-    },
+    alias: { "@app": `${app}/src`, "@tests": tests, "@repo": repo },
   },
   define: {
     // vite.config.ts injects these at build time; tests need the same globals.

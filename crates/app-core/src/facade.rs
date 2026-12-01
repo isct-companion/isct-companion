@@ -47,7 +47,7 @@ pub struct Core {
     /// maintenance cleans its file cache.
     #[cfg(not(feature = "demo"))]
     exam_share: crate::deadlines::ExamShareSlot,
-    school_browser: crate::school_browser::BrowserSlot,
+    school_browser: Mutex<Option<Arc<SchoolBrowserEngine>>>,
     events: Option<Arc<CoreEvents>>,
     pub(crate) reset_lease: crate::reset::ResetLease,
     finder: crate::course_query::FinderCache,
@@ -363,7 +363,6 @@ impl Core {
                 )));
             }
         }
-        let school_browser = crate::school_browser::BrowserSlot::default();
         #[cfg(feature = "agent")]
         let agent = AgentService::new(
             store.clone(),
@@ -371,8 +370,6 @@ impl Core {
             submissions.clone(),
             #[cfg(debug_assertions)]
             sessions.clone(),
-            #[cfg(feature = "dev-web-diagnostics")]
-            school_browser.clone(),
         );
         Self {
             #[cfg(feature = "agent")]
@@ -389,7 +386,7 @@ impl Core {
             sessions,
             #[cfg(not(feature = "demo"))]
             exam_share,
-            school_browser,
+            school_browser: Mutex::new(None),
             store,
             auth,
             runtime,

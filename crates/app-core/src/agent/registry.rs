@@ -4,8 +4,6 @@
 //! types themselves.
 #[cfg(debug_assertions)]
 use super::school;
-#[cfg(feature = "dev-web-diagnostics")]
-use super::web;
 use super::{assignments, logs, reads, submissions, writes, AgentError, Context};
 use crate::workspace_changes::WorkspaceChange;
 use schemars::{generate::SchemaSettings, JsonSchema};
@@ -18,7 +16,8 @@ use std::sync::LazyLock;
 pub enum Effect {
     /// Reads; changes nothing.
     Read,
-    /// Changes local app state, such as plans, hidden assignments or the foreground page.
+    /// Changes the person's own local data (plans, weekly events, hidden
+    /// assignments).
     LocalWrite,
     /// Changes the school's LMS: hands work in or removes it. Needs the
     /// person's LMS switch, and asks every client to confirm with the person
@@ -107,10 +106,6 @@ static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         entry::<assignments::Assignment>(),
         entry::<assignments::WorkspaceStatus>(),
         entry::<logs::ApplicationLogs>(),
-        #[cfg(feature = "dev-web-diagnostics")]
-        entry::<web::Status>(),
-        #[cfg(feature = "dev-web-diagnostics")]
-        entry::<web::Open>(),
         entry::<writes::PlanAdd>(),
         entry::<writes::PlanRemove>(),
         entry::<writes::WeeklyEventCreate>(),

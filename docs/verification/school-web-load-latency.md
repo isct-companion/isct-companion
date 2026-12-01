@@ -62,6 +62,9 @@ waterfall with which to distinguish the effects of that overlap.
 
 ## Instrumented Mac run on December 1, 2026
 
+The following runs used temporary instrumentation that has since been
+removed. The measurements describe those builds.
+
 The same Intel Mac on macOS 15.8.1 ran the signed development build
 `1.4.1-dev.20261201092124+g8a19635` with `dev-web-diagnostics`. The local
 desktop MCP opened the configured LMS home twice in the same process. The
@@ -101,9 +104,8 @@ navigation after dispatch. The first visit also completed a handoff document.
 These timings characterize a foreground open after background identity
 recovery. The November 30 slow open recovered its identity *during* the
 foreground operation; its 16.043 s final navigation still has no matching
-document timing sample. Capture the next naturally slow covered visit in this
-development app before choosing between earlier cover release and improving
-the page or redirect path.
+document timing sample. The measured cases did not resolve whether the wait
+on November 30 was in the final page or its redirect path.
 
 ### Opening LMS immediately after a process restart
 
@@ -252,45 +254,25 @@ become an unknown page and, after sending credentials, a recorded refusal.
 Neither status occurred in the two LMS opens. [Transport classifications](../../crates/app-core/src/net/mod.rs)
 · [Login outcomes](../../crates/app-core/src/school_session/login.rs)
 
-## Diagnosing the next slow open
+## Measurement method used in the December 1 runs
 
-In a desktop development build made with `--features dev-web-diagnostics`,
-the two MCP tools expose the desktop's normal Web tab and the measurements
-below. The December 1 run verified both tools and their timing samples against
-the real LMS. The restart run also captured a covered recovery. An instrumented visit with
-the long final navigation seen on November 30 is still missing.
+The temporary recorder used one monotonic app-session clock for Core milestones
+and native view events. It tracked cover requests, successful native show
+and hide calls, and current page categories. Each native view had a
+generation. Wry provided no action ID in its callbacks, so overlapping
+navigations could make association ambiguous. The finish event and its
+optional document timing shared a document sample ID.
 
-1. On the user's usual Mac and network, open LMS from the Web tab as usual,
-   or call `school_web_open` with `{"target":{"kind":"lms"}}`. Read
-   `school_web_status` with the returned `operationId`. For a manual visit,
-   call it without arguments while LMS is still in front and keep the ID.
-2. Read again after the page finishes. Repeat once in the same process. Note
-   whether the app had been idle, the original entry (site, course or
-   assignment), and whether a VPN/network transition actually occurred.
-   `application_logs` supplies the timestamped Core identity checks, credential
-   attempts, cover events and the same native observations. A user sharing a
-   manually observed incident only needs to identify the entry and approximate
-   local time when the agent can read the running app.
-3. Compare the two operations. The operation milestones use monotonic
-   milliseconds from the same app-session origin as the view events. Each
-   view has a generation. The foreground status includes the requested cover,
-   a history of cover transitions, the host's last successful show/hide and
-   the category of the current page.
-   Native events describe that view. Wry does not supply an action ID in the
-   callback. Overlapping navigations can therefore make association ambiguous.
-   A finished sample and its own optional timing share a document sample ID.
-4. On an official LMS reading page, the desktop captures numerical Navigation
-   Timing and Resource Timing from the existing document. The sample includes
-   request start, first and last response byte, DNS and connection durations,
-   TLS when available, DOM content loaded, load end, optional first contentful
-   paint, and the longest
-   recorded resource's initiator class, origin relation, duration and end time.
-   The document's own clock at sampling and its hidden flag are included. The
-   script executed between its native finish and timing records. To place a
-   paint on Core's clock, subtract `sampledMs - firstContentfulPaintMs` from
-   each native timestamp. The result is an interval with that uncertainty.
-   The page returns aggregates only. No additional school request is sent.
-   The script is skipped on login and submission-action pages.
+On eligible LMS reading pages, the desktop sampled Navigation Timing and
+Resource Timing after native finish. It recorded request and response
+milestones, DNS, connection and available TLS timings, DOMContentLoaded,
+window load, optional first contentful paint, and the longest buffered
+resource by initiator class, origin relation, duration and end time. To
+place a paint milestone on Core's clock, the difference between document
+sample time and paint time bounds the estimate between native finish and
+the timing record. The script returned numeric aggregates and resource
+classifications from the existing document. Login and submission-action
+pages were excluded. Sampling sent no additional school request.
 
 | Observed pattern | What it distinguishes |
 |---|---|
@@ -307,40 +289,34 @@ is needed to estimate typical time or a p95. [Navigation Timing](https://www.w3.
 · [Resource Timing](https://www.w3.org/TR/resource-timing/) · [Paint Timing](https://www.w3.org/TR/paint-timing/)
 · [Server Timing](https://www.w3.org/TR/server-timing/)
 
-## Cost of the MCP implementation on ordinary desktop visits
+## Historical instrumentation cost
 
 The initial implementation at `31088310` collected the following data on all
-desktop visits, even with agent access turned off. The development feature
-`dev-web-diagnostics` now isolates these costs. Select it with
-`yarn desktop:dev --features dev-web-diagnostics`. The renderer, native host
-and Core all participate in the diagnostic build. A default desktop build
-uses the ordinary presenter and load callback. Release builds reject the
-diagnostic feature. The 1.4.1 measurements above predate both changes.
+desktop visits, even with agent access turned off. The build at `8a19635c`
+limited those costs to an opt-in development build. The 1.4.1 measurements
+above predate both changes. The foreground opener and timing recorder have
+since been removed.
 
-| Path | Work in a diagnostic build |
+| Path | Work in the instrumented build |
 |---|---|
 | Desktop workspace becomes ready | The renderer registers a foreground-open listener and reads the pending slot once. Subsequent deliveries are event-driven. An ordinary click bypasses the agent's presentation mutex and access-setting lookup. |
 | School WebView navigates or changes visibility | Each HTTP(S) main-document start and finish is classified. Native visibility and Core cover changes also reach the recorder. The finish observation runs synchronously before the original loaded handler. |
 | Core opens or recovers a school page | Operation milestones and view events are retained for up to 32 operations and 128 view events. The recorder writes INFO entries while holding the browser state mutex. The logger formats and redacts the message, locks its own buffer and writes to stderr. Lock contention and log cost on the presentation path have not been timed. |
 | An eligible LMS document finishes | After invoking the existing loaded handler, the host schedules one JavaScript evaluation. It reads the document's performance entries, visits each buffered resource and returns a numerical summary. Collection adds a WebView round trip and work proportional to the buffered resource count. The school navigation and credentials flow issue their usual requests. |
 
-The `application_logs` tool paginates the existing diagnostic buffer when
-called. The WebView additions carry a foreground operation ID through React,
-the native bridge and the browser engine, and put diagnostic history beside
-the engine's navigation state. This adds a maintenance dependency between
-diagnostics and changes to the login flow. [Desktop callback](../../apps/desktop/src-tauri/src/school_web.rs)
-· [Core recorder](../../crates/app-core/src/school_browser/engine/inspection.rs)
-· [Application logger](../../crates/app-core/src/diagnostics.rs)
-
-Ordinary visits retain the product's Settings log. Detailed retrospective
-timings require reproducing the visit in the instrumented development app.
-A wall-clock comparison between build variants remains unmeasured.
+The retired instrumentation carried a foreground operation ID through React,
+the native bridge and the browser engine and kept diagnostic history alongside
+navigation state. A wall-clock comparison between build variants was never
+measured. The desktop Settings log still records ordinary visits.
+`application_logs` reads the existing redacted buffer on request.
+[Application logger](../../crates/app-core/src/diagnostics.rs)
 
 ### Related source audit
 
-- macOS drag hit testing and desktop view enumeration formatted traces on the
-  normal input and visibility paths. The web diagnostics feature now owns
-  these traces. The native drag acceptance and focus rules serve every build.
+- macOS drag hit testing and desktop view enumeration had their own traces
+  on the normal input and visibility paths. They remain available in the
+  opt-in macOS drag diagnostics build for native drop acceptance. The
+  application uses the same drag acceptance and focus rules in every build.
 - The desktop interaction recorder previously wrapped Tauri calls under every
   Vite dev server and initialized its clock through ordinary frontend imports.
   Its server middleware, IPC wrapper and frontend recorder now share the
@@ -350,22 +326,22 @@ A wall-clock comparison between build variants remains unmeasured.
   consumes that report. This separate production cost remains. The native
   frame capture timestamps also drive tracking. [Camera capture](../../apps/desktop/src/platform/matrix-camera.ts)
 - The iOS and Android shells use the mobile Core feature set. Their school
-  browsing path does not register these MCP tools. Desktop submission recovery
+  browsing path was outside the instrumentation. Desktop submission recovery
   and the Settings diagnostics export have product consumers independent of
   a connected agent.
 
-## Architectural recommendation
+## Options considered and decision
 
-Keep the direct native navigation for a healthy site and the existing Core
-credential flow for an expired identity. The smallest presentation change
-would switch the message to “Opening LMS” after identity delivery. To give the
-user the page earlier, recognize a current official sign-in main document
-when it commits and release the cover when a presentable target document for
-the corresponding navigation commits and its identity write has ended. Keep
-full load completion as its own fact. A URL or a commit alone does not
-authenticate the global account. Preserve the existing cancellation, manual
-sign-in and sign-out semantics, and keep credential submissions and other
-non-idempotent requests out of automatic replay. [WebKit navigation](https://developer.apple.com/documentation/webkit/wknavigationdelegate/webview%28_%3Adidcommit%3A%29)
+The decision after the investigation was to keep direct native navigation
+for a healthy site and the existing Core recovery and cover behavior. The
+smallest presentation change considered was changing the message to
+“Opening LMS” after identity delivery. Earlier presentation would require
+recognizing the official sign-in document at commit and releasing the cover
+when the corresponding target document commits and the identity write has
+ended. Full load would remain a separate milestone. Account authentication
+would still need its own evidence. Any such change would preserve cancellation,
+manual sign-in and sign-out, and exclude credential submissions and other
+non-idempotent requests from automatic replay. [WebKit navigation](https://developer.apple.com/documentation/webkit/wknavigationdelegate/webview%28_%3Adidcommit%3A%29)
 · [WebView2 events](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/navigation-events)
 · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
 
@@ -373,6 +349,5 @@ Trying a previously issued local identity once on the confirmed sign-in page
 could save the independent 1.193 s verification in the iPhone case. The Mac's
 old identity had expired, so an optimistic retry there could add another native
 round trip. That policy would change the existing identity-write agreement.
-Measure the division above before considering it. The MCP instrumentation and
-foreground opener leave the current recovery and cover policy in force.
+The existing recovery and cover policy remains in place.
 [Prior real-school session experiments](school-http-sign-in.md#5-session-experiment-one-identity-many-site-sessions)
