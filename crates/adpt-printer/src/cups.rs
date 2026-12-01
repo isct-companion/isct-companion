@@ -7,7 +7,7 @@
 //! the device URI (`lpd://<student ID>@host/queue`) and writes it to the
 //! control file's `P` line, which is what the printer bills.
 
-use crate::endpoint::{HOST, QUEUE};
+use crate::endpoint::{ADDRESS, QUEUE};
 use crate::student_id::StudentId;
 
 pub const PRINTER_NAME: &str = "InstitutePrinter";
@@ -36,7 +36,7 @@ pub const INSTALLABLE_OPTIONS: &[(&str, &str)] = &[
 /// The queue's device URI: the campus printer, with the student ID as the
 /// LPD user.
 pub fn device_uri(student: &StudentId) -> String {
-    format!("lpd://{}@{HOST}/{QUEUE}", student.as_str())
+    format!("lpd://{}@{}/{QUEUE}", student.as_str(), ADDRESS.ip())
 }
 
 /// A login name as CUPS's allow list takes it: letters, digits, `.`, `_`

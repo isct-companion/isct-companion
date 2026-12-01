@@ -285,7 +285,7 @@ pub fn local_hostname() -> String {
 }
 
 /// The control file's `H` line. An app cannot read the phone's name, and
-/// the printer bills by the `P` line alone, so every phone sends this one.
+/// the printer bills by the `P` line alone, so every Android phone sends this one.
 #[cfg(target_os = "android")]
 pub fn local_hostname() -> String {
     "android".to_string()

@@ -6888,40 +6888,6 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt
     verified: null
 
-  - id: ANDROID-SCHOOL-PRINT
-    area: native
-    title: Android prints the school page on screen from the page menu
-    persona: undergraduate-senior
-    preconditions: |
-      The Android debug build of this commit on a phone, signed in to
-      教務Web.
-    steps:
-      - action: |
-          On the 成績 page, press its 「この画面を印刷」 button.
-        reason: |
-          Android WebView has no hook for a page's `window.print()` and no
-          script is injected to add one, so nothing must happen; anything
-          else means a leftover shim.
-      - action: |
-          Open the page menu (⋮), pick 印刷, look at the preview, then back
-          out without printing.
-        reason: |
-          The app prints the page on screen through PrintManager; the
-          preview must be the 成績 page, not another site or a popup behind
-          it.
-    observe: |
-      The page after its own button, and the system print preview.
-    expected: |
-      The page's button does nothing. 印刷 opens the system print screen
-      with the 成績 page in its preview, and backing out returns to the
-      page unchanged.
-    why_manual: |
-      The print screen is system UI on a real school page; it is a glance.
-    covers:
-      - apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt
-      - apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt
-    verified: null
-
   - id: ANDROID-SCHOOL-NATIVE-CONFIRM
     area: native
     title: Android school pages ask confirm, alert and prompt only on screen

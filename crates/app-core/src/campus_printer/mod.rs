@@ -109,7 +109,7 @@ pub struct CampusPrinterStatus {
     pub reach: PrinterReach,
 }
 
-#[cfg(any(windows, target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 impl CampusPrinterStatus {
     /// The student ID a print would bill now, when one would go through.
     pub fn student_id(&self) -> Option<&str> {
@@ -184,6 +184,7 @@ pub enum CampusPrintOutcome {
     /// Only some pages were chosen and they could not be taken out of the
     /// document (PostScript, or a PDF whose pages cannot be read): nothing
     /// was sent.
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
     PagesNotSelectable,
     /// No connection for the next copy: it and the later ones were not
     /// sent. `printed` copies before it were accepted.
@@ -234,7 +235,7 @@ impl CampusPrintMessage {
 }
 
 /// How a print ended, with its message for the shell.
-#[cfg(any(windows, target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CampusPrintReport {
     pub printed: bool,
@@ -260,6 +261,7 @@ impl CampusPrintOutcome {
                 }
             }),
             Self::NotPrintable => M::new("campusPrint.result.notAPdf"),
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
             Self::PagesNotSelectable => M::new("campusPrint.result.pagesNotApplied"),
             Self::InvalidCopies => M::with(
                 "campusPrint.result.copiesRange",
@@ -289,6 +291,7 @@ impl CampusPrintOutcome {
         }
     }
 
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub fn report(&self) -> CampusPrintReport {
         CampusPrintReport {
             printed: self.printed(),
@@ -396,7 +399,7 @@ impl Core {
 
     /// Sends `document` to the printer, billed to the verified student ID,
     /// one upload per copy: the one way a document reaches the printer on
-    /// Windows and Android. Sends run one at a time.
+    /// Windows and both phones. Sends run one at a time.
     #[cfg(any(windows, target_os = "android", target_os = "ios"))]
     pub async fn campus_print(
         &self,
@@ -413,7 +416,7 @@ impl Core {
     /// sends a whole one; no pages means every page. The phones' own print
     /// screen chooses pages, which the printer cannot pick out of a PDF it
     /// renders itself, so the document sent holds just those pages.
-    #[cfg(any(windows, target_os = "android", target_os = "ios"))]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub async fn campus_print_pages(
         &self,
         document: bytes::Bytes,

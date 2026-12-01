@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::TcpListener;
 use std::thread;

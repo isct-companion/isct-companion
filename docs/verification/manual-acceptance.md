@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 171 checks must be re-run before the next release.**
+**5 of 170 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**166 checks have never been run or could not be run:**
+**165 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -139,7 +139,6 @@ an unverified area becomes an assumed-good one.
 - `ANDROID-SCHOOL-NO-RESUBMIT` — never verified
 - `ANDROID-SCHOOL-LOAD-FAILURE` — never verified
 - `ANDROID-SCHOOL-HTTP-EXTERNAL` — never verified
-- `ANDROID-SCHOOL-PRINT` — never verified
 - `ANDROID-SCHOOL-NATIVE-CONFIRM` — never verified
 - `ANDROID-SCHOOL-SELECT-AND-FILES` — never verified
 - `MOBILE-UI-LANGUAGE` — never verified
@@ -315,7 +314,6 @@ an unverified area becomes an assumed-good one.
 | `ANDROID-SCHOOL-NO-RESUBMIT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/WebRouter.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-LOAD-FAILURE` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/WebRouter.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-HTTP-EXTERNAL` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
-| `ANDROID-SCHOOL-PRINT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-NATIVE-CONFIRM` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt |
 | `ANDROID-SCHOOL-SELECT-AND-FILES` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt<br>apps/android/app/src/main/java/app/isctcompanion/App.kt |
 | `MOBILE-UI-LANGUAGE` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Design/Localization.swift<br>apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>apps/ios/IsctCompanion/Features/Settings/AppearanceSettings.swift<br>apps/android/app/src/main/java/app/isctcompanion/design/Localization.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/AppearanceSettings.kt<br>resources/locales/**<br>apps/desktop/src/i18n/**<br>apps/desktop/src/lib/model.ts |
@@ -7882,50 +7880,6 @@ lands is a glance. The cleartext rule is Core's and tested there.
 **Covers**
 
 - `apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt`
-
-**Last recorded** never run
-
-### Android prints the school page on screen from the page menu (`ANDROID-SCHOOL-PRINT`)
-
-**Area** native · **Persona** 理工学系 3年生・履修計画期 · **Result** —
-
-> Not verified: never verified
-
-**Preconditions**
-
-The Android debug build of this commit on a phone, signed in to
-教務Web.
-
-**Steps**
-
-1. On the 成績 page, press its 「この画面を印刷」 button.
-   - *Why:* Android WebView has no hook for a page's `window.print()` and no
-     script is injected to add one, so nothing must happen; anything
-     else means a leftover shim.
-2. Open the page menu (⋮), pick 印刷, look at the preview, then back
-   out without printing.
-   - *Why:* The app prints the page on screen through PrintManager; the
-     preview must be the 成績 page, not another site or a popup behind
-     it.
-
-**Where to look**
-
-The page after its own button, and the system print preview.
-
-**Expected**
-
-The page's button does nothing. 印刷 opens the system print screen
-with the 成績 page in its preview, and backing out returns to the
-page unchanged.
-
-**Why this is manual**
-
-The print screen is system UI on a real school page; it is a glance.
-
-**Covers**
-
-- `apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt`
-- `apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt`
 
 **Last recorded** never run
 

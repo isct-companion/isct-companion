@@ -13,7 +13,8 @@
 mod endpoint;
 mod student_id;
 
-/// Every shell's printing can choose pages, so this is on every platform.
+/// Page selection for the phones and its host-side tests.
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
 pub mod pages;
 
 #[cfg(target_os = "macos")]
@@ -26,7 +27,7 @@ pub mod lpd;
 #[cfg(any(windows, target_os = "android", target_os = "ios"))]
 pub mod pjl;
 
-pub use endpoint::{ADDRESS, HOST, PORT, QUEUE};
+pub use endpoint::ADDRESS;
 pub use student_id::StudentId;
 
 #[cfg(test)]

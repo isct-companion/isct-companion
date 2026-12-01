@@ -46,16 +46,14 @@ pub struct CampusPrinterCapabilities {
     pub margin_mils: i32,
 }
 
-/// What the system's print dialog or the app's print screen chose for one
-/// job; a setting it left out gets the printer's default.
+/// Options chosen on a phone's print screen. Omitted settings use the printer's defaults.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct CampusPrintJob {
     pub title: String,
     pub copies: u32,
     pub sides: Option<CampusPrintSides>,
     pub color: Option<CampusPrintColor>,
-    /// The pages to print, 1-based; empty prints every page. The system's
-    /// dialog renders only the chosen pages already and leaves it empty.
+    /// The pages to print, 1-based. An empty list prints the whole document.
     pub pages: Vec<u32>,
 }
 
