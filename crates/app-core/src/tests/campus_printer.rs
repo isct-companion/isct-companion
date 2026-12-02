@@ -79,7 +79,7 @@ fn the_student_id_comes_only_from_a_verified_account_name() {
 // there, or the person reads a raw key or `{{printed}}`. A count of zero
 // accepted copies has its own wording.
 #[test]
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 fn every_outcome_message_has_copy_with_its_placeholders() {
     let catalogs = [
         include_str!("../../../../resources/locales/en.json"),
@@ -109,6 +109,7 @@ fn every_outcome_message_has_copy_with_its_placeholders() {
         CampusPrintOutcome::NotPrintable,
         CampusPrintOutcome::InvalidCopies,
         CampusPrintOutcome::TooLarge,
+        CampusPrintOutcome::PagesNotSelectable,
     ]);
     for outcome in &outcomes {
         let message = outcome.message();
@@ -128,7 +129,7 @@ fn every_outcome_message_has_copy_with_its_placeholders() {
 // Sends go one at a time: a send waits while another holds the turn, and
 // then runs (here to a port that refuses, so it ends unreachable).
 #[tokio::test]
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(any(windows, target_os = "android", target_os = "ios"))]
 async fn a_send_waits_for_the_one_before_it() {
     let held = tokio::net::TcpSocket::new_v4().unwrap();
     held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
@@ -153,4 +154,44 @@ async fn a_send_waits_for_the_one_before_it() {
         send.await.unwrap(),
         CampusPrintOutcome::Unreachable { printed: 0 }
     );
+}
+
+// Editing a field and tapping thumbnails must select the same physical pages.
+#[test]
+fn choosing_pages_and_toggling_thumbnails_share_the_print_selection() {
+    use super::selection::selection;
+    let selected = selection(5, Some("3，1–2、2".into()), Some(5), true);
+    assert_eq!(selected.text.as_deref(), Some("1-3, 5"));
+    assert_eq!(selected.pages, Some(vec![1, 2, 3, 5]));
+    assert_eq!(selected.sheets, 2);
+    let all = selection(5, selected.text, Some(4), false);
+    assert_eq!((all.text, all.pages, all.sheets), (None, Some(vec![]), 5));
+    for field in ["", "+2", "4-2", "1-6", "1-2-3"] {
+        assert_eq!(selection(5, Some(field.into()), None, false).pages, None);
+    }
+}
+
+// Turning a photo turns the sheet as well. An explicit paper flip must still
+// fit the whole rotated photo between the printable edges, without stretching.
+#[test]
+fn a_rotated_photo_fits_the_chosen_sheet_orientation() {
+    let letter = (21590, 27940);
+    let layout = |turns, flip| image::layout(letter, 423, 800.0, 400.0, turns, flip).unwrap();
+    let initial = layout(0, false);
+    let rotated = layout(1, false);
+    assert!(initial.page_width > initial.page_height);
+    assert_eq!(
+        (rotated.page_width, rotated.page_height),
+        (initial.page_height, initial.page_width)
+    );
+    let flipped = layout(1, true);
+    assert_eq!(
+        (flipped.page_width, flipped.page_height),
+        (initial.page_width, initial.page_height)
+    );
+    let width = f64::from(flipped.page_width) - 2.0 * flipped.inset_x;
+    let height = f64::from(flipped.page_height) - 2.0 * flipped.inset_y;
+    assert!((height / width - 2.0).abs() < 1e-9);
+    // On landscape Letter the portrait photo is limited by the vertical margin (4.23 mm).
+    assert!((flipped.inset_y - 4.23 * 72.0 / 25.4).abs() < 1e-9);
 }

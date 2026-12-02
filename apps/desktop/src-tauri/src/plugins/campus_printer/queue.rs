@@ -33,10 +33,7 @@ use axum::{
     Router,
 };
 use base64::Engine;
-use std::{
-    net::Ipv4Addr, os::windows::process::CommandExt, path::PathBuf, process::Command, sync::Arc,
-    time::Duration,
-};
+use std::{net::Ipv4Addr, path::PathBuf, sync::Arc, time::Duration};
 use tauri::async_runtime::{self, JoinHandle};
 use tauri::Manager;
 use tokio::{net::TcpListener, sync::Semaphore};
@@ -250,39 +247,9 @@ pub(super) async fn install(
     Ok(outcome)
 }
 
-fn powershell() -> Result<PathBuf, String> {
-    Ok(
-        PathBuf::from(std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?)
-            .join("System32/WindowsPowerShell/v1.0/powershell.exe"),
-    )
-}
-fn identity() -> Result<(PathBuf, String), String> {
-    // Capture the interactive caller's SID before UAC; another administrator may
-    // supply the elevation credentials, but must not become the queue's owner.
-    let shell = powershell()?;
-    let sid = Command::new(&shell)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
-        ])
-        .creation_flags(0x08000000)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !sid.status.success() {
-        return Err("Could not resolve the printing user's SID".into());
-    }
-    let sid = String::from_utf8(sid.stdout).map_err(|e| e.to_string())?;
-    let sid = sid.trim();
-    if !sid.starts_with("S-1-") || !sid[4..].chars().all(|c| c.is_ascii_digit() || c == '-') {
-        return Err("Invalid printing user SID".into());
-    }
-    Ok((shell, sid.to_string()))
-}
-
 fn install_queue() -> Result<bool, String> {
-    let (shell, sid) = identity()?;
+    let shell = PathBuf::from(std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?)
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     let diagnostic =
         std::env::temp_dir().join(format!("isct-campus-printer-{}.log", uuid::Uuid::new_v4()));
     let diagnostic_path = diagnostic.to_string_lossy().replace('\'', "''");
@@ -290,11 +257,8 @@ fn install_queue() -> Result<bool, String> {
         r#"$ErrorActionPreference='Stop'
 try {{
  $name='{PRINTER_NAME}'
- # This person's queues from earlier builds ('IsctCompanion Campus Printer (...)'
- # and '... - <hex>') point at addresses this build never serves, so printing to
- # them always fails. Jobs left in them, or in the queue being replaced, can
- # never print and would keep Remove-Printer pending, so they go first.
- $old=@(Get-Printer -Name 'IsctCompanion Campus Printer *' -Full -ErrorAction SilentlyContinue | Where-Object {{ $_.DriverName -eq 'Microsoft IPP Class Driver' -and ($_.Location -eq 'IsctCompanion:{sid}' -or ($_.PermissionSDDL -and $_.PermissionSDDL.Contains(';;;{sid})'))) }})
+ # Only the release installer retires its two historical queue name formats.
+ $old=@(Get-Printer -Name "$name *" -ErrorAction SilentlyContinue | Where-Object {{ $_.DriverName -eq 'Microsoft IPP Class Driver' -and $_.Name -match '^IsctCompanion Campus Printer (\([A-Za-z0-9_-]{{12}}\)|- [0-9a-f]{{32}})$' }})
  $current=Get-Printer -Name $name -ErrorAction SilentlyContinue
  foreach ($printer in @($old) + @($current)) {{
   if ($printer) {{
@@ -302,13 +266,7 @@ try {{
    Remove-Printer -Name $printer.Name
   }}
  }}
- # AppContainers need both the user and package access checks to pass.
- # Everyone may print, as on Windows' default for a local printer: the
- # component that hands IPP jobs to the receiver opens the queue under its
- # own identity, and a list without Everyone refuses it (access denied), so
- # every job fails in the spooler before it reaches the receiver.
- $permissions='G:SYD:(A;OIIO;GA;;;CO)(A;OIIO;GA;;;AC)(A;;SWRC;;;WD)(A;CIIO;GX;;;WD)(A;;SWRC;;;{sid})(A;;SWRC;;;AC)(A;CIIO;GX;;;AC)(A;;LCSWDTSDRCWDWO;;;BA)(A;OICIIO;GA;;;BA)(A;;LCSWDTSDRCWDWO;;;SY)(A;OICIIO;GA;;;SY)'
- Add-Printer -Name $name -IppURL 'http://{localhost}:{PORT}{IPP_PATH}' -PermissionSDDL $permissions
+ Add-Printer -Name $name -IppURL 'http://{localhost}:{PORT}{IPP_PATH}'
  Set-Printer -Name $name -Shared $false -KeepPrintedJobs $false
  Set-PrintConfiguration -PrinterName $name -Color $false -DuplexingMode TwoSidedLongEdge
  exit 0

@@ -30,11 +30,3 @@ fn only_a_student_id_passes_and_comes_out_in_capitals() {
         assert_eq!(StudentId::parse(text), None, "{text:?}");
     }
 }
-
-#[test]
-fn the_address_is_the_printers_host_and_port() {
-    assert_eq!(
-        crate::ADDRESS.to_string(),
-        format!("{}:{}", crate::endpoint::HOST, crate::endpoint::PORT)
-    );
-}

@@ -110,6 +110,8 @@ impl Inner {
 pub struct Session {
     pub(crate) inner: Arc<Inner>,
     runtime: Mutex<RuntimeOwner>,
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    pub(crate) campus_job: Mutex<Option<(String, Arc<Operation>)>>,
 }
 impl Inner {
     fn native_close_result(&self) -> Result<(), SdkError> {
@@ -308,6 +310,8 @@ impl Session {
         Ok(Arc::new(Self {
             inner,
             runtime: Mutex::new(owner),
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            campus_job: Mutex::default(),
         }))
     }
     pub fn capabilities(&self) -> Result<Capabilities, SdkError> {

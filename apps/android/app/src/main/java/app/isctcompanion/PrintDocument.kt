@@ -1,0 +1,186 @@
+package app.isctcompanion
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.media.ExifInterface
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
+import android.util.Log
+import app.isctcompanion.core.CampusPrintImageLayout
+import app.isctcompanion.core.campusPrintIsPdf
+import app.isctcompanion.core.campusPrinterCapabilities
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlin.math.max
+
+/** A document larger than Core takes (`maxDocumentBytes`): not read whole,
+ * and not sent. */
+internal class DocumentTooLarge : IOException()
+
+/** The most Core sends in one job. */
+internal fun maxDocumentBytes(): Long =
+    campusPrinterCapabilities().maxDocumentBytes.toLong()
+
+/** On the first import in each process, every existing copy belongs to an ended session. */
+internal fun preparePrintShareDirectory(cacheDir: File): File = File(cacheDir, "print-share").apply {
+    listFiles()?.forEach { it.delete() }
+    mkdirs()
+}
+
+/** A reader-owned file or a bounded cache copy of an external share. [pages] is 0 when a PDF's pages
+ * cannot be counted (one locked with a password): it prints whole. */
+internal class PrintDocument(
+    val file: File,
+    val name: String,
+    val pages: Int,
+    val imageSize: Pair<Int, Int>?,
+    private val temporary: Boolean,
+) {
+    val isPdf get() = imageSize == null
+
+    // The screen and a reader on Rust's blocking pool may overlap.
+    private var owners = 1
+    @Synchronized fun retain() { owners++ }
+    @Synchronized fun release() {
+        owners--
+        if (temporary && owners == 0) file.delete()
+    }
+}
+
+internal sealed interface LoadedPrintDocument {
+    data object Loading : LoadedPrintDocument
+    data class Ready(val document: PrintDocument) : LoadedPrintDocument
+    data object Unsupported : LoadedPrintDocument
+    data object TooLarge : LoadedPrintDocument
+}
+
+internal suspend fun loadPrintDocument(app: IsctApplication, uri: Uri?, localFile: File?, given: String?): LoadedPrintDocument {
+    var temporary: File? = null
+    try {
+        val file = localFile ?: run {
+            if (uri == null) return LoadedPrintDocument.Unsupported
+            val copy = File.createTempFile("print-", null, app.printShareDirectory)
+            temporary = copy
+            val limit = maxDocumentBytes()
+            val source = app.contentResolver.openInputStream(uri) ?: return LoadedPrintDocument.Unsupported
+            source.use { input ->
+                copy.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var remaining = limit
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        remaining -= count
+                        if (remaining < 0) return LoadedPrintDocument.TooLarge
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            copy
+        }
+        val name = given ?: uri?.let {
+            app.contentResolver.query(it, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
+        } ?: "document"
+        val document = if (isPdf(file)) {
+            val pages = runCatching {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                    PdfRenderer(descriptor).use { it.pageCount }
+                }
+            }.getOrDefault(0)
+            PrintDocument(file, name, pages, null, temporary != null)
+        } else {
+            val size = imageSize(file) ?: return LoadedPrintDocument.Unsupported
+            PrintDocument(file, name, 1, size, temporary != null)
+        }
+        temporary = null
+        return LoadedPrintDocument.Ready(document)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Log.w("isct-print", "Could not read the shared document", error)
+        return LoadedPrintDocument.Unsupported
+    } finally {
+        temporary?.delete()
+    }
+}
+
+private fun isPdf(file: File): Boolean = file.inputStream().use { input ->
+    campusPrintIsPdf(input.readNBytes(campusPrinterCapabilities().pdfHeaderBytes.toInt()))
+}
+
+/** An image's size as shown (EXIF rotation applied); `null` if not an image. */
+private fun imageSize(file: File): Pair<Int, Int>? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    return if (rotation(file) % 180 == 0) bounds.outWidth to bounds.outHeight else bounds.outHeight to bounds.outWidth
+}
+
+private fun rotation(file: File): Int = try {
+    when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270
+        else -> 0
+    }
+} catch (_: IOException) {
+    0
+}
+
+/** The image at most [maxSide] pixels on its longer side, upright and
+ * then turned [turn] degrees clockwise more. */
+internal fun decodeUpright(file: File, maxSide: Int, turn: Int = 0): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+    val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val degrees = (rotation(file) + turn) % 360
+    if (degrees == 0) return decoded
+    val turned = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
+    if (turned !== decoded) decoded.recycle()
+    return turned
+}
+
+/** The bytes to send: a PDF as it is, read at most one byte past Core's
+ * limit so a larger one is refused ([DocumentTooLarge]) without being read
+ * whole; an image as [layout] puts it, as large as fits inside the
+ * printer's margin and centred. */
+internal fun documentBytes(document: PrintDocument, layout: CampusPrintImageLayout?, quarterTurns: Int): ByteArray? {
+    if (document.isPdf) {
+        val limit = maxDocumentBytes()
+        val bytes = document.file.inputStream().use { input -> input.readNBytes((limit + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+        if (bytes.size > limit) throw DocumentTooLarge()
+        return bytes
+    }
+    layout ?: return null
+    val bitmap = decodeUpright(document.file, MAX_PHOTO_SIDE, quarterTurns * 90) ?: return null
+    val pdf = PdfDocument()
+    try {
+        val page = pdf.startPage(PdfDocument.PageInfo.Builder(layout.pageWidth, layout.pageHeight, 1).create())
+        val rect = RectF(0f, 0f, layout.pageWidth.toFloat(), layout.pageHeight.toFloat()).apply {
+            inset(layout.insetX.toFloat(), layout.insetY.toFloat())
+        }
+        page.canvas.drawBitmap(bitmap, null, rect, Paint(Paint.FILTER_BITMAP_FLAG))
+        pdf.finishPage(page)
+        return ByteArrayOutputStream().also { pdf.writeTo(it) }.toByteArray()
+    } finally {
+        pdf.close()
+        bitmap.recycle()
+    }
+}
+
+private const val MAX_PHOTO_SIDE = 4000
