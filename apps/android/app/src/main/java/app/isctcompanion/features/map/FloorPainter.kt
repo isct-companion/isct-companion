@@ -3,6 +3,7 @@ package app.isctcompanion.features.map
 import android.annotation.SuppressLint
 import android.graphics.PointF
 import android.graphics.RectF
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +19,7 @@ import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapScene
 import app.isctcompanion.design.Palette
 import app.isctcompanion.design.Theme
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -118,8 +120,10 @@ internal class FloorPainter(private val view: MapView) {
                 startZoom = map.cameraPosition.zoom
             }
         }
-        // The stack follows the camera as it moves.
-        map.addOnCameraMoveListener { raise() }
+        // The stack follows each frame the map has drawn, not the camera's
+        // report of a move, which comes before the map draws it: drawn for
+        // the same camera, the two reach the screen together.
+        view.addOnDidFinishRenderingFrameListener(frameDrawn)
         map.addOnCameraIdleListener {
             if (personMoving && !tilted && !doubleTap && (panned(map) || kotlin.math.abs(map.cameraPosition.zoom - startZoom) > 0.01)) report(map)
             personMoving = false
@@ -151,8 +155,24 @@ internal class FloorPainter(private val view: MapView) {
         raise()
     }
 
+    /** The camera the stack was last projected for. Frames redrawn for
+     * tiles, with the camera still, need no new picture. */
+    private var raisedFor: CameraPosition? = null
+    private val frameDrawn = MapView.OnDidFinishRenderingFrameListener { _, _, _ ->
+        // MapLibre does not say on which thread a frame is reported.
+        if (Looper.myLooper() == Looper.getMainLooper()) followFrame() else view.post(::followFrame)
+    }
+
+    private fun followFrame() {
+        val camera = map?.cameraPosition ?: return
+        if (camera == raisedFor) return
+        raisedFor = camera
+        raise()
+    }
+
     /** The view is destroyed with the page; nothing drawn outlives it. */
     fun detach() {
+        view.removeOnDidFinishRenderingFrameListener(frameDrawn)
         map = null
         scenery = null
     }

@@ -47,6 +47,7 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.flow.first
 import org.maplibre.android.MapLibre
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 
 /** What the page's own controls cover at each edge of the map, in pixels:
@@ -88,7 +89,11 @@ fun FloorMapView(
     val view = remember {
         // MapLibre is initialised once before its first view.
         MapLibre.getInstance(context)
-        MapView(context)
+        // A TextureView, not MapLibre's default SurfaceView: a SurfaceView
+        // is a window of its own that reaches the screen on its own time, so
+        // the stack drawn over it slid against the map while it moved.
+        // MapLibre warns texture mode costs some drawing speed.
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true))
     }
     val painter = remember { FloorPainter(view) }
     var placed by remember { mutableStateOf(emptyList<PlacedMark>()) }
