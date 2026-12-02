@@ -1282,13 +1282,7 @@ fn scheduled_task_run_is_committed_with_the_workspace_revision() {
 #[test]
 fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
     let service = service("ingest-revision");
-    // Selecting 4Q below must change the stored term in every season.
-    let before = mutate(
-        &service,
-        WorkspaceIntent::SelectTerm {
-            term_id: "2026-3Q".into(),
-        },
-    );
+    let before = service.read_back().unwrap();
     // A school ingest, a reference poll and a scheduler run land between
     // the person's snapshot and their edit.
     service
