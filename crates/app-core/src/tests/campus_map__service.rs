@@ -105,6 +105,11 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             assert_eq!(raised.lines, flat.lines);
         }
         assert!(overview.marks.is_empty());
+        assert!(!overview.stack_ground.is_empty());
+        assert!(overview
+            .layers
+            .iter()
+            .all(|layer| layer.role != CampusMapLayerRole::FocusedFootprint));
         assert_eq!(
             overview.levels.iter().find(|l| l.street).unwrap().base_m,
             0.0

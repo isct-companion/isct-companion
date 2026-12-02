@@ -106,6 +106,10 @@ impl Page {
         );
         for (index, building) in self.map.export.buildings.iter().enumerate() {
             let layer = if Some(index) == emphasized {
+                // The overview paints this footprint at street height itself.
+                if self.stacked {
+                    continue;
+                }
                 &mut focused
             } else {
                 &mut plain

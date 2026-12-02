@@ -1,7 +1,6 @@
 package app.isctcompanion.features.map
 
 import android.graphics.Canvas
-import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -69,7 +68,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         val matrix = Matrix()
         if (!matrix.setPolyToPoly(rectangle, 0, pixels, 0, 4)) return null
         val scale = hypot(pixels[2] - pixels[0], pixels[3] - pixels[1]) / width
-        return Projected(matrix, scale, altitude < 0, visibleLabels(matrix, viewport, density, fontPx))
+        return Projected(matrix, scale, visibleLabels(matrix, viewport, density, fontPx))
     }
 
     private fun visibleLabels(matrix: Matrix, viewport: RectF, density: Float, fontPx: Float): List<Label> {
@@ -91,7 +90,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         return visible
     }
 
-    inner class Projected(private val matrix: Matrix, private val scale: Float, private val underground: Boolean, val labels: List<Label>) {
+    inner class Projected(private val matrix: Matrix, private val scale: Float, val labels: List<Label>) {
         fun hit(x: Float, y: Float, onFloor: Boolean): CampusMapStackHit? {
             val mark = labels.firstOrNull { it.box.contains(x, y) }?.mark
             if (mark != null) return CampusMapStackHit.Label((mark.kind as CampusMapMarkKind.Room).unitId)
@@ -105,7 +104,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             return CampusMapStackHit.Floor(point)
         }
 
-        fun draw(canvas: Canvas, colors: Palette, density: Float, fontPx: Float) {
+        fun draw(canvas: Canvas, colors: Palette, density: Float, fontPx: Float, drawBorder: () -> Unit) {
             val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
             val saved = canvas.save()
             canvas.concat(matrix)
@@ -122,21 +121,19 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
                     canvas.drawPath(group.path, ink)
                 }
                 val (edge, minimum) = when (group.role) {
-                    CampusMapLayerRole.LEVEL_OUTLINE -> colors.accent to 1f
                     CampusMapLayerRole.CLASSROOM -> colors.accent to 0.7f
                     CampusMapLayerRole.HIGHLIGHT -> colors.accent to 1.5f
                     CampusMapLayerRole.WALL_LINE -> colors.ink to 0.7f
                     CampusMapLayerRole.DETAIL_LINE -> colors.muted to 0.35f
                     else -> continue
                 }
-                ink.pathEffect = if (underground && group.role == CampusMapLayerRole.LEVEL_OUTLINE)
-                    DashPathEffect(floatArrayOf(4 * density / scale, 3 * density / scale), 0f) else null
                 ink.style = Paint.Style.STROKE
                 ink.strokeWidth = maxOf(group.width, minimum * density / scale)
                 ink.color = edge.toArgb()
                 canvas.drawPath(group.path, ink)
             }
             canvas.restoreToCount(saved)
+            drawBorder()
 
             ink.style = Paint.Style.FILL
             ink.textSize = fontPx

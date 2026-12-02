@@ -5,12 +5,13 @@ import SwiftUI
 /// Keep the selected floor's paths in local metres. MapKit projects the four
 /// corners at the floor's height; Core Animation moves the entire plan with them.
 final class StackFloorPlan {
+    let container = CALayer()
     let layer = CALayer()
     private let corners: [CampusMapPoint]
     private let size: CGSize
-    private var outlinePen: CAShapeLayer?
+    let border = CAShapeLayer()
     private var pens: [(CAShapeLayer, CGFloat, CGFloat)] = []
-    let labelLayer = CALayer()
+    private let labelLayer = CALayer()
     private let bounds: CampusMapBounds
     private var labels: [(mark: CampusMapMark, text: CATextLayer, spoken: RoomElement)] = []
     var visibleElements: [UIAccessibilityElement] { labels.filter { !$0.text.isHidden && !labelLayer.isHidden }.map(\.spoken) }
@@ -30,6 +31,9 @@ final class StackFloorPlan {
         corners = [(b.north, b.west), (b.north, b.east), (b.south, b.east), (b.south, b.west)].map {
             CampusMapPoint(latitude: $0.0, longitude: $0.1)
         }
+        container.addSublayer(layer)
+        container.addSublayer(border)
+        container.addSublayer(labelLayer)
         let font = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
         let ink = UIColor(Theme.ink).resolvedColor(with: traits)
         for mark in plan.labels {
@@ -60,8 +64,8 @@ final class StackFloorPlan {
             for p in line.dropFirst() { path.addLine(to: point(p)) }
             if closed { path.closeSubpath() }
         }
-        @discardableResult func add(_ polygons: [CampusMapPolygon], _ lines: [[CampusMapPoint]], fill: UIColor?,
-                 ink: UIColor, width: CGFloat, minimum: CGFloat) -> CAShapeLayer {
+        func add(_ polygons: [CampusMapPolygon], _ lines: [[CampusMapPoint]], fill: UIColor?,
+                 ink: UIColor?, width: CGFloat, minimum: CGFloat) {
             let path = CGMutablePath()
             for polygon in polygons { for ring in polygon.rings { append(ring, to: path, closed: true) } }
             for line in lines { append(line, to: path, closed: false) }
@@ -69,14 +73,16 @@ final class StackFloorPlan {
             shape.path = path
             shape.fillRule = .evenOdd
             shape.fillColor = fill?.cgColor
-            shape.strokeColor = ink.cgColor
+            shape.strokeColor = ink?.cgColor
             shape.lineJoin = .round
             layer.addSublayer(shape)
-            pens.append((shape, width, minimum))
-            return shape
+            if ink != nil { pens.append((shape, width, minimum)) }
         }
         let color = { (role: Color) in UIColor(role).resolvedColor(with: traits) }
-        outlinePen = add(outline, [], fill: color(Theme.surface), ink: color(Theme.accent), width: 0, minimum: 1)
+        add(outline, [], fill: color(Theme.surface), ink: nil, width: 0, minimum: 0)
+        border.fillColor = nil
+        border.strokeColor = color(Theme.accent).cgColor
+        border.lineJoin = .round
         for group in plan.layers {
             switch group.role {
             case .classroom:
@@ -148,7 +154,6 @@ final class StackFloorPlan {
             text.isHidden = false
         }
         let scale = hypot(b.x - a.x, b.y - a.y) / size.width
-        if height < 0 { outlinePen?.lineDashPattern = [NSNumber(value: 4 / scale), NSNumber(value: 3 / scale)] }
         for (pen, width, minimum) in pens { pen.lineWidth = max(width, minimum / scale) }
     }
 }

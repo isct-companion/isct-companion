@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathHitTester
@@ -164,6 +165,10 @@ internal fun StackDrawing(picture: StackPicture?, onDrawn: (StackPicture) -> Uni
     Canvas(Modifier.fillMaxSize()) {
         val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = fontSize.toPx() }
+        fun border(floor: FloorPlate, color: Color) {
+            val stroke = Stroke(width = 1.dp.toPx(), pathEffect = if (floor.dashed) dash else null)
+            for (path in floor.paths) drawPath(path, color, style = stroke)
+        }
         picture.captions.clear()
         for (floor in picture.floors) {
             if (floor.street) for (path in picture.ground) {
@@ -171,9 +176,10 @@ internal fun StackDrawing(picture: StackPicture?, onDrawn: (StackPicture) -> Uni
                 drawPath(path, colors.line.copy(alpha = IsctTokens.mapContextInk.toFloat()), style = Stroke(width = 1.dp.toPx()))
             }
             val edge = if (floor.selected) colors.accent else colors.muted.copy(alpha = IsctTokens.mapContextInk.toFloat())
-            if (!floor.selected || picture.plan == null) for (path in floor.paths) {
-                drawPath(path, colors.surface.copy(alpha = if (floor.selected) 1f else IsctTokens.mapContextFill.toFloat()))
-                drawPath(path, edge, style = Stroke(width = 1.dp.toPx(), pathEffect = if (floor.dashed) dash else null))
+            if (!floor.selected || picture.plan == null) {
+                val fill = colors.surface.copy(alpha = if (floor.selected) 1f else IsctTokens.mapContextFill.toFloat())
+                for (path in floor.paths) drawPath(path, fill)
+                border(floor, edge)
             }
             floor.label?.let { at ->
                 text.color = edge.toArgb()
@@ -182,7 +188,9 @@ internal fun StackDrawing(picture: StackPicture?, onDrawn: (StackPicture) -> Uni
                 picture.captions.add(RectF(at.x, at.y + text.ascent(), at.x + text.measureText(title), at.y + text.descent()))
             }
         }
-        picture.plan?.draw(drawContext.canvas.nativeCanvas, colors, density, fontSize.toPx())
+        picture.plan?.draw(drawContext.canvas.nativeCanvas, colors, density, fontSize.toPx()) {
+            border(picture.floors.first { it.selected }, colors.accent)
+        }
         onDrawn(picture)
     }
 }

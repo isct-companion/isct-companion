@@ -28,8 +28,9 @@ final class StackOverlayView: UIView {
             hit = .covered
         } else {
             let coordinate = map.convert(at, toCoordinateFrom: self)
-            guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
-            hit = .ground(point: CampusMapPoint(latitude: coordinate.latitude, longitude: coordinate.longitude))
+            hit = CLLocationCoordinate2DIsValid(coordinate)
+                ? .ground(point: CampusMapPoint(latitude: coordinate.latitude, longitude: coordinate.longitude))
+                : .covered
         }
         return .stackTap(levelId: drawnFloor, hit: hit)
     }
@@ -57,8 +58,7 @@ final class StackOverlayView: UIView {
         visibleMap = convert(visible, from: map)
         isHidden = scene?.stacked != true
         guard !isHidden, let scene else {
-            drawing?.layer.removeFromSuperlayer()
-            drawing?.labelLayer.removeFromSuperlayer()
+            drawing?.container.removeFromSuperlayer()
             drawing = nil
             accessibilityElements = nil
             paintedRevision = nil
@@ -73,8 +73,7 @@ final class StackOverlayView: UIView {
         if let floor = scene.levels.first(where: { $0.plan != nil }), let plan = floor.plan {
             let highlight = plan.layers.first { $0.role == .highlight }?.id
             if drawnFloor != floor.id || drawnHash != scene.dataHash || drawnHighlight != highlight || drawnTraits != traitCollection {
-                drawing?.layer.removeFromSuperlayer()
-                drawing?.labelLayer.removeFromSuperlayer()
+                drawing?.container.removeFromSuperlayer()
                 let floorID = floor.id
                 let hash = scene.dataHash
                 let fresh = StackFloorPlan(plan, outline: floor.outline, in: self) { [weak self] unit in
@@ -83,8 +82,7 @@ final class StackOverlayView: UIView {
                     return true
                 }
                 drawnHighlight = highlight
-                layer.addSublayer(fresh.layer)
-                layer.addSublayer(fresh.labelLayer)
+                layer.addSublayer(fresh.container)
                 drawing = fresh
                 drawnFloor = floor.id
                 drawnHash = scene.dataHash
@@ -99,11 +97,12 @@ final class StackOverlayView: UIView {
         activePaths.removeAll(keepingCapacity: true)
         coveredPaths.removeAll(keepingCapacity: true)
         guard let map, let scene, let sight = StackSight(map: map, in: self) else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         if let level = scene.levels.first(where: { $0.id == drawnFloor }), let drawing {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
+            drawing.container.frame = bounds
             drawing.place(using: sight, height: level.baseM, in: visibleMap)
-            CATransaction.commit()
             accessibilityElements = drawing.visibleElements
         }
         let color = { (role: Color) in UIColor(role).resolvedColor(with: self.traitCollection) }
@@ -143,6 +142,13 @@ final class StackOverlayView: UIView {
             let edge = selected ? color(Theme.accent) : color(Theme.muted).withAlphaComponent(IsctTokens.mapContextInk)
             let at = plate(level.outline, height: level.baseM, fill: color(Theme.surface).withAlphaComponent(selected ? 1 : IsctTokens.mapContextFill),
                            edge: edge, dashed: !level.hasPlan || level.baseM < 0, selected: selected)
+            if selected, let drawing {
+                let perimeter = CGMutablePath()
+                for path in activePaths { perimeter.addPath(path.cgPath) }
+                drawing.border.path = perimeter
+                drawing.border.isHidden = drawing.layer.isHidden
+                drawing.border.lineDashPattern = level.baseM < 0 ? [4, 3] : nil
+            }
             if let at {
                 let name = level.entered ? "\(level.name) · \(entrance)" : level.name
                 let text = NSAttributedString(string: name, attributes: [.font: font, .foregroundColor: edge])
