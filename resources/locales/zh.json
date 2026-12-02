@@ -1567,6 +1567,7 @@
   "today.material": "资料",
   "today.missed": "漏交",
   "today.new": "新内容",
+  "today.seeAllNew": "全部（{{count}}）",
   "today.next": "下一节课",
   "today.nextClass": "下一节课",
   "today.nextExam": "下一场考试",

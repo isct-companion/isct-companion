@@ -1383,7 +1383,48 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
         })
         .collect();
     assert_eq!(recent, ["slides-2", "graded"]);
+    assert!(crossed.more_recent.is_empty());
     assert_eq!(holiday.upcoming[0].occurrence.date, "2026-04-20");
+    // Past the few Today shows, the rest wait behind 全部, newest first.
+    let mut busy = off.clone();
+    let slides = busy["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "slides-2")
+        .unwrap()
+        .clone();
+    for (id, at) in [
+        ("slides-3", "2026-04-13T09:00:00+09:00"),
+        ("slides-4", "2026-04-13T10:00:00+09:00"),
+        ("slides-5", "2026-04-13T11:00:00+09:00"),
+    ] {
+        let mut row = slides.clone();
+        row["id"] = json!(id);
+        row["updatedAt"] = json!(at);
+        busy["materials"].as_array_mut().unwrap().push(row);
+    }
+    let WorkspaceQueryResult::Today(busy) = query(
+        &busy,
+        &SchoolReads::fixture(&busy),
+        WorkspaceQuery::Today {
+            now: "2026-04-13T12:00:00+09:00".into(),
+        },
+    )
+    .unwrap() else {
+        panic!("today expected")
+    };
+    let recent_ids = |items: &[RecentItem]| -> Vec<String> {
+        items
+            .iter()
+            .map(|item| match item {
+                RecentItem::Grade(row) => row.assignment_id.clone(),
+                RecentItem::Material(row) => row.material_id.clone(),
+            })
+            .collect()
+    };
+    assert_eq!(recent_ids(&busy.recent), ["slides-5", "slides-4", "slides-3"]);
+    assert_eq!(recent_ids(&busy.more_recent), ["slides-2", "graded"]);
     // An item opened since its last change is no longer new; one opened
     // before a newer change is new again.
     off["recentSeen"] = json!({

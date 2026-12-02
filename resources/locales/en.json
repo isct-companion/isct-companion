@@ -1567,6 +1567,7 @@
   "today.material": "Material",
   "today.missed": "Missed",
   "today.new": "New",
+  "today.seeAllNew": "All ({{count}})",
   "today.next": "Next",
   "today.nextClass": "Next class",
   "today.nextExam": "Next exam",

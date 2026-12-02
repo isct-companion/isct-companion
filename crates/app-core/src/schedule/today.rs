@@ -176,8 +176,12 @@ pub struct TodayView {
     pub class_assignments: Vec<DeadlineItem>,
     /// After classes: the nearest open deadline before midnight.
     pub deadline_hero: Option<DeadlineItem>,
-    /// No classes: grades and materials that changed recently.
+    /// No classes: grades and materials that changed recently, the few
+    /// Today shows.
     pub recent: Vec<RecentItem>,
+    /// The rest of what is new now, newest first, which 全部 lists after
+    /// `recent`.
+    pub more_recent: Vec<RecentItem>,
     /// When the phase or hero changes next; shells re-query then.
     pub next_boundary: Option<String>,
 }
@@ -527,6 +531,7 @@ pub(crate) fn today_view(
         class_assignments: Vec::new(),
         deadline_hero: None,
         recent: Vec::new(),
+        more_recent: Vec::new(),
         next_boundary: None,
     };
     match phase {
@@ -578,7 +583,7 @@ pub(crate) fn today_view(
             next_boundary = Some(midnight);
         }
         TodayPhase::NoClasses => {
-            view.recent = recent(workspace, now, &date);
+            (view.recent, view.more_recent) = recent(workspace, now, &date);
             next_boundary = Some(midnight);
         }
     }
@@ -602,14 +607,20 @@ pub(crate) fn today_view(
     Ok(view)
 }
 
-/// Grades and materials changed within the last few days, newest first.
-/// One opened since its last change (`recentSeen`) is no longer new.
-fn recent(workspace: &Value, now: DateTime<FixedOffset>, date: &str) -> Vec<RecentItem> {
-    unseen(workspace, now, date)
+/// Grades and materials changed within the last few days, newest first:
+/// the few Today shows, then the rest. One opened since its last change
+/// (`recentSeen`) is no longer new.
+fn recent(
+    workspace: &Value,
+    now: DateTime<FixedOffset>,
+    date: &str,
+) -> (Vec<RecentItem>, Vec<RecentItem>) {
+    let mut shown: Vec<RecentItem> = unseen(workspace, now, date)
         .into_iter()
-        .take(RECENT_ITEMS)
         .map(|unseen| unseen.item)
-        .collect()
+        .collect();
+    let rest = shown.split_off(shown.len().min(RECENT_ITEMS));
+    (shown, rest)
 }
 
 /// Every item that is new now, past the few Today shows: read all marks

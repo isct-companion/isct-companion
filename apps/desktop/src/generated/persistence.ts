@@ -2188,9 +2188,15 @@ export type TodayView = {
    */
   deadlineHero: DeadlineItem | null;
   /**
-   * No classes: grades and materials that changed recently.
+   * No classes: grades and materials that changed recently, the few
+   * Today shows.
    */
   recent: Array<RecentItem>;
+  /**
+   * The rest of what is new now, newest first, which 全部 lists after
+   * `recent`.
+   */
+  moreRecent: Array<RecentItem>;
   /**
    * When the phase or hero changes next; shells re-query then.
    */

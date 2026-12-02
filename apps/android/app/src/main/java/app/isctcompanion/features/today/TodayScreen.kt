@@ -29,6 +29,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,6 +113,7 @@ import app.isctcompanion.design.courseZoomSource
 import app.isctcompanion.design.nowTint
 import app.isctcompanion.design.tabular
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** 今日: what Core chose for this moment (the class in progress or tonight's
@@ -208,26 +212,56 @@ private fun TodayContent(today: TodayView, now: Instant) {
             UpcomingExams(today.upcomingExams)
             ClassStack(today.upcoming, now)
             if (today.recent.isNotEmpty()) {
-                RecentLabel()
+                RecentLabel(today.recent + today.moreRecent, held = today.moreRecent.isNotEmpty())
                 RecentCard(today.recent)
             }
         }
     }
 }
 
-/** 新着's label, with read all at its trailing end. */
+/** 新着's label, with read all at its trailing end and, when Core holds
+ * back more than Today shows, 全部 before it: a sheet of every new item,
+ * which read all clears too. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RecentLabel() {
-    val model = LocalModel.current
+private fun RecentLabel(all: List<RecentItem>, held: Boolean) {
+    var showsAll by remember { mutableStateOf(false) }
+    // Outlives the sheet, so closing it does not cancel marking a row seen.
     val scope = rememberCoroutineScope()
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.weight(1f)) { SectionLabel(t("today.new")) }
-        TextButton(
-            onClick = { scope.launch { model.markAllRecentSeen() } },
-            modifier = Modifier.padding(end = Theme.space2, top = Theme.space4),
-        ) {
-            Text(t("today.markAllAsRead"), fontWeight = FontWeight.SemiBold)
+        if (held) {
+            TextButton(onClick = { showsAll = true }, modifier = Modifier.padding(top = Theme.space4)) {
+                Text(t("today.seeAllNew", "count" to all.size), fontWeight = FontWeight.SemiBold)
+            }
         }
+        MarkAllRecentRead(Modifier.padding(end = Theme.space2, top = Theme.space4))
+    }
+    // Read all empties Today's list, which takes this sheet with it.
+    if (showsAll) {
+        ModalBottomSheet(onDismissRequest = { showsAll = false }, containerColor = Theme.colors.bg) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = Theme.gutter)) {
+                Box(Modifier.weight(1f)) { SectionLabel(t("today.new")) }
+                MarkAllRecentRead(Modifier.padding(end = Theme.space2))
+            }
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10),
+            ) {
+                // An opened item leaves for its course; the sheet closes first.
+                RecentCard(all, scope) { showsAll = false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkAllRecentRead(modifier: Modifier) {
+    val model = LocalModel.current
+    val scope = rememberCoroutineScope()
+    TextButton(onClick = { scope.launch { model.markAllRecentSeen() } }, modifier = modifier) {
+        Text(t("today.markAllAsRead"), fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -605,18 +639,22 @@ private fun examDetail(exam: ExamView): String {
  * it has been seen, so it leaves the list until it changes again.
  */
 @Composable
-private fun RecentCard(items: List<RecentItem>) {
+private fun RecentCard(
+    items: List<RecentItem>,
+    scope: CoroutineScope = rememberCoroutineScope(),
+    opened: () -> Unit = {},
+) {
     Card {
         items.forEachIndexed { index, item ->
             if (index > 0) RowDivider()
             when (item) {
                 is RecentItem.Grade -> RecentRow(
                     item.v1.color, listOfNotNull(item.v1.title, item.v1.grade).joinToString(" · "), item.v1.courseTitle,
-                    item.v1.courseId, RecentKind.GRADE to item.v1.assignmentId,
+                    item.v1.courseId, RecentKind.GRADE to item.v1.assignmentId, scope, opened,
                 ) { Tag(t("common.graded"), color = Theme.colors.ok, soft = Theme.colors.okSoft) }
                 is RecentItem.Material -> RecentRow(
                     item.v1.color, item.v1.title, item.v1.courseTitle, item.v1.courseId,
-                    RecentKind.MATERIAL to item.v1.materialId,
+                    RecentKind.MATERIAL to item.v1.materialId, scope, opened,
                 ) { Tag(t("today.material")) }
             }
         }
@@ -630,11 +668,12 @@ private fun RecentRow(
     detail: String?,
     courseId: String?,
     seen: Pair<RecentKind, String>,
+    scope: CoroutineScope,
+    opened: () -> Unit,
     tag: @Composable () -> Unit,
 ) {
     val navigator = LocalNavigator.current
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
@@ -644,6 +683,7 @@ private fun RecentRow(
                 if (courseId != null) {
                     Modifier.clickable {
                         scope.launch { model.markRecentSeen(seen.first, seen.second) }
+                        opened()
                         navigator.openCourse(courseId)
                     }
                 } else {

@@ -1567,6 +1567,7 @@
   "today.material": "資料",
   "today.missed": "提出漏れ",
   "today.new": "新着",
+  "today.seeAllNew": "すべて（{{count}}）",
   "today.next": "次の授業",
   "today.nextClass": "次の授業",
   "today.nextExam": "次の試験",
