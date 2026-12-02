@@ -14,7 +14,7 @@ Tauri.
 ```sh
 corepack enable
 yarn install --immutable
-yarn dev             # browser preview on port 4173
+TAURI_ENV_TARGET_TRIPLE=aarch64-apple-darwin yarn dev  # browser preview on port 4173
 yarn desktop:dev     # native app with the Rust backend
 ```
 
@@ -25,7 +25,7 @@ node crates/app-core/tests/fixtures/fetch-isct-data.mjs  # verify pinned test in
 yarn test                              # unit + e2e suites
 yarn test:types                        # typecheck the tests
 yarn backend:test                      # Rust workspace tests
-yarn build
+TAURI_ENV_TARGET_TRIPLE=aarch64-apple-darwin yarn build  # frontend alone, for one target
 yarn backend:check
 yarn desktop:build
 ```
