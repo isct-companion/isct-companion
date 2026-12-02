@@ -5,6 +5,8 @@ plugins {
 
 // The Core SDK built by `yarn sdk:android` (bindings/kotlin/README.md).
 val coreAar = rootDir.resolve("../../bindings/kotlin/artifacts/app-core.aar")
+// Its R8 rules, also packed into the AAR as its consumer rules.
+val coreRules = rootDir.resolve("../../bindings/kotlin/consumer-rules.pro")
 
 /** The Kotlin half of rustls-platform-verifier must match the Rust crate in
  * the SDK exactly, so its version is read from the workspace Cargo.lock
@@ -83,7 +85,7 @@ android {
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), coreRules, "proguard-rules.pro")
         }
     }
     compileOptions {
@@ -103,8 +105,23 @@ android {
             assets.directories.add("../../../resources/markdown-viewer")
         }
     }
+    // Only the app's languages (resources/locales, res/values-ja, values-zh).
+    // Libraries translate into regions rather than bare languages
+    // (values-zh-rCN, values-en-rGB), so those are named too and library
+    // strings keep following the system locale.
+    androidResources {
+        localeFilters += listOf(
+            "en", "en-rAU", "en-rCA", "en-rGB", "en-rIN",
+            "ja",
+            "zh", "zh-rCN", "zh-rHK", "zh-rTW",
+        )
+    }
+    // The APK is sideloaded from GitHub and the in-app updater downloads all
+    // of it on every update, so transfer size beats install size: native
+    // libraries and dex are stored compressed and extracted at install.
     packaging {
-        jniLibs.useLegacyPackaging = false
+        jniLibs.useLegacyPackaging = true
+        dex.useLegacyPackaging = true
     }
 }
 

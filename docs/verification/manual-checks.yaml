@@ -8017,6 +8017,7 @@ checks:
     covers:
       - crates/app-ffi/src/android_tls.rs
       - bindings/kotlin/src/main/kotlin/app/isctcompanion/core/TlsVerifier.kt
+      - bindings/kotlin/consumer-rules.pro
       - apps/android/app/build.gradle.kts
       - apps/android/app/proguard-rules.pro
     verified: null
