@@ -18,10 +18,21 @@ impl Page {
             let interior = self.interior_layers(&record.id);
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
+                    // Native label collision gives the first label its space.
+                    let mut labels: Vec<_> = self.room_marks(&record.id).collect();
+                    labels.sort_by_key(|mark| {
+                        !matches!(
+                            mark.kind,
+                            CampusMapMarkKind::Room {
+                                highlighted: true,
+                                ..
+                            }
+                        )
+                    });
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
                         layers: interior,
-                        labels: self.room_marks(&record.id).collect(),
+                        labels,
                     });
                 }
             } else {

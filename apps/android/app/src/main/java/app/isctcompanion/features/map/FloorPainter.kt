@@ -2,6 +2,7 @@ package app.isctcompanion.features.map
 
 import android.annotation.SuppressLint
 import android.graphics.PointF
+import android.graphics.RectF
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -86,7 +87,9 @@ internal class FloorPainter(private val view: MapView) {
                 val level = current?.levelId
                 touchPlan = if (current?.stacked == true && level != null && drawn != null &&
                     drawn.revision == current.revision && drawn.hash == current.dataHash && drawn.level == level
-                ) drawn.plan?.hit(event.x, event.y, level) else null
+                ) {
+                    drawn.plan?.hit(event.x, event.y, level) ?: CampusMapIntent.PlanTap(level, null, null)
+                } else null
                 doubleTap = false
             }
             taps.onTouchEvent(event)
@@ -125,7 +128,7 @@ internal class FloorPainter(private val view: MapView) {
         map.addOnMapClickListener { at ->
             val current = scene ?: return@addOnMapClickListener false
             if (current.revision != touchRevision) return@addOnMapClickListener true
-            if (tilted) {
+            if (current.stacked) {
                 touchPlan?.let(onTap)
                 return@addOnMapClickListener true
             }
@@ -162,7 +165,7 @@ internal class FloorPainter(private val view: MapView) {
         animates: Boolean,
         fontPx: Float,
     ) {
-        val fontChanged = labelSize != fontPx
+        val layoutChanged = labelSize != fontPx || this.chrome != chrome
         labelSize = fontPx
         val sceneChanged = this.scene !== scene
         this.animates = animates
@@ -172,7 +175,7 @@ internal class FloorPainter(private val view: MapView) {
         this.showsPosition = showsPosition
         this.chrome = chrome
         render()
-        if (sceneChanged || fontChanged) {
+        if (sceneChanged || layoutChanged) {
             val level = scene?.levels?.firstOrNull { it.plan != null }
             val key = if (scene != null && level != null) {
                 val highlight = level.plan?.layers?.firstOrNull { it.role == CampusMapLayerRole.HIGHLIGHT }?.id
@@ -223,7 +226,11 @@ internal class FloorPainter(private val view: MapView) {
     private fun raise() {
         val map = map ?: return
         val current = scene
-        onStack(if (current?.stacked == true && view.height > 0) StackPicture.project(current, map, view.width, view.height, floorPlan, density, labelSize) else null)
+        onStack(if (current?.stacked == true && view.height > 0) {
+            val open = RectF(chrome.left.toFloat(), chrome.top.toFloat(),
+                (view.width - chrome.right).toFloat(), (view.height - chrome.bottom).toFloat())
+            StackPicture.project(current, map, view.height, open, floorPlan, density, labelSize)
+        } else null)
     }
 
     /** The stack is seen at an angle and may be turned and tilted; a single

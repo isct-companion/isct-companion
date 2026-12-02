@@ -150,7 +150,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             point,
             unit_id,
         };
-        let picked = send(service, &overview, tap(label.1, None));
+        let mut picked = send(service, &overview, tap(Some(label.1), None));
         assert_eq!(picked.card, course.card);
         assert!(picked.stacked);
         assert!(picked
@@ -159,19 +159,26 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .filter_map(|l| l.plan.as_ref())
             .flat_map(|p| &p.layers)
             .any(|layer| layer.role == CampusMapLayerRole::Highlight));
-        let cleared = send(
-            service,
-            &picked,
-            tap(
-                CampusMapPoint {
-                    latitude: 35.0,
-                    longitude: 139.0,
-                },
+        // W9-201 on 2F is inside the footprint but has no selectable unit above it on 3F.
+        let lower_room = CampusMapPoint {
+            latitude: 35.6057527,
+            longitude: 139.6825708,
+        };
+        for (blank, pick) in [
+            (Some(lower_room), tap(Some(label.1), Some(label.0.clone()))),
+            (
                 None,
+                CampusMapIntent::Activate {
+                    place: CampusMapPlace::Unit { id: label.0 },
+                    level_id: Some(level_id.clone()),
+                },
             ),
-        );
-        assert!(cleared.stacked && cleared.card.is_none());
-        let picked = send(service, &cleared, tap(label.1, Some(label.0)));
+        ] {
+            let cleared = send(service, &picked, tap(blank, None));
+            assert!(cleared.stacked && cleared.card.is_none());
+            picked = send(service, &cleared, pick);
+            assert!(picked.stacked && picked.card == course.card);
+        }
         let flat = send(service, &picked, CampusMapIntent::Stack { on: false });
         assert_eq!(flat.card, course.card);
         assert_eq!(flat.level_id, course.level_id);
@@ -198,7 +205,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         );
         assert!(changed.stacked && changed.card.is_none() && changed.marked_level_id.is_none());
         assert!(service
-            .send(changed.page, &changed.data_hash, tap(label.1, None))
+            .send(changed.page, &changed.data_hash, tap(Some(label.1), None))
             .unwrap()
             .is_none());
 

@@ -127,7 +127,7 @@ impl Page {
                 if self.stacked && self.level_id() == Some(&level_id) {
                     if let Some(id) = unit_id {
                         self.select(&CampusMapPlace::Unit { id });
-                    } else if !self.pick_unit_at(point) {
+                    } else if !point.is_some_and(|at| self.pick_unit_at(at)) {
                         self.clear();
                     }
                 }

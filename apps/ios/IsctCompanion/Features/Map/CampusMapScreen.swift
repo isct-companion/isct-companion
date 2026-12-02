@@ -144,7 +144,10 @@ struct CampusMapScreen: View {
                 levelPicks: levelPicks,
                 onCamera: { send(.camera(camera: $0), from: drawnHash) },
                 // Core ignores a tap on a floor it has already left.
-                onTap: { selectOnMap($0, from: drawnHash) },
+                onTap: {
+                    if searching { endSearch() }
+                    selectOnMap($0, from: drawnHash)
+                },
                 onSelect: { selectOnMap(.activate(place: $0, levelId: $1), from: drawnHash) },
                 onLocated: { selectOnMap(.locate(point: $0), from: drawnHash) },
                 )

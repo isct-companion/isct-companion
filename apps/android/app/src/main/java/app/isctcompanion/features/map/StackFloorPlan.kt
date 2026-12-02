@@ -83,7 +83,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             val y = coords[2 * i + 1] - (metrics.ascent + metrics.descent) / 2
             val half = text.measureText(name) / 2 + density
             val box = RectF(x - half, y + metrics.ascent, x + half, y + metrics.descent)
-            if (RectF.intersects(viewport, box) && visible.none { RectF.intersects(it.box, box) }) {
+            if (viewport.contains(box.centerX(), box.centerY()) && visible.none { RectF.intersects(it.box, box) }) {
                 visible.add(Label(mark, name, box, y))
             }
         }

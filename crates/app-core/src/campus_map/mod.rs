@@ -162,7 +162,8 @@ pub enum CampusMapIntent {
     /// room label takes precedence over the polygon under its text.
     PlanTap {
         level_id: String,
-        point: CampusMapPoint,
+        /// None when the displayed floor lies outside the camera projection.
+        point: Option<CampusMapPoint>,
         unit_id: Option<String>,
     },
     /// Activated a visible map symbol with a screen reader.

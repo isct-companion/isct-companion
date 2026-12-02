@@ -184,6 +184,11 @@ fun CampusMapScreen(room: String?) {
     val card = scene?.card
     val showsCard = card != null && !searching
 
+    fun endSearch() {
+        focus.clearFocus()
+        search.clearText()
+    }
+
     // Opens the page; a retry sets `Loading` and opens it again.
     if (load == MapLoad.Loading) {
         LaunchedEffect(Unit) {
@@ -208,8 +213,7 @@ fun CampusMapScreen(room: String?) {
                 val picked = intent is CampusMapIntent.Activate || intent is CampusMapIntent.Tap || intent is CampusMapIntent.PlanTap || intent is CampusMapIntent.Select || intent is CampusMapIntent.Locate
                 if (picked && next.dataHash == hash && next.card != null && next.card != drawnBefore?.card) {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    focus.clearFocus()
-                    search.clearText()
+                    if (intent !is CampusMapIntent.Tap && intent !is CampusMapIntent.PlanTap) endSearch()
                 }
             }
         }
@@ -223,11 +227,6 @@ fun CampusMapScreen(room: String?) {
 
     LaunchedEffect(page, model.contentRevision, model.syncSource("references")?.lastUpdated) {
         if (load == MapLoad.Missing) load = MapLoad.Loading else send(CampusMapIntent.Refresh)
-    }
-
-    fun endSearch() {
-        focus.clearFocus()
-        search.clearText()
     }
 
     // A place picked on the map while searching ends the search.
@@ -283,7 +282,10 @@ fun CampusMapScreen(room: String?) {
             showsPosition = position.allowed,
             onCamera = { send(CampusMapIntent.Camera(it)) },
             // Core ignores a tap on a floor it has already left.
-            onTap = { send(it) },
+            onTap = {
+                if (searching) endSearch()
+                send(it)
+            },
             onSelect = { place, level -> send(CampusMapIntent.Activate(place, level)) },
             modifier = Modifier.fillMaxSize(),
         )
@@ -459,11 +461,11 @@ fun CampusMapScreen(room: String?) {
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = PageInset)
-                .padding(top = ControlGap / 2),
+                .padding(top = ControlGap / 2)
+                .onGloballyPositioned { barBottom = (it.positionInRoot().y + it.size.height).roundToInt() },
             verticalArrangement = Arrangement.spacedBy(ControlGap),
         ) {
             Row(
-                Modifier.onGloballyPositioned { barBottom = (it.positionInRoot().y + it.size.height).roundToInt() },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(ControlGap),
             ) {

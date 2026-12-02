@@ -461,7 +461,7 @@ struct FloorMapView: UIViewRepresentable {
 
         /// Draws the stack for the camera as it is now, or takes it away.
         func raise(_ map: MKMapView) {
-            stackView?.show(stackScene, on: map)
+            stackView?.show(stackScene, on: map, visible: visible(in: map))
         }
 
         // MARK: Camera and taps
@@ -548,22 +548,21 @@ struct FloorMapView: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             if gestureRecognizer is MapContactRecognizer { return true }
-            let single = (gestureRecognizer as? UITapGestureRecognizer)?.numberOfTapsRequired == 1
-            if single {
-                tapRevision = drawnRevision
-                touchedPlan = stacked ? stackView.flatMap { $0.hit(touch.location(in: $0)) } : nil
-                touchedMark = nil
-            }
+            var mark: FloorMark?
             var hit = touch.view
             while let view = hit, view !== gestureRecognizer.view {
                 if let annotation = view as? MKAnnotationView {
-                    if single { touchedMark = annotation.annotation as? FloorMark }
-                    return annotation.annotation is FloorMark
+                    guard let floorMark = annotation.annotation as? FloorMark else { return false }
+                    mark = floorMark
+                    break
                 }
-                if view is UIControl || view is MKCompassButton {
-                    return false
-                }
+                if view is UIControl || view is MKCompassButton { return false }
                 hit = view.superview
+            }
+            if (gestureRecognizer as? UITapGestureRecognizer)?.numberOfTapsRequired == 1 {
+                tapRevision = drawnRevision
+                touchedPlan = stacked ? stackView.flatMap { $0.hit(touch.location(in: $0)) } : nil
+                touchedMark = mark
             }
             return true
         }

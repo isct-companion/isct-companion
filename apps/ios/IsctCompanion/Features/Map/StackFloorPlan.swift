@@ -139,7 +139,7 @@ final class StackFloorPlan {
             guard let center = sight.at(mark.point, height: height) else { continue }
             text.position = center
             let box = text.frame.insetBy(dx: -1, dy: -1)
-            guard visible.intersects(box), !occupied.contains(where: { $0.intersects(box) }) else { continue }
+            guard visible.contains(center), !occupied.contains(where: { $0.intersects(box) }) else { continue }
             spoken.accessibilityFrameInContainerSpace = text.frame
             occupied.append(box)
             text.isHidden = false

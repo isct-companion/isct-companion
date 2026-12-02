@@ -103,7 +103,7 @@ internal data class StackPicture(
     val floors: List<FloorPlate>, val ground: List<Path>, val plan: StackFloorPlan.Projected?,
 ) {
     companion object {
-        fun project(scene: CampusMapScene, map: MapLibreMap, width: Int, height: Int, plan: StackFloorPlan?, density: Float, fontPx: Float): StackPicture? {
+        fun project(scene: CampusMapScene, map: MapLibreMap, height: Int, visible: RectF, plan: StackFloorPlan?, density: Float, fontPx: Float): StackPicture? {
             val sight = Sight(map, map.cameraPosition.target ?: return null, height)
             fun plate(polygons: List<CampusMapPolygon>, z: Double): Pair<List<Path>, Offset?> {
                 var label: Offset? = null
@@ -128,7 +128,7 @@ internal data class StackPicture(
             }
             val selected = scene.levels.firstOrNull { it.plan != null }
             return StackPicture(scene.revision, scene.dataHash, scene.levelId, floors, plate(scene.stackGround, 0.0).first,
-                selected?.let { plan?.project(sight, it.baseM, RectF(0f, 0f, width.toFloat(), height.toFloat()), density, fontPx) })
+                selected?.let { plan?.project(sight, it.baseM, visible, density, fontPx) })
         }
     }
 }

@@ -14,7 +14,7 @@ final class StackOverlayView: UIView {
 
     func hit(_ at: CGPoint) -> CampusMapIntent? {
         guard let drawnFloor, !isHidden else { return nil }
-        return drawing?.hit(at, in: layer, level: drawnFloor)
+        return drawing?.hit(at, in: layer, level: drawnFloor) ?? .planTap(levelId: drawnFloor, point: nil, unitId: nil)
     }
     private var drawnTraits: UITraitCollection?
 
@@ -33,7 +33,7 @@ final class StackOverlayView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ scene: CampusMapScene?, on map: MKMapView) {
+    func show(_ scene: CampusMapScene?, on map: MKMapView, visible: CGRect) {
         self.scene = scene
         self.map = map
         isHidden = scene?.stacked != true
@@ -69,7 +69,7 @@ final class StackOverlayView: UIView {
                 drawnTraits = traitCollection
             }
             if let sight = StackSight(map: map, in: self) {
-                drawing?.place(using: sight, height: floor.baseM, in: bounds)
+                drawing?.place(using: sight, height: floor.baseM, in: convert(visible, from: map))
                 accessibilityElements = drawing?.visibleElements
             }
         }
