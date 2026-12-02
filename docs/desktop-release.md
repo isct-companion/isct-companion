@@ -40,8 +40,9 @@ build for the same tagged commit.
 To refresh an existing stable release, point `release/X.Y.Z` at the new
 `main` commit and dispatch **Release checks** on that branch. After the checks
 pass, dispatch **Tag merged release** on `main` with `refresh_tag=vX.Y.Z`.
-The workflow advances the existing tag and rebuilds all installers. The iOS
-build goes to TestFlight and can be selected in App Store Connect separately.
+The workflow advances the existing tag and rebuilds all installers. With App
+Store promotion enabled, the uploaded TestFlight build also updates the App
+Store draft. A refreshed build is ready for an explicit review submission.
 
 All three desktop builds must succeed before publication. Publication uses the source
 repository's `GITHUB_TOKEN`. The Desktop workflow opens the version's draft after validating the source,
