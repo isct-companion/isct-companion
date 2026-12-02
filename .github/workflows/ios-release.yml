@@ -1,6 +1,7 @@
 name: iOS release
 
-# Archives the iPhone/iPad app for a version tag and uploads it to TestFlight.
+# Archives the iPhone/iPad app for a version tag and uploads it to TestFlight;
+# a tag also gets the IPA for sideloading and its dSYMs on its GitHub release.
 # Uploading is opt-in: set the repository variable IOS_TESTFLIGHT_ENABLED to
 # true once the secrets in docs/mobile-release.md are in place. Until then the
 # job only checks that the app compiles for a device.
@@ -203,6 +204,8 @@ jobs:
             -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/IsctCompanion.xcarchive" \
             archive \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+          # uploadSymbols puts Symbols/ in the IPA, so App Store Connect
+          # symbolicates crash reports. The sideload copy drops it (attach job).
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -240,6 +243,23 @@ jobs:
         with:
           name: ios-ipa
           path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 14
+      # The archive's dSYMs (the app, its extensions and any embedded
+      # framework), to symbolicate crash reports from a sideloaded copy. Run
+      # artifacts expire and are pruned, so a tagged build also attaches them
+      # to its GitHub release below.
+      - name: Zip the dSYMs
+        if: env.UPLOAD == 'true'
+        run: |
+          mkdir "$RUNNER_TEMP/dsyms"
+          cd "$RUNNER_TEMP/IsctCompanion.xcarchive/dSYMs"
+          zip -qr "$RUNNER_TEMP/dsyms/IsctCompanion_${VERSION}_ios-dSYMs.zip" .
+      - uses: actions/upload-artifact@v7
+        if: env.UPLOAD == 'true'
+        with:
+          name: ios-dsyms
+          path: ${{ runner.temp }}/dsyms/*.zip
           if-no-files-found: error
           retention-days: 14
       - name: Remove signing materials
@@ -297,7 +317,7 @@ jobs:
       APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
 
   attach:
-    name: Attach IPA to GitHub release
+    name: Attach IPA and dSYMs to GitHub release
     needs: ipa
     if: vars.IOS_TESTFLIGHT_ENABLED == 'true' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -312,12 +332,19 @@ jobs:
         with:
           name: ios-ipa
           path: ${{ runner.temp }}/ipa
-      - name: Attach the IPA for sideloading
+      - uses: actions/download-artifact@v8
+        with:
+          name: ios-dsyms
+          path: ${{ runner.temp }}/dsyms
+      - name: Attach the IPA for sideloading and the dSYMs
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.ipa.outputs.version }}
         run: |
-          asset="$RUNNER_TEMP/IsctCompanion_${VERSION}_ios.ipa"
-          cp "$RUNNER_TEMP"/ipa/*.ipa "$asset"
-          bash scripts/release/attach-mobile-assets.sh "$GITHUB_REF_NAME" "$asset"
+          ipa="$RUNNER_TEMP/IsctCompanion_${VERSION}_ios.ipa"
+          cp "$RUNNER_TEMP"/ipa/*.ipa "$ipa"
+          # Sideloading needs only Payload/, whose bundles carry their own code
+          # signatures; the symbols go beside it in the dSYMs zip.
+          zip -d "$ipa" 'Symbols/*'
+          bash scripts/release/attach-mobile-assets.sh "$GITHUB_REF_NAME" "$ipa" "$RUNNER_TEMP"/dsyms/*.zip

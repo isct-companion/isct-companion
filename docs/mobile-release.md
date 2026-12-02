@@ -5,7 +5,7 @@ Merging a verified `release/X.Y.Z` into `main` creates `vX.Y.Z` and starts two w
 | Workflow | Output | Where it goes |
 |---|---|---|
 | `android-release.yml` | `IsctCompanion_<version>_android.apk` (arm64 only) | Attached to the version's GitHub release, which the Desktop release workflow opens as a draft when the tag is pushed and publishes once its installers are built; also kept as a run artifact |
-| `ios-release.yml` | `IsctCompanion_<version>_<build>.ipa` | Uploaded to TestFlight; on a tag also attached to the GitHub release as `IsctCompanion_<version>_ios.ipa` for sideloading; kept as a run artifact |
+| `ios-release.yml` | `IsctCompanion_<version>_<build>.ipa` and `IsctCompanion_<version>_ios-dSYMs.zip` | The IPA is uploaded to TestFlight with its symbols; on a tag a copy without `Symbols/` is attached to the GitHub release as `IsctCompanion_<version>_ios.ipa` for sideloading, with the dSYMs zip beside it; both kept as run artifacts |
 
 Both build the Core SDK with the release profile from the tagged commit, take
 the version from `package.json`, and can be started by hand (workflow dispatch)
@@ -19,8 +19,8 @@ TestFlight upload when this variable is enabled.
 
 If a mobile upload fails, rerun the failed upload job while its run artifact
 is still available (14 days). It downloads the existing APK or IPA. Android
-also downloads the R8 mapping for signed builds. The TestFlight and GitHub
-uploads can be retried independently.
+also downloads the R8 mapping for signed builds, iOS its dSYMs. The TestFlight
+and GitHub uploads can be retried independently.
 
 ## Android
 
@@ -100,9 +100,11 @@ The app declares `ITSAppUsesNonExemptEncryption = NO` (only the system's
 HTTPS), so App Store Connect does not hold an upload for an export compliance
 answer.
 
-The IPA on the GitHub release is the App Store-signed one: sideloading tools
-(AltStore, Sideloadly) re-sign it with the person's own Apple account, which
-needs room for four App IDs (the app and its three extensions). Such an account
+The IPA on the GitHub release is the App Store-signed one without the
+`Symbols/` folder App Store Connect uses; the release's dSYMs zip symbolicates
+a crash report from a sideloaded copy. Sideloading tools (AltStore,
+Sideloadly) re-sign it with the person's own Apple account, which needs room
+for four App IDs (the app and its three extensions). Such an account
 usually lacks the iCloud container, so the app checks its embedded profile
 (`CloudKitStore.available`) and backs up through Google Drive or a file
 instead of opening CloudKit, which would trap.
