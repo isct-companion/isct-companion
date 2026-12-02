@@ -125,8 +125,7 @@ pub(super) fn sign(key: &[u8], meta: &Meta<'_>) -> Option<String> {
 }
 
 impl CampusMapService {
-    /// Sends one photo of `building_id` (a building the map has whose data
-    /// is not marked complete). `jpeg` is the shell's re-encoded JPEG, at
+    /// Sends one photo of a building in the locally stored export. `jpeg` is the shell's re-encoded JPEG, at
     /// most [`MAX_PHOTO_BYTES`].
     pub async fn upload_photo(
         &self,
@@ -135,14 +134,8 @@ impl CampusMapService {
     ) -> Result<(), CampusMapError> {
         let (kid, key) = key::get().ok_or(CampusMapError::PhotoUnavailable)?;
         let map = self.map()?.ok_or(CampusMapError::Unavailable)?;
-        let building = map
-            .buildings
-            .get(building_id)
-            .ok_or_else(|| CampusMapError::PhotoInvalid("an unknown building".into()))?;
-        if map.export.buildings[*building].complete {
-            return Err(CampusMapError::PhotoInvalid(
-                "a building marked complete".into(),
-            ));
+        if !map.buildings.contains_key(building_id) {
+            return Err(CampusMapError::PhotoInvalid("an unknown building".into()));
         }
         if jpeg.len() > MAX_PHOTO_BYTES {
             return Err(CampusMapError::PhotoTooLarge);

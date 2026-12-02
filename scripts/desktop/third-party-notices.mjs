@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasCampusVpn, hostTriple } from "./desktop-target.mjs";
+import { hasCampusVpn } from "./desktop-target.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)/i;
@@ -221,12 +221,11 @@ export function thirdPartyNotices() {
     name: "isct-third-party-notices",
     apply: "build",
     generateBundle() {
-      const platform = process.env.TAURI_ENV_PLATFORM;
-      let native;
-      if (platform) {
-        // A native build must ship the crate notices; fail loudly without them.
-        native = process.env.TAURI_ENV_TARGET_TRIPLE || hostTriple();
-      }
+      // A native build must ship the crate notices; fail loudly without them.
+      // vite.config.ts already requires the target triple.
+      const native = process.env.TAURI_ENV_PLATFORM
+        ? process.env.TAURI_ENV_TARGET_TRIPLE
+        : undefined;
       const notices = buildNotices({ moduleIds: [...this.getModuleIds()], native });
       this.emitFile({
         type: "asset",

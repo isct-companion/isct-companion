@@ -26,6 +26,9 @@ export default defineConfig({
     // vite.config.ts injects these at build time; tests need the same globals.
     __APP_VERSION__: JSON.stringify("test"),
     __GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(""),
+    // The suites run the Windows build's code paths: macOS's differ only
+    // where WKWebView itself does the work (HEIC decode), which jsdom lacks.
+    "import.meta.env.ISCT_TARGET_OS": JSON.stringify("windows"),
   },
   test: {
     include: ["tests/**/*.test.{ts,tsx,mjs}"],

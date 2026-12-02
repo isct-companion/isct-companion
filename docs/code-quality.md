@@ -85,5 +85,9 @@ caller is a finding too; inline it back.
 8. A UI change made in one shell only, without a decision that keeps the
    feature there (AGENTS.md §2)?
 
+9. Does a default build register a listener, retain state, run a script or
+   format a log only for developer tooling? Trace both ends of the boundary,
+   including the frontend build and native callbacks.
+
 A finding names the place, the rule above it breaks and the owner it should
 move to.

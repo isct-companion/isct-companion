@@ -442,12 +442,13 @@ describe("spring scroll", () => {
 // ---------------------------------------------------------------------------
 
 /**
- * `heic-to/csp` decodes through a `Worker`, `URL.createObjectURL` and a
+ * `heic-to/csp` (the Windows build's HEIC codec; vitest.config.ts compiles
+ * for Windows) decodes through a `Worker`, `URL.createObjectURL` and a
  * `<canvas>`; jsdom provides none of them, so its decode has no headless mode
  * (the README's "third-party renderer" exception). The mock delegates to the
- * real codec by default — so magic-byte inspection is real — and only the
- * tests that need decoded JPEG bytes replace `heicTo`. This never stands in
- * for the module under test.
+ * real codec by default, and only the tests that need decoded JPEG bytes
+ * replace `heicTo`. The HEIC check by contents is the module's own. This
+ * never stands in for the module under test.
  */
 type HeicToArgs = { blob: Blob; type: string; quality?: number };
 
@@ -461,10 +462,10 @@ vi.mock("heic-to/csp", async (importOriginal) => {
     codec.heicTo
       ? codec.heicTo(args)
       : actual.heicTo(args as never)) as unknown as typeof actual.heicTo;
-  return { ...actual, isHeic: actual.isHeic, heicTo };
+  return { ...actual, heicTo };
 });
 
-/** A file whose HEIC brand the real codec's magic-byte check recognizes. */
+/** A file whose ftyp box names the HEIC brand. */
 function heicFile(name: string): File {
   const header = new Uint8Array([
     0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63, 1, 2, 3, 4,

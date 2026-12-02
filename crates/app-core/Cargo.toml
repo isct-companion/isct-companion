@@ -73,7 +73,10 @@ data-encoding = "2"
 # The campus map file is gzip (`campus_map::export`).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }
 futures-util = "0.3"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+# Deflate through flate2 on miniz_oxide, the backend image's png already
+# switches on. zip's `deflate` would add zopfli (used only for levels above 9;
+# workspaces pack at the default) and zlib-rs.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 semver = "1"
 # Settings shows the OTP setup as a QR code for other authenticators.

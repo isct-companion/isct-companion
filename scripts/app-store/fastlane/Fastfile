@@ -133,7 +133,7 @@ platform :ios do
         age_rating_answers: rating&.instance_variables&.to_h { |k| [k.to_s, rating.instance_variable_get(k)] } },
       versions: versions.map do |v|
       { id: v.id, version: v.version_string, state: v.app_store_state,
-        release_type: v.release_type, build: v.get_build&.version,
+        release_type: v.release_type, build: v.build&.version,
         localizations: v.get_app_store_version_localizations.map do |l|
           { locale: l.locale, description_present: !l.description.to_s.empty?,
             support_url: l.support_url, screenshots: l.get_app_screenshot_sets.map do |s|

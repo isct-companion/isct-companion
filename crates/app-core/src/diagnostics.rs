@@ -10,6 +10,7 @@ const CAPACITY: usize = 2000;
 const MESSAGE_LIMIT: usize = 2048;
 
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LogEntry {
     pub id: u64,
@@ -20,10 +21,14 @@ pub(crate) struct LogEntry {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "agent", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LogSnapshot {
+    /// Retained entries in chronological order.
     pub(crate) entries: Vec<LogEntry>,
+    /// Pass as `after` to continue reading this app session.
     pub(crate) cursor: u64,
+    /// Some entries after the requested cursor have already been evicted.
     pub dropped: bool,
 }
 
@@ -54,15 +59,15 @@ impl Buffer {
             self.entries.pop_front();
         }
     }
-    fn snapshot(&self, after: Option<u64>) -> LogSnapshot {
+    fn snapshot(&self, after: Option<u64>, limit: usize) -> LogSnapshot {
+        let start = match after {
+            Some(id) => self.entries.partition_point(|entry| entry.id <= id),
+            None => self.entries.len().saturating_sub(limit),
+        };
+        let entries: Vec<_> = self.entries.range(start..).take(limit).cloned().collect();
         LogSnapshot {
-            entries: self
-                .entries
-                .iter()
-                .filter(|entry| after.is_none_or(|id| entry.id > id))
-                .cloned()
-                .collect(),
-            cursor: self.cursor,
+            cursor: entries.last().map_or(self.cursor, |entry| entry.id),
+            entries,
             dropped: after.is_some_and(|id| {
                 self.entries
                     .front()
@@ -96,9 +101,16 @@ fn buffer() -> &'static Mutex<Buffer> {
 }
 
 pub fn snapshot(after: Option<u64>) -> Result<LogSnapshot, DiagnosticsError> {
+    snapshot_page(after, CAPACITY)
+}
+
+pub(crate) fn snapshot_page(
+    after: Option<u64>,
+    limit: usize,
+) -> Result<LogSnapshot, DiagnosticsError> {
     buffer()
         .lock()
-        .map(|buffer| buffer.snapshot(after))
+        .map(|buffer| buffer.snapshot(after, limit))
         .map_err(|_| DiagnosticsError::Unavailable)
 }
 

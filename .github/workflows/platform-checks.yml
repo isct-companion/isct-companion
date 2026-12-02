@@ -192,8 +192,12 @@ jobs:
           node-version: 22
           cache: yarn
       - run: yarn install --immutable
+      # The frontend compiles for one desktop target (vite.config.ts). The
+      # suites run the Windows paths (heic-to included), so this builds macOS.
       - run: yarn build
         if: '!inputs.warm'
+        env:
+          TAURI_ENV_TARGET_TRIPLE: aarch64-apple-darwin
       - name: Prepare Isct-Data fixtures
         if: '!inputs.warm'
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
@@ -287,7 +291,7 @@ jobs:
           cargo test -p app-ocr-adapter --no-default-features --locked
       - name: Desktop lint
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
 
   rust:
     name: ${{ needs.route.outputs.core-contracts == 'true' && 'Core and FFI contracts' || 'Portable Rust and FFI' }}

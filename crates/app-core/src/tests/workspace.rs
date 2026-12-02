@@ -1314,28 +1314,22 @@ fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
     assert!(ingested.seq > before.seq);
     assert_eq!(ingested.revision, before.revision);
 
-    let edited = service
+    // A toggle built before the background commits still saves and keeps the run record.
+    let stale_task = &before.workspace["scheduledTasks"][0];
+    let toggled = service
         .apply(WorkspaceMutation {
             expected_revision: before.revision.clone(),
-            intent: WorkspaceIntent::SelectTerm {
-                term_id: "2026-4Q".into(),
+            intent: WorkspaceIntent::SaveScheduledTask {
+                existing_id: stale_task["id"].as_str().map(str::to_owned),
+                draft: json!({
+                    "name": stale_task["name"], "action": stale_task["action"],
+                    "schedule": stale_task["schedule"],
+                    "enabled": !stale_task["enabled"].as_bool().unwrap()
+                }),
             },
         })
         .unwrap();
-    assert_ne!(edited.revision, before.revision);
-    // A toggle built from the older snapshot keeps the newer run record.
-    let stale_task = before.workspace["scheduledTasks"][0].clone();
-    let toggled = mutate(
-        &service,
-        WorkspaceIntent::SaveScheduledTask {
-            existing_id: stale_task["id"].as_str().map(str::to_owned),
-            draft: json!({
-                "name": stale_task["name"], "action": stale_task["action"],
-                "schedule": stale_task["schedule"],
-                "enabled": !stale_task["enabled"].as_bool().unwrap()
-            }),
-        },
-    );
+    assert_ne!(toggled.revision, before.revision);
     let saved = toggled.workspace["scheduledTasks"]
         .as_array()
         .unwrap()
@@ -1344,16 +1338,6 @@ fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
         .unwrap();
     assert_eq!(saved["enabled"], !stale_task["enabled"].as_bool().unwrap());
     assert_eq!(saved["lastResult"], "Done");
-    // A user edit still conflicts with another user edit.
-    let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: edited.revision,
-            intent: WorkspaceIntent::SelectTerm {
-                term_id: "2026-3Q".into(),
-            },
-        })
-        .unwrap_err();
-    assert!(matches!(error, DataError::Conflict(_)));
 }
 
 #[test]

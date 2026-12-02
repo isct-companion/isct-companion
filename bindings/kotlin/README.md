@@ -14,7 +14,8 @@ and `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2`, plus
 `com.google.ai.edge.litert:litert:2.3.2`, whose native library Core opens), or publish the AAR
 with its generated POM to a private Maven repository. Generated bindings and the
 `Operation.value()` coroutine helper are compiled into `classes.jar`; do not also
-compile the generated source in the consuming app. Keep consumer R8 rules.
+compile the generated source in the consuming app. Keep the consumer R8 rules
+(`consumer-rules.pro`, packed as the AAR's `proguard.txt`).
 
 Create one `Session` with native ports. Subscribe before loading snapshots,
 render Core read models and forward intents. At final teardown await

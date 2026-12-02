@@ -74,6 +74,12 @@ host tools, model training), and `--with-emulator` and the x86_64 SDK smoke stay
 as CI infrastructure on x86_64 runners, not a product target. The desktop crate
 refuses to compile for any other system.
 
+Development diagnostics follow the same compile-time rule. A probe that
+observes ordinary use requires an explicit development build option. Gate its
+event producers, state, listeners, IPC, frontend imports and tool registration
+together. Ordinary builds pay for product behavior. An on-demand tool may
+read data that a shipping product feature already maintains.
+
 Allowed exceptions:
 
 - iOS vs iPadOS. One iOS binary runs on both, so telling them apart at runtime

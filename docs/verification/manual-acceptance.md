@@ -333,7 +333,7 @@ an unverified area becomes an assumed-good one.
 | `IOS-PRIVACY-POLICY` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift<br>docs/legal/PRIVACY.md |
 | `IOS-LOG-EXPORT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/SettingsScreen.swift |
 | `ANDROID-LOG-EXPORT` | native | 理工学系 3年生・履修計画期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt |
-| `ANDROID-TLS-VERIFIER` | native | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-ffi/src/android_tls.rs<br>bindings/kotlin/src/main/kotlin/app/isctcompanion/core/TlsVerifier.kt<br>apps/android/app/build.gradle.kts<br>apps/android/app/proguard-rules.pro |
+| `ANDROID-TLS-VERIFIER` | native | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-ffi/src/android_tls.rs<br>bindings/kotlin/src/main/kotlin/app/isctcompanion/core/TlsVerifier.kt<br>bindings/kotlin/consumer-rules.pro<br>apps/android/app/build.gradle.kts<br>apps/android/app/proguard-rules.pro |
 | `SCHOOL-KYOMU-RUST-TLS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/tls.rs<br>crates/app-core/src/net/mod.rs<br>crates/app-core/src/school_session/site.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt |
 | `SETTINGS-RESET` | desktop | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/ResetSettings.tsx<br>apps/desktop/src-tauri/src/commands/reset.rs |
 | `MOBILE-SETTINGS-RESET` | native | Two devices, interrupted work | —<br>not run | apps/ios/IsctCompanion/Features/Settings/ResetScreen.swift<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/ResetPage.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt |
@@ -1901,9 +1901,11 @@ A Signed in account; at least one course with downloadable material.
      itself without looking at its subviews, so a file dropped on the
      popup went to the page underneath. Popups are siblings of their
      view now, kept at its frame and visibility by the host; switching
-     surfaces and resizing move and hide them, and the application log
-     shows "drag entered site=ScienceLms popup" when the popup gets the
-     drag. Repeating after view changes also exercises the intermittent
+     surfaces and resizing move and hide them. For a native trace on
+     macOS, launch with `yarn desktop:dev --features dev-school-drag-diagnostics`.
+     The log shows "drag entered site=ScienceLms popup" when the popup
+     gets the drag.
+     Repeating after view changes also exercises the intermittent
      loss of drag delivery reported on macOS.
 6. On macOS, quit and start the app, open 教務Web first, then the LMS,
    and drag a small file into the assignment's draft area. Remove the
@@ -9084,6 +9086,7 @@ in a signed APK on a device; host tests run the desktop verifier.
 
 - `crates/app-ffi/src/android_tls.rs`
 - `bindings/kotlin/src/main/kotlin/app/isctcompanion/core/TlsVerifier.kt`
+- `bindings/kotlin/consumer-rules.pro`
 - `apps/android/app/build.gradle.kts`
 - `apps/android/app/proguard-rules.pro`
 

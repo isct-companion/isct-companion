@@ -183,9 +183,9 @@ writeFileSync(
   join(stage, "AndroidManifest.xml"),
   `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.isctcompanion.core"><uses-sdk android:minSdkVersion="${androidMinSdk}"/></manifest>`,
 );
-writeFileSync(
+copyFileSync(
+  join(root, "bindings/kotlin/consumer-rules.pro"),
   join(stage, "proguard.txt"),
-  "-keep class com.sun.jna.** { *; }\n-keep class app.isctcompanion.core.** { *; }\n",
 );
 writeFileSync(join(stage, "R.txt"), "");
 const artifacts = join(root, "bindings/kotlin/artifacts");

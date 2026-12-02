@@ -5,7 +5,7 @@ Merging a verified `release/X.Y.Z` into `main` creates `vX.Y.Z` and starts two w
 | Workflow | Output | Where it goes |
 |---|---|---|
 | `android-release.yml` | `IsctCompanion_<version>_android.apk` (arm64 only) | Attached to the version's GitHub release, which the Desktop release workflow opens as a draft when the tag is pushed and publishes once its installers are built; also kept as a run artifact |
-| `ios-release.yml` | `IsctCompanion_<version>_<build>.ipa` | Uploaded to TestFlight; on a tag also attached to the GitHub release as `IsctCompanion_<version>_ios.ipa` for sideloading; kept as a run artifact |
+| `ios-release.yml` | `IsctCompanion_<version>_<build>.ipa` and `IsctCompanion_<version>_ios-dSYMs.zip` | The IPA is uploaded to TestFlight with its symbols; on a tag a copy without `Symbols/` is attached to the GitHub release as `IsctCompanion_<version>_ios.ipa` for sideloading, with the dSYMs zip beside it; both kept as run artifacts |
 
 Both build the Core SDK with the release profile from the tagged commit, take
 the version from `package.json`, and can be started by hand (workflow dispatch)
@@ -19,8 +19,8 @@ TestFlight upload when this variable is enabled.
 
 If a mobile upload fails, rerun the failed upload job while its run artifact
 is still available (14 days). It downloads the existing APK or IPA. Android
-also downloads the R8 mapping for signed builds. The TestFlight and GitHub
-uploads can be retried independently.
+also downloads the R8 mapping for signed builds, iOS its dSYMs. The TestFlight
+and GitHub uploads can be retried independently.
 
 ## Android
 
@@ -100,9 +100,11 @@ The app declares `ITSAppUsesNonExemptEncryption = NO` (only the system's
 HTTPS), so App Store Connect does not hold an upload for an export compliance
 answer.
 
-The IPA on the GitHub release is the App Store-signed one: sideloading tools
-(AltStore, Sideloadly) re-sign it with the person's own Apple account, which
-needs room for four App IDs (the app and its three extensions). Such an account
+The IPA on the GitHub release is the App Store-signed one without the
+`Symbols/` folder App Store Connect uses; the release's dSYMs zip symbolicates
+a crash report from a sideloaded copy. Sideloading tools (AltStore,
+Sideloadly) re-sign it with the person's own Apple account, which needs room
+for four App IDs (the app and its three extensions). Such an account
 usually lacks the iCloud container, so the app checks its embedded profile
 (`CloudKitStore.available`) and backs up through Google Drive or a file
 instead of opening CloudKit, which would trap.
@@ -145,25 +147,28 @@ those notes and the sign-in requirement while preserving review contacts. The
 notes distinguish the usable signed-out app from optional university features
 that still need a university account; they do not promise a demo account.
 An unanswered age-rating questionnaire is initialized from the account holder's
-confirmed answers in `resources/app-store/age-rating.json`. Completed answers
-are preserved on later releases; review the file when app capabilities change.
+confirmed answers in `resources/app-store/age-rating.json`, including Shared
+Location and Dating and Relationships. Completed answers are preserved on later
+releases. Review the file and the saved declaration when app capabilities change.
 The first price schedule is initialized as free, with Japan as the base
 territory. Existing pricing and territory availability are preserved. A missing
 content-rights declaration is filled from the confirmed listing metadata.
 Run mode `submit` to submit for review and release automatically after approval.
 Apple's review is still required; a successful workflow is not an approval.
 
-Once the first listing is ready, enable automatic submissions:
+Once the first listing is ready, enable automatic App Store promotion:
 
 ```bash
 gh variable set IOS_APP_STORE_ENABLED --body true
 ```
 
-Successful **iOS release** runs that upload the verified tag build to
-TestFlight then start **App Store release**.
-It waits up to 30 minutes for Apple to process the matching marketing version,
-reuses the checked-in screenshots, applies `docs/releases/<version>.md` as
-What's New for updates, and submits for review with automatic release after
-approval. Turning the variable off keeps TestFlight uploads running. Re-running
-a version already submitted leaves its selected build and metadata in place;
-an older run cannot rename a newer editable version.
+After a successful TestFlight upload, **iOS release** passes that upload's
+marketing version and build number to **App Store release**. It waits up to
+30 minutes for Apple to process that exact build, applies the checked-in
+screenshots and `docs/releases/<version>.md` as What's New, and selects the
+build. An initial release submits
+for App Store review with automatic release after approval. A same-version
+refresh only updates the editable App Store draft. Turning the variable off
+keeps TestFlight uploads running. Re-running a version already submitted leaves
+its selected build and metadata in place. An older run cannot rename a newer
+editable version.

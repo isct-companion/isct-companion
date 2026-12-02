@@ -1,11 +1,12 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { PageErrorBoundary } from "./app/PageErrorBoundary";
-import { installInteractionTrace } from "./app/interaction-trace";
 import "./styles.css";
 // Opt in with VITE_INTERACTION_TRACE=1 yarn desktop:dev (see app/interaction-trace.ts).
-if (import.meta.env.DEV && import.meta.env.VITE_INTERACTION_TRACE)
-  installInteractionTrace();
+if (import.meta.env.ISCT_INTERACTION_TRACE)
+  void import("./app/interaction-trace").then(({ installInteractionTrace }) =>
+    installInteractionTrace(),
+  );
 // The webview's own menu offers browser actions (Back, Reload, Save as,
 // Print) that mean nothing in the app. Keep it where it edits or copies
 // text, and in dev builds for Inspect Element. Our own menus (Radix

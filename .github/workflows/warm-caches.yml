@@ -10,25 +10,6 @@ on:
         default: quick
   push:
     branches: [main]
-    paths:
-      - Cargo.lock
-      - '**/Cargo.toml'
-      - rust-toolchain.toml
-      - .cargo/**
-      - yarn.lock
-      - .yarnrc.yml
-      - package.json
-      - apps/desktop/package.json
-      - apps/android/**/*.gradle*
-      - apps/android/gradle.properties
-      - apps/android/gradle/**
-      - apps/android/gradlew*
-      - .github/actions/android-build-tools/**
-      - .github/workflows/platform-checks.yml
-      - .github/workflows/native-sdk.yml
-      - .github/workflows/warm-caches.yml
-      - .github/actions/rust-caches/**
-      - scripts/checks/route-platform-checks.sh
   schedule:
     - cron: '0 18 * * 0' # Monday 03:00 in Japan
 
@@ -47,10 +28,10 @@ jobs:
 
   native:
     name: Warm a release target
-    if: github.event_name == 'workflow_dispatch' && inputs.target != 'quick'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target != 'quick')
     uses: ./.github/workflows/native-sdk.yml
     with:
-      ios: ${{ inputs.target == 'ios-sdk' }}
+      ios: ${{ github.event_name == 'push' || inputs.target == 'ios-sdk' }}
       rust-contracts: ${{ inputs.target == 'rust-contracts' }}
       android: ${{ inputs.target == 'android-sdk' }}
       warm-only: true

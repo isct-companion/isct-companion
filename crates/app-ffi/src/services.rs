@@ -396,12 +396,11 @@ impl Session {
 #[cfg(feature = "campus-map")]
 #[uniffi::export]
 impl Session {
-    /// Whether the map knows the room string, or with none whether a map is
-    /// stored; false means no map button.
-    pub fn campus_map_has(&self, room: Option<String>) -> Result<Arc<Operation>, SdkError> {
+    /// Whether the locally committed export can place a course room.
+    pub fn campus_map_has(&self, room: String) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             Ok(OperationResult::Flag {
-                value: i.core.campus_map.has(room.as_deref())?,
+                value: i.core.campus_map.has(&room)?,
             })
         })
     }
@@ -419,10 +418,10 @@ impl Session {
     }
     /// The places a search box's text names; the answer carries the text,
     /// so a shell drops answers to text since changed.
-    pub fn campus_map_search(&self, query: String) -> Result<Arc<Operation>, SdkError> {
+    pub fn campus_map_search(&self, page: u64, query: String) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             Ok(OperationResult::CampusMapSearch {
-                search: project(i.core.campus_map.search(&query)?)?,
+                search: project(i.core.campus_map.search(page, &query)?)?,
             })
         })
     }
@@ -431,12 +430,13 @@ impl Session {
     pub fn campus_map_send(
         &self,
         page: u64,
+        data_hash: String,
         intent: CampusMapIntent,
     ) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             let intent: app_core::campus_map::CampusMapIntent = project_input(intent)?;
             Ok(OperationResult::CampusMapScene {
-                scene: project(i.core.campus_map.send(page, intent))?,
+                scene: project(i.core.campus_map.send(page, &data_hash, intent)?)?,
             })
         })
     }

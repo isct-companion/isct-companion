@@ -1,18 +1,15 @@
 //! One open map page: what the person chose and tapped, which building and
 //! floor the camera shows, and the scene drawn from them. Shells keep none of
 //! it; they forward intents and draw each scene by role.
-//!
-//! What is selected (the card) and what floor is shown are kept apart: the
-//! camera, a floor picked or the card folded change the floor at most, never
-//! the selection. Only another selection, or closing the card, replaces it.
 use super::{
     export::{LineTone, UnitCategory},
     geometry::{self, Viewport},
-    map::{maps_url, point, polygon, rect_bounds, Map, MapsApp, Match, Target, TAP_SLOP_POINTS},
+    map::{maps_url, point, polygon, rect_bounds, Map, MapsApp, Target, TAP_SLOP_POINTS},
     search::Found,
     CampusMapCamera, CampusMapCandidate, CampusMapCard, CampusMapCardKind, CampusMapEntranceRow,
     CampusMapFraming, CampusMapIntent, CampusMapLayer, CampusMapLayerRole, CampusMapMark,
-    CampusMapMarkKind, CampusMapPlace, CampusMapPoint, CampusMapScene, CampusMapSearchResult,
+    CampusMapMarkKind, CampusMapPlace, CampusMapPoint, CampusMapPolygon, CampusMapScene,
+    CampusMapSearchResult, CampusMapStackHit,
 };
 use crate::locale::ContentLanguage;
 use std::sync::Arc;
@@ -26,6 +23,8 @@ const LOCATE_REACH_M: f64 = 300.0;
 const LOCATE_VIEW_M: f64 = 200.0;
 /// A page opened on no room string starts over this campus.
 const HOME_CAMPUS: &str = "ookayama";
+mod scene;
+pub(super) use scene::search;
 
 /// What a page reads from the settings when it opens.
 #[derive(Clone, Copy, Debug)]
@@ -39,9 +38,7 @@ pub(super) struct Preferences {
 #[derive(Clone, Debug, PartialEq)]
 enum Selection {
     None,
-    /// One of the room string's targets, by index.
-    Target(usize),
-    /// A room picked by search.
+    /// A room resolved from any entry point.
     Room(Target),
     /// A building tapped or picked by search.
     Building(usize),
@@ -64,6 +61,8 @@ struct Shown {
     floor: Option<(usize, usize)>,
     selection: Selection,
     framing: u64,
+    stacked: bool,
+    has_candidates: bool,
 }
 
 pub(super) struct Page {
@@ -73,12 +72,11 @@ pub(super) struct Page {
     /// The building whose floor is shown, and that floor.
     floor: Option<(usize, usize)>,
     selection: Selection,
-    /// The last room selected, from the room string or a search: it stays
-    /// lit while the person looks at another building or entrance, so the
-    /// way back to it shows it still. Another room, a unit or closing the
-    /// card replaces it.
-    room: Option<Target>,
+    /// Retained only while resolving an ambiguous course location.
+    course: Option<String>,
     framing: Option<CampusMapFraming>,
+    /// In overview the current building stays in focus through camera gestures.
+    stacked: bool,
     revision: u64,
     shown: Option<Shown>,
 }
@@ -91,11 +89,12 @@ impl Page {
         let mut page = Self {
             map,
             preferences,
-            targets,
             floor: None,
             selection: Selection::None,
-            room: None,
+            course: (targets.len() > 1).then(|| room.unwrap_or_default().to_owned()),
+            targets,
             framing: None,
+            stacked: false,
             revision: 0,
             shown: None,
         };
@@ -105,7 +104,6 @@ impl Page {
             }
         } else {
             page.choose(0);
-            page.keep_room();
         }
         page
     }
@@ -119,37 +117,33 @@ impl Page {
                 point,
                 level_id,
                 metres_per_point,
-                rooms_only,
-            } => self.tap(point, level_id.as_deref(), metres_per_point, rooms_only),
-            CampusMapIntent::Select { place } => self.select(&place),
-            CampusMapIntent::Clear => self.selection = Selection::None,
-            CampusMapIntent::Locate { point } => self.locate(&point),
-        }
-        self.keep_room();
-    }
-
-    /// Remembers the room selected; a building or an entrance picked since
-    /// keeps the one before.
-    fn keep_room(&mut self) {
-        match &self.selection {
-            Selection::Target(_) | Selection::Room(_) => {
-                self.room = self
-                    .selected_target()
-                    .filter(|target| target.matched == Match::Room)
-                    .cloned();
+                mark,
+            } => self.tap(point, level_id.as_deref(), metres_per_point, mark),
+            CampusMapIntent::StackTap { level_id, hit } => self.stack_tap(&level_id, hit),
+            CampusMapIntent::Activate { place, level_id } => {
+                self.activate(&place, level_id.as_deref())
             }
-            Selection::None | Selection::Unit { .. } => self.room = None,
-            Selection::Building(_) | Selection::Entrance { .. } => {}
+            CampusMapIntent::Select { place } => self.select(&place),
+            CampusMapIntent::Clear => self.clear(),
+            CampusMapIntent::Refresh => {}
+            CampusMapIntent::Locate { point } => self.locate(&point),
+            CampusMapIntent::Stack { on } => self.stack(on),
         }
     }
 
-    /// The room lit: the one selected, else the one kept from before.
-    fn kept_room(&self) -> Option<&Target> {
-        match &self.selection {
-            Selection::Target(_) | Selection::Room(_) => self.selected_target(),
-            _ => self.room.as_ref(),
+    fn clear(&mut self) {
+        self.selection = Selection::None;
+        self.targets.clear();
+        self.course = None;
+    }
+
+    fn set_floor(&mut self, floor: Option<(usize, usize)>) {
+        if self.floor == floor {
+            return;
         }
-        .filter(|target| target.matched == Match::Room)
+        self.clear();
+        self.stacked &= floor.is_some();
+        self.floor = floor;
     }
 
     /// The scene, when anything drawn changed since the last one.
@@ -158,6 +152,8 @@ impl Page {
             floor: self.floor,
             selection: self.selection.clone(),
             framing: self.framing.as_ref().map_or(0, |framing| framing.key),
+            stacked: self.stacked,
+            has_candidates: self.course.is_some(),
         };
         if self.shown.as_ref() == Some(&shown) {
             return None;
@@ -178,12 +174,15 @@ impl Page {
             bounds: rect_bounds(geometry::at_least(rect, LEAST_FRAMED_SIDE_M)),
             reveal: false,
         });
-        self.floor = floor;
+        self.set_floor(floor);
     }
 
     /// Asks the shell to bring `rect` into view without zooming, panning
     /// only if the card or the controls cover it. The floor stays.
     fn reveal(&mut self, rect: geometry::Rect) {
+        if self.stacked {
+            return;
+        }
         let key = self.framing.as_ref().map_or(0, |framing| framing.key) + 1;
         self.framing = Some(CampusMapFraming {
             key,
@@ -192,35 +191,47 @@ impl Page {
         });
     }
 
-    fn frame_target(&mut self, target: &Target) {
-        let focus = [
-            target.focus.west,
-            target.focus.south,
-            target.focus.east,
-            target.focus.north,
-        ];
-        self.frame(focus, target.level.map(|level| (target.building, level)));
+    fn select_target(&mut self, target: Target, reveal: bool) {
+        let floor = target.level.map(|level| (target.building, level));
+        if matches!(target.place, CampusMapPlace::Building { .. }) {
+            self.pick_building(target.building, target.level);
+            return;
+        }
+        let rect = target.focus;
+        self.set_floor(floor);
+        if reveal {
+            if matches!(&self.selection, Selection::Room(current) if current == &target) {
+                return;
+            }
+            self.reveal(rect);
+        } else if self.stacked {
+            self.frame(self.map.building_bounds(target.building), floor);
+        } else {
+            self.frame(rect, floor);
+        }
+        self.selection = Selection::Room(target);
     }
 
-    /// Selects a target of the room string and frames its room.
     fn choose(&mut self, index: usize) {
         let Some(target) = self.targets.get(index).cloned() else {
             return;
         };
-        self.selection = Selection::Target(index);
-        self.frame_target(&target);
+        let course = self.course.take();
+        let targets = std::mem::take(&mut self.targets);
+        self.select_target(target, false);
+        if course.is_some() {
+            self.course = course;
+            self.targets = targets;
+        }
     }
 
-    /// Every explicit building pick frames its bounds once, including a tap
-    /// on the building already in focus.
-    fn pick_building(&mut self, building: usize) {
+    fn pick_building(&mut self, building: usize, hint: Option<usize>) {
+        let level = hint.or_else(|| self.map.street_level(building));
+        self.frame(
+            self.map.building_bounds(building),
+            level.map(|level| (building, level)),
+        );
         self.selection = Selection::Building(building);
-        // Back at the kept room's building, its floor.
-        let floor = self
-            .room_floor(building)
-            .or_else(|| self.map.arrival_level(self.floor, building))
-            .map(|level| (building, level));
-        self.frame(self.map.building_bounds(building), floor);
     }
 
     /// One way in for every pick: a search result, a mark, a building.
@@ -229,19 +240,20 @@ impl Page {
         match place {
             CampusMapPlace::Building { id } => {
                 if let Some(building) = map.buildings.get(id).copied() {
-                    self.pick_building(building);
+                    self.clear();
+                    self.pick_building(building, None);
                 }
             }
             CampusMapPlace::Room { id } => {
                 let Some(target) = map
                     .rooms
                     .get(id)
-                    .and_then(|room| map.room_target(*room, self.preferences.language))
+                    .and_then(|room| map.room_target(*room, None, self.preferences.language))
                 else {
                     return;
                 };
-                self.frame_target(&target);
-                self.selection = Selection::Room(target);
+                self.clear();
+                self.select_target(target, false);
             }
             CampusMapPlace::Unit { id } => {
                 // A unit mark is drawn only on the floor shown; one from a
@@ -250,18 +262,29 @@ impl Page {
                     return;
                 };
                 let floor = map.levels.get(&map.export.units[unit].level_id).copied();
-                if floor.is_none() || floor != self.floor {
+                if floor != self.floor {
                     return;
                 }
                 let Some((building, level)) = floor else {
                     return;
                 };
+                self.course = None;
+                self.targets.clear();
+                let record = &map.export.units[unit];
+                if let Some(room) = record.room_id.as_ref().and_then(|id| map.rooms.get(id)) {
+                    let hint = map.export.buildings[building].levels[level].name.clone();
+                    if let Some(target) =
+                        map.room_target(*room, Some(hint), self.preferences.language)
+                    {
+                        self.select_target(target, true);
+                    }
+                    return;
+                }
                 let picked = Selection::Unit {
                     unit,
                     building,
                     level,
                 };
-                // The full tap after the quick one finds it selected.
                 if self.selection == picked {
                     return;
                 }
@@ -276,7 +299,7 @@ impl Page {
                     if self.selection == picked {
                         return;
                     }
-                    self.selection = picked;
+                    self.clear();
                     let record = &map.export.buildings[building].entrances[entrance];
                     let floor = record
                         .level_id
@@ -292,6 +315,7 @@ impl Page {
                         let [lng, lat] = record.point;
                         self.reveal([lng, lat, lng, lat]);
                     }
+                    self.selection = picked;
                 }
             }
         }
@@ -301,31 +325,45 @@ impl Page {
     /// it would; with none near, only the position comes into view.
     fn locate(&mut self, at: &CampusMapPoint) {
         let position = [at.longitude, at.latitude];
+        self.clear();
         match self.map.building_tapped(position, LOCATE_REACH_M) {
-            Some(building) => self.pick_building(building),
+            Some(building) => self.pick_building(building, None),
             None => {
                 let rect = geometry::at_least(
                     [position[0], position[1], position[0], position[1]],
                     LOCATE_VIEW_M,
                 );
-                let floor = self.floor;
-                self.frame(rect, floor);
+                self.frame(rect, None);
             }
         }
     }
 
-    /// The person moved the camera: the building and floor follow the
-    /// focus rule over what they now see.
+    /// Only user navigation reaches the focus rule.
     fn camera(&mut self, camera: &CampusMapCamera) {
-        let corner = |at: &CampusMapPoint| [at.longitude, at.latitude];
-        if let Some(view) = Viewport::new([
-            corner(&camera.top_left),
-            corner(&camera.top_right),
-            corner(&camera.bottom_right),
-            corner(&camera.bottom_left),
-        ]) {
-            self.floor = self.map.focus(&view, self.floor);
+        if self.stacked {
+            return;
         }
+        let corner = |at: &CampusMapPoint| [at.longitude, at.latitude];
+        let Some(view) = Viewport::new(
+            [
+                corner(&camera.top_left),
+                corner(&camera.top_right),
+                corner(&camera.bottom_right),
+                corner(&camera.bottom_left),
+            ],
+            corner(&camera.center),
+        ) else {
+            return;
+        };
+        let next = self.map.focus(&view, self.floor);
+        if self.floor.is_none() && next.is_none() {
+            if let Some(building) = self.selected_building() {
+                if !self.map.in_view(&view, building) {
+                    self.clear();
+                }
+            }
+        }
+        self.set_floor(next);
     }
 
     /// A floor of the building shown; a stale pick of another building's
@@ -335,36 +373,26 @@ impl Page {
             return;
         };
         if self.floor.is_some_and(|(shown, _)| shown == building) {
-            self.floor = Some((building, level));
+            self.set_floor(Some((building, level)));
         }
     }
 
-    /// A tap on a named unit of the floor shown selects it. Elsewhere, a
-    /// tap on a building's footprint (or within [`TAP_SLOP_POINTS`] of one,
-    /// in metres at the map's scale there) selects the building, and a tap
-    /// on nothing closes the card, as in Apple Maps. `rooms_only` stops after
-    /// the unit (see [`CampusMapIntent::Tap`]). `level_id` is the floor the
-    /// shell drew under the finger: a tap on a floor the page has since left
-    /// changes nothing.
+    /// A confirmed single tap in the flat scene. Native symbol hits take priority.
     fn tap(
         &mut self,
         at: CampusMapPoint,
         level_id: Option<&str>,
         metres_per_point: f64,
-        rooms_only: bool,
+        mark: Option<CampusMapPlace>,
     ) {
-        let tapped = level_id.and_then(|id| self.map.levels.get(id).copied());
-        if tapped != self.floor {
+        if self.stacked || level_id != self.level_id() {
             return;
         }
-        if let Some((building, level)) = self.floor {
-            if let Some(unit) = self.map.unit_at(building, level, at) {
-                let id = self.map.export.units[unit].id.clone();
-                self.select(&CampusMapPlace::Unit { id });
-                return;
-            }
+        if let Some(place) = mark {
+            self.activate(&place, level_id);
+            return;
         }
-        if rooms_only {
+        if self.pick_unit_at(at) {
             return;
         }
         let slop = TAP_SLOP_POINTS * metres_per_point;
@@ -372,44 +400,172 @@ impl Page {
             let id = self.map.export.buildings[building].id.clone();
             self.select(&CampusMapPlace::Building { id });
         } else {
-            self.selection = Selection::None;
+            self.clear();
         }
     }
 
-    /// The floor of `building` the selected room is on, if the selection is
-    /// a room there.
-    fn room_floor(&self, building: usize) -> Option<usize> {
-        match &self.selection {
-            Selection::Unit {
-                building: owner,
-                level,
-                ..
-            } if *owner == building => Some(*level),
-            _ => self
-                .kept_room()
-                .filter(|target| target.building == building)
-                .and_then(|target| target.level),
+    fn stack_tap(&mut self, level_id: &str, hit: CampusMapStackHit) {
+        if !self.stacked || self.level_id() != Some(level_id) {
+            return;
+        }
+        match hit {
+            CampusMapStackHit::Label { unit_id } => {
+                self.select(&CampusMapPlace::Unit { id: unit_id })
+            }
+            CampusMapStackHit::Floor { point } if self.pick_unit_at(point) => {}
+            CampusMapStackHit::Ground { point } => {
+                let at = [point.longitude, point.latitude];
+                if let Some(building) = self.map.building_containing(at, false) {
+                    if self.floor.is_some_and(|(shown, _)| shown != building) {
+                        self.pick_building(building, None);
+                        return;
+                    }
+                }
+                self.clear();
+            }
+            _ => self.clear(),
         }
     }
 
-    // MARK: Scene
+    fn pick_unit_at(&mut self, at: CampusMapPoint) -> bool {
+        let Some(unit) = self.floor.and_then(|(b, l)| self.map.unit_at(b, l, at)) else {
+            return false;
+        };
+        let id = self.map.export.units[unit].id.clone();
+        self.select(&CampusMapPlace::Unit { id });
+        true
+    }
 
-    /// The room string's target or the searched room the card shows.
-    fn selected_target(&self) -> Option<&Target> {
-        match &self.selection {
-            Selection::Target(index) => self.targets.get(*index),
-            Selection::Room(target) => Some(target),
-            _ => None,
+    fn activate(&mut self, place: &CampusMapPlace, level_id: Option<&str>) {
+        if self.level_id() != level_id
+            || self.stacked && !matches!(place, CampusMapPlace::Unit { .. })
+        {
+            return;
         }
+        if let CampusMapPlace::Entrance { id } = place {
+            let Some(&(building, entrance)) = self.map.entrances.get(id) else {
+                return;
+            };
+            let record = &self.map.export.buildings[building].entrances[entrance];
+            if self.entrance_building() != Some(building)
+                || level_id.is_some() && record.level_id.as_deref() != level_id
+            {
+                return;
+            }
+        }
+        self.select(place);
+    }
+
+    fn stack(&mut self, on: bool) {
+        let Some((building, _)) = self.floor else {
+            return;
+        };
+        if on == self.stacked {
+            return;
+        }
+        self.stacked = on;
+        if on {
+            self.clear();
+        }
+        let bounds = match &self.selection {
+            Selection::Room(target) => target.focus,
+            Selection::Unit { unit, .. } => geometry::bounds(&self.map.export.units[*unit].polygon)
+                .unwrap_or_else(|| self.map.building_bounds(building)),
+            _ => self.map.building_bounds(building),
+        };
+        self.frame(bounds, self.floor);
+    }
+
+    pub(super) fn data_hash(&self) -> &str {
+        &self.map.hash
+    }
+
+    pub(super) fn search(&self, page: u64, query: &str) -> super::CampusMapSearch {
+        super::CampusMapSearch {
+            page,
+            data_hash: self.map.hash.clone(),
+            query: query.to_owned(),
+            results: search(&self.map, self.preferences.language, query),
+        }
+    }
+
+    fn level_id(&self) -> Option<&str> {
+        self.floor
+            .map(|(b, l)| self.map.export.buildings[b].levels[l].id.as_str())
+    }
+
+    fn selected_place(&self) -> Option<CampusMapPlace> {
+        Some(match &self.selection {
+            Selection::None => return None,
+            Selection::Room(target) => target.place.clone(),
+            Selection::Building(b) => CampusMapPlace::Building {
+                id: self.map.export.buildings[*b].id.clone(),
+            },
+            Selection::Unit { unit, .. } => CampusMapPlace::Unit {
+                id: self.map.export.units[*unit].id.clone(),
+            },
+            Selection::Entrance { building, entrance } => CampusMapPlace::Entrance {
+                id: self.map.export.buildings[*building].entrances[*entrance]
+                    .id
+                    .clone(),
+            },
+        })
+    }
+
+    /// Rebind only surviving IDs; export indexes never cross file versions.
+    pub(super) fn replace_map(&mut self, map: Arc<Map>) {
+        let place = self.selected_place();
+        let floor = self.level_id().map(str::to_owned);
+        let building = self
+            .entrance_building()
+            .map(|b| self.map.export.buildings[b].id.clone());
+        let course = self.course.take();
+        let framing = self.framing.clone();
+        self.map = map;
+        self.clear();
+        self.floor = building.and_then(|id| {
+            let b = *self.map.buildings.get(&id)?;
+            floor
+                .as_ref()
+                .and_then(|id| self.map.levels.get(id).copied())
+                .filter(|(owner, _)| *owner == b)
+                .or_else(|| self.map.street_level(b).map(|l| (b, l)))
+        });
+        if let Some(CampusMapPlace::Room { id }) = &place {
+            if let Some(target) = self.map.rooms.get(id).and_then(|r| {
+                self.map.room_target(
+                    *r,
+                    self.floor
+                        .map(|(b, l)| self.map.export.buildings[b].levels[l].name.clone()),
+                    self.preferences.language,
+                )
+            }) {
+                self.select_target(target, false);
+            }
+        } else if let Some(CampusMapPlace::Building { id }) = &place {
+            if let Some(&b) = self.map.buildings.get(id) {
+                self.selection = Selection::Building(b);
+            }
+        } else if let Some(place) = &place {
+            self.select(place);
+        }
+        if let Some(raw) = course {
+            let targets = self.map.locate(&raw, self.preferences.language);
+            if targets.len() > 1 && targets.iter().any(|t| Some(&t.place) == place.as_ref()) {
+                self.course = Some(raw);
+                self.targets = targets;
+            }
+        }
+        self.stacked &= self.floor.is_some();
+        self.framing = framing;
+        self.shown = None;
     }
 
     /// The building the card describes, never the camera's.
     fn selected_building(&self) -> Option<usize> {
         match &self.selection {
             Selection::None => None,
-            Selection::Target(_) | Selection::Room(_) => {
-                self.selected_target().map(|target| target.building)
-            }
+            Selection::Room(target) => Some(target.building),
             Selection::Building(building)
             | Selection::Unit { building, .. }
             | Selection::Entrance { building, .. } => Some(*building),
@@ -420,12 +576,8 @@ impl Page {
     fn highlighted(&self) -> Vec<usize> {
         match &self.selection {
             Selection::Unit { unit, .. } => vec![*unit],
-            Selection::Target(_) | Selection::Room(_) => self
-                .selected_target()
-                .map_or_else(Vec::new, |target| target.units.clone()),
-            _ => self
-                .kept_room()
-                .map_or_else(Vec::new, |target| target.units.clone()),
+            Selection::Room(target) => target.units.clone(),
+            _ => Vec::new(),
         }
     }
 
@@ -436,442 +588,6 @@ impl Page {
             .map(|(building, _)| building)
             .or_else(|| self.selected_building())
     }
-
-    /// The floor the selected room is on, while the picker lists its
-    /// building.
-    fn marked_level(&self) -> Option<usize> {
-        let (shown, _) = self.floor?;
-        self.room_floor(shown)
-    }
-
-    pub(super) fn render(&self, page: u64) -> CampusMapScene {
-        let map = &self.map;
-        let floor = self.floor;
-        let levels = floor.map_or_else(Vec::new, |(building, _)| {
-            let mut levels = map.level_models(building);
-            levels.reverse();
-            levels
-        });
-        let level_id =
-            floor.map(|(building, level)| map.export.buildings[building].levels[level].id.clone());
-        let marked_level_id = floor
-            .zip(self.marked_level())
-            .map(|((building, _), level)| map.export.buildings[building].levels[level].id.clone());
-        let mut layers = self.footprints();
-        layers.extend(self.floor_layers());
-        CampusMapScene {
-            page,
-            revision: self.revision,
-            layers,
-            marks: self.marks(),
-            levels,
-            level_id,
-            marked_level_id,
-            card: self.card(),
-            framing: self.framing.clone(),
-            attribution: map.export.attribution.clone(),
-        }
-    }
-
-    fn layer(id: impl Into<String>, role: CampusMapLayerRole) -> CampusMapLayer {
-        CampusMapLayer {
-            id: id.into(),
-            role,
-            polygons: Vec::new(),
-            lines: Vec::new(),
-            width_m: 0.0,
-        }
-    }
-
-    /// Every footprint; the building in focus, else the selection's,
-    /// stands out.
-    fn footprints(&self) -> Vec<CampusMapLayer> {
-        let emphasized = self.entrance_building();
-        let focus_id =
-            emphasized.map_or("none", |index| self.map.export.buildings[index].id.as_str());
-        let mut plain = Self::layer(
-            format!("footprints/{focus_id}"),
-            CampusMapLayerRole::Footprint,
-        );
-        let mut focused = Self::layer(
-            format!("focused-footprint/{focus_id}"),
-            CampusMapLayerRole::FocusedFootprint,
-        );
-        for (index, building) in self.map.export.buildings.iter().enumerate() {
-            let layer = if Some(index) == emphasized {
-                &mut focused
-            } else {
-                &mut plain
-            };
-            layer
-                .polygons
-                .extend(building.footprint.iter().map(polygon));
-        }
-        [plain, focused]
-            .into_iter()
-            .filter(|layer| !layer.polygons.is_empty())
-            .collect()
-    }
-
-    /// The floor shown: its outline, classrooms, detail lines under wall
-    /// lines, then the highlighted room over them.
-    fn floor_layers(&self) -> Vec<CampusMapLayer> {
-        let Some((building, level)) = self.floor else {
-            return Vec::new();
-        };
-        let map = &self.map;
-        let lit = self.highlighted();
-        let level = &map.export.buildings[building].levels[level];
-        let on_level = |index: &std::collections::HashMap<String, Vec<usize>>| {
-            index.get(&level.id).cloned().unwrap_or_default()
-        };
-        let units = on_level(&map.units_by_level);
-        let mut outline = Self::layer(
-            format!("outline/{}", level.id),
-            CampusMapLayerRole::LevelOutline,
-        );
-        outline.polygons = level.outline.iter().map(polygon).collect();
-        let highlighted_id = units
-            .iter()
-            .filter(|unit| lit.contains(unit))
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
-        // Every classroom, lit or not: the highlight is drawn over it, so a
-        // new selection replaces the highlight alone and the floor's
-        // classrooms stay drawn.
-        let mut classrooms = Self::layer(
-            format!("classrooms/{}", level.id),
-            CampusMapLayerRole::Classroom,
-        );
-        let mut highlight = Self::layer(
-            format!("highlight/{}/{}", level.id, highlighted_id),
-            CampusMapLayerRole::Highlight,
-        );
-        for unit in &units {
-            let shape = polygon(&map.export.units[*unit].polygon);
-            if map.export.units[*unit].category == UnitCategory::Classroom {
-                classrooms.polygons.push(shape.clone());
-            }
-            if lit.contains(unit) {
-                highlight.polygons.push(shape);
-            }
-        }
-        let linework = on_level(&map.linework_by_level);
-        let mut line_layers: Vec<CampusMapLayer> = Vec::new();
-        for tone in [LineTone::Detail, LineTone::Wall] {
-            let role = match tone {
-                LineTone::Detail => CampusMapLayerRole::DetailLine,
-                LineTone::Wall => CampusMapLayerRole::WallLine,
-            };
-            for index in linework.iter().copied() {
-                let source = &map.export.linework[index];
-                if source.tone != tone {
-                    continue;
-                }
-                let width = source.width_m;
-                let existing = line_layers.iter().position(|layer| {
-                    layer.role == role && layer.width_m.to_bits() == width.to_bits()
-                });
-                let layer = match existing {
-                    Some(index) => &mut line_layers[index],
-                    None => {
-                        let name = match tone {
-                            LineTone::Detail => "detail-lines",
-                            LineTone::Wall => "wall-lines",
-                        };
-                        let mut layer = Self::layer(
-                            format!("{name}/{}/{:016x}", level.id, width.to_bits()),
-                            role,
-                        );
-                        layer.width_m = width;
-                        let index = line_layers.len();
-                        line_layers.push(layer);
-                        &mut line_layers[index]
-                    }
-                };
-                layer.lines.extend(
-                    source
-                        .lines
-                        .iter()
-                        .map(|line| line.iter().copied().map(point).collect::<Vec<_>>()),
-                );
-            }
-        }
-        [outline, classrooms]
-            .into_iter()
-            .chain(line_layers)
-            .chain([highlight])
-            .filter(|layer| {
-                layer.role == CampusMapLayerRole::LevelOutline
-                    || !layer.polygons.is_empty()
-                    || !layer.lines.is_empty()
-            })
-            .collect()
-    }
-
-    /// Building names under everything, then room labels and amenities on
-    /// the floor shown, then the entrances: on the floor shown, or all of
-    /// them for a building without plans.
-    fn marks(&self) -> Vec<CampusMapMark> {
-        let map = &self.map;
-        let named_elsewhere = [
-            self.selected_building(),
-            self.floor.map(|(building, _)| building),
-        ];
-        let buildings = (0..map.export.buildings.len())
-            .filter(|building| !named_elsewhere.contains(&Some(*building)))
-            .map(|building| {
-                let record = &map.export.buildings[building];
-                CampusMapMark {
-                    id: format!("building/{}", record.id),
-                    point: point(record.center),
-                    kind: CampusMapMarkKind::Building {
-                        building_id: record.id.clone(),
-                        label: map.map_label(building, self.preferences.language),
-                    },
-                }
-            });
-        let mut plain = Vec::new();
-        let mut amenities = Vec::new();
-        let mut highlighted = Vec::new();
-        let selected = self.highlighted();
-        let level_id = self
-            .floor
-            .map(|(building, level)| map.export.buildings[building].levels[level].id.as_str());
-        if let Some(level_id) = level_id {
-            for index in map.units_by_level.get(level_id).into_iter().flatten() {
-                let unit = &map.export.units[*index];
-                let Some(label) = &unit.label else {
-                    continue;
-                };
-                let lit = selected.contains(index);
-                let mark = CampusMapMark {
-                    id: format!("unit/{}", unit.id),
-                    point: point(unit.center),
-                    kind: CampusMapMarkKind::Room {
-                        unit_id: unit.id.clone(),
-                        label: label.clone(),
-                        highlighted: lit,
-                    },
-                };
-                if lit {
-                    highlighted.push(mark);
-                } else {
-                    plain.push(mark);
-                }
-            }
-            for index in map.amenities_by_level.get(level_id).into_iter().flatten() {
-                let amenity = &map.export.amenities[*index];
-                amenities.push(CampusMapMark {
-                    id: format!("amenity/{}", amenity.id),
-                    point: point(amenity.point),
-                    kind: CampusMapMarkKind::Amenity {
-                        key: amenity.category.key().to_owned(),
-                        tone: amenity.category.tone(),
-                    },
-                });
-            }
-        }
-        let mut entrances = Vec::new();
-        if let Some(building) = self.entrance_building() {
-            for (index, entrance) in map.export.buildings[building].entrances.iter().enumerate() {
-                if level_id.is_some() && entrance.level_id.as_deref() != level_id {
-                    continue;
-                }
-                entrances.push(CampusMapMark {
-                    id: format!("entrance/{}", entrance.id),
-                    point: point(entrance.point),
-                    kind: CampusMapMarkKind::Entrance {
-                        entrance_id: entrance.id.clone(),
-                        name: entrance
-                            .name
-                            .as_ref()
-                            .and_then(|name| name.pick(self.preferences.language))
-                            .map(str::to_owned),
-                        selected: self.selection
-                            == Selection::Entrance {
-                                building,
-                                entrance: index,
-                            },
-                    },
-                });
-            }
-        }
-        buildings
-            .chain(plain)
-            .chain(amenities)
-            .chain(highlighted)
-            .chain(entrances)
-            .collect()
-    }
-
-    fn level_name(&self, building: usize, id: Option<&str>) -> Option<String> {
-        let (owner, level) = *self.map.levels.get(id?)?;
-        (owner == building).then(|| {
-            self.map.export.buildings[building].levels[level]
-                .name
-                .clone()
-        })
-    }
-
-    fn card(&self) -> Option<CampusMapCard> {
-        let building = self.selected_building()?;
-        let map = &self.map;
-        let language = self.preferences.language;
-        let record = &map.export.buildings[building];
-        let place = map.name(building, language);
-        let entrance_name = |index: usize| {
-            record.entrances[index]
-                .name
-                .as_ref()
-                .and_then(|name| name.pick(language))
-                .map(str::to_owned)
-        };
-        let (title, building_name, level_name) = match &self.selection {
-            Selection::None => return None,
-            Selection::Target(_) | Selection::Room(_) => {
-                let target = self.selected_target()?;
-                (
-                    target.label.clone(),
-                    target.building_name.clone(),
-                    target.level.map(|level| record.levels[level].name.clone()),
-                )
-            }
-            Selection::Building(_) => (place.clone(), place.clone(), None),
-            Selection::Unit { unit, level, .. } => (
-                map.export.units[*unit]
-                    .label
-                    .clone()
-                    .unwrap_or_else(|| place.clone()),
-                place.clone(),
-                Some(record.levels[*level].name.clone()),
-            ),
-            // An entrance is picked within its building's card.
-            Selection::Entrance { .. } => (place.clone(), place.clone(), None),
-        };
-        let chosen = match self.selection {
-            Selection::Entrance { entrance, .. } => Some(entrance),
-            _ => None,
-        };
-        let maps = self.preferences.maps;
-        let pin = |index: usize| {
-            let label = match entrance_name(index) {
-                Some(name) => format!("{place} {name}"),
-                None => place.clone(),
-            };
-            maps_url(maps, record.entrances[index].point, &label)
-        };
-        let kind = match self.selection {
-            Selection::Building(_) | Selection::Entrance { .. } => CampusMapCardKind::Building,
-            _ => CampusMapCardKind::Room,
-        };
-        let maps_url = match chosen {
-            Some(entrance) => pin(entrance),
-            None if record.entrances.is_empty() => maps_url(maps, record.center, &place),
-            None => pin(0),
-        };
-        let parent = (kind != CampusMapCardKind::Building).then(|| CampusMapPlace::Building {
-            id: record.id.clone(),
-        });
-        let entrances = if kind == CampusMapCardKind::Building {
-            record
-                .entrances
-                .iter()
-                .enumerate()
-                .map(|(index, entrance)| CampusMapEntranceRow {
-                    entrance_id: entrance.id.clone(),
-                    name: entrance_name(index),
-                    level_name: self.level_name(building, entrance.level_id.as_deref()),
-                    selected: chosen == Some(index),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // Every building asks for photos of its floors until its data is
-        // marked complete.
-        let photos =
-            kind == CampusMapCardKind::Building && !record.complete && super::photos::available();
-        let candidates = if self.targets.len() > 1 {
-            self.targets
-                .iter()
-                .enumerate()
-                .map(|(index, candidate)| CampusMapCandidate {
-                    label: candidate.label.clone(),
-                    building_name: candidate.building_name.clone(),
-                    chosen: self.selection == Selection::Target(index),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        Some(CampusMapCard {
-            title,
-            building_name,
-            campus: record.campus.clone(),
-            level_name,
-            building_only: self
-                .selected_target()
-                .is_some_and(|target| target.matched == Match::Building),
-            no_floor_plans: record.levels.is_empty(),
-            kind,
-            maps_url,
-            building: parent,
-            entrances,
-            photo_building_id: photos.then(|| record.id.clone()),
-            candidates,
-        })
-    }
-}
-
-/// A search box's answers: each place's title, building, campus and floor,
-/// and whether the plans show it.
-pub(super) fn search(
-    map: &Map,
-    language: ContentLanguage,
-    query: &str,
-) -> Vec<CampusMapSearchResult> {
-    map.search(query)
-        .into_iter()
-        .map(|found| match found {
-            Found::Building(building) => {
-                let record = &map.export.buildings[building];
-                let name = map.name(building, language);
-                CampusMapSearchResult {
-                    place: CampusMapPlace::Building {
-                        id: record.id.clone(),
-                    },
-                    title: name.clone(),
-                    building_name: name,
-                    campus: record.campus.clone(),
-                    level_name: None,
-                    no_floor_plan: record.levels.is_empty(),
-                }
-            }
-            Found::Room(room) => {
-                let record = &map.export.rooms[room];
-                let building = map.room_building(room);
-                let floor = map.room_level(room);
-                CampusMapSearchResult {
-                    place: CampusMapPlace::Room {
-                        id: record.id.clone(),
-                    },
-                    title: record.code.clone(),
-                    building_name: building
-                        .map(|index| map.name(index, language))
-                        .unwrap_or_default(),
-                    campus: building
-                        .map(|index| map.export.buildings[index].campus.clone())
-                        .unwrap_or_default(),
-                    level_name: floor.map(|(building, level)| {
-                        map.export.buildings[building].levels[level].name.clone()
-                    }),
-                    no_floor_plan: floor.is_none(),
-                }
-            }
-        })
-        .collect()
 }
 
 #[cfg(all(test, campus_map_export))]

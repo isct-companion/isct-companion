@@ -611,23 +611,24 @@ impl NativeBrowser {
                 .map_err(|_| "School presentation unavailable.")?;
             (
                 p.views
-                    .iter()
-                    .map(|(s, v)| (*s, v.id, p.covered.contains(&v.id), v.native.clone()))
+                    .values()
+                    .map(|v| (v.id, p.covered.contains(&v.id), v.native.clone()))
                     .collect::<Vec<_>>(),
                 p.visible,
                 p.bounds,
             )
         };
         // Drag diagnostics: which views are mounted, which one is shown.
+        #[cfg(all(target_os = "macos", feature = "dev-school-drag-diagnostics"))]
         log::info!(
             "[school-web] presentation visible={visible:?} views={:?}",
             views
                 .iter()
-                .map(|(site, id, covered, view)| (
-                    *site,
+                .map(|(id, covered, view)| (
+                    id.site,
                     id.generation,
                     view.window().label().to_owned(),
-                    visible == Some(*site) && !covered,
+                    visible == Some(id.site) && !covered,
                     *covered
                 ))
                 .collect::<Vec<_>>()
@@ -635,8 +636,8 @@ impl NativeBrowser {
         // A file panel answers a page the person can see.
         #[cfg(target_os = "macos")]
         self.end_file_panels(move |owner| Some(owner.site) != visible);
-        for (site, _, covered, view) in views {
-            if visible == Some(site) && !covered {
+        for (id, covered, view) in views {
+            if visible == Some(id.site) && !covered {
                 apply_bounds(&view, bounds)?;
                 view.show().map_err(|e| e.to_string())?;
                 let _ = view.set_focus();

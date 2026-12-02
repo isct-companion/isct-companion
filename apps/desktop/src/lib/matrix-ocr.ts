@@ -54,22 +54,50 @@ async function base64(blob: Blob): Promise<string> {
   return btoa(chunks.join(""));
 }
 
+// HEIF major brands (bytes 8-12 of the ftyp box), the set heic-to's `isHeic`
+// accepts. The check lives here because the macOS build carries no heic-to.
+const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "mif1", "msf1"]);
+
+async function isHeif(file: Blob): Promise<boolean> {
+  const brand = await file.slice(8, 12).arrayBuffer();
+  return HEIF_BRANDS.has(new TextDecoder().decode(brand));
+}
+
+/** HEIC to an upright JPEG with the codec this build's WebView offers.
+ * WKWebView decodes HEIC itself (WebKit 17, every supported macOS) and
+ * applies its orientation; WebView2 cannot, so only the Windows build carries
+ * heic-to (libheif in wasm). The branch is resolved at build time. */
+async function heicToJpeg(file: File): Promise<Blob> {
+  if (import.meta.env.ISCT_TARGET_OS === "windows") {
+    const { heicTo } = await import("heic-to/csp");
+    return heicTo({ blob: file, type: "image/jpeg", quality: 0.95 });
+  } else {
+    const photo = await createImageBitmap(file);
+    try {
+      const canvas = new OffscreenCanvas(photo.width, photo.height);
+      canvas.getContext("2d")!.drawImage(photo, 0, 0);
+      return await canvas.convertToBlob({ type: "image/jpeg", quality: 0.95 });
+    } finally {
+      photo.close();
+    }
+  }
+}
+
 /** HEIC conversion is a shell codec capability. Decode, orientation, alpha
  * compositing and both OCR working sizes belong to the Rust library. */
 export async function prepareMatrixImage(file: File): Promise<string> {
   if (!file.size || file.size > MAX_IMAGE_BYTES)
     throw new Error(t("matrixScan.chooseAValidImageSmaller"));
-  const { isHeic, heicTo } = await import("heic-to/csp");
   let input: Blob = file;
   let heic = false;
   try {
-    heic = await isHeic(file);
+    heic = await isHeif(file);
   } catch {
     throw new Error(t("matrixScan.cannotReadThisImageChoose"));
   }
   if (heic) {
     try {
-      input = await heicTo({ blob: file, type: "image/jpeg", quality: 0.95 });
+      input = await heicToJpeg(file);
     } catch {
       throw new Error(t("matrixScan.cannotDecodeThisHEICImage"));
     }

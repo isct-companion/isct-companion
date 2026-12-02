@@ -9,6 +9,9 @@ const _: () = assert!(
     "app-core's `demo` feature must match the desktop app's"
 );
 
+#[cfg(all(feature = "dev-school-drag-diagnostics", not(debug_assertions)))]
+compile_error!("the `dev-school-drag-diagnostics` feature is for debug builds only");
+
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use cloud::DesktopCloudService;

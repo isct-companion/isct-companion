@@ -42,6 +42,8 @@ public class IsctTokens {
     public static let heroChroma = 0.022 /** Upper bound; a muted course keeps its own lower chroma */
     public static let heroFade = 0.45 /** Share of the tint left at the card's bottom edge: a slight top-to-bottom fade, symmetric side to side */
     public static let heroLightness = 0.965
+    public static let mapContextFill = 0.14
+    public static let mapContextInk = 0.45
     public static let motionDurationBase = 0.2 /** Appear, collapse, a tag changing */
     public static let motionDurationFast = 0.15 /** Hover, press, small state */
     public static let motionDurationGuideTap = 1.6 /** Period of one tap-marker pulse in the OTP setup illustration. */
