@@ -210,10 +210,10 @@ fun CampusMapScreen(room: String?) {
             if (drawn != null && next.revision > drawn.revision) {
                 load = MapLoad.Ready(next)
                 // A place picked on the map, by search or by position ticks.
-                val picked = intent is CampusMapIntent.Activate || intent is CampusMapIntent.Tap || intent is CampusMapIntent.PlanTap || intent is CampusMapIntent.Select || intent is CampusMapIntent.Locate
+                val picked = intent is CampusMapIntent.Activate || intent is CampusMapIntent.Tap || intent is CampusMapIntent.StackTap || intent is CampusMapIntent.Select || intent is CampusMapIntent.Locate
                 if (picked && next.dataHash == hash && next.card != null && next.card != drawnBefore?.card) {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    if (intent !is CampusMapIntent.Tap && intent !is CampusMapIntent.PlanTap) endSearch()
+                    if (intent !is CampusMapIntent.Tap && intent !is CampusMapIntent.StackTap) endSearch()
                 }
             }
         }

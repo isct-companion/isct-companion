@@ -3,6 +3,7 @@ package app.isctcompanion.features.map
 import android.annotation.SuppressLint
 import android.graphics.PointF
 import android.graphics.RectF
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -88,7 +89,7 @@ internal class FloorPainter(private val view: MapView) {
                 touchPlan = if (current?.stacked == true && level != null && drawn != null &&
                     drawn.revision == current.revision && drawn.hash == current.dataHash && drawn.level == level
                 ) {
-                    drawn.plan?.hit(event.x, event.y, level) ?: CampusMapIntent.PlanTap(level, null, null)
+                    map?.let { CampusMapIntent.StackTap(level, drawn.hit(Offset(event.x, event.y), it)) }
                 } else null
                 doubleTap = false
             }

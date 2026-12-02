@@ -11,16 +11,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathHitTester
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import app.isct.design.IsctTokens
 import app.isctcompanion.core.CampusMapBounds
 import app.isctcompanion.core.CampusMapLevel
 import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapPolygon
 import app.isctcompanion.core.CampusMapScene
+import app.isctcompanion.core.CampusMapStackHit
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import org.maplibre.android.camera.CameraPosition
@@ -102,6 +105,25 @@ internal data class StackPicture(
     val revision: ULong, val hash: String, val level: String?,
     val floors: List<FloorPlate>, val ground: List<Path>, val plan: StackFloorPlan.Projected?,
 ) {
+    // Text bounds are published with this picture by the Canvas that measured them.
+    val captions = mutableListOf<RectF>()
+
+    fun hit(at: Offset, map: MapLibreMap): CampusMapStackHit {
+        val tester = PathHitTester()
+        fun covers(path: Path): Boolean {
+            if (!path.getBounds().contains(at)) return false
+            tester.updatePath(path)
+            return at in tester
+        }
+        val onFloor = floors.firstOrNull { it.selected }?.paths.orEmpty().any(::covers)
+        plan?.hit(at.x, at.y, onFloor)?.let { return it }
+        if (onFloor || captions.any { it.contains(at.x, at.y) } || ground.any(::covers) ||
+            floors.any { !it.selected && it.paths.any(::covers) }
+        ) return CampusMapStackHit.Covered
+        val point = map.projection.fromScreenLocation(PointF(at.x, at.y))
+        return CampusMapStackHit.Ground(CampusMapPoint(point.latitude, point.longitude))
+    }
+
     companion object {
         fun project(scene: CampusMapScene, map: MapLibreMap, height: Int, visible: RectF, plan: StackFloorPlan?, density: Float, fontPx: Float): StackPicture? {
             val sight = Sight(map, map.cameraPosition.target ?: return null, height)
@@ -142,20 +164,22 @@ internal fun StackDrawing(picture: StackPicture?, onDrawn: (StackPicture) -> Uni
     Canvas(Modifier.fillMaxSize()) {
         val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = fontSize.toPx() }
+        picture.captions.clear()
         for (floor in picture.floors) {
             if (floor.street) for (path in picture.ground) {
-                drawPath(path, colors.bg.copy(alpha = 0.35f))
-                drawPath(path, colors.line, style = Stroke(width = 1.dp.toPx()))
+                drawPath(path, colors.bg.copy(alpha = IsctTokens.mapContextFill.toFloat()))
+                drawPath(path, colors.line.copy(alpha = IsctTokens.mapContextInk.toFloat()), style = Stroke(width = 1.dp.toPx()))
             }
-            val edge = if (floor.selected || floor.street) colors.accent else colors.muted
-            for (path in floor.paths) {
-                drawPath(path, colors.surface.copy(alpha = if (floor.selected) 0.8f else 0.25f))
+            val edge = if (floor.selected) colors.accent else colors.muted.copy(alpha = IsctTokens.mapContextInk.toFloat())
+            if (!floor.selected || picture.plan == null) for (path in floor.paths) {
+                drawPath(path, colors.surface.copy(alpha = if (floor.selected) 1f else IsctTokens.mapContextFill.toFloat()))
                 drawPath(path, edge, style = Stroke(width = 1.dp.toPx(), pathEffect = if (floor.dashed) dash else null))
             }
             floor.label?.let { at ->
                 text.color = edge.toArgb()
                 val title = if (floor.entered) "${floor.title} · $entrance" else floor.title
                 drawContext.canvas.nativeCanvas.drawText(title, at.x, at.y, text)
+                picture.captions.add(RectF(at.x, at.y + text.ascent(), at.x + text.measureText(title), at.y + text.descent()))
             }
         }
         picture.plan?.draw(drawContext.canvas.nativeCanvas, colors, density, fontSize.toPx())

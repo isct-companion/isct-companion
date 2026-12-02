@@ -8,6 +8,7 @@ final class StackFloorPlan {
     let layer = CALayer()
     private let corners: [CampusMapPoint]
     private let size: CGSize
+    private var outlinePen: CAShapeLayer?
     private var pens: [(CAShapeLayer, CGFloat, CGFloat)] = []
     let labelLayer = CALayer()
     private let bounds: CampusMapBounds
@@ -59,8 +60,8 @@ final class StackFloorPlan {
             for p in line.dropFirst() { path.addLine(to: point(p)) }
             if closed { path.closeSubpath() }
         }
-        func add(_ polygons: [CampusMapPolygon], _ lines: [[CampusMapPoint]], fill: UIColor?,
-                 ink: UIColor, width: CGFloat, minimum: CGFloat) {
+        @discardableResult func add(_ polygons: [CampusMapPolygon], _ lines: [[CampusMapPoint]], fill: UIColor?,
+                 ink: UIColor, width: CGFloat, minimum: CGFloat) -> CAShapeLayer {
             let path = CGMutablePath()
             for polygon in polygons { for ring in polygon.rings { append(ring, to: path, closed: true) } }
             for line in lines { append(line, to: path, closed: false) }
@@ -72,9 +73,10 @@ final class StackFloorPlan {
             shape.lineJoin = .round
             layer.addSublayer(shape)
             pens.append((shape, width, minimum))
+            return shape
         }
         let color = { (role: Color) in UIColor(role).resolvedColor(with: traits) }
-        add(outline, [], fill: color(Theme.surface), ink: color(Theme.accent), width: 0, minimum: 1)
+        outlinePen = add(outline, [], fill: color(Theme.surface), ink: color(Theme.accent), width: 0, minimum: 1)
         for group in plan.layers {
             switch group.role {
             case .classroom:
@@ -92,19 +94,20 @@ final class StackFloorPlan {
     }
 
     /// Invert the displayed floor plane, including its height and perspective.
-    func hit(_ at: CGPoint, in parent: CALayer, level: String) -> CampusMapIntent? {
+    func hit(_ at: CGPoint, in parent: CALayer, onFloor: Bool) -> CampusMapStackHit? {
         guard !layer.isHidden else { return nil }
         for (mark, text, _) in labels where !text.isHidden && text.frame.contains(at) {
             if case let .room(id, _, _) = mark.kind {
-                return .planTap(levelId: level, point: mark.point, unitId: id)
+                return .label(unitId: id)
             }
         }
+        guard onFloor else { return nil }
         let local = layer.convert(at, from: parent)
         guard local.x.isFinite, local.y.isFinite else { return nil }
         let point = CampusMapPoint(
             latitude: bounds.north - local.y / size.height * (bounds.north - bounds.south),
             longitude: bounds.west + local.x / size.width * (bounds.east - bounds.west))
-        return .planTap(levelId: level, point: point, unitId: nil)
+        return .floor(point: point)
     }
 
     /// Core Animation accepts a projective matrix, but has no four-point
@@ -145,6 +148,7 @@ final class StackFloorPlan {
             text.isHidden = false
         }
         let scale = hypot(b.x - a.x, b.y - a.y) / size.width
+        if height < 0 { outlinePen?.lineDashPattern = [NSNumber(value: 4 / scale), NSNumber(value: 3 / scale)] }
         for (pen, width, minimum) in pens { pen.lineWidth = max(width, minimum / scale) }
     }
 }

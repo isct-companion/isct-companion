@@ -1,12 +1,13 @@
 package app.isctcompanion.features.map
 
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.ui.graphics.toArgb
-import app.isctcompanion.core.CampusMapIntent
+import app.isctcompanion.core.CampusMapStackHit
 import app.isctcompanion.core.CampusMapMark
 import app.isctcompanion.core.CampusMapFloorPlan
 import app.isctcompanion.core.CampusMapLayerRole
@@ -68,7 +69,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         val matrix = Matrix()
         if (!matrix.setPolyToPoly(rectangle, 0, pixels, 0, 4)) return null
         val scale = hypot(pixels[2] - pixels[0], pixels[3] - pixels[1]) / width
-        return Projected(matrix, scale, visibleLabels(matrix, viewport, density, fontPx))
+        return Projected(matrix, scale, altitude < 0, visibleLabels(matrix, viewport, density, fontPx))
     }
 
     private fun visibleLabels(matrix: Matrix, viewport: RectF, density: Float, fontPx: Float): List<Label> {
@@ -90,17 +91,18 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         return visible
     }
 
-    inner class Projected(private val matrix: Matrix, private val scale: Float, val labels: List<Label>) {
-        fun hit(x: Float, y: Float, level: String): CampusMapIntent? {
+    inner class Projected(private val matrix: Matrix, private val scale: Float, private val underground: Boolean, val labels: List<Label>) {
+        fun hit(x: Float, y: Float, onFloor: Boolean): CampusMapStackHit? {
             val mark = labels.firstOrNull { it.box.contains(x, y) }?.mark
-            if (mark != null) return CampusMapIntent.PlanTap(level, mark.point, (mark.kind as CampusMapMarkKind.Room).unitId)
+            if (mark != null) return CampusMapStackHit.Label((mark.kind as CampusMapMarkKind.Room).unitId)
+            if (!onFloor) return null
             val inverse = Matrix()
             if (!matrix.invert(inverse)) return null
             val local = floatArrayOf(x, y)
             inverse.mapPoints(local)
             if (!local.all { it.isFinite() }) return null
             val point = CampusMapPoint(bounds.north - local[1] / NORTH_METRES, bounds.west + local[0] / east)
-            return CampusMapIntent.PlanTap(level, point, null)
+            return CampusMapStackHit.Floor(point)
         }
 
         fun draw(canvas: Canvas, colors: Palette, density: Float, fontPx: Float) {
@@ -127,6 +129,8 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
                     CampusMapLayerRole.DETAIL_LINE -> colors.muted to 0.35f
                     else -> continue
                 }
+                ink.pathEffect = if (underground && group.role == CampusMapLayerRole.LEVEL_OUTLINE)
+                    DashPathEffect(floatArrayOf(4 * density / scale, 3 * density / scale), 0f) else null
                 ink.style = Paint.Style.STROKE
                 ink.strokeWidth = maxOf(group.width, minimum * density / scale)
                 ink.color = edge.toArgb()

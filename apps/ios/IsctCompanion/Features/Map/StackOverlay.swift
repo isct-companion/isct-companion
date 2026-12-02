@@ -1,4 +1,5 @@
 import IsctCore
+import IsctWidgets
 import MapKit
 import SwiftUI
 
@@ -12,10 +13,27 @@ final class StackOverlayView: UIView {
     private var drawnHighlight: String?
     var activate: (String, String) -> Void = { _, _ in }
 
+    // The same even-odd paths that UIKit last painted, including courtyard holes.
+    private var activePaths: [UIBezierPath] = []
+    private var coveredPaths: [UIBezierPath] = []
+    private var paintedRevision: UInt64?
+
     func hit(_ at: CGPoint) -> CampusMapIntent? {
-        guard let drawnFloor, !isHidden else { return nil }
-        return drawing?.hit(at, in: layer, level: drawnFloor) ?? .planTap(levelId: drawnFloor, point: nil, unitId: nil)
+        guard let map, let scene, let drawnFloor, !isHidden, paintedRevision == scene.revision else { return nil }
+        let onFloor = activePaths.contains { $0.contains(at) }
+        let hit: CampusMapStackHit
+        if let room = drawing?.hit(at, in: layer, onFloor: onFloor) {
+            hit = room
+        } else if onFloor || coveredPaths.contains(where: { $0.contains(at) }) {
+            hit = .covered
+        } else {
+            let coordinate = map.convert(at, toCoordinateFrom: self)
+            guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
+            hit = .ground(point: CampusMapPoint(latitude: coordinate.latitude, longitude: coordinate.longitude))
+        }
+        return .stackTap(levelId: drawnFloor, hit: hit)
     }
+    private var visibleMap = CGRect.zero
     private var drawnTraits: UITraitCollection?
 
     func invalidatePlanAppearance() { drawnTraits = nil }
@@ -36,12 +54,16 @@ final class StackOverlayView: UIView {
     func show(_ scene: CampusMapScene?, on map: MKMapView, visible: CGRect) {
         self.scene = scene
         self.map = map
+        visibleMap = convert(visible, from: map)
         isHidden = scene?.stacked != true
         guard !isHidden, let scene else {
             drawing?.layer.removeFromSuperlayer()
             drawing?.labelLayer.removeFromSuperlayer()
             drawing = nil
             accessibilityElements = nil
+            paintedRevision = nil
+            activePaths.removeAll()
+            coveredPaths.removeAll()
             drawnFloor = nil
             return
         }
@@ -68,20 +90,26 @@ final class StackOverlayView: UIView {
                 drawnHash = scene.dataHash
                 drawnTraits = traitCollection
             }
-            if let sight = StackSight(map: map, in: self) {
-                drawing?.place(using: sight, height: floor.baseM, in: convert(visible, from: map))
-                accessibilityElements = drawing?.visibleElements
-            }
         }
         setNeedsDisplay()
     }
 
     override func draw(_ rect: CGRect) {
+        paintedRevision = nil
+        activePaths.removeAll(keepingCapacity: true)
+        coveredPaths.removeAll(keepingCapacity: true)
         guard let map, let scene, let sight = StackSight(map: map, in: self) else { return }
+        if let level = scene.levels.first(where: { $0.id == drawnFloor }), let drawing {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            drawing.place(using: sight, height: level.baseM, in: visibleMap)
+            CATransaction.commit()
+            accessibilityElements = drawing.visibleElements
+        }
         let color = { (role: Color) in UIColor(role).resolvedColor(with: self.traitCollection) }
         let entrance = t("campusMap.entrance")
         let font = UIFont.preferredFont(forTextStyle: .caption2)
-        func plate(_ polygons: [CampusMapPolygon], height: Double, fill: UIColor, edge: UIColor, dashed: Bool) -> CGPoint? {
+        func plate(_ polygons: [CampusMapPolygon], height: Double, fill: UIColor, edge: UIColor, dashed: Bool, selected: Bool = false) -> CGPoint? {
             var label: CGPoint?
             for polygon in polygons {
                 let path = UIBezierPath()
@@ -96,6 +124,8 @@ final class StackOverlayView: UIView {
                         label = right
                     }
                 }
+                if selected { activePaths.append(path) } else { coveredPaths.append(path) }
+                if selected, let drawing, !drawing.layer.isHidden { continue }
                 fill.setFill()
                 path.fill()
                 edge.setStroke()
@@ -106,18 +136,21 @@ final class StackOverlayView: UIView {
         }
         for level in scene.levels.reversed() {
             if level.street {
-                _ = plate(scene.stackGround, height: 0, fill: color(Theme.bg).withAlphaComponent(0.35),
-                          edge: color(Theme.line), dashed: false)
+                _ = plate(scene.stackGround, height: 0, fill: color(Theme.bg).withAlphaComponent(IsctTokens.mapContextFill),
+                          edge: color(Theme.line).withAlphaComponent(IsctTokens.mapContextInk), dashed: false)
             }
             let selected = level.id == scene.levelId
-            let edge = color(selected || level.street ? Theme.accent : Theme.muted)
-            let at = plate(level.outline, height: level.baseM, fill: color(Theme.surface).withAlphaComponent(selected ? 0.8 : 0.25),
-                           edge: edge, dashed: !level.hasPlan || level.baseM < 0)
+            let edge = selected ? color(Theme.accent) : color(Theme.muted).withAlphaComponent(IsctTokens.mapContextInk)
+            let at = plate(level.outline, height: level.baseM, fill: color(Theme.surface).withAlphaComponent(selected ? 1 : IsctTokens.mapContextFill),
+                           edge: edge, dashed: !level.hasPlan || level.baseM < 0, selected: selected)
             if let at {
                 let name = level.entered ? "\(level.name) · \(entrance)" : level.name
-                (name as NSString).draw(at: at, withAttributes: [.font: font, .foregroundColor: edge])
+                let text = NSAttributedString(string: name, attributes: [.font: font, .foregroundColor: edge])
+                text.draw(at: at)
+                coveredPaths.append(UIBezierPath(rect: CGRect(origin: at, size: text.size())))
             }
         }
+        paintedRevision = scene.revision
     }
 }
 

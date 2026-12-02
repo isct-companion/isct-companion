@@ -9,7 +9,7 @@ use super::{
     CampusMapCamera, CampusMapCandidate, CampusMapCard, CampusMapCardKind, CampusMapEntranceRow,
     CampusMapFraming, CampusMapIntent, CampusMapLayer, CampusMapLayerRole, CampusMapMark,
     CampusMapMarkKind, CampusMapPlace, CampusMapPoint, CampusMapPolygon, CampusMapScene,
-    CampusMapSearchResult,
+    CampusMapSearchResult, CampusMapStackHit,
 };
 use crate::locale::ContentLanguage;
 use std::sync::Arc;
@@ -119,19 +119,7 @@ impl Page {
                 metres_per_point,
                 mark,
             } => self.tap(point, level_id.as_deref(), metres_per_point, mark),
-            CampusMapIntent::PlanTap {
-                level_id,
-                point,
-                unit_id,
-            } => {
-                if self.stacked && self.level_id() == Some(&level_id) {
-                    if let Some(id) = unit_id {
-                        self.select(&CampusMapPlace::Unit { id });
-                    } else if !point.is_some_and(|at| self.pick_unit_at(at)) {
-                        self.clear();
-                    }
-                }
-            }
+            CampusMapIntent::StackTap { level_id, hit } => self.stack_tap(&level_id, hit),
             CampusMapIntent::Activate { place, level_id } => {
                 self.activate(&place, level_id.as_deref())
             }
@@ -413,6 +401,29 @@ impl Page {
             self.select(&CampusMapPlace::Building { id });
         } else {
             self.clear();
+        }
+    }
+
+    fn stack_tap(&mut self, level_id: &str, hit: CampusMapStackHit) {
+        if !self.stacked || self.level_id() != Some(level_id) {
+            return;
+        }
+        match hit {
+            CampusMapStackHit::Label { unit_id } => {
+                self.select(&CampusMapPlace::Unit { id: unit_id })
+            }
+            CampusMapStackHit::Floor { point } if self.pick_unit_at(point) => {}
+            CampusMapStackHit::Ground { point } => {
+                let at = [point.longitude, point.latitude];
+                if let Some(building) = self.map.building_containing(at, false) {
+                    if self.floor.is_some_and(|(shown, _)| shown != building) {
+                        self.pick_building(building, None);
+                        return;
+                    }
+                }
+                self.clear();
+            }
+            _ => self.clear(),
         }
     }
 

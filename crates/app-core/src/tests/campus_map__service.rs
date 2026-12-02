@@ -145,12 +145,18 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
                 .unwrap()
                 .is_none());
         }
-        let tap = |point, unit_id| CampusMapIntent::PlanTap {
+        let tap = |hit| CampusMapIntent::StackTap {
             level_id: level_id.clone(),
-            point,
-            unit_id,
+            hit,
         };
-        let mut picked = send(service, &overview, tap(Some(label.1), None));
+        let floor = |point| CampusMapStackHit::Floor { point };
+        let ground = |latitude, longitude| CampusMapStackHit::Ground {
+            point: CampusMapPoint {
+                latitude,
+                longitude,
+            },
+        };
+        let mut picked = send(service, &overview, tap(floor(label.1)));
         assert_eq!(picked.card, course.card);
         assert!(picked.stacked);
         assert!(picked
@@ -165,16 +171,21 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             longitude: 139.6825708,
         };
         for (blank, pick) in [
-            (Some(lower_room), tap(Some(label.1), Some(label.0.clone()))),
             (
-                None,
+                floor(lower_room),
+                tap(CampusMapStackHit::Label {
+                    unit_id: label.0.clone(),
+                }),
+            ),
+            (
+                CampusMapStackHit::Covered,
                 CampusMapIntent::Activate {
                     place: CampusMapPlace::Unit { id: label.0 },
                     level_id: Some(level_id.clone()),
                 },
             ),
         ] {
-            let cleared = send(service, &picked, tap(blank, None));
+            let cleared = send(service, &picked, tap(blank));
             assert!(cleared.stacked && cleared.card.is_none());
             picked = send(service, &cleared, pick);
             assert!(picked.stacked && picked.card == course.card);
@@ -184,15 +195,43 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         assert_eq!(flat.level_id, course.level_id);
         assert!(!flat.stacked);
         let overview = send(service, &flat, CampusMapIntent::Stack { on: true });
-        let another = send(
+        // Only exposed ground can switch buildings. W2 is drawn at this published centre.
+        let w2 = ground(35.6046243, 139.6825825);
+        let another = send(service, &overview, tap(w2.clone()));
+        assert!(another.stacked);
+        assert_eq!(
+            another.card.as_ref().unwrap().kind,
+            CampusMapCardKind::Building
+        );
+        assert_eq!(
+            another.level_id.as_ref(),
+            another
+                .levels
+                .iter()
+                .find(|level| level.street)
+                .map(|level| &level.id)
+        );
+        assert_eq!(
+            service
+                .send(another.page, &another.data_hash, tap(w2.clone()))
+                .unwrap(),
+            None
+        );
+        let on_w2 = |hit| CampusMapIntent::StackTap {
+            level_id: another.level_id.clone().unwrap(),
+            hit,
+        };
+        let same = send(service, &another, on_w2(w2));
+        assert!(same.stacked && same.card.is_none() && same.level_id == another.level_id);
+        let by_search = send(
             service,
-            &overview,
+            &same,
             CampusMapIntent::Select {
-                place: find(service, browse.page, "W2"),
+                place: find(service, same.page, "W2"),
             },
         );
-        assert!(another.stacked);
-        let searched = send(service, &another, CampusMapIntent::Select { place: room });
+        assert!(by_search.stacked && by_search.card == another.card);
+        let searched = send(service, &by_search, CampusMapIntent::Select { place: room });
         assert_eq!(searched.card, course.card);
         assert!(searched.stacked);
         let street = searched.levels.iter().find(|l| l.street).unwrap();
@@ -205,7 +244,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         );
         assert!(changed.stacked && changed.card.is_none() && changed.marked_level_id.is_none());
         assert!(service
-            .send(changed.page, &changed.data_hash, tap(Some(label.1), None))
+            .send(changed.page, &changed.data_hash, tap(floor(label.1)))
             .unwrap()
             .is_none());
 
@@ -249,8 +288,9 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         let no_plan = send(
             service,
             &overview,
-            CampusMapIntent::Select {
-                place: find(service, course.page, "サークル棟2"),
+            CampusMapIntent::StackTap {
+                level_id: overview.level_id.clone().unwrap(),
+                hit: ground(35.6062837, 139.6834866), // サークル棟2, without floor plans.
             },
         );
         assert!(no_plan.card.unwrap().no_floor_plans);

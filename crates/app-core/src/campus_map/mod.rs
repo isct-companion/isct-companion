@@ -133,6 +133,21 @@ pub enum CampusMapPlace {
     },
 }
 
+/// The surface visible under one confirmed overview tap. Point coordinates
+/// belong to that surface (the selected floor or the exposed ground).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CampusMapStackHit {
+    Label { unit_id: String },
+    Floor { point: CampusMapPoint },
+    Ground { point: CampusMapPoint },
+    Covered,
+}
+
 /// What the person did on the map page.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -158,13 +173,9 @@ pub enum CampusMapIntent {
         metres_per_point: f64,
         mark: Option<CampusMapPlace>,
     },
-    /// A confirmed tap mapped back onto the displayed overview floor. A visible
-    /// room label takes precedence over the polygon under its text.
-    PlanTap {
+    StackTap {
         level_id: String,
-        /// None when the displayed floor lies outside the camera projection.
-        point: Option<CampusMapPoint>,
-        unit_id: Option<String>,
+        hit: CampusMapStackHit,
     },
     /// Activated a visible map symbol with a screen reader.
     Activate {

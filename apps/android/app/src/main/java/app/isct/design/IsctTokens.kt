@@ -43,6 +43,8 @@ object IsctTokens {
   val heroChroma = 0.022
   val heroFade = 0.45
   val heroLightness = 0.965
+  val mapContextFill = 0.14
+  val mapContextInk = 0.45
   val motionDurationBase = 200
   val motionDurationFast = 150
   val motionDurationGuideTap = 1600
