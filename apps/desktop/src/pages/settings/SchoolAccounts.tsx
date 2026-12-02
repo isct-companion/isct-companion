@@ -245,7 +245,7 @@ function MatrixEditor({
           resetRef={resetScanInput}
           disabled={recognizing || disabled || cameraOpen}
           onChange={(file) => void recognize(file ?? undefined)}
-          accept="image/*,.heic,.heif"
+          accept="image/png,image/jpeg,image/webp,.heic,.heif"
         >
           {(props) => (
             // The label itself shows the progress, so it stays readable

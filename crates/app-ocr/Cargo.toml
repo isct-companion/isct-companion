@@ -41,7 +41,7 @@ thiserror = "2"
 [target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", all(target_os = "android", target_arch = "aarch64")))'.dependencies]
 # SIMD (SSE4.1/AVX2/NEON) resampling of the camera planes on every frame.
 fast_image_resize = { version = "=6.1.0", optional = true }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"], optional = true }
 imageproc = { version = "0.27", default-features = false, optional = true }
 # Same version and features imageproc already pulls in: no new crate.
 nalgebra = { version = "0.35", default-features = false, features = ["std"], optional = true }
