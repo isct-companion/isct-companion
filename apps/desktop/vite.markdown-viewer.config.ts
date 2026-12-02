@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { woff2Only } from "../../scripts/desktop/woff2-only.mjs";
 
 /**
  * Builds the read-only Markdown page the Android and iOS apps bundle
@@ -9,8 +10,7 @@ import { defineConfig, type Plugin } from "vite";
  * output is committed so the app builds need no Node.
  *
  * The script is a classic one (iife), which a page loaded from a file URL can
- * run on iOS, and KaTeX's fonts are inlined as WOFF2 only, which every
- * supported WebView reads; the WOFF and TTF copies are dropped.
+ * run on iOS, and KaTeX's fonts are inlined as WOFF2 only (`woff2Only`).
  */
 // The staleness test builds into a scratch folder to compare with the commit.
 const outDir =
@@ -47,18 +47,6 @@ const page = `<!doctype html>
 </html>
 `;
 
-const woff2Only: Plugin = {
-  name: "katex-woff2-only",
-  enforce: "pre",
-  transform(code, id) {
-    if (!/katex(\.min)?\.css$/.test(id.split("?")[0])) return;
-    return code.replace(
-      /,\s*url\([^)]+\.(?:woff|ttf)\)\s*format\("(?:woff|truetype)"\)/g,
-      "",
-    );
-  },
-};
-
 const html: Plugin = {
   name: "markdown-viewer-page",
   generateBundle() {
@@ -78,7 +66,8 @@ export default defineConfig({
   mode: "production",
   resolve: { conditions: ["module", "browser", "production"] },
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
-  plugins: [woff2Only, html],
+  css: { postcss: { plugins: [woff2Only] } },
+  plugins: [html],
   build: {
     outDir,
     emptyOutDir: true,

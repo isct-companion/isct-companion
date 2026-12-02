@@ -163,14 +163,26 @@
 .lmsPdfPassword { display: grid; gap: var(--space-row-gap); width: min(100%, 320px); margin: var(--space-card) auto; }
 .lmsPdfPassword > p { margin: 0; color: var(--muted); }
 .lmsPdfPassword > p[role=alert] { color: var(--danger); }
-/* position: relative bounds pdf.js's absolutely positioned text layer
-   (pdf_viewer.css .textLayer, inset: 0) to its page. The page is paper, so
-   it stays white in dark mode. Pages sit one document padding apart; a page
-   the reader jumps to (go to page, find) clears the sticky search bar above. */
+/* position: relative bounds the absolutely positioned text layer to its page.
+   The page is paper, so it stays white in dark mode. Pages sit one document
+   padding apart; a page the reader jumps to (go to page, find) clears the
+   sticky search bar above. */
 .lmsPdfPage { position: relative; width: 100%; margin: 0 0 var(--space-gutter); background: white; box-shadow: var(--shadow); contain: layout paint; scroll-margin-top: 65px; }
 .lmsPdfPaper { position: absolute; inset: 0; }
 .lmsPdfPage canvas { display: block; width: 100%; height: 100%; object-fit: contain; background: white; }
-.lmsPdfPage .textLayer { inset: 0; --scale-round-x: 1px; --scale-round-y: 1px; }
+/* pdf.js TextLayer: transparent text over the canvas, so it can be selected
+   and copied. Ported from pdfjs-dist 6.5.438 web/pdf_viewer.css (.textLayer;
+   Copyright 2014 Mozilla Foundation, Apache-2.0, see THIRD_PARTY_NOTICES.md),
+   keeping only the rules for what TextLayer itself renders: spans and line
+   breaks. The viewer-only classes (find highlights, marked content,
+   endOfContent, editor modes, role="img" figures) are left out, and the
+   selection takes the accent token instead of the system accent. TextLayer
+   sets each span's --font-height, --scale-x and --rotate; PdfDocument sets
+   --total-scale-factor. */
+.lmsPdfText { color-scheme: only light; position: absolute; text-align: initial; inset: 0; overflow: clip; opacity: 1; line-height: 1; letter-spacing: normal; word-spacing: normal; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.lmsPdfText > :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; -webkit-user-select: text; user-select: text; z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.lmsPdfText ::selection { background: color-mix(in srgb, var(--accent) 50%, transparent); color: transparent; }
+.lmsPdfText br::selection { background: transparent; }
 
 /* ---------- Markdown (course files, past exams; notes add their own rules in lms.css) ---------- */
 .lmsMarkdownDocument { flex: 1; min-height: 0; overflow: auto; background: var(--surface); }

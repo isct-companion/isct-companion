@@ -558,6 +558,17 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## pdf.js 6.5.438 (ported CSS)
+
+The `.lmsPdfText` rules in `apps/desktop/src/components/files/reader.css` are
+copied from pdf.js (`pdfjs-dist` 6.5.438, `web/pdf_viewer.css`,
+<https://github.com/mozilla/pdf.js>). They were modified: only the
+`.textLayer` rules for the spans and line breaks that pdf.js's `TextLayer`
+renders are kept, renamed, with the nested rules flattened and the selection
+colour taken from the app's accent. The file's header reads `Copyright 2014
+Mozilla Foundation`, and pdf.js is distributed under the Apache License,
+Version 2.0, whose text is reproduced in the OpenCV section above.
+
 ## Work Sans (outlined lettering)
 
 The ScienceTokyoExam credit on the past-exams page

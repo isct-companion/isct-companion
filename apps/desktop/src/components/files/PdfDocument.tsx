@@ -10,7 +10,6 @@ import {
   type PDFDocumentProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import "pdfjs-dist/web/pdf_viewer.css";
 import "./reader.css";
 import { t } from "../../i18n";
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -143,7 +142,7 @@ function PdfPage({
       ) : (
         <>
           <div ref={paper} className="lmsPdfPaper" />
-          <div ref={text} className="textLayer" />
+          <div ref={text} className="lmsPdfText" />
         </>
       )}
     </div>
