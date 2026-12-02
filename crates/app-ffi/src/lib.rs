@@ -31,10 +31,11 @@ pub mod types {
     include!(concat!(env!("OUT_DIR"), "/contracts.rs"));
 }
 pub use campus_print::{
-    campus_print_selection, campus_printer_capabilities, CampusPrintColor, CampusPrintDocument,
-    CampusPrintJob, CampusPrintMedia, CampusPrintMessage, CampusPrintPaper, CampusPrintProgress,
-    CampusPrintReport, CampusPrintSelection, CampusPrintSides, CampusPrinterCapabilities,
-    CampusPrinterState, NativePrintSource,
+    campus_print_image_layout, campus_print_is_pdf, campus_print_selection,
+    campus_printer_capabilities, CampusPrintColor, CampusPrintDocument, CampusPrintImageLayout,
+    CampusPrintJob, CampusPrintMedia, CampusPrintMessage, CampusPrintProgress, CampusPrintReport,
+    CampusPrintSelection, CampusPrintSides, CampusPrinterCapabilities, CampusPrinterState,
+    NativePrintSource,
 };
 pub use clock::clock_offset_ms;
 pub use diagnostics::{export_application_logs, feedback_form_url};

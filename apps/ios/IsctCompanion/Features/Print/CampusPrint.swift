@@ -68,8 +68,10 @@ struct PrintDocument {
         let url = request.url
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: 1024) else { return nil }
-        if head.range(of: Data("%PDF-".utf8)) != nil {
+        guard let capabilities = try? campusPrinterCapabilities(),
+              let head = try? handle.read(upToCount: Int(capabilities.pdfHeaderBytes)),
+              let isPDF = try? campusPrintIsPdf(header: head) else { return nil }
+        if isPDF {
             let pdf = PDFDocument(url: url)
             let pages = (pdf?.isLocked ?? true) ? 0 : (pdf?.pageCount ?? 0)
             return PrintDocument(request: request, kind: .pdf(pages > 0 ? pdf : nil), pages: pages)
@@ -79,41 +81,12 @@ struct PrintDocument {
     }
 }
 
-/// How a picture is put on its page: the paper, which way the page lies,
-/// and how many quarter turns clockwise the person gave the picture.
-struct ImageLayout: Equatable {
-    var portrait: CGSize
-    var landscape: Bool
-    var turns: Int
-
-    /// The page in points.
-    var page: CGSize {
-        landscape ? CGSize(width: portrait.height, height: portrait.width) : portrait
+extension CampusPrintImageLayout {
+    var page: CGRect {
+        CGRect(x: 0, y: 0, width: CGFloat(pageWidth), height: CGFloat(pageHeight))
     }
 
-    /// The picture upright, then turned.
-    static func turned(_ image: UIImage, _ turns: Int) -> UIImage {
-        let quarter = ((turns % 4) + 4) % 4
-        let upright = image.size
-        let size = quarter % 2 == 0 ? upright : CGSize(width: upright.height, height: upright.width)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = image.scale
-        return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let canvas = context.cgContext
-            canvas.translateBy(x: size.width / 2, y: size.height / 2)
-            canvas.rotate(by: CGFloat(quarter) * .pi / 2)
-            image.draw(in: CGRect(x: -upright.width / 2, y: -upright.height / 2, width: upright.width, height: upright.height))
-        }
-    }
-
-    /// `size` scaled to fit inside `page` less `margin` on every side,
-    /// centred.
-    static func fit(_ size: CGSize, in page: CGSize, margin: CGFloat) -> CGRect {
-        let room = CGSize(width: max(page.width - 2 * margin, 1), height: max(page.height - 2 * margin, 1))
-        let scale = min(room.width / max(size.width, 1), room.height / max(size.height, 1))
-        let drawn = CGSize(width: size.width * scale, height: size.height * scale)
-        return CGRect(x: (page.width - drawn.width) / 2, y: (page.height - drawn.height) / 2, width: drawn.width, height: drawn.height)
-    }
+    var picture: CGRect { page.insetBy(dx: insetX, dy: insetY) }
 }
 
 /// A document larger than Core takes (`maxDocumentBytes`): not read whole,
@@ -131,7 +104,7 @@ extension PrintDocument {
     /// `limit` so a larger one is refused without being read whole; a
     /// picture as `layout` puts it, as large as fits inside the printer's
     /// margin and centred on one page.
-    func bytes(_ layout: ImageLayout, marginMils: Int32, limit: UInt64) throws -> Data? {
+    func bytes(_ layout: CampusPrintImageLayout?, turns: Int, limit: UInt64) throws -> Data? {
         switch kind {
         case .pdf:
             guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
@@ -140,13 +113,18 @@ extension PrintDocument {
             if UInt64(data.count) > limit { throw DocumentTooLarge() }
             return data
         case let .image(image):
-            let picture = ImageLayout.turned(image, layout.turns)
-            let page = CGRect(origin: .zero, size: layout.page)
-            let margin = CGFloat(marginMils) * 72 / 1000
-            return UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            guard let layout else { return nil }
+            let rect = layout.picture
+            let size = turns.isMultiple(of: 2) ? rect.size : CGSize(width: rect.height, height: rect.width)
+            let pdf = UIGraphicsPDFRenderer(bounds: layout.page).pdfData { context in
                 context.beginPage()
-                picture.draw(in: ImageLayout.fit(picture.size, in: page.size, margin: margin))
+                let canvas = context.cgContext
+                canvas.translateBy(x: rect.midX, y: rect.midY)
+                canvas.rotate(by: CGFloat(turns) * .pi / 2)
+                image.draw(in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
             }
+            if UInt64(pdf.count) > limit { throw DocumentTooLarge() }
+            return pdf
         }
     }
 }

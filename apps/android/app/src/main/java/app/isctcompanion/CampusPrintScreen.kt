@@ -72,6 +72,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.core.CampusPrintColor
+import app.isctcompanion.core.CampusPrintImageLayout
+import app.isctcompanion.core.CampusPrinterState
+import app.isctcompanion.core.CampusPrintMessage
+import app.isctcompanion.core.campusPrintImageLayout
 import app.isctcompanion.core.CampusPrintJob
 import app.isctcompanion.core.CampusPrintMedia
 import app.isctcompanion.core.CampusPrintProgress
@@ -97,12 +101,6 @@ import kotlinx.coroutines.withContext
 private fun tooLargeText(): String = t("campusPrint.notice.tooLarge", "megabytes" to maxDocumentBytes() / (1024 * 1024))
 
 // ---- The screen ----
-
-private sealed interface PrinterCheck {
-    data object Checking : PrinterCheck
-    data class Ready(val studentId: String) : PrinterCheck
-    data class Problem(val message: String) : PrinterCheck
-}
 
 @Composable
 internal fun CampusPrintScreen(uri: Uri?, localFile: File?, name: String?, onClose: () -> Unit) {
@@ -158,29 +156,23 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
     var copies by rememberSaveable { mutableIntStateOf(1) }
     var sides by rememberSaveable { mutableStateOf(capabilities.defaultSides) }
     var color by rememberSaveable { mutableStateOf(capabilities.defaultColor) }
-    var media by rememberSaveable { mutableStateOf(capabilities.media.first().media) }
-    // An image's page lies the way the image does until the person says
-    // otherwise; turning the image turns the page with it.
-    var landscape by rememberSaveable { mutableStateOf(document.landscape) }
-    var turn by rememberSaveable { mutableIntStateOf(0) }
-    val paper = capabilities.media.first { it.media == media }
-    val margin = capabilities.marginMils
+    var media by rememberSaveable { mutableStateOf(capabilities.media.first()) }
+    var flipPaper by rememberSaveable { mutableStateOf(false) }
+    var turns by rememberSaveable { mutableIntStateOf(0) }
+    val layout = remember(document, media, turns, flipPaper) {
+        document.imageSize?.let { (width, height) ->
+            campusPrintImageLayout(media, width.toDouble(), height.toDouble(), turns.toUByte(), flipPaper)
+        }
+    }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var pagesText by rememberSaveable { mutableStateOf("") }
     var checkRound by rememberSaveable { mutableIntStateOf(0) }
-    var check by remember { mutableStateOf<PrinterCheck>(PrinterCheck.Checking) }
+    var check by remember { mutableStateOf<CampusPrinterState?>(null) }
     LaunchedEffect(checkRound) {
-        check = PrinterCheck.Checking
-        val state = app.model.campusPrinterState()
-        val problem = state?.problem
-        val studentId = state?.studentId
-        // Core answers with a student ID to bill or a reason it would not
-        // print; no answer (no session, a failed call) is neither.
-        check = when {
-            problem != null -> PrinterCheck.Problem(text(problem))
-            studentId != null -> PrinterCheck.Ready(studentId)
-            else -> PrinterCheck.Problem(t("campusPrint.screen.checkFailed"))
-        }
+        check = null
+        check = app.model.campusPrinterState() ?: CampusPrinterState.Problem(
+            CampusPrintMessage("campusPrint.screen.checkFailed", emptyMap()),
+        )
     }
 
     val canChoose = document.isPdf && total > 1
@@ -223,16 +215,8 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
                     }
                 }
             }
-            if (!document.isPdf) {
-                ImagePage(
-                    document,
-                    ImageLayout(paper, landscape, turn),
-                    margin,
-                    onTurn = {
-                        turn = (turn + 90) % 360
-                        landscape = !landscape
-                    },
-                )
+            if (layout != null) {
+                ImagePage(document, layout, turns) { turns = (turns + 1) % 4 }
             } else if (total > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -298,12 +282,12 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
                     }
                 }
             }
-            if (!document.isPdf) {
+            if (layout != null) {
                 OptionRow(t("campusPrint.screen.orientation")) {
                     SegmentedChoices(
                         listOf(false to t("campusPrint.screen.portrait"), true to t("campusPrint.screen.landscape")),
-                        landscape,
-                    ) { landscape = it }
+                        layout.pageWidth > layout.pageHeight,
+                    ) { flipPaper = !flipPaper }
                 }
             }
             OptionRow(t("campusPrint.window.sides")) {
@@ -328,7 +312,7 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
                 OptionRow(t("campusPrint.screen.paper"), last = true) {
                     SegmentedChoices(
                         capabilities.media.map {
-                            it.media to when (it.media) {
+                            it to when (it) {
                                 CampusPrintMedia.A4 -> "A4"
                                 CampusPrintMedia.LETTER -> "Letter"
                             }
@@ -349,7 +333,7 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
 
     // Larger than Core takes: refused here, before anything is read.
     val tooLarge = remember(document.file) { document.isPdf && document.file.length() > maxDocumentBytes() }
-    val blocked = pagesBad || tooLarge || check is PrinterCheck.Problem || check is PrinterCheck.Checking
+    val blocked = pagesBad || tooLarge || check !is CampusPrinterState.Ready
     BottomBar(
         summary = if (tooLarge) tooLargeText() else if (pagesBad || document.isPdf && total == 0) "" else t("campusPrint.screen.summary", "pages" to count, "sheets" to sheets, "copies" to copies),
     ) {
@@ -361,29 +345,29 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
                 color = color,
                 pages = selection.pages ?: return@ActionButton,
             )
-            val layout = ImageLayout(paper, landscape, turn)
+            val submittedTurns = turns
             document.retain()
-            CampusPrintRun.start(app, job, release = document::release) { documentBytes(document, layout, margin) }?.let(submitted)
+            CampusPrintRun.start(app, job, release = document::release) { documentBytes(document, layout, submittedTurns) }?.let(submitted)
         }, modifier = Modifier.fillMaxWidth(), icon = Icons.Rounded.Print, enabled = !blocked)
     }
 }
 
 @Composable
-private fun StatusLine(check: PrinterCheck, onCheckAgain: () -> Unit) {
+private fun StatusLine(check: CampusPrinterState?, onCheckAgain: () -> Unit) {
     when (check) {
-        PrinterCheck.Checking -> Row(
+        null -> Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Theme.space4),
         ) {
             CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp, color = Theme.colors.muted)
             Text(t("campusPrint.screen.checking"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
         }
-        is PrinterCheck.Ready -> Tag(
+        is CampusPrinterState.Ready -> Tag(
             t("tools.campusPrinter.readyToPrint") + " · " + t("tools.campusPrinter.billedTo", "id" to check.studentId),
             Theme.colors.ok, Theme.colors.okSoft,
         )
-        is PrinterCheck.Problem -> NoticeBanner(Theme.colors.warnSoft) {
-            Text(check.message, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink)
+        is CampusPrinterState.Problem -> NoticeBanner(Theme.colors.warnSoft) {
+            Text(text(check.message), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink)
             ActionButton(t("tools.checkAgain"), onCheckAgain, level = ButtonLevel.Secondary, icon = Icons.Rounded.Refresh)
         }
     }
@@ -392,16 +376,17 @@ private fun StatusLine(check: PrinterCheck, onCheckAgain: () -> Unit) {
 /** The image's page as it will print: the paper the way it lies, the
  * printer's margin, the image fitted inside; and a button to turn it. */
 @Composable
-private fun ImagePage(document: PrintDocument, layout: ImageLayout, marginMils: Int, onTurn: () -> Unit) {
-    val picture by produceState<ImageBitmap?>(null, document.file, layout.turn) {
+private fun ImagePage(document: PrintDocument, layout: CampusPrintImageLayout, turns: Int, onTurn: () -> Unit) {
+    val picture by produceState<ImageBitmap?>(null, document.file, turns) {
         value = withContext(Dispatchers.IO) {
-            runCatching { decodeUpright(document.file, PREVIEW_SIDE, layout.turn)?.asImageBitmap() }.getOrNull()
+            runCatching { decodeUpright(document.file, PREVIEW_SIDE, turns * 90)?.asImageBitmap() }.getOrNull()
         }
     }
-    val (pageWidth, pageHeight) = layout.page
-    val boxHeight = if (layout.landscape) 150.dp else 210.dp
+    val pageWidth = layout.pageWidth
+    val pageHeight = layout.pageHeight
+    val boxHeight = if (pageWidth > pageHeight) 150.dp else 210.dp
     val boxWidth = boxHeight * (pageWidth.toFloat() / pageHeight)
-    val margin = boxWidth * (marginMils * 72f / 1000f / pageWidth)
+    val point = boxHeight / pageHeight.toFloat()
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -413,7 +398,7 @@ private fun ImagePage(document: PrintDocument, layout: ImageLayout, marginMils: 
                 .clip(RoundedCornerShape(Theme.radiusBlock))
                 .background(Color.White)
                 .border(1.dp, Theme.colors.line, RoundedCornerShape(Theme.radiusBlock))
-                .padding(margin),
+                .padding(horizontal = point * layout.insetX.toFloat(), vertical = point * layout.insetY.toFloat()),
             contentAlignment = Alignment.Center,
         ) {
             picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }

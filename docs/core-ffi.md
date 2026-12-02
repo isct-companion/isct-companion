@@ -96,7 +96,7 @@ the changes it made, the next `revision` (user writes) and the commit `seq`;
 | Backup/cloud          | `exportBackup`, `applyBackup`, `cloudState`, `syncCloud`, `setCloudEnabled`, `setCloudAutomatic`, `restoreCloud` |
 | Lifecycle             | `suspend`, `resume`, `wakeDirective`, `deadlineReached`, `beginBackgroundOpportunity`, `endBackgroundOpportunity`, `shutdown`, `checkAndroidUpdate` |
 | Optional OCR          | `capabilities`, `prepareScanner`, `scanMatrix`                                                                   |
-| Campus printer        | `campusPrinterState`, `campusPrinterCapabilities`, `campusPrintSelection`, `campusPrint`, `campusPrintProgress`, `acknowledgeCampusPrint` |
+| Campus printer        | `campusPrinterState`, `campusPrinterCapabilities`, `campusPrintIsPdf`, `campusPrintImageLayout`, `campusPrintSelection`, `campusPrint`, `campusPrintProgress`, `acknowledgeCampusPrint` |
 
 Both phones submit a native document reader to `campusPrint`. The session
 retains the operation from file preparation through delivery. Opening a print

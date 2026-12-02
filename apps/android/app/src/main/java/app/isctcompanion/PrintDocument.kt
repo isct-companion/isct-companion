@@ -12,7 +12,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Log
-import app.isctcompanion.core.CampusPrintPaper
+import app.isctcompanion.core.CampusPrintImageLayout
+import app.isctcompanion.core.campusPrintIsPdf
 import app.isctcompanion.core.campusPrinterCapabilities
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -21,7 +22,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.math.max
-import kotlin.math.min
 
 /** A document larger than Core takes (`maxDocumentBytes`): not read whole,
  * and not sent. */
@@ -42,11 +42,12 @@ internal fun preparePrintShareDirectory(cacheDir: File): File = File(cacheDir, "
 internal class PrintDocument(
     val file: File,
     val name: String,
-    val isPdf: Boolean,
     val pages: Int,
-    val landscape: Boolean,
+    val imageSize: Pair<Int, Int>?,
     private val temporary: Boolean,
 ) {
+    val isPdf get() = imageSize == null
+
     // The screen and a reader on Rust's blocking pool may overlap.
     private var owners = 1
     @Synchronized fun retain() { owners++ }
@@ -99,10 +100,10 @@ internal suspend fun loadPrintDocument(app: IsctApplication, uri: Uri?, localFil
                     PdfRenderer(descriptor).use { it.pageCount }
                 }
             }.getOrDefault(0)
-            PrintDocument(file, name, true, pages, false, temporary != null)
+            PrintDocument(file, name, pages, null, temporary != null)
         } else {
             val size = imageSize(file) ?: return LoadedPrintDocument.Unsupported
-            PrintDocument(file, name, false, 1, size.first > size.second, temporary != null)
+            PrintDocument(file, name, 1, size, temporary != null)
         }
         temporary = null
         return LoadedPrintDocument.Ready(document)
@@ -117,9 +118,7 @@ internal suspend fun loadPrintDocument(app: IsctApplication, uri: Uri?, localFil
 }
 
 private fun isPdf(file: File): Boolean = file.inputStream().use { input ->
-    val head = ByteArray(1024)
-    val read = input.read(head).coerceAtLeast(0)
-    String(head, 0, read, Charsets.ISO_8859_1).contains("%PDF-")
+    campusPrintIsPdf(input.readNBytes(campusPrinterCapabilities().pdfHeaderBytes.toInt()))
 }
 
 /** An image's size as shown (EXIF rotation applied); `null` if not an image. */
@@ -156,37 +155,26 @@ internal fun decodeUpright(file: File, maxSide: Int, turn: Int = 0): Bitmap? {
     return turned
 }
 
-/** How an image is put on its page: the paper, which way the page lies,
- * and how far the person turned the image. */
-internal data class ImageLayout(val paper: CampusPrintPaper, val landscape: Boolean, val turn: Int) {
-    /** The page in points. */
-    val page: Pair<Int, Int>
-        get() = if (landscape) paper.heightPoints to paper.widthPoints else paper.widthPoints to paper.heightPoints
-}
-
 /** The bytes to send: a PDF as it is, read at most one byte past Core's
  * limit so a larger one is refused ([DocumentTooLarge]) without being read
  * whole; an image as [layout] puts it, as large as fits inside the
  * printer's margin and centred. */
-internal fun documentBytes(document: PrintDocument, layout: ImageLayout, marginMils: Int): ByteArray? {
+internal fun documentBytes(document: PrintDocument, layout: CampusPrintImageLayout?, quarterTurns: Int): ByteArray? {
     if (document.isPdf) {
         val limit = maxDocumentBytes()
         val bytes = document.file.inputStream().use { input -> input.readNBytes((limit + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
         if (bytes.size > limit) throw DocumentTooLarge()
         return bytes
     }
-    val bitmap = decodeUpright(document.file, MAX_PHOTO_SIDE, layout.turn) ?: return null
-    val (pageWidth, pageHeight) = layout.page
-    val margin = marginMils * 72f / 1000f
+    layout ?: return null
+    val bitmap = decodeUpright(document.file, MAX_PHOTO_SIDE, quarterTurns * 90) ?: return null
     val pdf = PdfDocument()
     try {
-        val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())
-        val scale = min((pageWidth - 2 * margin) / bitmap.width, (pageHeight - 2 * margin) / bitmap.height)
-        val drawnWidth = bitmap.width * scale
-        val drawnHeight = bitmap.height * scale
-        val left = (pageWidth - drawnWidth) / 2
-        val top = (pageHeight - drawnHeight) / 2
-        page.canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawnWidth, top + drawnHeight), Paint(Paint.FILTER_BITMAP_FLAG))
+        val page = pdf.startPage(PdfDocument.PageInfo.Builder(layout.pageWidth, layout.pageHeight, 1).create())
+        val rect = RectF(0f, 0f, layout.pageWidth.toFloat(), layout.pageHeight.toFloat()).apply {
+            inset(layout.insetX.toFloat(), layout.insetY.toFloat())
+        }
+        page.canvas.drawBitmap(bitmap, null, rect, Paint(Paint.FILTER_BITMAP_FLAG))
         pdf.finishPage(page)
         return ByteArrayOutputStream().also { pdf.writeTo(it) }.toByteArray()
     } finally {

@@ -75,13 +75,6 @@ struct CampusPrintScreen: View {
     }
 }
 
-/// Whether a print would go through now.
-private enum PrinterCheck: Equatable {
-    case checking
-    case ready(studentId: String)
-    case problem(String)
-}
-
 private struct PrintSettings: View {
     let document: PrintDocument
     @Environment(AppModel.self) private var model
@@ -89,14 +82,12 @@ private struct PrintSettings: View {
     @State private var sides: CampusPrintSides
     @State private var color: CampusPrintColor
     @State private var media: CampusPrintMedia
-    // A picture's page lies the way the picture does until the person says
-    // otherwise; turning the picture turns the page with it.
-    @State private var landscape: Bool
+    @State private var flipPaper = false
     @State private var turns = 0
     @State private var choosing = false
     @State private var pagesText = ""
     @State private var checkRound = 0
-    @State private var check = PrinterCheck.checking
+    @State private var check: CampusPrinterState?
     let capabilities: CampusPrinterCapabilities
 
     @Binding var submittedID: UInt64?
@@ -107,12 +98,7 @@ private struct PrintSettings: View {
         self.capabilities = capabilities
         _sides = State(initialValue: capabilities.defaultSides)
         _color = State(initialValue: capabilities.defaultColor)
-        _media = State(initialValue: capabilities.media[0].media)
-        if case let .image(image) = document.kind {
-            _landscape = State(initialValue: image.size.width > image.size.height)
-        } else {
-            _landscape = State(initialValue: false)
-        }
+        _media = State(initialValue: capabilities.media[0])
     }
 
     private var total: Int { document.pages }
@@ -122,11 +108,10 @@ private struct PrintSettings: View {
     }
     private var pagesBad: Bool { selection()?.pages == nil }
     private var maxCopies: Int { Int(capabilities.maxCopies) }
-    private var marginMils: Int32 { capabilities.marginMils }
-    private var layout: ImageLayout {
-        let paper = capabilities.media.first { $0.media == media } ?? capabilities.media[0]
-        let size = CGSize(width: CGFloat(paper.widthPoints), height: CGFloat(paper.heightPoints))
-        return ImageLayout(portrait: size, landscape: landscape, turns: turns)
+    private var layout: CampusPrintImageLayout? {
+        guard case let .image(image) = document.kind else { return nil }
+        return try? campusPrintImageLayout(media: media, width: image.size.width, height: image.size.height,
+                                           quarterTurns: UInt8(turns), flipPaper: flipPaper)
     }
 
     var body: some View {
@@ -145,10 +130,9 @@ private struct PrintSettings: View {
                     Image(systemName: document.isPDF ? "doc.richtext" : "photo")
                         .foregroundStyle(Theme.accent)
                 }
-                if case let .image(image) = document.kind {
-                    ImagePage(image: image, layout: layout, marginMils: marginMils) {
+                if case let .image(image) = document.kind, let layout {
+                    ImagePage(image: image, layout: layout, turns: turns) {
                         turns = (turns + 1) % 4
-                        landscape.toggle()
                     }
                 } else if case let .pdf(pdf?) = document.kind {
                     pageStrip(pdf)
@@ -159,8 +143,11 @@ private struct PrintSettings: View {
                     LabeledContent(t("campusPrint.window.copies"), value: "\(copies)")
                 }
                 if canChoose { pagesRow }
-                if !document.isPDF {
-                    option(t("campusPrint.screen.orientation"), $landscape, [
+                if let layout {
+                    let orientation = Binding(get: { layout.pageWidth > layout.pageHeight }, set: { landscape in
+                        if landscape != (layout.pageWidth > layout.pageHeight) { flipPaper.toggle() }
+                    })
+                    option(t("campusPrint.screen.orientation"), orientation, [
                         (false, t("campusPrint.screen.portrait")), (true, t("campusPrint.screen.landscape")),
                     ])
                 }
@@ -176,7 +163,7 @@ private struct PrintSettings: View {
                 // picture is laid out on the paper chosen here.
                 if !document.isPDF {
                     option(t("campusPrint.screen.paper"), $media, capabilities.media.map {
-                        ($0.media, $0.media == .a4 ? "A4" : "Letter")
+                        ($0, $0 == .a4 ? "A4" : "Letter")
                     })
                 }
             } footer: {
@@ -186,24 +173,16 @@ private struct PrintSettings: View {
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) { bottomBar }
         .task(id: checkRound) {
-            check = .checking
-            let state = await model.campusPrinterState()
-            // Core answers with a student ID to bill or a reason it would
-            // not print; no answer (no session, a failed call) is neither.
-            if let problem = state?.problem {
-                check = .problem(CampusPrintRun.text(problem))
-            } else if let studentId = state?.studentId {
-                check = .ready(studentId: studentId)
-            } else {
-                check = .problem(t("campusPrint.screen.checkFailed"))
-            }
+            check = nil
+            check = await model.campusPrinterState() ?? .problem(
+                message: CampusPrintMessage(key: "campusPrint.screen.checkFailed", args: [:]))
         }
     }
 
     @ViewBuilder
     private var status: some View {
         switch check {
-        case .checking:
+        case nil:
             HStack(spacing: Theme.space4) {
                 ProgressView()
                 Text(t("campusPrint.screen.checking")).foregroundStyle(Theme.muted)
@@ -218,7 +197,7 @@ private struct PrintSettings: View {
             .foregroundStyle(Theme.ok)
         case let .problem(message):
             VStack(alignment: .leading, spacing: Theme.space5) {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
+                Label(CampusPrintRun.text(message), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.warn)
                 Button(t("tools.checkAgain"), systemImage: "arrow.clockwise") { checkRound += 1 }
                     .buttonStyle(.bordered)
@@ -320,7 +299,7 @@ private struct PrintSettings: View {
     private var maxBytes: UInt64 { capabilities.maxDocumentBytes }
 
     private var blocked: Bool {
-        if pagesBad || tooLarge { return true }
+        if pagesBad || tooLarge || (!document.isPDF && layout == nil) { return true }
         if case .ready = check { return false }
         return true
     }
@@ -356,9 +335,9 @@ private struct PrintSettings: View {
         guard let pages = selection()?.pages else { return }
         let job = CampusPrintJob(
             title: document.name, copies: UInt32(copies), sides: sides, color: color, pages: pages)
-        let (file, placed, margin, limit) = (document, layout, marginMils, maxBytes)
+        let (file, placed, rotation, limit) = (document, layout, turns, maxBytes)
         if let id = CampusPrintRun.shared.start(model, job: job, document: {
-            try file.bytes(placed, marginMils: margin, limit: limit)
+            try file.bytes(placed, turns: rotation, limit: limit)
         }) {
             submittedID = id
         }
@@ -414,30 +393,35 @@ private struct PageThumb: View {
 /// printer's margin, the picture fitted inside; and a button to turn it.
 private struct ImagePage: View {
     let image: UIImage
-    let layout: ImageLayout
-    let marginMils: Int32
+    let layout: CampusPrintImageLayout
+    let turns: Int
     let turn: () -> Void
     @State private var preview: UIImage?
 
     var body: some View {
         let page = layout.page
-        let height: CGFloat = layout.landscape ? 150 : 210
+        let height: CGFloat = page.width > page.height ? 150 : 210
         let width = height * page.width / page.height
-        let margin = width * (CGFloat(marginMils) * 72 / 1000) / page.width
+        let scale = height / page.height
+        let rect = layout.picture
+        let sideways = !turns.isMultiple(of: 2)
         HStack(spacing: Theme.space9) {
             Spacer(minLength: 0)
             RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous)
                 .fill(.white)
                 .overlay {
                     if let preview {
-                        Image(uiImage: preview).resizable().scaledToFit().padding(margin)
+                        Image(uiImage: preview).resizable()
+                            .frame(width: (sideways ? rect.height : rect.width) * scale,
+                                   height: (sideways ? rect.width : rect.height) * scale)
+                            .rotationEffect(.degrees(Double(turns) * 90))
                     }
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: Theme.radiusBlock, style: .continuous).strokeBorder(Theme.line)
                 }
                 .frame(width: width, height: height)
-                .animation(.snappy, value: layout)
+                .animation(.snappy, value: turns)
             Button(action: turn) {
                 VStack(spacing: Theme.space2) {
                     Image(systemName: "rotate.right")
@@ -451,11 +435,9 @@ private struct ImagePage: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, Theme.space4)
-        .task(id: layout.turns) {
-            let (image, turns) = (image, layout.turns)
-            preview = await Task.detached {
-                let small = image.preparingThumbnail(of: CGSize(width: 600, height: 600 * image.size.height / max(image.size.width, 1))) ?? image
-                return ImageLayout.turned(small, turns)
+        .task(id: ObjectIdentifier(image)) {
+            preview = await Task.detached { [image] in
+                image.preparingThumbnail(of: CGSize(width: 600, height: 600)) ?? image
             }.value
         }
     }

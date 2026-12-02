@@ -7,7 +7,7 @@
 const JOB_BEGIN: &[u8] = b"\x1b%-12345X@PJL JOB\n";
 pub(crate) const JOB_END: &[u8] = b"\x1b%-12345X@PJL EOJ\n\x1b%-12345X";
 /// How far into a file the `%PDF-` header may start (ISO 32000 readers' limit).
-const PDF_HEADER_WINDOW: usize = 1024;
+pub const PDF_HEADER_WINDOW: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {

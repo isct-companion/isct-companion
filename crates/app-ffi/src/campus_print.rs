@@ -31,11 +31,62 @@ pub enum CampusPrintMedia {
     Letter,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
-pub struct CampusPrintPaper {
-    pub media: CampusPrintMedia,
-    pub width_points: i32,
-    pub height_points: i32,
+/// The centred image fills the PDF page inside these symmetric insets, in points.
+#[derive(uniffi::Record)]
+pub struct CampusPrintImageLayout {
+    pub page_width: i32,
+    pub page_height: i32,
+    pub inset_x: f64,
+    pub inset_y: f64,
+}
+
+#[uniffi::export]
+pub fn campus_print_image_layout(
+    media: CampusPrintMedia,
+    width: f64,
+    height: f64,
+    quarter_turns: u8,
+    flip_paper: bool,
+) -> Result<CampusPrintImageLayout, SdkError> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        use app_core::campus_printer::{image, Media};
+        let media = match media {
+            CampusPrintMedia::A4 => Media::A4,
+            CampusPrintMedia::Letter => Media::Letter,
+        };
+        let layout =
+            image::layout(media, width, height, quarter_turns, flip_paper).ok_or_else(|| {
+                SdkError::InvalidInput {
+                    detail: "Invalid image dimensions".into(),
+                }
+            })?;
+        Ok(CampusPrintImageLayout {
+            page_width: layout.page_width,
+            page_height: layout.page_height,
+            inset_x: layout.inset_x,
+            inset_y: layout.inset_y,
+        })
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = (media, width, height, quarter_turns, flip_paper);
+        Err(crate::session::unavailable("Campus printer"))
+    }
+}
+
+#[uniffi::export]
+pub fn campus_print_is_pdf(header: Vec<u8>) -> Result<bool, SdkError> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        use app_core::campus_printer::Language;
+        Ok(Language::detect(&header) == Some(Language::Pdf))
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = header;
+        Err(crate::session::unavailable("Campus printer"))
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -81,14 +132,14 @@ pub fn campus_print_selection(
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct CampusPrinterCapabilities {
     /// The paper it takes; the first is the default.
-    pub media: Vec<CampusPrintPaper>,
+    pub media: Vec<CampusPrintMedia>,
     pub default_sides: CampusPrintSides,
     pub default_color: CampusPrintColor,
     pub max_copies: u32,
     /// The shell stops reading a document at this size.
     pub max_document_bytes: u64,
-    /// The unprintable edge on every side, in thousandths of an inch.
-    pub margin_mils: i32,
+    /// Bytes to read from a file for campus_print_is_pdf.
+    pub pdf_header_bytes: u32,
 }
 
 /// Options chosen on a phone's print screen. Omitted settings use the printer's defaults.
@@ -104,12 +155,10 @@ pub struct CampusPrintJob {
 
 /// Whether a print would go through now, for the print screen to show
 /// before anything is sent: the student ID it bills, or why not.
-#[derive(Clone, Debug, uniffi::Record)]
-pub struct CampusPrinterState {
-    /// Set when a print would go through.
-    pub student_id: Option<String>,
-    /// Set when it would not, in the words its print would end with.
-    pub problem: Option<CampusPrintMessage>,
+#[derive(Clone, Debug, uniffi::Enum)]
+pub enum CampusPrinterState {
+    Ready { student_id: String },
+    Problem { message: CampusPrintMessage },
 }
 
 /// Words for the person: a catalog key and its placeholder values.
@@ -291,8 +340,8 @@ impl Session {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod phone {
     use super::{
-        CampusPrintColor, CampusPrintJob, CampusPrintMedia, CampusPrintMessage, CampusPrintPaper,
-        CampusPrintReport, CampusPrintSides, CampusPrinterCapabilities, CampusPrinterState,
+        CampusPrintColor, CampusPrintJob, CampusPrintMedia, CampusPrintMessage, CampusPrintReport,
+        CampusPrintSides, CampusPrinterCapabilities, CampusPrinterState,
     };
     use app_core::campus_printer::{ColorMode, Media, PrintOptions, Settings, Sides, CAPABILITIES};
 
@@ -316,25 +365,16 @@ mod phone {
             media: CAPABILITIES
                 .media
                 .iter()
-                .map(|media| {
-                    let (width, height) = media.size();
-                    let points = |value| (value * 72 + 1270) / 2540;
-                    CampusPrintPaper {
-                        media: match media {
-                            Media::A4 => CampusPrintMedia::A4,
-                            Media::Letter => CampusPrintMedia::Letter,
-                        },
-                        width_points: points(width),
-                        height_points: points(height),
-                    }
+                .map(|media| match media {
+                    Media::A4 => CampusPrintMedia::A4,
+                    Media::Letter => CampusPrintMedia::Letter,
                 })
                 .collect(),
             default_sides: sides(CAPABILITIES.defaults.sides),
             default_color: color(CAPABILITIES.defaults.color),
             max_copies: CAPABILITIES.max_copies,
             max_document_bytes: CAPABILITIES.max_document_bytes as u64,
-            // Hundredths of a millimetre to thousandths of an inch, rounded.
-            margin_mils: (CAPABILITIES.margin * 1000 + 1270) / 2540,
+            pdf_header_bytes: app_core::campus_printer::PDF_HEADER_WINDOW as u32,
         }
     }
 
@@ -375,10 +415,11 @@ mod phone {
     }
 
     pub(super) async fn state(core: &app_core::Core) -> CampusPrinterState {
-        let status = core.campus_printer_status().await;
-        CampusPrinterState {
-            student_id: status.student_id().map(str::to_owned),
-            problem: status.problem().map(message),
+        match core.campus_printer_status().await.readiness() {
+            Ok(student_id) => CampusPrinterState::Ready { student_id },
+            Err(reason) => CampusPrinterState::Problem {
+                message: message(reason),
+            },
         }
     }
 

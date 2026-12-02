@@ -39,6 +39,10 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod image;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub use adpt_printer::pjl::{Language, PDF_HEADER_WINDOW};
 #[cfg(windows)]
 pub mod ipp;
 #[cfg(any(test, target_os = "ios", target_os = "android"))]
@@ -113,31 +117,14 @@ pub struct CampusPrinterStatus {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 impl CampusPrinterStatus {
-    /// The student ID a print would bill now, when one would go through.
-    pub fn student_id(&self) -> Option<&str> {
-        match (&self.account, self.reach) {
-            (PrinterAccount::Ready { student_id }, PrinterReach::Reachable) => {
-                Some(student_id.as_str())
-            }
-            _ => None,
-        }
-    }
-
-    /// Why a print would not go through now, worded as the print's own end
-    /// would be; `None` when it would. The account comes first: with no
-    /// student ID nothing is sent, wherever the phone is.
-    pub fn problem(&self) -> Option<CampusPrintMessage> {
-        match (&self.account, self.reach) {
-            (PrinterAccount::Ready { .. }, PrinterReach::Reachable) => None,
+    /// A print can go ahead only with a verified account and a reachable printer.
+    pub fn readiness(self) -> Result<String, CampusPrintMessage> {
+        match (self.account, self.reach) {
+            (PrinterAccount::Ready { student_id }, PrinterReach::Reachable) => Ok(student_id),
             (PrinterAccount::Ready { .. }, PrinterReach::Unreachable) => {
-                Some(CampusPrintOutcome::Unreachable { printed: 0 }.message())
+                Err(CampusPrintOutcome::Unreachable { printed: 0 }.message())
             }
-            (account, _) => Some(
-                CampusPrintOutcome::Account {
-                    account: account.clone(),
-                }
-                .message(),
-            ),
+            (account, _) => Err(CampusPrintOutcome::Account { account }.message()),
         }
     }
 }
