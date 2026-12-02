@@ -171,7 +171,9 @@ internal class SceneStyle(private val context: Context, val style: Style, palett
     // Drawing
 
     /** Rewrites what changed; true when the marks did. */
-    fun draw(layers: List<CampusMapLayer>, marks: List<CampusMapMark>): Boolean {
+    private var dataHash: String? = null
+
+    fun draw(layers: List<CampusMapLayer>, marks: List<CampusMapMark>, hash: String?): Boolean {
         for (role in CampusMapLayerRole.entries) {
             val mine = layers.filter { it.role == role }
             val ids = mine.map { it.id }
@@ -183,7 +185,8 @@ internal class SceneStyle(private val context: Context, val style: Style, palett
             style.getSourceAs<GeoJsonSource>(source(role))?.setGeoJson(FeatureCollection.fromFeatures(features))
             drawn[role] = ids
         }
-        if (this.marks == marks) return false
+        if (this.marks == marks && dataHash == hash) return false
+        dataHash = hash
         this.marks = marks
         style.getSourceAs<GeoJsonSource>(MARKS)?.setGeoJson(FeatureCollection.fromFeatures(marks.map(::markFeature)))
         return true
@@ -215,6 +218,7 @@ internal class SceneStyle(private val context: Context, val style: Style, palett
 
     private fun markFeature(mark: CampusMapMark): Feature =
         Feature.fromGeometry(Point.fromLngLat(mark.point.longitude, mark.point.latitude)).apply {
+            addStringProperty("dataHash", dataHash)
             when (val kind = mark.kind) {
                 is CampusMapMarkKind.Room -> {
                     addStringProperty("kind", "room")

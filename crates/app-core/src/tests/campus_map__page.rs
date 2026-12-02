@@ -16,6 +16,8 @@ use crate::locale::ContentLanguage;
 
 /// 大岡山西9号館.
 const W9: &str = "a10026fc-4e59-55a7-9d89-0193f1749620";
+/// 本館: the export lists its eight entrances out of order.
+const MAIN_BUILDING: &str = "2af6a38b-1caa-5516-a54b-c748494f14a9";
 /// 屋内運動場, south-west of W9 and smaller.
 const SPORTS_CENTER: &str = "3a605ae0-88df-4574-aadf-56da13339a23";
 /// Inside W9's footprint, 6 m from the sports center's.
@@ -28,14 +30,17 @@ const PREFERENCES: Preferences = Preferences {
 fn map() -> Arc<Map> {
     let path = env!("ISCT_CAMPUS_MAP_EXPORT");
     let gz = std::fs::read(path).unwrap_or_else(|error| panic!("cannot read {path}: {error}"));
-    Arc::new(Map::new(export::read(&gz).expect("format 2")).expect("a valid export"))
+    Arc::new(Map::new(export::read(&gz).expect("format 2"), String::new()).expect("a valid export"))
 }
 
 /// A view of `rect`, upright.
 fn view(rect: Rect) -> Viewport {
     let [west, south, east, north] = rect;
-    Viewport::new([[west, north], [east, north], [east, south], [west, south]])
-        .expect("a view with area")
+    Viewport::new(
+        [[west, north], [east, north], [east, south], [west, south]],
+        [(west + east) / 2.0, (north + south) / 2.0],
+    )
+    .expect("a view with area")
 }
 
 /// A square view centred on `at` in which `building`'s footprint spans `share`.
@@ -54,6 +59,7 @@ fn look(page: &mut Page, view: &Viewport) -> CampusMapScene {
     };
     page.apply(CampusMapIntent::Camera {
         camera: CampusMapCamera {
+            center: point(view.center),
             top_left: corner(0),
             top_right: corner(1),
             bottom_right: corner(2),
@@ -77,7 +83,6 @@ fn tap(
     at: [f64; 2],
     level_id: Option<String>,
     metres_per_point: f64,
-    rooms_only: bool,
 ) -> CampusMapScene {
     let point = CampusMapPoint {
         latitude: at[1],
@@ -89,7 +94,7 @@ fn tap(
             point,
             level_id,
             metres_per_point,
-            rooms_only,
+            mark: None,
         },
     )
 }
@@ -157,7 +162,7 @@ fn the_building_holding_a_point_wins_over_a_smaller_one_nearby() {
 
     let mut page = Page::open(map.clone(), PREFERENCES, None);
     // At a scale whose slop reaches the sports center.
-    let tapped = tap(&mut page, point, None, 2.0, false);
+    let tapped = tap(&mut page, point, None, 2.0);
     let w9 = map.buildings[W9];
     assert_eq!(
         tapped.card.map(|card| card.title),
@@ -193,7 +198,7 @@ fn search_finds_buildings_by_the_codes_in_the_data() {
 }
 
 #[test]
-fn a_selection_survives_floor_changes_zooming_out_and_other_buildings() {
+fn explicit_building_picks_replace_the_room_and_its_label() {
     let map = map();
     let w9 = map.buildings[W9];
     let lit = |scene: &CampusMapScene| {
@@ -222,7 +227,7 @@ fn a_selection_survives_floor_changes_zooming_out_and_other_buildings() {
     assert_eq!(title(&opened).as_deref(), Some("W9-202"));
 
     // A tap on a part of W9's footprint no named unit covers picks W9 and
-    // frames it again, though it is in focus; the room stays lit on its floor.
+    // frames it again, though it is in focus; the room highlight goes away.
     let [west, south, east, north] = map.building_bounds(w9);
     let level = map.levels[room_floor.as_deref().expect("a floor")].1;
     let at = (1..100)
@@ -243,10 +248,10 @@ fn a_selection_survives_floor_changes_zooming_out_and_other_buildings() {
                 && map.unit_at(w9, level, point).is_none()
         })
         .expect("an unnamed part of W9's footprint");
-    let tapped = tap(&mut page, at, room_floor.clone(), 0.1, false);
+    let tapped = tap(&mut page, at, room_floor.clone(), 0.1);
     assert_eq!(title(&tapped), Some(map.name(w9, ContentLanguage::Ja)));
     assert_eq!(tapped.level_id, room_floor);
-    assert!(lit(&tapped));
+    assert!(!lit(&tapped));
     // Search picks the same place the same way, and frames it again though
     // it is in focus.
     let searched = select(&mut page, building(W9));
@@ -273,81 +278,69 @@ fn a_selection_survives_floor_changes_zooming_out_and_other_buildings() {
     assert_eq!(named(&sports, SPORTS_CENTER), None);
     assert_eq!(named(&sports, W9).as_deref(), Some("西9号館"));
 
-    // The room again: another floor, then the whole campus, keep it selected.
-    let back = select(&mut page, room(&map, "W9-202"));
-    assert_eq!(back.level_id, room_floor);
-    let other = back
-        .levels
-        .iter()
-        .find(|level| Some(&level.id) != room_floor.as_ref())
-        .expect("W9 has several floors");
-    let upstairs = send(
-        &mut page,
-        CampusMapIntent::Level {
-            id: other.id.clone(),
-        },
-    );
-    assert_eq!(upstairs.level_id.as_ref(), Some(&other.id));
-    assert_eq!(upstairs.marked_level_id, room_floor);
-    assert_eq!(title(&upstairs).as_deref(), Some("W9-202"));
-    let campus = look(
-        &mut page,
-        &view(map.campus_bounds("ookayama").expect("ookayama")),
-    );
-    assert!(campus.level_id.is_none() && campus.marked_level_id.is_none());
-    assert_eq!(title(&campus).as_deref(), Some("W9-202"));
-    assert_eq!(named(&campus, W9), None);
-    let cleared = send(&mut page, CampusMapIntent::Clear);
-    assert_eq!(cleared.card, None);
-    assert!(named(&cleared, W9).is_some());
+    // A blank tap dismisses the card without choosing another place.
+    let cleared = tap(&mut page, [139.0, 35.0], sports.level_id.clone(), 0.1);
+    assert!(cleared.card.is_none());
 }
 
 #[test]
-fn a_quick_tap_picks_a_room_and_a_tap_on_nothing_closes_the_card() {
+fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
     let map = map();
-    let mut page = Page::open(map.clone(), PREFERENCES, Some("W9-202"));
+    let code = "S4-情報ネットワーク演習室";
+    let mut page = Page::open(map.clone(), PREFERENCES, Some(code));
     let opened = page.render(1);
-    let floor = opened.level_id.clone();
-    let classrooms = |scene: &CampusMapScene| {
+    let record = map.export.rooms.iter().find(|r| r.code == code).unwrap();
+    let highlight = |scene: &CampusMapScene| {
         scene
             .layers
             .iter()
-            .find(|layer| layer.role == CampusMapLayerRole::Classroom)
-            .map(|layer| layer.id.clone())
+            .find(|l| l.role == CampusMapLayerRole::Highlight)
+            .unwrap()
+            .polygons
+            .clone()
     };
-    // Another named unit on the room's floor.
-    let other = map.units_by_level[floor.as_deref().expect("a floor")]
-        .iter()
-        .map(|unit| &map.export.units[*unit])
-        .find(|unit| unit.label.as_deref().is_some_and(|label| label != "W9-202"))
-        .expect("another named unit on W9-202's floor");
-    let title = |scene: &CampusMapScene| scene.card.as_ref().map(|card| card.title.clone());
-
-    // The quick tap selects it on its floor and asks for it to be revealed,
-    // not fitted; the floor's classrooms stay the same layer.
-    let quick = tap(&mut page, other.center, floor.clone(), 0.1, true);
-    assert_eq!(title(&quick), other.label);
-    assert_eq!(quick.level_id, floor);
-    assert!(quick.framing.as_ref().is_some_and(|framing| framing.reveal));
-    assert_eq!(classrooms(&quick), classrooms(&opened));
-    // The full tap that follows finds it selected: no new scene.
-    assert!(page.scene(1).is_some());
-    page.apply(CampusMapIntent::Tap {
-        point: point(other.center),
-        level_id: floor.clone(),
-        metres_per_point: 0.1,
-        rooms_only: false,
-    });
-    assert!(page.scene(1).is_none());
-
-    // Far from every building: the quick tap leaves the card, the full one
-    // closes it.
-    let nowhere = [139.0, 35.0];
+    assert_eq!(highlight(&opened).len(), 2);
+    for id in &record.unit_ids {
+        send(&mut page, CampusMapIntent::Clear);
+        let tapped = tap(
+            &mut page,
+            map.export.units[map.units[id]].center,
+            opened.level_id.clone(),
+            0.1,
+        );
+        assert_eq!(tapped.card, opened.card);
+        assert_eq!(highlight(&tapped), highlight(&opened));
+        send(&mut page, CampusMapIntent::Clear);
+        let mark = send(
+            &mut page,
+            CampusMapIntent::Activate {
+                place: CampusMapPlace::Unit { id: id.clone() },
+                level_id: opened.level_id.clone(),
+            },
+        );
+        assert_eq!(mark.card, opened.card);
+        assert_eq!(highlight(&mark), highlight(&opened));
+    }
+    // W2's physics lab spans 2F and 3F. A course hint and a hit on the
+    // upper floor both select that occurrence; unqualified search starts below.
+    let lab = "W2-物理学実験室";
+    let mut page = Page::open(map.clone(), PREFERENCES, Some("W2-物理学実験室,3F"));
+    let upper = page.render(1);
     assert_eq!(
-        title(&tap(&mut page, nowhere, floor.clone(), 0.1, true)),
-        other.label
+        upper.card.as_ref().unwrap().level_name.as_deref(),
+        Some("3F")
     );
-    assert_eq!(tap(&mut page, nowhere, floor, 0.1, false).card, None);
+    let lower = select(&mut page, room(&map, lab));
+    assert_eq!(lower.card.unwrap().level_name.as_deref(), Some("2F"));
+    let id = upper.level_id.clone().unwrap();
+    send(&mut page, CampusMapIntent::Level { id: id.clone() });
+    let unit = map.units_by_level[&id]
+        .iter()
+        .map(|&u| &map.export.units[u])
+        .find(|u| u.label.as_deref() == Some(lab))
+        .unwrap();
+    let picked = tap(&mut page, unit.center, Some(id), 0.1);
+    assert_eq!(picked.card, upper.card);
 }
 
 #[test]
@@ -358,7 +351,7 @@ fn an_entrance_picked_on_the_building_card_shows_its_floor_in_the_map() {
     let card = select(&mut page, building(W9)).card.expect("W9's card");
     assert_eq!(card.kind, CampusMapCardKind::Building);
     assert_eq!(card.building, None);
-    // W9 is not marked complete: a build that can send photos asks for them.
+    // A build that can send photos offers the upload on the building card.
     assert_eq!(
         card.photo_building_id.as_deref(),
         crate::campus_map::photos::available().then_some(W9)
@@ -399,6 +392,31 @@ fn an_entrance_picked_on_the_building_card_shows_its_floor_in_the_map() {
         &mark.kind,
         CampusMapMarkKind::Entrance { entrance_id, selected: true, .. } if *entrance_id == entrance.id
     )));
+    // A card lists the entrances by number, and with none picked its way
+    // out pins the first.
+    let mut page = Page::open(map.clone(), PREFERENCES, None);
+    let card = select(&mut page, building(MAIN_BUILDING))
+        .card
+        .expect("本館's card");
+    let names: Vec<_> = card
+        .entrances
+        .iter()
+        .map(|row| row.name.as_deref().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        names,
+        ["玄関1", "玄関2", "玄関3", "玄関4", "玄関5", "玄関6", "玄関7", "玄関8"]
+    );
+    let first = map.export.buildings[map.buildings[MAIN_BUILDING]]
+        .entrances
+        .iter()
+        .find(|entrance| entrance.id == card.entrances[0].entrance_id)
+        .expect("a row is one of its entrances");
+    let [lng, lat] = first.point;
+    assert!(
+        card.maps_url.contains(&format!("{lat:.7}"))
+            && card.maps_url.contains(&format!("{lng:.7}"))
+    );
 }
 
 #[test]
@@ -425,14 +443,14 @@ fn locate_picks_the_building_the_person_stands_in_or_near() {
     let framed = inside.framing.clone().expect("a framing");
     assert!(!framed.reveal);
 
-    // Far from campus: the card stays, only the position is framed.
+    // Far from campus: leave the building and frame the position.
     let far = send(
         &mut page,
         CampusMapIntent::Locate {
             point: point([139.0, 35.0]),
         },
     );
-    assert_eq!(far.card, inside.card);
+    assert!(far.card.is_none() && far.level_id.is_none());
     let around = far.framing.expect("a framing");
     assert_ne!(around.key, framed.key);
     assert!(around.bounds.west < 139.0 && around.bounds.east > 139.0);

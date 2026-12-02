@@ -1,0 +1,8 @@
+{
+  "map": {
+    "$type": "number",
+    "$description": "Opacity of the other floor plates and the street footprint beneath a selected indoor plan.",
+    "context-fill": { "$value": 0.14 },
+    "context-ink": { "$value": 0.45 }
+  }
+}

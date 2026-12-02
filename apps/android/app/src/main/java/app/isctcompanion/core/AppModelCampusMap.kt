@@ -7,12 +7,9 @@ import app.isctcompanion.core.AppModel.Companion.describe
 
 // Campus map
 
-/** Whether Core's map knows a room string, or with null whether a map is
- * stored at all; false (also before Core has the map's file) means no
- * map button. A failure also hides the button, but is logged. */
-internal suspend fun AppModel.campusMapHas(room: String?): Boolean {
+/** Whether Core can place the course on the locally stored map. */
+internal suspend fun AppModel.campusMapHas(room: String): Boolean {
     val session = session ?: return false
-    if (room?.isEmpty() == true) return false
     return try {
         (session.campusMapHas(room).value() as? OperationResult.Flag)?.value == true
     } catch (error: CancellationException) {
@@ -57,10 +54,10 @@ internal suspend fun AppModel.campusMapUploadPhoto(buildingId: String, jpeg: Byt
     }
 }
 
-internal suspend fun AppModel.campusMapSend(page: ULong, intent: CampusMapIntent): CampusMapScene? {
+internal suspend fun AppModel.campusMapSend(page: ULong, hash: String, intent: CampusMapIntent): CampusMapScene? {
     val session = session ?: return null
     return try {
-        (session.campusMapSend(page, intent).value() as? OperationResult.CampusMapScene)?.scene
+        (session.campusMapSend(page, hash, intent).value() as? OperationResult.CampusMapScene)?.scene
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
@@ -71,10 +68,10 @@ internal suspend fun AppModel.campusMapSend(page: ULong, intent: CampusMapIntent
 
 /** What a map search's text names; Core echoes the text so the page can
  * drop answers to text since changed. A failure carries the text to show. */
-internal suspend fun AppModel.campusMapSearch(query: String): Result<CampusMapSearch> {
+internal suspend fun AppModel.campusMapSearch(page: ULong, query: String): Result<CampusMapSearch> {
     val session = session ?: return Result.failure(IllegalStateException(t("error.internal")))
     return try {
-        val search = (session.campusMapSearch(query).value() as? OperationResult.CampusMapSearch)?.search
+        val search = (session.campusMapSearch(page, query).value() as? OperationResult.CampusMapSearch)?.search
         if (search != null) Result.success(search) else Result.failure(IllegalStateException(t("error.internal")))
     } catch (error: CancellationException) {
         throw error

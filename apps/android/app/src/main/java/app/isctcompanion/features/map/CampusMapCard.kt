@@ -106,9 +106,7 @@ internal fun CardDetails(
             subtitle.joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted,
         )
-        if (card.buildingOnly) {
-            Text(t("campusMap.buildingOnly"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
-        } else if (card.noFloorPlans) {
+        if (card.noFloorPlans) {
             Text(t("campusMap.noFloorPlans"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
         }
         Actions(card, openInMaps, select, photos, takePhoto)

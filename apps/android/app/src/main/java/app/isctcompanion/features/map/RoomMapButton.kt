@@ -17,9 +17,7 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.design.t
 import app.isctcompanion.core.campusMapHas
 
-/** Opens the map for a room string, or with none to browse it. Nothing
- * shows until Core can place the string (with none, until a map file is
- * stored). */
+/** Browse is always available. A course shortcut appears once Core can place it. */
 @Composable
 fun RoomMapButton(room: String?, modifier: Modifier = Modifier, label: @Composable () -> Unit) {
     val model = LocalModel.current
@@ -28,9 +26,9 @@ fun RoomMapButton(room: String?, modifier: Modifier = Modifier, label: @Composab
     // Again once the map's file lands (the reference source's update) or the
     // data changes.
     LaunchedEffect(room, model.contentRevision, model.syncSource("references")?.lastUpdated) {
-        placed = model.campusMapHas(room)
+        if (room != null) placed = model.campusMapHas(room)
     }
-    if (placed) {
+    if (room == null || placed) {
         val spoken = if (room == null) t("campusMap.browse") else t("campusMap.open")
         Box(
             modifier

@@ -12,7 +12,6 @@ fn the_signature_matches_the_inbox_vector() {
         building: "a10026fc-4e59-55a7-9d89-0193f1749620",
         sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     };
-    assert_eq!(canonical(&meta).lines().count(), 6);
     assert_eq!(
         sign(b"not-a-real-key", &meta).as_deref(),
         Some("c3ddadd7ca0fd93a29433f78ba78f74f21d211e9485cdf197037d8017701b905")

@@ -2,14 +2,14 @@ import IsctCore
 import SwiftUI
 
 extension CampusMapScreen {
-    func cardHeader(_ card: CampusMapCard) -> some View {
+    func cardHeader(_ card: CampusMapCard, from hash: String?) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(card.title)
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Button {
-                send(.clear)
+                send(.clear, from: hash)
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .symbolRenderingMode(.hierarchical)
@@ -28,6 +28,7 @@ extension CampusMapScreen {
 /// of actions, then its entrances. The card moves the map; only "Open in
 /// Maps" leaves the app.
 struct CampusMapCardView: View {
+    private static let entranceIconSide: CGFloat = 18
     let card: CampusMapCard
     let choose: (Int) -> Void
     let select: (CampusMapPlace) -> Void
@@ -41,9 +42,7 @@ struct CampusMapCardView: View {
             Text(subtitle)
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
-            if card.buildingOnly {
-                note(t("campusMap.buildingOnly"))
-            } else if card.noFloorPlans {
+            if card.noFloorPlans {
                 note(t("campusMap.noFloorPlans"))
             }
             actions
@@ -145,7 +144,7 @@ struct CampusMapCardView: View {
                         Image("CampusMap/entrance")
                             .renderingMode(.template)
                             .resizable()
-                            .frame(width: 18, height: 18)
+                            .frame(width: Self.entranceIconSide, height: Self.entranceIconSide)
                             .foregroundStyle(Theme.accent)
                             .accessibilityHidden(true)
                         Text(row.name ?? t("campusMap.entrance"))
@@ -169,7 +168,7 @@ struct CampusMapCardView: View {
                 }
                 .buttonStyle(.plain)
                 .overlay(alignment: .bottom) {
-                    if row.entranceId != rows.last?.entranceId { Divider().padding(.leading, 28) }
+                    if row.entranceId != rows.last?.entranceId { Divider().padding(.leading, Self.entranceIconSide + Theme.space5) }
                 }
                 .accessibilityLabel(
                     [row.name ?? t("campusMap.entrance"), row.levelName].compactMap { $0 }.joined(separator: ", "))

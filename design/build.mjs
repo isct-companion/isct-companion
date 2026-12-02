@@ -164,7 +164,7 @@ const composeTransforms = [
 // Phones take fonts, type sizes, shadows and easing curves from the
 // platform (system text styles, springs).
 const mobileToken = (token) =>
-  group("color", "radius", "space", "course", "hero", "motion")(token) &&
+  group("color", "radius", "space", "course", "hero", "motion", "map")(token) &&
   token.$type !== "cubicBezier";
 
 // Background themes (tokens/theme.json) replace only the neutrals; the
@@ -424,7 +424,7 @@ async function build(out) {
     }),
     new StyleDictionary({
       ...options,
-      source: [...light, path.join(designDir, "platforms", "mobile.json")],
+      source: [...light, tokens("map.json"), path.join(designDir, "platforms", "mobile.json")],
       platforms: {
         ios: {
           transforms: swiftTransforms,
