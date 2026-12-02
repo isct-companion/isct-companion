@@ -272,6 +272,8 @@
 .lmsLessonRail {
   position: relative; display: flex; flex-direction: column; justify-content: safe center; gap: 0;
   flex: 0 0 auto; width: max-content; min-height: 0;
+  /* Reserve room for the tick and label when the WebView sizes the rail too narrowly. */
+  min-width: 60px;
   padding: var(--space-6) 0; overflow: hidden auto; scrollbar-width: none;
 }
 .lmsLessonRail button {
