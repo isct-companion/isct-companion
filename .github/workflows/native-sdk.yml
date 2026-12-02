@@ -58,10 +58,16 @@ jobs:
           cargo clippy -p app-core -p app-ffi --features campus-map --all-targets --locked -j 2 -- -D warnings
 
   ios:
-    name: Swift SDK and iOS Simulator
+    name: ${{ inputs.warm-only && 'Warm iOS SDK cache' || 'Swift SDK and iOS Simulator' }}
     if: inputs.ios
     runs-on: macos-15
     timeout-minutes: 50
+    env:
+      IOS_SDK_CACHE_KEY: native-sdk-ios
+    # A following main push should look up the cache after the current warm-up.
+    concurrency:
+      group: ${{ inputs.warm-only && format('warm-ios-sdk-{0}', github.ref) || format('check-ios-sdk-{0}', github.run_id) }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -78,20 +84,32 @@ jobs:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
       - id: cache-clock
         run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
-      - id: rust-cache
+      - name: Look up the exact iOS SDK cache
+        id: cache-lookup
+        if: inputs.warm-only
         uses: ./.github/actions/rust-caches
         with:
-          key: native-sdk-ios
+          key: ${{ env.IOS_SDK_CACHE_KEY }}
+          lookup-only: true
+      - id: rust-cache
+        if: steps.cache-lookup.outputs.dependency-cache-hit != 'true'
+        uses: ./.github/actions/rust-caches
+        with:
+          key: ${{ env.IOS_SDK_CACHE_KEY }}
           compiler-cache: true
       - name: Record Rust cache timing
         env:
           CACHE_START: ${{ steps.cache-clock.outputs.start }}
-          EXACT_HIT: ${{ steps.rust-cache.outputs.dependency-cache-hit }}
+          EXACT_HIT: ${{ steps.rust-cache.outputs.dependency-cache-hit || steps.cache-lookup.outputs.dependency-cache-hit }}
         run: |
           elapsed=$(( $(date +%s) - CACHE_START ))
-          printf 'Rust cache setup and restore: **%s s** (exact dependency cache hit: `%s`).\n\n' \
+          printf 'Rust cache setup: **%s s** (exact dependency cache hit: `%s`).\n\n' \
             "$elapsed" "$EXACT_HIT" >> "$GITHUB_STEP_SUMMARY"
       - name: Build device and simulator XCFramework
+        if: >-
+          !inputs.warm-only ||
+          (steps.cache-lookup.outputs.dependency-cache-hit != 'true' &&
+          steps.rust-cache.outputs.dependency-cache-hit != 'true')
         run: node scripts/bindings/build-ios.mjs
       - name: Swift 6 and Kotlin host clients with OCR
         if: '!inputs.warm-only'

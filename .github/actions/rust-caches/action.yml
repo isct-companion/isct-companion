@@ -10,6 +10,9 @@ inputs:
   dependency-cache-save:
     description: Allow main to save this dependency archive
     default: 'true'
+  lookup-only:
+    description: Check for an exact dependency archive without downloading or saving it
+    default: 'false'
   compiler-cache:
     description: Also cache workspace crates by compiler input (sccache)
     default: 'false'
@@ -27,7 +30,8 @@ runs:
         workspaces: . -> target
         key: ${{ inputs.key }}
         cache-on-failure: ${{ inputs.cache-on-failure }}
-        save-if: ${{ github.ref == 'refs/heads/main' && inputs.dependency-cache-save == 'true' }}
+        lookup-only: ${{ inputs.lookup-only }}
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.dependency-cache-save == 'true' && inputs.lookup-only != 'true' }}
     # Workspace libraries, keyed by content so a fresh checkout's mtimes do not
     # force unchanged crates through code generation.
     - if: inputs.compiler-cache == 'true'
