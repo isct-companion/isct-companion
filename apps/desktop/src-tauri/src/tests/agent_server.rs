@@ -135,7 +135,7 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
         &client,
         &connection,
         "tools/call",
-        call("grades", json!({})),
+        call("application_logs", json!({})),
     )
     .await;
     assert_eq!(closed["result"]["isError"], true);
@@ -155,10 +155,12 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
             .clone()
     };
     // The hints and schemas come from Core's contracts.
-    let today_tool = listed_tool("today");
-    assert_eq!(today_tool["annotations"]["readOnlyHint"], true);
-    assert_eq!(today_tool["annotations"]["openWorldHint"], false);
-    assert_eq!(today_tool["outputSchema"]["type"], "object");
+    for name in ["today", "application_logs"] {
+        let read_tool = listed_tool(name);
+        assert_eq!(read_tool["annotations"]["readOnlyHint"], true);
+        assert_eq!(read_tool["annotations"]["openWorldHint"], false);
+        assert_eq!(read_tool["outputSchema"]["type"], "object");
+    }
     let delete_tool = listed_tool("weekly_event_delete");
     assert_eq!(delete_tool["annotations"]["readOnlyHint"], false);
     assert_eq!(delete_tool["annotations"]["destructiveHint"], true);
@@ -180,6 +182,20 @@ async fn http_protocol_permissions_mutations_and_shutdown() {
     )
     .await;
     assert_eq!(grades["result"]["structuredContent"], json!({"grades": []}));
+    app_core::diagnostics::info("mcp-test", "Log probe token=example-secret");
+    let logs = rpc(
+        &client,
+        &connection,
+        "tools/call",
+        call("application_logs", json!({})),
+    )
+    .await;
+    assert!(logs["result"]["structuredContent"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["target"] == "mcp-test"
+            && entry["message"] == "Log probe token=[redacted]"));
     let today = rpc(&client, &connection, "tools/call", call("today", json!({}))).await;
     let mut expected = fixture.core.agent.call("today", json!({})).unwrap();
     let mut actual = today["result"]["structuredContent"].clone();

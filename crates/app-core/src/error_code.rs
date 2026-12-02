@@ -596,6 +596,7 @@ coded!(AgentError, |e| match e {
     AgentError::Compatibility(_) => C::Compatibility,
     AgentError::Storage(_) => C::Storage,
     AgentError::Unavailable(_) => C::Unavailable,
+    AgentError::Diagnostics(e) => e.code(),
     AgentError::Submission(e) => e.code(),
 });
 

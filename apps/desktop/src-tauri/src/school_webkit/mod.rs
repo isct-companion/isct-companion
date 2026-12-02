@@ -51,7 +51,11 @@ mod view_input;
 
 pub(crate) use dialogs::end_file_panels;
 use dialogs::{Dialog, Reply};
-use view_input::{ask_menu_first, key_equivalent, log_drag, stay_out_while_hidden};
+#[cfg(feature = "dev-school-drag-diagnostics")]
+use objc2_app_kit::{NSDragOperation, NSDraggingInfo};
+#[cfg(feature = "dev-school-drag-diagnostics")]
+use view_input::log_drag;
+use view_input::{ask_menu_first, key_equivalent, stay_out_while_hidden};
 
 use crate::lifecycle::SchoolSite;
 use app_core::school_browser::{
@@ -67,9 +71,8 @@ use objc2::{
     define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
 };
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSDragOperation, NSDraggingInfo, NSEvent,
-    NSEventModifierFlags, NSModalResponse, NSPrintInfo, NSResponder, NSSecureTextField,
-    NSTextField, NSView, NSWindowOrderingMode,
+    NSAlert, NSAlertFirstButtonReturn, NSEvent, NSEventModifierFlags, NSModalResponse, NSPrintInfo,
+    NSResponder, NSSecureTextField, NSTextField, NSView, NSWindowOrderingMode,
 };
 use objc2_foundation::{
     ns_string, NSArray, NSData, NSError, NSHTTPURLResponse, NSPoint, NSRect, NSSize, NSString,
@@ -331,6 +334,7 @@ fn in_front(view: BrowserId) -> bool {
 }
 
 struct PopupIvars {
+    #[cfg(feature = "dev-school-drag-diagnostics")]
     site: SchoolSite,
 }
 
@@ -363,17 +367,20 @@ define_class!(
         #[unsafe(method(_hitTest:dragTypes:))]
         fn drag_hit_test(&self, point: *mut NSPoint, types: *mut AnyObject) -> *mut AnyObject {
             if self.isHiddenOrHasHiddenAncestor() {
+                #[cfg(feature = "dev-school-drag-diagnostics")]
                 log_drag(self, None, "hidden");
                 return null_mut();
             }
             let hit: *mut AnyObject =
                 unsafe { msg_send![super(self), _hitTest: point, dragTypes: types] };
+            #[cfg(feature = "dev-school-drag-diagnostics")]
             log_drag(self, Some(hit), if hit.is_null() { "webkit" } else { "" });
             hit
         }
 
         /// A file dragged onto the popup reaches it (reproductions look for
         /// this line).
+        #[cfg(feature = "dev-school-drag-diagnostics")]
         #[unsafe(method(draggingEntered:))]
         fn dragging_entered(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
             log::info!("[school-web] drag entered site={:?} popup", self.ivars().site);
@@ -1228,9 +1235,10 @@ fn open_popup(
     host: Rc<dyn Host>,
 ) -> Retained<WKWebView> {
     let frame = main_view(id.site).map_or_else(|| opener.frame(), |view| view.frame());
-    let web_view = mtm
-        .alloc::<PopupWebView>()
-        .set_ivars(PopupIvars { site: id.site });
+    let web_view = mtm.alloc::<PopupWebView>().set_ivars(PopupIvars {
+        #[cfg(feature = "dev-school-drag-diagnostics")]
+        site: id.site,
+    });
     let web_view: Retained<PopupWebView> =
         unsafe { msg_send![super(web_view), initWithFrame: frame, configuration: configuration] };
     let web_view = Retained::into_super(web_view);

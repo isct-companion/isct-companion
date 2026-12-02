@@ -11,6 +11,7 @@ struct Fixture {
     store: DataStore,
     notes: crate::notes::NoteStore,
     /// Core's real sessions, with no network and no saved account.
+    #[cfg(debug_assertions)]
     sessions: crate::school_session::SchoolSessions,
 }
 
@@ -24,6 +25,7 @@ impl Fixture {
             .unwrap();
         let notes = crate::notes::NoteStore::default();
         notes.at(root.join("files"));
+        #[cfg(debug_assertions)]
         let sessions = crate::school_session::SchoolSessions::new(
             None,
             Arc::new(crate::school_auth::SchoolAuthService::new(
@@ -34,6 +36,7 @@ impl Fixture {
             root,
             store,
             notes,
+            #[cfg(debug_assertions)]
             sessions,
         }
     }
@@ -43,6 +46,7 @@ impl Fixture {
             self.store.clone(),
             self.workspaces(),
             Arc::new(Err(UNOPENED.into())),
+            #[cfg(debug_assertions)]
             self.sessions.clone(),
         )
     }

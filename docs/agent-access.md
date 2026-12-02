@@ -36,9 +36,8 @@ Every answer is a JSON object, returned as text and as structured content. A
 failure is an error result whose text is `{"code", "message"}`; `code` is one
 of Core's stable error codes, such as `agent-disabled` or `invalid-input`.
 
-Read tools carry `readOnlyHint` and answer from the local database, through
-the same read models the app's screens use, so a person's own changes reach an
-agent exactly as they reach the app:
+Read tools carry `readOnlyHint`. Schedule, course and assignment reads use the
+same database views as the app, including the person's own changes.
 
 - `schedule(from, to)` answers what actually happens on each date, as the
   calendar draws it: holidays and replacement days applied, the person's
@@ -96,6 +95,15 @@ client shows its own.
 The server returns the local result while cloud capture stays owned background
 work. If the connection breaks before a reply, read the current state before
 retrying a create.
+
+### Application logs
+
+- `application_logs({})` returns the latest 50 entries in the current app's
+  redacted diagnostic ring. Pass `{"after":0,"limit":100}` to start at the oldest
+  retained entry, then pass the returned `cursor` to continue. The limit is 1–100.
+
+Availability follows the desktop agent access setting. The tool reads the same
+log buffer as the application log in Settings.
 
 ## Handing work in to the LMS
 

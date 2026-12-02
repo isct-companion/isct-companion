@@ -89,7 +89,6 @@ import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
-import { traceRouter } from "./interaction-trace";
 import type { TermId, Workspace } from "../lib/model";
 import { useRecords } from "../platform/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
@@ -858,7 +857,12 @@ let defaultRouter: ReturnType<typeof createHashRouter> | undefined;
 const getDefaultRouter = () => {
   if (defaultRouter) return defaultRouter;
   defaultRouter = createHashRouter(workspaceRoutes(WorkspaceApp));
-  if (import.meta.env.DEV) traceRouter(defaultRouter);
+  if (import.meta.env.ISCT_INTERACTION_TRACE) {
+    const router = defaultRouter;
+    void import("./interaction-trace").then(({ traceRouter }) =>
+      traceRouter(router),
+    );
+  }
   return defaultRouter;
 };
 

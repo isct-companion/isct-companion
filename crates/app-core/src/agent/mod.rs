@@ -6,6 +6,7 @@
 
 mod assignments;
 mod dto;
+mod logs;
 mod reads;
 mod registry;
 #[cfg(debug_assertions)]
@@ -39,6 +40,8 @@ pub enum AgentError {
     Storage(String),
     #[error("{0}")]
     Unavailable(String),
+    #[error(transparent)]
+    Diagnostics(#[from] crate::diagnostics::DiagnosticsError),
     /// An LMS write tool's failure, under its `submission-*` code.
     #[error(transparent)]
     Submission(SubmissionError),
@@ -106,11 +109,8 @@ impl AgentService {
         store: DataStore,
         workspaces: AssignmentWorkspaces,
         submissions: Submissions,
-        sessions: crate::school_session::SchoolSessions,
+        #[cfg(debug_assertions)] sessions: crate::school_session::SchoolSessions,
     ) -> Self {
-        // Only a dev build's school tools send with Core's sessions.
-        #[cfg(not(debug_assertions))]
-        drop(sessions);
         Self {
             store,
             workspaces,

@@ -1,10 +1,13 @@
+#[cfg(feature = "dev-school-drag-diagnostics")]
 use super::{in_front, MAIN_VIEWS, POPUPS};
 use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{msg_send, sel, MainThreadOnly};
 use objc2_app_kit::{NSApplication, NSEvent, NSResponder, NSView};
 use objc2_foundation::NSPoint;
 use objc2_web_kit::WKWebView;
-use std::{cell::Cell, ptr::null_mut};
+#[cfg(feature = "dev-school-drag-diagnostics")]
+use std::cell::Cell;
+use std::ptr::null_mut;
 
 /// A command key at a school view or popup. WKWebView alone keeps ⌘C and ⌘V
 /// from the Edit menu in a popup (its context menu's Copy works), and wry's
@@ -111,14 +114,17 @@ unsafe extern "C-unwind" fn drag_hit_test(
     point: *mut NSPoint,
     types: *mut AnyObject,
 ) -> *mut AnyObject {
+    #[cfg(feature = "dev-school-drag-diagnostics")]
     // SAFETY: the class this is installed on is a WKWebView subclass.
     let view = unsafe { &*(this as *const AnyObject as *const NSView) };
     let hidden: bool = unsafe { msg_send![this, isHiddenOrHasHiddenAncestor] };
     if hidden {
+        #[cfg(feature = "dev-school-drag-diagnostics")]
         log_drag(view, None, "hidden");
         return null_mut();
     }
     let Some(original) = WEBKIT_DRAG_HIT_TEST.get() else {
+        #[cfg(feature = "dev-school-drag-diagnostics")]
         log_drag(view, None, "no-webkit-hit-test");
         return null_mut();
     };
@@ -130,10 +136,12 @@ unsafe extern "C-unwind" fn drag_hit_test(
         *mut AnyObject,
     ) -> *mut AnyObject = unsafe { std::mem::transmute(*original) };
     let hit = unsafe { original(this, selector, point, types) };
+    #[cfg(feature = "dev-school-drag-diagnostics")]
     log_drag(view, Some(hit), if hit.is_null() { "webkit" } else { "" });
     hit
 }
 
+#[cfg(feature = "dev-school-drag-diagnostics")]
 thread_local! {
     /// The last drag answer logged: the view's address and whether it took
     /// the drag. AppKit asks on every mouse move; a line is written only
@@ -146,6 +154,7 @@ thread_local! {
 /// whether it is the page in front of its site, and why it refused (`hidden`,
 /// `webkit`: WebKit itself found no target). `hit` is `None` when the view
 /// refused before asking WebKit. Never a URL, a cookie or a page's content.
+#[cfg(feature = "dev-school-drag-diagnostics")]
 pub(super) fn log_drag(view: &NSView, hit: Option<*mut AnyObject>, reason: &str) {
     let address = view as *const NSView as usize;
     let accepted = hit.is_some_and(|hit| !hit.is_null());

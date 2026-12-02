@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
-import { defineConfig, normalizePath } from "vite";
+import { defineConfig, loadEnv, normalizePath } from "vite";
 import react from "@vitejs/plugin-react";
 import { viteStaticCopy } from "vite-plugin-static-copy";
 import { googleDriveClientId } from "../../scripts/lib/oauth-config.mjs";
@@ -32,32 +32,38 @@ const pdfjsData = [
   },
 ].map((target) => ({ ...target, rename: { stripBase: true as const } }));
 
-export default defineConfig(({ command }) => ({
-  plugins: [
-    react(),
-    viteStaticCopy({ targets: pdfjsData }),
-    thirdPartyNotices(),
-    interactionTrace(),
-  ],
-  base: "./",
-  build: {
-    outDir: "dist",
-  },
-  server: {
-    port: 4173,
-    watch: {
-      ignored: ["**/target/**"],
+export default defineConfig(({ command, mode }) => {
+  const trace =
+    command === "serve" &&
+    loadEnv(mode, process.cwd(), "VITE_").VITE_INTERACTION_TRACE === "1";
+  return {
+    plugins: [
+      react(),
+      viteStaticCopy({ targets: pdfjsData }),
+      thirdPartyNotices(),
+      trace && interactionTrace(),
+    ],
+    base: "./",
+    build: {
+      outDir: "dist",
     },
-  },
-  define: {
-    "import.meta.env.ISCT_CAMPUS_VPN": JSON.stringify(
-      !process.env.TAURI_ENV_TARGET_TRIPLE ||
-        hasCampusVpn(process.env.TAURI_ENV_TARGET_TRIPLE),
-    ),
-    __APP_VERSION__: JSON.stringify(
-      process.env.ISCT_APP_VERSION ??
-        (command === "serve" ? developmentVersion(version) : version),
-    ),
-    __GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(googleDriveClientId("desktop")),
-  },
-}));
+    server: {
+      port: 4173,
+      watch: {
+        ignored: ["**/target/**"],
+      },
+    },
+    define: {
+      "import.meta.env.ISCT_INTERACTION_TRACE": JSON.stringify(trace),
+      "import.meta.env.ISCT_CAMPUS_VPN": JSON.stringify(
+        !process.env.TAURI_ENV_TARGET_TRIPLE ||
+          hasCampusVpn(process.env.TAURI_ENV_TARGET_TRIPLE),
+      ),
+      __APP_VERSION__: JSON.stringify(
+        process.env.ISCT_APP_VERSION ??
+          (command === "serve" ? developmentVersion(version) : version),
+      ),
+      __GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(googleDriveClientId("desktop")),
+    },
+  };
+});
