@@ -82,6 +82,13 @@ final class StackOverlayView: UIView {
                     return true
                 }
                 drawnHighlight = highlight
+                // Placed for the camera now, before it replaces the last
+                // plan: added unplaced, it showed flat at the corner until
+                // the next draw, and the floor flickered on a new room.
+                if let sight = StackSight(map: map, in: self) {
+                    fresh.container.frame = bounds
+                    fresh.place(using: sight, height: floor.baseM, in: visibleMap)
+                }
                 layer.addSublayer(fresh.container)
                 drawing = fresh
                 drawnFloor = floor.id

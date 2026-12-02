@@ -127,7 +127,10 @@ fun FloorMapView(
             update = { painter.show(scene, palette, dark, chrome, showsPosition, animates, fontPx) },
         )
         val current = scene
-        val picture = stack?.takeIf { current?.stacked == true && it.revision == current.revision && it.hash == current.dataHash }
+        // The last picture stays until the painter projects the new scene's,
+        // a frame later, so a new room never leaves a frame without the
+        // stack. A tap still waits for the picture of this revision (`FloorPainter`).
+        val picture = stack?.takeIf { current?.stacked == true && it.hash == current.dataHash }
         StackDrawing(picture) { painter.drawnStack = it }
         if (current != null) {
             val spoken = if (current.stacked) picture?.plan?.labels.orEmpty().map {
