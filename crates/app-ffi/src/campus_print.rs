@@ -50,17 +50,22 @@ pub fn campus_print_image_layout(
 ) -> Result<CampusPrintImageLayout, SdkError> {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        use app_core::campus_printer::{image, Media};
+        use app_core::campus_printer::{image, Media, CAPABILITIES};
         let media = match media {
             CampusPrintMedia::A4 => Media::A4,
             CampusPrintMedia::Letter => Media::Letter,
         };
-        let layout =
-            image::layout(media, width, height, quarter_turns, flip_paper).ok_or_else(|| {
-                SdkError::InvalidInput {
-                    detail: "Invalid image dimensions".into(),
-                }
-            })?;
+        let layout = image::layout(
+            media.size(),
+            CAPABILITIES.margin,
+            width,
+            height,
+            quarter_turns,
+            flip_paper,
+        )
+        .ok_or_else(|| SdkError::InvalidInput {
+            detail: "Invalid image dimensions".into(),
+        })?;
         Ok(CampusPrintImageLayout {
             page_width: layout.page_width,
             page_height: layout.page_height,

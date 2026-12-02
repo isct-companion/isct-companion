@@ -39,7 +39,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
 pub mod image;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub use adpt_printer::pjl::{Language, PDF_HEADER_WINDOW};

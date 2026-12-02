@@ -170,3 +170,28 @@ fn choosing_pages_and_toggling_thumbnails_share_the_print_selection() {
         assert_eq!(selection(5, Some(field.into()), None, false).pages, None);
     }
 }
+
+// Turning a photo turns the sheet as well. An explicit paper flip must still
+// fit the whole rotated photo between the printable edges, without stretching.
+#[test]
+fn a_rotated_photo_fits_the_chosen_sheet_orientation() {
+    let letter = (21590, 27940);
+    let layout = |turns, flip| image::layout(letter, 423, 800.0, 400.0, turns, flip).unwrap();
+    let initial = layout(0, false);
+    let rotated = layout(1, false);
+    assert!(initial.page_width > initial.page_height);
+    assert_eq!(
+        (rotated.page_width, rotated.page_height),
+        (initial.page_height, initial.page_width)
+    );
+    let flipped = layout(1, true);
+    assert_eq!(
+        (flipped.page_width, flipped.page_height),
+        (initial.page_width, initial.page_height)
+    );
+    let width = f64::from(flipped.page_width) - 2.0 * flipped.inset_x;
+    let height = f64::from(flipped.page_height) - 2.0 * flipped.inset_y;
+    assert!((height / width - 2.0).abs() < 1e-9);
+    // On landscape Letter the portrait photo is limited by the vertical margin (4.23 mm).
+    assert!((flipped.inset_y - 4.23 * 72.0 / 25.4).abs() < 1e-9);
+}

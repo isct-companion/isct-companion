@@ -111,7 +111,7 @@ private struct PrintSettings: View {
     private var layout: CampusPrintImageLayout? {
         guard case let .image(image) = document.kind else { return nil }
         return try? campusPrintImageLayout(media: media, width: image.size.width, height: image.size.height,
-                                           quarterTurns: UInt8(turns), flipPaper: flipPaper)
+                                           quarterTurns: UInt8(turns % 4), flipPaper: flipPaper)
     }
 
     var body: some View {
@@ -132,7 +132,7 @@ private struct PrintSettings: View {
                 }
                 if case let .image(image) = document.kind, let layout {
                     ImagePage(image: image, layout: layout, turns: turns) {
-                        turns = (turns + 1) % 4
+                        turns += 1
                     }
                 } else if case let .pdf(pdf?) = document.kind {
                     pageStrip(pdf)
@@ -335,7 +335,7 @@ private struct PrintSettings: View {
         guard let pages = selection()?.pages else { return }
         let job = CampusPrintJob(
             title: document.name, copies: UInt32(copies), sides: sides, color: color, pages: pages)
-        let (file, placed, rotation, limit) = (document, layout, turns, maxBytes)
+        let (file, placed, rotation, limit) = (document, layout, turns % 4, maxBytes)
         if let id = CampusPrintRun.shared.start(model, job: job, document: {
             try file.bytes(placed, turns: rotation, limit: limit)
         }) {
@@ -437,7 +437,10 @@ private struct ImagePage: View {
         .padding(.vertical, Theme.space4)
         .task(id: ObjectIdentifier(image)) {
             preview = await Task.detached { [image] in
-                image.preparingThumbnail(of: CGSize(width: 600, height: 600)) ?? image
+                let size = image.size
+                let scale = min(1, 600 / max(size.width, size.height))
+                let target = CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
+                return image.preparingThumbnail(of: target) ?? image
             }.value
         }
     }

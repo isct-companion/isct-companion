@@ -1,5 +1,4 @@
 //! The page and centred image rectangle used for both preview and PDF output.
-use super::{Media, CAPABILITIES};
 
 pub struct ImageLayout {
     pub page_width: i32,
@@ -10,7 +9,8 @@ pub struct ImageLayout {
 }
 
 pub fn layout(
-    media: Media,
+    paper_size: (i32, i32),
+    margin_hundredths_mm: i32,
     width: f64,
     height: f64,
     quarter_turns: u8,
@@ -19,7 +19,7 @@ pub fn layout(
     if !(width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0) {
         return None;
     }
-    let (paper_width, paper_height) = media.size();
+    let (paper_width, paper_height) = paper_size;
     let sideways = quarter_turns % 2 == 1;
     // Turning the picture turns the paper too, including for a square photo.
     let landscape = (width > height) ^ sideways ^ flip_paper;
@@ -37,7 +37,7 @@ pub fn layout(
     } else {
         (width, height)
     };
-    let margin = points(CAPABILITIES.margin);
+    let margin = points(margin_hundredths_mm);
     let scale = ((w - 2.0 * margin) / width).min((h - 2.0 * margin) / height);
     Some(ImageLayout {
         page_width,
