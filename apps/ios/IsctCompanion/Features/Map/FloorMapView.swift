@@ -96,7 +96,7 @@ struct FloorMapView: UIViewRepresentable {
     /// it to land.
     let onCamera: (CampusMapCamera) -> Void
     /// A confirmed tap, its floor, scale, and the native symbol actually hit.
-    let onTap: (CampusMapPoint, String?, Double, CampusMapPlace?) -> Void
+    let onTap: (CampusMapIntent) -> Void
     let onSelect: (CampusMapPlace, String?) -> Void
     let onLocated: (CampusMapPoint) -> Void
 
@@ -147,6 +147,9 @@ struct FloorMapView: UIViewRepresentable {
         coordinator.contact = contact
         // Over the map's own content, under the compass.
         let stack = StackOverlayView(frame: map.bounds)
+        stack.activate = { [weak coordinator] unit, floor in
+            coordinator?.onSelect(.unit(id: unit), floor)
+        }
         map.addSubview(stack)
         coordinator.stackView = stack
         coordinator.ticker.tick = { [weak coordinator, weak map] in
@@ -217,7 +220,7 @@ struct FloorMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var onCamera: (CampusMapCamera) -> Void = { _ in }
-        var onTap: (CampusMapPoint, String?, Double, CampusMapPlace?) -> Void = { _, _, _, _ in }
+        var onTap: (CampusMapIntent) -> Void = { _ in }
         var onSelect: (CampusMapPlace, String?) -> Void = { _, _ in }
         var animatesCamera = true
         var chrome = CampusMapChrome()
@@ -247,6 +250,7 @@ struct FloorMapView: UIViewRepresentable {
         private var movedFrom: CLLocationCoordinate2D?
         private var startCamera: MKMapCamera?
         private var tapRevision: UInt64?
+        private var touchedPlan: CampusMapIntent?
         private var touchedMark: FloorMark?
         /// The framing this view is moving the camera for: a move made
         /// meanwhile is not the person's, unless a finger interrupts it.
@@ -510,10 +514,7 @@ struct FloorMapView: UIViewRepresentable {
             }
         }
 
-        /// The visible part's corners on the ground: a turned map gives a
-        /// turned box. In the stack, seen at an angle, only its near half:
-        /// the far half reaches far off and would weigh far more than it
-        /// shows. A turn or tilt of the stack is not reported.
+        /// Only flat browsing changes the focused building through the camera.
         private func report(_ map: MKMapView) {
             guard appliedFraming != 0, map.window != nil else { return }
             guard let from = movedFrom, let start = startCamera else { return }
@@ -525,12 +526,8 @@ struct FloorMapView: UIViewRepresentable {
             let end = map.camera
             let zoomed = abs(end.centerCoordinateDistance / start.centerCoordinateDistance - 1) >= 0.01
                 && abs(end.pitch - start.pitch) < 1 && abs(end.heading - start.heading) < 1
-            if moved < (stacked ? CampusMapStack.panPoints : 1), !zoomed { return }
-            var visible = visible(in: map)
-            if stacked {
-                visible = CGRect(
-                    x: visible.minX, y: visible.midY, width: visible.width, height: visible.height / 2)
-            }
+            if stacked || (moved < 1 && !zoomed) { return }
+            let visible = visible(in: map)
             let at = { (x: CGFloat, y: CGFloat) -> CampusMapPoint in
                 let coordinate = map.convert(CGPoint(x: x, y: y), toCoordinateFrom: map)
                 return CampusMapPoint(latitude: coordinate.latitude, longitude: coordinate.longitude)
@@ -554,6 +551,7 @@ struct FloorMapView: UIViewRepresentable {
             let single = (gestureRecognizer as? UITapGestureRecognizer)?.numberOfTapsRequired == 1
             if single {
                 tapRevision = drawnRevision
+                touchedPlan = stacked ? stackView.flatMap { $0.hit(touch.location(in: $0)) } : nil
                 touchedMark = nil
             }
             var hit = touch.view
@@ -586,8 +584,12 @@ struct FloorMapView: UIViewRepresentable {
         @objc func doubleTapped(_ recognizer: UITapGestureRecognizer) { movedFrom = nil }
 
         @objc func tapped(_ recognizer: UITapGestureRecognizer) {
-            guard !stacked, tapRevision == drawnRevision, recognizer.state == .ended,
+            guard tapRevision == drawnRevision, recognizer.state == .ended,
                 let map = recognizer.view as? MKMapView else { return }
+            if stacked {
+                if let touchedPlan { onTap(touchedPlan) }
+                return
+            }
             if let mark = touchedMark, mark.place == nil || marks[mark.id] !== mark { return }
             let location = recognizer.location(in: map)
             let coordinate = map.convert(location, toCoordinateFrom: map)
@@ -595,9 +597,8 @@ struct FloorMapView: UIViewRepresentable {
             let span: CGFloat = 20
             let across = map.convert(CGPoint(x: location.x + span, y: location.y), toCoordinateFrom: map)
             let metres = MKMapPoint(coordinate).distance(to: MKMapPoint(across))
-            onTap(
-                CampusMapPoint(latitude: coordinate.latitude, longitude: coordinate.longitude),
-                levelId, metres / Double(span), touchedMark?.place)
+            onTap(.tap(point: CampusMapPoint(latitude: coordinate.latitude, longitude: coordinate.longitude),
+                       levelId: levelId, metresPerPoint: metres / Double(span), mark: touchedMark?.place))
         }
 
         func mapView(_ map: MKMapView, didSelect view: MKAnnotationView) {

@@ -144,7 +144,7 @@ struct CampusMapScreen: View {
                 levelPicks: levelPicks,
                 onCamera: { send(.camera(camera: $0), from: drawnHash) },
                 // Core ignores a tap on a floor it has already left.
-                onTap: { selectOnMap(.tap(point: $0, levelId: $1, metresPerPoint: $2, mark: $3), from: drawnHash) },
+                onTap: { selectOnMap($0, from: drawnHash) },
                 onSelect: { selectOnMap(.activate(place: $0, levelId: $1), from: drawnHash) },
                 onLocated: { selectOnMap(.locate(point: $0), from: drawnHash) },
                 )
@@ -413,7 +413,7 @@ struct CampusMapScreen: View {
     private var levels: some View {
         if let scene, !scene.levels.isEmpty {
             LevelPicker(levels: scene.levels, selected: scene.levelId, marked: scene.markedLevelId) { id in
-                guard scene.stacked || id != scene.levelId else { return }
+                guard id != scene.levelId else { return }
                 levelPicks += 1
                 send(.level(id: id), from: scene.dataHash)
             }

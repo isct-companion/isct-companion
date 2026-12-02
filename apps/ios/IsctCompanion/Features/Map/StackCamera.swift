@@ -8,9 +8,6 @@ import simd
 enum CampusMapStack {
     /// Degrees from straight down.
     static let pitch: CLLocationDegrees = 55
-    /// How far the centre of the view must move, in the stack, for the
-    /// person's move to count as going somewhere rather than a turn or tilt.
-    static let panPoints: CGFloat = 48
     static let metresPerDegreeLatitude = 110_574.0
     static let metresPerDegreeLongitude = 111_320.0
 }

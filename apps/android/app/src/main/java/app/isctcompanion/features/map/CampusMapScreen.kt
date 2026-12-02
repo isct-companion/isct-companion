@@ -205,7 +205,7 @@ fun CampusMapScreen(room: String?) {
             if (drawn != null && next.revision > drawn.revision) {
                 load = MapLoad.Ready(next)
                 // A place picked on the map, by search or by position ticks.
-                val picked = intent is CampusMapIntent.Activate || intent is CampusMapIntent.Tap || intent is CampusMapIntent.Select || intent is CampusMapIntent.Locate
+                val picked = intent is CampusMapIntent.Activate || intent is CampusMapIntent.Tap || intent is CampusMapIntent.PlanTap || intent is CampusMapIntent.Select || intent is CampusMapIntent.Locate
                 if (picked && next.dataHash == hash && next.card != null && next.card != drawnBefore?.card) {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                     focus.clearFocus()
@@ -283,7 +283,7 @@ fun CampusMapScreen(room: String?) {
             showsPosition = position.allowed,
             onCamera = { send(CampusMapIntent.Camera(it)) },
             // Core ignores a tap on a floor it has already left.
-            onTap = { point, level, metresPerPoint, mark -> send(CampusMapIntent.Tap(point, level, metresPerPoint, mark)) },
+            onTap = { send(it) },
             onSelect = { place, level -> send(CampusMapIntent.Activate(place, level)) },
             modifier = Modifier.fillMaxSize(),
         )
@@ -325,8 +325,10 @@ fun CampusMapScreen(room: String?) {
                 }
                 Spacer(Modifier.height(with(density) { gap.toDp() }))
                 LevelPicker(scene.levels, scene.levelId, scene.markedLevelId, Modifier.weight(1f, fill = false)) {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    send(CampusMapIntent.Level(it))
+                    if (it != scene.levelId) {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        send(CampusMapIntent.Level(it))
+                    }
                 }
             }
         }

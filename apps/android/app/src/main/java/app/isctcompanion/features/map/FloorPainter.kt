@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import app.isctcompanion.core.CampusMapBounds
 import app.isctcompanion.core.CampusMapCamera
+import app.isctcompanion.core.CampusMapLayerRole
+import app.isctcompanion.core.CampusMapIntent
 import app.isctcompanion.core.CampusMapFraming
 import app.isctcompanion.core.CampusMapPlace
 import app.isctcompanion.core.CampusMapPoint
@@ -30,7 +32,9 @@ import kotlin.math.roundToInt
 internal class FloorPainter(private val view: MapView) {
     var insets: () -> MapInsets = { MapInsets(0, 0, 0, 0) }
     var onCamera: (CampusMapCamera) -> Unit = {}
-    var onTap: (CampusMapPoint, String?, Double, CampusMapPlace?) -> Unit = { _, _, _, _ -> }
+    var onTap: (CampusMapIntent) -> Unit = {}
+    var drawnStack: StackPicture? = null
+    private var labelSize = 0f
     /** The marks in the visible part and where they are, for a screen reader. */
     var onPlaced: (List<PlacedMark>) -> Unit = {}
     var onStack: (StackPicture?) -> Unit = {}
@@ -47,9 +51,7 @@ internal class FloorPainter(private val view: MapView) {
     private var chrome = MapInsets(0, 0, 0, 0)
     /** The camera's current move is the person's own gesture. */
     private var personMoving = false
-    /** Where on the ground the centre of the view was when the person's
-     * move began: in the stack, a turn or tilt that leaves it in place is no
-     * move to another building. */
+    /** Ground target at the start of a flat-map gesture. */
     private var movedFrom: LatLng? = null
     /** A first framing places the camera; later ones animate. */
     private var framed = false
@@ -64,8 +66,9 @@ internal class FloorPainter(private val view: MapView) {
     private var animates = false
     private var startZoom = 0.0
     private var touchRevision: ULong? = null
+    private var touchPlan: CampusMapIntent? = null
     private var doubleTap = false
-    private var planKey: Pair<String, String>? = null
+    private var planKey: Triple<String, String, String?>? = null
     private var floorPlan: StackFloorPlan? = null
 
     init {
@@ -77,7 +80,13 @@ internal class FloorPainter(private val view: MapView) {
         })
         view.setOnTouchListener { _, event ->
             if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                touchRevision = scene?.revision
+                val current = scene
+                touchRevision = current?.revision
+                val drawn = drawnStack
+                val level = current?.levelId
+                touchPlan = if (current?.stacked == true && level != null && drawn != null &&
+                    drawn.revision == current.revision && drawn.hash == current.dataHash && drawn.level == level
+                ) drawn.plan?.hit(event.x, event.y, level) else null
                 doubleTap = false
             }
             taps.onTouchEvent(event)
@@ -108,14 +117,18 @@ internal class FloorPainter(private val view: MapView) {
         // The stack follows the camera as it moves.
         map.addOnCameraMoveListener { raise() }
         map.addOnCameraIdleListener {
-            if (personMoving && !doubleTap && (panned(map) || kotlin.math.abs(map.cameraPosition.zoom - startZoom) > 0.01)) report(map)
+            if (personMoving && !tilted && !doubleTap && (panned(map) || kotlin.math.abs(map.cameraPosition.zoom - startZoom) > 0.01)) report(map)
             personMoving = false
             place()
         }
         // MapLibre invokes this only for a confirmed single tap.
         map.addOnMapClickListener { at ->
             val current = scene ?: return@addOnMapClickListener false
-            if (tilted || current.revision != touchRevision) return@addOnMapClickListener true
+            if (current.revision != touchRevision) return@addOnMapClickListener true
+            if (tilted) {
+                touchPlan?.let(onTap)
+                return@addOnMapClickListener true
+            }
             val point = map.projection.toScreenLocation(at)
             val mark = map.queryRenderedFeatures(point, *SceneStyle.TAPPABLE).firstOrNull()
             if (mark != null && mark.getStringProperty("dataHash") != current.dataHash) return@addOnMapClickListener true
@@ -127,7 +140,7 @@ internal class FloorPainter(private val view: MapView) {
                 else -> return@addOnMapClickListener true
             }
             val across = map.projection.fromScreenLocation(PointF(point.x + SCALE_DP * density, point.y))
-            onTap(CampusMapPoint(latitude = at.latitude, longitude = at.longitude), current.levelId, at.distanceTo(across) / SCALE_DP, place)
+            onTap(CampusMapIntent.Tap(CampusMapPoint(at.latitude, at.longitude), current.levelId, at.distanceTo(across) / SCALE_DP, place))
             true
         }
         render()
@@ -147,7 +160,10 @@ internal class FloorPainter(private val view: MapView) {
         chrome: MapInsets,
         showsPosition: Boolean,
         animates: Boolean,
+        fontPx: Float,
     ) {
+        val fontChanged = labelSize != fontPx
+        labelSize = fontPx
         val sceneChanged = this.scene !== scene
         this.animates = animates
         this.scene = scene
@@ -156,9 +172,13 @@ internal class FloorPainter(private val view: MapView) {
         this.showsPosition = showsPosition
         this.chrome = chrome
         render()
-        if (sceneChanged) {
+        if (sceneChanged || fontChanged) {
             val level = scene?.levels?.firstOrNull { it.plan != null }
-            val key = if (level != null && scene != null) scene.dataHash to level.id else null
+            val key = if (scene != null && level != null) {
+                val highlight = level.plan?.layers?.firstOrNull { it.role == CampusMapLayerRole.HIGHLIGHT }?.id
+                Triple(scene.dataHash, level.id, highlight)
+            } else null
+            if (key == null) drawnStack = null
             if (key != planKey) {
                 floorPlan = level?.let { floor -> floor.plan?.let { StackFloorPlan(it, floor.outline) } }
                 planKey = key
@@ -203,7 +223,7 @@ internal class FloorPainter(private val view: MapView) {
     private fun raise() {
         val map = map ?: return
         val current = scene
-        onStack(if (current?.stacked == true && view.height > 0) StackPicture.project(current, map, view.height, floorPlan) else null)
+        onStack(if (current?.stacked == true && view.height > 0) StackPicture.project(current, map, view.width, view.height, floorPlan, density, labelSize) else null)
     }
 
     /** The stack is seen at an angle and may be turned and tilted; a single
@@ -294,20 +314,16 @@ internal class FloorPainter(private val view: MapView) {
         val target = map.projection.toScreenLocation(map.cameraPosition.target ?: return false)
         val dx = at.x - target.x
         val dy = at.y - target.y
-        val threshold = if (tilted) PAN_DP * density else density
-        return dx * dx + dy * dy >= threshold * threshold
+        return dx * dx + dy * dy >= density * density
     }
 
-    /** The visible part's corners on the ground: a turned map gives a
-     * turned box. In the stack, seen at an angle, only its near half: the
-     * far half reaches far off and would weigh far more than it shows. */
+    /** Report the flat view left visible by the map controls. */
     private fun report(map: MapLibreMap) {
         if (view.width == 0 || view.height == 0) return
         val inset = insets()
         val left = inset.left.toFloat()
         val bottom = (view.height - inset.bottom).toFloat().coerceAtLeast(inset.top + 1f)
-        val visibleTop = inset.top.toFloat()
-        val top = if (tilted) (visibleTop + bottom) / 2 else visibleTop
+        val top = inset.top.toFloat()
         val right = (view.width - inset.right).toFloat().coerceAtLeast(left + 1)
         fun at(x: Float, y: Float): CampusMapPoint {
             val ground = map.projection.fromScreenLocation(PointF(x, y))
@@ -368,9 +384,6 @@ internal class FloorPainter(private val view: MapView) {
         /** Room between the visible part's edges and what a framing shows. */
         const val FRAMING_MARGIN_DP = 16
         const val FRAMING_MS = 400
-        /** How far the centre of the view must move, in the stack, for the
-         * person's move to count as going somewhere. */
-        const val PAN_DP = 48
         /** How the stack is seen: degrees from straight down. */
         const val STACK_TILT = 55.0
         /** OpenFreeMap's quiet styles. */

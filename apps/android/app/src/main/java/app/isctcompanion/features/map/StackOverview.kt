@@ -1,6 +1,7 @@
 package app.isctcompanion.features.map
 
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.PointF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
@@ -98,10 +99,11 @@ internal data class FloorPlate(
 )
 
 internal data class StackPicture(
+    val revision: ULong, val hash: String, val level: String?,
     val floors: List<FloorPlate>, val ground: List<Path>, val plan: StackFloorPlan.Projected?,
 ) {
     companion object {
-        fun project(scene: CampusMapScene, map: MapLibreMap, height: Int, plan: StackFloorPlan?): StackPicture? {
+        fun project(scene: CampusMapScene, map: MapLibreMap, width: Int, height: Int, plan: StackFloorPlan?, density: Float, fontPx: Float): StackPicture? {
             val sight = Sight(map, map.cameraPosition.target ?: return null, height)
             fun plate(polygons: List<CampusMapPolygon>, z: Double): Pair<List<Path>, Offset?> {
                 var label: Offset? = null
@@ -125,14 +127,14 @@ internal data class StackPicture(
                     !level.hasPlan || level.baseM < 0)
             }
             val selected = scene.levels.firstOrNull { it.plan != null }
-            return StackPicture(floors, plate(scene.stackGround, 0.0).first,
-                selected?.let { plan?.project(sight, it.baseM) })
+            return StackPicture(scene.revision, scene.dataHash, scene.levelId, floors, plate(scene.stackGround, 0.0).first,
+                selected?.let { plan?.project(sight, it.baseM, RectF(0f, 0f, width.toFloat(), height.toFloat()), density, fontPx) })
         }
     }
 }
 
 @Composable
-internal fun StackDrawing(picture: StackPicture?) {
+internal fun StackDrawing(picture: StackPicture?, onDrawn: (StackPicture) -> Unit) {
     if (picture == null) return
     val colors = Theme.colors
     val fontSize = MaterialTheme.typography.labelSmall.fontSize
@@ -157,5 +159,6 @@ internal fun StackDrawing(picture: StackPicture?) {
             }
         }
         picture.plan?.draw(drawContext.canvas.nativeCanvas, colors, density, fontSize.toPx())
+        onDrawn(picture)
     }
 }

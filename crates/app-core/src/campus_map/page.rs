@@ -75,8 +75,8 @@ pub(super) struct Page {
     /// Retained only while resolving an ambiguous course location.
     course: Option<String>,
     framing: Option<CampusMapFraming>,
-    /// The building whose floor plates are displayed.
-    overview: Option<usize>,
+    /// In overview the current building stays in focus through camera gestures.
+    stacked: bool,
     revision: u64,
     shown: Option<Shown>,
 }
@@ -94,7 +94,7 @@ impl Page {
             course: (targets.len() > 1).then(|| room.unwrap_or_default().to_owned()),
             targets,
             framing: None,
-            overview: None,
+            stacked: false,
             revision: 0,
             shown: None,
         };
@@ -119,6 +119,19 @@ impl Page {
                 metres_per_point,
                 mark,
             } => self.tap(point, level_id.as_deref(), metres_per_point, mark),
+            CampusMapIntent::PlanTap {
+                level_id,
+                point,
+                unit_id,
+            } => {
+                if self.stacked && self.level_id() == Some(&level_id) {
+                    if let Some(id) = unit_id {
+                        self.select(&CampusMapPlace::Unit { id });
+                    } else if !self.pick_unit_at(point) {
+                        self.clear();
+                    }
+                }
+            }
             CampusMapIntent::Activate { place, level_id } => {
                 self.activate(&place, level_id.as_deref())
             }
@@ -141,7 +154,7 @@ impl Page {
             return;
         }
         self.clear();
-        self.overview = None;
+        self.stacked &= floor.is_some();
         self.floor = floor;
     }
 
@@ -151,7 +164,7 @@ impl Page {
             floor: self.floor,
             selection: self.selection.clone(),
             framing: self.framing.as_ref().map_or(0, |framing| framing.key),
-            stacked: self.overview.is_some(),
+            stacked: self.stacked,
             has_candidates: self.course.is_some(),
         };
         if self.shown.as_ref() == Some(&shown) {
@@ -179,6 +192,9 @@ impl Page {
     /// Asks the shell to bring `rect` into view without zooming, panning
     /// only if the card or the controls cover it. The floor stays.
     fn reveal(&mut self, rect: geometry::Rect) {
+        if self.stacked {
+            return;
+        }
         let key = self.framing.as_ref().map_or(0, |framing| framing.key) + 1;
         self.framing = Some(CampusMapFraming {
             key,
@@ -189,7 +205,6 @@ impl Page {
 
     fn select_target(&mut self, target: Target, reveal: bool) {
         let floor = target.level.map(|level| (target.building, level));
-        self.overview = None;
         if matches!(target.place, CampusMapPlace::Building { .. }) {
             self.pick_building(target.building, target.level);
             return;
@@ -201,6 +216,8 @@ impl Page {
                 return;
             }
             self.reveal(rect);
+        } else if self.stacked {
+            self.frame(self.map.building_bounds(target.building), floor);
         } else {
             self.frame(rect, floor);
         }
@@ -222,7 +239,6 @@ impl Page {
 
     fn pick_building(&mut self, building: usize, hint: Option<usize>) {
         let level = hint.or_else(|| self.map.street_level(building));
-        self.overview = None;
         self.frame(
             self.map.building_bounds(building),
             level.map(|level| (building, level)),
@@ -258,7 +274,7 @@ impl Page {
                     return;
                 };
                 let floor = map.levels.get(&map.export.units[unit].level_id).copied();
-                if self.overview.is_some() || floor != self.floor {
+                if floor != self.floor {
                     return;
                 }
                 let Some((building, level)) = floor else {
@@ -290,9 +306,6 @@ impl Page {
                 }
             }
             CampusMapPlace::Entrance { id } => {
-                if self.overview.is_some() {
-                    return;
-                }
                 if let Some((building, entrance)) = map.entrances.get(id).copied() {
                     let picked = Selection::Entrance { building, entrance };
                     if self.selection == picked {
@@ -325,7 +338,6 @@ impl Page {
     fn locate(&mut self, at: &CampusMapPoint) {
         let position = [at.longitude, at.latitude];
         self.clear();
-        self.overview = None;
         match self.map.building_tapped(position, LOCATE_REACH_M) {
             Some(building) => self.pick_building(building, None),
             None => {
@@ -340,6 +352,9 @@ impl Page {
 
     /// Only user navigation reaches the focus rule.
     fn camera(&mut self, camera: &CampusMapCamera) {
+        if self.stacked {
+            return;
+        }
         let corner = |at: &CampusMapPoint| [at.longitude, at.latitude];
         let Some(view) = Viewport::new(
             [
@@ -371,7 +386,6 @@ impl Page {
         };
         if self.floor.is_some_and(|(shown, _)| shown == building) {
             self.set_floor(Some((building, level)));
-            self.overview = None;
         }
     }
 
@@ -383,19 +397,15 @@ impl Page {
         metres_per_point: f64,
         mark: Option<CampusMapPlace>,
     ) {
-        if self.overview.is_some() || level_id != self.level_id() {
+        if self.stacked || level_id != self.level_id() {
             return;
         }
         if let Some(place) = mark {
             self.activate(&place, level_id);
             return;
         }
-        if let Some((building, level)) = self.floor {
-            if let Some(unit) = self.map.unit_at(building, level, at) {
-                let id = self.map.export.units[unit].id.clone();
-                self.select(&CampusMapPlace::Unit { id });
-                return;
-            }
+        if self.pick_unit_at(at) {
+            return;
         }
         let slop = TAP_SLOP_POINTS * metres_per_point;
         if let Some(building) = self.map.building_tapped([at.longitude, at.latitude], slop) {
@@ -406,8 +416,19 @@ impl Page {
         }
     }
 
+    fn pick_unit_at(&mut self, at: CampusMapPoint) -> bool {
+        let Some(unit) = self.floor.and_then(|(b, l)| self.map.unit_at(b, l, at)) else {
+            return false;
+        };
+        let id = self.map.export.units[unit].id.clone();
+        self.select(&CampusMapPlace::Unit { id });
+        true
+    }
+
     fn activate(&mut self, place: &CampusMapPlace, level_id: Option<&str>) {
-        if self.overview.is_some() || self.level_id() != level_id {
+        if self.level_id() != level_id
+            || self.stacked && !matches!(place, CampusMapPlace::Unit { .. })
+        {
             return;
         }
         if let CampusMapPlace::Entrance { id } = place {
@@ -428,14 +449,20 @@ impl Page {
         let Some((building, _)) = self.floor else {
             return;
         };
-        if on == self.overview.is_some() {
+        if on == self.stacked {
             return;
         }
-        self.clear();
-        self.overview = on.then_some(building);
+        self.stacked = on;
         if on {
-            self.frame(self.map.building_bounds(building), self.floor);
+            self.clear();
         }
+        let bounds = match &self.selection {
+            Selection::Room(target) => target.focus,
+            Selection::Unit { unit, .. } => geometry::bounds(&self.map.export.units[*unit].polygon)
+                .unwrap_or_else(|| self.map.building_bounds(building)),
+            _ => self.map.building_bounds(building),
+        };
+        self.frame(bounds, self.floor);
     }
 
     pub(super) fn data_hash(&self) -> &str {
@@ -481,7 +508,6 @@ impl Page {
         let building = self
             .entrance_building()
             .map(|b| self.map.export.buildings[b].id.clone());
-        let overview = self.overview.is_some();
         let course = self.course.take();
         let framing = self.framing.clone();
         self.map = map;
@@ -494,7 +520,6 @@ impl Page {
                 .filter(|(owner, _)| *owner == b)
                 .or_else(|| self.map.street_level(b).map(|l| (b, l)))
         });
-        self.overview = None;
         if let Some(CampusMapPlace::Room { id }) = &place {
             if let Some(target) = self.map.rooms.get(id).and_then(|r| {
                 self.map.room_target(
@@ -520,7 +545,7 @@ impl Page {
                 self.targets = targets;
             }
         }
-        self.overview = self.floor.filter(|_| overview).map(|(b, _)| b);
+        self.stacked &= self.floor.is_some();
         self.framing = framing;
         self.shown = None;
     }

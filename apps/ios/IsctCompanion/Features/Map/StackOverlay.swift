@@ -9,6 +9,13 @@ final class StackOverlayView: UIView {
     private var drawing: StackFloorPlan?
     private var drawnFloor: String?
     private var drawnHash: String?
+    private var drawnHighlight: String?
+    var activate: (String, String) -> Void = { _, _ in }
+
+    func hit(_ at: CGPoint) -> CampusMapIntent? {
+        guard let drawnFloor, !isHidden else { return nil }
+        return drawing?.hit(at, in: layer, level: drawnFloor)
+    }
     private var drawnTraits: UITraitCollection?
 
     func invalidatePlanAppearance() { drawnTraits = nil }
@@ -18,7 +25,7 @@ final class StackOverlayView: UIView {
         isOpaque = false
         backgroundColor = .clear
         isUserInteractionEnabled = false
-        accessibilityElementsHidden = true
+        isAccessibilityElement = false
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         isHidden = true
     }
@@ -34,6 +41,7 @@ final class StackOverlayView: UIView {
             drawing?.layer.removeFromSuperlayer()
             drawing?.labelLayer.removeFromSuperlayer()
             drawing = nil
+            accessibilityElements = nil
             drawnFloor = nil
             return
         }
@@ -41,10 +49,18 @@ final class StackOverlayView: UIView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         if let floor = scene.levels.first(where: { $0.plan != nil }), let plan = floor.plan {
-            if drawnFloor != floor.id || drawnHash != scene.dataHash || drawnTraits != traitCollection {
+            let highlight = plan.layers.first { $0.role == .highlight }?.id
+            if drawnFloor != floor.id || drawnHash != scene.dataHash || drawnHighlight != highlight || drawnTraits != traitCollection {
                 drawing?.layer.removeFromSuperlayer()
                 drawing?.labelLayer.removeFromSuperlayer()
-                let fresh = StackFloorPlan(plan, outline: floor.outline, traits: traitCollection)
+                let floorID = floor.id
+                let hash = scene.dataHash
+                let fresh = StackFloorPlan(plan, outline: floor.outline, in: self) { [weak self] unit in
+                    guard let self, drawnFloor == floorID, drawnHash == hash else { return false }
+                    activate(unit, floorID)
+                    return true
+                }
+                drawnHighlight = highlight
                 layer.addSublayer(fresh.layer)
                 layer.addSublayer(fresh.labelLayer)
                 drawing = fresh
@@ -54,6 +70,7 @@ final class StackOverlayView: UIView {
             }
             if let sight = StackSight(map: map, in: self) {
                 drawing?.place(using: sight, height: floor.baseM, in: bounds)
+                accessibilityElements = drawing?.visibleElements
             }
         }
         setNeedsDisplay()

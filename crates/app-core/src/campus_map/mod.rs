@@ -82,7 +82,7 @@ pub struct CampusMapLevel {
     pub base_m: f64,
     /// The floor plate including interior rings, only in the whole-building overview.
     pub outline: Vec<CampusMapPolygon>,
-    /// Only the current plate carries its read-only indoor drawing.
+    /// Only the current plate carries its interactive indoor drawing.
     pub plan: Option<CampusMapFloorPlan>,
 }
 
@@ -157,6 +157,13 @@ pub enum CampusMapIntent {
         level_id: Option<String>,
         metres_per_point: f64,
         mark: Option<CampusMapPlace>,
+    },
+    /// A confirmed tap mapped back onto the displayed overview floor. A visible
+    /// room label takes precedence over the polygon under its text.
+    PlanTap {
+        level_id: String,
+        point: CampusMapPoint,
+        unit_id: Option<String>,
     },
     /// Activated a visible map symbol with a screen reader.
     Activate {

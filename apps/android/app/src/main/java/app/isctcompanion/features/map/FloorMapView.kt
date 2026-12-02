@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,11 +36,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.isctcompanion.core.CampusMapIntent
 import app.isctcompanion.core.CampusMapCamera
 import app.isctcompanion.core.CampusMapMark
 import app.isctcompanion.core.CampusMapMarkKind
 import app.isctcompanion.core.CampusMapPlace
-import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapScene
 import app.isctcompanion.design.LocalReducedMotion
 import app.isctcompanion.design.Theme
@@ -76,7 +77,7 @@ fun FloorMapView(
     onCamera: (CampusMapCamera) -> Unit,
     /** A tap off the marks, the floor drawn under it and the map's metres
      * per dp there. */
-    onTap: (CampusMapPoint, String?, Double, CampusMapPlace?) -> Unit,
+    onTap: (CampusMapIntent) -> Unit,
     onSelect: (CampusMapPlace, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -117,17 +118,23 @@ fun FloorMapView(
         withFrameNanos {}
         painter.frame(framing, animated)
     }
+    val font = MaterialTheme.typography.labelSmall.fontSize
+    val fontPx = with(LocalDensity.current) { font.toPx() }
     Box(modifier) {
         AndroidView(
             factory = { view },
             modifier = Modifier.fillMaxSize(),
-            update = { painter.show(scene, palette, dark, chrome, showsPosition, animates) },
+            update = { painter.show(scene, palette, dark, chrome, showsPosition, animates, fontPx) },
         )
         val current = scene
-        if (current != null && !current.stacked) SpokenMarks(placed.filter { it.hash == current.dataHash && it.level == current.levelId }) {
-            onSelect(it, current.levelId)
+        val picture = stack?.takeIf { current?.stacked == true && it.revision == current.revision && it.hash == current.dataHash }
+        StackDrawing(picture) { painter.drawnStack = it }
+        if (current != null) {
+            val spoken = if (current.stacked) picture?.plan?.labels.orEmpty().map {
+                PlacedMark(current.dataHash, current.levelId, it.mark, it.box.centerX().toInt(), it.box.centerY().toInt())
+            } else placed.filter { it.hash == current.dataHash && it.level == current.levelId }
+            SpokenMarks(spoken) { onSelect(it, current.levelId) }
         }
-        StackDrawing(stack)
     }
 }
 

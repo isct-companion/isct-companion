@@ -5,7 +5,7 @@ impl Page {
     pub(in crate::campus_map) fn render(&self, page: u64) -> CampusMapScene {
         let map = &self.map;
         let floor = self.floor;
-        let stacked = self.overview.is_some();
+        let stacked = self.stacked;
         let mut levels = floor.map_or_else(Vec::new, |(building, _)| map.floors(building, stacked));
         let level_id = self.level_id().map(str::to_owned);
         let marked_level_id = match self.selection {
@@ -58,7 +58,7 @@ impl Page {
     /// street floor.
     fn stack_ground(&self) -> Vec<CampusMapPolygon> {
         self.floor
-            .filter(|_| self.overview.is_some())
+            .filter(|_| self.stacked)
             .map(|(building, _)| {
                 self.map.export.buildings[building]
                     .footprint
