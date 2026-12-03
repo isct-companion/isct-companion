@@ -77,31 +77,11 @@ fn each_source_keeps_its_own_threshold_and_busy_values() {
     assert!(!busy(None, now()));
 }
 
-/// One function says whether a key is current or over (`d/wtgqyz`): a past
-/// academic year's catalog and a month that is over are frozen, this year's
-/// and the 教務 pages are current, and a course the stored enrolment list
-/// dropped is not read at all.
+/// One function says whether a key is current or over (`d/wtgqyz`): a month
+/// that is over is frozen, this month and the 教務 pages are current, and a
+/// course the stored enrolment list dropped is not read at all.
 #[test]
 fn every_key_is_current_or_over_by_one_rule() {
-    let catalog = |key: &str| Key::new(Dataset::CatalogOfficial, key);
-    // 2026-10-20 is in academic year 2026 (April to March).
-    assert_eq!(
-        term(&catalog("2025/LA"), None, false, now()),
-        Some(Term::Frozen)
-    );
-    assert_eq!(
-        term(&catalog("2025/LA/en"), None, false, now()),
-        Some(Term::Frozen)
-    );
-    assert_eq!(
-        term(&catalog("2026/LA"), None, false, now()),
-        Some(Term::Current)
-    );
-    let march: DateTime<Utc> = "2027-03-10T03:00:00Z".parse().unwrap();
-    assert_eq!(
-        term(&catalog("2026/LA"), None, false, march),
-        Some(Term::Current)
-    );
     let history = |month: &str| Key::new(Dataset::LmsHistory, month);
     assert_eq!(
         term(&history("2026-09"), None, false, now()),

@@ -1,6 +1,6 @@
 use super::*;
 use crate::data::DataStore;
-use crate::subscriptions::DateRange;
+use crate::subscriptions::{CourseFile, DateRange};
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::{
@@ -16,6 +16,7 @@ struct FetchCall {
     kind: String,
     year: i32,
     known_hash: Option<String>,
+    known_files: KnownCourseFiles,
 }
 
 enum FakeResponse {
@@ -79,6 +80,7 @@ impl ReferenceTransport for FakeTransport {
         scope: FileScope,
         _expected_index_hash: &'a str,
         known_hash: Option<&'a str>,
+        known_files: &'a KnownCourseFiles,
     ) -> ReferenceTransportFuture<'a, TransportFetch> {
         Box::pin(async move {
             let year = scope.year().unwrap_or(0);
@@ -86,6 +88,7 @@ impl ReferenceTransport for FakeTransport {
                 kind: kind.into(),
                 year,
                 known_hash: known_hash.map(str::to_owned),
+                known_files: known_files.clone(),
             });
             match self
                 .responses
@@ -170,7 +173,7 @@ fn empty_fetch(kind: &str, year: i32) -> TransportFetch {
         }),
         "exams" => ReferencePayload::Exams(Vec::new()),
         "departments" => ReferencePayload::Departments(Departments {
-            schema_version: 1,
+            schema_version: 2,
             admission_year: year,
             source: Vec::new(),
             departments: Vec::new(),
@@ -289,9 +292,19 @@ async fn followed_files_share_one_index_probe_and_skip_disabled_kinds() {
     put_subscription(&store, "important-dates", false, json!({}));
     put_subscription(&store, "exams", true, json!({}));
     put_subscription(&store, "class-schedules", true, json!({}));
-    // Only academic-year files take part in this subscription test.
-    let followed: Vec<(String, i32, String)> = followed(&store.load_workspace().unwrap())
+    let all = followed(&store.load_workspace().unwrap());
+    // The course catalog of the viewed year and the subject registry are no
+    // subscriptions: always followed, from the public index.
+    for (kind, scope) in [
+        (COURSES_KIND, FileScope::AcademicYear(2026)),
+        (SUBJECTS_KIND, FileScope::Subjects),
+    ] {
+        assert!(all.contains(&(kind.to_string(), scope, PUBLIC_INDEX.to_string())));
+    }
+    // Only academic-year subscription files take part in this test.
+    let followed: Vec<(String, i32, String)> = all
         .into_iter()
+        .filter(|(kind, _, _)| !public_kind(kind))
         .filter_map(|(kind, scope, url)| Some((kind, scope.year()?, url)))
         .collect();
     assert_eq!(
@@ -579,6 +592,7 @@ impl ReferenceTransport for EditingTransport {
         scope: FileScope,
         _expected_index_hash: &'a str,
         _known_hash: Option<&'a str>,
+        _known_files: &'a KnownCourseFiles,
     ) -> ReferenceTransportFuture<'a, TransportFetch> {
         Box::pin(async move {
             let year = scope.year().unwrap_or(0);
@@ -634,6 +648,7 @@ impl ReferenceTransport for CancellingTransport {
         scope: FileScope,
         _expected_index_hash: &'a str,
         _known_hash: Option<&'a str>,
+        _known_files: &'a KnownCourseFiles,
     ) -> ReferenceTransportFuture<'a, TransportFetch> {
         Box::pin(async move {
             self.cancel.cancel();
@@ -685,10 +700,9 @@ async fn the_study_guide_follows_the_admission_year_and_stays_fresh_for_a_year()
         .unwrap();
     assert!(followed_kinds(&store).contains(&("departments".into(), 2025)));
 
-    let guide = subscriptions::validate_departments(include_str!(
-        "../../tests/fixtures/subscriptions/data/2025/departments.json"
-    ))
-    .unwrap();
+    let guide =
+        subscriptions::validate_departments(crate::subscriptions::tests::FIXTURE_DEPARTMENTS_2025)
+            .unwrap();
     let published = guide.departments.len()
         + guide
             .departments
@@ -781,4 +795,125 @@ fn data_errors_keep_their_reference_category() {
         ReferenceError::from(DataError::Storage("disk".into())),
         ReferenceError::Storage(message) if message == "disk"
     ));
+}
+
+/// The year's catalog (`courses/{year}`) keeps each course file's hash: a
+/// later read hands the reader the stored files, so only a file that changed
+/// is downloaded, and an offering no file lists any more is marked missing
+/// while the files not downloaded keep theirs. Stored rows are the shape the
+/// finder and the planner read. The files are Isct-Data's.
+#[tokio::test]
+async fn the_course_catalog_reads_changed_files_and_marks_dropped_offerings() {
+    use crate::subscriptions::{
+        tests::{FIXTURE_COURSES_2026_LEGACY, FIXTURE_COURSES_2026_UNDERGRADUATE_1},
+        validate_course_file, CourseManifestFile,
+    };
+    const UNDERGRADUATE: &str = "courses/2026/undergraduate-1.json";
+    const LEGACY: &str = "courses/2026/legacy.json";
+    let store = store("courses");
+    let science = validate_course_file(
+        FIXTURE_COURSES_2026_UNDERGRADUATE_1,
+        2026,
+        "undergraduate-1",
+    )
+    .unwrap();
+    let legacy = validate_course_file(FIXTURE_COURSES_2026_LEGACY, 2026, "legacy").unwrap();
+    let (science_rows, legacy_rows) = (science.offerings.len(), legacy.offerings.len());
+    let listed =
+        |source: &str, hash: &str, file: Option<CourseFile>, stored_rows| CourseManifestFile {
+            source: source.into(),
+            hash: hash.into(),
+            file,
+            stored_rows,
+        };
+    let manifest = |hash: &str, files| TransportFetch {
+        value: Some(ReferencePayload::Courses(CourseManifest {
+            academic_year: 2026,
+            files,
+        })),
+        remote_hash: hash.into(),
+        ..not_modified_fetch()
+    };
+    let transport = Arc::new(FakeTransport::default());
+    // A later version drops the file's last offering.
+    let mut science_v2 = science.clone();
+    let dropped = science_v2.offerings.pop().unwrap().id;
+    transport.respond(
+        COURSES_KIND,
+        [
+            FakeResponse::Ok(manifest(
+                "courses-v1",
+                vec![
+                    listed(UNDERGRADUATE, "science-v1", Some(science), 0),
+                    listed(LEGACY, "legacy-v1", Some(legacy), 0),
+                ],
+            )),
+            FakeResponse::Ok(manifest(
+                "courses-v2",
+                vec![
+                    listed(UNDERGRADUATE, "science-v2", Some(science_v2), 0),
+                    listed(LEGACY, "legacy-v1", None, legacy_rows),
+                ],
+            )),
+        ],
+    );
+    let reader = reader(transport.clone());
+    let first = read(&store, &reader, &IndexProbes::default(), COURSES_KIND, 2026).await;
+    assert!(matches!(first, KeyEnd::Done { .. }), "{first:?}");
+    assert_eq!(rows(&store, COURSES_KIND, 2026), science_rows + legacy_rows);
+    let stored = store.catalog_offering("202601691").unwrap().unwrap();
+    assert_eq!(stored["code"], "PHY.M204");
+    assert_eq!(stored["quarters"], json!(["1Q"]));
+    assert_eq!(
+        stored["title"]["en"],
+        "Mathematical Methods in Physics I（Lecture)"
+    );
+    assert_eq!(stored["instructors"][0]["en"], "Yosuke Imamura");
+    assert_eq!(stored["unitCode"], "311200");
+    assert_eq!(stored["catalogFile"], "undergraduate-1");
+    let planned = crate::workspace::planned_catalog_course(
+        &stored,
+        "planned",
+        "2026-1Q",
+        crate::locale::ContentLanguage::En,
+        &crate::schedule::default_teaching_periods(),
+    )
+    .unwrap();
+    assert_eq!(planned["meetings"][0]["room"], "M-103");
+
+    transport.publish_index("index-v2");
+    let second = read(&store, &reader, &IndexProbes::default(), COURSES_KIND, 2026).await;
+    assert!(matches!(second, KeyEnd::Done { .. }), "{second:?}");
+    let call = transport.calls.lock().unwrap().pop().unwrap();
+    assert_eq!(call.known_hash.as_deref(), Some("courses-v1"));
+    assert_eq!(
+        call.known_files,
+        KnownCourseFiles::from([
+            (LEGACY.to_string(), ("legacy-v1".to_string(), legacy_rows)),
+            (
+                UNDERGRADUATE.to_string(),
+                ("science-v1".to_string(), science_rows)
+            ),
+        ])
+    );
+    assert_eq!(
+        rows(&store, COURSES_KIND, 2026),
+        science_rows + legacy_rows - 1
+    );
+    let live: Vec<String> = crate::catalog::offerings(&store, 2026)
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(!live.contains(&dropped));
+    assert!(live.contains(&"202601691".to_string()));
+    let stored_files = store
+        .write(None, |transaction| {
+            crate::data::known_course_files(transaction, 2026)
+        })
+        .unwrap();
+    assert_eq!(
+        stored_files[UNDERGRADUATE],
+        ("science-v2".into(), science_rows - 1)
+    );
 }

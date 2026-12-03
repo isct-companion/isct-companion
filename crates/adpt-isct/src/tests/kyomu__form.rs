@@ -18,7 +18,6 @@ fn control(tag: ControlTag, kind: &str, name: &str, value: Option<&str>) -> Form
 fn option(value: &str, selected: bool, disabled: bool) -> SelectOption {
     SelectOption {
         value: value.into(),
-        text: value.into(),
         selected,
         disabled,
     }
@@ -101,41 +100,4 @@ fn form_data_is_what_the_browser_posts_without_a_submitter() {
             ("note", "line"),
         ])
     );
-}
-
-#[test]
-fn page_size_postback_switches_the_grid_to_its_largest_choice() {
-    let fields = pairs(&[
-        ("__VIEWSTATE", "s"),
-        ("__EVENTTARGET", ""),
-        ("grid$size", "10"),
-        ("grid$size", "10"),
-    ]);
-    let choices: Vec<String> = ["10", "50", "2000", "100"].map(String::from).to_vec();
-    assert_eq!(
-        expand_postback(fields.clone(), "grid$size", Some("10"), &choices),
-        Some(pairs(&[
-            ("__VIEWSTATE", "s"),
-            ("__EVENTTARGET", "grid$size"),
-            ("grid$size", "2000"),
-            ("__EVENTARGUMENT", ""),
-        ]))
-    );
-    // Already showing its largest page: nothing to post.
-    assert_eq!(
-        expand_postback(fields.clone(), "grid$size", Some("2000"), &choices),
-        None
-    );
-    // No numeric size is a paging control this reader does not know.
-    assert_eq!(
-        expand_postback(fields, "grid$size", Some("10"), &["all".to_string()]),
-        None
-    );
-}
-
-#[test]
-fn a_search_is_truncated_at_the_school_cap_or_when_another_page_remains() {
-    assert!(!is_truncated(MAX_SEARCH_ROWS - 1, false));
-    assert!(is_truncated(MAX_SEARCH_ROWS, false));
-    assert!(is_truncated(12, true));
 }

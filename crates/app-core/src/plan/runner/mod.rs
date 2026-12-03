@@ -51,8 +51,6 @@ use tokio_util::sync::CancellationToken;
 /// over it fails as `timeout`; a reset waits at most this long for commits
 /// in progress.
 pub const KEY_DEADLINE: Duration = Duration::from_secs(3 * 60);
-/// A whole-department 教務 search is one GET and one 3 MB postback.
-const BULK_DEADLINE: Duration = Duration::from_secs(6 * 60);
 /// A second press of a refresh button within this time joins the first.
 const MANUAL_JOIN: Duration = Duration::from_secs(30);
 /// How long an opened page or a refresh press keeps its keys wanted while
@@ -60,14 +58,6 @@ const MANUAL_JOIN: Duration = Duration::from_secs(30);
 const INTENT_LIFETIME: Duration = Duration::from_secs(10 * 60);
 /// A failed run without a retry time stays visible this long.
 const FAILURE_SHOWN: Duration = Duration::from_secs(30 * 60);
-
-fn deadline(dataset: Dataset) -> Duration {
-    if dataset == Dataset::CatalogOfficial {
-        BULK_DEADLINE
-    } else {
-        KEY_DEADLINE
-    }
-}
 
 fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -1292,7 +1282,7 @@ impl PlanEngine {
             None => uuid::Uuid::new_v4().to_string(),
         };
         let cancel = CancellationToken::new();
-        let deadline = tokio::time::Instant::now() + deadline(candidate.key.dataset);
+        let deadline = tokio::time::Instant::now() + KEY_DEADLINE;
         let control = Arc::new(LeaseControl::new(deadline, Some(self.hints())));
         state.leases.insert(
             candidate.key.clone(),
@@ -1419,10 +1409,6 @@ impl PlanEngine {
                 Some(readers) => {
                     school::read_kyomu_page(&readers, self.0.events.get(), lease).await
                 }
-                None => unattached(),
-            },
-            Dataset::CatalogOfficial => match self.school() {
-                Some(readers) => crate::catalog::read_official(&readers.sessions, lease).await,
                 None => unattached(),
             },
             Dataset::Reference => {
@@ -2034,14 +2020,9 @@ fn load_inputs(
         .pointer("/settings/subscriptionRefresh/allowCellular")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let english =
-        crate::locale::ContentLanguage::of(&workspace) == crate::locale::ContentLanguage::En;
-    let year = crate::reference_refresh::academic_year(&workspace)
-        .and_then(|year| u16::try_from(year).ok());
     let science_configured = auth.configured(SchoolAuthProfile::Science);
     let tokyo_configured = auth.configured(SchoolAuthProfile::TokyoTech);
     let followed = crate::reference_refresh::followed(&workspace);
-    let own_prefix = own_department_prefix(&workspace);
     store.write(None, |transaction| {
         let states = sync_state::list(transaction, None)?
             .into_iter()
@@ -2076,24 +2057,9 @@ fn load_inputs(
             science_configured,
             tokyo_configured,
             allow_cellular,
-            year,
-            english,
             references,
-            own_prefix,
         })
     })
-}
-
-/// The catalog code prefix of the department the person chose, or the one
-/// their 教務 identity filled in.
-fn own_department_prefix(workspace: &Value) -> Option<String> {
-    let id = workspace.pointer("/settings/departmentId")?.as_str()?;
-    crate::course_query::SyllabusDepartment::all()
-        .ok()?
-        .into_iter()
-        .find(|department| department.id == id)
-        .map(|department| department.code_prefix)
-        .filter(|prefix| !prefix.is_empty())
 }
 
 /// Drives the engine by hand: no driver task runs, so nothing reads the

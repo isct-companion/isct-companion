@@ -5,6 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -63,41 +64,75 @@ pub fn department_name_ja(id: &str) -> Result<Option<String>, serde_json::Error>
         .and_then(|department| department.name.ja))
 }
 
+/// Isct-Data's subject registry as the finder matches with it: which
+/// subject a printed code belongs to, merges followed, and every code of a
+/// subject (`d/ty6xqz`). Codes only find subjects; offerings stay apart.
+#[derive(Clone, Debug, Default)]
+pub struct SubjectIndex {
+    subject_of: HashMap<String, String>,
+    codes_of: HashMap<String, Vec<String>>,
+}
+
+impl SubjectIndex {
+    /// From the registry's subjects (id and the subject it was merged
+    /// into) and its codes (code and subject id).
+    pub fn new(subjects: Vec<(String, Option<String>)>, codes: Vec<(String, String)>) -> Self {
+        let merged: HashMap<String, String> = subjects
+            .into_iter()
+            .filter_map(|(id, into)| Some((id, into?)))
+            .collect();
+        // The registry refuses loops; the bound keeps a bad copy finite.
+        let canonical = |id: String| {
+            let mut id = id;
+            for _ in 0..=merged.len() {
+                match merged.get(&id) {
+                    Some(next) => id = next.clone(),
+                    None => break,
+                }
+            }
+            id
+        };
+        let mut index = Self::default();
+        for (code, subject) in codes {
+            let subject = canonical(subject);
+            index
+                .codes_of
+                .entry(subject.clone())
+                .or_default()
+                .push(code.clone());
+            index.subject_of.insert(code, subject);
+        }
+        index
+    }
+
+    /// The subject a printed code (`PHY.M204`) belongs to.
+    pub fn subject(&self, code: &str) -> Option<&str> {
+        self.subject_of.get(code).map(String::as_str)
+    }
+
+    /// Every code of the subject `code` belongs to, `code` included; just
+    /// `code` when the registry does not list it.
+    pub fn same_subject<'a>(&'a self, code: &'a str) -> Vec<&'a str> {
+        match self
+            .subject(code)
+            .and_then(|subject| self.codes_of.get(subject))
+        {
+            Some(codes) => codes.iter().map(String::as_str).collect(),
+            None => vec![code],
+        }
+    }
+}
+
 /// One year's stored catalog prepared for the finder: the rows it can list,
-/// with syllabus links and search text, and the 教務 guide fields of every
-/// stored row, listable or not.
+/// with syllabus links and search text, and the subject registry the study
+/// guide's rows are matched through.
 pub struct FinderCatalog {
     pub(super) courses: Vec<IndexedCourse>,
-    pub(super) guide: Vec<GuideRow>,
+    pub(super) subjects: SubjectIndex,
     pub(super) language: ContentLanguage,
 }
-pub(super) struct GuideRow {
-    pub(super) year: Option<u64>,
-    pub(super) code: Option<String>,
-    pub(super) group: String,
-    pub(super) mark: Option<String>,
-}
 impl FinderCatalog {
-    pub fn new(offerings: Vec<Value>, language: ContentLanguage) -> Self {
-        let guide = offerings
-            .iter()
-            .filter_map(|r| {
-                let group = r.pointer("/kyomu/group")?.as_str()?;
-                if group.is_empty() {
-                    return None;
-                }
-                Some(GuideRow {
-                    year: r["year"].as_u64(),
-                    code: r.get("code").and_then(Value::as_str).map(str::to_string),
-                    group: group.into(),
-                    mark: r
-                        .pointer("/kyomu/mark")
-                        .and_then(Value::as_str)
-                        .filter(|m| !m.is_empty())
-                        .map(str::to_string),
-                })
-            })
-            .collect();
+    pub fn new(offerings: Vec<Value>, subjects: SubjectIndex, language: ContentLanguage) -> Self {
         let courses = offerings
             .into_iter()
             .filter_map(normalize_offering)
@@ -109,7 +144,7 @@ impl FinderCatalog {
             .collect();
         Self {
             courses,
-            guide,
+            subjects,
             language,
         }
     }

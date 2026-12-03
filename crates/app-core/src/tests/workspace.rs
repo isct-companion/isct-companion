@@ -1221,11 +1221,17 @@ fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
     assert!(ingested.seq > before.seq);
     assert_eq!(ingested.revision, before.revision);
 
+    // A new workspace selects today's quarter: choose another one.
+    let other = if before.workspace["selectedTerm"] == "2026-4Q" {
+        "2026-3Q"
+    } else {
+        "2026-4Q"
+    };
     let edited = service
         .apply(WorkspaceMutation {
             expected_revision: before.revision.clone(),
             intent: WorkspaceIntent::SelectTerm {
-                term_id: "2026-4Q".into(),
+                term_id: other.into(),
             },
         })
         .unwrap();

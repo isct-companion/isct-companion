@@ -123,10 +123,7 @@ fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
         science_configured: true,
         tokyo_configured: true,
         allow_cellular: false,
-        year: None,
-        english: false,
         references: Vec::new(),
-        own_prefix: None,
     }
 }
 
@@ -278,12 +275,6 @@ fn due_keys_are_planned_missing_first_within_each_tier() {
         find(&plan, &key(Dataset::LmsAssign, "104")).unwrap().held,
         Some(Held::Prerequisite)
     );
-    // Search is local only, so the catalog covers the course families no
-    // department owns (liberal arts, entrepreneurship, cross-departmental).
-    let prefixes = planner::department_prefixes();
-    for family in ["LA", "ENT", "X", "MTH"] {
-        assert!(prefixes.iter().any(|prefix| prefix == family), "{family}");
-    }
     // The leased key is single-flight: never planned twice.
     let leased = HashSet::from([key(Dataset::LmsCourse, "101")]);
     let again = planner::plan(
@@ -428,102 +419,79 @@ fn an_open_page_renews_after_fifteen_minutes_and_a_refresh_ignores_ttl_and_backo
     }
 }
 
-/// The open finder reads the person's own department and the shared
-/// families it never stored at once and on any network, still after what
-/// other visible pages need; every other department, and a stored one
-/// however old, stays background work (`d/8j3ytx`). English names wait for
-/// the Japanese rows they merge into.
+/// The open finder reads a year's catalog it never stored (Isct-Data's
+/// course files and the subject registry) at once and on any network; a
+/// stored catalog, however old, stays background work, and so does the
+/// catalog without the finder (`d/8j3ytx`). It reads on the Isct-Data
+/// lane, with no school account.
 #[test]
-fn finder_catalog_keys_read_new_departments_first_and_english_after_japanese() {
-    let department = planner::department_prefixes()[0].clone();
-    let other = planner::department_prefixes()
-        .iter()
-        .find(|prefix| **prefix != department && !matches!(prefix.as_str(), "LA" | "ENT"))
-        .unwrap()
-        .clone();
-    let japanese = key(Dataset::CatalogOfficial, &format!("2026/{department}"));
-    let english = key(Dataset::CatalogOfficial, &format!("2026/{department}/en"));
-    let elsewhere = key(Dataset::CatalogOfficial, &format!("2026/{other}"));
-    let liberal_arts = key(Dataset::CatalogOfficial, "2026/LA");
-    let mut inputs = inputs(Vec::new());
-    inputs.year = Some(2026);
-    inputs.own_prefix = Some(department.clone());
-    let finder = [View::Finder { year: 2026 }];
-    let plan_now = |inputs: &Inputs, facts: &Facts| plan(inputs, facts, &finder, &[]);
-    let priority = |plan: &[Candidate], wanted: &Key| {
-        find(plan, wanted).map(|candidate| (candidate.priority, candidate.held.clone()))
+fn the_finder_reads_a_catalog_it_never_stored_first() {
+    use crate::reference_refresh::{reference_key, FileScope, COURSES_KIND, SUBJECTS_KIND};
+    let courses = reference_key(COURSES_KIND, FileScope::AcademicYear(2026));
+    let subjects = reference_key(SUBJECTS_KIND, FileScope::Subjects);
+    let watch = |key: &Key, due: Due| ReferenceWatch {
+        key: key.clone(),
+        index_url: crate::reference_refresh::PUBLIC_INDEX.into(),
+        due,
+        stale_at: None,
     };
-    // Nothing stored: the person's own department and the shared families
-    // are read at once, even on cellular; every other department, and all
-    // of them without the finder, are background work that waits.
+    let mut inputs = inputs(Vec::new());
+    inputs.tokyo_configured = false;
+    inputs.references = vec![
+        watch(&courses, Due::Missing),
+        watch(&subjects, Due::Missing),
+    ];
+    let finder = [View::Finder { year: 2026 }];
     let cellular = Facts {
         network: Network::Cellular,
         ..facts()
     };
+    let read = |inputs: &Inputs, opens: &[View], wanted: &Key| {
+        let plan = plan(inputs, &cellular, opens, &[]);
+        find(&plan, wanted)
+            .map(|candidate| (candidate.priority, candidate.held.clone(), candidate.lane))
+    };
+    for wanted in [&courses, &subjects] {
+        assert_eq!(
+            read(&inputs, &finder, wanted),
+            Some((Priority::Interactive, None, Lane::IsctData))
+        );
+        assert_eq!(
+            read(&inputs, &[], wanted),
+            Some((Priority::Background, Some(Held::Cellular), Lane::IsctData))
+        );
+    }
+    // The finder's run is the year's, so its progress and retry are too.
+    let plan_now = plan(&inputs, &facts(), &finder, &[]);
     assert_eq!(
-        priority(&plan_now(&inputs, &cellular), &japanese),
-        Some((Priority::Interactive, None))
+        find(&plan_now, &courses).unwrap().group.scope.as_deref(),
+        Some("2026")
     );
+    // A previewed year no followed file lists is the finder's all the same.
+    let next_year = reference_key(COURSES_KIND, FileScope::AcademicYear(2027));
+    let previewed = plan(&inputs, &facts(), &[View::Finder { year: 2027 }], &[]);
+    let read_next = find(&previewed, &next_year).unwrap();
     assert_eq!(
-        priority(&plan_now(&inputs, &cellular), &liberal_arts),
-        Some((Priority::Interactive, None))
-    );
-    assert_eq!(
-        priority(&plan_now(&inputs, &cellular), &elsewhere),
-        Some((Priority::Background, Some(Held::Cellular)))
-    );
-    // Even raised, the catalog is leased after what another visible page
-    // needs from the same 教務 lane.
-    let mut busy = inputs.clone();
-    busy.states.insert(
-        key(Dataset::KyomuPage, "registrations"),
-        stored(
-            Dataset::KyomuPage,
-            "registrations",
-            Some(now() - Duration::days(2)),
-            None,
+        (read_next.priority, read_next.locator.as_deref()),
+        (
+            Priority::Interactive,
+            Some(crate::reference_refresh::PUBLIC_INDEX)
         )
-        .1,
     );
-    let both = plan(
-        &busy,
-        &facts(),
-        &[View::Finder { year: 2026 }, View::Timetable],
-        &[],
-    );
-    assert!(
-        position(&both, &key(Dataset::KyomuPage, "registrations")) < position(&both, &japanese)
-    );
-    assert_eq!(
-        priority(&plan(&inputs, &cellular, &[], &[]), &japanese),
-        Some((Priority::Background, Some(Held::Cellular)))
-    );
-    // Japanese content: the English page is never read.
-    assert!(find(&plan_now(&inputs, &facts()), &english).is_none());
-    // English content: only once the Japanese rows it names are stored.
-    inputs.english = true;
-    assert_eq!(
-        priority(&plan_now(&inputs, &facts()), &english),
-        Some((Priority::Interactive, Some(Held::Prerequisite)))
-    );
+    assert!(find(&plan(&inputs, &facts(), &[], &[]), &next_year).is_none());
+    // A day-old catalog is renewed in the background.
     let (state_key, state) = stored(
-        Dataset::CatalogOfficial,
-        &japanese.key,
-        Some(now() - Duration::days(8)),
+        Dataset::Reference,
+        &courses.key,
+        Some(now() - Duration::days(2)),
         None,
     );
     inputs.states.insert(state_key, state);
-    let plan = plan_now(&inputs, &facts());
-    let english_read = find(&plan, &english).cloned().unwrap();
-    assert_eq!(english_read.lane, Lane::Kyomu);
-    assert_eq!(english_read.priority, Priority::Interactive);
-    // A week-old stored department is renewed in the background.
+    inputs.references[0] = watch(&courses, Due::Stale);
     assert_eq!(
-        priority(&plan, &japanese),
-        Some((Priority::Background, None))
+        read(&inputs, &finder, &courses),
+        Some((Priority::Background, Some(Held::Cellular), Lane::IsctData))
     );
-    assert_eq!(planner::japanese_key(&english), Some(japanese.clone()));
-    assert_eq!(planner::japanese_key(&japanese), None);
 }
 
 /// After a reset the open course page asks for its course before the
@@ -810,46 +778,6 @@ fn a_key_waits_only_when_no_credential_on_its_path_can_serve_it() {
     };
     assert_eq!(held(&unadmitted, &deadlines), science(AccountWait::Person));
     assert_eq!(held(&unadmitted, &grades), Some(None));
-}
-
-/// 教務Web in Japanese and in English are separate sessions: with the
-/// Japanese one gone and the password refused, the English catalog still
-/// reads once the Japanese rows it merges into exist.
-#[test]
-fn the_english_catalog_reads_on_its_own_session() {
-    let department = planner::department_prefixes()[0].clone();
-    let japanese = key(Dataset::CatalogOfficial, &format!("2026/{department}"));
-    let english = key(Dataset::CatalogOfficial, &format!("2026/{department}/en"));
-    let mut inputs = inputs(Vec::new());
-    inputs.year = Some(2026);
-    inputs.english = true;
-    let english_only = Credentials {
-        tokyo_tech: AccountFacts {
-            sites: vec![Site::KyomuEnglish],
-            ..gone(SignInAdmission::Person)
-        },
-        ..credentials()
-    };
-    let finder = [View::Finder { year: 2026 }];
-    let held = |inputs: &Inputs, wanted: &Key| {
-        let plan = plan_with(inputs, &facts(), &english_only, &finder, &[]);
-        find(&plan, wanted).map(|candidate| candidate.held.clone())
-    };
-    let person = Some(Some(Held::Account {
-        profile: SchoolAuthProfile::TokyoTech,
-        wait: AccountWait::Person,
-    }));
-    assert_eq!(held(&inputs, &japanese), person);
-    assert_eq!(held(&inputs, &english), Some(Some(Held::Prerequisite)));
-    let (state_key, state) = stored(
-        Dataset::CatalogOfficial,
-        &japanese.key,
-        Some(now() - Duration::days(8)),
-        None,
-    );
-    inputs.states.insert(state_key, state);
-    assert_eq!(held(&inputs, &english), Some(None));
-    assert_eq!(held(&inputs, &japanese), person);
 }
 
 /// A key that ended waiting is not leased again at that depth while the
@@ -1658,7 +1586,7 @@ async fn a_background_read_gives_the_lane_to_an_opened_page_at_its_safe_point() 
     .expect("no second pause");
 }
 
-/// An opened page can jump queued catalog work, but has to wait out the
+/// An opened page can jump queued 教務 work, but has to wait out the
 /// active 教務 request. The Moodle lane can serve another read meanwhile.
 #[tokio::test(start_paused = true)]
 async fn a_slow_kyomu_read_hands_its_slot_to_the_visible_page_while_moodle_runs() {
@@ -1667,33 +1595,20 @@ async fn a_slow_kyomu_read_hands_its_slot_to_the_visible_page_while_moodle_runs(
 
     for (dataset, view, page, ends_after, error) in [
         (
-            Dataset::CatalogOfficial,
+            Dataset::KyomuPage,
             View::Timetable,
             "registrations",
             0,
             "idle",
         ),
         (
-            Dataset::CatalogOfficial,
+            Dataset::KyomuPage,
             View::Timetable,
             "registrations",
             20,
             "stalled",
         ),
-        (
-            Dataset::CatalogOfficial,
-            View::Grades,
-            "grades",
-            40,
-            "stalled",
-        ),
-        (
-            Dataset::CatalogOfficial,
-            View::Timetable,
-            "registrations",
-            360,
-            "timeout",
-        ),
+        (Dataset::KyomuPage, View::Grades, "grades", 40, "stalled"),
         (Dataset::KyomuPage, View::Grades, "grades", 180, "timeout"),
     ] {
         let (engine, store, _) = tokyo_engine("slow-lane", None);
@@ -1708,7 +1623,8 @@ async fn a_slow_kyomu_read_hands_its_slot_to_the_visible_page_while_moodle_runs(
                             sync_state::fail(tx, &candidate.key, "offline", Utc::now())?;
                         }
                         Dataset::KyomuPage => {
-                            if dataset == Dataset::KyomuPage && candidate.key.key == "profile" {
+                            // The 学籍 page stays the slow read, but for the idle lane.
+                            if candidate.key.key == "profile" && error != "idle" {
                                 continue;
                             }
                             sync_state::commit(
@@ -1720,18 +1636,6 @@ async fn a_slow_kyomu_read_hands_its_slot_to_the_visible_page_while_moodle_runs(
                                     message: None,
                                 },
                                 cached,
-                            )?;
-                        }
-                        Dataset::CatalogOfficial if error == "idle" => {
-                            sync_state::commit(
-                                tx,
-                                &candidate.key,
-                                Commit {
-                                    validator: None,
-                                    outcome: Outcome::Complete,
-                                    message: None,
-                                },
-                                Utc::now(),
                             )?;
                         }
                         _ => {}
@@ -2077,13 +1981,8 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
 #[test]
 fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
     let retry_at = Some(now() + Duration::minutes(5));
-    let current = key(Dataset::CatalogOfficial, "2026/LA");
-    let earlier = key(Dataset::CatalogOfficial, "2024/X");
+    let current = key(Dataset::Reference, "courses/2026");
     let inputs = inputs(vec![
-        stored(current.dataset, &current.key, None, retry_at),
-        stored(earlier.dataset, &earlier.key, None, retry_at),
-        stored(Dataset::CatalogOfficial, "2026/LA/en", None, retry_at),
-        stored(Dataset::CatalogOfficial, "26/X", None, retry_at),
         stored(Dataset::KyomuPage, "grades", None, retry_at),
         stored(Dataset::KyomuPage, "gpa", None, retry_at),
         stored(Dataset::LmsEnrolment, "all", None, retry_at),
@@ -2110,20 +2009,6 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
             .unwrap()
             .scopes
     };
-    let scopes = scopes_for("catalog");
-    assert_eq!(
-        scopes,
-        &[Scope::Catalog { year: 2024 }, Scope::Catalog { year: 2026 }]
-    );
-    let queued: HashSet<_> = scopes
-        .iter()
-        .flat_map(|scope| planner::scope_keys(scope, &inputs, now()))
-        .map(|(key, _)| key)
-        .collect();
-    assert!(queued.contains(&current) && queued.contains(&earlier));
-    assert!(queued
-        .iter()
-        .all(|key| key.dataset == Dataset::CatalogOfficial));
     assert_eq!(
         scopes_for("kyomu"),
         &[Scope::Site {
@@ -2172,8 +2057,18 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
         );
     }
     assert!(run(key(Dataset::LmsCourse, "42"), Some("wrong")).is_none());
-    assert!(run(current.clone(), Some("26")).is_none());
-    assert!(run(current, Some("2025")).is_none());
+    // The finder's catalog run retries as that year's catalog, and a
+    // malformed year names none.
+    assert_eq!(
+        run(current.clone(), Some("2026")),
+        Some(vec![Scope::Catalog { year: 2026 }])
+    );
+    let queued: HashSet<_> = planner::scope_keys(&Scope::Catalog { year: 2026 }, &inputs, now())
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    assert!(queued.contains(&current) && queued.contains(&key(Dataset::Reference, "subjects/v1")));
+    assert!(run(current, Some("26")).is_none());
     assert_eq!(
         run(Key::lms_deadlines(), None),
         Some(vec![Scope::Site {
@@ -2223,8 +2118,8 @@ fn every_dataset_has_its_sync_labels_in_every_catalog() {
 #[test]
 fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
     let inputs = inputs(vec![stored(
-        Dataset::CatalogOfficial,
-        "2024/X",
+        Dataset::KyomuPage,
+        "grades",
         None,
         Some(now() + Duration::minutes(5)),
     )]);
@@ -2317,7 +2212,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
     assert!(
         matches!(attention.problem, Some(SyncAttentionProblem::SourceFailed {
             retry: Some(RetryPlan { scopes }), ..
-        }) if scopes == [Scope::Catalog { year: 2024 }])
+        }) if scopes == [Scope::Site { site: SchoolSite::Kyomu }])
     );
 }
 
@@ -2383,40 +2278,4 @@ fn sync_failure_exposes_the_shared_reason_key_and_http_status() {
             assert!(catalog[&reason.key].is_string(), "{}", reason.key);
         }
     }
-}
-
-/// A previous year's department can be read for the first time and
-/// refreshed explicitly. Opening that year again retains its cached rows.
-#[test]
-fn past_catalog_departments_stay_frozen_except_for_missing_or_manual_reads() {
-    let mut inputs = inputs(Vec::new());
-    inputs.year = Some(2025);
-    let finder = [View::Finder { year: 2025 }];
-    let (department, cached) = stored(
-        Dataset::CatalogOfficial,
-        "2025/LA",
-        Some(now() - Duration::days(8)),
-        None,
-    );
-    let cold = plan(&inputs, &facts(), &finder, &[]);
-    assert!(find(&cold, &department).is_some_and(|read| read.held.is_none()));
-
-    inputs.states.insert(department.clone(), cached);
-    let manual = plan(
-        &inputs,
-        &facts(),
-        &finder,
-        std::slice::from_ref(&department),
-    );
-    assert!(find(&manual, &department).is_some_and(|read| read.held.is_none()));
-    let background = plan(&inputs, &facts(), &[], &[]);
-    let opened = plan(&inputs, &facts(), &finder, &[]);
-    assert_eq!(
-        (
-            find(&background, &department).is_some(),
-            find(&opened, &department).is_some()
-        ),
-        (false, false),
-        "a completed previous-year department should stay frozen in both plans"
-    );
 }

@@ -3307,8 +3307,8 @@ checks:
     title: A timetable course and a search result open the same planning panel
     persona: undergraduate-senior
     preconditions: |
-      A desktop build with this quarter's courses on the timetable, signed in
-      to TokyoTech so course search returns results.
+      A desktop build with this quarter's courses on the timetable and the
+      year's course catalog downloaded, so course search returns results.
     steps:
       - action: |
           On Timetable, click a course block, then click a course search
@@ -3349,7 +3349,7 @@ checks:
     persona: undergraduate-first-term
     preconditions: |
       A desktop build with a fresh workspace (or after clearing the school
-      cache), signed in to TokyoTech.
+      cache), online; no school account is needed.
     steps:
       - action: |
           Open the timetable and click into the course search before the
@@ -3368,8 +3368,8 @@ checks:
           Clear the field and watch the stored count in the finder header
           while the download is still running.
         reason: |
-          Core commits one department at a time and tells the finder each
-          year that changed. The count and the rows must grow in steps,
+          Core commits one Isct-Data course file at a time and tells the
+          finder each year that changed. The count and the rows must grow in steps,
           several times before the download ends; rows that appear only once
           it finishes mean the catalog-changed event does not reach the
           finder. The rows must not flicker or jump back to the top more than
@@ -3383,11 +3383,11 @@ checks:
       The course finder header and empty state, and the app log for network
       requests while typing.
     expected: |
-      The download notice, then results that fill in department by
-      department without retyping, and instant results offline.
+      The download notice, then results that fill in file by file without
+      retyping, and instant results offline.
     why_manual: |
-      The first-download timing needs a real empty cache and the real 教務Web
-      catalog. The switch on a catalog-changed event is covered in
+      The first-download timing needs a real empty cache and the real
+      Isct-Data course files. The switch on a catalog-changed event is covered in
       tests/e2e/planner.test.tsx, the event's per-year coalescing in
       Core's facade tests and the shown year's first-read priority in the
       sync planner tests; how a real download fills the list is a glance
@@ -3397,6 +3397,7 @@ checks:
       - apps/desktop/src/pages/courses/useFinder.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - crates/app-core/src/catalog.rs
+      - crates/app-core/src/reference_refresh.rs
       - crates/app-core/src/facade.rs
     verified: null
 

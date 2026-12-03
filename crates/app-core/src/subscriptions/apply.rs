@@ -1,6 +1,6 @@
 use super::{
-    feeds::object_mut, AcademicCalendar, ClassSchedules, Departments, ImportantDates,
-    PublishedExamFeed, SubscriptionError,
+    feeds::object_mut, AcademicCalendar, ClassSchedules, CourseManifest, Departments,
+    ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
 };
 use crate::data::{offering_course_id, versioned::content_hash};
 use chrono::Utc;
@@ -351,5 +351,105 @@ pub fn apply_exam_feed(
         published.quarter
     );
     changed += mark_missing(tx, "exams", &prefix, &live)?;
+    Ok(changed)
+}
+
+/// Replaces the subject registry: each subject and its merge, and which
+/// subject each code belongs to. Returns the subjects written.
+pub fn apply_subjects(
+    tx: &Transaction<'_>,
+    registry: &SubjectRegistry,
+) -> Result<usize, SubscriptionError> {
+    tx.execute_batch("DELETE FROM subject_codes; DELETE FROM subjects;")
+        .map_err(SubscriptionError::from)?;
+    let mut subject = tx
+        .prepare("INSERT INTO subjects (id, merged_into) VALUES (?1, ?2)")
+        .map_err(SubscriptionError::from)?;
+    let mut code = tx
+        .prepare("INSERT INTO subject_codes (code, subject_id) VALUES (?1, ?2)")
+        .map_err(SubscriptionError::from)?;
+    for entry in &registry.subjects {
+        subject
+            .execute(rusqlite::params![entry.id, entry.merged_into])
+            .map_err(SubscriptionError::from)?;
+        for printed in &entry.codes {
+            code.execute(rusqlite::params![printed, entry.id])
+                .map_err(SubscriptionError::from)?;
+        }
+    }
+    Ok(registry.subjects.len())
+}
+
+/// Writes one year's course catalog: the offerings of every downloaded
+/// file, missing marks on the year's offerings no file lists any more, and
+/// the hash and size of each file, so the next read downloads only files
+/// that changed.
+pub fn apply_courses(
+    tx: &Transaction<'_>,
+    manifest: &CourseManifest,
+) -> Result<usize, SubscriptionError> {
+    let year = manifest.academic_year;
+    let mut changed = 0;
+    let mut live = HashSet::new();
+    let mut unchanged_groups = HashSet::new();
+    for listed in &manifest.files {
+        let Some(file) = &listed.file else {
+            unchanged_groups.insert(
+                super::courses::course_path_group(&listed.source, year)
+                    .unwrap_or_default()
+                    .to_string(),
+            );
+            continue;
+        };
+        let rows: Vec<Value> = file
+            .offerings
+            .iter()
+            .map(|offering| offering.row(year, &file.group.id))
+            .collect();
+        live.extend(file.offerings.iter().map(|offering| offering.id.clone()));
+        changed += crate::data::DataStore::catalog_upsert_offerings_in(tx, &rows)?;
+    }
+    // Rows of files not downloaded stay; every other row of the year that
+    // no downloaded file listed is no longer published.
+    let mut statement = tx
+        .prepare(
+            "SELECT id, json_extract(value,'$.catalogFile') FROM offerings
+             WHERE year=?1 AND missing_since IS NULL AND deleted_at IS NULL",
+        )
+        .map_err(SubscriptionError::from)?;
+    let stored = statement
+        .query_map([year], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })
+        .map_err(SubscriptionError::from)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(SubscriptionError::from)?;
+    drop(statement);
+    let mut candidates = Vec::new();
+    for (id, group) in stored {
+        if group.is_some_and(|group| unchanged_groups.contains(&group)) {
+            live.insert(id);
+        } else {
+            candidates.push(id);
+        }
+    }
+    changed +=
+        crate::data::versioned::mark_missing_rows(tx, "offerings", candidates, &live, || {
+            Utc::now().to_rfc3339()
+        })
+        .map_err(SubscriptionError::from)?;
+    tx.execute("DELETE FROM catalog_files WHERE year=?1", [year])
+        .map_err(SubscriptionError::from)?;
+    for listed in &manifest.files {
+        let rows = listed
+            .file
+            .as_ref()
+            .map_or(listed.stored_rows, |file| file.offerings.len());
+        tx.execute(
+            "INSERT INTO catalog_files (year, source, hash, rows) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![year, listed.source, listed.hash, rows as i64],
+        )
+        .map_err(SubscriptionError::from)?;
+    }
     Ok(changed)
 }

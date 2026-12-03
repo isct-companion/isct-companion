@@ -50,24 +50,10 @@ pub(crate) fn term(
                 Term::Current
             })
         }
-        Dataset::CatalogOfficial => {
-            let year: i32 = key.key.split('/').next()?.parse().ok()?;
-            Some(if year < academic_year(now) {
-                Term::Frozen
-            } else {
-                Term::Current
-            })
-        }
         Dataset::LmsEnrolment | Dataset::LmsDeadlines | Dataset::KyomuPage | Dataset::Reference => {
             Some(Term::Current)
         }
     }
-}
-
-/// The academic year `now` falls in: April to March, in Japan.
-fn academic_year(now: DateTime<Utc>) -> i32 {
-    let today = crate::schedule::japan_today(now);
-    today.year() - i32::from(today.month() < 4)
 }
 
 /// `sync_state::ttl` with the busy-period values: while the grades or the

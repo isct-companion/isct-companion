@@ -70,6 +70,87 @@ pub fn clashing_courses(course: &Value, placed: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// The study guide's marks for the person's cohort and department
+/// (`academicProfile.admissionYear`, `settings.departmentId`), by every code
+/// they name: a row's printed `code`, its `codeAlias`, and every other code
+/// of the subjects those belong to (`d/ty6xqz`). Matching is exact; a code
+/// two rows name keeps the stronger mark.
+pub(super) fn study_guide_marks(
+    workspace: &Value,
+    subjects: &super::SubjectIndex,
+    eligible: impl Fn(&str) -> bool,
+) -> BTreeMap<String, Recommendation> {
+    let mut marks: BTreeMap<String, Recommendation> = BTreeMap::new();
+    let Some(department) = workspace
+        .pointer("/settings/departmentId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+    else {
+        return marks;
+    };
+    let admission = workspace
+        .pointer("/academicProfile/admissionYear")
+        .and_then(Value::as_i64);
+    for row in array(workspace, "recommendedCourses") {
+        if row.get("deletedAt").is_some_and(|at| !at.is_null())
+            || row.get("missingSince").is_some_and(|at| !at.is_null())
+            || !chosen_department(text(row, "departmentId"), department)
+            || admission.is_some_and(|year| row["admissionYear"].as_i64() != Some(year))
+        {
+            continue;
+        }
+        let code = text(row, "code");
+        if code.is_empty() || !eligible(code) {
+            continue;
+        }
+        let mark = Recommendation {
+            group: text(row, "group").to_string(),
+            mark: row
+                .get("mark")
+                .and_then(Value::as_str)
+                .filter(|mark| !mark.is_empty())
+                .map(str::to_string),
+        };
+        let printed =
+            std::iter::once(code).chain(array(row, "codeAlias").iter().filter_map(Value::as_str));
+        for named in printed.flat_map(|code| subjects.same_subject(code)) {
+            let stronger = marks
+                .get(named)
+                .is_none_or(|kept| mark_strength(Some(&mark)) > mark_strength(Some(kept)));
+            if stronger {
+                marks.insert(named.to_string(), mark.clone());
+            }
+        }
+    }
+    marks
+}
+
+/// Whether a study-guide row of `department` is the chosen department's;
+/// Settings may hold a scoped id such as "school:ee".
+pub(crate) fn chosen_department(department: &str, chosen: &str) -> bool {
+    !department.is_empty() && (department == chosen || chosen.ends_with(&format!(":{department}")))
+}
+
+/// How strongly a mark recommends: required, then recommended, then none.
+pub(crate) fn mark_strength(mark: Option<&Recommendation>) -> u8 {
+    match mark.and_then(|mark| mark.mark.as_deref()) {
+        Some("required") => 2,
+        Some("") | None => 0,
+        Some(_) => 1,
+    }
+}
+
+/// The mark of an offering's printed code: the code itself, or either code
+/// of one the syllabus prints as `ENT.A635(LAC.A635)`.
+pub(crate) fn recommendation<'a>(
+    marks: &'a BTreeMap<String, Recommendation>,
+    code: &str,
+) -> Option<&'a Recommendation> {
+    crate::subscriptions::printed_codes(code)
+        .into_iter()
+        .find_map(|code| marks.get(code))
+}
+
 /// What a search reads from the workspace for one term and catalog,
 /// whatever is typed: recommendations, the timetable, and each row's
 /// eligibility, clashes and replacements.
@@ -89,29 +170,12 @@ impl FinderPersonal {
     pub fn new(
         workspace: &Value,
         catalog: &FinderCatalog,
-        year: u16,
         term: &str,
     ) -> Result<Self, FinderError> {
         let planned = crate::study_profile::PlannedTerm::new(workspace, term);
-        // 教務 marks each row for the signed-in student's own affiliation.
-        let recommended = catalog
-            .guide
-            .iter()
-            .filter(|r| r.year == Some(u64::from(year)))
-            .filter(|r| {
-                planned.eligibility_of_code(r.code.as_deref()).status
-                    != CourseEligibilityStatus::Ineligible
-            })
-            .map(|r| {
-                (
-                    r.code.clone().unwrap_or_default(),
-                    Recommendation {
-                        group: r.group.clone(),
-                        mark: r.mark.clone(),
-                    },
-                )
-            })
-            .collect();
+        let recommended = study_guide_marks(workspace, &catalog.subjects, |code| {
+            planned.eligibility_of_code(Some(code)).status != CourseEligibilityStatus::Ineligible
+        });
         let placed = crate::schedule::scheduled_courses(workspace, term);
         let busy: Vec<BusySlot> = placed
             .iter()
@@ -215,7 +279,7 @@ impl FinderPersonal {
                 .get(id)
                 .filter(|result| result.status != CourseEligibilityStatus::Allowed)
                 .cloned(),
-            recommended: self.recommended.get(code).cloned(),
+            recommended: recommendation(&self.recommended, code).cloned(),
         }
     }
 }

@@ -7,10 +7,19 @@ pub(super) const FIXTURE_INDEX: &str =
     include_str!("../../tests/fixtures/subscriptions/index.json");
 pub(super) const FIXTURE_ACADEMIC_CALENDAR_2026: &str =
     include_str!("../../tests/fixtures/subscriptions/data/2026/academic-calendar.json");
-pub(super) const FIXTURE_DEPARTMENTS_2025: &str =
-    include_str!("../../tests/fixtures/subscriptions/data/2025/departments.json");
-pub(super) const FIXTURE_DEPARTMENTS_2026: &str =
-    include_str!("../../tests/fixtures/subscriptions/data/2026/departments.json");
+/// The study guides of format 2 and the subject registry, as Isct-Data
+/// publishes them (`tests/fixtures/isct-data`).
+pub(crate) const ISCT_DATA_INDEX: &str = include_str!("../../tests/fixtures/isct-data/index.json");
+pub(crate) const FIXTURE_DEPARTMENTS_2025: &str =
+    include_str!("../../tests/fixtures/isct-data/departments-v2/2025.json");
+pub(crate) const FIXTURE_DEPARTMENTS_2026: &str =
+    include_str!("../../tests/fixtures/isct-data/departments-v2/2026.json");
+pub(crate) const FIXTURE_SUBJECTS: &str =
+    include_str!("../../tests/fixtures/isct-data/subjects/v1/subjects.json");
+pub(crate) const FIXTURE_COURSES_2026_UNDERGRADUATE_1: &str =
+    include_str!("../../tests/fixtures/isct-data/courses/2026/undergraduate-1.json");
+pub(crate) const FIXTURE_COURSES_2026_LEGACY: &str =
+    include_str!("../../tests/fixtures/isct-data/courses/2026/legacy.json");
 
 fn source() -> Value {
     json!([{
@@ -238,14 +247,14 @@ fn department_guide_must_match_its_declared_admission_cohort() {
 
 #[test]
 fn admission_year_2025_selects_only_the_real_guide_2025_dataset() {
-    let index: Value = serde_json::from_str(FIXTURE_INDEX).unwrap();
+    let index: Value = serde_json::from_str(ISCT_DATA_INDEX).unwrap();
     assert_eq!(
-        index["admissionYears"]["2025"]["departments"]["source"],
-        "data/2025/departments.json"
+        index["admissionYears"]["2025"]["departmentsV2"]["source"],
+        "departments-v2/2025.json"
     );
     assert_ne!(
-        index["admissionYears"]["2025"]["departments"]["source"],
-        index["admissionYears"]["2026"]["departments"]["source"]
+        index["admissionYears"]["2025"]["departmentsV2"]["source"],
+        index["admissionYears"]["2026"]["departmentsV2"]["source"]
     );
 
     let (calendar, departments) = fixture_selection(2026, 2025).unwrap();
@@ -445,4 +454,85 @@ fn curriculum_map_courses_do_not_require_invented_groups_or_credits() {
     assert_eq!(row.source_kind.as_deref(), Some("curriculum-map"));
     raw["departments"][0]["recommended"][0]["sourcePages"] = serde_json::json!([0]);
     assert!(validate_departments(&raw.to_string()).is_err());
+}
+
+/// Format 2's `codeAlias` (`d/ty6xqz`): the study guide of 地球惑星科学系
+/// prints 物理数学I as EPS.P201 and notes it is taught as PHY.M204. Format 1
+/// is not read (`d/vx44pa`), and an alias repeating the row's own code or
+/// not shaped like a code is refused.
+#[test]
+fn study_guides_of_format_2_carry_the_code_a_course_is_taught_under() {
+    let guide = validate_departments(FIXTURE_DEPARTMENTS_2025).unwrap();
+    let eps = guide
+        .departments
+        .iter()
+        .find(|department| department.id == "eps")
+        .unwrap();
+    let row = eps
+        .recommended
+        .iter()
+        .find(|row| row.code == "EPS.P201")
+        .unwrap();
+    assert_eq!(row.code_alias, ["PHY.M204"]);
+    assert_eq!(row.group, "B");
+    assert!(matches!(row.mark, Some(RecommendationMark::Recommended)));
+    // Stored rows keep the alias for the finder.
+    assert_eq!(
+        serde_json::to_value(row).unwrap()["codeAlias"],
+        json!(["PHY.M204"])
+    );
+
+    let raw: Value = serde_json::from_str(FIXTURE_DEPARTMENTS_2025).unwrap();
+    let mut format_1 = raw.clone();
+    format_1["schemaVersion"] = 1.into();
+    assert!(validate_departments(&format_1.to_string()).is_err());
+    let (department, course) = raw["departments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .find_map(|(d, department)| {
+            let rows = department["recommended"].as_array()?;
+            let c = rows.iter().position(|row| row["code"] == "EPS.P201")?;
+            Some((d, c))
+        })
+        .unwrap();
+    for alias in [
+        json!(["EPS.P201"]),
+        json!(["PHY.M204", "PHY.M204"]),
+        json!(["PHY-M204"]),
+    ] {
+        let mut bad = raw.clone();
+        bad["departments"][department]["recommended"][course]["codeAlias"] = alias.clone();
+        assert!(validate_departments(&bad.to_string()).is_err(), "{alias}");
+    }
+}
+
+/// The registry as published: every code belongs to one subject, a merge
+/// points at a subject that exists, and a dangling or circular merge, a code
+/// in two subjects or a subject with neither codes nor a merge is refused.
+#[test]
+fn the_subject_registry_validates_its_ids_codes_and_merges() {
+    let registry = validate_subjects(FIXTURE_SUBJECTS).unwrap();
+    assert!(registry.subjects.len() > 4000);
+    let raw: Value = serde_json::from_str(FIXTURE_SUBJECTS).unwrap();
+    let with = |subjects: Value| {
+        let mut changed = raw.clone();
+        changed["subjects"] = subjects;
+        validate_subjects(&changed.to_string())
+    };
+    assert!(with(json!([
+        {"id": "3f9a1c07", "codes": ["PHY.M204", "EPS.P201"]},
+        {"id": "0b22e4d1", "mergedInto": "3f9a1c07"}
+    ]))
+    .is_ok());
+    for bad in [
+        json!([{"id": "0b22e4d1", "mergedInto": "3f9a1c07"}]),
+        json!([{"id": "0b22e4d1", "mergedInto": "3f9a1c08"}, {"id": "3f9a1c08", "mergedInto": "0b22e4d1"}]),
+        json!([{"id": "3f9a1c07", "codes": ["PHY.M204"]}, {"id": "0b22e4d1", "codes": ["PHY.M204"]}]),
+        json!([{"id": "3f9a1c07"}]),
+        json!([{"id": "3F9A1C07", "codes": ["PHY.M204"]}]),
+    ] {
+        assert!(with(bad.clone()).is_err(), "{bad}");
+    }
 }

@@ -255,6 +255,11 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("offerings_fts", &[Finder], Owner::Cache),
     ("departments", &[Finder], Owner::Cache),
     ("recommended_courses", &[Finder], Owner::Cache),
+    // The subject registry decides which study-guide rows mark an offering.
+    ("subjects", &[Finder], Owner::Cache),
+    ("subject_codes", &[Finder], Owner::Cache),
+    // Bookkeeping of the catalog's files; the offerings carry the change.
+    ("catalog_files", &[], Owner::Cache),
     ("academic_calendar", &[Calendar], Owner::Cache),
     ("important_dates", &[Calendar], Owner::Cache),
     ("class_schedules", &[Calendar], Owner::Cache),

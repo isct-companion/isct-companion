@@ -5,10 +5,14 @@ mod contracts;
 mod matching;
 
 pub(crate) use catalog::SyllabusDepartment;
-pub use catalog::{department_name_ja, normalize_offering, FinderCatalog, FinderDepartment};
+pub use catalog::{
+    department_name_ja, normalize_offering, FinderCatalog, FinderDepartment, SubjectIndex,
+};
 pub use conditions::{condition, factors_of, live_text, Condition, Factor, Factors};
 pub use contracts::*;
 pub use matching::{run, suggest, FinderMatch, IndexedCourse};
+#[cfg(feature = "agent")]
+pub(crate) use personal::chosen_department;
 pub use personal::{clashes, clashing_courses, total_credits, BusySlot, FinderPersonal};
 
 use conditions::normalized;
@@ -170,7 +174,7 @@ pub struct FinderCache {
     catalog: Mutex<Option<CatalogEntry>>,
     personal: Mutex<Option<PersonalEntry>>,
 }
-type CatalogEntry = ((u16, u64, ContentLanguage), Arc<FinderCatalog>);
+type CatalogEntry = ((u16, u64, u64, ContentLanguage), Arc<FinderCatalog>);
 type PersonalEntry = (Arc<FinderCatalog>, (String, String), Arc<FinderPersonal>);
 impl FinderCache {
     pub fn page(
@@ -205,7 +209,12 @@ impl FinderCache {
         // rows: a commit in between moves it again, so newer rows are never
         // kept under an older version.
         let version = store.catalog_version();
-        let key = (year, version, ContentLanguage::of(workspace));
+        let key = (
+            year,
+            version,
+            store.subject_version(),
+            ContentLanguage::of(workspace),
+        );
         if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
             return Ok((version, catalog.clone()));
         }
@@ -216,7 +225,7 @@ impl FinderCache {
                 FinderError::InvalidInput(message)
             }
         })?;
-        let catalog = Arc::new(FinderCatalog::new(offerings, key.2));
+        let catalog = Arc::new(FinderCatalog::new(offerings, store.subject_index()?, key.3));
         *entry = Some((key, catalog.clone()));
         Ok((version, catalog))
     }
@@ -235,12 +244,7 @@ impl FinderCache {
         {
             return Ok(personal.clone());
         }
-        let personal = Arc::new(FinderPersonal::new(
-            workspace,
-            catalog,
-            request.year,
-            &request.term,
-        )?);
+        let personal = Arc::new(FinderPersonal::new(workspace, catalog, &request.term)?);
         *entry = Some((catalog.clone(), key, personal.clone()));
         Ok(personal)
     }
@@ -284,11 +288,12 @@ fn parse_options(options: Option<&Value>) -> Result<Vec<OfficialFilterOption>, F
 pub fn finder_page(
     workspace: &Value,
     offerings: Vec<Value>,
+    subjects: SubjectIndex,
     request: FinderRequest,
 ) -> Result<FinderPage, FinderError> {
     validate(&request)?;
-    let catalog = FinderCatalog::new(offerings, ContentLanguage::of(workspace));
-    let personal = FinderPersonal::new(workspace, &catalog, request.year, &request.term)?;
+    let catalog = FinderCatalog::new(offerings, subjects, ContentLanguage::of(workspace));
+    let personal = FinderPersonal::new(workspace, &catalog, &request.term)?;
     let options = parse_options(workspace.get("kyomuSearchOptions"))?;
     page(&catalog, &personal, options, request, (0, ""))
 }

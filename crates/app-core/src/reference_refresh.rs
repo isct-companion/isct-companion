@@ -1,6 +1,7 @@
 //! Reference files: what the person follows, when a file is due, and the
 //! executor that reads one leased reference key: `{kind}/{year}` for a file
-//! chosen by a year, `campus-map/v2` for the campus map.
+//! chosen by a year, `campus-map/v2` for the campus map, `subjects/v1` for
+//! the subject registry.
 
 #[cfg(feature = "campus-map")]
 use crate::campus_map::CampusMapFile;
@@ -8,8 +9,9 @@ use crate::{
     data::{DataError, WorkspaceChangeSource},
     plan::{Gated, KeyEnd, Lease},
     subscriptions::{
-        self, AcademicCalendar, ClassSchedules, Departments, ImportantDates, PublishedExamFeed,
-        ReferenceFetch, SubscriptionClient, SubscriptionError,
+        self, AcademicCalendar, ClassSchedules, CourseManifest, Departments, ImportantDates,
+        KnownCourseFiles, PublishedExamFeed, ReferenceFetch, SubjectRegistry, SubscriptionClient,
+        SubscriptionError,
     },
     sync_state::{self, Commit, Dataset, Due, Key, KeyState, Outcome, RunOutcome, Term},
 };
@@ -45,6 +47,22 @@ pub(crate) const SUSPICIOUS_SHRINK: &str = "suspicious-shrink";
 /// from the public index, and it is not among [`REFERENCE_KINDS`].
 #[cfg(feature = "campus-map")]
 pub(crate) const CAMPUS_MAP_KIND: &str = "campus-map";
+/// The year's course catalog (`courses/{year}`), the finder's offerings.
+/// Like the campus map it is no subscription: Core follows it from the
+/// public index for the academic year being viewed (`d/8j3ytx`).
+pub(crate) const COURSES_KIND: &str = "courses";
+/// The subject registry (`subjects/v1`), from the public index
+/// (`d/ty6xqz`).
+pub(crate) const SUBJECTS_KIND: &str = "subjects";
+
+/// Kinds no subscription row describes: only the file and its freshness.
+fn public_kind(kind: &str) -> bool {
+    #[cfg(feature = "campus-map")]
+    if kind == CAMPUS_MAP_KIND {
+        return true;
+    }
+    matches!(kind, COURSES_KIND | SUBJECTS_KIND)
+}
 
 /// What a reference file is chosen by: the second part of its key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,6 +74,8 @@ pub(crate) enum FileScope {
     /// The whole campus, one file per format version (`v1`).
     #[cfg(feature = "campus-map")]
     Campus,
+    /// The subject registry, the one format this app reads (`v1`).
+    Subjects,
 }
 
 impl FileScope {
@@ -65,6 +85,7 @@ impl FileScope {
             Self::AcademicYear(year) | Self::AdmissionYear(year) => year.to_string(),
             #[cfg(feature = "campus-map")]
             Self::Campus => format!("v{}", crate::campus_map::FORMAT_VERSION),
+            Self::Subjects => "v1".into(),
         }
     }
 
@@ -73,6 +94,7 @@ impl FileScope {
             Self::AcademicYear(year) | Self::AdmissionYear(year) => Some(year),
             #[cfg(feature = "campus-map")]
             Self::Campus => None,
+            Self::Subjects => None,
         }
     }
 }
@@ -95,9 +117,12 @@ pub(crate) fn parse_key(key: &str) -> Option<(String, FileScope)> {
         return (segment == FileScope::Campus.segment())
             .then(|| (kind.to_string(), FileScope::Campus));
     }
+    if kind == SUBJECTS_KIND {
+        return (segment == FileScope::Subjects.segment())
+            .then(|| (kind.to_string(), FileScope::Subjects));
+    }
     let year = segment.parse::<i32>().ok()?;
-    REFERENCE_KINDS
-        .contains(&kind)
+    (REFERENCE_KINDS.contains(&kind) || kind == COURSES_KIND)
         .then(|| (kind.to_string(), year_scope(kind, year)))
 }
 
@@ -168,6 +193,8 @@ enum ReferencePayload {
     ImportantDates(ImportantDates),
     Exams(Vec<PublishedExamFeed>),
     ClassSchedules(ClassSchedules),
+    Courses(CourseManifest),
+    Subjects(SubjectRegistry),
     #[cfg(feature = "campus-map")]
     CampusMap(CampusMapFile),
 }
@@ -219,6 +246,16 @@ impl From<Vec<PublishedExamFeed>> for ReferencePayload {
         Self::Exams(value)
     }
 }
+impl From<CourseManifest> for ReferencePayload {
+    fn from(value: CourseManifest) -> Self {
+        Self::Courses(value)
+    }
+}
+impl From<SubjectRegistry> for ReferencePayload {
+    fn from(value: SubjectRegistry) -> Self {
+        Self::Subjects(value)
+    }
+}
 #[cfg(feature = "campus-map")]
 impl From<CampusMapFile> for ReferencePayload {
     fn from(value: CampusMapFile) -> Self {
@@ -239,6 +276,8 @@ impl ReferencePayload {
             Self::ImportantDates(dates) => dates.entries.len(),
             Self::Exams(feeds) => feeds.iter().map(|feed| feed.feed.entries.len()).sum(),
             Self::ClassSchedules(schedules) => schedules.entries.len(),
+            Self::Courses(manifest) => manifest.rows(),
+            Self::Subjects(registry) => registry.subjects.len(),
             #[cfg(feature = "campus-map")]
             Self::CampusMap(file) => file.units,
         }
@@ -267,6 +306,10 @@ impl ReferencePayload {
                 subscriptions::apply_class_schedules(transaction, value)?,
                 None,
             ),
+            Self::Courses(manifest) => (subscriptions::apply_courses(transaction, manifest)?, None),
+            Self::Subjects(registry) => {
+                (subscriptions::apply_subjects(transaction, registry)?, None)
+            }
             #[cfg(feature = "campus-map")]
             Self::CampusMap(file) => (
                 crate::data::put_campus_map(transaction, &file.hash, &file.gz, file.units)?,
@@ -298,6 +341,7 @@ trait ReferenceTransport: Send + Sync {
         scope: FileScope,
         expected_index_hash: &'a str,
         known_hash: Option<&'a str>,
+        known_files: &'a KnownCourseFiles,
     ) -> ReferenceTransportFuture<'a, TransportFetch>;
 }
 
@@ -319,9 +363,16 @@ impl ReferenceTransport for HttpReferenceTransport {
         scope: FileScope,
         expected_index_hash: &'a str,
         known_hash: Option<&'a str>,
+        known_files: &'a KnownCourseFiles,
     ) -> ReferenceTransportFuture<'a, TransportFetch> {
         Box::pin(async move {
             let client = SubscriptionClient::new()?;
+            if scope == FileScope::Subjects {
+                return Ok(client
+                    .fetch_subjects(index_url, Some(expected_index_hash), known_hash)
+                    .await?
+                    .into());
+            }
             #[cfg(feature = "campus-map")]
             if scope == FileScope::Campus {
                 return Ok(client
@@ -351,6 +402,16 @@ impl ReferenceTransport for HttpReferenceTransport {
                     .into()),
                 "class-schedules" => Ok(client
                     .fetch_class_schedules(index_url, year, Some(expected_index_hash), known_hash)
+                    .await?
+                    .into()),
+                COURSES_KIND => Ok(client
+                    .fetch_courses(
+                        index_url,
+                        year,
+                        Some(expected_index_hash),
+                        known_hash,
+                        known_files,
+                    )
                     .await?
                     .into()),
                 _ => Err(SubscriptionError::Validation(
@@ -394,8 +455,9 @@ impl IndexProbes {
 }
 
 /// The reference files the person follows: every enabled kind for its
-/// year (`subscription_year`), from its subscription's index; and the campus
-/// map, always, from the public index.
+/// year (`subscription_year`), from its subscription's index; and from the
+/// public index, always, the subject registry, the course catalog of the
+/// academic year being viewed and the campus map.
 pub(crate) fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
     let followed = REFERENCE_KINDS.iter().filter_map(|kind| {
         let year = subscription_year(workspace, kind)?;
@@ -409,12 +471,15 @@ pub(crate) fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
             .unwrap_or_else(|| PUBLIC_INDEX.to_string());
         Some(((*kind).to_string(), year_scope(kind, year), index_url))
     });
+    let public = |kind: &str, scope| (kind.to_string(), scope, PUBLIC_INDEX.to_string());
+    let followed = followed
+        .chain(std::iter::once(public(SUBJECTS_KIND, FileScope::Subjects)))
+        .chain(
+            academic_year(workspace)
+                .map(|year| public(COURSES_KIND, FileScope::AcademicYear(year))),
+        );
     #[cfg(feature = "campus-map")]
-    let followed = followed.chain(std::iter::once((
-        CAMPUS_MAP_KIND.to_string(),
-        FileScope::Campus,
-        PUBLIC_INDEX.to_string(),
-    )));
+    let followed = followed.chain(std::iter::once(public(CAMPUS_MAP_KIND, FileScope::Campus)));
     followed.collect()
 }
 
@@ -504,13 +569,12 @@ impl ReferenceReader {
         let Some((kind, scope)) = parse_key(&lease.key.key) else {
             return KeyEnd::failed("unsupported", index_url);
         };
-        let read = match scope {
-            FileScope::AcademicYear(year) | FileScope::AdmissionYear(year) => {
+        let read = match scope.year() {
+            Some(year) if !public_kind(&kind) => {
                 self.read_kind(lease, &kind, scope, year, &index_url, probes)
                     .await
             }
-            #[cfg(feature = "campus-map")]
-            FileScope::Campus => {
+            _ => {
                 self.read_public(lease, &kind, scope, &index_url, probes)
                     .await
             }
@@ -611,9 +675,8 @@ impl ReferenceReader {
         result
     }
 
-    /// Reads a file no subscription row describes (the campus map): only
+    /// Reads a file no subscription row describes (`public_kind`): only
     /// the file and its freshness.
-    #[cfg(feature = "campus-map")]
     async fn read_public(
         &self,
         lease: &Lease,
@@ -648,15 +711,22 @@ impl ReferenceReader {
     ) -> Result<Read, ReferenceError> {
         let key = &lease.key;
         let writer = lease.writer();
+        // A course file is a commit to its year's catalog, which shells hear
+        // as its own change.
+        let catalog_year = (kind == COURSES_KIND)
+            .then(|| scope.year().and_then(|year| u16::try_from(year).ok()))
+            .flatten();
         let write =
             |source: Option<WorkspaceChangeSource>,
              work: &mut dyn FnMut(&Transaction<'_>) -> Result<Read, ReferenceError>| {
-                writer
-                    .write(source, |transaction| work(transaction))
-                    .map_err(|gated| match gated {
-                        Gated::Stale => ReferenceError::Superseded,
-                        Gated::Failed(error) => error,
-                    })
+                match catalog_year {
+                    Some(year) => writer.catalog_write(year, |transaction| work(transaction)),
+                    None => writer.write(source, |transaction| work(transaction)),
+                }
+                .map_err(|gated| match gated {
+                    Gated::Stale => ReferenceError::Superseded,
+                    Gated::Failed(error) => error,
+                })
             };
         let record = |connection: &Transaction<'_>,
                       outcome: RunOutcome,
@@ -699,9 +769,16 @@ impl ReferenceReader {
         let known_hash = validator
             .as_ref()
             .map(|validator| validator.file_hash.as_str());
+        // Files of a stored copy that is no longer trusted are read again.
+        let no_files = KnownCourseFiles::new();
+        let known_files = if validator.is_some() {
+            &stored.files
+        } else {
+            &no_files
+        };
         let fetched = self
             .transport
-            .fetch(kind, index_url, scope, &index_hash, known_hash)
+            .fetch(kind, index_url, scope, &index_hash, known_hash, known_files)
             .await?;
         if lease.is_cancelled() {
             return Err(ReferenceError::Cancelled);
@@ -847,6 +924,8 @@ struct StoredFile {
     held: Option<String>,
     /// Live rows the file published.
     rows: usize,
+    /// For a course catalog, the stored copy of each of its files.
+    files: KnownCourseFiles,
 }
 
 impl StoredFile {
@@ -860,6 +939,10 @@ impl StoredFile {
             state: sync_state::get(connection, key)?,
             held: sync_state::cursor(connection, key)?,
             rows: stored_rows(connection, kind, scope)?,
+            files: match (kind, scope.year()) {
+                (COURSES_KIND, Some(year)) => crate::data::known_course_files(connection, year)?,
+                _ => KnownCourseFiles::new(),
+            },
         })
     }
 
@@ -883,11 +966,25 @@ pub(crate) fn reference_key(kind: &str, scope: FileScope) -> Key {
 
 /// Live rows one reference file published; the campus map counts its units.
 fn stored_rows(connection: &Connection, kind: &str, scope: FileScope) -> Result<usize, DataError> {
+    let count = |sql: &str, year: Option<i32>| -> Result<usize, DataError> {
+        let count: i64 = connection
+            .query_row(sql, rusqlite::params_from_iter(year), |row| row.get(0))
+            .map_err(DataError::from)?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    };
     let year = match scope {
         FileScope::AcademicYear(year) | FileScope::AdmissionYear(year) => year,
         #[cfg(feature = "campus-map")]
         FileScope::Campus => return crate::data::campus_map_units(connection),
+        FileScope::Subjects => return count("SELECT COUNT(*) FROM subjects", None),
     };
+    if kind == COURSES_KIND {
+        return count(
+            "SELECT COUNT(*) FROM offerings
+             WHERE year=?1 AND missing_since IS NULL AND deleted_at IS NULL",
+            Some(year),
+        );
+    }
     let sources: &[(&str, &str)] = match kind {
         "calendar" => &[("academic_calendar", "calendar")],
         "departments" => &[("departments", "cohort"), ("recommended_courses", "cohort")],

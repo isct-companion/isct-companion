@@ -606,8 +606,8 @@ describe("the course planner", () => {
     await snapshot([
       {
         run: "catalog",
-        dataset: "catalog.official",
-        label: { key: "sync.dataset.catalog.official", args: {} },
+        dataset: "reference",
+        label: { key: "sync.dataset.reference", args: {} },
         priority: "visible",
         done: 3,
         total: 40,
@@ -622,7 +622,7 @@ describe("the course planner", () => {
         `Downloading the ${year} course catalog`,
       ),
     );
-    // Core commits one department while the run goes on. Another year's
+    // Core commits one course file while the run goes on. Another year's
     // commit is not this finder's; the shown year's is queried at once.
     stored = [eligible];
     const queries = () =>

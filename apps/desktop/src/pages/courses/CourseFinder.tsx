@@ -167,17 +167,12 @@ export function CourseFinder({
   const composing = useRef(false);
   const input = finder.input;
 
-  // Search is local only. Core's planner downloads the year's catalog
-  // (`catalog.official`); the finder re-reads it when it lands.
+  // Search is local only. Core's planner downloads the year's catalog from
+  // Isct-Data (the finder's reference run of that year); the finder re-reads
+  // it when it lands. It needs no school account.
   const sync = useSync();
-  const catalogRuns = runsFor(sync, ["catalog.official"], String(year));
-  // The catalog is the 教務 course search: it waits when a read could not
-  // reach the 教務 account.
-  const accountHeld = catalogRuns.flatMap((run) =>
-    run.held?.kind === "account" ? [run.held] : [],
-  )[0];
-  // Only this waits on the person; Core resolves the rest by itself.
-  const signInNeeded = accountHeld?.wait.kind === "person";
+  const catalogRuns = runsFor(sync, ["reference"], String(year));
+  const held = catalogRuns.flatMap((run) => (run.held ? [run.held] : []))[0];
   const downloading = catalogRuns.some((run) => !run.failure && !run.held);
   useEffect(() => {
     const focus = (event: KeyboardEvent) => {
@@ -623,13 +618,11 @@ export function CourseFinder({
           <EmptyState icon={SearchX}>
             {firstDownload
               ? t("courses.downloadingTheYearCourseCatalogResults", { year })
-              : stored === 0 && signInNeeded
-                ? t("courses.signInToSearchCourses")
-                : stored === 0 && accountHeld
-                  ? heldText(accountHeld, i18n.language)
-                  : stored === 0
-                    ? t("courses.noYearCourseCatalogIs", { year })
-                    : t("courses.noMatchingCoursesRemoveA")}
+              : stored === 0 && held
+                ? heldText(held, i18n.language)
+                : stored === 0
+                  ? t("courses.noYearCourseCatalogIs", { year })
+                  : t("courses.noMatchingCoursesRemoveA")}
           </EmptyState>
         )}
         <div

@@ -3,8 +3,7 @@ use crate::study_profile::CourseEligibilityStatus;
 fn eligibility_offering(id: &str, code: &str) -> Value {
     json!({
         "id":id, "year":2026, "code":code, "quarters":["3Q"],
-        "unitCode":"342300", "title":{"en":code}, "format":{"kinds":[]},
-        "kyomu":{"group":"A","mark":"recommended"}
+        "unitCode":"342300", "title":{"en":code}, "format":{"kinds":[]}
     })
 }
 
@@ -47,6 +46,7 @@ fn first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visi
     let default = finder_page(
         &workspace,
         offerings.clone(),
+        SubjectIndex::default(),
         request("2026-3Q", vec!["3Q"], false, None),
     )
     .unwrap();
@@ -74,6 +74,7 @@ fn first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visi
     let all = finder_page(
         &workspace,
         offerings.clone(),
+        SubjectIndex::default(),
         request("2026-3Q", vec!["3Q"], true, None),
     )
     .unwrap();
@@ -92,6 +93,7 @@ fn first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visi
     let second = finder_page(
         &workspace,
         offerings.clone(),
+        SubjectIndex::default(),
         FinderRequest {
             offset: 3,
             limit: 1,
@@ -112,6 +114,7 @@ fn first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visi
     let pasted = finder_page(
         &workspace,
         offerings.clone(),
+        SubjectIndex::default(),
         request(
             "2026-3Q",
             vec![],
@@ -138,6 +141,7 @@ fn first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visi
     let second_year = finder_page(
         &workspace,
         offerings.clone(),
+        SubjectIndex::default(),
         request("2027-3Q", vec![], false, None),
     )
     .unwrap();
@@ -145,8 +149,13 @@ fn first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visi
 
     let mut unknown = workspace;
     unknown["academicProfile"] = json!({});
-    let unknown =
-        finder_page(&unknown, offerings, request("2026-3Q", vec![], false, None)).unwrap();
+    let unknown = finder_page(
+        &unknown,
+        offerings,
+        SubjectIndex::default(),
+        request("2026-3Q", vec![], false, None),
+    )
+    .unwrap();
     assert_eq!(unknown.ineligible, 0);
     assert!(unknown.rows.iter().all(|row| row
         .eligibility
@@ -219,6 +228,7 @@ fn a_three_q_four_q_course_keeps_its_periods_busy_in_four_q() {
     let view = finder_page(
         &workspace,
         vec![],
+        SubjectIndex::default(),
         serde_json::from_value(json!({"year":2026,"term":"2026-4Q"})).unwrap(),
     )
     .unwrap();
@@ -363,7 +373,7 @@ fn teacher_room_and_overlap_filters_run_on_the_stored_catalog() {
 }
 
 #[test]
-fn official_filters_come_from_the_form_and_never_require_subscription_recommendations() {
+fn official_filters_come_from_the_form_and_marks_need_a_chosen_department() {
     let mut workspace = json!({"currentTerm":"2026-3Q", "settings":{},"courses":[],"memberships":[],"planItems":[],
     "recommendedCourses":[{"code":"FAKE.T400","group":"A"}],
     "kyomuSearchOptions":[
@@ -380,15 +390,12 @@ fn official_filters_come_from_the_form_and_never_require_subscription_recommenda
     let view = finder_page(
         &workspace,
         courses.clone(),
+        SubjectIndex::default(),
         request(json!(["400", "研究関連科目"]), "400"),
     )
     .unwrap();
-    // Only the row's own 教務 mark recommends, with no department chosen; the
-    // subscription's code never does.
-    assert_eq!(
-        view.context.recommended.keys().collect::<Vec<_>>(),
-        vec!["CSC.T401"]
-    );
+    // With no department chosen, no study guide row marks anything.
+    assert!(view.context.recommended.is_empty());
     // Official form choices match the stored row locally.
     assert_eq!(view.rows.len(), 1);
     workspace["kyomuSearchOptions"].as_array_mut().unwrap().extend([
@@ -397,26 +404,47 @@ fn official_filters_come_from_the_form_and_never_require_subscription_recommenda
         json!({"id":"graduate_language","value":"live-en","label":"英語","family":"language"}),
         json!({"id":"future_filter","value":"live-new","label":"新しい授業形式","family":"other"}),
     ]);
-    let categories = finder_page(&workspace, courses.clone(), request(json!([]), "")).unwrap();
+    let categories = finder_page(
+        &workspace,
+        courses.clone(),
+        SubjectIndex::default(),
+        request(json!([]), ""),
+    )
+    .unwrap();
     assert!(categories.suggestions.iter().any(
         |suggestion| matches!(suggestion, Suggestion::Category { key, .. } if key == "level:")
     ));
-    let levels = finder_page(&workspace, courses.clone(), request(json!([]), "level:6")).unwrap();
+    let levels = finder_page(
+        &workspace,
+        courses.clone(),
+        SubjectIndex::default(),
+        request(json!([]), "level:6"),
+    )
+    .unwrap();
     assert!(levels.live.is_empty());
     assert_eq!(levels.suggestions.len(), 1);
     assert!(
         matches!(&levels.suggestions[0], Suggestion::Condition {condition, ..} if condition.label == "600")
     );
-    assert!(
-        finder_page(&workspace, courses.clone(), request(json!([]), "level:500"))
-            .unwrap()
-            .suggestions
-            .is_empty()
-    );
+    assert!(finder_page(
+        &workspace,
+        courses.clone(),
+        SubjectIndex::default(),
+        request(json!([]), "level:500")
+    )
+    .unwrap()
+    .suggestions
+    .is_empty());
     // Switching form metadata removes unsupported graduate suggestions, without
     // hardcoding an undergraduate/graduate range in the product vocabulary.
     workspace["kyomuSearchOptions"][0]["label"] = json!("100");
-    let view = finder_page(&workspace, courses, request(json!([]), "400")).unwrap();
+    let view = finder_page(
+        &workspace,
+        courses,
+        SubjectIndex::default(),
+        request(json!([]), "400"),
+    )
+    .unwrap();
     assert!(!view.suggestions.iter().any(
         |s| matches!(s, Suggestion::Condition{condition,..} if condition.r#type == "official-level")
     ));
@@ -428,6 +456,7 @@ fn official_filters_come_from_the_form_and_never_require_subscription_recommenda
     let typed = finder_page(
         &workspace,
         vec![eligibility_offering("fresh", "CSC.T401"), physics],
+        SubjectIndex::default(),
         request(json!([]), "物理"),
     )
     .unwrap();
@@ -445,5 +474,102 @@ fn official_filters_come_from_the_form_and_never_require_subscription_recommenda
         Suggestion::Condition { condition, .. }
             if condition.r#type == "dept" && condition.label == "物理学系"
     )));
-    assert!(finder_page(&workspace, vec![], request(json!(["!100"]), "")).is_err());
+    assert!(finder_page(
+        &workspace,
+        vec![],
+        SubjectIndex::default(),
+        request(json!(["!100"]), "")
+    )
+    .is_err());
+}
+
+/// The study guide marks offerings for the person's cohort and department by
+/// exact code: its printed code, its `codeAlias`, or another code of the same
+/// subject in the registry (`d/ty6xqz`). An EPS student of 2025 sees the B○
+/// of EPS.P201 on PHY.M204, the code the course is taught under; a student of
+/// another department does not. Every file is Isct-Data's.
+#[test]
+fn study_guide_marks_reach_offerings_through_code_aliases_and_subjects() {
+    use crate::subscriptions::tests::{
+        FIXTURE_COURSES_2026_UNDERGRADUATE_1, FIXTURE_DEPARTMENTS_2025, FIXTURE_SUBJECTS,
+    };
+    let guide = crate::subscriptions::validate_departments(FIXTURE_DEPARTMENTS_2025).unwrap();
+    // The rows as `apply_reference` stores them.
+    let rows: Vec<Value> = guide
+        .departments
+        .iter()
+        .flat_map(|department| {
+            department.recommended.iter().map(|row| {
+                let mut value = serde_json::to_value(row).unwrap();
+                value["admissionYear"] = json!(guide.admission_year);
+                value["departmentId"] = json!(department.id);
+                value
+            })
+        })
+        .collect();
+    let registry = crate::subscriptions::validate_subjects(FIXTURE_SUBJECTS).unwrap();
+    let subjects = || {
+        SubjectIndex::new(
+            registry
+                .subjects
+                .iter()
+                .map(|subject| (subject.id.clone(), subject.merged_into.clone()))
+                .collect(),
+            registry
+                .subjects
+                .iter()
+                .flat_map(|subject| {
+                    subject
+                        .codes
+                        .iter()
+                        .map(|code| (code.clone(), subject.id.clone()))
+                })
+                .collect(),
+        )
+    };
+    let file = crate::subscriptions::validate_course_file(
+        FIXTURE_COURSES_2026_UNDERGRADUATE_1,
+        2026,
+        "undergraduate-1",
+    )
+    .unwrap();
+    let offerings: Vec<Value> = file
+        .offerings
+        .iter()
+        .map(|offering| offering.row(2026, "undergraduate-1"))
+        .collect();
+    let page = |department: &str| {
+        let workspace = json!({
+            "currentTerm":"2026-1Q", "settings":{"departmentId":department},
+            "academicProfile":{"admissionYear":2025},
+            "recommendedCourses":rows, "courses":[], "memberships":[], "planItems":[]
+        });
+        let request = serde_json::from_value(json!({
+            "year":2026, "term":"2026-1Q", "includeIneligible":true,
+            "keys":[], "input":"PHY.M204", "limit":1000
+        }))
+        .unwrap();
+        finder_page(&workspace, offerings.clone(), subjects(), request).unwrap()
+    };
+    let mark = |page: &FinderPage| {
+        page.rows
+            .iter()
+            .find(|row| text(&row.course, "code") == "PHY.M204")
+            .map(|row| {
+                row.recommended
+                    .as_ref()
+                    .map(|mark| (mark.group.clone(), mark.mark.clone()))
+            })
+    };
+    assert_eq!(
+        mark(&page("eps")),
+        Some(Some(("B".into(), Some("recommended".into()))))
+    );
+    assert_eq!(mark(&page("cs")), Some(None));
+    // The registry joins codes of one subject: a syllabus's dual code names
+    // one subject, which a mark on either code reaches.
+    let index = subjects();
+    assert_eq!(index.subject("ENT.G311"), index.subject("LAW.X301"));
+    assert!(index.same_subject("LAW.X301").contains(&"ENT.G311"));
+    assert_eq!(index.same_subject("NOT.A000"), ["NOT.A000"]);
 }

@@ -32,10 +32,13 @@ pub(super) const READABLE_USER_VERSIONS: std::ops::RangeInclusive<i64> =
 /// the school tables raises both.
 // 3/4: `dataset_state` holds when a key changed and when it falls due by
 // another key's change (`d/azfvr2`).
+// 4/5: the catalog is Isct-Data's (`catalog_files`), with the subject
+// registry (`subjects`, `subject_codes`); offerings 教務's search stored
+// are not carried over.
 #[cfg(not(feature = "campus-map"))]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 3;
-#[cfg(feature = "campus-map")]
 pub const SCHOOL_SCHEMA_VERSION: i64 = 4;
+#[cfg(feature = "campus-map")]
+pub const SCHOOL_SCHEMA_VERSION: i64 = 5;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);
 
 /// `PRAGMA user_version` of a store: its user and school formats, which change
@@ -91,6 +94,9 @@ pub(crate) const CACHE_TABLES: &[&str] = &[
     "important_dates",
     "exams",
     "class_schedules",
+    "subjects",
+    "subject_codes",
+    "catalog_files",
     "merged_rows",
     "merge_state",
     #[cfg(feature = "campus-map")]
@@ -300,6 +306,16 @@ CREATE TABLE class_schedules (
   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
+);
+-- Isct-Data's subject registry (`d/ty6xqz`): every subject id with the
+-- subject it was merged into, and the subject each printed code belongs to.
+CREATE TABLE subjects (id TEXT PRIMARY KEY, merged_into TEXT);
+CREATE TABLE subject_codes (code TEXT PRIMARY KEY, subject_id TEXT NOT NULL);
+-- The stored copy of each course file of a year: the hash it was read at
+-- and how many offerings it had.
+CREATE TABLE catalog_files (
+  year INTEGER NOT NULL, source TEXT NOT NULL, hash TEXT NOT NULL, rows INTEGER NOT NULL,
+  PRIMARY KEY (year, source)
 );
 "#;
 

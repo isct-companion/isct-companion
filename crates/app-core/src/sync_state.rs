@@ -34,21 +34,18 @@ pub enum Dataset {
     LmsHistory,
     /// One approved 教務Web page. Key: page kind (`gpa`, `grades`, …).
     KyomuPage,
-    /// 教務Web course search for one department. Key: `{year}/{prefix}`.
-    CatalogOfficial,
     /// One Isct-Data file. Key: `{kind}/{year}`.
     Reference,
 }
 
 impl Dataset {
-    pub const ALL: [Dataset; 8] = [
+    pub const ALL: [Dataset; 7] = [
         Self::LmsEnrolment,
         Self::LmsDeadlines,
         Self::LmsCourse,
         Self::LmsAssign,
         Self::LmsHistory,
         Self::KyomuPage,
-        Self::CatalogOfficial,
         Self::Reference,
     ];
 
@@ -60,7 +57,6 @@ impl Dataset {
             Self::LmsAssign => "lms.assign",
             Self::LmsHistory => "lms.history",
             Self::KyomuPage => "kyomu.page",
-            Self::CatalogOfficial => "catalog.official",
             Self::Reference => "reference",
         }
     }
@@ -99,7 +95,7 @@ pub fn ttl(key: &Key, term: Term) -> Option<Duration> {
         (Dataset::LmsCourse | Dataset::LmsAssign, Term::Past) => 30 * DAY,
         (Dataset::LmsHistory, _) => DAY,
         (Dataset::KyomuPage, _) if key.key == "profile" => 30 * DAY,
-        (Dataset::KyomuPage | Dataset::CatalogOfficial, _) => 7 * DAY,
+        (Dataset::KyomuPage, _) => 7 * DAY,
         (Dataset::Reference, _) => DAY,
     };
     Some(Duration::seconds(seconds))

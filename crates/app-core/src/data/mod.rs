@@ -16,6 +16,7 @@ mod views;
 
 #[cfg(feature = "campus-map")]
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
+pub(crate) use catalog_store::known_course_files;
 pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
@@ -885,9 +886,8 @@ impl DataStore {
     }
 
     /// One commit to `year`'s catalog, which shells query on demand rather
-    /// than through the workspace. Once it changed the year's offerings or
-    /// its search form's choices (the only `settings` row a catalog commit
-    /// writes), the observer hears `catalog_changed`.
+    /// than through the workspace. Once it changed the year's offerings, the
+    /// observer hears `catalog_changed`.
     pub(crate) fn catalog_write<T, E: From<DataError>>(
         &self,
         year: u16,
@@ -897,7 +897,7 @@ impl DataStore {
         let (value, tables) = commit_on(&mut writer, operation)?;
         self.committed_tables(&tables);
         drop(writer);
-        if tables.contains("offerings") || tables.contains("settings") {
+        if tables.contains("offerings") {
             self.observer.catalog_changed(year, self.catalog_version());
         }
         Ok(value)

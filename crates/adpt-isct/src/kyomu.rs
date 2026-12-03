@@ -17,6 +17,7 @@ macro_rules! regex {
 
 mod html;
 mod pages;
+pub mod form;
 pub mod search;
 
 pub use pages::{extract_page, is_login_page};

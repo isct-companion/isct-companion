@@ -2,7 +2,7 @@ use super::{
     clashes, condition,
     conditions::{lower, normalized, official_group, vocabulary, OFFICIAL_GROUPS},
     factors_of,
-    personal::{overlap, weekly},
+    personal::{mark_strength, overlap, recommendation, weekly},
     total_credits, Condition, Factor, FinderContext, FinderRowView, Suggestion,
 };
 use crate::{
@@ -105,7 +105,10 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
                     .find(|option| {
                         value["id"] == option.id.as_str() && value["value"] == option.value.as_str()
                     })
-                    .is_none_or(|option| crate::catalog::official_control_match(course, option))
+                    .is_none_or(|option| {
+                        let mark = recommendation(&ctx.recommended, text(course, "code"));
+                        crate::catalog::official_control_match(course, mark, option)
+                    })
             });
     }
     c.values.iter().any(|v| match c.r#type.as_str() {
@@ -140,16 +143,14 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
                 ) * 100,
             ) == v.as_u64()
         }
-        "mark" => ctx.recommended.get(text(course, "code")).is_some_and(|r| {
+        "mark" => recommendation(&ctx.recommended, text(course, "code")).is_some_and(|r| {
             if v == "required" {
                 r.mark.as_deref() == Some("required")
             } else {
                 r.mark.as_ref().is_some_and(|s| !s.is_empty())
             }
         }),
-        "group" => ctx
-            .recommended
-            .get(text(course, "code"))
+        "group" => recommendation(&ctx.recommended, text(course, "code"))
             .is_some_and(|r| Some(r.group.as_str()) == v.as_str()),
         "dept" => course.get("unitCode") == Some(v),
         "lang" => {
@@ -217,16 +218,7 @@ pub fn run<'a>(
                 .collect::<Vec<_>>(),
         })
         .collect();
-    let weight = |c: &Value| {
-        ctx.recommended
-            .get(text(c, "code"))
-            .map(|r| match r.mark.as_deref() {
-                Some("required") => 2,
-                Some("") | None => 0,
-                Some(_) => 1,
-            })
-            .unwrap_or(0)
-    };
+    let weight = |c: &Value| mark_strength(recommendation(&ctx.recommended, text(c, "code")));
     rows.sort_by(|a, b| {
         weight(&b.course.course)
             .cmp(&weight(&a.course.course))

@@ -1,16 +1,7 @@
-//! Catalog acquisition: the official 教務 department reads as sync keys, and
-//! the stored offerings the finder searches. A search never reads the
-//! network.
-use crate::course_query::OfficialFilterOption;
-use crate::net::{
-    kyomu::{self, CatalogRows},
-    BoxFuture, KeyOutcome, NetError,
-};
-use crate::plan::{net_end, session_end, KeyEnd, Lease};
-use crate::school_session::{Attempt, Operation, RunError, SchoolSessions, Site};
-use crate::sync_state::{self, Commit, Outcome, RunOutcome, RunRecord};
-use crate::{data, school_auth::SchoolAuthProfile};
-use chrono::Utc;
+//! The stored offerings the finder searches: Isct-Data's course catalog
+//! (`reference_refresh`, `d/8j3ytx`). A search never reads the network.
+use crate::course_query::{OfficialFilterOption, Recommendation};
+use crate::data;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
@@ -86,15 +77,16 @@ fn leading_number(label: &str) -> Option<u64> {
 }
 
 /// Whether a row meets one choice of the official form, read from its label
-/// the way the form means it. A choice whose meaning the row cannot show
-/// (an unknown family, a category the grid does not list) keeps the row.
+/// the way the form means it; requirement groups and marks are the study
+/// guide's (`mark`). A choice whose meaning the row cannot show (an unknown
+/// family, the 科目区分 the public catalog does not carry) keeps the row.
 pub(crate) fn official_control_match(
     row: &serde_json::Value,
+    mark: Option<&Recommendation>,
     option: &OfficialFilterOption,
 ) -> bool {
     const DAYS: &str = "月火水木金土日";
     let label = option.label.as_str();
-    let kyomu = &row["kyomu"];
     let schedule_kind = |kind: &str| {
         row["schedule"]
             .as_array()
@@ -144,224 +136,8 @@ pub(crate) fn official_control_match(
                 true
             }
         }
-        "requirement" => kyomu["group"] == label,
-        "recommended" => kyomu["mark"].as_str().is_some_and(|mark| !mark.is_empty()),
-        "category" => kyomu["category"]
-            .as_str()
-            .filter(|category| !category.is_empty())
-            .is_none_or(|category| category.contains(label) || label.contains(category)),
+        "requirement" => mark.is_some_and(|mark| mark.group == label),
+        "recommended" => mark.is_some_and(|mark| mark.mark.is_some()),
         _ => true,
-    }
-}
-
-/// `catalog.official/{year}/{prefix}`: the whole department from the
-/// official course search, merged into `offerings`, its freshness and its
-/// run row in one transaction. `{year}/{prefix}/en` reads the English page
-/// and adds only English titles and instructor names to the stored rows. A
-/// year the school does not offer yet is recorded as unavailable; stored
-/// rows stay.
-/// One search of the official catalog (a GET and its ViewState postback,
-/// never split), as an operation of the 教務Web session (the English one
-/// for English titles).
-struct Search<'a> {
-    year: u16,
-    query: &'a kyomu::CatalogSearch,
-}
-
-impl Operation for Search<'_> {
-    type Output = KeyOutcome<CatalogRows>;
-    type Error = NetError;
-
-    fn attempt(
-        &mut self,
-        attempt: Attempt,
-    ) -> BoxFuture<'_, Result<KeyOutcome<CatalogRows>, NetError>> {
-        Box::pin(async move { kyomu::search(&attempt, self.year, self.query).await })
-    }
-}
-
-/// One department: the search for its code prefix, and when that is over
-/// the school's cap, the same search one quarter at a time, merged. Between
-/// searches the read gives the lane to one that needs it more
-/// (`d/3mjnxv`); nothing is stored until every search answered.
-async fn read_department(
-    sessions: &SchoolSessions,
-    site: Site,
-    permit: &crate::school_session::Permit,
-    lease: &Lease,
-    year: u16,
-    prefix: &str,
-) -> Result<KeyOutcome<CatalogRows>, RunError<NetError>> {
-    let run = |query: kyomu::CatalogSearch| async move {
-        sessions
-            .run(
-                site,
-                permit,
-                lease.deadline(),
-                &mut Search {
-                    year,
-                    query: &query,
-                },
-            )
-            .await
-    };
-    let whole = kyomu::CatalogSearch {
-        code: prefix.into(),
-        ..kyomu::CatalogSearch::default()
-    };
-    let first = match run(whole.clone()).await? {
-        KeyOutcome::Complete(rows) if rows.truncated => rows,
-        other => return Ok(other),
-    };
-    let mut seen = std::collections::HashSet::new();
-    let mut merged = CatalogRows {
-        courses: Vec::new(),
-        search_options: first.search_options,
-        truncated: false,
-    };
-    for quarter in 1..=4 {
-        lease.checkpoint().await;
-        if lease.is_cancelled() {
-            return Err(RunError::Cancelled);
-        }
-        let rows = match run(kyomu::CatalogSearch {
-            quarter,
-            ..whole.clone()
-        })
-        .await?
-        {
-            KeyOutcome::Complete(rows) => rows,
-            other => return Ok(other),
-        };
-        merged.truncated |= rows.truncated;
-        // A course of several quarters is listed once per quarter.
-        for course in rows.courses {
-            let id = course
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-            if id.is_none_or(|id| seen.insert(id)) {
-                merged.courses.push(course);
-            }
-        }
-    }
-    Ok(KeyOutcome::Complete(merged))
-}
-
-pub(crate) async fn read_official(sessions: &SchoolSessions, lease: &Lease) -> KeyEnd {
-    let source = format!("{}{}", adpt_isct::kyomu::HOST, KYOMU_SEARCH_PATH);
-    let (department, english) = match lease.key.key.strip_suffix("/en") {
-        Some(department) => (department, true),
-        None => (lease.key.key.as_str(), false),
-    };
-    let Some((year, prefix)) = department
-        .split_once('/')
-        .and_then(|(year, prefix)| Some((year.parse::<u16>().ok()?, prefix.to_string())))
-    else {
-        return KeyEnd::failed("invalid-key", source);
-    };
-    let site = if english {
-        Site::KyomuEnglish
-    } else {
-        Site::Kyomu
-    };
-    let Some(permit) = sessions.permit(SchoolAuthProfile::TokyoTech) else {
-        return crate::plan::denied_read(sessions, SchoolAuthProfile::TokyoTech, source);
-    };
-    let read = read_department(sessions, site, &permit, lease, year, &prefix).await;
-    let (rows, outcome) = match read {
-        Ok(KeyOutcome::Complete(rows)) => (Some(rows), Outcome::Complete),
-        Ok(KeyOutcome::Unavailable(_)) => (None, Outcome::Unavailable),
-        Err(error) => {
-            return session_end(
-                error,
-                SchoolAuthProfile::TokyoTech,
-                source.clone(),
-                |error| {
-                    log::warn!(target: "app_core::catalog", "official catalog {} failed: {error}", lease.key);
-                    net_end(error, source.clone())
-                },
-            )
-        }
-    };
-    if lease.is_cancelled() || permit.is_cancelled() {
-        return KeyEnd::Cancelled { source };
-    }
-    // Rows past the school's cap were not read even by quarter: the key is
-    // not complete and must not be marked fresh.
-    if rows.as_ref().is_some_and(|rows| rows.truncated) {
-        log::warn!(target: "app_core::catalog", "official catalog {} reached the search cap", lease.key);
-        return KeyEnd::failed("truncated", source);
-    }
-    let writer = lease.writer();
-    let (key, run, started, record_source) = (
-        lease.key.clone(),
-        lease.run.clone(),
-        lease.started,
-        source.clone(),
-    );
-    let applied = tokio::task::spawn_blocking(move || {
-        let now = Utc::now();
-        let committed = writer.catalog_write(year, |transaction| {
-            let changed = match &rows {
-                Some(rows) if english => {
-                    data::DataStore::catalog_merge_english_in(transaction, &rows.courses)?
-                }
-                Some(rows) => {
-                    data::DataStore::catalog_upsert_offerings_in(transaction, &rows.courses)?
-                }
-                None => 0,
-            };
-            sync_state::commit(
-                transaction,
-                &key,
-                Commit {
-                    validator: None,
-                    outcome,
-                    message: None,
-                },
-                now,
-            )?;
-            sync_state::record_run(
-                transaction,
-                &RunRecord {
-                    run: &run,
-                    key: &key,
-                    started_at: started,
-                    finished_at: now,
-                    outcome: if outcome == Outcome::Unavailable {
-                        RunOutcome::Unavailable
-                    } else {
-                        RunOutcome::Complete
-                    },
-                    changed,
-                    requests: None,
-                    bytes: None,
-                    source: &record_source,
-                    error_kind: None,
-                },
-            )?;
-            Ok::<_, data::DataError>(changed)
-        });
-        // The form's filter choices are their own key, `{year}/options`.
-        if let (Ok(_), Some(rows), false) = (&committed, &rows, english) {
-            if let (Some(_gate), Ok(options)) =
-                (writer.enter(), serde_json::to_value(&rows.search_options))
-            {
-                if let Err(error) = writer
-                    .store()
-                    .record_kyomu_search_options(year, &options, now)
-                {
-                    crate::diagnostics::report("catalog", &error);
-                }
-            }
-        }
-        committed
-    })
-    .await;
-    match applied {
-        Ok(Ok(changed)) => KeyEnd::Done { changed },
-        Ok(Err(gated)) => KeyEnd::from_gated(gated, "storage", &source),
-        Err(_) => KeyEnd::failed("stopped", source),
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::net::one_answer::{Answer, AnswerSequence};
 use crate::school_auth::{SchoolAuthProfile::TokyoTech, SchoolAuthService};
-use crate::school_session::{tests::NoVault, SchoolSessions, Transport};
+use crate::school_session::{tests::NoVault, SchoolSessions, Site, Transport};
 
 fn offline_attempt(transport: Arc<dyn Transport>) -> (SchoolSessions, Attempt) {
     let sessions =
@@ -65,31 +65,8 @@ fn a_redirect_to_getaccess_or_the_kyomu_entry_means_the_session_expired() {
     }
 }
 
-#[test]
-fn a_capped_catalog_search_narrows_to_one_quarter() {
-    let query = |quarter| CatalogSearch {
-        code: "LA".into(),
-        quarter,
-        ..CatalogSearch::default()
-    };
-    let pairs = |quarter| -> Vec<(String, String)> {
-        search_url(2026, &query(quarter))
-            .unwrap()
-            .query_pairs()
-            .map(|(key, value)| (key.into_owned(), value.into_owned()))
-            .collect()
-    };
-    let whole = pairs(0);
-    assert!(whole.contains(&("ShinkokuNoS".into(), "LA".into())));
-    assert!(!whole.iter().any(|(key, _)| key == "Quarters"));
-    assert!(pairs(3).contains(&("Quarters".into(), "3".into())));
-    // Out-of-range quarters search the whole year, never an invalid value.
-    assert!(!pairs(5).iter().any(|(key, _)| key == "Quarters"));
-}
-
 // 教務Web's maintenance page may come with an error status. It is the site's
-// maintenance all the same: the host pauses with the notice, on a page read
-// and a course search alike. Another error page stays the HTTP failure it is.
+// maintenance all the same: the host pauses with the notice. Another error page stays the HTTP failure it is.
 #[tokio::test]
 async fn a_maintenance_page_with_an_error_status_pauses_the_host() {
     use crate::net::one_answer::OneAnswer;
@@ -163,23 +140,15 @@ async fn a_page_is_read_at_the_address_the_student_menu_links() {
 }
 
 #[tokio::test]
-async fn a_login_form_instead_of_the_menu_or_catalog_requests_a_new_session() {
-    let transport = Arc::new(AnswerSequence::new([
-        ("/Titech/Student/", Answer::Html(200, GETACCESS_FORM)),
-        (
-            crate::catalog::KYOMU_SEARCH_PATH,
-            Answer::Html(200, GETACCESS_FORM),
-        ),
-    ]));
+async fn a_login_form_instead_of_the_menu_requests_a_new_session() {
+    let transport = Arc::new(AnswerSequence::new([(
+        "/Titech/Student/",
+        Answer::Html(200, GETACCESS_FORM),
+    )]));
     let (_sessions, attempt) = offline_attempt(transport.clone());
     let menu = page(&attempt, &MenuCache::default(), "grades")
         .await
         .unwrap_err();
-    let query = CatalogSearch {
-        code: "CSC".into(),
-        ..CatalogSearch::default()
-    };
-    let catalog = search(&attempt, 2026, &query).await.unwrap_err();
     transport.assert_consumed();
-    assert_eq!([menu.kind(), catalog.kind()], ["sign-in", "sign-in"]);
+    assert_eq!(menu.kind(), "sign-in");
 }
