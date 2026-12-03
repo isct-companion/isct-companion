@@ -272,8 +272,6 @@
 .lmsLessonRail {
   position: relative; display: flex; flex-direction: column; justify-content: safe center; gap: 0;
   flex: 0 0 auto; width: max-content; min-height: 0;
-  /* Reserve room for the tick and label when the WebView sizes the rail too narrowly. */
-  min-width: 60px;
   padding: var(--space-6) 0; overflow: hidden auto; scrollbar-width: none;
 }
 .lmsLessonRail button {
@@ -281,9 +279,11 @@
   padding: 0 var(--space-3) 0 var(--space-5); border: 0; background: none; white-space: nowrap;
   color: transparent !important; font-size: calc(var(--type-tick-size) * var(--text)) !important; font-variant-numeric: tabular-nums; text-align: left;
 }
-/* The tick keeps the current tick's 16px and draws shorter by scaling. */
+/* The tick keeps the current tick's 16px and draws shorter by scaling.
+   A width, not a flex-basis: WebKit leaves a flex-basis out of the row's
+   max-content width, which the rail sizes to, and the label got clipped. */
 .lmsLessonRail button::before {
-  content: ""; flex: 0 0 16px; height: 2px; border-radius: 1px; background: var(--line);
+  content: ""; flex: none; width: 16px; height: 2px; border-radius: 1px; background: var(--line);
   transform: scaleX(.625); transform-origin: left;
   transition: transform var(--motion-duration-base) var(--motion-easing-standard), background-color var(--motion-duration-base);
 }
