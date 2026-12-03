@@ -10,9 +10,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use super::course_detail::lms_record;
-use super::lms_html::{
-    image_only, lesson_summary, mark_schedule, preferred_language, project_html, LocalizedLmsHtml,
-};
+use super::lms_html::{preferred_language, project, LocalizedRichDoc};
 use super::occurrence::course_timeline;
 use super::{array, text};
 
@@ -24,7 +22,9 @@ pub struct CourseContent {
     /// Sections with anything in them, and every lesson of a course that
     /// numbers its lessons, in section order.
     pub lessons: Vec<LessonContent>,
-    pub material_reader_html: std::collections::BTreeMap<String, LocalizedLmsHtml>,
+    /// The text of items that open in the reader (files, links, folders)
+    /// rather than in place, by material id.
+    pub material_bodies: std::collections::BTreeMap<String, LocalizedRichDoc>,
     /// The course's assignments set outside any section (their LMS activity
     /// is not among the materials).
     pub other_assignment_ids: Vec<String>,
@@ -61,12 +61,9 @@ pub struct LessonContent {
     /// whose numbers skip or repeat by its order; any other section by its
     /// own title.
     pub label: String,
-    /// The section's own text (授業計画 and the like), made safe to render,
-    /// with its lesson schedule tables marked against the current lesson:
-    /// earlier rows `lmsRowPast`, its row `lmsRowNow`, cancelled rows
-    /// `lmsRowOff`.
-    pub summary_html: String,
-    pub original_summary_html: Option<String>,
+    /// The section's own text (授業計画 and the like), with its lesson
+    /// schedule tables marked against the current lesson.
+    pub body: LocalizedRichDoc,
     /// The first line of that text without a short leading label
     /// (授業計画：, Course schedule:), which heads a folded lesson.
     pub summary: String,
@@ -87,9 +84,8 @@ pub struct LessonItem {
     pub kind: LessonItemKind,
     pub title: String,
     /// The text shown in place, for pages, labels and announcements, with
-    /// schedule tables marked as in `LessonContent.summary_html`.
-    pub body_html: Option<String>,
-    pub original_body_html: Option<String>,
+    /// schedule tables marked as in `LessonContent.body`.
+    pub body: Option<LocalizedRichDoc>,
     /// The LMS page or file Core resolves and downloads.
     pub source: Option<String>,
     /// A label of LMS pictures only, which shells lay side by side with the
@@ -252,8 +248,7 @@ fn place(lessons: &mut Vec<(Option<u64>, LessonContent)>, row: &Value) -> usize 
             title: text(row, "sectionTitle").map(str::to_owned),
             number: None,
             label: String::new(),
-            summary_html: String::new(),
-            original_summary_html: None,
+            body: LocalizedRichDoc::default(),
             summary: String::new(),
             items: Vec::new(),
             assignment_ids: Vec::new(),
@@ -295,7 +290,7 @@ pub(crate) fn course_content(
         })
         .collect();
     let language = preferred_language(workspace);
-    let mut material_reader_html = std::collections::BTreeMap::new();
+    let mut material_bodies = std::collections::BTreeMap::new();
     // Sections from the LMS record, which also carries each section's text;
     // a course without one keeps the sections its materials name.
     let mut lessons: Vec<(Option<u64>, LessonContent)> = Vec::new();
@@ -313,8 +308,8 @@ pub(crate) fn course_content(
         let id = section
             .get("id")
             .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()));
-        let html = text(section, "bodyHtml")
-            .map(|html| project_html(html, false, language))
+        let body = text(section, "bodyHtml")
+            .map(|html| project(html, false, language))
             .unwrap_or_default();
         lessons.push((
             id,
@@ -324,9 +319,8 @@ pub(crate) fn course_content(
                 title: text(section, "title").map(str::to_owned),
                 number: None,
                 label: String::new(),
-                summary: lesson_summary(&html.preferred),
-                summary_html: html.preferred,
-                original_summary_html: html.original,
+                summary: body.preferred.summary(),
+                body,
                 items: Vec::new(),
                 assignment_ids: Vec::new(),
                 posted: false,
@@ -347,30 +341,27 @@ pub(crate) fn course_content(
             kind,
             LessonItemKind::Page | LessonItemKind::Label | LessonItemKind::Forum
         );
-        let body = text(row, "bodyHtml");
         let id = text(row, "id").unwrap_or_default();
-        let html = body
-            .map(|html| project_html(html, true, language))
-            .filter(|html| !html.preferred.is_empty());
-        let inline_html = if inline {
-            html
+        let body = text(row, "bodyHtml")
+            .map(|html| project(html, true, language))
+            .filter(|body| !body.preferred.is_empty());
+        let image_only = kind == LessonItemKind::Label
+            && body.as_ref().is_some_and(|body| body.preferred.image_only());
+        let body = if inline {
+            body
         } else {
-            if let Some(html) = html {
-                material_reader_html.insert(id.to_owned(), html);
+            if let Some(body) = body {
+                material_bodies.insert(id.to_owned(), body);
             }
             None
         };
-        let (body_html, original_body_html) = inline_html
-            .map(|html| (Some(html.preferred), html.original))
-            .unwrap_or_default();
         lesson.items.push(LessonItem {
             material_id: id.into(),
             kind,
             title: text(row, "title").unwrap_or_default().into(),
-            body_html,
-            original_body_html,
+            body,
             source: item_source(row).map(str::to_owned),
-            image_only: kind == LessonItemKind::Label && body.is_some_and(image_only),
+            image_only,
         });
     }
     // Each assignment sits where its LMS activity does.
@@ -425,7 +416,7 @@ pub(crate) fn course_content(
     }
     lessons.retain(|lesson| {
         lesson.number.is_some()
-            || !lesson.summary_html.is_empty()
+            || !lesson.body.preferred.is_empty()
             || !lesson.items.is_empty()
             || !lesson.assignment_ids.is_empty()
     });
@@ -480,17 +471,9 @@ pub(crate) fn course_content(
     // Schedule tables are marked against the lesson the course is at.
     let current_number = current.and_then(|lesson| lesson.number);
     for lesson in &mut lessons {
-        lesson.summary_html = mark_schedule(&lesson.summary_html, current_number);
-        if let Some(html) = &mut lesson.original_summary_html {
-            *html = mark_schedule(html, current_number);
-        }
-        for item in &mut lesson.items {
-            for html in [&mut item.body_html, &mut item.original_body_html]
-                .into_iter()
-                .flatten()
-            {
-                *html = mark_schedule(html, current_number);
-            }
+        lesson.body.mark_schedule(current_number);
+        for body in lesson.items.iter_mut().filter_map(|item| item.body.as_mut()) {
+            body.mark_schedule(current_number);
         }
     }
     Some(CourseContent {
@@ -498,7 +481,7 @@ pub(crate) fn course_content(
         current_section,
         class_at: timeline.and_then(|timeline| timeline.class_at),
         lessons,
-        material_reader_html,
+        material_bodies,
         other_assignment_ids,
     })
 }

@@ -56,7 +56,7 @@ import app.isctcompanion.core.WebRouter
 import app.isctcompanion.core.text
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
-import app.isctcompanion.design.HtmlText
+import app.isctcompanion.design.RichText
 import app.isctcompanion.design.MaterialButton
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.RowDivider
@@ -152,8 +152,8 @@ fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true) {
         } else {
             due?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted) }
         }
-        if (assignment.bodyHtml.isNotEmpty()) {
-            HtmlText(assignment.bodyHtml, assignment.courseId, originalHtml = assignment.originalBodyHtml)
+        if (assignment.body.preferred.blocks.isNotEmpty()) {
+            RichText(assignment.body, assignment.courseId)
         } else if (assignment.details.isNotEmpty()) {
             Text(assignment.details, color = Theme.colors.ink)
         }

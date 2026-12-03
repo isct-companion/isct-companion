@@ -2,6 +2,7 @@ use super::tasks::{
     assignment_state, deadline_view, hand_in_availability, AssignmentState, HandInAvailability,
     TaskDeadlineView,
 };
+use super::lms_html::LocalizedRichDoc;
 use super::{array, text, ExamView, SchoolReads};
 use crate::course_materials::CourseKey;
 use crate::locale::ContentLanguage;
@@ -211,10 +212,11 @@ pub struct AssignmentDetail {
     pub source_url: Option<String>,
     /// The description as LMS shows it, without Moodle's own date lines,
     /// which the page states already.
-    pub body_html: String,
-    pub original_body_html: Option<String>,
+    pub body: LocalizedRichDoc,
     /// Notes the assignment row carries besides the LMS text.
     pub details: String,
+    /// The LMS files the description links (`pluginfile.php`), once each,
+    /// named by their file name.
     pub attachments: Vec<AssignmentAttachment>,
 }
 
@@ -246,8 +248,13 @@ pub(crate) fn assignment_detail(
         .unwrap_or_default();
     let owned = |key: &str| text(assignment, key).map(str::to_owned);
     let state = assignment_state(assignment, now);
-    let html =
-        super::lms_html::project_html(raw, true, super::lms_html::preferred_language(workspace));
+    let body = super::lms_html::project(raw, true, super::lms_html::preferred_language(workspace));
+    let attachments = body
+        .source()
+        .attachments()
+        .into_iter()
+        .map(|(name, url)| AssignmentAttachment { name, url })
+        .collect();
     Some(AssignmentDetail {
         assignment_id: assignment_id.into(),
         course_id: course_id.into(),
@@ -262,50 +269,10 @@ pub(crate) fn assignment_detail(
         submission_status: owned("submissionStatus"),
         grade: owned("grade"),
         source_url: owned("sourceUrl"),
-        attachments: attachments(raw),
-        body_html: html.preferred,
-        original_body_html: html.original,
+        attachments,
+        body,
         details: text(assignment, "details").unwrap_or_default().into(),
     })
-}
-
-/// LMS files the description links (`pluginfile.php`), once each, named by
-/// their file name.
-fn attachments(html: &str) -> Vec<AssignmentAttachment> {
-    let Ok(links) = scraper::Selector::parse(r#"a[href*="/pluginfile.php/"]"#) else {
-        return Vec::new();
-    };
-    let page = scraper::Html::parse_fragment(html);
-    let mut found: Vec<AssignmentAttachment> = Vec::new();
-    for link in page.select(&links) {
-        let Some(href) = link.value().attr("href") else {
-            continue;
-        };
-        let Ok(url) = url::Url::parse(href) else {
-            continue;
-        };
-        if !adpt_isct::lms::is_plugin_file_url(&url) || found.iter().any(|known| known.url == href)
-        {
-            continue;
-        }
-        let file = url
-            .path_segments()
-            .and_then(|mut segments| segments.next_back())
-            .map(|segment| {
-                percent_encoding::percent_decode_str(segment)
-                    .decode_utf8_lossy()
-                    .into_owned()
-            })
-            .filter(|name| !name.is_empty());
-        let label = link.text().collect::<String>().trim().to_owned();
-        found.push(AssignmentAttachment {
-            name: file
-                .or((!label.is_empty()).then_some(label))
-                .unwrap_or_else(|| "attachment".into()),
-            url: href.into(),
-        });
-    }
-    found
 }
 
 // Course details retain cached rows until tombstoned; exam freshness is checked separately.

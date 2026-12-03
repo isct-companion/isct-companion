@@ -53,8 +53,6 @@ struct AssignmentScreen: View {
         .task(id: "\(assignmentId)-\(model.contentRevision)") {
             let loaded = await model.assignmentDetail(assignmentId)
             guard !Task.isCancelled, let loaded else { return }
-            // The text is ready before the page shows it, outside any view update.
-            HTMLCache.warm([loaded.bodyHtml])
             assignment = loaded
         }
         .task(id: assignment?.deadline?.at) {
@@ -123,8 +121,8 @@ struct AssignmentBody: View {
             } else if let due = assignment.dueAt {
                 Text(t("course.dueDate", ["date": Format.due(due)])).font(.subheadline).foregroundStyle(Theme.muted)
             }
-            if !assignment.bodyHtml.isEmpty {
-                HTMLText(html: assignment.bodyHtml, courseId: assignment.courseId, originalHTML: assignment.originalBodyHtml)
+            if !assignment.body.preferred.blocks.isEmpty {
+                RichText(text: assignment.body, courseId: assignment.courseId)
             } else if !assignment.details.isEmpty {
                 Text(assignment.details).font(.body).foregroundStyle(Theme.ink)
             }

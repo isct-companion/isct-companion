@@ -3,7 +3,7 @@
 //! later, never reaches a client unless it is named here. School HTML
 //! arrives as plain text.
 use super::AgentError;
-use crate::html_text::plain_text;
+use crate::schedule::lms_html::plain_text;
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;

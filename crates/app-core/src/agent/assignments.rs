@@ -94,8 +94,8 @@ impl Tool for Assignment {
             submission: detail.submission,
             submission_status: detail.submission_status,
             grade: detail.grade,
-            description: crate::html_text::plain_text(&detail.body_html),
-            notes: crate::html_text::plain_text(&detail.details),
+            description: detail.body.preferred.plain_text(),
+            notes: crate::schedule::lms_html::plain_text(&detail.details),
             attachments: detail
                 .attachments
                 .into_iter()

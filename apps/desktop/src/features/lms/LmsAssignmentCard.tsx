@@ -10,7 +10,6 @@ import {
 import type { Assignment } from "../../lib/model";
 import { t } from "../../i18n";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
-import { contentText } from "./content";
 import { LmsIcon } from "./LmsIcon";
 import { type AssignmentDetail } from "../../platform/core-query";
 
@@ -59,11 +58,12 @@ export function LmsAssignmentCard({
       submitted: "done",
       graded: "graded",
     }[assignmentState];
-  const body =
-    (original
-      ? (detail?.originalBodyHtml ?? detail?.bodyHtml)
-      : detail?.bodyHtml) ?? "";
-  const hasBody = Boolean(contentText(body).trim() || a.details?.trim());
+  const body = detail
+    ? original
+      ? (detail.body.original ?? detail.body.preferred)
+      : detail.body.preferred
+    : undefined;
+  const hasBody = Boolean(body?.blocks.length || a.details?.trim());
   const submit = (preparedUrl?: string) =>
     open({
       id: `official:${a.id}`,
@@ -140,10 +140,10 @@ export function LmsAssignmentCard({
       </header>
       {showBody && hasBody && (
         <div className="lmsAssignmentBody">
-          {body ? (
+          {body?.blocks.length ? (
             <RichContent
               files={files}
-              html={body}
+              doc={body}
               openLink={openLink}
               folders={linkedFolders}
             />

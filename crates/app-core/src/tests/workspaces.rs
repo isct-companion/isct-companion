@@ -332,9 +332,13 @@ fn brief_carries_the_description_due_time_and_each_attachment() {
         submission_status: None,
         grade: None,
         source_url: Some("https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=7".into()),
-        body_html: "<p>Answer <b>all</b> questions.</p><ul><li>PDF only</li></ul>".into(),
+        body: crate::schedule::lms_html::LocalizedRichDoc {
+            preferred: crate::schedule::lms_html::document(
+                "<p>Answer <b>all</b> questions.</p><ul><li>PDF only</li></ul>",
+            ),
+            original: None,
+        },
         details: "row notes".into(),
-        original_body_html: None,
         attachments: vec![attachment("sheet.pdf"), attachment("data.csv")],
     };
     let missing = [MissingAttachment {
@@ -355,7 +359,7 @@ fn brief_carries_the_description_due_time_and_each_attachment() {
     );
     // Without a description, due time, page or attachments, only what is
     // known is written.
-    detail.body_html.clear();
+    detail.body = Default::default();
     detail.attachments.clear();
     detail.due_at = None;
     detail.source_url = None;

@@ -38,7 +38,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -49,53 +48,264 @@ import app.isctcompanion.core.Material
 import app.isctcompanion.core.MaterialFailure
 import app.isctcompanion.core.SchoolWebTarget
 import app.isctcompanion.core.WebRouter
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Typography
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import app.isctcompanion.core.LocalizedRichDoc
+import app.isctcompanion.core.RichBlock
+import app.isctcompanion.core.RichDoc
+import app.isctcompanion.core.RichFile
+import app.isctcompanion.core.RichLinkKind
+import app.isctcompanion.core.RichRowMark
+import app.isctcompanion.core.RichSpan
+import app.isctcompanion.core.RichTableCell
+import app.isctcompanion.core.RichTableRow
 import java.io.File
 import kotlinx.coroutines.launch
 
-/** LMS text (Core's sanitized `bodyHtml`) as native text: paragraphs, lists,
- * emphasis and links keep their shape; colours follow the app. A web link
- * opens as Core decides for the course `courseId` (`rememberMaterialOpening`);
- * other links (mail, phone) go to the system. */
+/** LMS text as Core read it (`RichDoc`) in native text: paragraphs, lists,
+ * emphasis and links keep their shape in the app's type scale, so the font
+ * size setting and dark mode apply. Runs of text blocks share one `Text`, and
+ * the whole document one selection; tables are a grid with Core's lesson
+ * marks, file lists a card of file rows. A web link opens as Core decides
+ * for the course `courseId` (`rememberMaterialOpening`); other links (mail,
+ * phone) go to the system. */
 @Composable
-fun HtmlText(html: String, courseId: String, modifier: Modifier = Modifier, originalHtml: String? = null) {
-    var original by remember(originalHtml) { mutableStateOf(false) }
-    val shown = if (original) originalHtml ?: html else html
+fun RichText(text: LocalizedRichDoc, courseId: String, modifier: Modifier = Modifier) {
+    var original by remember(text) { mutableStateOf(false) }
+    val doc = if (original) text.original ?: text.preferred else text.preferred
     val context = LocalContext.current
     val opening by rememberUpdatedState(rememberMaterialOpening())
-    val accent = Theme.colors.accent
-    val text = remember(shown, accent) {
-        AnnotatedString.fromHtml(
-            shown.trim(),
-            linkStyles = TextLinkStyles(SpanStyle(color = accent)),
-            linkInteractionListener = { link ->
-                val url = (link as? LinkAnnotation.Url)?.url ?: return@fromHtml
-                if (url.toUri().scheme?.lowercase() in setOf("http", "https")) {
-                    opening.open(courseId, url, "")
-                } else {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-                }
-            },
-        ).trimmed()
-    }
+    val look = RichLook(
+        accent = Theme.colors.accent,
+        muted = Theme.colors.muted,
+        typography = MaterialTheme.typography,
+        image = t("lms.image"),
+        open = { url ->
+            if (url.toUri().scheme?.lowercase() in setOf("http", "https")) {
+                opening.open(courseId, url, "")
+            } else {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+            }
+        },
+    )
+    val pieces = remember(doc, courseId, look.accent, look.muted, look.typography, look.image) { richPieces(doc, look) }
     Column(modifier) {
-        if (originalHtml != null) {
+        if (text.original != null) {
             TextButton(onClick = { original = !original }) {
                 Text(t(if (original) "lms.usePreferredLanguage" else "lms.showOriginal"))
             }
         }
         SelectionContainer {
-            Text(text, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.ink)
+            Column(verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
+                var posts = 0
+                for (piece in pieces) {
+                    when (piece) {
+                        is RichPiece.Words -> Text(piece.text, style = look.typography.bodyLarge, color = Theme.colors.ink)
+                        is RichPiece.Table -> RichTable(piece.rows, look)
+                        is RichPiece.Files -> Card {
+                            piece.files.forEachIndexed { index, file ->
+                                if (index > 0) RowDivider()
+                                MaterialButton(file.name.ifEmpty { t("lms.file") }, LessonItemKind.FILE, file.url, courseId)
+                            }
+                        }
+                        RichPiece.Rule -> HorizontalDivider(color = Theme.colors.line)
+                        is RichPiece.Post -> {
+                            if (posts++ > 0) HorizontalDivider(color = Theme.colors.line, modifier = Modifier.padding(top = Theme.space4))
+                            Column(verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
+                                Text(
+                                    piece.title.ifEmpty { t("lms.announcement") }, style = look.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold, color = Theme.colors.ink,
+                                )
+                                Format.date(piece.postedAt)?.let { at ->
+                                    Text(
+                                        "${Format.shownDate(Format.tokyo(at).toLocalDate())} ${Format.time(at)}",
+                                        style = look.typography.bodySmall, color = Theme.colors.muted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         opening.Banner()
     }
 }
 
-/** HTML ends with a paragraph break the text does not need, and empty leading
- * blocks (`<p><br></p>`) would pad the card's top. */
-private fun AnnotatedString.trimmed(): AnnotatedString {
-    val start = text.indexOfFirst { !it.isWhitespace() }.takeIf { it >= 0 } ?: return AnnotatedString("")
-    val end = text.indexOfLast { !it.isWhitespace() } + 1
-    return subSequence(start, end)
+/** The colours, type scale and link action a document is built with. */
+private class RichLook(
+    val accent: Color,
+    val muted: Color,
+    val typography: Typography,
+    val image: String,
+    val open: (String) -> Unit,
+)
+
+/** What a document shows, in order: runs of text blocks as one annotated
+ * string, and the blocks that are views of their own. */
+private sealed interface RichPiece {
+    class Words(val text: AnnotatedString) : RichPiece
+    class Table(val rows: List<RichTableRow>) : RichPiece
+    class Files(val files: List<RichFile>) : RichPiece
+    data object Rule : RichPiece
+    class Post(val title: String, val postedAt: String?) : RichPiece
+}
+
+private fun richPieces(doc: RichDoc, look: RichLook): List<RichPiece> {
+    val pieces = mutableListOf<RichPiece>()
+    var run = AnnotatedString.Builder()
+    var previous: RichBlock? = null
+    fun close() {
+        if (run.length > 0) pieces.add(RichPiece.Words(run.toAnnotatedString()))
+        run = AnnotatedString.Builder()
+        previous = null
+    }
+    for (block in doc.blocks) {
+        val text: AnnotatedString = when (block) {
+            is RichBlock.Paragraph -> spans(block.spans, look)
+            is RichBlock.Heading -> {
+                val style = when {
+                    block.level <= 1u -> look.typography.titleLarge
+                    block.level == 2u -> look.typography.titleMedium
+                    else -> look.typography.titleSmall
+                }
+                spans(block.spans, look, SpanStyle(fontSize = style.fontSize, fontWeight = FontWeight.SemiBold))
+            }
+            is RichBlock.ListItem -> buildAnnotatedString {
+                append("\u2003".repeat(block.depth.toInt() - 1))
+                append(block.number?.let { "$it. " } ?: "•  ")
+                append(spans(block.spans, look))
+            }
+            is RichBlock.Quote -> spans(block.spans, look, SpanStyle(color = look.muted, fontStyle = FontStyle.Italic))
+            is RichBlock.Code -> AnnotatedString(block.text, SpanStyle(fontFamily = FontFamily.Monospace))
+            RichBlock.Rule -> { close(); pieces.add(RichPiece.Rule); continue }
+            is RichBlock.Table -> { close(); pieces.add(RichPiece.Table(block.rows)); continue }
+            is RichBlock.Files -> { close(); pieces.add(RichPiece.Files(block.files)); continue }
+            is RichBlock.Announcement -> { close(); pieces.add(RichPiece.Post(block.title, block.postedAt)); continue }
+        }
+        previous?.let { run.append(if (it is RichBlock.ListItem && block is RichBlock.ListItem) "\n" else "\n\n") }
+        run.append(text)
+        previous = block
+    }
+    close()
+    return pieces
+}
+
+/** Spans with their emphasis and links over `base`; a picture reads as a
+ * link labelled by its description. */
+private fun spans(spans: List<RichSpan>, look: RichLook, base: SpanStyle = SpanStyle()): AnnotatedString =
+    buildAnnotatedString {
+        withStyle(base) {
+            for (span in spans) {
+                val link = span.link
+                val text = if (link != null && link.kind == RichLinkKind.IMAGE) {
+                    "${look.image}: ${span.text.ifEmpty { link.url.substringAfterLast('/') }}"
+                } else {
+                    span.text
+                }
+                val style = SpanStyle(
+                    fontWeight = if (span.bold) FontWeight.Bold else null,
+                    fontStyle = if (span.italic) FontStyle.Italic else null,
+                    fontFamily = if (span.code) FontFamily.Monospace else null,
+                    textDecoration = TextDecoration.combine(
+                        listOfNotNull(
+                            TextDecoration.Underline.takeIf { span.underline },
+                            TextDecoration.LineThrough.takeIf { span.strike },
+                        ),
+                    ),
+                )
+                if (link == null) {
+                    withStyle(style) { append(text) }
+                } else {
+                    withLink(
+                        LinkAnnotation.Clickable(
+                            link.url,
+                            TextLinkStyles(SpanStyle(color = look.accent, textDecoration = TextDecoration.Underline)),
+                        ) { look.open(link.url) },
+                    ) { withStyle(style) { append(text) } }
+                }
+            }
+        }
+    }
+
+/** A table whose columns line up across rows, each as wide as its widest
+ * cell up to a limit; wide tables scroll sideways. Header cells are muted,
+ * the row of the lesson the course is at highlighted, earlier rows muted,
+ * cancelled ones struck through. A cell spanning rows takes one. */
+@Composable
+private fun RichTable(rows: List<RichTableRow>, look: RichLook) {
+    class Placed(val row: Int, val column: Int, val span: Int, val cell: RichTableCell, val mark: RichRowMark?)
+    val placed = rows.flatMapIndexed { r, row ->
+        var column = 0
+        row.cells.map { cell -> Placed(r, column, cell.colspan.toInt(), cell, row.mark).also { column += it.span } }
+    }
+    val line = Theme.colors.line
+    val accent = look.accent
+    val accentSoft = Theme.colors.accentSoft
+    Box(Modifier.horizontalScroll(rememberScrollState())) {
+        Layout(
+            content = {
+                for (cell in placed) {
+                    val now = cell.mark == RichRowMark.NOW
+                    Text(
+                        spans(cell.cell.spans, look),
+                        style = if (cell.cell.header) look.typography.labelLarge else look.typography.bodyMedium,
+                        fontWeight = if (cell.cell.header) FontWeight.SemiBold else null,
+                        color = if (cell.cell.header || cell.mark == RichRowMark.PAST || cell.mark == RichRowMark.OFF) look.muted else Theme.colors.ink,
+                        textDecoration = if (cell.mark == RichRowMark.OFF) TextDecoration.LineThrough else null,
+                        modifier = Modifier
+                            .background(if (now) accentSoft else Color.Transparent)
+                            .drawBehind {
+                                drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+                                if (now && cell.column == 0) drawRect(accent, size = Size(3.dp.toPx(), size.height))
+                            }
+                            .padding(horizontal = Theme.space4, vertical = Theme.space3),
+                    )
+                }
+            },
+        ) { measurables, _ ->
+            val most = 240.dp.roundToPx()
+            val least = 56.dp.roundToPx()
+            val columns = placed.maxOfOrNull { it.column + it.span } ?: 0
+            val widths = IntArray(columns) { least }
+            placed.forEachIndexed { index, cell ->
+                if (cell.span == 1) {
+                    widths[cell.column] = maxOf(widths[cell.column], measurables[index].maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(most))
+                }
+            }
+            val cellWidth = { cell: Placed -> (cell.column until minOf(cell.column + cell.span, columns)).sumOf { widths[it] } }
+            val heights = IntArray(rows.size)
+            placed.forEachIndexed { index, cell ->
+                heights[cell.row] = maxOf(heights[cell.row], measurables[index].minIntrinsicHeight(cellWidth(cell)))
+            }
+            val placeables = placed.mapIndexed { index, cell ->
+                measurables[index].measure(Constraints.fixed(cellWidth(cell), heights[cell.row]))
+            }
+            val tops = heights.runningFold(0) { top, height -> top + height }
+            layout(widths.sum(), tops.last()) {
+                placed.forEachIndexed { index, cell ->
+                    placeables[index].place(widths.take(cell.column).sum(), tops[cell.row])
+                }
+            }
+        }
+    }
 }
 
 /** A course file or page row with its icon; see `rememberMaterialOpening`. */

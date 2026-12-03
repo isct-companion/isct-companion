@@ -9,7 +9,9 @@ import {
 import { lazy, Suspense, type ReactNode } from "react";
 import type { Course, Material } from "../../lib/model";
 import { t } from "../../i18n";
-import { announcements, formatLmsDate, safeUrl } from "./content";
+import { safeUrl, type Announcement } from "./content";
+import { formatTimestamp } from "../../lib/civil-date";
+import type { RichDoc } from "../../generated/persistence";
 import { OfficialLmsView } from "./OfficialLmsView";
 import { SyllabusFrame } from "../../components/courses/syllabus-frame";
 import type { useLmsReader } from "./useLmsReader";
@@ -46,11 +48,11 @@ export function LmsReader({
   viewerActive: boolean;
   course: Course;
   locale: string;
-  announcement?: ReturnType<typeof announcements>[number];
+  announcement?: Announcement;
   files: FileAccess;
   linkedFolders: LinkedFolders;
   material?: Material;
-  materialBody?: string | null;
+  materialBody?: RichDoc;
   limit: ReturnType<typeof downloadLimit>;
   schoolWebAvailable: boolean;
   openAccounts?: () => void;
@@ -81,13 +83,16 @@ export function LmsReader({
         "announcement" ? (
         <div className="lmsDocument">
           <div className="lmsDocumentHeading">
-            <small>{formatLmsDate(announcement?.date || "", locale)}</small>
+            <small>
+              {announcement?.postedAt &&
+                formatTimestamp(new Date(announcement.postedAt), locale)}
+            </small>
             <h2>{opened.title}</h2>
           </div>
           {announcement && (
             <RichContent
               files={files}
-              html={announcement.html}
+              doc={announcement.doc}
               openLink={openLink}
               folders={linkedFolders}
             />
@@ -133,7 +138,7 @@ export function LmsReader({
           {materialBody && (
             <RichContent
               files={files}
-              html={materialBody}
+              doc={materialBody}
               openLink={openLink}
               folders={linkedFolders}
             />

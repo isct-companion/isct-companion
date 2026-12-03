@@ -77,7 +77,7 @@ import app.isctcompanion.design.Card
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
-import app.isctcompanion.design.HtmlText
+import app.isctcompanion.design.RichText
 import app.isctcompanion.design.MaterialButton
 import app.isctcompanion.design.PageRelease
 import app.isctcompanion.design.PageSubtitle
@@ -265,10 +265,10 @@ private fun LessonPage(
         (lesson.summary.ifEmpty { null } ?: lesson.title)?.takeIf { it.isNotEmpty() }?.let {
             Text(it, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
         }
-        if (lesson.summaryHtml.isNotEmpty()) Surface { HtmlText(lesson.summaryHtml, courseId, originalHtml = lesson.originalSummaryHtml) }
+        if (lesson.body.preferred.blocks.isNotEmpty()) Surface { RichText(lesson.body, courseId) }
         for (group in groups(lesson.items)) {
             val item = group.first()
-            if (group.size == 1 && item.bodyHtml != null) {
+            if (group.size == 1 && item.body != null) {
                 InlineItem(item, courseId)
             } else {
                 Card {
@@ -288,7 +288,7 @@ private fun LessonPage(
                 AssignmentCard(assignment, assignment.assignmentId in expanded) { expand(assignment.assignmentId, it) }
             }
         }
-        if (lesson.items.isEmpty() && lesson.summaryHtml.isEmpty() && work.isEmpty()) {
+        if (lesson.items.isEmpty() && lesson.body.preferred.blocks.isEmpty() && work.isEmpty()) {
             EmptyState(Icons.Rounded.Description, t("course.noMaterialsForThisLesson"))
         }
     }
@@ -299,7 +299,7 @@ private fun LessonPage(
 private fun groups(items: List<LessonItem>): List<List<LessonItem>> {
     val groups = mutableListOf<MutableList<LessonItem>>()
     for (item in items) {
-        if (groups.isEmpty() || item.bodyHtml != null || groups.last().last().bodyHtml != null) {
+        if (groups.isEmpty() || item.body != null || groups.last().last().body != null) {
             groups.add(mutableListOf(item))
         } else {
             groups.last().add(item)
@@ -320,7 +320,7 @@ private fun InlineItem(item: LessonItem, courseId: String) {
             }
             else -> Unit
         }
-        item.bodyHtml?.let { HtmlText(it, courseId, originalHtml = item.originalBodyHtml) }
+        item.body?.let { RichText(it, courseId) }
     }
 }
 

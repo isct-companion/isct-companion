@@ -1825,12 +1825,15 @@ export type AssignmentDetail = {
    * The description as LMS shows it, without Moodle's own date lines,
    * which the page states already.
    */
-  bodyHtml: string;
-  originalBodyHtml: string | null;
+  body: LocalizedRichDoc;
   /**
    * Notes the assignment row carries besides the LMS text.
    */
   details: string;
+  /**
+   * The LMS files the description links (`pluginfile.php`), once each,
+   * named by their file name.
+   */
   attachments: Array<AssignmentAttachment>;
 };
 
@@ -1846,7 +1849,11 @@ export type CourseContent = {
    * numbers its lessons, in section order.
    */
   lessons: Array<LessonContent>;
-  materialReaderHtml: { [key in string]: LocalizedLmsHtml };
+  /**
+   * The text of items that open in the reader (files, links, folders)
+   * rather than in place, by material id.
+   */
+  materialBodies: { [key in string]: LocalizedRichDoc };
   /**
    * The course's assignments set outside any section (their LMS activity
    * is not among the materials).
@@ -1894,13 +1901,10 @@ export type LessonContent = {
    */
   label: string;
   /**
-   * The section's own text (授業計画 and the like), made safe to render,
-   * with its lesson schedule tables marked against the current lesson:
-   * earlier rows `lmsRowPast`, its row `lmsRowNow`, cancelled rows
-   * `lmsRowOff`.
+   * The section's own text (授業計画 and the like), with its lesson
+   * schedule tables marked against the current lesson.
    */
-  summaryHtml: string;
-  originalSummaryHtml: string | null;
+  body: LocalizedRichDoc;
   /**
    * The first line of that text without a short leading label
    * (授業計画：, Course schedule:), which heads a folded lesson.
@@ -1925,10 +1929,9 @@ export type LessonItem = {
   title: string;
   /**
    * The text shown in place, for pages, labels and announcements, with
-   * schedule tables marked as in `LessonContent.summary_html`.
+   * schedule tables marked as in `LessonContent.body`.
    */
-  bodyHtml: string | null;
-  originalBodyHtml: string | null;
+  body: LocalizedRichDoc | null;
   /**
    * The LMS page or file Core resolves and downloads.
    */
@@ -1943,12 +1946,90 @@ export type LessonItem = {
 export type LessonItemKind =
   "file" | "link" | "folder" | "page" | "label" | "forum" | "other";
 
-export type LocalizedLmsHtml = {
-  preferred: string;
+export type LocalizedRichDoc = { preferred: RichDoc; original: RichDoc | null };
+
+export type RichDoc = { blocks: Array<RichBlock> };
+
+export type RichBlock =
+  | { kind: "paragraph"; spans: Array<RichSpan> }
+  | { kind: "heading"; level: number; spans: Array<RichSpan> }
+  | {
+      kind: "listItem";
+      /**
+       * 1 for a top-level item.
+       */
+      depth: number;
+      /**
+       * The item's number in an ordered list; `None` in a bulleted one.
+       */
+      number: number | null;
+      spans: Array<RichSpan>;
+    }
+  | { kind: "quote"; spans: Array<RichSpan> }
+  | { kind: "code"; text: string }
+  | { kind: "rule" }
+  | { kind: "table"; rows: Array<RichTableRow> }
+  | { kind: "files"; files: Array<RichFile> }
+  | {
+      kind: "announcement";
+      id: string;
+      /**
+       * The discussion on LMS.
+       */
+      sourceUrl: string | null;
+      title: string;
+      /**
+       * RFC 3339, from the post's date line.
+       */
+      postedAt: string | null;
+      /**
+       * The start of the post's text, on one line.
+       */
+      excerpt: string;
+    };
+
+export type RichSpan = {
   /**
-   * Present when filtering changed what the reader sees.
+   * For a picture, its description, possibly empty: shells label it.
    */
-  original: string | null;
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  code?: boolean;
+  link?: RichLink;
+};
+
+export type RichLink = { url: string; kind: RichLinkKind };
+
+export type RichLinkKind = "page" | "file" | "image";
+
+export type RichTableRow = {
+  /**
+   * Where the row is against the lesson the course is at, in a lesson
+   * schedule table.
+   */
+  mark: RichRowMark | null;
+  cells: Array<RichTableCell>;
+};
+
+export type RichRowMark = "now" | "past" | "off";
+
+export type RichTableCell = {
+  header: boolean;
+  colspan: number;
+  rowspan: number;
+  spans: Array<RichSpan>;
+};
+
+export type RichFile = {
+  name: string;
+  url: string;
+  /**
+   * The list item's other text, such as its upload time.
+   */
+  note: string | null;
 };
 
 export type AssignmentAttachment = { name: string; url: string };

@@ -12,13 +12,24 @@ import {
   type SpringScroll,
 } from "./spring-scroll";
 import type { Dispatch, SetStateAction } from "react";
-import type { LessonContent } from "../../generated/persistence";
+import type {
+  LessonContent,
+  LessonItem,
+  RichDoc,
+} from "../../generated/persistence";
 
 /**
  * A section as Core lays it out (`courseContent`), keyed by its LMS section
  * id (its number in a course without an LMS record) and named by its title.
  */
-export type Section = Omit<LessonContent, "title"> & { id: number; title: string };
+/** An item with the text the reader asked for (preferred or original). */
+export type ShownItem = LessonItem & { doc?: RichDoc };
+export type Section = Omit<LessonContent, "title" | "items"> & {
+  id: number;
+  title: string;
+  doc: RichDoc;
+  items: ShownItem[];
+};
 
 /** The rail's entry for course activities outside any section. */
 export const ACTIVITIES = -1;

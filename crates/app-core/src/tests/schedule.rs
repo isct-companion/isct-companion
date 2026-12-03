@@ -3199,15 +3199,21 @@ fn assignment_detail_lists_each_lms_file_once_and_reads_the_content_language() {
     else {
         panic!("wrong result kind")
     };
+    // The text reads as written; each link stays its own, and only LMS
+    // files are file links.
     assert_eq!(
-        view.body_html,
-        concat!(
-            "<p>Write a parser &amp; test it.</p><br>",
-            r#"<a href="https://lms.s.isct.ac.jp/2026/pluginfile.php/1/mod_assign/introattachment/0/sheet%201.pdf">Sheet</a>"#,
-            r#"<a href="https://lms.s.isct.ac.jp/2026/pluginfile.php/1/mod_assign/introattachment/0/sheet%201.pdf">again</a>"#,
-            r#"<a href="https://example.com/pluginfile.php/2/x.pdf">elsewhere</a>"#,
-        )
+        view.body.preferred.plain_text(),
+        "Write a parser & test it.\n\nSheetagainelsewhere"
     );
+    let kinds: Vec<_> = match &view.body.preferred.blocks[1] {
+        crate::schedule::lms_html::RichBlock::Paragraph { spans } => spans
+            .iter()
+            .map(|span| span.link.as_ref().unwrap().kind)
+            .collect(),
+        other => panic!("{other:?}"),
+    };
+    use crate::schedule::lms_html::RichLinkKind::{File, Page};
+    assert_eq!(kinds, [File, File, Page]);
     // One entry per LMS file, named by its decoded file name.
     assert_eq!(
         view.attachments,
@@ -3237,7 +3243,7 @@ fn assignment_detail_lists_each_lms_file_once_and_reads_the_content_language() {
     let mut bare = data.clone();
     bare["materials"] = json!([]);
     let view = assignment_detail(&bare, "a", crate::clock::now().fixed_offset()).unwrap();
-    assert!(view.body_html.is_empty() && view.attachments.is_empty());
+    assert!(view.body.preferred.is_empty() && view.attachments.is_empty());
     assert_eq!(view.title, "Report");
 
     let mut localized = data;
@@ -3247,11 +3253,11 @@ fn assignment_detail_lists_each_lms_file_once_and_reads_the_content_language() {
         localized["settings"] =
             json!({"locale":"en","contentLanguage":language,"lmsBilingualFilter":true});
         let view = assignment_detail(&localized, "a", now).unwrap();
+        assert_eq!(view.body.preferred.plain_text(), preferred);
         assert_eq!(
-            view.body_html,
-            format!(r#"<p lang="{language}">{preferred}</p>"#)
+            view.body.original.unwrap().plain_text(),
+            "日本語\n\nEnglish"
         );
-        assert_eq!(view.original_body_html.as_deref(), Some(LANGUAGE_SAMPLE));
     }
 }
 
