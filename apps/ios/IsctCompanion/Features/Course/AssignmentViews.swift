@@ -57,12 +57,8 @@ struct AssignmentScreen: View {
             HTMLCache.warm([loaded.bodyHtml])
             assignment = loaded
         }
-        .task(id: assignment?.deadline?.at) {
-            guard let deadline = assignment?.deadline, deadline.state == .remaining,
-                  let due = Format.date(deadline.at) else { return }
-            do {
-                try await Task.sleep(for: .seconds(max(0.001, AppClock.until(due))))
-            } catch { return }
+        // The page reads again once the deadline passes.
+        .onScreenClock(reaching: assignment?.deadline.flatMap { $0.state == .remaining ? Format.date($0.at) : nil }) {
             guard let loaded = await model.assignmentDetail(assignmentId), !Task.isCancelled else { return }
             assignment = loaded
         }

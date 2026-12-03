@@ -163,8 +163,9 @@ struct AssignmentDeadlineTag: View {
     let submitted: Bool
     let grade: String?
     @Environment(AppModel.self) private var model
-    @Environment(\.scenePhase) private var scene
     @State private var visible = true
+    /// Core's label read again at its `nextChangeAt`, until a newer read
+    /// brings another deadline.
     @State private var display: TaskDeadlineView?
 
     var body: some View {
@@ -173,17 +174,10 @@ struct AssignmentDeadlineTag: View {
         Tag(text: submitted ? grade ?? t("common.submitted") : current.map(Format.countdown) ?? t("common.noDeadline"),
             ink: ink, fill: fill)
             .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
-            .task(id: [deadline?.at, deadline?.nextChangeAt, String(submitted || !visible || scene != .active)]) {
-                display = deadline
-                guard !submitted, visible, scene == .active, var current = deadline else { return }
-                while let next = Format.date(current.nextChangeAt) {
-                    do {
-                        try await Task.sleep(for: .seconds(max(0.001, AppClock.until(next))))
-                    } catch { return }
-                    guard let updated = await model.deadlineDisplay(at: current.at), !Task.isCancelled else { return }
-                    display = updated
-                    current = updated
-                }
+            .onChange(of: [deadline?.at, deadline?.nextChangeAt]) { display = nil }
+            .onScreenClock(reaching: submitted || !visible ? nil : Format.date(current?.nextChangeAt)) {
+                guard let at = current?.at, let updated = await model.deadlineDisplay(at: at), !Task.isCancelled else { return }
+                display = updated
             }
     }
 }

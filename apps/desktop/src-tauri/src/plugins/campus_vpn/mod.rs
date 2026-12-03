@@ -18,6 +18,13 @@ mod standby;
 #[cfg(target_os = "windows")]
 mod windows;
 
+/// The system's network path changed (`system_events`): standby rereads
+/// whether it is on campus, and a tunnel that is up is checked.
+pub(crate) fn network_changed(app: &tauri::AppHandle) {
+    standby::changed();
+    helper::check(app);
+}
+
 pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("campus-vpn")
         .invoke_handler(tauri::generate_handler![
@@ -32,7 +39,7 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         // the main window, both of which exist by then.
         .on_event(|app, event| {
             if let tauri::RunEvent::Ready = event {
-                helper::watch(app.clone());
+                helper::start(app.clone());
                 // This device's choice, kept across launches.
                 let stored = core(app)
                     .store
@@ -49,8 +56,7 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                     .and_then(|value| serde_json::from_value::<Vec<String>>(value).ok());
                 service(app).set_publishers(publishers);
                 if stored.and_then(|value| value.as_bool()) == Some(true) {
-                    service(app).set_on_demand(true);
-                    standby::ensure(app.clone());
+                    standby::set(app, &service(app), true);
                 }
             }
         })
@@ -268,10 +274,7 @@ async fn on_demand(
 ) -> Result<VpnStatus, CommandError> {
     require_local_main(&webview)?;
     let service = service(&app);
-    service.set_on_demand(enabled);
-    if enabled {
-        standby::ensure(app.clone());
-    }
+    standby::set(&app, &service, enabled);
     Ok(report(&service, service.state()))
 }
 

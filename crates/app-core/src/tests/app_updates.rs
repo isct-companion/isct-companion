@@ -10,24 +10,17 @@ fn stable_update_admission_and_wakeups_respect_version_and_cadence() {
         newer_release("1.0.0", "broken"),
         Err(AppUpdateError::Version(_))
     ));
-    let now = "2026-10-16T12:00:00Z".parse::<DateTime<Utc>>().unwrap();
-    assert!(check_due(None, now, false));
-    assert!(!check_due(Some("2026-10-16T01:00:00Z"), now, false));
-    assert!(check_due(Some("2026-10-16T00:00:00Z"), now, false));
-    assert!(check_due(Some("2026-10-16T11:59:00Z"), now, true));
     assert!(!automatic_updates(&serde_json::json!({"settings":{}})));
     assert!(automatic_updates(
         &serde_json::json!({"settings":{"automaticAppUpdates":true}})
     ));
 
-    // Checks are on until the person turns them off; then only a check they
-    // start runs, and nothing is offered in the prompt.
+    // Checks are on until the person turns them off; then nothing is
+    // offered in the prompt.
     let unset = serde_json::json!({"settings":{}});
     let off = serde_json::json!({"settings":{"appUpdateChecks":false}});
-    assert!(check_now(&unset, Some("2026-10-16T00:00:00Z"), now, false));
-    assert!(!check_now(&unset, Some("2026-10-16T01:00:00Z"), now, false));
-    assert!(!check_now(&off, None, now, false));
-    assert!(check_now(&off, None, now, true));
+    assert!(update_checks(&unset));
+    assert!(!update_checks(&off));
     assert!(prompts(&unset, "1.3.2", false));
     assert!(!prompts(&off, "1.3.2", false));
     // A check the person started shows its result where they asked.
@@ -47,7 +40,7 @@ fn ios_is_offered_what_the_app_store_lists() {
         .unwrap();
     assert_eq!(
         offered,
-        MobileRelease {
+        AppRelease {
             version: "1.3.2".into(),
             url: page.into()
         }
@@ -131,4 +124,52 @@ fn android_is_offered_a_newer_release_only_once_its_apk_is_attached() {
     let mut draft = release(vec![apk("1.2.0")]);
     draft["prerelease"] = Value::Bool(true);
     assert_eq!(android_release(&draft, "1.1.6").unwrap(), None);
+}
+
+/// A check is due 12 hours after the last answer, kept across launches,
+/// and what it found stops showing once that version runs.
+#[test]
+fn checks_follow_the_last_answer_across_launches() {
+    let root = std::env::temp_dir().join(format!("app-updates-{}", uuid::Uuid::new_v4()));
+    let (store, _) = crate::data::DataStore::initialize_dir(root.clone()).unwrap();
+    let checks = UpdateChecks::new(store.clone(), None);
+    // Nothing runs before a shell says which version it is.
+    assert_eq!(checks.next_due(), None);
+    checks.start("1.3.1".into());
+    assert_eq!(checks.next_due(), Some(DateTime::UNIX_EPOCH));
+
+    let checked = crate::clock::now() - Duration::hours(1);
+    let record = Record {
+        checked_at: Some(checked),
+        release: Some(AppRelease {
+            version: "1.3.2".into(),
+            url: "https://github.com/isct-companion/isct-companion/releases/tag/v1.3.2".into(),
+        }),
+    };
+    std::fs::create_dir_all(checks.record_path().parent().unwrap()).unwrap();
+    std::fs::write(checks.record_path(), serde_json::to_vec(&record).unwrap()).unwrap();
+
+    let next_launch = UpdateChecks::new(store.clone(), None);
+    next_launch.start("1.3.1".into());
+    assert_eq!(next_launch.next_due(), Some(checked + Duration::hours(12)));
+    let found = next_launch.current().unwrap();
+    assert_eq!(
+        found.release.as_ref().map(|r| r.version.as_str()),
+        Some("1.3.2")
+    );
+    assert!(found.prompt);
+
+    let updated = UpdateChecks::new(store, None);
+    updated.start("1.3.2".into());
+    assert_eq!(updated.current().unwrap().release, None);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn desktop_is_offered_a_newer_published_release() {
+    let release = serde_json::json!({ "tag_name": "v1.2.0", "draft": false, "prerelease": false });
+    let offered = desktop_release(&release, "1.1.6").unwrap().unwrap();
+    assert_eq!(offered.version, "1.2.0");
+    assert!(offered.url.ends_with("/releases/tag/v1.2.0"));
+    assert_eq!(desktop_release(&release, "1.2.0").unwrap(), None);
 }

@@ -59,6 +59,7 @@ mod school_webkit;
 #[cfg(windows)]
 mod school_windows;
 mod secrets;
+mod system_events;
 #[cfg(target_os = "macos")]
 mod traffic_lights_macos;
 #[cfg(target_os = "macos")]
@@ -338,6 +339,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             widgets_macos::widget_frontend_ready,
             commands::platform::check_app_update,
+            commands::platform::download_app_update,
             commands::platform::app_update_state,
             commands::platform::install_app_update,
             commands::platform::runtime_capabilities,

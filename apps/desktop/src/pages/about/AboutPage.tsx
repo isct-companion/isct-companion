@@ -62,11 +62,10 @@ export function About({
   data: Workspace;
   update: (f: (d: Workspace) => Workspace) => void;
 }) {
-  const { status, pending, check } = useAppUpdate();
+  const { status, pending, check, download } = useAppUpdate();
   const resetGuide = useResetGuide();
   // Idle has no status line: the button beside it already says it.
   const labels = {
-    unpublished: "settings.about.noStableReleaseHasBeen",
     checking: "settings.about.checkingForUpdates",
     current: "settings.about.youreUpToDate",
     available: "settings.about.updateAvailable",
@@ -107,7 +106,8 @@ export function About({
                     <UiButton
                       className="button primary"
                       onClick={() => {
-                        if (status.signedUpdates) void check(true, true);
+                        if (status.signedUpdates && status.version)
+                          void download(status.version);
                         else
                           void desktopBridge?.openExternal(status.releaseUrl);
                       }}
@@ -132,7 +132,7 @@ export function About({
                     <UiButton
                       className="button"
                       disabled={pending}
-                      onClick={() => void check(true)}
+                      onClick={() => void check()}
                     >
                       {t("settings.about.checkForUpdates")}
                     </UiButton>
@@ -154,7 +154,11 @@ export function About({
             )}
             {status?.lastInstall &&
               status.lastInstall.outcome !== "installed" && (
-                <ErrorBanner onRetry={() => void check(true, true)}>
+                <ErrorBanner
+                  onRetry={() =>
+                    void (status.version ? download(status.version) : check())
+                  }
+                >
                   {lastInstallText(status.lastInstall)}
                 </ErrorBanner>
               )}
@@ -184,12 +188,20 @@ export function About({
                     label={t("settings.about.automaticUpdates")}
                     checked={data.settings.automaticAppUpdates ?? false}
                     disabled={!status?.signedUpdates}
-                    onCheckedChange={(value) =>
+                    onCheckedChange={(value) => {
                       update((draft) => {
                         draft.settings.automaticAppUpdates = value;
                         return draft;
-                      })
-                    }
+                      });
+                      // Turned on with a release already found: fetch it now
+                      // rather than at Core's next check.
+                      if (
+                        value &&
+                        status?.phase === "available" &&
+                        status.version
+                      )
+                        void download(status.version);
+                    }}
                   />
                 </span>
               )}

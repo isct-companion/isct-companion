@@ -52,6 +52,8 @@ pub struct Core {
     pub(crate) reset_lease: crate::reset::ResetLease,
     finder: crate::course_query::FinderCache,
     pub(crate) widgets: Arc<crate::widgets::Publisher>,
+    /// The update checks of every platform, a duty of the engine.
+    app_updates: Arc<crate::app_updates::UpdateChecks>,
     /// Campus print sends wait here for the one before them
     /// (`Core::campus_print`).
     #[cfg(all(feature = "campus-printer", any(windows, target_os = "android")))]
@@ -114,6 +116,7 @@ struct StoreChanges {
     reminder_reads: Vec<WorkspaceChange>,
     plan: PlanHints,
     widgets: std::sync::Weak<crate::widgets::Publisher>,
+    app_updates: std::sync::Weak<crate::app_updates::UpdateChecks>,
     #[cfg(feature = "agent")]
     agent_access: std::sync::Weak<crate::deadlines::AgentAccess>,
 }
@@ -139,6 +142,12 @@ impl CommitObserver for StoreChanges {
             }
             if tables.contains("scheduled_tasks") {
                 runtime.scheduled_tasks_changed();
+            }
+        }
+        if tables.contains("settings") {
+            if let Some(app_updates) = self.app_updates.upgrade() {
+                app_updates.settings_changed();
+                self.plan.duties_changed();
             }
         }
         #[cfg(feature = "agent")]
@@ -249,6 +258,13 @@ impl Core {
         }
         let runtime = Arc::new(CoreRuntime::new(sync.hints()));
         let reminders = crate::schedule::ReminderService::new(store.clone());
+        let app_updates = Arc::new(crate::app_updates::UpdateChecks::new(
+            store.clone(),
+            events
+                .as_ref()
+                .map(|events| events.clone() as Arc<dyn EventSink>),
+        ));
+        sync.register(app_updates.clone());
         #[cfg(feature = "agent")]
         let agent_access = Arc::new(crate::deadlines::AgentAccess::new(store.clone()));
         // The demo scene has no school network at all: every sign-in ends
@@ -307,6 +323,7 @@ impl Core {
             reminder_reads: crate::schedule::REMINDER_FIELDS.to_vec(),
             plan: plan_hints.clone(),
             widgets: Arc::downgrade(&widgets),
+            app_updates: Arc::downgrade(&app_updates),
             #[cfg(feature = "agent")]
             agent_access: Arc::downgrade(&agent_access),
         }));
@@ -394,6 +411,7 @@ impl Core {
             reset_lease: Default::default(),
             finder: Default::default(),
             widgets,
+            app_updates,
             #[cfg(all(feature = "campus-printer", any(windows, target_os = "android")))]
             campus_print_turn: Default::default(),
         }
@@ -565,6 +583,49 @@ impl Core {
     pub fn attach_agent_listener(&self, listener: Arc<dyn crate::deadlines::AgentListener>) {
         self.agent_access.attach(listener);
         self.sync.duties_changed();
+    }
+
+    /// The desktop's campus VPN: Core runs a check of the tunnel at its
+    /// session's deadlines and hands it to `listener`. The service stays the
+    /// shell's, over its helper socket; Core only keeps the deadlines.
+    #[cfg(feature = "campus-vpn")]
+    pub fn attach_vpn(
+        &self,
+        service: Arc<crate::vpn::VpnService>,
+        listener: Arc<dyn crate::vpn::VpnListener>,
+    ) {
+        let hints = self.sync.hints();
+        service.on_change(Box::new(move || hints.duties_changed()));
+        self.sync
+            .register(Arc::new(crate::vpn::VpnDeadlines { service, listener }));
+        self.sync.duties_changed();
+    }
+
+    /// The shell runs version `running`: Core's update checks start
+    /// (`app_updates::UpdateChecks`).
+    pub fn start_app_updates(&self, running: String) {
+        self.app_updates.start(running);
+        self.sync.duties_changed();
+    }
+
+    /// A debug desktop build reads a loopback fixture's release record
+    /// instead of GitHub's, for checking the native updater by hand.
+    #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
+    pub fn use_app_update_fixture(&self, release_api: String) {
+        self.app_updates.use_fixture(release_api);
+    }
+
+    /// What the update checks know, as last published (`app-update`).
+    pub fn app_update(&self) -> Result<crate::app_updates::AppUpdate, crate::data::DataError> {
+        self.app_updates.current()
+    }
+
+    /// The person's update check: now, whatever the settings and the last
+    /// check say; its answer is not offered in the prompt.
+    pub async fn check_app_update(
+        &self,
+    ) -> Result<crate::app_updates::AppUpdate, crate::app_updates::AppUpdateError> {
+        self.app_updates.check(true).await
     }
 
     /// When Core next has work, as last published (`wake-directive`).

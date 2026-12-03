@@ -61,14 +61,12 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.DeadlineItem
 import app.isctcompanion.core.TaskDeadlineView
-import java.time.Duration
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.produceState
 import app.isctcompanion.core.ExamConflict
 import app.isctcompanion.core.MaterialItem
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.WebRouter
 import java.time.Instant
+import app.isctcompanion.shared.LaunchedAt
 import kotlinx.coroutines.launch
 
 private val tabular = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
@@ -92,18 +90,11 @@ fun DeadlineChip(item: DeadlineItem) {
 fun AssignmentDeadlineTag(deadline: TaskDeadlineView?, submitted: Boolean, grade: String?) {
     val model = LocalModel.current
     var visible by remember { mutableStateOf(false) }
-    val display by produceState(deadline, deadline, submitted, visible) {
-        value = deadline
-        if (submitted || deadline == null || !visible) return@produceState
-        var current: TaskDeadlineView = deadline
-        while (true) {
-            val next = Format.date(current.nextChangeAt) ?: break
-            delay(maxOf(1L, Duration.between(Instant.now(), next).toMillis()))
-            current = model.deadlineDisplay(current.at) ?: break
-            value = current
-        }
+    var current by remember(deadline) { mutableStateOf(deadline) }
+    // Core words the label again when it says it changes.
+    LaunchedAt(Format.date(current?.nextChangeAt?.takeIf { visible && !submitted })) {
+        current?.let { model.deadlineDisplay(it.at) }?.let { current = it }
     }
-    val current = display.takeIf { it?.at == deadline?.at } ?: deadline
     val (ink, fill) = toneColors(if (submitted) "done" else current?.countdownTone ?: "normal")
     Tag(
         if (submitted) grade ?: t("common.submitted") else current?.let(Format::countdown) ?: t("common.noDeadline"),

@@ -38,6 +38,7 @@ fn sample(event: &CoreEvent) -> &'static str {
         CoreEvent::CloudSyncState(_) => "cloud",
         CoreEvent::WakeDirective(_) => "directive",
         CoreEvent::ExamAccount(_) => "exam",
+        CoreEvent::AppUpdate(_) => "update",
     }
 }
 
@@ -278,11 +279,23 @@ fn every_core_event_reaches_the_ui_under_its_listened_name_and_payload() {
             "exam-account",
             json!({"status":"connected","email":"student@m.isct.ac.jp","upload":{"phase":"transferring","sent":4,"total":9,"cancellable":true}}),
         ),
+        (
+            CoreEvent::AppUpdate(app_core::app_updates::AppUpdate {
+                checked_at: Some(retry_at),
+                release: Some(app_core::app_updates::AppRelease {
+                    version: "1.3.2".into(),
+                    url: "https://apps.apple.com/jp/app/id1".into(),
+                }),
+                prompt: true,
+            }),
+            "app-update",
+            json!({"checkedAt":"2026-11-20T04:30:00Z","release":{"version":"1.3.2","url":"https://apps.apple.com/jp/app/id1"},"prompt":true}),
+        ),
     ];
     let mut covered = std::collections::HashSet::new();
     for (event, name, payload) in cases {
         covered.insert(sample(&event));
         assert_eq!(wire(&event), (name, payload));
     }
-    assert_eq!(covered.len(), 12);
+    assert_eq!(covered.len(), 13);
 }

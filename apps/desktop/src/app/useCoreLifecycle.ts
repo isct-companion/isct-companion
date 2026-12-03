@@ -1,17 +1,16 @@
 import { useEffect } from "react";
 import { desktopBridge } from "../platform/native";
 import { sendHint } from "../platform/sync-intents";
-import { networkHint } from "../platform/sync";
 import { everythingChanged } from "../platform/query-client";
 import { resyncClock } from "../platform/use-clock";
 
-/** Shell facts for Core: visibility and the network link. The native side
- * reports window focus and OS resume itself. Coming back to the foreground
- * also resyncs the shell clock, whose timer may not have fired while hidden. */
+/** Shell facts for Core: the page's visibility. The native side reports
+ * window focus, system sleep and wake, and the network itself. Coming back to
+ * the foreground also resyncs the shell clock, whose timer may not have fired
+ * while hidden. */
 export function useCoreLifecycle() {
   useEffect(() => {
     const bridged = Boolean(desktopBridge?.syncHint);
-    const network = () => sendHint({ kind: "network", network: networkHint() });
     const report = (kind: "foreground" | "background") => {
       if (kind === "foreground") resyncClock();
       if (!bridged) return;
@@ -37,30 +36,13 @@ export function useCoreLifecycle() {
         report("background");
       }
     };
-    const connection = (
-      navigator as Navigator & {
-        connection?: {
-          addEventListener?: (type: "change", listener: () => void) => void;
-          removeEventListener?: (type: "change", listener: () => void) => void;
-        };
-      }
-    ).connection;
-    if (bridged) {
-      network();
-      focus();
-      addEventListener("online", network);
-      addEventListener("offline", network);
-      connection?.addEventListener?.("change", network);
-    }
+    if (bridged) focus();
     addEventListener("blur", leave);
     addEventListener("focus", focus);
     document.addEventListener("visibilitychange", visibility);
     return () => {
       removeEventListener("blur", leave);
       removeEventListener("focus", focus);
-      removeEventListener("online", network);
-      removeEventListener("offline", network);
-      connection?.removeEventListener?.("change", network);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, []);

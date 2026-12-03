@@ -206,7 +206,6 @@ export interface AppUpdateStatus {
   phase:
     | "idle"
     | "checking"
-    | "unpublished"
     | "current"
     | "available"
     | "downloading"
@@ -252,12 +251,13 @@ export interface DesktopBridge
   /** Copies the retained log to the system clipboard from the shell. */
   copyApplicationLogs?(): Promise<boolean>;
   recordApplicationError?(message: string): Promise<void>;
-  checkAppUpdate?(
-    manual: boolean,
-    download?: boolean,
-    version?: string,
-  ): Promise<AppUpdateStatus>;
+  /** The person's check; Core checks on its own schedule otherwise. */
+  checkAppUpdate?(): Promise<AppUpdateStatus>;
+  /** Fetches and verifies the signed bundle of `version`, the release Core found. */
+  downloadAppUpdate?(version: string): Promise<AppUpdateStatus>;
   appUpdateState?(): Promise<AppUpdateStatus>;
+  /** Every change of phase or download progress. */
+  onAppUpdateStatus?(callback: (status: AppUpdateStatus) => void): () => void;
   installAppUpdate?(version?: string): Promise<void>;
   /** The revision the next intent is made against. */
   workspaceRevision(): Promise<string>;
@@ -313,12 +313,16 @@ export function createTauriDesktopBridge(
   return {
     runtime: "tauri",
     os: nativeOs(),
-    checkAppUpdate: (manual: boolean, download = false, version?: string) =>
-      result<AppUpdateStatus>("check_app_update", {
-        manual,
-        download,
-        version,
-      }),
+    checkAppUpdate: () => result<AppUpdateStatus>("check_app_update"),
+    downloadAppUpdate: (version) =>
+      result<AppUpdateStatus>("download_app_update", { version }),
+    onAppUpdateStatus: (callback) =>
+      subscribe<AppUpdateStatus>(
+        listen,
+        "app-update-status",
+        (payload) => (typeof payload?.phase === "string" ? payload : undefined),
+        callback,
+      ),
     applicationLogs: (after) => result("application_logs", { after }),
     exportApplicationLogs: async () =>
       requireString(

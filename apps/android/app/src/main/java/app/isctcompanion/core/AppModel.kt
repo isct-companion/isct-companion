@@ -18,7 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.flowWithLifecycle
 import app.isctcompanion.design.Format
+import app.isctcompanion.shared.UiClock
 import app.isctcompanion.design.Localizer
 import java.io.File
 import java.time.Instant
@@ -29,6 +31,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -162,9 +165,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             runCatching { session.wakeDirective() }.onSuccess(::applyDirective)
             if (foreground && !openedInFront) runCatching { session.resume() }
             if (!foreground && openedInFront) runCatching { session.suspend() }
-            // The launch's first foreground came before the session opened, so
-            // its update check never ran.
-            if (foreground) scope.launch { updater.check(session, launch = true) }
+            // Core checks for updates on its own schedule and says what it
+            // found in `app-update` events; this is what it knew at launch.
+            updater.start(session)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -229,7 +232,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             hint(Hint.Foreground)
             armDeadline()
             scheduleRefresh(force = true)
-            scope.launch { checkForUpdate() }
         } else {
             announcementsReady = false
             deadlineJob?.cancel()
@@ -387,6 +389,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                         .onSuccess(::applyDirective)
                     "exam-account" -> runCatching { decodeExamAccount(update.event.payload) }
                         .onSuccess { examAccount = it }
+                    "app-update" -> runCatching { decodeAppUpdate(update.event.payload) }
+                        .onSuccess(updater::apply)
                     "ocr-progress" -> runCatching {
                         val progress = JSONObject(update.event.payload)
                         if (progress.getLong("operationId").toULong() == ocrOperation) {
@@ -469,13 +473,13 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         scheduleBoundary()
     }
 
-    /** Re-query when Core says the phase or hero changes next. */
+    /** Re-query when Core says the phase or hero changes next, once the app
+     * is in front. */
     private fun scheduleBoundary() {
         boundaryJob?.cancel()
         val at = Format.date(today?.nextBoundary) ?: return
-        val delayMs = maxOf(1L, at.toEpochMilli() - System.currentTimeMillis())
         boundaryJob = scope.launch {
-            delay(delayMs)
+            UiClock.reached(at).flowWithLifecycle(ProcessLifecycleOwner.get().lifecycle).first()
             dashboardReads.invalidate()
             scheduleRefresh()?.join()
         }
@@ -598,10 +602,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (result as? OperationResult.Material)?.material
     }
 
-    /** Asks Core for a newer release when a check is due (or now, `manual`). */
-    suspend fun checkForUpdate(manual: Boolean = false) {
+    /** The person's update check: Core asks GitHub now. */
+    suspend fun checkForUpdate() {
         val session = session ?: return
-        updater.check(session, manual)
+        updater.check(session)
     }
 
     /** The syllabus departments, as the desktop's course finder lists them. */

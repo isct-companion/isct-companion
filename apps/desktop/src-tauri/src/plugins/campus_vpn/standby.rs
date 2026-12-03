@@ -4,52 +4,81 @@
 //! this connection lives, so the app quitting or crashing takes them away.
 //! Whether a demand signs in is Core's (`VpnService::demanded`), and so is
 //! whether standby is wanted at all: on the campus network it is not
-//! (`VpnService::wants_standby`), so this thread rereads the network now and
-//! then and lets standby go or takes it back.
+//! (`VpnService::wants_standby`), so this thread rereads the network when the
+//! system says it changed and lets standby go or takes it back. Nothing here
+//! polls: the thread waits for a change of on-demand or of the network.
 use super::helper::{self, standby_stream};
 use app_core::vpn::{VpnError, VpnService};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 use tauri::Manager;
 use vpn_protocol::{Request, StandbyEvent};
 
 /// How long a helper that cannot hold standby is left before trying again.
 const RETRY: Duration = Duration::from_secs(30);
-/// How often the network is reread, to notice joining or leaving campus.
-const NETWORK_EVERY: Duration = Duration::from_secs(10);
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// Raised by every change the thread must look at again; the read loop
+/// takes it between the helper's lines.
+static NETWORK_CHANGED: AtomicBool = AtomicBool::new(false);
+/// Counts changes, for the thread waiting between connections.
+static CHANGES: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// Turns on-demand connecting on or off: the one place that does, so the
+/// thread hears it at once.
+pub(crate) fn set(app: &tauri::AppHandle, service: &VpnService, on: bool) {
+    service.set_on_demand(on);
+    changed();
+    if on {
+        ensure(app.clone());
+    }
+}
+
+/// The network or on-demand changed.
+pub(crate) fn changed() {
+    NETWORK_CHANGED.store(true, Ordering::SeqCst);
+    let (count, ready) = &CHANGES;
+    if let Ok(mut count) = count.lock() {
+        *count += 1;
+    }
+    ready.notify_all();
+}
+
+/// Waits for the next change, at most `limit` when one is given.
+fn wait_for_change(limit: Option<Duration>) {
+    let (count, ready) = &CHANGES;
+    let Ok(guard) = count.lock() else {
+        return;
+    };
+    let seen = *guard;
+    let _ = match limit {
+        Some(limit) => ready
+            .wait_timeout_while(guard, limit, |count| *count == seen)
+            .map(|_| ()),
+        None => ready.wait_while(guard, |count| *count == seen).map(|_| ()),
+    };
+}
 
 /// Starts the standby thread unless it runs already. It ends by itself once
 /// Core turns on-demand off.
-pub(crate) fn ensure(app: tauri::AppHandle) {
+fn ensure(app: tauri::AppHandle) {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(move || {
         let service = app.state::<Arc<VpnService>>().inner().clone();
         while service.on_demand() {
-            let wait = if !reread(&app, &service) {
+            if !reread(&app, &service) {
                 // On campus: nothing to hold until the device leaves.
-                NETWORK_EVERY
-            } else {
-                match hold(&app, &service) {
-                    Ok(()) => Duration::ZERO,
-                    Err(error) => {
-                        log::warn!("[vpn] standby: {error}");
-                        RETRY
-                    }
-                }
-            };
-            // Asleep in small steps, so turning it off ends the thread.
-            for _ in 0..wait.as_secs() {
-                if !service.on_demand() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_secs(1));
+                wait_for_change(None);
+                continue;
+            }
+            if let Err(error) = hold(&app, &service) {
+                log::warn!("[vpn] standby: {error}");
+                wait_for_change(Some(RETRY));
             }
         }
         RUNNING.store(false, Ordering::SeqCst);
@@ -63,6 +92,7 @@ pub(crate) fn ensure(app: tauri::AppHandle) {
 /// Rereads the network; whether standby is wanted now. The card is told when
 /// the device joins or leaves campus, so it says why nothing is held.
 fn reread(app: &tauri::AppHandle, service: &VpnService) -> bool {
+    NETWORK_CHANGED.store(false, Ordering::SeqCst);
     let before = service.on_campus();
     service.network(super::addresses());
     if service.on_campus() != before {
@@ -98,7 +128,7 @@ fn hold(app: &tauri::AppHandle, service: &Arc<VpnService>) -> Result<(), String>
     super::send_publisher_routes(service);
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
-    let mut network_read = Instant::now();
+    let mut tunnel = None;
     loop {
         line.clear();
         match reader.read_line(&mut line) {
@@ -107,18 +137,22 @@ fn hold(app: &tauri::AppHandle, service: &Arc<VpnService>) -> Result<(), String>
             Err(error) => return Err(error.to_string()),
         }
         // Dropping the connection is how standby is turned off, also on
-        // reaching the campus network. The helper's heartbeat paces this.
+        // reaching the campus network. The helper's heartbeat paces this
+        // read; the changes it looks at were raised by events.
         if !service.on_demand() {
             return Ok(());
         }
-        if network_read.elapsed() >= NETWORK_EVERY {
-            network_read = Instant::now();
-            if !reread(app, service) {
-                return Ok(());
-            }
+        if NETWORK_CHANGED.load(Ordering::SeqCst) && !reread(app, service) {
+            return Ok(());
         }
         match serde_json::from_str::<StandbyEvent>(line.trim()) {
-            Ok(StandbyEvent::Standby { .. }) => {}
+            // A tunnel came or went: the helper says so before any check
+            // of the app's could.
+            Ok(StandbyEvent::Standby { tunnel: now }) => {
+                if tunnel.replace(now).is_some_and(|before| before != now) {
+                    helper::check(app);
+                }
+            }
             Ok(StandbyEvent::Demand) => {
                 tauri::async_runtime::spawn(demand(app.clone(), service.clone()));
             }

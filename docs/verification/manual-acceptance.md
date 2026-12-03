@@ -4892,9 +4892,9 @@ Stop screen sharing/mirroring, or allow notifications while sharing.
      application window are inactive, within a minute of each time.
 5. Arrange one more reminder ten minutes out, put the Mac to sleep
    for five minutes, wake it and wait.
-   - *Why:* The timer runs on a clock that stops during system sleep; it reads
-     the wall clock again at least every five minutes, so the reminder
-     must arrive no more than five minutes late, and not twice.
+   - *Why:* The timer runs on a clock that stops during system sleep; the
+     system's wake notification sets it again from the wall clock, so
+     the reminder must arrive right after waking, and not twice.
 
 **Where to look**
 
@@ -6754,7 +6754,8 @@ actual LMS draft require Android and a Science Tokyo account.
 
 An Android build older than the latest published GitHub release, whose
 APK is attached to that release, signed with the release key; automatic
-update checks on in 設定 › 情報 (the default).
+update checks on in 設定 › 情報 (the default), and no check in the last
+12 hours (Core's schedule; a fresh install has none).
 
 **Steps**
 
@@ -6814,7 +6815,9 @@ its app_updates suite.
 
 A desktop build and an iPhone or iPad build older than the latest
 release (on iOS, the version the App Store lists in Japan); automatic
-update checks on (the default) and automatic updates off on the desktop.
+update checks on (the default) and automatic updates off on the desktop;
+no check in the last 12 hours on either (Core's schedule; a fresh
+install has none).
 
 **Steps**
 

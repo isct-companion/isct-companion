@@ -188,7 +188,7 @@ struct SettingsScreen: View {
             }
         } else {
             Button {
-                Task { await model.checkForUpdate(manual: true) }
+                Task { await model.checkForUpdate() }
             } label: {
                 Label {
                     Text(model.upToDate ? t("appUpdate.upToDate") : t("settings.about.checkForUpdates"))

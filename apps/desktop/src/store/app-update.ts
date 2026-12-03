@@ -2,37 +2,25 @@ import { create } from "zustand";
 import { desktopBridge } from "../platform/native";
 import type { AppUpdateStatus } from "../platform/desktop-bridge";
 
-// Transport state only: the native updater owns checks, verified bytes and install.
+// Transport state only: Core schedules the checks, the native updater owns
+// verified bytes and install, and every change arrives as `app-update-status`.
 export const useAppUpdate = create<{
   status?: AppUpdateStatus;
   pending: boolean;
-  check: (
-    manual?: boolean,
-    download?: boolean,
-    version?: string,
-  ) => Promise<void>;
-}>((set, get) => ({
-  pending: false,
-  check: async (manual = false, download = false, version) => {
-    if (!desktopBridge?.checkAppUpdate || get().pending) return;
+  /** The person's check. */
+  check: () => Promise<void>;
+  /** Fetches the signed bundle of the release Core found. */
+  download: (version: string) => Promise<void>;
+}>((set, get) => {
+  const run = async (command: () => Promise<AppUpdateStatus> | undefined) => {
+    if (get().pending) return;
     set({ pending: true });
-    // The command resolves only after the download; read the native phase and
-    // byte count meanwhile so the panel does not sit on "Checking…".
-    const poll = window.setInterval(() => {
-      void desktopBridge
-        ?.appUpdateState?.()
-        .then((status) => {
-          if (get().pending) set({ status });
-        })
-        .catch(() => undefined);
-    }, 500);
     try {
-      set({
-        status: await desktopBridge.checkAppUpdate(manual, download, version),
-      });
+      const status = await command();
+      if (status) set({ status });
     } catch (error) {
       const status = await desktopBridge
-        .appUpdateState?.()
+        ?.appUpdateState?.()
         .catch(() => undefined);
       if (status) set({ status });
       else
@@ -46,8 +34,26 @@ export const useAppUpdate = create<{
           },
         });
     } finally {
-      window.clearInterval(poll);
       set({ pending: false });
     }
-  },
-}));
+  };
+  return {
+    pending: false,
+    check: () => run(() => desktopBridge?.checkAppUpdate?.()),
+    download: (version) =>
+      run(() => desktopBridge?.downloadAppUpdate?.(version)),
+  };
+});
+
+/** Follows the native updater for the life of the window. */
+export function followAppUpdate(): () => void {
+  void desktopBridge
+    ?.appUpdateState?.()
+    .then((status) => useAppUpdate.setState({ status }))
+    .catch(() => undefined);
+  return (
+    desktopBridge?.onAppUpdateStatus?.((status) =>
+      useAppUpdate.setState({ status }),
+    ) ?? (() => {})
+  );
+}

@@ -86,6 +86,9 @@ pub enum CoreEvent {
     /// The ScienceTokyoExam account or its upload changed; the `Account`
     /// action reads the current value.
     ExamAccount(crate::exam_share::ExamAccount),
+    /// What the update checks found; read `Core::app_update` for the
+    /// current value.
+    AppUpdate(crate::app_updates::AppUpdate),
 }
 
 impl CoreEvent {
@@ -104,6 +107,7 @@ impl CoreEvent {
             Self::CloudSyncState(_) => "cloud-sync-state",
             Self::WakeDirective(_) => "wake-directive",
             Self::ExamAccount(_) => "exam-account",
+            Self::AppUpdate(_) => "app-update",
         }
     }
 
@@ -147,6 +151,7 @@ impl CoreEvent {
             Self::CloudSyncState(state) => json!(state),
             Self::WakeDirective(directive) => json!(directive),
             Self::ExamAccount(account) => json!(account),
+            Self::AppUpdate(update) => json!(update),
         }
     }
 }

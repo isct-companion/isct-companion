@@ -65,18 +65,22 @@ pub(crate) fn runtime_capabilities(
 pub(crate) async fn check_app_update(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-    manual: bool,
-    download: bool,
-    version: Option<String>,
 ) -> Result<crate::desktop_updates::UpdateStatus, CommandError> {
     crate::require_local_main(&webview)?;
     Ok(crate::core_ports::runtime(&app)
-        .run(crate::desktop_updates::check(
-            app.clone(),
-            manual,
-            download,
-            version,
-        ))
+        .run(crate::desktop_updates::check(app.clone()))
+        .await
+        .map_err(coded)??)
+}
+#[tauri::command]
+pub(crate) async fn download_app_update(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    version: String,
+) -> Result<crate::desktop_updates::UpdateStatus, CommandError> {
+    crate::require_local_main(&webview)?;
+    Ok(crate::core_ports::runtime(&app)
+        .run(crate::desktop_updates::download(app.clone(), version))
         .await
         .map_err(coded)??)
 }

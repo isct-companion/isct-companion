@@ -1,7 +1,8 @@
 //! Campus VPN decisions: what state the person sees, what a connect or a
-//! disconnect asks of the helper, and how the helper's report becomes that
-//! state. The helper socket and the desktop shell live behind `VpnPort`;
-//! nothing here does IO.
+//! disconnect asks of the helper, how the helper's report becomes that
+//! state, and when the session's end needs a look ([`VpnDeadlines`], a duty
+//! of the `PlanEngine`). The helper socket and the desktop shell live behind
+//! `VpnPort` and `VpnListener`; nothing here does IO.
 
 pub mod f5;
 
@@ -139,7 +140,8 @@ pub enum VpnNotice {
     },
 }
 
-/// One periodic check's outcome.
+/// One check's outcome: at a deadline of the session, or after the network
+/// or the helper's standby said the tunnel may have changed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VpnCheck {
     pub state: VpnState,
@@ -373,6 +375,12 @@ pub struct VpnService {
     state: Mutex<VpnState>,
     /// The end the ending reminder was given for, so it comes once.
     warned: Mutex<Option<DateTime<Utc>>>,
+    /// The end a check at or after it already looked at: a tunnel the helper
+    /// still reports up past it is left to the network's events.
+    end_checked: Mutex<Option<DateTime<Utc>>>,
+    /// Told after every change of state, so Core's duty sees the next
+    /// deadline (`Core::attach_vpn`).
+    changed: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
     /// On while on-demand connecting is: a standby demand may sign in.
     on_demand: Mutex<Option<Attempts>>,
     logging_in: Arc<AtomicBool>,
@@ -391,6 +399,8 @@ impl VpnService {
             port,
             state: Mutex::new(VpnState::Disconnected),
             warned: Mutex::new(None),
+            end_checked: Mutex::new(None),
+            changed: std::sync::OnceLock::new(),
             on_demand: Mutex::new(None),
             logging_in: Arc::new(AtomicBool::new(false)),
             on_campus: AtomicBool::new(false),
@@ -592,10 +602,40 @@ impl VpnService {
             .map(crate::net::Host::name)
     }
 
-    /// The periodic check while a tunnel is up: the helper's state and the
-    /// reminder due at `now`.
+    /// When the tunnel's session next needs a look: the reminder before its
+    /// end, then its end. `None` without a tunnel whose end is known.
+    pub fn next_due(&self) -> Option<DateTime<Utc>> {
+        let VpnState::Connected {
+            expires_at: Some(end),
+            ..
+        } = self.state()
+        else {
+            return None;
+        };
+        let notice_at = end - Duration::minutes(ENDING_NOTICE_MINUTES);
+        if *lock(&self.warned) != Some(end) && crate::clock::now() < end {
+            return Some(notice_at);
+        }
+        (*lock(&self.end_checked) != Some(end)).then_some(end)
+    }
+
+    pub(crate) fn on_change(&self, changed: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.changed.set(changed);
+    }
+
+    /// A check of a tunnel that is up: the helper's state and the reminder
+    /// due at `now`.
     pub fn watch(&self, now: DateTime<Utc>) -> VpnCheck {
         let before = self.state();
+        if let VpnState::Connected {
+            expires_at: Some(end),
+            ..
+        } = before
+        {
+            if now >= end {
+                *lock(&self.end_checked) = Some(end);
+            }
+        }
         let report = self.port.status();
         let ended = report.as_ref().ok().and_then(|report| report.ended);
         let state = self.store(self.settle(report));
@@ -670,11 +710,49 @@ impl VpnService {
 
     fn store(&self, next: VpnState) -> VpnState {
         *self.lock() = next.clone();
+        if let Some(changed) = self.changed.get() {
+            changed();
+        }
         next
     }
 
     fn lock(&self) -> MutexGuard<'_, VpnState> {
         lock(&self.state)
+    }
+}
+
+/// The shell's side of a check Core ran: it shows the state and the notice.
+pub trait VpnListener: Send + Sync {
+    fn checked(&self, check: VpnCheck);
+}
+
+/// The tunnel session's deadlines: the reminder before its end and its end.
+/// Every other change (the tunnel ending early, a connect or a disconnect)
+/// is an event the shell passes on.
+pub(crate) struct VpnDeadlines {
+    pub(crate) service: Arc<VpnService>,
+    pub(crate) listener: Arc<dyn VpnListener>,
+}
+
+impl crate::plan::Duty for VpnDeadlines {
+    fn name(&self) -> &'static str {
+        "campus-vpn"
+    }
+    fn work(&self) -> crate::plan::BackgroundWork {
+        crate::plan::BackgroundWork::Local
+    }
+    fn next_due(&self) -> Option<DateTime<Utc>> {
+        self.service.next_due()
+    }
+    fn run(self: Arc<Self>) -> crate::net::BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let service = self.service.clone();
+            // The helper's socket blocks.
+            match tokio::task::spawn_blocking(move || service.watch(crate::clock::now())).await {
+                Ok(check) => self.listener.checked(check),
+                Err(error) => crate::diagnostics::report("campus-vpn", &error),
+            }
+        })
     }
 }
 

@@ -390,7 +390,7 @@ private fun UpdateRows() {
         else -> t("settings.about.checkForUpdates")
     }
     ActionRow(title, Icons.Rounded.SystemUpdate, enabled = !updater.checking && !updater.downloading) {
-        if (release != null) updater.install() else scope.launch { model.checkForUpdate(manual = true) }
+        if (release != null) updater.install() else scope.launch { model.checkForUpdate() }
     }
     RowDivider(inset = ICON_ROW_INSET)
     SwitchRow(t("appUpdate.checkAutomatically"), model.records.settings.optBoolean("appUpdateChecks", true)) { on ->

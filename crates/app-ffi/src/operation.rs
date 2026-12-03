@@ -62,13 +62,9 @@ pub enum OperationResult {
         url: String,
         receipt: std::sync::Arc<crate::hand_in::UploadReceipt>,
     },
-    /// `checked`: whether a check was due and ran; `release`: a newer build
-    /// for this platform, if it ran and found one; `prompt`: whether Core
-    /// offers it in the update prompt (`app_updates::prompts`).
+    /// What the person's update check found.
     AppUpdate {
-        checked: bool,
-        release: Option<crate::services::AppRelease>,
-        prompt: bool,
+        update: crate::services::AppUpdate,
     },
     Material {
         material: Material,

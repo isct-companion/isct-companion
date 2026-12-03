@@ -70,7 +70,6 @@ final class AppModel {
     private let dashboardReads = ScheduleReads()
     let timetableWeeks = TimetableWeeks()
     @ObservationIgnored private var pendingSessionMark: Task<Void, Never>?
-    private var boundaryTask: Task<Void, Never>?
     private var settingsWrite: Task<Void, Never>?
     /// The one timer for Core's next deadline (`WakeDirective`).
     private var deadlineTask: Task<Void, Never>?
@@ -180,9 +179,10 @@ final class AppModel {
             if let directive = try? session.wakeDirective() { apply(directive) }
             if foreground && !inFront { _ = try? session.resume() }
             if !foreground && inFront { _ = try? session.suspend() }
-            // The launch's first `.active` came before the session opened,
-            // so its update check never ran.
-            if foreground { Task { await checkForUpdate(launch: true) } }
+            // Core checks for updates on its own schedule and says what it
+            // found in `app-update` events; this is what it knew at launch.
+            session.startAppUpdates(running: Self.running)
+            if let update = try? session.appUpdate() { apply(update) }
         } catch {
             status = .failed(Self.describe(error))
         }
@@ -211,7 +211,6 @@ final class AppModel {
             syncHint(.foreground)
             armDeadline()
             scheduleRefresh(force: true)
-            Task { await checkForUpdate() }
         case .background:
             announcementsReady = false
             deadlineTask?.cancel()
@@ -380,6 +379,8 @@ final class AppModel {
                         if let next = try? decodeWakeDirective(payload: event.payload) { apply(next) }
                     case "exam-account":
                         if let account = try? decodeExamAccount(payload: event.payload) { examAccount = account }
+                    case "app-update":
+                        if let update = try? decodeAppUpdate(payload: event.payload) { apply(update) }
                     case "school-web-page", "school-web-notice":
                         web.receive(event.name, payload: event.payload)
                     // No screen here lists finder results; the catalog
@@ -465,20 +466,13 @@ final class AppModel {
         }
         if let newColors { colors = newColors }
         contentRevision = "\(generation)-\(result.seq)"
-        scheduleBoundary()
     }
 
-    /// Re-query when Core says the phase or hero changes next.
-    private func scheduleBoundary() {
-        boundaryTask?.cancel()
-        guard let raw = today?.nextBoundary, let at = Self.date(raw) else { return }
-        let delay = max(0, AppClock.until(at))
-        boundaryTask = Task {
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            dashboardReads.invalidate()
-            await scheduleRefresh()?.value
-        }
+    /// Re-query once Core's `nextBoundary` passes, where the phase or hero
+    /// changes; the root view's screen clock calls it (`RootView`).
+    func todayBoundaryReached() async {
+        dashboardReads.invalidate()
+        await scheduleRefresh()?.value
     }
 
     func refreshAccounts() async {
@@ -721,31 +715,27 @@ final class AppModel {
         syncHint(.refresh(scope: .everything))
     }
 
-    /// Asks Core for a newer App Store release when a check is due (the
-    /// device's `appUpdateChecks`), or now (`manual`). Core decides whether a
-    /// check of its own offers the release over the page; either way it shows
-    /// in Settings › About with the App Store beside it. When the last check
-    /// ran is this device's wake bookkeeping, as on the desktop.
-    /// A launch always looks: each foregrounding within 12 hours of the last
-    /// check does not, but a cold start is rare enough on a phone that a
-    /// release dismissed earlier is offered again.
-    func checkForUpdate(manual: Bool = false, launch: Bool = false) async {
+    /// The person's check: Core asks the App Store now. What it finds shows
+    /// in Settings › About with the App Store beside it, not in the prompt.
+    func checkForUpdate() async {
         guard let session, !checkingUpdate else { return }
         checkingUpdate = true
         defer { checkingUpdate = false }
-        let defaults = UserDefaults.standard
-        let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
-        guard
-            case let .appUpdate(checked, release, prompt) = try? await session.checkAppUpdate(
-                running: running, lastChecked: launch ? nil : defaults.string(forKey: Self.lastUpdateCheck), manual: manual
-            ).value(),
-            checked
-        else { return }
-        defaults.set(AppClock.now.formatted(.iso8601), forKey: Self.lastUpdateCheck)
-        availableUpdate = release
-        upToDate = manual && release == nil
-        updateOffer = prompt ? release : nil
+        guard case let .appUpdate(update) = try? await session.checkAppUpdate().value() else { return }
+        apply(update)
+        upToDate = update.release == nil
     }
+
+    /// What Core's update checks know: the release for Settings, and the
+    /// offer over the page when Core prompts it.
+    private func apply(_ update: AppUpdate) {
+        availableUpdate = update.release
+        upToDate = false
+        if update.prompt { updateOffer = update.release }
+    }
+
+    private static let running =
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
 
     /// This device stops offering `version`; Core skips it in later checks.
     func closeUpdate(_ version: String) {
@@ -756,8 +746,6 @@ final class AppModel {
         closeUpdate(version)
         await updateSettings { $0["skippedAppVersion"] = version }
     }
-
-    private static let lastUpdateCheck = "lastAppUpdateCheck"
 
     /// Edits `settings.notifications` and replaces the settings object.
     func setNotifications(_ edit: @escaping @MainActor (inout [String: Any]) -> Void) async {

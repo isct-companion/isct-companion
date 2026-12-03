@@ -5,7 +5,7 @@ import type { NoticeDialog } from "../components/confirm";
 import { workspaceActions, workspaceStore } from "../store/workspace";
 import { t } from "../i18n";
 import type { AppUpdateStatus } from "../platform/desktop-bridge";
-import { useAppUpdate } from "../store/app-update";
+import { followAppUpdate, useAppUpdate } from "../store/app-update";
 import { lastInstallText } from "../lib/app-update-text";
 
 let installReported = false;
@@ -15,8 +15,7 @@ async function install(status: AppUpdateStatus, version: string) {
     await desktopBridge?.openExternal(status.releaseUrl);
     return;
   }
-  if (status.phase !== "ready")
-    await useAppUpdate.getState().check(true, true, version);
+  if (status.phase !== "ready") await useAppUpdate.getState().download(version);
   const current = useAppUpdate.getState().status;
   if (current?.version !== version || current.phase !== "ready") return;
   await workspaceStore.flush();
@@ -28,16 +27,11 @@ export function useDesktopUpdates(
   automatic = false,
 ): NoticeDialog | undefined {
   const status = useAppUpdate((state) => state.status);
+  // Core checks on its own schedule; this only listens.
   useEffect(() => {
-    if (!ready || !desktopBridge?.checkAppUpdate) return;
-    void useAppUpdate.getState().check();
-    // The shell supplies a wakeup; Core decides whether a check is due.
-    const timer = window.setInterval(
-      () => void useAppUpdate.getState().check(),
-      60 * 60 * 1000,
-    );
-    return () => window.clearInterval(timer);
-  }, [ready, automatic]);
+    if (!ready) return;
+    return followAppUpdate();
+  }, [ready]);
 
   useEffect(() => {
     if (status?.lastInstall?.outcome !== "installed" || installReported) return;

@@ -19,7 +19,7 @@ struct TodayScreen: View {
     private static let margin = Theme.gutter
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
+        TimelineView(ScreenClock()) { context in
             if columns {
                 VStack(alignment: .leading, spacing: 0) {
                     header.padding(.horizontal, Self.margin)

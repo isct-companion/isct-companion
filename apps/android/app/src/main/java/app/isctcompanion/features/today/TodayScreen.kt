@@ -1,6 +1,6 @@
 package app.isctcompanion.features.today
 
-import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.shared.rememberMinute
 import app.isctcompanion.design.AnnouncementBanners
 import app.isctcompanion.design.SkeletonRows
 import app.isctcompanion.design.Skeleton
@@ -121,7 +121,7 @@ import kotlinx.coroutines.launch
 fun TodayScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val now = rememberNow(30)
+    val now = rememberMinute()
     LaunchedEffect(Unit) { model.open(SyncView.Today) }
     TabPage(
         t("common.today"),

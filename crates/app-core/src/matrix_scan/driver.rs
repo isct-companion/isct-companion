@@ -7,7 +7,7 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 use super::*;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 type Inspector = Box<dyn Fn(&MatrixCut) + Send + Sync>;
 type Clock = Box<dyn Fn() -> Instant + Send + Sync>;
@@ -30,6 +30,9 @@ pub struct MatrixPhotoScan {
 pub struct MatrixCameraDriver {
     vision: Arc<dyn MatrixVision>,
     scanner: Mutex<MatrixCameraScanner>,
+    /// Signalled after every change of the scanner, for the consumer waiting
+    /// for work (`process`).
+    changed: Condvar,
     geometry: Mutex<Geometry>,
     inspector: Option<Inspector>,
     clock: Clock,
@@ -42,6 +45,7 @@ impl MatrixCameraDriver {
         Self {
             vision,
             scanner: Mutex::default(),
+            changed: Condvar::new(),
             geometry: Mutex::default(),
             inspector: None,
             clock: Box::new(Instant::now),
@@ -68,10 +72,13 @@ impl MatrixCameraDriver {
         self.vision.warm_up()
     }
     fn with<T>(&self, f: impl FnOnce(&mut MatrixCameraScanner) -> T) -> Result<T, MatrixScanError> {
-        self.scanner
+        let result = self
+            .scanner
             .lock()
             .map(|mut scanner| f(&mut scanner))
-            .map_err(|_| unavailable())
+            .map_err(|_| unavailable());
+        self.changed.notify_all();
+        result
     }
     fn geometry<T>(&self, f: impl FnOnce(&mut Geometry) -> T) -> Result<T, MatrixScanError> {
         self.geometry
@@ -232,9 +239,7 @@ impl MatrixCameraDriver {
             if current.phase == MatrixCameraPhase::Complete {
                 return Ok(current);
             }
-            let Some(batch) = self.reserve(id)? else {
-                // The session deadline bounds this wait; no lock is held.
-                std::thread::sleep(Duration::from_millis(10));
+            let Some(batch) = self.reserve_or_wait(id)? else {
                 continue;
             };
             let readings = self.recognize(&batch)?;
@@ -250,6 +255,24 @@ impl MatrixCameraDriver {
             self.with(|s| s.stop(id))?;
         }
         result
+    }
+
+    /// A batch, or else a wait for the next frame, the next audit or the
+    /// session's deadline, whichever comes first. Reserving and waiting hold
+    /// one lock, so no frame lands unseen between them.
+    fn reserve_or_wait(&self, id: &str) -> Result<Option<MatrixCameraBatch>, MatrixScanError> {
+        let mut scanner = self.scanner.lock().map_err(|_| unavailable())?;
+        if let Some(batch) = scanner.batch(id, (self.clock)())? {
+            return Ok(Some(batch));
+        }
+        let wait = scanner.idle_wait(id, (self.clock)())?;
+        if !wait.is_zero() {
+            let _ = self
+                .changed
+                .wait_timeout(scanner, wait)
+                .map_err(|_| unavailable())?;
+        }
+        Ok(None)
     }
 
     /// One consumer step is reserve, recognize, apply; `process` loops over
