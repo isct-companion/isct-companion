@@ -92,7 +92,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    externalNativeBuild {
+        cmake { path = file("src/main/cpp/CMakeLists.txt") }
+    }
     buildFeatures {
+        prefab = true
         compose = true
     }
     // The desktop's UI catalogs (ja.json, zh.json), read by `Localizer`, the

@@ -257,6 +257,7 @@ internal class FloorPainter(private val view: MapView) {
             return
         }
         val scenery = scenery ?: return
+        scenery.referenceOutline.show(scene)
         showPosition(map, scenery.style)
         if (scenery.draw(scene?.layers.orEmpty(), scene?.marks.orEmpty(), scene?.dataHash)) place()
     }

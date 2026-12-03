@@ -37,6 +37,7 @@ import kotlin.math.roundToInt
  * geometry stays as it is when another part of the scene changes. The
  * features carry only Core's coordinates and ids. */
 internal class SceneStyle(private val context: Context, val style: Style, palette: Palette) {
+    val referenceOutline = OutlineProbe(style, palette.ink)
     private val density = context.resources.displayMetrics.density
     /** Per role, the ids of Core's layers its source holds now. */
     private val drawn = HashMap<CampusMapLayerRole, List<String>>()
