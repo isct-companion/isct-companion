@@ -103,11 +103,14 @@ internal data class FloorPlate(
 )
 
 internal data class StackPicture(
-    val revision: ULong, val hash: String, val level: String?,
+    val page: ULong, val revision: ULong, val hash: String, val level: String?,
     val floors: List<FloorPlate>, val ground: List<Path>, val plan: StackFloorPlan.Projected?,
 ) {
     // Text bounds are published with this picture by the Canvas that measured them.
     val captions = mutableListOf<RectF>()
+
+    fun matches(scene: CampusMapScene) = scene.stacked && page == scene.page && revision == scene.revision &&
+        hash == scene.dataHash && level == scene.levelId
 
     fun hit(at: Offset, map: MapLibreMap): CampusMapStackHit {
         val tester = PathHitTester()
@@ -124,9 +127,19 @@ internal data class StackPicture(
         val point = map.projection.fromScreenLocation(PointF(at.x, at.y))
         return CampusMapStackHit.Ground(CampusMapPoint(point.latitude, point.longitude))
     }
+}
+
+internal class StackLayout(
+    private val floors: List<FloorPlate>,
+    private val ground: List<Path>,
+    private val plan: StackFloorPlan.Layout?,
+) {
+    fun picture(scene: CampusMapScene, selection: StackFloorPlan.Selection?) = StackPicture(
+        scene.page, scene.revision, scene.dataHash, scene.levelId, floors, ground, selection?.let { plan?.select(it) },
+    )
 
     companion object {
-        fun project(scene: CampusMapScene, map: MapLibreMap, height: Int, visible: RectF, plan: StackFloorPlan?, density: Float, fontPx: Float): StackPicture? {
+        fun project(scene: CampusMapScene, map: MapLibreMap, height: Int, visible: RectF, plan: StackFloorPlan?, density: Float, fontPx: Float): StackLayout? {
             val sight = Sight(map, map.cameraPosition.target ?: return null, height)
             fun plate(polygons: List<CampusMapPolygon>, z: Double): Pair<List<Path>, Offset?> {
                 var label: Offset? = null
@@ -150,7 +163,7 @@ internal data class StackPicture(
                     !level.hasPlan || level.baseM < 0)
             }
             val selected = scene.levels.firstOrNull { it.plan != null }
-            return StackPicture(scene.revision, scene.dataHash, scene.levelId, floors, plate(scene.stackGround, 0.0).first,
+            return StackLayout(floors, plate(scene.stackGround, 0.0).first,
                 selected?.let { plan?.project(sight, it.baseM, visible, density, fontPx) })
         }
     }
