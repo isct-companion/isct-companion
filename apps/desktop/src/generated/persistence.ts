@@ -577,6 +577,12 @@ export type Settings = {
    * reads as `apple`. Per device: what is installed differs.
    */
   mapsApp?: "apple" | "google";
+  /**
+   * How a room picked by name (a course's room, a search result) opens
+   * on the campus map: the flat floor or the building overview; absent
+   * reads as `flat`. Follows the user to every phone.
+   */
+  campusMapRoomView?: "flat" | "overview";
   notifications: Notifications;
   cloud: CloudSettings;
   subscriptionRefresh: SubscriptionRefreshSettings;

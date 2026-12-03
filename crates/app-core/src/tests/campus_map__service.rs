@@ -83,8 +83,17 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         );
         assert_eq!(found.card, course.card);
         assert_eq!(found.level_id, course.level_id);
+        // The room picked stays across the switch: its card, and its
+        // highlight on the floor plan.
         let overview = send(service, &found, CampusMapIntent::Stack { on: true });
-        assert!(overview.stacked && overview.card.is_none());
+        assert!(overview.stacked);
+        assert_eq!(overview.card, found.card);
+        assert!(overview
+            .levels
+            .iter()
+            .filter_map(|level| level.plan.as_ref())
+            .flat_map(|plan| &plan.layers)
+            .any(|layer| layer.role == CampusMapLayerRole::Highlight && !layer.polygons.is_empty()));
         let drawings: Vec<_> = overview
             .levels
             .iter()
@@ -161,7 +170,13 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
                 longitude,
             },
         };
-        let mut picked = send(service, &overview, tap(floor(label.1)));
+        // The room is still picked in the overview, so a tap on it changes
+        // nothing.
+        assert!(service
+            .send(overview.page, &overview.data_hash, tap(floor(label.1)))
+            .unwrap()
+            .is_none());
+        let mut picked = overview.clone();
         assert_eq!(picked.card, course.card);
         assert!(picked.stacked);
         assert!(picked
@@ -236,9 +251,13 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             },
         );
         assert!(by_search.stacked && by_search.card == another.card);
+        // A room picked by search shows in the view chosen for rooms, the
+        // flat map by default; the overview then keeps it.
         let searched = send(service, &by_search, CampusMapIntent::Select { place: room });
         assert_eq!(searched.card, course.card);
-        assert!(searched.stacked);
+        assert!(!searched.stacked);
+        let searched = send(service, &searched, CampusMapIntent::Stack { on: true });
+        assert!(searched.stacked && searched.card == course.card);
         let street = searched.levels.iter().find(|l| l.street).unwrap();
         let changed = send(
             service,

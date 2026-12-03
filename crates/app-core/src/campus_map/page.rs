@@ -31,6 +31,10 @@ pub(super) use scene::search;
 pub(super) struct Preferences {
     pub(super) language: ContentLanguage,
     pub(super) maps: MapsApp,
+    /// A room picked by name (a course's room, a search result, a card's
+    /// link) shows in the building overview rather than the flat map: the
+    /// `campusMapRoomView` setting.
+    pub(super) rooms_in_overview: bool,
 }
 
 /// What the card describes. Each keeps the building (and floor) it was
@@ -104,13 +108,17 @@ impl Page {
             }
         } else {
             page.choose(0);
+            page.room_view();
         }
         page
     }
 
     pub(super) fn apply(&mut self, intent: CampusMapIntent) {
         match intent {
-            CampusMapIntent::Choose { index } => self.choose(index as usize),
+            CampusMapIntent::Choose { index } => {
+                self.choose(index as usize);
+                self.room_view();
+            }
             CampusMapIntent::Camera { camera } => self.camera(&camera),
             CampusMapIntent::Level { id } => self.pick_level(&id),
             CampusMapIntent::Tap {
@@ -123,7 +131,10 @@ impl Page {
             CampusMapIntent::Activate { place, level_id } => {
                 self.activate(&place, level_id.as_deref())
             }
-            CampusMapIntent::Select { place } => self.select(&place),
+            CampusMapIntent::Select { place } => {
+                self.select(&place);
+                self.room_view();
+            }
             CampusMapIntent::Clear => self.clear(),
             CampusMapIntent::Refresh => {}
             CampusMapIntent::Locate { point } => self.locate(&point),
@@ -456,6 +467,14 @@ impl Page {
         self.select(place);
     }
 
+    /// A room picked by name shows in the view the person chose for rooms;
+    /// a tap on the map keeps the view it was made in.
+    fn room_view(&mut self) {
+        if matches!(self.selection, Selection::Room(_) | Selection::Unit { .. }) {
+            self.stack(self.preferences.rooms_in_overview);
+        }
+    }
+
     fn stack(&mut self, on: bool) {
         let Some((building, _)) = self.floor else {
             return;
@@ -464,10 +483,10 @@ impl Page {
             return;
         }
         self.stacked = on;
-        if on {
-            self.clear();
-        }
+        // The selection stays across the switch, so the room picked stays
+        // highlighted: the overview frames its building, the flat map the room.
         let bounds = match &self.selection {
+            _ if on => self.map.building_bounds(building),
             Selection::Room(target) => target.focus,
             Selection::Unit { unit, .. } => geometry::bounds(&self.map.export.units[*unit].polygon)
                 .unwrap_or_else(|| self.map.building_bounds(building)),
