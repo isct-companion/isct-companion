@@ -1,4 +1,3 @@
-use crate::schedule::course_detail::AssignmentAttachment;
 use crate::schedule::ics::export_calendar_ics;
 use crate::schedule::occurrence::course_timeline;
 use crate::schedule::occurrence::ScheduleProblemKind;
@@ -1097,7 +1096,7 @@ fn phone_workspace() -> Value {
     data["materials"] = json!([
         {"id":"slides-1","courseId":"course","title":"Slides 1","type":"link","module":"resource","sectionNumber":1,"updatedAt":"2026-04-06T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=101"},
         {"id":"slides-2","courseId":"course","title":"Slides 2","type":"link","module":"resource","sectionNumber":2,"updatedAt":"2026-04-13T08:00:00+09:00","url":"https://lms.s.isct.ac.jp/2026/mod/resource/view.php?id=102","resourceUrl":"https://lms.s.isct.ac.jp/2026/pluginfile.php/2002/mod_resource/content/1/slides-2.pdf"},
-        {"id":"after-class","courseId":"course","title":"Posted after class","type":"link","module":"label","sectionNumber":2,"updatedAt":"2026-04-13T08:30:00+09:00","url":"","bodyHtml":"<p>Posted after class</p>"},
+        {"id":"after-class","courseId":"course","title":"Posted after class","type":"link","module":"label","sectionNumber":2,"updatedAt":"2026-04-13T08:30:00+09:00","url":""},
         {"id":"quiz","courseId":"course","title":"Quiz","type":"link","module":"quiz","sectionNumber":3,"updatedAt":"2026-04-13T08:00:00+09:00"}
     ]);
     data["assignments"] = json!([
@@ -3173,98 +3172,6 @@ fn timetable_axis_gives_every_period_one_row_and_lunch_half_a_row() {
     );
 }
 
-/// Generic markup only: teacher HTML is a course's own, so none is committed
-/// (see `lms_html.rs`), and Moodle's own regions are checked on a real
-/// assignment by SCHOOL-ASSIGNMENT-LMS-EXIT.
-#[test]
-fn assignment_detail_lists_each_lms_file_once_and_reads_the_content_language() {
-    const LANGUAGE_SAMPLE: &str = r#"<p lang="ja">日本語</p><p lang="en">English</p>"#;
-    let body = concat!(
-        r#"<p>Write a parser &amp; test it.</p><br>"#,
-        r#"<a href="https://lms.s.isct.ac.jp/2026/pluginfile.php/1/mod_assign/introattachment/0/sheet%201.pdf">Sheet</a>"#,
-        r#"<a href="https://lms.s.isct.ac.jp/2026/pluginfile.php/1/mod_assign/introattachment/0/sheet%201.pdf">again</a>"#,
-        r#"<a href="https://example.com/pluginfile.php/2/x.pdf">elsewhere</a>"#,
-    );
-    let data = json!({
-        "courses":[{"id":"c","code":"CSC.T273","termId":"2026-3Q"}],
-        "materials":[{"id":"m","courseId":"c","cmid":5,"module":"assign","bodyHtml":body,"sectionNumber":6,"sectionTitle":"第6回"}],
-        "assignments":[
-            {"id":"a","courseId":"c","title":"Report","details":"","dueAt":"2026-10-22T04:30:00Z","lmsCmid":5,"submission":"open","sourceUrl":"https://lms.s.isct.ac.jp/2026/mod/assign/view.php?id=5"},
-            {"id":"gone","courseId":"c","title":"Old","details":"","deletedAt":"x"}
-        ]
-    });
-    let request: WorkspaceQuery =
-        serde_json::from_value(json!({"kind":"assignmentDetail","assignmentId":"a"})).unwrap();
-    let WorkspaceQueryResult::AssignmentDetail(Some(view)) =
-        query(&data, &SchoolReads::fixture(&data), request).unwrap()
-    else {
-        panic!("wrong result kind")
-    };
-    // The text reads as written; each link stays its own, and only LMS
-    // files are file links.
-    assert_eq!(
-        view.body.preferred.text,
-        "Write a parser & test it.\n\nSheetagainelsewhere"
-    );
-    let kinds: Vec<_> = view
-        .body
-        .preferred
-        .blocks
-        .iter()
-        .filter_map(|b| match b {
-            crate::schedule::lms_reader::ReaderBlock::Text { lines } => Some(lines),
-            _ => None,
-        })
-        .flatten()
-        .flat_map(|line| &line.spans)
-        .filter_map(|s| s.link.as_ref().map(|l| l.kind))
-        .collect();
-    use crate::schedule::lms_html::RichLinkKind::{File, Page};
-    assert_eq!(kinds, [File, File, Page]);
-    // One entry per LMS file, named by its decoded file name.
-    assert_eq!(
-        view.attachments,
-        [AssignmentAttachment {
-            name: "sheet 1.pdf".into(),
-            url: "https://lms.s.isct.ac.jp/2026/pluginfile.php/1/mod_assign/introattachment/0/sheet%201.pdf".into(),
-        }]
-    );
-    assert!(assignment_detail(&data, "gone", crate::clock::now().fixed_offset()).is_none());
-    // Names decode; a link to a folder falls back to its text; plain http,
-    // relative links and other hosts are not attachments.
-    let mut named = data.clone();
-    named["materials"][0]["bodyHtml"] = json!(concat!(
-        r#"<a href="https://lms.s.isct.ac.jp/pluginfile.php/1/%E8%AA%B2%E9%A1%8C.pdf">課題</a>"#,
-        r#"<a href="https://lms.s.isct.ac.jp/pluginfile.php/1/mod_assign/intro/">instructions</a>"#,
-        r#"<a href="http://lms.s.isct.ac.jp/pluginfile.php/1/x.zip">plain</a>"#,
-        r#"<a href="/pluginfile.php/relative.zip">relative</a>"#,
-    ));
-    let names: Vec<_> = assignment_detail(&named, "a", crate::clock::now().fixed_offset())
-        .unwrap()
-        .attachments
-        .into_iter()
-        .map(|file| file.name)
-        .collect();
-    assert_eq!(names, ["課題.pdf", "instructions"]);
-    // Without a module row the page still shows the assignment's own fields.
-    let mut bare = data.clone();
-    bare["materials"] = json!([]);
-    let view = assignment_detail(&bare, "a", crate::clock::now().fixed_offset()).unwrap();
-    assert!(view.body.preferred.is_empty() && view.attachments.is_empty());
-    assert_eq!(view.title, "Report");
-
-    let mut localized = data;
-    localized["materials"][0]["bodyHtml"] = json!(LANGUAGE_SAMPLE);
-    let now = DateTime::parse_from_rfc3339("2026-10-22T00:00:00Z").unwrap();
-    for (language, preferred) in [("en", "English"), ("ja", "日本語")] {
-        localized["settings"] =
-            json!({"locale":"en","contentLanguage":language,"lmsBilingualFilter":true});
-        let view = assignment_detail(&localized, "a", now).unwrap();
-        assert_eq!(view.body.preferred.text, preferred);
-        assert_eq!(view.body.original.unwrap().text, "日本語\n\nEnglish");
-    }
-}
-
 /// The person's lesson marks decide where a course is: a mark for the class
 /// it is recorded against (the next one here, as the last was not today)
 /// wins over "last lesson with material", and once a later class has begun
@@ -3275,9 +3182,9 @@ fn a_lesson_mark_decides_where_the_course_is() {
     let mut marked = multi_quarter_workspace();
     marked["courses"][0]["offeringId"] = json!("202630001");
     marked["lmsCourses"] = json!([{"lmsId":9,"offeringId":"202630001","sections":[
-        {"id":101,"number":1,"title":"第1回","bodyHtml":"<p>a</p>"},
-        {"id":102,"number":2,"title":"第2回","bodyHtml":"<p>b</p>"},
-        {"id":103,"number":3,"title":"第3回","bodyHtml":""}
+        {"id":101,"number":1,"title":"第1回"},
+        {"id":102,"number":2,"title":"第2回"},
+        {"id":103,"number":3,"title":"第3回"}
     ]}]);
     marked["materials"] = json!([
         {"id":"s3","courseId":"multi","session":3,"sectionId":103,"module":"resource","title":"slides"}

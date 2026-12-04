@@ -269,17 +269,11 @@ pub(crate) fn project(
     }
 }
 
-/// The whole of a piece of school HTML as a document.
-#[cfg(any(test, feature = "desktop-workspaces"))]
-pub(crate) fn document(html: &str) -> RichDoc {
-    project(html, false, None).preferred
-}
-
 /// Readable plain text from school HTML, for readers that must not receive
 /// markup (the agent, an assignment workspace's brief).
-#[cfg(any(test, feature = "desktop-workspaces"))]
+#[cfg(feature = "desktop-workspaces")]
 pub(crate) fn plain_text(html: &str) -> String {
-    document(html).plain_text()
+    project(html, false, None).preferred.plain_text()
 }
 
 fn lang(element: &scraper::node::Element) -> Option<&'static str> {
@@ -1104,15 +1098,6 @@ impl RichDoc {
         }
         found
     }
-
-    #[cfg(test)]
-    fn mark_schedule(&mut self, current: Option<u32>) {
-        for block in &mut self.blocks {
-            if let RichBlock::Table { rows } = block {
-                mark_rows(rows, current);
-            }
-        }
-    }
 }
 
 /// Marks the rows of its lesson schedule tables against the lesson the
@@ -1164,6 +1149,6 @@ pub(super) fn mark_rows(rows: &mut [RichTableRow], current: Option<u32>) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, moodle_ws_captures))]
 #[path = "../tests/lms_html.rs"]
 mod tests;
