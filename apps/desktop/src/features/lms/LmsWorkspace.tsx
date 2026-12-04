@@ -59,7 +59,8 @@ const FilePopover = lazy(() =>
 );
 
 export type CourseEntry = {
-  term?: string;
+  /** Null opens the all-quarter archive. Omitted uses the course’s own quarter. */
+  term?: string | null;
   courseId: string;
   request: number;
   date?: string;

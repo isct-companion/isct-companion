@@ -901,13 +901,25 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     let board = |data: &Value| assignment_board(data, now, None).unwrap();
     let before = board(&data);
     assert!(assignment_ids(&before.today.due_this_week).contains(&"next-report"));
-    assert!(!assignment_ids(&before.hand_in.due_this_week).contains(&"next-report"));
+    assert_eq!(assignment_ids(&before.hand_in.due_this_week), ["soon"]);
+    assert!(!assignment_ids(&before.hand_in.undated).contains(&"undated"));
     data["currentTerm"] = json!("2026-2Q");
     let next = board(&data);
-    assert_eq!(assignment_ids(&next.today.due_this_week), ["soon", "next-report"]);
+    assert_eq!(
+        assignment_ids(&next.today.due_this_week),
+        ["soon", "next-report"]
+    );
     assert_eq!(assignment_ids(&next.hand_in.due_this_week), ["next-report"]);
     let current = assignment_board(&data, now, Some("2026-2Q".into())).unwrap();
-    assert_eq!(assignment_ids(&current.record.due_this_week), ["next-report"]);
+    assert_eq!(
+        assignment_ids(&current.record.due_this_week),
+        ["next-report"]
+    );
+    let school = SchoolReads::fixture(&data);
+    let search = |term| super::search::lecture_search(&data, &school, term, "Soon").assignment_ids;
+    assert_eq!(search(None), ["soon"]);
+    assert_eq!(search(Some("2026-1Q")), ["soon"]);
+    assert!(search(Some("2026-2Q")).is_empty());
     let report = data["assignments"]
         .as_array()
         .unwrap()
@@ -923,15 +935,20 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     data["assignments"][report]["pinned"] = json!(true);
     let after = now + chrono::Duration::days(15);
     assert!(
-        assignment_ids(&assignment_board(&data, after, None).unwrap().today.pinned).contains(&"soon")
+        assignment_ids(&assignment_board(&data, after, None).unwrap().today.pinned)
+            .contains(&"soon")
     );
     data["assignments"][report]["pinned"] = json!(false);
     let unpinned = assignment_board(&data, after, None).unwrap();
-    assert!(!unpinned.today.into_open().any(|row| row.assignment_id == "soon"));
+    assert!(!unpinned
+        .today
+        .into_open()
+        .any(|row| row.assignment_id == "soon"));
     data["assignments"][report]["pinned"] = json!(true);
     data["assignments"][report]["submission"] = json!("submitted");
     assert!(
-        !assignment_ids(&assignment_board(&data, after, None).unwrap().today.pinned).contains(&"soon")
+        !assignment_ids(&assignment_board(&data, after, None).unwrap().today.pinned)
+            .contains(&"soon")
     );
     let original = assignment_board(&data, after, Some("2026-1Q".into())).unwrap();
     assert!(original

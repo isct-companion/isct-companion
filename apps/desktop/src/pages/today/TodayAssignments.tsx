@@ -29,7 +29,7 @@ export function TodayAssignments({
 }) {
   const groups = taskView?.today;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const pendingCount = groups
+  const assignmentCount = groups
     ? Object.values(groups).reduce((count, ids) => count + ids.length, 0)
     : 0;
   const row = (assignment: Assignment) => {
@@ -79,11 +79,7 @@ export function TodayAssignments({
     >
       <header>
         <h2>{t("common.assignments")}</h2>
-        <span>
-          {pendingCount
-            ? t("today.countActive", { count: pendingCount })
-            : t("today.allClear")}
-        </span>
+        <span>{assignmentCount || t("today.allClear")}</span>
         {openAssignments && (
           <UiButton className="textButton" onClick={openAssignments}>
             {t("common.allAssignments")} →

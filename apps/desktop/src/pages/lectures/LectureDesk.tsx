@@ -80,7 +80,11 @@ function LectureDeskBody({
   term: TermId;
   entry: CourseEntry | null;
   examEntry: { key: string; term: TermId; request: number } | null;
-  select: (courseId: string, assignmentId?: string, term?: TermId) => void;
+  select: (
+    courseId: string,
+    assignmentId?: string,
+    term?: TermId | null,
+  ) => void;
   selectExam: (key: string, term: string) => void;
   active: boolean;
   renderWorkspace: (
@@ -115,7 +119,7 @@ function LectureDeskBody({
     setFloating(false);
     setQuery("");
     chosenHere.current = true;
-    select(courseId, assignmentId, allAssignments ? undefined : shownTerm);
+    select(courseId, assignmentId, allAssignments ? null : shownTerm);
   };
 
   // The quarter shown here is browsed on its own; it starts at the current one.
@@ -158,14 +162,13 @@ function LectureDeskBody({
   // Only a new navigation selects its mode and quarter.
   useEntrance(entry?.request, () => {
     if (!entry) return;
-    const fromList = takeChoice();
-    if (fromList) setEntering(entry.courseId);
-    else setAllQuarters(false);
+    if (takeChoice()) setEntering(entry.courseId);
+    setAllQuarters(entry.term === null);
     setMode(entry.assignmentId ? "assignments" : "lectures");
     setQuery("");
     const course = data.courses.find((course) => course.id === entry.courseId);
     const target = entry.term ?? course?.termId;
-    if (target && !(fromList && allAssignments)) setShownTerm(target as TermId);
+    if (entry.term !== null && target) setShownTerm(target as TermId);
   });
   useEntrance(examEntry?.request, () => {
     if (!examEntry) return;
