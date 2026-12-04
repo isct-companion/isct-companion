@@ -897,7 +897,10 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         .as_array_mut()
         .unwrap()
         .push(json!({"id":"next","termId":"2026-2Q"}));
-    data["assignments"].as_array_mut().unwrap().push(json!({"id":"next-report","courseId":"next","dueAt":"2026-04-14T12:00:00+09:00","sourceUrl":"https://lms.s.isct.ac.jp/"}));
+    data["assignments"].as_array_mut().unwrap().push(json!({
+        "id": "next-report", "courseId": "next", "title": "Field report",
+        "dueAt": "2026-04-14T12:00:00+09:00", "sourceUrl": "https://lms.s.isct.ac.jp/"
+    }));
     let board = |data: &Value| assignment_board(data, now, None).unwrap();
     let before = board(&data);
     assert!(assignment_ids(&before.today.due_this_week).contains(&"next-report"));
@@ -916,10 +919,12 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         ["next-report"]
     );
     let school = SchoolReads::fixture(&data);
-    let search = |term| super::search::lecture_search(&data, &school, term, "Soon").assignment_ids;
-    assert_eq!(search(None), ["soon"]);
-    assert_eq!(search(Some("2026-1Q")), ["soon"]);
-    assert!(search(Some("2026-2Q")).is_empty());
+    let search =
+        |term, query| super::search::lecture_search(&data, &school, term, query).assignment_ids;
+    assert_eq!(search(Some("2026-2Q"), "Field report"), ["next-report"]);
+    assert!(search(Some("2026-1Q"), "Field report").is_empty());
+    assert_eq!(search(None, "Unlinked"), ["orphan"]);
+    assert!(search(Some("2026-2Q"), "Unlinked").is_empty());
     let report = data["assignments"]
         .as_array()
         .unwrap()
