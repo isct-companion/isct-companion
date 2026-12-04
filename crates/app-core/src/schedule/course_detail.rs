@@ -1,8 +1,8 @@
+use super::lms_reader::LocalizedReaderDoc;
 use super::tasks::{
     assignment_state, deadline_view, hand_in_availability, AssignmentState, HandInAvailability,
     TaskDeadlineView,
 };
-use super::lms_html::LocalizedRichDoc;
 use super::{array, text, ExamView, SchoolReads};
 use crate::course_materials::CourseKey;
 use crate::locale::ContentLanguage;
@@ -212,7 +212,7 @@ pub struct AssignmentDetail {
     pub source_url: Option<String>,
     /// The description as LMS shows it, without Moodle's own date lines,
     /// which the page states already.
-    pub body: LocalizedRichDoc,
+    pub body: LocalizedReaderDoc,
     /// Notes the assignment row carries besides the LMS text.
     pub details: String,
     /// The LMS files the description links (`pluginfile.php`), once each,
@@ -270,7 +270,7 @@ pub(crate) fn assignment_detail(
         grade: owned("grade"),
         source_url: owned("sourceUrl"),
         attachments,
-        body,
+        body: body.into(),
         details: text(assignment, "details").unwrap_or_default().into(),
     })
 }

@@ -486,15 +486,21 @@ pub fn apply_lms_course(
         let body = cm
             .get("bodyHtml")
             .or_else(|| previous.as_ref().and_then(|v| v.get("bodyHtml")));
+        let posts = cm
+            .get("forumPosts")
+            .or_else(|| previous.as_ref().and_then(|v| v.get("forumPosts")));
         let resource_url = cm
             .get("resourceUrl")
             .or_else(|| previous.as_ref().and_then(|v| v.get("resourceUrl")));
         // A folder's files come from opening it, not from the crawl; keep them.
         let folder_files = previous.as_ref().and_then(|v| v.get("folderFiles"));
-        let item = json!({"id":item_id,"sourceKey":format!("lms:default:material:{cmid}"),"kind":"material","courseId":linked,"cmid":cmid,"lmsCourseId":course_id,"sectionNumber":section.1,
+        let mut item = json!({"id":item_id,"sourceKey":format!("lms:default:material:{cmid}"),"kind":"material","courseId":linked,"cmid":cmid,"lmsCourseId":course_id,"sectionNumber":section.1,
             "sectionId":id_of(cm.get("sectionid")),"bodyHtml":body,"resourceUrl":resource_url,"folderFiles":folder_files,"sectionTitle":section.0,"module":module,"name":name,
             "session":section.1,"title":name,"type":"link","url":url,"modified":cm.get("modified"),
             "visible":cm.get("visible").and_then(Value::as_bool).unwrap_or(false) && cm.get("uservisible").and_then(Value::as_bool).unwrap_or(false)});
+        if let Some(posts) = posts {
+            item["forumPosts"] = posts.clone();
+        }
         changed += usize::from(upsert_versioned(tx, "lms_items", &item_id, &item)?);
         if matches!(module, "assign" | "quiz") {
             let row = match Assignment::load(tx, cmid)? {

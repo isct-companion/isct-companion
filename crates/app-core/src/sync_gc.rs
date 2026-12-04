@@ -148,7 +148,7 @@ fn strip_course(connection: &Connection, lms_id: i64, now: DateTime<Utc>) -> Res
         lms_id,
     )? {
         let mut stripped = false;
-        for field in ["bodyHtml", "resourceUrl", "folderFiles"] {
+        for field in ["bodyHtml", "forumPosts", "resourceUrl", "folderFiles"] {
             if let Some(slot) = value.get_mut(field).filter(|slot| !slot.is_null()) {
                 *slot = Value::Null;
                 stripped = true;

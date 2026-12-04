@@ -1,8 +1,5 @@
-//! Teacher HTML from LMS (lesson summaries, pages, labels, assignment bodies,
-//! announcements) parsed once into a typed rich-text document that every
-//! shell renders with its own native text: no shell parses HTML. The
-//! document is flat (blocks of styled spans; tables of rows of cells), so it
-//! crosses UniFFI and ts-rs as plain records.
+//! Parse teacher HTML into the block and span representation used by Core.
+//! `lms_reader` projects it into the document that crosses the shell boundary.
 //!
 //! Only an inert subset survives: no scripts, forms, styles or Moodle's own
 //! controls; links only over https; pictures become links to themselves,
@@ -35,10 +32,11 @@ const ACTIVITY_DATES: &str =
     r#"[data-region="activity-dates"], .activity-dates, [data-region="activity-information"]"#;
 
 /// Elements that start and end a block of text.
-const BLOCKS: [&str; 26] = [
+const BLOCKS: [&str; 27] = [
     "p",
     "div",
     "section",
+    "article",
     "header",
     "footer",
     "main",
@@ -68,48 +66,34 @@ const BLOCKS: [&str; 26] = [
 /// still reads as a note on the file.
 const FILE_NOTE_MAX: usize = 40;
 
-/// Characters of an announcement shown before it is opened.
-const EXCERPT_MAX: usize = 140;
-
 fn false_value(value: &bool) -> bool {
     !*value
 }
 
-/// One body of teacher text.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct RichDoc {
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum LineStyle {
+    Paragraph,
+    Heading { level: u32 },
+    ListItem { depth: u32, number: Option<u32> },
+    Quote,
+    Code,
+}
+
+/// One body of teacher text.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct RichDoc {
     pub blocks: Vec<RichBlock>,
 }
 
 /// A block of the document, in reading order. Lists are flat: each item
 /// carries its depth and, in an ordered list, its number.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum RichBlock {
-    Paragraph {
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum RichBlock {
+    Line {
+        style: LineStyle,
         spans: Vec<RichSpan>,
-    },
-    /// 1 is the largest heading the text has (`h1`, `h2`), 4 the smallest.
-    Heading {
-        level: u32,
-        spans: Vec<RichSpan>,
-    },
-    ListItem {
-        /// 1 for a top-level item.
-        depth: u32,
-        /// The item's number in an ordered list; `None` in a bulleted one.
-        number: Option<u32>,
-        spans: Vec<RichSpan>,
-    },
-    Quote {
-        spans: Vec<RichSpan>,
-    },
-    /// Preformatted text, its whitespace kept.
-    Code {
-        text: String,
     },
     Rule,
     Table {
@@ -119,20 +103,6 @@ pub enum RichBlock {
     /// files), which shells show as file rows or cards.
     Files {
         files: Vec<RichFile>,
-    },
-    /// The start of one forum post; the blocks up to the next post are its
-    /// text.
-    Announcement {
-        id: String,
-        /// The discussion on LMS.
-        #[serde(rename = "sourceUrl")]
-        source_url: Option<String>,
-        title: String,
-        /// RFC 3339, from the post's date line.
-        #[serde(rename = "postedAt")]
-        posted_at: Option<String>,
-        /// The start of the post's text, on one line.
-        excerpt: String,
     },
 }
 
@@ -229,23 +199,13 @@ pub struct RichFile {
 
 /// The text as the reader asked for it and, when filtering to one language
 /// changed what the reader sees, the text as LMS has it.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct LocalizedRichDoc {
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct LocalizedRichDoc {
     pub preferred: RichDoc,
     pub original: Option<RichDoc>,
 }
 
 impl LocalizedRichDoc {
-    /// Schedule tables of both documents marked against `current`.
-    pub(crate) fn mark_schedule(&mut self, current: Option<u32>) {
-        self.preferred.mark_schedule(current);
-        if let Some(original) = &mut self.original {
-            original.mark_schedule(current);
-        }
-    }
-
     /// The text as LMS has it.
     pub(crate) fn source(&self) -> &RichDoc {
         self.original.as_ref().unwrap_or(&self.preferred)
@@ -317,7 +277,7 @@ pub(crate) fn document(html: &str) -> RichDoc {
 
 /// Readable plain text from school HTML, for readers that must not receive
 /// markup (the agent, an assignment workspace's brief).
-#[cfg(feature = "desktop-workspaces")]
+#[cfg(any(test, feature = "desktop-workspaces"))]
 pub(crate) fn plain_text(html: &str) -> String {
     document(html).plain_text()
 }
@@ -333,20 +293,18 @@ fn lang(element: &scraper::node::Element) -> Option<&'static str> {
     None
 }
 
-/// Each forum post can stand on its own in the reader. Elsewhere the whole
-/// fragment is one document. A nested marker overrides its enclosing one.
+/// Each call reads one teacher body. A nested language marker overrides its parent.
 fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> HashSet<NodeId> {
     let root = page.root_element();
     // An absent parent entry means the parent was removed by sanitization.
-    let mut context = HashMap::from([(root.id(), (None, root.id()))]);
+    let mut context = HashMap::from([(root.id(), None)]);
     let mut opposite = Vec::new();
-    let mut preferred_groups = HashSet::new();
     let mut preferred_ancestors = HashSet::new();
     for node in root.descendants() {
         if dropped.contains(&node.id()) {
             continue;
         }
-        let Some((mut effective, mut group)) = node
+        let Some(mut effective) = node
             .parent()
             .and_then(|parent| context.get(&parent.id()).copied())
         else {
@@ -354,13 +312,10 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
         };
         if let Node::Element(tag) = node.value() {
             effective = lang(tag).or(effective);
-            if tag.name() == "article" {
-                group = node.id();
-            }
         }
-        context.insert(node.id(), (effective, group));
+        context.insert(node.id(), effective);
         match effective {
-            Some(code) if code != preferred => opposite.push((node.id(), group)),
+            Some(code) if code != preferred => opposite.push(node.id()),
             Some(_) => {
                 let visible = match node.value() {
                     Node::Text(text) => !text.trim().is_empty(),
@@ -371,7 +326,6 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
                     _ => false,
                 };
                 if visible {
-                    preferred_groups.insert(group);
                     for element in std::iter::once(node).chain(node.ancestors()) {
                         if !preferred_ancestors.insert(element.id()) {
                             break;
@@ -382,12 +336,12 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
             None => {}
         }
     }
+    if preferred_ancestors.is_empty() {
+        return HashSet::new();
+    }
     opposite
         .into_iter()
-        .filter_map(|(node, group)| {
-            (preferred_groups.contains(&group) && !preferred_ancestors.contains(&node))
-                .then_some(node)
-        })
+        .filter(|node| !preferred_ancestors.contains(node))
         .collect()
 }
 
@@ -418,28 +372,6 @@ fn file_name(url: &url::Url) -> Option<String> {
                 .into_owned()
         })
         .filter(|name| !name.is_empty())
-}
-
-/// The post date Moodle prints (`2026年 4月 13日 10:00`, Japan time) as
-/// RFC 3339.
-fn posted_at(label: &str) -> Option<String> {
-    static DATE: LazyLock<Result<Regex, regex::Error>> = LazyLock::new(|| {
-        Regex::new(r"(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日.*?(\d{1,2}):(\d{2})")
-    });
-    let parts = DATE.as_ref().ok()?.captures(label)?;
-    let number = |index| parts.get(index)?.as_str().parse::<u32>().ok();
-    let date = chrono::NaiveDate::from_ymd_opt(
-        parts.get(1)?.as_str().parse().ok()?,
-        number(2)?,
-        number(3)?,
-    )?;
-    let time = date.and_hms_opt(number(4)?, number(5)?, 0)?;
-    let jst = chrono::FixedOffset::east_opt(9 * 3600)?;
-    Some(
-        time.and_local_timezone(jst)
-            .single()?
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
-    )
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -476,8 +408,6 @@ struct Builder<'a> {
     link: Option<RichLink>,
     contexts: Vec<Context>,
     lists: Vec<List>,
-    /// Forum post titles and dates, which their announcement block carries.
-    taken: HashSet<NodeId>,
     /// The next text starts a span of its own: a link begins or ends, so
     /// two links to one file stay two.
     split: bool,
@@ -487,32 +417,9 @@ fn build(page: &Html, skip: &HashSet<NodeId>) -> RichDoc {
     let mut builder = Builder::new(skip);
     builder.children(*page.root_element());
     builder.flush();
-    let mut blocks = builder.blocks;
-    // Each post's excerpt, from the blocks up to the next post.
-    for index in 0..blocks.len() {
-        if !matches!(blocks[index], RichBlock::Announcement { .. }) {
-            continue;
-        }
-        let end = blocks[index + 1..]
-            .iter()
-            .position(|block| matches!(block, RichBlock::Announcement { .. }))
-            .map_or(blocks.len(), |offset| index + 1 + offset);
-        let text = RichDoc {
-            blocks: blocks[index + 1..end].to_vec(),
-        }
-        .plain_text();
-        let line: String = text
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(EXCERPT_MAX)
-            .collect();
-        if let RichBlock::Announcement { excerpt, .. } = &mut blocks[index] {
-            *excerpt = line;
-        }
+    RichDoc {
+        blocks: builder.blocks,
     }
-    RichDoc { blocks }
 }
 
 impl<'a> Builder<'a> {
@@ -525,7 +432,6 @@ impl<'a> Builder<'a> {
             link: None,
             contexts: Vec::new(),
             lists: Vec::new(),
-            taken: HashSet::new(),
             split: false,
         }
     }
@@ -537,7 +443,7 @@ impl<'a> Builder<'a> {
     }
 
     fn node(&mut self, node: NodeRef<'_, Node>) {
-        if self.skip.contains(&node.id()) || self.taken.contains(&node.id()) {
+        if self.skip.contains(&node.id()) {
             return;
         }
         match node.value() {
@@ -568,7 +474,7 @@ impl<'a> Builder<'a> {
             "blockquote" => self.within(node, Context::Quote),
             "pre" => self.within(node, Context::Pre),
             "table" => self.table(node),
-            "article" => self.announcement(node, element),
+
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 let level = name[1..].parse::<u32>().unwrap_or(2);
                 self.within(node, Context::Heading(level.clamp(2, 5) - 1));
@@ -619,7 +525,10 @@ impl<'a> Builder<'a> {
         if let Some(last) = self.line.last_mut().filter(|last| {
             !split
                 && last.link == self.link
-                && last.link.as_ref().is_none_or(|link| link.kind != RichLinkKind::Image)
+                && last
+                    .link
+                    .as_ref()
+                    .is_none_or(|link| link.kind != RichLinkKind::Image)
                 && Style {
                     bold: last.bold,
                     italic: last.italic,
@@ -764,46 +673,6 @@ impl<'a> Builder<'a> {
         );
     }
 
-    /// A forum post: its title (`h5`) and date (`time`) head it as an
-    /// announcement block, its text follows.
-    fn announcement(&mut self, node: NodeRef<'_, Node>, element: &scraper::node::Element) {
-        self.flush();
-        let first = |tag: &str| {
-            node.descendants().find(|child| {
-                !self.skip.contains(&child.id())
-                    && matches!(child.value(), Node::Element(element) if element.name() == tag)
-            })
-        };
-        let text_of = |found: Option<NodeRef<'_, Node>>| {
-            found
-                .map(|found| {
-                    found
-                        .descendants()
-                        .filter_map(|child| child.value().as_text().map(|text| &**text))
-                        .collect::<String>()
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .unwrap_or_default()
-        };
-        let title = first("h5");
-        let time = first("time");
-        let index = self.blocks.len();
-        self.blocks.push(RichBlock::Announcement {
-            id: element
-                .attr("id")
-                .map_or_else(|| index.to_string(), str::to_owned),
-            source_url: safe_url(element.attr("data-source-url")).map(Into::into),
-            title: text_of(title),
-            posted_at: posted_at(&text_of(time)),
-            excerpt: String::new(),
-        });
-        self.taken.extend(title.into_iter().chain(time).map(|found| found.id()));
-        self.children(node);
-        self.flush();
-    }
-
     fn table(&mut self, node: NodeRef<'_, Node>) {
         self.flush();
         let mut rows = Vec::new();
@@ -833,8 +702,7 @@ impl<'a> Builder<'a> {
                             let Node::Element(element) = cell.value() else {
                                 return None;
                             };
-                            matches!(element.name(), "td" | "th")
-                                .then(|| self.cell(cell, element))
+                            matches!(element.name(), "td" | "th").then(|| self.cell(cell, element))
                         })
                         .collect();
                     if !cells.is_empty() {
@@ -853,15 +721,7 @@ impl<'a> Builder<'a> {
         let mut spans: Vec<RichSpan> = Vec::new();
         for block in inner.blocks {
             let more: Vec<RichSpan> = match block {
-                RichBlock::Paragraph { spans }
-                | RichBlock::Heading { spans, .. }
-                | RichBlock::ListItem { spans, .. }
-                | RichBlock::Quote { spans } => spans,
-                RichBlock::Code { text } => vec![RichSpan {
-                    text,
-                    code: true,
-                    ..RichSpan::default()
-                }],
+                RichBlock::Line { spans, .. } => spans,
                 RichBlock::Table { rows } => rows
                     .into_iter()
                     .flat_map(|row| row.cells)
@@ -885,7 +745,7 @@ impl<'a> Builder<'a> {
                         ..RichSpan::default()
                     })
                     .collect(),
-                RichBlock::Rule | RichBlock::Announcement { .. } => Vec::new(),
+                RichBlock::Rule => Vec::new(),
             };
             if more.is_empty() {
                 continue;
@@ -922,7 +782,14 @@ impl<'a> Builder<'a> {
             let text: String = spans.iter().map(|span| span.text.as_str()).collect();
             let text = text.trim_matches('\n').trim_end().to_owned();
             if !text.trim().is_empty() {
-                self.blocks.push(RichBlock::Code { text });
+                self.blocks.push(RichBlock::Line {
+                    style: LineStyle::Code,
+                    spans: vec![RichSpan {
+                        text,
+                        code: true,
+                        ..Default::default()
+                    }],
+                });
             }
             return;
         }
@@ -930,27 +797,23 @@ impl<'a> Builder<'a> {
         if spans.is_empty() {
             return;
         }
-        let block = match self.contexts.last_mut() {
-            Some(Context::Heading(level)) => RichBlock::Heading {
-                level: *level,
-                spans,
-            },
+        let style = match self.contexts.last_mut() {
+            Some(Context::Heading(level)) => LineStyle::Heading { level: *level },
             Some(Context::Item {
                 depth,
                 number,
                 started,
             }) if !*started => {
                 *started = true;
-                RichBlock::ListItem {
+                LineStyle::ListItem {
                     depth: *depth,
                     number: *number,
-                    spans,
                 }
             }
-            Some(Context::Quote) => RichBlock::Quote { spans },
-            _ => RichBlock::Paragraph { spans },
+            Some(Context::Quote) => LineStyle::Quote,
+            _ => LineStyle::Paragraph,
         };
-        self.blocks.push(block);
+        self.blocks.push(RichBlock::Line { style, spans });
     }
 }
 
@@ -1002,10 +865,12 @@ fn files_of(blocks: &[RichBlock], depth: u32) -> Option<Vec<RichFile>> {
     blocks
         .iter()
         .map(|block| {
-            let RichBlock::ListItem {
-                depth: item_depth,
+            let RichBlock::Line {
+                style:
+                    LineStyle::ListItem {
+                        depth: item_depth, ..
+                    },
                 spans,
-                ..
             } = block
             else {
                 return None;
@@ -1060,41 +925,29 @@ fn spans_text(spans: &[RichSpan]) -> String {
 }
 
 impl RichDoc {
-    pub fn is_empty(&self) -> bool {
-        self.blocks.is_empty()
-    }
-
     /// Every run of text, table cells included.
     fn spans(&self) -> impl Iterator<Item = &RichSpan> {
-        self.blocks.iter().flat_map(|block| -> Box<dyn Iterator<Item = &RichSpan> + '_> {
-            match block {
-                RichBlock::Paragraph { spans }
-                | RichBlock::Heading { spans, .. }
-                | RichBlock::ListItem { spans, .. }
-                | RichBlock::Quote { spans } => Box::new(spans.iter()),
-                RichBlock::Table { rows } => Box::new(
-                    rows.iter()
-                        .flat_map(|row| row.cells.iter())
-                        .flat_map(|cell| cell.spans.iter()),
-                ),
-                RichBlock::Code { .. }
-                | RichBlock::Rule
-                | RichBlock::Files { .. }
-                | RichBlock::Announcement { .. } => Box::new(std::iter::empty()),
-            }
-        })
+        self.blocks
+            .iter()
+            .flat_map(|block| -> Box<dyn Iterator<Item = &RichSpan> + '_> {
+                match block {
+                    RichBlock::Line { spans, .. } => Box::new(spans.iter()),
+                    RichBlock::Table { rows } => Box::new(
+                        rows.iter()
+                            .flat_map(|row| row.cells.iter())
+                            .flat_map(|cell| cell.spans.iter()),
+                    ),
+                    RichBlock::Rule | RichBlock::Files { .. } => Box::new(std::iter::empty()),
+                }
+            })
     }
 
     /// Each block's text: a list item with its marker, a table row by row,
     /// a file list file by file.
     fn block_lines(block: &RichBlock) -> Option<String> {
         Some(match block {
-            RichBlock::Paragraph { spans }
-            | RichBlock::Heading { spans, .. }
-            | RichBlock::Quote { spans } => spans_text(spans),
-            RichBlock::ListItem {
-                depth,
-                number,
+            RichBlock::Line {
+                style: LineStyle::ListItem { depth, number },
                 spans,
             } => format!(
                 "{}{} {}",
@@ -1102,7 +955,7 @@ impl RichDoc {
                 number.map_or_else(|| "-".to_owned(), |number| format!("{number}.")),
                 spans_text(spans)
             ),
-            RichBlock::Code { text } => text.clone(),
+            RichBlock::Line { spans, .. } => spans_text(spans),
             RichBlock::Rule => return None,
             RichBlock::Table { rows } => rows
                 .iter()
@@ -1123,24 +976,26 @@ impl RichDoc {
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
-            RichBlock::Announcement { title, .. } => title.clone(),
         })
     }
 
     /// The text without markup: blocks stand apart by a blank line, list
     /// items and files one per line.
-    pub fn plain_text(&self) -> String {
+    #[cfg(any(test, feature = "desktop-workspaces"))]
+    pub(crate) fn plain_text(&self) -> String {
         let listed = |block: &RichBlock| {
             matches!(
                 block,
-                RichBlock::ListItem { .. } | RichBlock::Files { .. }
+                RichBlock::Line {
+                    style: LineStyle::ListItem { .. },
+                    ..
+                } | RichBlock::Files { .. }
             )
         };
         let mut out = String::new();
         let mut previous: Option<&RichBlock> = None;
         for block in &self.blocks {
-            let Some(text) = Self::block_lines(block).filter(|text| !text.trim().is_empty())
-            else {
+            let Some(text) = Self::block_lines(block).filter(|text| !text.trim().is_empty()) else {
                 continue;
             };
             if let Some(previous) = previous {
@@ -1165,7 +1020,10 @@ impl RichDoc {
             .blocks
             .iter()
             .filter_map(|block| match block {
-                RichBlock::ListItem { spans, .. } => Some(spans_text(spans)),
+                RichBlock::Line {
+                    spans,
+                    style: LineStyle::ListItem { .. },
+                } => Some(spans_text(spans)),
                 RichBlock::Table { rows } => rows.first().map(|row| {
                     row.cells
                         .iter()
@@ -1201,7 +1059,10 @@ impl RichDoc {
         self.blocks.iter().all(|block| {
             !matches!(
                 block,
-                RichBlock::Code { .. } | RichBlock::Files { .. } | RichBlock::Announcement { .. }
+                RichBlock::Line {
+                    style: LineStyle::Code,
+                    ..
+                } | RichBlock::Files { .. }
             )
         }) && self.spans().any(picture)
             && self
@@ -1220,12 +1081,14 @@ impl RichDoc {
                     .filter(|link| link.kind == RichLinkKind::File)
                     .map(|link| (link.url.as_str(), span.text.trim()))
             })
-            .chain(self.blocks.iter().flat_map(|block| match block {
-                RichBlock::Files { files } => files
-                    .iter()
-                    .map(|file| (file.url.as_str(), file.name.as_str()))
-                    .collect(),
-                _ => Vec::new(),
+            .chain(self.blocks.iter().flat_map(|block| {
+                match block {
+                    RichBlock::Files { files } => files
+                        .iter()
+                        .map(|file| (file.url.as_str(), file.name.as_str()))
+                        .collect(),
+                    _ => Vec::new(),
+                }
             }));
         for (url, label) in links {
             if found.iter().any(|(_, known)| known == url) {
@@ -1242,55 +1105,62 @@ impl RichDoc {
         found
     }
 
-    /// Marks the rows of its lesson schedule tables against the lesson the
-    /// course is at (`current`): earlier rows past, its row now, cancelled
-    /// rows off. A table qualifies when at least two of its rows start a
-    /// cell with a lesson number (1回目, 第2回, 3).
-    pub(crate) fn mark_schedule(&mut self, current: Option<u32>) {
-        static NUMBER: LazyLock<Result<Regex, regex::Error>> =
-            LazyLock::new(|| Regex::new(r"^(?:第\s*)?(\d{1,2})\s*(?:回目?|$)"));
-        static CANCELLED: LazyLock<Result<Regex, regex::Error>> =
-            LazyLock::new(|| Regex::new(r"(?i)休講|cancell?ed|no class"));
-        let (Some(current), Ok(number), Ok(cancelled)) =
-            (current, NUMBER.as_ref(), CANCELLED.as_ref())
-        else {
-            return;
-        };
+    #[cfg(test)]
+    fn mark_schedule(&mut self, current: Option<u32>) {
         for block in &mut self.blocks {
-            let RichBlock::Table { rows } = block else {
-                continue;
-            };
-            let numbered: Vec<Option<u32>> = rows
-                .iter()
-                .map(|row| {
-                    row.cells.iter().find_map(|cell| {
-                        let text: String = spans_text(&cell.spans).nfkc().collect();
-                        number.captures(text.trim())?.get(1)?.as_str().parse().ok()
-                    })
-                })
-                .collect();
-            if numbered.iter().flatten().count() < 2 {
-                continue;
-            }
-            let now = numbered.iter().position(|n| *n == Some(current));
-            for (index, (row, number)) in rows.iter_mut().zip(&numbered).enumerate() {
-                let text: String = row.cells.iter().map(|cell| spans_text(&cell.spans)).collect();
-                let off = cancelled.is_match(&text);
-                let before = match now {
-                    Some(now) => index < now,
-                    None => number.is_some_and(|n| n < current),
-                };
-                row.mark = if *number == Some(current) {
-                    Some(RichRowMark::Now)
-                } else if off {
-                    Some(RichRowMark::Off)
-                } else if before && number.is_some() {
-                    Some(RichRowMark::Past)
-                } else {
-                    None
-                };
+            if let RichBlock::Table { rows } = block {
+                mark_rows(rows, current);
             }
         }
+    }
+}
+
+/// Marks the rows of its lesson schedule tables against the lesson the
+/// course is at (`current`): earlier rows past, its row now, cancelled
+/// rows off. A table qualifies when at least two of its rows start a
+/// cell with a lesson number (1回目, 第2回, 3).
+pub(super) fn mark_rows(rows: &mut [RichTableRow], current: Option<u32>) {
+    static NUMBER: LazyLock<Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"^(?:第\s*)?(\d{1,2})\s*(?:回目?|$)"));
+    static CANCELLED: LazyLock<Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"(?i)休講|cancell?ed|no class"));
+    let (Some(current), Ok(number), Ok(cancelled)) = (current, NUMBER.as_ref(), CANCELLED.as_ref())
+    else {
+        return;
+    };
+    let numbered: Vec<Option<u32>> = rows
+        .iter()
+        .map(|row| {
+            row.cells.iter().find_map(|cell| {
+                let text: String = spans_text(&cell.spans).nfkc().collect();
+                number.captures(text.trim())?.get(1)?.as_str().parse().ok()
+            })
+        })
+        .collect();
+    if numbered.iter().flatten().count() < 2 {
+        return;
+    }
+    let now = numbered.iter().position(|n| *n == Some(current));
+    for (index, (row, number)) in rows.iter_mut().zip(&numbered).enumerate() {
+        let text: String = row
+            .cells
+            .iter()
+            .map(|cell| spans_text(&cell.spans))
+            .collect();
+        let off = cancelled.is_match(&text);
+        let before = match now {
+            Some(now) => index < now,
+            None => number.is_some_and(|n| n < current),
+        };
+        row.mark = if *number == Some(current) {
+            Some(RichRowMark::Now)
+        } else if off {
+            Some(RichRowMark::Off)
+        } else if before && number.is_some() {
+            Some(RichRowMark::Past)
+        } else {
+            None
+        };
     }
 }
 

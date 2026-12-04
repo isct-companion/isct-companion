@@ -7,8 +7,10 @@ import {
   type ReactNode,
 } from "react";
 import type {
-  RichBlock,
-  RichDoc,
+  ReaderBlock,
+  ReaderDoc,
+  LineStyle,
+  TextLine,
   RichFile,
   RichSpan,
 } from "../../generated/persistence";
@@ -235,7 +237,8 @@ function holdsBlock(spans: RichSpan[], context: Context) {
   );
 }
 
-type ListItem = Extract<RichBlock, { kind: "listItem" }>;
+type ListItem = Extract<LineStyle, { kind: "listItem" }> &
+  Pick<TextLine, "spans">;
 
 /** Consecutive list items as nested lists, by their depth. */
 function List({ items, context }: { items: ListItem[]; context: Context }) {
@@ -274,7 +277,10 @@ function Files({ files, context }: { files: RichFile[]; context: Context }) {
   );
 }
 
-function Block({ block, context }: { block: RichBlock; context: Context }) {
+type DisplayBlock =
+  | Exclude<ReaderBlock, { kind: "text" }>
+  | (Exclude<LineStyle, { kind: "listItem" }> & Pick<TextLine, "spans">);
+function Block({ block, context }: { block: DisplayBlock; context: Context }) {
   switch (block.kind) {
     case "paragraph": {
       const spans = <Spans spans={block.spans} context={context} />;
@@ -300,7 +306,7 @@ function Block({ block, context }: { block: RichBlock; context: Context }) {
         </blockquote>
       );
     case "code":
-      return <pre>{block.text}</pre>;
+      return <pre>{block.spans.map((s) => s.text).join("")}</pre>;
     case "rule":
       return <hr />;
     case "table":
@@ -335,15 +341,10 @@ function Block({ block, context }: { block: RichBlock; context: Context }) {
       );
     case "files":
       return <Files files={block.files} context={context} />;
-    // Lists render as runs (`RichContent`); posts are split into cards by
-    // the outline (`posts`).
-    case "listItem":
-    case "announcement":
-      return null;
   }
 }
 
-/** Teacher text as Core read it (`RichDoc`), as React elements. */
+/** Render the text blocks of a document or announcement. */
 export const RichContent = memo(function RichContent({
   doc,
   openLink,
@@ -351,25 +352,47 @@ export const RichContent = memo(function RichContent({
   folders,
 }: {
   files: FileAccess;
-  doc: RichDoc;
+  doc: Pick<ReaderDoc, "blocks">;
   openLink: OpenLink;
   folders?: LinkedFolders;
 }) {
   const context: Context = { files, openLink, folders };
-  const out: ReactNode[] = [];
-  const blocks = doc.blocks;
-  for (let index = 0; index < blocks.length; index++) {
-    const block = blocks[index];
-    if (block.kind !== "listItem") {
-      out.push(<Block key={index} block={block} context={context} />);
-      continue;
-    }
-    const items: ListItem[] = [];
-    let end = index;
-    while (end < blocks.length && blocks[end].kind === "listItem")
-      items.push(blocks[end++] as ListItem);
-    out.push(<List key={index} items={items} context={context} />);
-    index = end - 1;
-  }
-  return <div className="lmsRichContent">{out}</div>;
+  return (
+    <div className="lmsRichContent">
+      {doc.blocks.map((block, i) =>
+        block.kind === "text" ? (
+          <TextRun key={i} lines={block.lines} context={context} />
+        ) : (
+          <Block key={i} block={block} context={context} />
+        ),
+      )}
+    </div>
+  );
 });
+
+/** HTML lists need a list element around consecutive items. */
+function TextRun({ lines, context }: { lines: TextLine[]; context: Context }) {
+  const out: ReactNode[] = [];
+  let items: ListItem[] = [];
+  function closeList() {
+    if (items.length)
+      out.push(<List key={out.length} items={items} context={context} />);
+    items = [];
+  }
+  for (const { style, spans } of lines) {
+    if (style.kind === "listItem") {
+      items.push({ ...style, spans });
+    } else {
+      closeList();
+      out.push(
+        <Block
+          key={out.length}
+          block={{ ...style, spans }}
+          context={context}
+        />,
+      );
+    }
+  }
+  closeList();
+  return out;
+}

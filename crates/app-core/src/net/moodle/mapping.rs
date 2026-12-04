@@ -1,7 +1,7 @@
 //! Pure mapping from Moodle results to the raw per-key shapes that
 //! `adpt_isct::lms` validates. No I/O.
 use adpt_isct::lms::{id_of, is_lms_origin, read_timetable, LMS_PATH, LMS_WWWROOT};
-use chrono::{Datelike, FixedOffset, NaiveDate};
+use chrono::NaiveDate;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -478,55 +478,34 @@ pub(crate) fn quiz_state(cmid: u64, attempts: &Value, best: &Value, quiz: Option
     json!({"cmid": cmid, "submission": submission, "grade": grade})
 }
 
-/// A post date as Moodle's Japanese pages print it, which the desktop's
-/// announcement reader recognizes.
-pub(crate) fn jst_label(timestamp: i64) -> Option<String> {
-    let offset = FixedOffset::east_opt(9 * 3600)?;
-    let time = chrono::DateTime::from_timestamp(timestamp, 0)?.with_timezone(&offset);
-    Some(format!(
-        "{}年 {}月 {}日 {}",
-        time.year(),
-        time.month(),
-        time.day(),
-        time.format("%H:%M")
-    ))
-}
-
-/// One discussion of `mod_forum_get_forum_discussions` as the announcement
-/// article the forum page reader produced.
-pub(crate) fn forum_article(discussion: &Value) -> Option<String> {
+/// Preserve the REST post's identity and timestamp through the course cache.
+pub(crate) fn forum_post(discussion: &Value) -> Option<adpt_isct::lms::ForumPost> {
     let post = id_of(discussion.get("id"))?;
     let thread = id_of(discussion.get("discussion"))?;
-    let subject = ["subject", "name"]
+    let title = ["subject", "name"]
         .iter()
-        .find_map(|key| discussion.get(*key).and_then(Value::as_str))
-        .unwrap_or("");
-    let mut out = format!(
-        "<article id=\"announcement-p{post}\" data-source-url=\"{LMS_WWWROOT}/mod/forum/discuss.php?d={thread}\"><h5>"
-    );
-    escape_html(subject, &mut out);
-    out.push_str("</h5>");
-    if let Some(label) = ["created", "timemodified", "modified"]
+        .find_map(|key| discussion.get(*key)?.as_str())
+        .unwrap_or_default();
+    let posted_at = ["created", "timemodified", "modified"]
         .iter()
-        .find_map(|key| discussion.get(*key).and_then(Value::as_i64))
+        .find_map(|key| discussion.get(*key)?.as_i64())
         .filter(|time| *time > 0)
-        .and_then(jst_label)
-    {
-        out.push_str("<time>");
-        out.push_str(&label);
-        out.push_str("</time>");
-    }
-    out.push_str(&format!("<div id=\"post-content-{post}\">"));
-    out.push_str(&plain_html(
+        .and_then(|time| chrono::DateTime::from_timestamp(time, 0))
+        .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+    let mut body_html = plain_html(
         discussion
             .get("message")
             .and_then(Value::as_str)
-            .unwrap_or(""),
-    ));
-    out.push_str("</div>");
-    out.push_str(&attachment_links(discussion.get("attachments")));
-    out.push_str("</article>");
-    Some(out)
+            .unwrap_or_default(),
+    );
+    body_html.push_str(&attachment_links(discussion.get("attachments")));
+    Some(adpt_isct::lms::ForumPost {
+        id: format!("announcement-p{post}"),
+        title: title.to_owned(),
+        posted_at,
+        body_html,
+        source_url: format!("{LMS_WWWROOT}/mod/forum/discuss.php?d={thread}"),
+    })
 }
 
 /// Teacher text kept per course read: 100,000 characters per body and 3,000,000 in
@@ -543,15 +522,48 @@ impl BodyBudget {
         if *remaining == 0 {
             return None;
         }
-        let limit = (*remaining).min(100_000);
-        let end = text
-            .char_indices()
-            .nth(limit)
-            .map_or(text.len(), |(index, _)| index);
-        let body = &text[..end];
-        *remaining = remaining.saturating_sub(body.chars().count());
-        Some(body.to_string())
+        Some(take_chars(text, &mut remaining, 100_000))
     }
+
+    /// One forum shares the same per-module and per-read allowance as an ordinary body.
+    pub(crate) fn forum(
+        &self,
+        intro: &str,
+        posts: Vec<adpt_isct::lms::ForumPost>,
+    ) -> Option<(String, Vec<adpt_isct::lms::ForumPost>)> {
+        let mut remaining = self.0.lock().ok()?;
+        if *remaining == 0 {
+            return None;
+        }
+        let initial = (*remaining).min(100_000);
+        let mut left = initial;
+        let intro = take_chars(intro, &mut left, initial);
+        let mut kept = Vec::new();
+        for mut post in posts {
+            let metadata = post.id.len()
+                + post.source_url.len()
+                + post.title.chars().count()
+                + post.posted_at.as_deref().map_or(0, str::len);
+            if metadata > left {
+                break;
+            }
+            left -= metadata;
+            post.body_html = take_chars(&post.body_html, &mut left, initial);
+            kept.push(post);
+        }
+        *remaining -= initial - left;
+        Some((intro, kept))
+    }
+}
+
+fn take_chars(text: &str, remaining: &mut usize, limit: usize) -> String {
+    let end = text
+        .char_indices()
+        .nth(limit.min(*remaining))
+        .map_or(text.len(), |(index, _)| index);
+    let body = &text[..end];
+    *remaining -= body.chars().count();
+    body.to_owned()
 }
 
 #[cfg(test)]

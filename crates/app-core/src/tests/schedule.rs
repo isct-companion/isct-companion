@@ -1220,6 +1220,7 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
         DateTime::parse_from_rfc3339("2026-04-13T09:00:00+09:00").unwrap(),
     )
     .unwrap()
+    .unwrap()
     .lessons
     .iter()
     .flat_map(|lesson| &lesson.items)
@@ -3202,16 +3203,22 @@ fn assignment_detail_lists_each_lms_file_once_and_reads_the_content_language() {
     // The text reads as written; each link stays its own, and only LMS
     // files are file links.
     assert_eq!(
-        view.body.preferred.plain_text(),
+        view.body.preferred.text,
         "Write a parser & test it.\n\nSheetagainelsewhere"
     );
-    let kinds: Vec<_> = match &view.body.preferred.blocks[1] {
-        crate::schedule::lms_html::RichBlock::Paragraph { spans } => spans
-            .iter()
-            .map(|span| span.link.as_ref().unwrap().kind)
-            .collect(),
-        other => panic!("{other:?}"),
-    };
+    let kinds: Vec<_> = view
+        .body
+        .preferred
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            crate::schedule::lms_reader::ReaderBlock::Text { lines } => Some(lines),
+            _ => None,
+        })
+        .flatten()
+        .flat_map(|line| &line.spans)
+        .filter_map(|s| s.link.as_ref().map(|l| l.kind))
+        .collect();
     use crate::schedule::lms_html::RichLinkKind::{File, Page};
     assert_eq!(kinds, [File, File, Page]);
     // One entry per LMS file, named by its decoded file name.
@@ -3253,11 +3260,8 @@ fn assignment_detail_lists_each_lms_file_once_and_reads_the_content_language() {
         localized["settings"] =
             json!({"locale":"en","contentLanguage":language,"lmsBilingualFilter":true});
         let view = assignment_detail(&localized, "a", now).unwrap();
-        assert_eq!(view.body.preferred.plain_text(), preferred);
-        assert_eq!(
-            view.body.original.unwrap().plain_text(),
-            "日本語\n\nEnglish"
-        );
+        assert_eq!(view.body.preferred.text, preferred);
+        assert_eq!(view.body.original.unwrap().text, "日本語\n\nEnglish");
     }
 }
 
@@ -3278,7 +3282,9 @@ fn a_lesson_mark_decides_where_the_course_is() {
     marked["materials"] = json!([
         {"id":"s3","courseId":"multi","session":3,"sectionId":103,"module":"resource","title":"slides"}
     ]);
-    let view = course_content(&marked, &SchoolReads::fixture(&marked), "multi", now).unwrap();
+    let view = course_content(&marked, &SchoolReads::fixture(&marked), "multi", now)
+        .unwrap()
+        .unwrap();
     assert_eq!(view.class_at.as_deref(), Some("2026-12-07T08:50:00+09:00"));
     assert_eq!(view.current_section, Some(3));
     assert_eq!(view.lessons[0].section_id, Some(101));
@@ -3292,6 +3298,7 @@ fn a_lesson_mark_decides_where_the_course_is() {
     assert_eq!(
         course_content(&marked, &SchoolReads::fixture(&marked), "multi", now)
             .unwrap()
+            .unwrap()
             .current_section,
         Some(1)
     );
@@ -3299,6 +3306,7 @@ fn a_lesson_mark_decides_where_the_course_is() {
         json!("2026-11-16T08:50:00+09:00");
     assert_eq!(
         course_content(&marked, &SchoolReads::fixture(&marked), "multi", now)
+            .unwrap()
             .unwrap()
             .current_section,
         Some(2)

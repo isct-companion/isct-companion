@@ -88,6 +88,18 @@ pub struct LmsDeadlines {
     pub dated_events: Vec<Value>,
 }
 
+/// Forum metadata comes directly from the transport. Only the teacher's body is HTML.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ForumPost {
+    pub id: String,
+    pub title: String,
+    pub source_url: String,
+    pub posted_at: Option<String>,
+    pub body_html: String,
+}
+
 /// `lms.course/{id}`: the course's whole outline. `modules` is the complete
 /// inventory of its modules; one that is absent was removed.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -467,6 +479,15 @@ pub fn validate_course(course_id: u64, state: Value) -> Result<LmsCourseContent,
     for cm in listed {
         if !valid_cm(cm) {
             return Err("LMS course outline has an invalid module".into());
+        }
+        if let Some(posts) = cm.get("forumPosts") {
+            let posts = posts.as_array().ok_or("invalid LMS forum post list")?;
+            if !posts
+                .iter()
+                .all(|post| post["sourceUrl"].as_str().is_some_and(lms_url))
+            {
+                return Err("LMS forum post has an invalid discussion URL".into());
+            }
         }
         let mut cm = cm.clone();
         decode_fields(&mut cm, &["name"]);

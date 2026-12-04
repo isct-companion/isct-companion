@@ -10,7 +10,8 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use super::course_detail::lms_record;
-use super::lms_html::{preferred_language, project, LocalizedRichDoc};
+use super::lms_html::{preferred_language, project};
+use super::lms_reader::LocalizedReaderDoc;
 use super::occurrence::course_timeline;
 use super::{array, text};
 
@@ -24,7 +25,7 @@ pub struct CourseContent {
     pub lessons: Vec<LessonContent>,
     /// The text of items that open in the reader (files, links, folders)
     /// rather than in place, by material id.
-    pub material_bodies: std::collections::BTreeMap<String, LocalizedRichDoc>,
+    pub material_bodies: std::collections::BTreeMap<String, LocalizedReaderDoc>,
     /// The course's assignments set outside any section (their LMS activity
     /// is not among the materials).
     pub other_assignment_ids: Vec<String>,
@@ -63,7 +64,7 @@ pub struct LessonContent {
     pub label: String,
     /// The section's own text (授業計画 and the like), with its lesson
     /// schedule tables marked against the current lesson.
-    pub body: LocalizedRichDoc,
+    pub body: LocalizedReaderDoc,
     /// The first line of that text without a short leading label
     /// (授業計画：, Course schedule:), which heads a folded lesson.
     pub summary: String,
@@ -85,7 +86,7 @@ pub struct LessonItem {
     pub title: String,
     /// The text shown in place, for pages, labels and announcements, with
     /// schedule tables marked as in `LessonContent.body`.
-    pub body: Option<LocalizedRichDoc>,
+    pub body: Option<LocalizedReaderDoc>,
     /// The LMS page or file Core resolves and downloads.
     pub source: Option<String>,
     /// A label of LMS pictures only, which shells lay side by side with the
@@ -248,7 +249,7 @@ fn place(lessons: &mut Vec<(Option<u64>, LessonContent)>, row: &Value) -> usize 
             title: text(row, "sectionTitle").map(str::to_owned),
             number: None,
             label: String::new(),
-            body: LocalizedRichDoc::default(),
+            body: LocalizedReaderDoc::default(),
             summary: String::new(),
             items: Vec::new(),
             assignment_ids: Vec::new(),
@@ -276,10 +277,13 @@ pub(crate) fn course_content(
     school: &SchoolReads,
     course_id: &str,
     now: DateTime<FixedOffset>,
-) -> Option<CourseContent> {
-    let course = array(workspace, "courses")
+) -> Result<Option<CourseContent>, super::ScheduleError> {
+    let Some(course) = array(workspace, "courses")
         .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))?;
+        .find(|row| visible(row) && text(row, "id") == Some(course_id))
+    else {
+        return Ok(None);
+    };
     let rows: Vec<&Value> = array(workspace, "materials")
         .iter()
         .filter(|row| {
@@ -320,7 +324,7 @@ pub(crate) fn course_content(
                 number: None,
                 label: String::new(),
                 summary: body.preferred.summary(),
-                body,
+                body: body.into(),
                 items: Vec::new(),
                 assignment_ids: Vec::new(),
                 posted: false,
@@ -342,11 +346,18 @@ pub(crate) fn course_content(
             LessonItemKind::Page | LessonItemKind::Label | LessonItemKind::Forum
         );
         let id = text(row, "id").unwrap_or_default();
-        let body = text(row, "bodyHtml")
+        let parsed = text(row, "bodyHtml")
             .map(|html| project(html, true, language))
-            .filter(|body| !body.preferred.is_empty());
-        let image_only = kind == LessonItemKind::Label
-            && body.as_ref().is_some_and(|body| body.preferred.image_only());
+            .unwrap_or_default();
+        let image_only = kind == LessonItemKind::Label && parsed.preferred.image_only();
+        let mut body = LocalizedReaderDoc::from(parsed);
+        if let Some(posts) = row.get("forumPosts") {
+            let posts = Vec::deserialize(posts).map_err(|e| {
+                super::ScheduleError::InvalidInput(format!("forum posts in {id}: {e}"))
+            })?;
+            body.add_posts(posts, language);
+        }
+        let body = (!body.preferred.is_empty()).then_some(body);
         let body = if inline {
             body
         } else {
@@ -476,14 +487,14 @@ pub(crate) fn course_content(
             body.mark_schedule(current_number);
         }
     }
-    Some(CourseContent {
+    Ok(Some(CourseContent {
         course_id: course_id.into(),
         current_section,
         class_at: timeline.and_then(|timeline| timeline.class_at),
         lessons,
         material_bodies,
         other_assignment_ids,
-    })
+    }))
 }
 
 use super::not_deleted as visible;

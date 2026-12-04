@@ -7458,12 +7458,15 @@ checks:
     covers:
       - crates/app-core/src/schedule/course_content.rs
       - crates/app-core/src/schedule/lms_html.rs
+      - crates/app-core/src/schedule/lms_reader.rs
+      - apps/desktop/src/features/lms/RichContent.tsx
       - apps/desktop/src/features/lms/LmsWorkspace.tsx
       - apps/desktop/src/features/lms/content.ts
       - apps/desktop/src/features/lms/lms.css
       - apps/desktop/src/features/lms/useOutlineReading.ts
       - apps/ios/IsctCompanion/Features/Course/CourseDetailScreen.swift
-      - apps/ios/IsctCompanion/Design/HTMLText.swift
+      - apps/ios/IsctCompanion/Design/RichText.swift
+      - apps/android/app/src/main/java/app/isctcompanion/design/RichText.kt
       - apps/ios/IsctCompanion/Design/PageDrag.swift
     verified: null
 

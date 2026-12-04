@@ -15,7 +15,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type {
   LessonContent,
   LessonItem,
-  RichDoc,
+  ReaderDoc,
 } from "../../generated/persistence";
 
 /**
@@ -23,11 +23,11 @@ import type {
  * id (its number in a course without an LMS record) and named by its title.
  */
 /** An item with the text the reader asked for (preferred or original). */
-export type ShownItem = LessonItem & { doc?: RichDoc };
+export type ShownItem = LessonItem & { doc?: ReaderDoc };
 export type Section = Omit<LessonContent, "title" | "items"> & {
   id: number;
   title: string;
-  doc: RichDoc;
+  doc: ReaderDoc;
   items: ShownItem[];
 };
 

@@ -9,9 +9,9 @@ import {
 import { lazy, Suspense, type ReactNode } from "react";
 import type { Course, Material } from "../../lib/model";
 import { t } from "../../i18n";
-import { safeUrl, type Announcement } from "./content";
+import { safeUrl } from "./content";
 import { formatTimestamp } from "../../lib/civil-date";
-import type { RichDoc } from "../../generated/persistence";
+import type { ReaderDoc, ReaderPost } from "../../generated/persistence";
 import { OfficialLmsView } from "./OfficialLmsView";
 import { SyllabusFrame } from "../../components/courses/syllabus-frame";
 import type { useLmsReader } from "./useLmsReader";
@@ -48,11 +48,11 @@ export function LmsReader({
   viewerActive: boolean;
   course: Course;
   locale: string;
-  announcement?: Announcement;
+  announcement?: ReaderPost;
   files: FileAccess;
   linkedFolders: LinkedFolders;
   material?: Material;
-  materialBody?: RichDoc;
+  materialBody?: ReaderDoc;
   limit: ReturnType<typeof downloadLimit>;
   schoolWebAvailable: boolean;
   openAccounts?: () => void;
@@ -92,7 +92,7 @@ export function LmsReader({
           {announcement && (
             <RichContent
               files={files}
-              doc={announcement.doc}
+              doc={announcement}
               openLink={openLink}
               folders={linkedFolders}
             />

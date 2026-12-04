@@ -14,6 +14,7 @@ mod exam_courses;
 mod exams;
 mod ics;
 pub(crate) mod lms_html;
+pub(crate) mod lms_reader;
 mod occurrence;
 mod profile_validation;
 mod range;
@@ -708,7 +709,7 @@ pub fn query(
                 school,
                 &course_id,
                 parse_timestamp(&now)?,
-            )))
+            )?))
         }
         WorkspaceQuery::AssignmentDetail { assignment_id } => {
             Ok(WorkspaceQueryResult::AssignmentDetail(assignment_detail(
@@ -1086,9 +1087,12 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         course_content::LessonContent::decl(cfg),
         course_content::LessonItem::decl(cfg),
         course_content::LessonItemKind::decl(cfg),
-        lms_html::LocalizedRichDoc::decl(cfg),
-        lms_html::RichDoc::decl(cfg),
-        lms_html::RichBlock::decl(cfg),
+        lms_reader::LocalizedReaderDoc::decl(cfg),
+        lms_reader::ReaderDoc::decl(cfg),
+        lms_reader::ReaderPost::decl(cfg),
+        lms_reader::ReaderBlock::decl(cfg),
+        lms_reader::TextLine::decl(cfg),
+        lms_html::LineStyle::decl(cfg),
         lms_html::RichSpan::decl(cfg),
         lms_html::RichLink::decl(cfg),
         lms_html::RichLinkKind::decl(cfg),

@@ -170,8 +170,23 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
     let posts = discussions["discussions"].as_array().unwrap();
     assert!(!posts.is_empty(), "the captured forum has an announcement");
     for post in posts {
-        let article = forum_article(post).unwrap();
-        assert!(!article.contains("/webservice/pluginfile.php/") && !article.contains("token="));
+        let record = forum_post(post).unwrap();
+        assert!(
+            !record.body_html.contains("/webservice/pluginfile.php/")
+                && !record.body_html.contains("token=")
+        );
+        // A real discussion reaches the reader as its own post with its original identity.
+        let mut doc = crate::schedule::lms_reader::LocalizedReaderDoc::default();
+        doc.add_posts(vec![record], None);
+        let shown = &doc.preferred.posts[0];
+        assert_eq!(
+            shown.id,
+            format!("announcement-p{}", id_of(post.get("id")).unwrap())
+        );
+        assert!(doc.preferred.text.contains(&shown.title));
+        assert!(shown
+            .source_url
+            .ends_with(&format!("?d={}", id_of(post.get("discussion")).unwrap())));
     }
 }
 

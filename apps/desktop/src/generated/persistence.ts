@@ -130,6 +130,14 @@ export type Assignment = {
   deletedAt?: string;
 };
 
+export type ForumPost = {
+  id: string;
+  title: string;
+  sourceUrl: string;
+  postedAt: string | null;
+  bodyHtml: string;
+};
+
 export type FolderFile = { name: string; url: string };
 
 export type Material = {
@@ -148,6 +156,7 @@ export type Material = {
   visible?: boolean;
   bodyHtml?: string;
   resourceUrl?: string;
+  forumPosts?: Array<ForumPost>;
   /**
    * A folder's files, kept from its last successful read.
    */
@@ -1825,7 +1834,7 @@ export type AssignmentDetail = {
    * The description as LMS shows it, without Moodle's own date lines,
    * which the page states already.
    */
-  body: LocalizedRichDoc;
+  body: LocalizedReaderDoc;
   /**
    * Notes the assignment row carries besides the LMS text.
    */
@@ -1853,7 +1862,7 @@ export type CourseContent = {
    * The text of items that open in the reader (files, links, folders)
    * rather than in place, by material id.
    */
-  materialBodies: { [key in string]: LocalizedRichDoc };
+  materialBodies: { [key in string]: LocalizedReaderDoc };
   /**
    * The course's assignments set outside any section (their LMS activity
    * is not among the materials).
@@ -1904,7 +1913,7 @@ export type LessonContent = {
    * The section's own text (授業計画 and the like), with its lesson
    * schedule tables marked against the current lesson.
    */
-  body: LocalizedRichDoc;
+  body: LocalizedReaderDoc;
   /**
    * The first line of that text without a short leading label
    * (授業計画：, Course schedule:), which heads a folded lesson.
@@ -1931,7 +1940,7 @@ export type LessonItem = {
    * The text shown in place, for pages, labels and announcements, with
    * schedule tables marked as in `LessonContent.body`.
    */
-  body: LocalizedRichDoc | null;
+  body: LocalizedReaderDoc | null;
   /**
    * The LMS page or file Core resolves and downloads.
    */
@@ -1946,47 +1955,50 @@ export type LessonItem = {
 export type LessonItemKind =
   "file" | "link" | "folder" | "page" | "label" | "forum" | "other";
 
-export type LocalizedRichDoc = { preferred: RichDoc; original: RichDoc | null };
+export type LocalizedReaderDoc = {
+  preferred: ReaderDoc;
+  original: ReaderDoc | null;
+};
 
-export type RichDoc = { blocks: Array<RichBlock> };
+export type ReaderDoc = {
+  blocks: Array<ReaderBlock>;
+  posts: Array<ReaderPost>;
+  /**
+   * Plain text for desktop outline search, MCP and assignment briefs.
+   */
+  text?: string;
+};
 
-export type RichBlock =
-  | { kind: "paragraph"; spans: Array<RichSpan> }
-  | { kind: "heading"; level: number; spans: Array<RichSpan> }
-  | {
-      kind: "listItem";
-      /**
-       * 1 for a top-level item.
-       */
-      depth: number;
-      /**
-       * The item's number in an ordered list; `None` in a bulleted one.
-       */
-      number: number | null;
-      spans: Array<RichSpan>;
-    }
-  | { kind: "quote"; spans: Array<RichSpan> }
-  | { kind: "code"; text: string }
+export type ReaderPost = {
+  id: string;
+  title: string;
+  sourceUrl: string;
+  postedAt: string | null;
+  excerpt: string;
+  blocks: Array<ReaderBlock>;
+};
+
+export type ReaderBlock =
+  | { kind: "text"; lines: Array<TextLine> }
   | { kind: "rule" }
   | { kind: "table"; rows: Array<RichTableRow> }
-  | { kind: "files"; files: Array<RichFile> }
-  | {
-      kind: "announcement";
-      id: string;
-      /**
-       * The discussion on LMS.
-       */
-      sourceUrl: string | null;
-      title: string;
-      /**
-       * RFC 3339, from the post's date line.
-       */
-      postedAt: string | null;
-      /**
-       * The start of the post's text, on one line.
-       */
-      excerpt: string;
-    };
+  | { kind: "files"; files: Array<RichFile> };
+
+export type TextLine = {
+  style: LineStyle;
+  /**
+   * Separator and optional list marker when drawing one continuous native string.
+   */
+  prefix: string;
+  spans: Array<RichSpan>;
+};
+
+export type LineStyle =
+  | { kind: "paragraph" }
+  | { kind: "heading"; level: number }
+  | { kind: "listItem"; depth: number; number: number | null }
+  | { kind: "quote" }
+  | { kind: "code" };
 
 export type RichSpan = {
   /**

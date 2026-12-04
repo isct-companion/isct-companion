@@ -724,7 +724,7 @@ pub(crate) fn brief(
             .map(|url| format!("- LMS: {url}")),
         Some("- Hand in: put the files to submit in `submit/`".into()),
     ];
-    let description = match detail.body.preferred.plain_text() {
+    let description = match detail.body.preferred.text.clone() {
         text if text.is_empty() => crate::schedule::lms_html::plain_text(&detail.details),
         text => text,
     };

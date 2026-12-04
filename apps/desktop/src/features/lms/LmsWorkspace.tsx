@@ -30,7 +30,7 @@ import { detectPlatform } from "../../platform/capabilities";
 import { useClock } from "../../platform/use-clock";
 import type { PageProgress } from "../../platform/sync";
 import { ageText } from "../../lib/sync-text";
-import { docText, posts, safeUrl } from "./content";
+import { safeUrl } from "./content";
 import { formatTimestamp } from "../../lib/civil-date";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
@@ -52,7 +52,7 @@ import {
   type Section,
   type ShownItem,
 } from "./useOutlineReading";
-import type { RichDoc } from "../../generated/persistence";
+import type { ReaderDoc } from "../../generated/persistence";
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
 
@@ -256,7 +256,7 @@ export function LmsWorkspaceBody({
         section.items.flatMap((item) => {
           const m = materials.get(item.materialId);
           return item.kind === "forum" && m
-            ? posts(item.doc).map((post) => ({
+            ? (item.doc?.posts ?? []).map((post) => ({
                 ...post,
                 id: `announcement:${m.id}:${post.id}`,
                 section: section.title,
@@ -317,22 +317,10 @@ export function LmsWorkspaceBody({
   // Assignments outside any section get one rail entry of their own.
   const otherAssignments = assignmentsIn(content?.otherAssignmentIds ?? []);
   const hasActivities = otherAssignments.length > 0;
-  /** Each document's words, read once per document. */
-  const searchable = useMemo(
-    () =>
-      new Map(
-        sections.flatMap((s) => [
-          [s.doc, docText(s.doc)] as const,
-          ...s.items.flatMap((item) =>
-            item.doc ? [[item.doc, docText(item.doc)] as const] : [],
-          ),
-        ]),
-      ),
-    [sections],
-  );
-  const matches = (title: string, doc?: RichDoc) =>
+  const matches = (title: string, doc?: ReaderDoc) =>
     !query.trim() ||
-    `${title} ${doc ? (searchable.get(doc) ?? docText(doc)) : ""}`
+    `${title} ${doc?.text ?? ""}`
+      .replace(/\s+/g, " ")
       .toLocaleLowerCase()
       .includes(query.trim().toLocaleLowerCase());
   const reader = useLmsReader({

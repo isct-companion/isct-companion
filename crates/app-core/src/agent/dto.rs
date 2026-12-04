@@ -152,6 +152,18 @@ impl LmsItem {
             .as_deref()
             .map(plain_text)
             .filter(|body| !body.is_empty());
+        if let Some(posts) = row.get("forumPosts") {
+            let posts: Vec<adpt_isct::lms::ForumPost> = pick(posts)?;
+            let mut text = item.body.take().unwrap_or_default();
+            for post in posts {
+                crate::schedule::lms_reader::append_post_text(
+                    &mut text,
+                    &post.title,
+                    &plain_text(&post.body_html),
+                );
+            }
+            item.body = (!text.is_empty()).then_some(text);
+        }
         item.folder_files = item.folder_files.filter(|files| !files.is_empty());
         Ok(item)
     }

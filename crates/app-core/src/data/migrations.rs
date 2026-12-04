@@ -23,12 +23,13 @@ pub const USER_SCHEMA_VERSION: i64 = 3;
 /// another format has its cache rebuilt like any format change. A change to
 /// the school tables raises both by two, so one build's format is never one
 /// the other build used.
+/// Versions 7/8 store typed forum posts separately from the module introduction.
 /// Versions 5/6 include announcements and the change timestamps and due marks
 /// in `dataset_state`. Versions 3/4 were used by both sets of changes.
 #[cfg(not(feature = "campus-map"))]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 5;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 7;
 #[cfg(feature = "campus-map")]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 6;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 8;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);
 
 /// `PRAGMA user_version` of a store: its user and school formats, which change

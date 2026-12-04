@@ -74,46 +74,6 @@ fn teacher_html_becomes_an_inert_document_with_its_text_and_safe_links() {
     );
 }
 
-/// Moodle's attachment lists and a folder's files read as files, and a
-/// forum post as an announcement with its date and the start of its text.
-#[test]
-fn file_lists_and_forum_posts_become_their_own_blocks() {
-    let file = "https://lms.s.isct.ac.jp/2026/pluginfile.php/9/mod_forum/attachment/3/%E8%B3%87%E6%96%99.pdf";
-    let html = format!(
-        concat!(
-            r#"<article id="announcement-p3" data-source-url="https://lms.s.isct.ac.jp/2026/mod/forum/discuss.php?d=7">"#,
-            "<h5>休講のお知らせ</h5><time>2026年 4月 13日 10:05</time>",
-            r#"<div id="post-content-3"><p>Today's class is cancelled.</p>"#,
-            r#"<ul><li><a href="{file}">資料.pdf</a> 4月13日</li></ul></div></article>"#,
-            r#"<article id="announcement-p4"><h5>Next</h5><p>See you.</p></article>"#,
-        ),
-        file = file
-    );
-    let doc = document(&html);
-    assert_eq!(
-        doc.blocks[0],
-        RichBlock::Announcement {
-            id: "announcement-p3".into(),
-            source_url: Some("https://lms.s.isct.ac.jp/2026/mod/forum/discuss.php?d=7".into()),
-            title: "休講のお知らせ".into(),
-            posted_at: Some("2026-04-13T10:05:00+09:00".into()),
-            excerpt: "Today's class is cancelled. - 資料.pdf (4月13日)".into(),
-        }
-    );
-    assert_eq!(
-        doc.blocks[2],
-        RichBlock::Files {
-            files: vec![RichFile {
-                name: "資料.pdf".into(),
-                url: file.into(),
-                note: Some("4月13日".into()),
-            }]
-        }
-    );
-    assert!(matches!(&doc.blocks[3], RichBlock::Announcement { excerpt, .. } if excerpt == "See you."));
-    assert_eq!(doc.attachments(), [("資料.pdf".into(), file.into())]);
-}
-
 /// Rows of a lesson schedule table are marked against the lesson the course
 /// is at; a table without numbered lessons is left as it is.
 #[test]
@@ -193,7 +153,7 @@ fn captured_teacher_html_keeps_its_text() {
         bodies.iter().any(|body| !body.trim().is_empty()),
         "the captured course has teacher text"
     );
-    let hidden = Selector::parse(&format!("{DROPPED}, {ACTIVITY_DATES}, article time")).unwrap();
+    let hidden = Selector::parse(&format!("{DROPPED}, {ACTIVITY_DATES}")).unwrap();
     for body in bodies {
         let page = Html::parse_fragment(head(body, MAX_SOURCE));
         let skipped: HashSet<NodeId> = page
@@ -216,18 +176,28 @@ fn captured_teacher_html_keeps_its_text() {
             .filter(|c| !c.is_whitespace())
             .collect();
         let doc = project(body, true, None).preferred;
-        let mut shown = String::new();
+        // A new real course can invalidate these reader assumptions (slotledger 2dj00k).
+        // Fail the capture check so the affected shell can be revisited.
         for block in &doc.blocks {
             match block {
-                RichBlock::Code { text } => shown.push_str(text),
-                RichBlock::Files { files } => {
-                    for file in files {
-                        shown.push_str(&file.name);
-                        shown.push_str(file.note.as_deref().unwrap_or_default());
-                    }
-                }
-                RichBlock::Announcement { title, .. } => shown.push_str(title),
+                RichBlock::Table { rows } => assert!(
+                    rows.iter().flat_map(|r| &r.cells).all(|c| c.rowspan == 1),
+                    "real course needs mobile row spans"
+                ),
+                RichBlock::Files { files } => assert!(
+                    files.iter().all(|f| f.note.is_none()),
+                    "real course has attachment notes the native reader must show"
+                ),
                 _ => {}
+            }
+        }
+        let mut shown = String::new();
+        for block in &doc.blocks {
+            if let RichBlock::Files { files } = block {
+                for file in files {
+                    shown.push_str(&file.name);
+                    shown.push_str(file.note.as_deref().unwrap_or_default());
+                }
             }
             let one = RichDoc {
                 blocks: vec![block.clone()],

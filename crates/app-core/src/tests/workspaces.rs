@@ -332,10 +332,11 @@ fn brief_carries_the_description_due_time_and_each_attachment() {
         submission_status: None,
         grade: None,
         source_url: Some("https://lms.s.isct.ac.jp/2025/mod/assign/view.php?id=7".into()),
-        body: crate::schedule::lms_html::LocalizedRichDoc {
+        body: crate::schedule::lms_reader::LocalizedReaderDoc {
             preferred: crate::schedule::lms_html::document(
                 "<p>Answer <b>all</b> questions.</p><ul><li>PDF only</li></ul>",
-            ),
+            )
+            .into(),
             original: None,
         },
         details: "row notes".into(),
