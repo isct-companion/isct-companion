@@ -12,7 +12,11 @@ use std::{
 };
 
 const CLOUD_FORMAT: &str = "IsctCompanion";
-const CLOUD_FORMAT_VERSION: u64 = 2;
+/// 3: records name a course the registry knows by its formal id
+/// (`approach/synced-records-use-course-keys` v2); copies of 1 and 2, which
+/// name courses by external key, are read and written back as 3. An app of
+/// format 2 refuses a copy of 3 before it would write.
+const CLOUD_FORMAT_VERSION: u64 = 3;
 /// Every provider stores the workspace envelope under this one name.
 pub const CLOUD_FILE_NAME: &str = "IsctCompanion.json";
 pub const MAX_DOCUMENT_BYTES: usize = 25 * 1024 * 1024;

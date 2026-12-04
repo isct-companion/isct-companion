@@ -112,7 +112,7 @@ fn parses_workspace_wrapper_and_compares_only_restorable_content() {
         parse_cloud_workspace(&serde_json::to_vec(&file).unwrap())
             .unwrap()
             .document["schemaVersion"],
-        7
+        8
     );
     let parsed = parse_cloud_workspace(&serde_json::to_vec(&file).unwrap()).unwrap();
     let mut later = parsed.document.clone();
@@ -334,4 +334,59 @@ async fn tagged_writes_carry_the_tag_read_with_the_expected_revision() {
         Err(DocumentError::Conflict)
     );
     assert_eq!(store.writes.lock().unwrap().len(), 2);
+}
+
+/// Cloud format 3 (`approach/synced-records-use-course-keys` v2). The first
+/// upgraded device to read a copy of format 2 writes format 3 and keeps the
+/// copy it replaced, format 2 as it was, in the history a restore reads. A
+/// reader meets a copy of a format newer than its own the way an app of
+/// format 2 meets one of 3: the read fails before any merge, and nothing is
+/// written over it.
+#[tokio::test]
+async fn an_upgraded_device_writes_format_3_and_an_older_reader_never_overwrites_it() {
+    let note = |id: &str| json!({"id": id, "rev": 1, "updatedAt": "2026-01-01T00:00:00Z", "updatedBy": "device"});
+    let provider = CloudProvider::GoogleDrive;
+    let stored = |file: &CloudWorkspaceFile| {
+        Some(StoredObject {
+            bytes: serde_json::to_vec(file).unwrap(),
+            tag: "tag-0".into(),
+        })
+    };
+    let mut older =
+        make_workspace_file(document(json!([note("old")])), "old-app", None, None).unwrap();
+    older.format_version = 2;
+    let cloud = DocumentCloud::new(TaggedWorkspace::new(Objects::default()), None);
+    *cloud.transport().store().stored.lock().unwrap() = stored(&older);
+    cloud
+        .merge_and_push(provider, &document(json!([note("new")])), "new-app")
+        .await
+        .unwrap();
+    let written = cloud.transport().read(provider).await.unwrap().unwrap();
+    assert_eq!(written.format_version, 3);
+    assert_eq!(event_ids(&written.document), ["new", "old"]);
+    assert_eq!(written.previous[0].format_version, 2);
+    assert_eq!(
+        event_ids(written.version_document(older.revision).unwrap()),
+        ["old"]
+    );
+
+    let mut newer = written.clone();
+    newer.format_version = CLOUD_FORMAT_VERSION + 1;
+    let cloud = DocumentCloud::new(TaggedWorkspace::new(Objects::default()), None);
+    *cloud.transport().store().stored.lock().unwrap() = stored(&newer);
+    let error = merge_and_push(
+        cloud.transport(),
+        provider,
+        &document(json!([note("stale")])),
+        "old-app",
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error, DocumentError::InvalidFormat);
+    assert!(cloud.transport().store().writes.lock().unwrap().is_empty());
+    assert_eq!(
+        *cloud.transport().store().stored.lock().unwrap(),
+        stored(&newer)
+    );
 }

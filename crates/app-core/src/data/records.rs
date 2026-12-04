@@ -176,14 +176,17 @@ fn read_json_rows(
 }
 
 /// The internal course id of a school-facing source (`course_keys`): the
-/// course its offering id names when there is one, else the one its own key
-/// names, else a new one. Every key it names is kept for that course.
+/// formal course of its offering when the registry names the subject of the
+/// code it prints (`printed`) or the catalog lists, else the course its keys
+/// name, else a new temporary one. Every key it names is kept for that
+/// course.
 pub(crate) fn resolve_course_id(
     transaction: &Transaction<'_>,
     provider: &str,
     external_id: &str,
     academic_year: i32,
     offering_id: Option<&str>,
+    printed: Option<&str>,
 ) -> Result<String, DataError> {
     if !matches!(provider, "lms" | "kyomu" | "manual") || external_id.trim().is_empty() {
         return Err("invalid course identity source".into());
@@ -200,7 +203,7 @@ pub(crate) fn resolve_course_id(
     if keys.is_empty() {
         return Err("course identity requires an academic year and 9-digit offering id".into());
     }
-    course_keys::resolve(transaction, &keys)
+    course_keys::resolve_printed(transaction, &keys, printed)
 }
 
 /// The internal course id of a catalog offering of `academic_year`.

@@ -487,8 +487,12 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
     let store = store("course-identity");
     let mut connection = store.test_connection();
     let transaction = connection.transaction().unwrap();
-    let early = resolve_course_id(&transaction, "lms", "42", 2026, None).unwrap();
-    assert!(Uuid::parse_str(&early).is_ok(), "{early}");
+    let early = resolve_course_id(&transaction, "lms", "42", 2026, None, None).unwrap();
+    // No offering: a temporary id, marked so no formal id is one.
+    assert!(
+        early.starts_with('u') && !course_keys::is_formal(&early),
+        "{early}"
+    );
     let record = |table: &str, id: &str, value: Value| {
         upsert_row(
             &transaction,
@@ -520,12 +524,20 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
         "work",
         json!({"courseId": early, "title": "Work"}),
     );
-    let official =
-        resolve_course_id(&transaction, "kyomu", "202602440", 2026, Some("202602440")).unwrap();
+    let official = resolve_course_id(
+        &transaction,
+        "kyomu",
+        "202602440",
+        2026,
+        Some("202602440"),
+        None,
+    )
+    .unwrap();
     assert_ne!(official, early);
 
     // The LMS course's idnumber now names the offering 教務 already holds.
-    let merged = resolve_course_id(&transaction, "lms", "42", 2026, Some("202602440")).unwrap();
+    let merged =
+        resolve_course_id(&transaction, "lms", "42", 2026, Some("202602440"), None).unwrap();
     assert_eq!(merged, official);
     for key in ["lms:42", "offering:2026:202602440", "kyomu:2026:202602440"] {
         assert_eq!(
@@ -572,7 +584,15 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
 
     // Resolving known keys again changes nothing and keeps the id.
     assert_eq!(
-        resolve_course_id(&transaction, "kyomu", "202602440", 2026, Some("202602440")).unwrap(),
+        resolve_course_id(
+            &transaction,
+            "kyomu",
+            "202602440",
+            2026,
+            Some("202602440"),
+            None
+        )
+        .unwrap(),
         official
     );
     transaction.commit().unwrap();
@@ -590,7 +610,8 @@ fn synced_copies_name_courses_by_external_key() {
     let b = store("keys-receiver");
     let mut connection = a.test_connection();
     let transaction = connection.transaction().unwrap();
-    let course = resolve_course_id(&transaction, "lms", "42", 2026, Some("202602440")).unwrap();
+    let course =
+        resolve_course_id(&transaction, "lms", "42", 2026, Some("202602440"), None).unwrap();
     transaction.commit().unwrap();
     drop(connection);
     a.put_user_record(
@@ -630,7 +651,7 @@ fn synced_copies_name_courses_by_external_key() {
     assert_ne!(placeholder, course);
     // The receiver's LMS read names the same offering and lands on that course.
     assert_eq!(
-        resolve_course_id(&transaction, "lms", "42", 2026, Some("202602440")).unwrap(),
+        resolve_course_id(&transaction, "lms", "42", 2026, Some("202602440"), None).unwrap(),
         placeholder
     );
     let legacy = course_keys::lookup(&transaction, "offering:2026:202600041")
@@ -828,7 +849,7 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
         )
         .unwrap();
     let document = store.export_document().unwrap();
-    assert_eq!(document["schemaVersion"], 7);
+    assert_eq!(document["schemaVersion"], 8);
     assert!(document.get("localNotes").is_none());
     assert!(document.pointer("/tables/assignments").is_none());
     assert!(document.pointer("/tables/lms_items").is_none());
@@ -934,7 +955,7 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     document["localNotes"] = json!({ "notes": [] });
     assert_eq!(
         parse_import(&document.to_string()).unwrap_err().to_string(),
-        "the backup uses schema version 5; this app reads version 7"
+        "the backup uses schema version 5; this app reads version 8"
     );
     // Version 6 still opens: its notes and restore generations are ignored.
     document["schemaVersion"] = json!(6);
@@ -1109,4 +1130,310 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     assert!(!Arc::ptr_eq(&before, &after));
     assert_eq!(after["grades"].as_array().map(Vec::len), Some(1));
     let _ = fs::remove_dir_all(store.directory());
+}
+
+/// Publishes Isct-Data's subject registry and the 2026 course file of
+/// undergraduate-1 (real copies, `tests/fixtures/isct-data`) into `store`.
+fn publish_registry_and_catalog(store: &DataStore) {
+    use crate::subscriptions::{
+        apply_courses, apply_subjects,
+        tests::{FIXTURE_COURSES_2026_UNDERGRADUATE_1, FIXTURE_SUBJECTS},
+        validate_course_file, validate_subjects, CourseManifest, CourseManifestFile,
+        SubscriptionError,
+    };
+    let registry = validate_subjects(FIXTURE_SUBJECTS).unwrap();
+    let file = validate_course_file(
+        FIXTURE_COURSES_2026_UNDERGRADUATE_1,
+        2026,
+        "undergraduate-1",
+    )
+    .unwrap();
+    store
+        .write(None, |transaction| -> Result<(), SubscriptionError> {
+            apply_subjects(transaction, &registry)?;
+            apply_courses(
+                transaction,
+                &CourseManifest {
+                    academic_year: 2026,
+                    files: vec![CourseManifestFile {
+                        source: "courses/2026/undergraduate-1.json".into(),
+                        hash: "undergraduate-1".into(),
+                        file: Some(file),
+                        stored_rows: 0,
+                    }],
+                },
+            )?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// PHY.M204 (物理数学I) is subject 8892d064 in Isct-Data's registry; its 2026
+/// offering is 202601691.
+const PHY_M204_2026: &str = "8892d064.2026.202601691";
+
+/// A course gets its formal id, `{subject}.{year}.{offering}`, once the
+/// registry names the subject of its offering (`approach/course-internal-id`
+/// v2). Before that it has a temporary `u…` id; publishing the registry and
+/// catalog moves it, with the plan and the schedule override on it, in the
+/// same transaction, and the temporary id stays an alias. A retake is
+/// another year's offering of the same subject: another course. A code alone
+/// names a subject, never a course, and two formal courses never merge.
+#[test]
+fn a_temporary_course_takes_its_formal_id_when_the_registry_names_its_subject() {
+    let store = store("formal-ids");
+    let resolve = |provider: &str,
+                   external: &str,
+                   year: i32,
+                   offering: Option<&str>,
+                   printed: Option<&str>| {
+        store
+            .write(None, |transaction| {
+                resolve_course_id(transaction, provider, external, year, offering, printed)
+            })
+            .unwrap()
+    };
+    let early = resolve("lms", "7", 2026, Some("202601691"), None);
+    assert!(
+        early.starts_with('u') && !course_keys::is_formal(&early),
+        "{early}"
+    );
+    store
+        .put_user_record(
+            "plan_items",
+            json!({"id":"plan","kind":"plan-item","courseId":early,"termId":"2026-1Q","state":"planned"}),
+        )
+        .unwrap();
+    store
+        .put_user_record(
+            "schedule_overrides",
+            json!({"id":"moved","targetKey":format!("{early}-weekly-0-2026-04-13"),
+                "courseId":early,"room":"M-110","hidden":false}),
+        )
+        .unwrap();
+
+    publish_registry_and_catalog(&store);
+    let row = |table: &str, id: &str| {
+        store
+            .user_rows(table)
+            .unwrap()
+            .into_iter()
+            .find(|row| row["id"] == id)
+            .unwrap()
+    };
+    assert_eq!(row("plan_items", "plan")["courseId"], PHY_M204_2026);
+    let moved = row("schedule_overrides", "moved");
+    assert_eq!(moved["courseId"], PHY_M204_2026);
+    assert_eq!(
+        moved["targetKey"],
+        format!("{PHY_M204_2026}-weekly-0-2026-04-13")
+    );
+    let lookup = |key: &str| {
+        store
+            .write(None, |transaction| course_keys::lookup(transaction, key))
+            .unwrap()
+    };
+    for key in [
+        "lms:7",
+        "offering:2026:202601691",
+        &format!("internal:{early}"),
+    ] {
+        assert_eq!(lookup(key).as_deref(), Some(PHY_M204_2026), "{key}");
+    }
+    // Settling again moves nothing.
+    assert_eq!(store.write(None, course_keys::settle).unwrap(), 0);
+
+    // The same subject in another year, its code printed by the source.
+    assert_eq!(
+        resolve("lms", "8", 2025, Some("202501234"), Some("PHY.M204-01")),
+        "8892d064.2025.202501234"
+    );
+    // A code without an offering finds no course.
+    assert!(resolve("lms", "9", 2025, None, Some("PHY.M204-01")).starts_with('u'));
+    // An LMS course already on PHY.M204 that now names another subject's
+    // offering stays where it is: two subjects never merge.
+    let file = crate::subscriptions::validate_course_file(
+        crate::subscriptions::tests::FIXTURE_COURSES_2026_UNDERGRADUATE_1,
+        2026,
+        "undergraduate-1",
+    )
+    .unwrap();
+    let other = file
+        .offerings
+        .iter()
+        .find(|offering| offering.code == "PHY.M205" || offering.code.starts_with("MTH."))
+        .unwrap();
+    let other_course = resolve("kyomu", &other.id, 2026, Some(&other.id), None);
+    assert!(course_keys::is_formal(&other_course));
+    assert_ne!(other_course, PHY_M204_2026);
+    assert_eq!(
+        resolve("lms", "7", 2026, Some(&other.id), None),
+        other_course
+    );
+    assert_eq!(lookup("lms:7").as_deref(), Some(PHY_M204_2026));
+    drop(store);
+}
+
+/// The first start after the upgrade folds ids minted before subject ids
+/// (`2026-202601691`, a UUIDv7) into the formal ids their offering keys now
+/// have, records and all, keeping each old id as an alias; a course the
+/// person made keeps its own id and keys. Starting again changes nothing.
+#[test]
+fn older_course_ids_fold_into_formal_ids_once_at_start() {
+    let directory = std::env::temp_dir().join(format!("isct-companion-fold-{}", Uuid::new_v4()));
+    let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
+    // Planned before the registry was published: the person's course.
+    store
+        .put_user_record(
+            "manual_courses",
+            json!({"id":"planned-mine","kind":"course","termId":"2026-1Q","offeringId":"202601692",
+            "code":"","title":"Mine","instructor":"","credits":1,
+            "creditSplit":{"lecture":1,"exercise":0,"lab":0},"instructionLanguage":"other",
+            "color":"#526e91","source":{"provider":"manual"},"meetings":[]}),
+        )
+        .unwrap();
+    publish_registry_and_catalog(&store);
+    let legacy = "2026-202601691";
+    let minted = Uuid::now_v7().to_string();
+    store
+        .write(None, |transaction| -> Result<(), DataError> {
+            for (key, id) in [
+                ("offering:2026:202601691", legacy),
+                ("lms:11", minted.as_str()),
+            ] {
+                transaction.execute(
+                    "INSERT INTO course_keys(key, course_id, updated_at) VALUES (?1, ?2, ?3)",
+                    params![key, id, now()],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    store
+        .put_user_record(
+            "plan_items",
+            json!({"id":"plan","kind":"plan-item","courseId":legacy,"termId":"2026-1Q","state":"planned"}),
+        )
+        .unwrap();
+    drop(store);
+
+    let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
+    let plan = store.user_rows("plan_items").unwrap().remove(0);
+    assert_eq!(plan["courseId"], PHY_M204_2026);
+    let lookup = |key: &str| {
+        store
+            .write(None, |transaction| course_keys::lookup(transaction, key))
+            .unwrap()
+    };
+    assert_eq!(
+        lookup(&format!("internal:{legacy}")).as_deref(),
+        Some(PHY_M204_2026)
+    );
+    // An id with no offering key has nothing to fold into.
+    assert_eq!(lookup("lms:11"), Some(minted.clone()));
+    assert_eq!(
+        lookup("offering:2026:202601692").as_deref(),
+        Some("planned-mine")
+    );
+    assert_eq!(store.write(None, course_keys::settle).unwrap(), 0);
+    drop(store);
+    let _ = fs::remove_dir_all(directory);
+}
+
+/// A colour belongs to the subject (`d/3b715b`): another year's offering of
+/// PHY.M204 shows the colour chosen for 2026, and nothing else of that
+/// offering's overrides (its lesson log stays with its class).
+#[test]
+fn a_colour_carries_to_another_year_of_the_subject_but_offering_overrides_do_not() {
+    let store = store("subject-colour");
+    let retake = "8892d064.2027.202701691";
+    for (id, term) in [(PHY_M204_2026, "2026-1Q"), (retake, "2027-1Q")] {
+        store
+            .put_user_record(
+                "manual_courses",
+                json!({"id":id,"kind":"course","termId":term,"code":"PHY.M204","title":"物理数学I",
+                "instructor":"","credits":2,"creditSplit":{"lecture":2,"exercise":0,"lab":0},
+                "instructionLanguage":"ja","color":"#526e91","source":{"provider":"manual"},"meetings":[]}),
+            )
+            .unwrap();
+    }
+    store
+        .put_user_record(
+            "course_overrides",
+            json!({"sourceKey":PHY_M204_2026,"courseId":PHY_M204_2026,"color":"#aa3355",
+            "lessonLog":[{"occurrence":"2026-04-13","sectionId":3}]}),
+        )
+        .unwrap();
+    let workspace = store.load_workspace().unwrap();
+    let course = |id: &str| {
+        workspace["courses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|course| course["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(course(PHY_M204_2026)["overrides"]["color"], "#aa3355");
+    assert_eq!(course(retake)["overrides"]["color"], "#aa3355");
+    assert!(course(retake)["overrides"].get("lessonLog").is_none());
+}
+
+/// Synced copies name a course the registry knows by its formal id, the
+/// same on every device (`approach/synced-records-use-course-keys` v2): a
+/// device without the registry takes it as it is, and a copy of format 2
+/// that names the course by external key resolves to it here.
+#[test]
+fn synced_copies_name_registry_courses_by_formal_id() {
+    let sender = store("formal-sender");
+    publish_registry_and_catalog(&sender);
+    let course = sender
+        .write(None, |transaction| {
+            resolve_course_id(transaction, "lms", "7", 2026, Some("202601691"), None)
+        })
+        .unwrap();
+    assert_eq!(course, PHY_M204_2026);
+    sender
+        .put_user_record(
+            "plan_items",
+            json!({"id":"plan","kind":"plan-item","courseId":course,"termId":"2026-1Q","state":"planned"}),
+        )
+        .unwrap();
+    let document = sender.export_document().unwrap();
+    assert_eq!(
+        document["tables"]["plan_items"][0]["courseId"],
+        PHY_M204_2026
+    );
+
+    let receiver = store("formal-receiver");
+    receiver
+        .merge_cloud_data(&document, WorkspaceChangeSource::CloudSync)
+        .unwrap();
+    assert_eq!(
+        receiver.user_rows("plan_items").unwrap()[0]["courseId"],
+        PHY_M204_2026
+    );
+    // Its school data later finds the same course by the offering.
+    assert_eq!(
+        receiver
+            .write(None, |transaction| course_keys::lookup(
+                transaction,
+                "offering:2026:202601691"
+            ))
+            .unwrap()
+            .as_deref(),
+        Some(PHY_M204_2026)
+    );
+
+    let mut format_2 = document.clone();
+    format_2["schemaVersion"] = json!(7);
+    format_2["tables"]["plan_items"][0]["courseId"] = json!("offering:2026:202601691");
+    format_2["tables"]["plan_items"][0]["id"] = json!("old-plan");
+    let upgraded = store("formal-upgraded");
+    publish_registry_and_catalog(&upgraded);
+    upgraded
+        .merge_cloud_data(&format_2, WorkspaceChangeSource::CloudSync)
+        .unwrap();
+    let plans = upgraded.export_document().unwrap();
+    assert_eq!(plans["tables"]["plan_items"][0]["courseId"], PHY_M204_2026);
 }

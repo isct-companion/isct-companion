@@ -4,10 +4,10 @@
 mod contracts;
 mod matching;
 
-pub(crate) use catalog::SyllabusDepartment;
 pub use catalog::{
     department_name_ja, normalize_offering, FinderCatalog, FinderDepartment, SubjectIndex,
 };
+pub(crate) use catalog::{follow_merges, SyllabusDepartment};
 pub use conditions::{condition, factors_of, live_text, Condition, Factor, Factors};
 pub use contracts::*;
 pub use matching::{run, suggest, FinderMatch, IndexedCourse};

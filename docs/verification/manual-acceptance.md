@@ -251,7 +251,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-PULL-STRESS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/store/workspace.ts<br>apps/desktop/src/platform/core-query.ts<br>apps/desktop/src/app/useOpenHint.ts<br>apps/desktop/src/platform/sync-intents.ts<br>apps/desktop/src/store/sync.ts<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/app/interaction-trace.ts<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/useOutlineReading.ts |
 | `DESKTOP-SYNC-STATUS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/app/SchoolStatus.tsx<br>apps/desktop/src/lib/sync-text.ts<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/components/PullRing.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/platform/native-menu.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx |
 | `DESKTOP-PLANNING-PANEL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursePanel.tsx<br>apps/desktop/src/styles.css |
-| `DESKTOP-FINDER-CATALOG-DOWNLOAD` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/facade.rs |
+| `DESKTOP-FINDER-CATALOG-DOWNLOAD` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/reference_refresh.rs<br>crates/app-core/src/facade.rs |
 | `DESKTOP-FINDER-COMMIT` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/platform/query-client.ts<br>apps/desktop/src/store/workspace.ts<br>apps/desktop/src/pages/courses/useFinderSelection.ts<br>crates/app-core/src/workspace/mod.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/read_models.rs<br>crates/app-core/src/course_query/mod.rs<br>crates/app-core/src/course_query/catalog.rs<br>crates/app-core/src/course_query/conditions.rs<br>crates/app-core/src/course_query/matching.rs<br>crates/app-core/src/course_query/personal.rs |
 | `DESKTOP-FINDER-IME-KANA` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts |
 | `DESKTOP-FINDER-IME-PINYIN` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts |
@@ -3898,8 +3898,8 @@ real school failure only exist against the live services.
 
 **Preconditions**
 
-A desktop build with this quarter's courses on the timetable, signed in
-to TokyoTech so course search returns results.
+A desktop build with this quarter's courses on the timetable and the
+year's course catalog downloaded, so course search returns results.
 
 **Steps**
 
@@ -3948,7 +3948,7 @@ and the school's syllabus frame fits only shows on screen.
 **Preconditions**
 
 A desktop build with a fresh workspace (or after clearing the school
-cache), signed in to TokyoTech.
+cache), online; no school account is needed.
 
 **Steps**
 
@@ -3963,8 +3963,8 @@ cache), signed in to TokyoTech.
      following the snapshot.
 3. Clear the field and watch the stored count in the finder header
    while the download is still running.
-   - *Why:* Core commits one department at a time and tells the finder each
-     year that changed. The count and the rows must grow in steps,
+   - *Why:* Core commits one Isct-Data course file at a time and tells the
+     finder each year that changed. The count and the rows must grow in steps,
      several times before the download ends; rows that appear only once
      it finishes mean the catalog-changed event does not reach the
      finder. The rows must not flicker or jump back to the top more than
@@ -3980,13 +3980,13 @@ requests while typing.
 
 **Expected**
 
-The download notice, then results that fill in department by
-department without retyping, and instant results offline.
+The download notice, then results that fill in file by file without
+retyping, and instant results offline.
 
 **Why this is manual**
 
-The first-download timing needs a real empty cache and the real 教務Web
-catalog. The switch on a catalog-changed event is covered in
+The first-download timing needs a real empty cache and the real
+Isct-Data course files. The switch on a catalog-changed event is covered in
 tests/e2e/planner.test.tsx, the event's per-year coalescing in
 Core's facade tests and the shown year's first-read priority in the
 sync planner tests; how a real download fills the list is a glance
@@ -3998,6 +3998,7 @@ check.
 - `apps/desktop/src/pages/courses/useFinder.ts`
 - `apps/desktop/src/pages/courses/CoursePlanningPage.tsx`
 - `crates/app-core/src/catalog.rs`
+- `crates/app-core/src/reference_refresh.rs`
 - `crates/app-core/src/facade.rs`
 
 **Last recorded** never run

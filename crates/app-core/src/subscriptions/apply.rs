@@ -377,6 +377,7 @@ pub fn apply_subjects(
                 .map_err(SubscriptionError::from)?;
         }
     }
+    crate::data::settle_courses(tx)?;
     Ok(registry.subjects.len())
 }
 
@@ -451,5 +452,7 @@ pub fn apply_courses(
         )
         .map_err(SubscriptionError::from)?;
     }
+    // Codes the new catalog lists may name the subject of a temporary course.
+    crate::data::settle_courses(tx)?;
     Ok(changed)
 }

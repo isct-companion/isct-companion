@@ -185,6 +185,7 @@ fn lms_course_id(transaction: &Transaction<'_>, lms: &Value) -> Result<Option<St
         &lms_id.to_string(),
         year,
         lms["offeringId"].as_str(),
+        lms["shortname"].as_str(),
     )
     .map(Some)
 }

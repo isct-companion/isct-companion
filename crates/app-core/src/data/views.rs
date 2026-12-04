@@ -500,6 +500,21 @@ impl DataStore {
                             }),
                         );
                     }
+                } else if let Some(subject) = course_keys::subject_of(id) {
+                    // A colour belongs to the subject: another year's
+                    // offering of it lends its colour, nothing else (`d/3b715b`).
+                    let colour = latest_overlay(&overrides, |row| {
+                        row.get("color").is_some_and(Value::is_string)
+                            && row
+                                .get("courseId")
+                                .and_then(Value::as_str)
+                                .and_then(course_keys::subject_of)
+                                == Some(subject)
+                    })
+                    .and_then(|overlay| overlay.get("color").cloned());
+                    if let (Some(colour), Some(object)) = (colour, course.as_object_mut()) {
+                        object.insert("overrides".into(), json!({ "color": colour }));
+                    }
                 }
             }
         }

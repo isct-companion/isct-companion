@@ -17,6 +17,7 @@ mod views;
 #[cfg(feature = "campus-map")]
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
 pub(crate) use catalog_store::known_course_files;
+pub(crate) use course_keys::settle as settle_courses;
 pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
@@ -186,10 +187,13 @@ fn intent_revision(connection: &Connection) -> Result<String, DataError> {
 pub(crate) const USER_BACKUP_SETTINGS: &[&str] =
     &["userPreferences", "academicProfile", "terms", "classGroups"];
 const BACKUP_KIND: &str = "IsctCompanion.local-backup";
-const BACKUP_SCHEMA_VERSION: u64 = 7;
+/// 8: a course the registry knows is named by its formal id
+/// (`course_keys`), which an app of version 7 would not resolve.
+const BACKUP_SCHEMA_VERSION: u64 = 8;
 /// Version 6 also carried local notes and restore generations. Reading it
 /// ignores both, so a copy written by an earlier release still opens.
-const READABLE_SCHEMA_VERSIONS: &[u64] = &[6, BACKUP_SCHEMA_VERSION];
+/// Versions 6 and 7 name courses by external key, which importing resolves.
+const READABLE_SCHEMA_VERSIONS: &[u64] = &[6, 7, BACKUP_SCHEMA_VERSION];
 
 /// The one document shape for exports, cloud copies and restores.
 pub(crate) fn backup_document(exported_at: Value, tables: Value) -> Value {
@@ -839,6 +843,9 @@ impl DataStore {
             table_versions: TableVersions::default(),
         };
         store.write(None, ensure_defaults_in)?;
+        // Courses the registry named since the last start take their formal
+        // ids; the first start after an upgrade folds older ids too.
+        store.write(None, course_keys::settle)?;
         Ok((store, created))
     }
 

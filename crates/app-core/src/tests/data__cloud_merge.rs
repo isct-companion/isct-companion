@@ -26,7 +26,7 @@ fn a_copy_never_removes_records_it_lacks_and_drops_legacy_fields() {
             .len(),
         1
     );
-    assert_eq!(merged["schemaVersion"], 7);
+    assert_eq!(merged["schemaVersion"], 8);
     assert_eq!(merged["exportedAt"], "2026-01-01T00:00:00Z");
     for field in ["sync", "localNotes"] {
         assert!(merged.get(field).is_none(), "{field}");
@@ -65,4 +65,34 @@ fn edits_deletes_and_ties_converge() {
         .unwrap()
         .is_empty());
     assert_eq!(merge(&a, &b), merge(&merge(&a, &b), &b));
+}
+
+/// One edit as a device of format 2 sent it (its course by external key) and
+/// as an upgraded device wrote it back (by formal id) differ in nothing else:
+/// whichever side it comes from, the formal copy is kept, so the cloud copy
+/// converts and every device merges to the same one.
+#[test]
+fn of_two_copies_of_one_edit_the_one_naming_a_formal_course_wins() {
+    let plan = |course: &str| {
+        serde_json::json!({"id": "plan", "rev": 2, "updatedAt": "2026-10-01T00:00:00Z",
+            "updatedBy": "device-a", "kind": "plan-item", "termId": "2026-1Q",
+            "courseId": course, "state": "planned"})
+    };
+    let external = plan("offering:2026:202601691");
+    let formal = plan("8892d064.2026.202601691");
+    assert!(compare(&formal, &external).is_gt());
+    assert!(compare(&external, &formal).is_lt());
+    let document = |row: &Value| {
+        merge(
+            &serde_json::json!({"tables": {"plan_items": [row]}}),
+            &serde_json::json!({}),
+        )
+    };
+    for (a, b) in [(&external, &formal), (&formal, &external)] {
+        let merged = merge(&document(a), &document(b));
+        assert_eq!(
+            merged["tables"]["plan_items"][0]["courseId"],
+            formal["courseId"]
+        );
+    }
 }

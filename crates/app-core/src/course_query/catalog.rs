@@ -73,6 +73,23 @@ pub struct SubjectIndex {
     codes_of: HashMap<String, Vec<String>>,
 }
 
+/// The subject `id` stands for once every `mergedInto` is followed
+/// (`d/ty6xqz`); `merged_into` answers one step. The registry refuses loops;
+/// the bound keeps a bad copy finite.
+pub(crate) fn follow_merges<E>(
+    id: String,
+    mut merged_into: impl FnMut(&str) -> Result<Option<String>, E>,
+) -> Result<String, E> {
+    let mut id = id;
+    for _ in 0..64 {
+        match merged_into(&id)? {
+            Some(next) => id = next,
+            None => break,
+        }
+    }
+    Ok(id)
+}
+
 impl SubjectIndex {
     /// From the registry's subjects (id and the subject it was merged
     /// into) and its codes (code and subject id).
@@ -81,16 +98,11 @@ impl SubjectIndex {
             .into_iter()
             .filter_map(|(id, into)| Some((id, into?)))
             .collect();
-        // The registry refuses loops; the bound keeps a bad copy finite.
         let canonical = |id: String| {
-            let mut id = id;
-            for _ in 0..=merged.len() {
-                match merged.get(&id) {
-                    Some(next) => id = next.clone(),
-                    None => break,
-                }
-            }
-            id
+            follow_merges(id, |id| {
+                Ok::<_, std::convert::Infallible>(merged.get(id).cloned())
+            })
+            .unwrap_or_else(|never| match never {})
         };
         let mut index = Self::default();
         for (code, subject) in codes {
