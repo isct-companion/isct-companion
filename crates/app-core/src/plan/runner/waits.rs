@@ -10,13 +10,18 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ScreenDeadline {
     Minute,
     Second,
     At(DateTime<Utc>),
     After(u32),
-    QueryRetry(u32),
+    Retry {
+        first_ms: u32,
+        factor: u32,
+        max_ms: u32,
+        attempt: u32,
+    },
     ExamSearch,
 }
 
@@ -105,10 +110,20 @@ impl PlanEngine {
         let now = crate::clock::now();
         let at = match deadline {
             ScreenDeadline::At(at) => at,
-            ScreenDeadline::ExamSearch => now + Duration::milliseconds(300),
+            ScreenDeadline::ExamSearch => now + crate::exam_share::SEARCH_DELAY,
             ScreenDeadline::After(ms) => now + Duration::milliseconds(i64::from(ms)),
-            ScreenDeadline::QueryRetry(attempt) => {
-                now + Duration::milliseconds(crate::backoff::delay(50, 2, 250, attempt))
+            ScreenDeadline::Retry {
+                first_ms,
+                factor,
+                max_ms,
+                attempt,
+            } => {
+                now + Duration::milliseconds(crate::backoff::delay(
+                    first_ms.into(),
+                    factor.into(),
+                    max_ms.into(),
+                    attempt,
+                ))
             }
             ScreenDeadline::Minute => {
                 now + Duration::seconds(60 - i64::from(now.second()))
@@ -122,15 +137,15 @@ impl PlanEngine {
                 )
             }
         };
-        self.register(Owner::Screen, at)
+        self.wait_at(Owner::Screen, at)
     }
 
     pub(crate) async fn operation_delay(&self, delay: Duration) -> bool {
-        let wait = self.register(Owner::Operation, crate::clock::now() + delay);
+        let wait = self.wait_at(Owner::Operation, crate::clock::now() + delay);
         wait.reached().await
     }
 
-    fn register(&self, owner: Owner, at: DateTime<Utc>) -> DeadlineWait {
+    fn wait_at(&self, owner: Owner, at: DateTime<Utc>) -> DeadlineWait {
         let (sender, ready) = watch::channel(false);
         let key = self.schedule(
             owner,

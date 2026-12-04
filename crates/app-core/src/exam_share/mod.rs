@@ -2,6 +2,9 @@
 // A demo build answers every action from its scene (`demo`), which leaves
 // this client unused there.
 #![cfg_attr(feature = "demo", allow(dead_code))]
+/// A subject search starts after typing has been quiet on any shell.
+pub(crate) const SEARCH_DELAY: chrono::Duration = chrono::Duration::milliseconds(300);
+
 mod account;
 mod cache;
 mod client;

@@ -9,7 +9,7 @@ function waitForRetry(attempt: number, signal?: AbortSignal): Promise<void> {
     const wait = getDesktopBridge()?.screenWait;
     if (!wait) throw new Error("Core scheduler unavailable.");
     const cancel = wait(
-      { queryRetry: attempt },
+      { retry: { firstMs: 50, factor: 2, maxMs: 250, attempt } },
       () => finish(resolve),
       () =>
         finish(() => reject(new Error("Could not schedule a query retry."))),

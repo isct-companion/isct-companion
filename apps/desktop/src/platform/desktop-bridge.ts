@@ -303,7 +303,14 @@ export interface DesktopBridge
       | "examSearch"
       | { at: string }
       | { after: number }
-      | { queryRetry: number },
+      | {
+          retry: {
+            firstMs: number;
+            factor: number;
+            maxMs: number;
+            attempt: number;
+          };
+        },
     due: () => void,
     failed?: () => void,
   ): () => void;
