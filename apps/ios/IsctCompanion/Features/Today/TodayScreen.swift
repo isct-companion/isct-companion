@@ -19,14 +19,14 @@ struct TodayScreen: View {
     private static let margin = Theme.gutter
 
     var body: some View {
-        TimelineView(ScreenClock()) { context in
+        ScreenMinute { now in
             if columns {
                 VStack(alignment: .leading, spacing: 0) {
                     header.padding(.horizontal, Self.margin)
                     HStack(alignment: .top, spacing: 0) {
-                        page { overview(AppClock.at(context.date)) }
+                        page { overview(now) }
                         page {
-                            if model.today != nil { TodayAssignmentSections(now: AppClock.at(context.date)) }
+                            if model.today != nil { TodayAssignmentSections(now: now) }
                         }
                         .frame(width: 420)
                     }
@@ -38,9 +38,9 @@ struct TodayScreen: View {
                 .frame(maxWidth: .infinity)
             } else {
                 page {
-                    overview(AppClock.at(context.date))
+                    overview(now)
                     if model.today != nil {
-                        TodayAssignmentSections(now: AppClock.at(context.date))
+                        TodayAssignmentSections(now: now)
                     }
                 }
             }

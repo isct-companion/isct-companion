@@ -11,6 +11,7 @@ use crate::{
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Debug, thiserror::Error)]
@@ -101,6 +102,11 @@ pub(crate) struct UpdateChecks {
     store: DataStore,
     events: Option<Arc<dyn EventSink>>,
     state: Mutex<Checks>,
+    /// One check at a time: the person's and the duty's never ask together.
+    flight: tokio::sync::Mutex<()>,
+    /// Checks that got an answer, so one that waited behind another takes
+    /// that answer instead of asking again.
+    answered: AtomicU64,
 }
 
 impl UpdateChecks {
@@ -109,6 +115,8 @@ impl UpdateChecks {
             store,
             events,
             state: Mutex::default(),
+            flight: tokio::sync::Mutex::new(()),
+            answered: AtomicU64::new(0),
         }
     }
 
@@ -170,7 +178,16 @@ impl UpdateChecks {
 
     /// Asks this platform's source for a newer release now and publishes the
     /// answer. `manual`: the person asked, so the answer is not prompted.
+    /// A check that finds another under way waits for it and returns its
+    /// answer, published once with the prompt that check decided.
     pub(crate) async fn check(&self, manual: bool) -> Result<AppUpdate, AppUpdateError> {
+        let seen = self.answered.load(Ordering::Acquire);
+        let _flight = self.flight.lock().await;
+        if self.answered.load(Ordering::Acquire) != seen {
+            return self
+                .current()
+                .map_err(|error| AppUpdateError::Network(error.to_string()));
+        }
         let (running, source) = {
             let state = self.state();
             let running = state.running.clone().ok_or(AppUpdateError::NotStarted)?;
@@ -213,6 +230,7 @@ impl UpdateChecks {
             state.retry_at = None;
             state.manual = manual;
         }
+        self.answered.fetch_add(1, Ordering::Release);
         let workspace = self
             .store
             .load_fields(&[])

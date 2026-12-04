@@ -34,17 +34,22 @@ fn woke(app: &AppHandle) {
     app.state::<core_ports::DesktopRuntime>().rearm();
 }
 
-/// The network path changed: Core hears its kind when that changed, and the
-/// campus VPN looks again at the tunnel and at whether it is on campus.
+/// The network path changed: Core hears the new kind when the kind changed,
+/// and otherwise that the way changed within it (home Wi-Fi to campus
+/// Wi-Fi), so a paused school host is probed again. The campus VPN looks
+/// again at the tunnel and at whether it is on campus.
 fn network_changed(app: &AppHandle, network: Network) {
     static LAST: Mutex<Option<Network>> = Mutex::new(None);
-    let changed = LAST
+    let kind_changed = LAST
         .lock()
         .map(|mut last| last.replace(network) != Some(network))
         .unwrap_or(true);
-    if changed {
-        core_ports::core(app).sync_hint(Hint::Network { network });
-    }
+    let hint = if kind_changed {
+        Hint::Network { network }
+    } else {
+        Hint::NetworkPath
+    };
+    core_ports::core(app).sync_hint(hint);
     #[cfg(tool = "campus-vpn")]
     crate::plugins::campus_vpn::network_changed(app);
 }

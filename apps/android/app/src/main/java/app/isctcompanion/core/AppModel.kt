@@ -18,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.lifecycle.flowWithLifecycle
 import app.isctcompanion.design.Format
 import app.isctcompanion.shared.UiClock
 import app.isctcompanion.design.Localizer
@@ -31,7 +30,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -408,6 +406,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                     runCatching { session?.refreshWidgets() }
                     scheduleRefresh(force = true)
                     session?.let { runCatching { it.wakeDirective() }.onSuccess(::applyDirective) }
+                    session?.let { runCatching { it.appUpdate() }.onSuccess(updater::apply) }
                     web.refreshPages()
                     refreshAccounts()
                     readSync()
@@ -479,7 +478,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         boundaryJob?.cancel()
         val at = Format.date(today?.nextBoundary) ?: return
         boundaryJob = scope.launch {
-            UiClock.reached(at).flowWithLifecycle(ProcessLifecycleOwner.get().lifecycle).first()
+            UiClock.until(at, ProcessLifecycleOwner.get().lifecycle)
             dashboardReads.invalidate()
             scheduleRefresh()?.join()
         }

@@ -396,6 +396,7 @@ final class AppModel {
                     try? session?.refreshWidgets()
                     scheduleRefresh(force: true)
                     if let next = try? session?.wakeDirective() { apply(next) }
+                    if let update = try? session?.appUpdate() { apply(update) }
                     web.refreshPages()
                     await refreshAccounts()
                     await refreshSyncSnapshot()
@@ -727,11 +728,16 @@ final class AppModel {
     }
 
     /// What Core's update checks know: the release for Settings, and the
-    /// offer over the page when Core prompts it.
+    /// offer over the page when Core prompts it. An offer of a release Core
+    /// no longer has, or has replaced, goes away.
     private func apply(_ update: AppUpdate) {
         availableUpdate = update.release
         upToDate = false
-        if update.prompt { updateOffer = update.release }
+        if update.prompt {
+            updateOffer = update.release
+        } else if updateOffer?.version != update.release?.version {
+            updateOffer = nil
+        }
     }
 
     private static let running =

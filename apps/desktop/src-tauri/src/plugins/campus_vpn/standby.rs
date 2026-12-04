@@ -47,13 +47,18 @@ pub(crate) fn changed() {
     ready.notify_all();
 }
 
-/// Waits for the next change, at most `limit` when one is given.
-fn wait_for_change(limit: Option<Duration>) {
+/// The change count now. Taken before looking at the state a wait depends
+/// on, so a change while looking is not lost.
+fn changes() -> u64 {
+    CHANGES.0.lock().map(|count| *count).unwrap_or_default()
+}
+
+/// Waits until a change after `seen`, at most `limit` when one is given.
+fn wait_for_change(seen: u64, limit: Option<Duration>) {
     let (count, ready) = &CHANGES;
     let Ok(guard) = count.lock() else {
         return;
     };
-    let seen = *guard;
     let _ = match limit {
         Some(limit) => ready
             .wait_timeout_while(guard, limit, |count| *count == seen)
@@ -71,14 +76,15 @@ fn ensure(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let service = app.state::<Arc<VpnService>>().inner().clone();
         while service.on_demand() {
+            let seen = changes();
             if !reread(&app, &service) {
                 // On campus: nothing to hold until the device leaves.
-                wait_for_change(None);
+                wait_for_change(seen, None);
                 continue;
             }
             if let Err(error) = hold(&app, &service) {
                 log::warn!("[vpn] standby: {error}");
-                wait_for_change(Some(RETRY));
+                wait_for_change(changes(), Some(RETRY));
             }
         }
         RUNNING.store(false, Ordering::SeqCst);

@@ -38,7 +38,10 @@ struct IsctCompanionApp: App {
                     model.refreshWidgets()
                 }
         }
-        .onChange(of: scenePhase) { _, phase in model.scenePhase(phase) }
+        .onChange(of: scenePhase) { _, phase in
+            model.scenePhase(phase)
+            ScreenClock.shared.scene(active: phase == .active)
+        }
         .backgroundTask(.appRefresh(AppModel.backgroundRefresh)) { [model] in
             await model.backgroundRefresh()
         }

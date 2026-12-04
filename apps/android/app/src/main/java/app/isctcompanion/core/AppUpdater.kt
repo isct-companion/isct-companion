@@ -49,11 +49,16 @@ class AppUpdater(private val context: Context) {
     }
 
     /** What Core's checks know: the release for Settings, and the offer when
-     * Core prompts it. */
+     * Core prompts it. An offer of a release Core no longer has, or has
+     * replaced, goes away. */
     fun apply(update: AppUpdate) {
         available = update.release
         upToDate = false
-        if (update.prompt) offer = update.release
+        if (update.prompt) {
+            offer = update.release
+        } else if (offer?.version != update.release?.version) {
+            offer = null
+        }
     }
 
     /** The person's check, now. */

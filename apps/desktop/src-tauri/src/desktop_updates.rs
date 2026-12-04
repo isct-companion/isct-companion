@@ -326,12 +326,16 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate, manual: bool) {
     }
 }
 
-/// The person's check: Core asks GitHub now.
+/// The person's check: Core asks GitHub now. Its answer reaches `found`
+/// through Core's `app-update` event; only a check that joined one already
+/// under way, whose answer was published before, is taken from the return.
 pub(crate) async fn check(app: AppHandle) -> Result<UpdateStatus, String> {
     phase(&app, "checking", None, None)?;
     match core_ports::core(&app).check_app_update().await {
         Ok(update) => {
-            found(&app, update, true);
+            if snapshot(&app)?.phase == "checking" {
+                found(&app, update, true);
+            }
             snapshot(&app)
         }
         Err(error) => {
