@@ -575,6 +575,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return answer
     }
 
+    /** Another quarter's assignment board, for すべて turned back to it. */
+    suspend fun assignmentBoard(term: String): AssignmentBoard? =
+        (query(WorkspaceQuery.AssignmentBoard(Format.timestamp(Instant.now()), term)) as? WorkspaceQueryResult.AssignmentBoard)?.v1
+
     suspend fun examCourses(): ExamCourseList? =
         (query(WorkspaceQuery.ExamCourses) as? WorkspaceQueryResult.ExamCourses)?.v1
 

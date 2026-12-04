@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -254,20 +256,32 @@ fun AssignmentListScreen() {
     }
 }
 
-/** Every assignment of the quarter whatever its state (`AssignmentBoard.record`);
- * older past work stays folded, hidden work comes back from here. */
+/** Every assignment of a quarter whatever its state (`AssignmentBoard.record`),
+ * this quarter's at first; the top bar turns back to any quarter that has
+ * work (`recordTerms`). Older past work stays folded, hidden work comes back
+ * from here. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     val now = rememberNow(60)
-    var unfolded by remember { mutableStateOf(false) }
+    var term by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<AssignmentBoard?>(null) }
+    var unfolded by remember(term) { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
-    val record = model.board?.record
+    LaunchedEffect(term, model.contentRevision) { picked = term?.let { model.assignmentBoard(it) } }
+    val current = model.board
+    val shown = if (term == null || term == current?.term) current else picked
+    val record = shown?.record
     TabPage(
         t("common.allAssignments"),
         navigationIcon = { BackButton { navigator.back() } },
+        actions = {
+            current?.let { board ->
+                QuarterMenu(board.recordTerms, term ?: board.term) { term = it }
+            }
+        },
         onRefresh = { model.refreshFromSchool() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
@@ -298,3 +312,27 @@ fun RecordScreen() {
         }
     }
 }
+
+/** The quarter すべて shows, as a menu of the quarters that have work. */
+@Composable
+private fun QuarterMenu(terms: List<String>, shown: String, pick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text(quarterLabel(shown)) }
+        DropdownMenu(open, { open = false }) {
+            for (term in terms) {
+                DropdownMenuItem(
+                    text = { Text(quarterLabel(term)) },
+                    onClick = {
+                        open = false
+                        pick(term)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** `2026-3Q` as `2026年度 3Q`. */
+private fun quarterLabel(term: String): String =
+    "${t("timetable.academicYear", "year" to term.substringBefore("-"))} ${Format.quarter(term)}"

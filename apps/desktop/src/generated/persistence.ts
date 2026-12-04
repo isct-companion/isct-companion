@@ -2228,6 +2228,11 @@ export type AssignmentBoard = {
   term: string;
   today: DeadlineGroups;
   record: DeadlineGroups;
+  /**
+   * The quarters whose record lists any assignment, newest first, the
+   * board's own among them: the ones すべて can switch to.
+   */
+  recordTerms: Array<string>;
 };
 
 export type AcademicYearIndex = { currentYear: number; years: Array<number> };

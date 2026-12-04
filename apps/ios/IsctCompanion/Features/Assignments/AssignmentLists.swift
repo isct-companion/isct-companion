@@ -94,15 +94,21 @@ extension DeadlineGroups {
     }
 }
 
-/// Every assignment of the quarter whatever its state (`AssignmentBoard.record`);
-/// older past work stays folded, hidden work comes back from here.
+/// Every assignment of a quarter whatever its state (`AssignmentBoard.record`),
+/// this quarter's at first; the toolbar turns back to any quarter that has
+/// work (`recordTerms`). Older past work stays folded, hidden work comes back
+/// from here.
 struct RecordScreen: View {
     @Environment(AppModel.self) private var model
+    /// The quarter picked; none is this quarter's.
+    @State private var term: String?
+    @State private var picked: AssignmentBoard?
 
     var body: some View {
         List {
-            if let record = model.board?.record {
-                RecordSections(record: record)
+            if let board = shown {
+                RecordSections(record: board.record)
+                    .id(board.term)
             }
         }
         .listStyle(.insetGrouped)
@@ -111,7 +117,39 @@ struct RecordScreen: View {
         .navigationTitle(t("common.allAssignments"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if let board = model.board {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker(t("common.quarter"), selection: Binding(
+                            get: { term ?? board.term },
+                            set: { term = $0 }
+                        )) {
+                            ForEach(board.recordTerms, id: \.self) { Text(Self.label($0)).tag($0) }
+                        }
+                    } label: {
+                        Text(Self.label(term ?? board.term)).font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+        }
+        .task(id: "\(term ?? "")-\(model.contentRevision)") {
+            guard let term else { picked = nil; return }
+            picked = await model.board(term: term)
+        }
         .onAppear { model.syncHint(.open(view: .assignments)) }
+    }
+
+    /// This quarter's board, or the picked quarter's once Core gives it.
+    private var shown: AssignmentBoard? {
+        guard let term, term != model.board?.term else { return model.board }
+        return picked
+    }
+
+    /// `2026-3Q` as `2026年度 3Q`.
+    private static func label(_ term: String) -> String {
+        let year = term.split(separator: "-").first.map(String.init) ?? term
+        return "\(t("timetable.academicYear", ["year": year])) \(Format.quarter(term))"
     }
 }
 

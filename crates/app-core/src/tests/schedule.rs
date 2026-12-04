@@ -1485,6 +1485,10 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     };
     assert_eq!(second.term, "2026-2Q");
     assert!(second.record.due_this_week.is_empty() && second.record.past_recent.is_empty());
+    // すべて can switch to any quarter with work, newest first: an empty
+    // quarter lists only itself among them, and other empty ones not at all.
+    assert_eq!(board.record_terms, ["2026-1Q"]);
+    assert_eq!(second.record_terms, ["2026-2Q", "2026-1Q"]);
     assert!(other("spring").is_err());
 }
 

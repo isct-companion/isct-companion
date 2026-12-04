@@ -67,6 +67,23 @@ pub struct AssignmentGroups {
     pub hidden_ids: Vec<String>,
 }
 
+impl AssignmentGroups {
+    /// Every id the groups list, hidden ones included.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &String> {
+        [
+            &self.pinned_ids,
+            &self.due_this_week_ids,
+            &self.later_ids,
+            &self.undated_ids,
+            &self.past_recent_ids,
+            &self.past_earlier_ids,
+            &self.hidden_ids,
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
