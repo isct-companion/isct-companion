@@ -41,7 +41,7 @@ pub(crate) fn sync(cfg: &Config, state: &State) {
             .and_then(platform::tunnel_via);
         (
             via,
-            inner.publishers_v4.clone(),
+            state.routing.borrow().publishers.clone(),
             inner.publishers_v6.clone(),
         )
     };
@@ -100,10 +100,7 @@ pub(crate) fn sync(cfg: &Config, state: &State) {
 pub(crate) fn set(cfg: &Config, state: &State, v4: Vec<Ipv4Addr>, v6: Vec<Ipv6Addr>) {
     {
         let mut inner = state.lock();
-        state
-            .routing
-            .send_modify(|routing| routing.publishers.clone_from(&v4));
-        inner.publishers_v4 = v4;
+        state.routing.send_modify(|routing| routing.publishers = v4);
         inner.publishers_v6 = v6;
     }
     sync(cfg, state);

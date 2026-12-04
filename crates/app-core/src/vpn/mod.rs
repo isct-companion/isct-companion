@@ -55,7 +55,7 @@ pub enum VpnError {
     HelperUnreachable(String),
     #[error("the campus VPN helper did not answer in time")]
     Timeout,
-    #[error("the campus VPN helper sent an unexpected reply: {0}")]
+    #[error("the campus VPN helper sent an unexpected message: {0}")]
     Protocol(String),
     #[error("the campus VPN tunnel failed: {0}")]
     Tunnel(String),
@@ -101,7 +101,6 @@ pub enum VpnState {
     Disconnected,
     Connecting,
     Connected {
-        address: Option<String>,
         /// When the APM session behind the tunnel ends, if known.
         expires_at: Option<DateTime<Utc>>,
     },
@@ -1020,11 +1019,7 @@ impl VpnService {
             }
         }
         match &inner.tunnel {
-            TunnelFact::Up {
-                address,
-                expires_at,
-            } => VpnState::Connected {
-                address: Some(address.clone()),
+            TunnelFact::Up { expires_at, .. } => VpnState::Connected {
                 expires_at: *expires_at,
             },
             TunnelFact::Connecting => VpnState::Connecting,
@@ -1065,7 +1060,6 @@ impl VpnService {
         let reminder = match &inner.state {
             VpnState::Connected {
                 expires_at: Some(end),
-                ..
             } if inner.warned != Some(*end) => {
                 Some(*end - Duration::minutes(ENDING_NOTICE_MINUTES))
             }
@@ -1088,7 +1082,6 @@ impl VpnService {
             match inner.state.clone() {
                 VpnState::Connected {
                     expires_at: Some(end),
-                    ..
                 } if inner.warned != Some(end)
                     && now >= end - Duration::minutes(ENDING_NOTICE_MINUTES) =>
                 {

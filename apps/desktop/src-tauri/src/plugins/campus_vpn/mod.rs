@@ -78,7 +78,6 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 #[serde(rename_all = "camelCase")]
 struct VpnStatus {
     state: &'static str,
-    address: Option<String>,
     /// When the APM session ends (RFC 3339), for the countdown.
     expires_at: Option<String>,
     /// Whether on-demand connecting is on now; it turns itself off on what
@@ -101,7 +100,6 @@ impl From<VpnState> for VpnStatus {
     fn from(state: VpnState) -> Self {
         let blank = |state| Self {
             state,
-            address: None,
             expires_at: None,
             on_demand: false,
             demand_paused_until: None,
@@ -114,11 +112,7 @@ impl From<VpnState> for VpnStatus {
         match state {
             VpnState::Disconnected => blank("disconnected"),
             VpnState::Connecting => blank("connecting"),
-            VpnState::Connected {
-                address,
-                expires_at,
-            } => Self {
-                address,
+            VpnState::Connected { expires_at } => Self {
                 expires_at: expires_at.map(|at| at.to_rfc3339()),
                 ..blank("connected")
             },

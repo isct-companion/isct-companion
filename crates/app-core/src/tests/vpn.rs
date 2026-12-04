@@ -174,10 +174,7 @@ fn down(end: TunnelEnd) -> HelperFact {
 }
 
 fn connected(expires_at: Option<DateTime<Utc>>) -> VpnState {
-    VpnState::Connected {
-        address: Some("10.1.2.3".into()),
-        expires_at,
-    }
+    VpnState::Connected { expires_at }
 }
 
 fn cookie() -> SessionCookie {
@@ -221,8 +218,8 @@ impl Rig {
 }
 
 /// One tunnel through the helper, told by its facts. A press starts it and
-/// returns once it is up, with its address; a second press while it is up
-/// spends no new one-time session. A disconnect returns once it is down. A
+/// returns once it is up; a second press while it is up spends no new
+/// one-time session. A disconnect returns once it is down. A
 /// start that failed shows the helper's reason, and a login that failed
 /// before the helper keeps its own code for the guidance. None of these is
 /// told as an ending: they are the person's own doing.

@@ -81,9 +81,9 @@ struct Inner {
     /// How the last tunnel ended, until the next start.
     last_end: Option<End>,
     generation: u64,
-    /// The publisher sites' addresses (`Command::Routes`), kept across
-    /// tunnels: the app sets them, not a connection.
-    publishers_v4: Vec<Ipv4Addr>,
+    /// The publisher sites' IPv6 addresses (`Command::Routes`), kept across
+    /// tunnels: the app sets them, not a connection. Their IPv4 addresses
+    /// are in `Routing`, which standby follows too.
     publishers_v6: Vec<Ipv6Addr>,
     /// The open sessions' event channels.
     sessions: Vec<(u64, mpsc::UnboundedSender<Event>)>,
@@ -169,7 +169,6 @@ fn new_state() -> State {
             tunnel: None,
             last_end: None,
             generation: 0,
-            publishers_v4: Vec::new(),
             publishers_v6: Vec::new(),
             sessions: Vec::new(),
         }),
@@ -513,8 +512,8 @@ fn end_tunnel(cfg: &Config, state: &State, generation: u64, end: End) {
 }
 
 /// The file this helper runs from, links resolved, for the app to tell its
-/// own helper from another copy's (`Reply::program`). A file deleted since
-/// it started does not resolve and is sent as launched.
+/// own helper from another copy's (`Event::Hello`'s `program`). A file
+/// deleted since it started does not resolve and is sent as launched.
 fn own_program() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);

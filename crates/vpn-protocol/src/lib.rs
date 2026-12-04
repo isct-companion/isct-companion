@@ -42,7 +42,7 @@ pub struct SessionCookie(String);
 pub enum CookieError {
     #[error("session cookie is empty")]
     Empty,
-    /// Line breaks or NUL would split the request on the wire or the helper's
+    /// Line breaks or NUL would split the command on the wire or the helper's
     /// stdin, so they are refused rather than escaped.
     #[error("session cookie contains a control character")]
     ControlCharacter,

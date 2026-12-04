@@ -21,7 +21,6 @@ export type VpnNotice =
 export type VpnStatus = {
   /** `unavailable`: this development build has no staged VPN payload. */
   state: "disconnected" | "connecting" | "connected" | "error" | "unavailable";
-  address?: string | null;
   /** When the campus session ends (RFC 3339), for the countdown. */
   expiresAt?: string | null;
   /** Whether on-demand connecting is on now. */
