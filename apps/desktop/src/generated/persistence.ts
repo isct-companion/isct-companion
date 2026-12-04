@@ -2188,7 +2188,8 @@ export type TodayView = {
    */
   deadlineHero: DeadlineItem | null;
   /**
-   * No classes: grades and materials that changed recently.
+   * Grades and materials that changed recently and are still unopened,
+   * in every phase and even when `class_materials` shows them too.
    */
   recent: Array<RecentItem>;
   /**

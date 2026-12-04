@@ -1210,6 +1210,11 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     let class = today("2026-04-13T09:00:00+09:00");
     assert_eq!(class.phase, TodayPhase::InClass);
     assert_eq!(class.class_materials[0].material_id, "slides-2");
+    // 新着 is not only for days off: a new item shows on a class day too,
+    // even one the class card already lists.
+    assert!(class.recent.iter().any(
+        |item| matches!(item, RecentItem::Material(row) if row.material_id == "slides-2")
+    ));
     assert!(class.class_materials[0].added_today);
     // Today opens a row from the same address and calls it the same kind as
     // the course page, so a row cannot open on one and fail on the other.
