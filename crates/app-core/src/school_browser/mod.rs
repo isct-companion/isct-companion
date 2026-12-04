@@ -6,7 +6,7 @@ mod port;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
-pub(crate) use policy::{domain_under, outside_school, school_domains};
+pub(crate) use policy::{domain_under, school_domains};
 pub use port::*;
 pub use submission::SubmissionFile;
 pub use {
@@ -95,10 +95,6 @@ pub struct SchoolWebPage {
     /// The page in front is a sign-in page Core could sign in with the saved
     /// credentials and is not signing in now: the manual way out (Reload).
     pub sign_in: bool,
-    /// The page in front is outside the school sites and their sign-in
-    /// (`outside_school`): the view has none of the person's other accounts,
-    /// so a shell offers Open in browser plainly.
-    pub outside: bool,
     pub otp: Option<SchoolOtpEnrollment>,
 }
 
