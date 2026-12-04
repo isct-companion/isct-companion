@@ -3,13 +3,16 @@
 //! installer (`isct-vpn-helper.exe install`, crates/vpn-helper/src/windows.rs).
 use super::helper::{io_error, Install};
 use app_core::vpn::VpnError;
-use std::{io::ErrorKind, os::windows::ffi::OsStrExt, path::Path, time::Duration};
+use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
+use std::{io::ErrorKind, path::Path, time::Duration};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use vpn_protocol::{PIPE_PATH, SERVICE_NAME};
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_PIPE_BUSY};
+use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_PIPE_BUSY, HANDLE};
+use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
 use windows::Win32::System::Services::{
-    CloseServiceHandle, OpenSCManagerW, OpenServiceW, SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS,
+    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT,
+    SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS_PROCESS,
 };
 use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
 use windows::Win32::UI::Shell::{
@@ -24,7 +27,7 @@ pub(crate) const HELPER: &str = "isct-vpn-helper.exe";
 pub(crate) async fn connect() -> Result<NamedPipeClient, VpnError> {
     for _ in 0..20 {
         match ClientOptions::new().open(PIPE_PATH) {
-            Ok(pipe) => return Ok(pipe),
+            Ok(pipe) => return served_by_helper(pipe),
             // Every instance is serving another client for a moment.
             Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) => {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -32,10 +35,9 @@ pub(crate) async fn connect() -> Result<NamedPipeClient, VpnError> {
             // No pipe: either the installer never ran or the service is not
             // running, which the service manager tells apart.
             Err(error) if error.kind() == ErrorKind::NotFound => {
-                return Err(if service_registered() {
-                    VpnError::HelperUnreachable("the helper is not running".into())
-                } else {
-                    VpnError::HelperNotInstalled
+                return Err(match service() {
+                    Service::Missing => VpnError::HelperNotInstalled,
+                    _ => VpnError::HelperUnreachable("the helper is not running".into()),
                 });
             }
             Err(error) => return Err(io_error(error)),
@@ -44,17 +46,56 @@ pub(crate) async fn connect() -> Result<NamedPipeClient, VpnError> {
     Err(VpnError::Timeout)
 }
 
-fn service_registered() -> bool {
+/// The pipe, if the running helper service is its server. While the service
+/// is down any local process can create a pipe under its name, and the
+/// session cookie goes over this one.
+fn served_by_helper(pipe: NamedPipeClient) -> Result<NamedPipeClient, VpnError> {
+    let mut server = 0u32;
+    unsafe { GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut server) }
+        .map_err(|error| VpnError::HelperUnreachable(error.to_string()))?;
+    match service() {
+        Service::Running(process) if process == server => Ok(pipe),
+        _ => Err(VpnError::HelperUnreachable(
+            "the helper's pipe is served by another process".into(),
+        )),
+    }
+}
+
+/// What the service manager knows of the helper service.
+enum Service {
+    Missing,
+    Stopped,
+    Running(u32),
+}
+
+fn service() -> Service {
     unsafe {
         let Ok(manager) = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) else {
-            return false;
+            return Service::Missing;
         };
-        let service = OpenServiceW(manager, &HSTRING::from(SERVICE_NAME), SERVICE_QUERY_STATUS);
-        if let Ok(service) = service {
-            let _ = CloseServiceHandle(service);
-        }
+        let name = HSTRING::from(SERVICE_NAME);
+        let found = match OpenServiceW(manager, &name, SERVICE_QUERY_STATUS) {
+            Ok(service) => {
+                let mut status = SERVICE_STATUS_PROCESS::default();
+                let bytes = std::slice::from_raw_parts_mut(
+                    (&mut status as *mut SERVICE_STATUS_PROCESS).cast::<u8>(),
+                    std::mem::size_of::<SERVICE_STATUS_PROCESS>(),
+                );
+                let mut needed = 0u32;
+                let queried =
+                    QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, Some(bytes), &mut needed);
+                let _ = CloseServiceHandle(service);
+                match queried {
+                    Ok(()) if status.dwCurrentState == SERVICE_RUNNING => {
+                        Service::Running(status.dwProcessId)
+                    }
+                    _ => Service::Stopped,
+                }
+            }
+            Err(_) => Service::Missing,
+        };
         let _ = CloseServiceHandle(manager);
-        service.is_ok()
+        found
     }
 }
 

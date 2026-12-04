@@ -22,6 +22,8 @@ struct FakeHelper {
     calls: Mutex<Vec<Call>>,
     answers: Mutex<VecDeque<Vec<HelperFact>>>,
     names: Mutex<HashMap<String, Vec<IpAddr>>>,
+    /// Runs inside the next lookup, as the person may act while one blocks.
+    while_resolving: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl FakeHelper {
@@ -89,12 +91,19 @@ impl VpnPort for FakeHelper {
         Ok(())
     }
     fn resolve(&self, name: &str) -> Vec<IpAddr> {
+        let meanwhile = self.while_resolving.lock().unwrap().take();
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
         self.names
             .lock()
             .unwrap()
             .get(name)
             .cloned()
             .unwrap_or_default()
+    }
+    fn close(&self) {
+        self.tell([HelperFact::Lost(VpnError::Timeout)]);
     }
 }
 
@@ -537,7 +546,8 @@ fn demands_sign_in_at_most_six_times_an_hour() {
 /// appears before Core knows it, must not read as the campus network. A move
 /// onto campus while a tunnel is up counts once it is down, and the closed
 /// tunnel's address still listed does not. Standby that failed, and a helper
-/// that went away, are tried again after a while.
+/// that went away, are tried again after a while. A hold never reaches the
+/// helper after the release that overtook it.
 #[test]
 fn standby_follows_on_demand_and_the_campus_network() {
     let start = at(T0);
@@ -605,6 +615,24 @@ fn standby_follows_on_demand_and_the_campus_network() {
     let calls = rig.helper.calls();
     assert_eq!(calls.first(), Some(&Call::Open));
     assert!(calls.contains(&hold), "a new helper holds no standby yet");
+
+    // Turned off while standby looks its hosts up: the release goes out, and
+    // the hold it overtook does not follow it.
+    service.set_on_demand(false);
+    let turning_off = Arc::downgrade(service);
+    *rig.helper.while_resolving.lock().unwrap() = Some(Box::new(move || {
+        turning_off.upgrade().unwrap().set_on_demand(false);
+    }));
+    rig.helper.calls();
+    service.set_on_demand(true);
+    let sent: Vec<Call> = rig
+        .helper
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, Call::Hold(_) | Call::Release))
+        .collect();
+    assert_eq!(sent, [Call::Release]);
+    assert!(!service.on_demand());
 }
 
 /// What a person pastes into the publisher list becomes the host to route:

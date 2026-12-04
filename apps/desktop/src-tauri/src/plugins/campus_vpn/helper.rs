@@ -119,6 +119,14 @@ impl VpnPort for HelperLink {
             .map(|found| found.map(|address| address.ip()).collect())
             .unwrap_or_default()
     }
+
+    fn close(&self) {
+        // The session ends on its command channel closing.
+        self.commands
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+    }
 }
 
 /// One session, until either side ends it; then Core is told why. The
@@ -169,8 +177,10 @@ async fn session(
     loop {
         tokio::select! {
             command = commands.recv() => {
+                // Only Core closes the channel, on a helper that stopped
+                // answering.
                 let Some(line) = command else {
-                    return closed();
+                    return VpnError::Timeout;
                 };
                 let sent = writer.write_all(format!("{line}\n").as_bytes()).await;
                 if let Err(error) = sent {

@@ -3137,7 +3137,13 @@ Run once on macOS and once on Windows.
      start, so it must end on time with no app running; a tunnel left
      up holds one of the school's few VPN ports until the session
      expires.
-9. Quit the app (and once, force-quit it), then check the routes again.
+9. While connected, delete the campus route from an admin shell
+   (`sudo route delete 131.112.0.0/16`, Windows
+   `Remove-NetRoute -DestinationPrefix 131.112.0.0/16`) and wait 15 s.
+   - *Why:* The helper reads the campus route again on every route change; a
+     tunnel whose route stays gone past its grace must end as failed
+     instead of reporting up while campus traffic goes elsewhere.
+10. Quit the app (and once, force-quit it), then check the routes again.
    - *Why:* Standby lives only on the app's connection to the helper; a route
      left behind sends campus traffic into an interface nobody serves.
 
@@ -3154,8 +3160,9 @@ it until 30 minutes without real traffic and then ends with the unused
 notice, a subscribed paper opens in full through the tunnel and an added
 publisher works too, on campus the card says no VPN is needed with campus routes on
 the physical interface and a press asks first, a refused password
-stops it once, a tunnel left behind by a quit app still ends when
-idle, and no standby route or interface remains after the app quits.
+stops it once, a deleted campus route ends the tunnel as failed within
+15 s, a tunnel left behind by a quit app still ends when idle, and no
+standby route or interface remains after the app quits.
 
 **Why this is manual**
 

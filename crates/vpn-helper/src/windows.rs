@@ -35,6 +35,9 @@ use windows::Win32::System::JobObjects::{
     SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows::Win32::System::Threading::{
+    OpenProcess, TerminateProcess, WaitForSingleObject, INFINITE, PROCESS_TERMINATE,
+};
 
 const HELPER_EXE: &str = "isct-vpn-helper.exe";
 const SCRIPT: &str = "isct-vpn-script.js";
@@ -179,10 +182,12 @@ mod service {
 fn serve(cfg: Config, state: State) {
     let _ = fs::create_dir_all(data_dir());
     windows_net::clean_up(&data_dir(), None);
-    // A tunnel is up once its campus route is: the route table says when.
+    // A tunnel is up while its campus route is: the route table says when.
     let watched = {
         let (cfg, state) = (cfg.clone(), state.clone());
-        windows_net::watch_routes(Box::new(move || crate::route_changed(&cfg, &state)))
+        windows_net::watch_routes(Box::new(move |index| {
+            crate::route_changed(&cfg, &state, index)
+        }))
     };
     if let Err(error) = watched {
         log(&cfg, &format!("route changes: {error}"));
@@ -313,15 +318,28 @@ pub(crate) fn adopt(child: &Child, cfg: &Config) {
     }
 }
 
-/// openconnect's hook output does not reach the helper on Windows, so the
-/// route table is read instead, as its lines and route changes come: up
-/// once the campus route is on the tunnel.
-pub(crate) fn confirm_route(tunnel: &mut Tunnel) {
-    if tunnel.routed || tunnel.address.is_none() {
-        return;
+/// Whether the campus route is on the tunnel's adapter. openconnect's hook
+/// output does not reach the helper on Windows, so the route table is read.
+pub(crate) fn campus_routed(tunnel: &Tunnel, _cfg: &Config) -> bool {
+    tunnel.tun_index.is_some_and(windows_net::campus_route_on)
+}
+
+/// The waiting thread keeps openconnect's handle open until its tunnel is
+/// gone, so `pid` is still it.
+pub(crate) fn kill(pid: u32) {
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_TERMINATE, false, pid) {
+            let _ = TerminateProcess(process, 1);
+            let _ = windows::Win32::Foundation::CloseHandle(process);
+        }
     }
-    if let Some(index) = tunnel.tun_index {
-        tunnel.routed = windows_net::campus_route_on(index);
+}
+
+/// Returns once `child` has exited; its handle stays open until it is
+/// dropped.
+pub(crate) fn await_exit(child: &Child) {
+    unsafe {
+        WaitForSingleObject(HANDLE(child.as_raw_handle()), INFINITE);
     }
 }
 

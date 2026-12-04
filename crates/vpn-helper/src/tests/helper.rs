@@ -92,6 +92,9 @@ fn stand_in(name: &str, body: &str) -> Config {
         server: "apm.invalid".into(),
         libdirs: Vec::new(),
         log: dir.join("log"),
+        // The stand-in's tunnel is the loopback interface, which really
+        // carries this address.
+        campus_probe: std::net::Ipv4Addr::LOCALHOST,
     }
 }
 
@@ -129,15 +132,15 @@ fn run_tunnel(cfg: &Config, then: impl FnOnce(&State)) -> Vec<Report> {
 }
 
 /// The app hears about the tunnel only when it changes: connecting, up with
-/// its address and session end, and down with why. openconnect's output
-/// closing is its exit, so a tunnel whose openconnect ended by itself (its
-/// session, or a network change) is reported ended rather than left
-/// connected; one that never came up failed; one the app stopped is stopped.
+/// its address and session end once the campus route is on it, and down
+/// with why. A tunnel whose openconnect ended by itself (its session, or a
+/// network change) is reported ended rather than left connected; one that
+/// never came up failed; one the app stopped is stopped.
 #[cfg(unix)]
 #[test]
 fn a_tunnel_is_reported_as_it_comes_up_and_as_its_openconnect_ends() {
     let up_lines = "echo 'Configured as 10.1.2.3, with SSL connected'\n\
-                    echo 'add net 131.112.0.0: gateway utun250'";
+                    echo 'add net 131.112.0.0: gateway lo0'";
     let up = |expires| Report::Up {
         address: "10.1.2.3".into(),
         expires,

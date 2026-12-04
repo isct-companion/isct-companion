@@ -22,7 +22,9 @@ pub(crate) async fn serve(
     let mut lines = BufReader::new(reader).lines();
     match lines.next_line().await {
         Ok(Some(line)) if matches!(Command::from_line(&line), Ok(Command::Hello)) => {}
-        Ok(Some(line)) => return log(&cfg, &format!("not a session: {}", line.trim())),
+        // Never the line itself: an app from before this protocol opens with
+        // its start, the session cookie in it.
+        Ok(Some(_)) => return log(&cfg, "refused a connection that did not open with hello"),
         _ => return,
     }
     let session = SESSIONS.fetch_add(1, Ordering::SeqCst) + 1;
@@ -49,8 +51,10 @@ pub(crate) async fn serve(
     while let Ok(Some(line)) = lines.next_line().await {
         let command = match Command::from_line(&line) {
             Ok(command) => command,
-            Err(error) => {
-                log(&cfg, &format!("bad command: {error}"));
+            // serde's message may quote the line, and a start carries the
+            // session cookie.
+            Err(_) => {
+                log(&cfg, "closed a session on a command it could not read");
                 break;
             }
         };

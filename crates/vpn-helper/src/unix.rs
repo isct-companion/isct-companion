@@ -1,9 +1,10 @@
 //! The macOS daemon: registered from inside the app bundle with
 //! SMAppService, so launchd runs it as root straight from
 //! `Contents/Resources/resources/vpn` and the person allows it once in System
-//! Settings. The GUI reaches it on a root:staff 0660 Unix socket, and the
-//! route hook is `assets/vpnc-script`, whose `route add` line marks the
-//! tunnel as up.
+//! Settings. The GUI reaches it on a root:staff 0660 Unix socket. The route
+//! hook is `assets/vpnc-script`, whose `route add` line names the tunnel's
+//! utun; the routing socket says when its routes change, and whether the
+//! campus route is on it.
 //!
 //! The bundle belongs to the person, so nothing in it runs as root without a
 //! check: the route hook is compiled into this binary and written to a
@@ -12,10 +13,10 @@
 //! exits once no tunnel depends on it, and launchd starts the new one.
 
 use super::ondemand::StandbyIf;
-use super::{log, new_state, parse_args, session, Config, State, Tunnel};
+use super::{log, new_state, parse_args, route_changed, session, Config, State, Tunnel};
 use std::ffi::CString;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::Ipv4Addr;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
@@ -27,6 +28,9 @@ const PID_FILE: &str = "/var/run/app.isctcompanion.vpnhelper.pid";
 const LOG: &str = "/var/log/app.isctcompanion.vpnhelper.log";
 /// The APM's address, which the route hook pins to the physical gateway.
 const APM_PIN: &str = "131.112.12.180";
+/// A campus address away from the APM's pin, which only the campus route
+/// sends through the tunnel.
+const CAMPUS_PROBE: Ipv4Addr = Ipv4Addr::new(131, 112, 0, 1);
 
 /// The hook's scoped DNS entry for the campus domains.
 const DNS_KEY: &str = "State:/Network/Service/isct-campus-vpn/DNS";
@@ -89,6 +93,7 @@ pub(crate) fn bundled(dir: &Path) -> Config {
         server: super::DEFAULT_SERVER.into(),
         libdirs: vec![dir.join("openconnect/lib")],
         log: LOG.into(),
+        campus_probe: CAMPUS_PROBE,
     }
 }
 
@@ -184,12 +189,21 @@ pub(crate) fn main() {
         }
     }
     log(&cfg, "helper started");
+    let state = new_state();
+    let (watching_cfg, watching_state) = (cfg.clone(), state.clone());
+    let watched = watch_routes(Box::new(move |index| {
+        route_changed(&watching_cfg, &watching_state, Some(index));
+    }));
+    if let Err(error) = watched {
+        log(&cfg, &format!("watch routes: {error}"));
+        std::process::exit(1);
+    }
     let served = listener.set_nonblocking(true).and_then(|()| {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()?;
-        runtime.block_on(serve(listener, cfg.clone(), new_state()))
+        runtime.block_on(serve(listener, cfg.clone(), state))
     });
     if let Err(error) = served {
         log(&cfg, &format!("serve: {error}"));
@@ -251,15 +265,148 @@ pub(crate) fn prepare(cmd: &mut Command, cfg: &Config) -> Result<(), String> {
 /// launchd owns the daemon's lifetime; openconnect needs no extra tie to it.
 pub(crate) fn adopt(_child: &Child, _cfg: &Config) {}
 
-/// The route hook's own output marks the route (`Observation::Route`).
-pub(crate) fn confirm_route(_tunnel: &mut Tunnel) {}
+/// Whether the campus route goes through the tunnel's utun, which the route
+/// hook's `route add` line named.
+pub(crate) fn campus_routed(tunnel: &Tunnel, cfg: &Config) -> bool {
+    let own = tunnel_index(tunnel);
+    own.is_some() && route_interface(cfg.campus_probe) == own
+}
 
-/// openconnect is not reaped before its output closes, so `pid` is still
-/// it.
+/// The index of the interface the system sends `address` out of now, as a
+/// routing socket's `RTM_GET` answers.
+fn route_interface(address: Ipv4Addr) -> Option<u32> {
+    use std::os::fd::FromRawFd;
+    use std::sync::atomic::{AtomicI32, Ordering};
+    static SEQUENCE: AtomicI32 = AtomicI32::new(0);
+    // The kernel's layout: the header, then each address the flags name, in
+    // flag order. Both addresses are a multiple of four bytes long.
+    #[repr(C)]
+    struct Get {
+        header: libc::rt_msghdr,
+        destination: libc::sockaddr_in,
+        interface: libc::sockaddr_dl,
+    }
+    let fd = unsafe { libc::socket(libc::PF_ROUTE, libc::SOCK_RAW, libc::AF_INET) };
+    if fd < 0 {
+        return None;
+    }
+    let mut socket = unsafe { fs::File::from_raw_fd(fd) };
+    // Every route change reaches this socket too; an answer that never comes
+    // must not hold the caller.
+    let timeout = libc::timeval {
+        tv_sec: 1,
+        tv_usec: 0,
+    };
+    unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_RCVTIMEO,
+            (&timeout as *const libc::timeval).cast(),
+            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+        );
+    }
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let mut get: Get = unsafe { std::mem::zeroed() };
+    get.header.rtm_msglen = std::mem::size_of::<Get>() as u16;
+    get.header.rtm_version = libc::RTM_VERSION as u8;
+    get.header.rtm_type = libc::RTM_GET as u8;
+    get.header.rtm_addrs = libc::RTA_DST | libc::RTA_IFP;
+    get.header.rtm_seq = sequence;
+    get.destination.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+    get.destination.sin_family = libc::AF_INET as u8;
+    get.destination.sin_addr.s_addr = u32::from(address).to_be();
+    get.interface.sdl_len = std::mem::size_of::<libc::sockaddr_dl>() as u8;
+    get.interface.sdl_family = libc::AF_LINK as u8;
+    let bytes = unsafe {
+        std::slice::from_raw_parts(
+            (&get as *const Get).cast::<u8>(),
+            std::mem::size_of::<Get>(),
+        )
+    };
+    socket.write_all(bytes).ok()?;
+    let pid = unsafe { libc::getpid() };
+    let mut message = [0u8; 2048];
+    loop {
+        let read = socket.read(&mut message).ok()?;
+        if read < std::mem::size_of::<libc::rt_msghdr>() {
+            continue;
+        }
+        let answer: libc::rt_msghdr = unsafe { std::ptr::read_unaligned(message.as_ptr().cast()) };
+        if answer.rtm_pid == pid && answer.rtm_seq == sequence {
+            return (answer.rtm_errno == 0 && answer.rtm_index != 0)
+                .then_some(u32::from(answer.rtm_index));
+        }
+    }
+}
+
+/// Calls `changed` with the interface index of every route added, changed
+/// or removed, and of every interface change, for the life of the process.
+/// Each read of a routing socket is one message, which starts with its
+/// header.
+fn watch_routes(changed: Box<dyn Fn(u32) + Send>) -> std::io::Result<()> {
+    use std::os::fd::FromRawFd;
+    let fd = unsafe { libc::socket(libc::PF_ROUTE, libc::SOCK_RAW, libc::AF_UNSPEC) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut socket = unsafe { fs::File::from_raw_fd(fd) };
+    std::thread::spawn(move || {
+        let mut message = [0u8; 2048];
+        loop {
+            let read = match socket.read(&mut message) {
+                Ok(read) => read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            if read < std::mem::size_of::<libc::rt_msghdr>() {
+                continue;
+            }
+            let header: libc::rt_msghdr =
+                unsafe { std::ptr::read_unaligned(message.as_ptr().cast()) };
+            match i32::from(header.rtm_type) {
+                libc::RTM_ADD | libc::RTM_DELETE | libc::RTM_CHANGE => {
+                    changed(u32::from(header.rtm_index));
+                }
+                libc::RTM_IFINFO => {
+                    let header: libc::if_msghdr =
+                        unsafe { std::ptr::read_unaligned(message.as_ptr().cast()) };
+                    changed(u32::from(header.ifm_index));
+                }
+                _ => {}
+            }
+        }
+    });
+    Ok(())
+}
+
+/// openconnect is not reaped while its tunnel is held (`await_exit`), so
+/// `pid` is still it.
 pub(crate) fn terminate(pid: u32, _cfg: &Config) {
     unsafe {
         libc::kill(pid as i32, libc::SIGTERM);
     }
+}
+
+pub(crate) fn kill(pid: u32) {
+    unsafe {
+        libc::kill(pid as i32, libc::SIGKILL);
+    }
+}
+
+/// Returns once `child` has exited, leaving it to be reaped.
+pub(crate) fn await_exit(child: &Child) {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    while unsafe {
+        libc::waitid(
+            libc::P_PID,
+            child.id(),
+            &mut info,
+            libc::WEXITED | libc::WNOWAIT,
+        )
+    } < 0
+        && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+    {}
 }
 
 pub(crate) fn after_stop(_cfg: &Config) {

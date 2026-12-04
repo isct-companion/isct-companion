@@ -205,6 +205,12 @@ const STANDBY_RETRY_SECS: i64 = 30;
 /// be restarting, as after an app update. Past the last, only standby keeps
 /// trying, at that wait.
 const REOPEN_SECS: [i64; 3] = [2, 10, 30];
+/// How long the helper may take to answer a start: its own limit for
+/// openconnect (30 s) after ending a tunnel before it (up to 10 s), with
+/// room. A helper that keeps the link open past this has hung.
+const START_ANSWER: std::time::Duration = std::time::Duration::from_secs(60);
+/// The same for a stop: the helper's own limit is 10 s.
+const STOP_ANSWER: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// The sign-ins on-demand connecting made on its own,
 /// which must not keep posting a password that cannot work.
@@ -401,6 +407,9 @@ pub trait VpnPort: Send + Sync {
     fn route_publishers(&self, v4: &[Ipv4Addr], v6: &[Ipv6Addr]) -> Result<(), VpnError>;
     /// The addresses `name` resolves to now. Blocks.
     fn resolve(&self, name: &str) -> Vec<IpAddr>;
+    /// Closes the link to a helper that stopped answering; it reports
+    /// `Lost` as any link that ends.
+    fn close(&self);
 }
 
 /// The shell's side: it shows each state and notice, and signs in when Core
@@ -454,6 +463,9 @@ struct Inner {
     /// tunnel's interface may still be listed.
     tunnel_address: Option<IpAddr>,
     standby: Standby,
+    /// Counts every change of `standby`, so that a hold a change overtook
+    /// while it looked its hosts up is not sent after it.
+    standby_turn: u64,
     /// The publisher sites the person chose; `None` is the default list.
     publishers: Option<Vec<String>>,
     /// The current idle step, and when an idle ending last happened.
@@ -463,10 +475,20 @@ struct Inner {
     reopen: (usize, Option<DateTime<Utc>>),
 }
 
+impl Inner {
+    fn set_standby(&mut self, standby: Standby) {
+        self.standby = standby;
+        self.standby_turn += 1;
+    }
+}
+
 pub struct VpnService {
     port: Arc<dyn VpnPort>,
     me: Weak<VpnService>,
     inner: Mutex<Inner>,
+    /// Held while a standby hold or release is sent, so that they reach the
+    /// helper in the order they were decided.
+    standby_order: Mutex<()>,
     /// Signalled on every change, for the calls that wait on the helper.
     settled: Condvar,
     listener: OnceLock<Arc<dyn VpnListener>>,
@@ -493,11 +515,13 @@ impl VpnService {
                 addresses: Vec::new(),
                 tunnel_address: None,
                 standby: Standby::Released,
+                standby_turn: 0,
                 publishers: None,
                 idle_step: 0,
                 idle_ended: None,
                 reopen: (0, None),
             }),
+            standby_order: Mutex::new(()),
             settled: Condvar::new(),
             listener: OnceLock::new(),
             hooks: OnceLock::new(),
@@ -584,10 +608,7 @@ impl VpnService {
         if let Err(error) = self.port.start_tunnel(cookie, idle) {
             return self.failed(error);
         }
-        let inner = self.wait_while(self.lock(), |inner| {
-            inner.state == VpnState::Connecting && matches!(inner.link, Link::Open { .. })
-        });
-        inner.state.clone()
+        self.await_helper(START_ANSWER, |inner| inner.state == VpnState::Connecting)
     }
 
     /// The limits the next tunnel is ended by. Wanted again soon after an
@@ -617,10 +638,9 @@ impl VpnService {
         if let Err(error) = self.port.stop_tunnel() {
             return self.failed(error);
         }
-        let inner = self.wait_while(self.lock(), |inner| {
-            !matches!(inner.tunnel, TunnelFact::Down(_)) && matches!(inner.link, Link::Open { .. })
-        });
-        inner.state.clone()
+        self.await_helper(STOP_ANSWER, |inner| {
+            !matches!(inner.tunnel, TunnelFact::Down(_))
+        })
     }
 
     /// A failure outside the helper (the sign-in, the helper's install):
@@ -851,37 +871,48 @@ impl VpnService {
             }
             return;
         }
-        let set = |standby| self.lock().standby = standby;
         match (wants, standby) {
             (true, Standby::Released) => self.hold(now),
             (true, Standby::Failed { retry_at }) if now >= retry_at => self.hold(now),
-            (false, Standby::Held) => {
-                set(Standby::Released);
-                if let Err(error) = self.port.release_standby() {
-                    log::warn!(target: "app_core::vpn", "standby release: {error}");
-                }
-            }
-            (false, Standby::Failed { .. }) => set(Standby::Released),
+            (false, Standby::Held) => self.release(),
+            (false, Standby::Failed { .. }) => self.lock().set_standby(Standby::Released),
             _ => {}
         }
     }
 
+    /// Holds standby. Its hosts are looked up first, which blocks: a release
+    /// decided meanwhile goes out first and this hold not at all.
     fn hold(&self, now: DateTime<Utc>) {
-        self.lock().standby = Standby::Held;
+        let turn = {
+            let mut inner = self.lock();
+            inner.set_standby(Standby::Held);
+            inner.standby_turn
+        };
         // Reaching a publisher wakes standby too, at the addresses it has now.
-        let sent = self
-            .send_publisher_routes()
-            .and_then(|()| self.port.hold_standby(&self.standby_bypass()));
-        if let Err(error) = sent {
+        let routed = self.send_publisher_routes();
+        let bypass = self.standby_bypass();
+        let _order = self.order();
+        if self.lock().standby_turn != turn {
+            return;
+        }
+        if let Err(error) = routed.and_then(|()| self.port.hold_standby(&bypass)) {
             self.standby_failed(error.to_string(), now);
+        }
+    }
+
+    fn release(&self) {
+        let _order = self.order();
+        self.lock().set_standby(Standby::Released);
+        if let Err(error) = self.port.release_standby() {
+            log::warn!(target: "app_core::vpn", "standby release: {error}");
         }
     }
 
     fn standby_failed(&self, detail: String, now: DateTime<Utc>) {
         log::warn!(target: "app_core::vpn", "standby: {detail}");
-        self.lock().standby = Standby::Failed {
+        self.lock().set_standby(Standby::Failed {
             retry_at: now + Duration::seconds(STANDBY_RETRY_SECS),
-        };
+        });
         self.duties_changed();
     }
 
@@ -911,7 +942,7 @@ impl VpnService {
                     inner.link = Link::Open { program };
                     inner.reopen = (0, None);
                     // A new helper holds no standby of this app's.
-                    inner.standby = Standby::Released;
+                    inner.set_standby(Standby::Released);
                 }
                 self.tunnel_changed(tunnel, now);
                 self.reconcile(now);
@@ -947,7 +978,7 @@ impl VpnService {
                         }),
                     );
                     inner.link = Link::Closed(Some(error));
-                    inner.standby = Standby::Released;
+                    inner.set_standby(Standby::Released);
                     inner.tunnel = TunnelFact::Down(None);
                 }
                 // A helper that went away is not an ending: no notice.
@@ -1130,6 +1161,37 @@ impl VpnService {
         if let Some(hooks) = self.hooks.get() {
             (hooks.duties_changed)();
         }
+    }
+
+    /// Waits while `waiting` holds and the link is open: until the helper
+    /// answered a command, at most `limit`. A helper that keeps the link open
+    /// without answering has hung; its link is closed, which reports `Lost`
+    /// and has a new one opened.
+    fn await_helper(
+        &self,
+        limit: std::time::Duration,
+        mut waiting: impl FnMut(&mut Inner) -> bool,
+    ) -> VpnState {
+        let open = |inner: &Inner| matches!(inner.link, Link::Open { .. });
+        let (inner, wait) = self
+            .settled
+            .wait_timeout_while(self.lock(), limit, |inner| open(inner) && waiting(inner))
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !wait.timed_out() {
+            return inner.state.clone();
+        }
+        drop(inner);
+        log::warn!(target: "app_core::vpn", "the helper did not answer in {limit:?}");
+        self.port.close();
+        self.wait_while(self.lock(), |inner| open(inner))
+            .state
+            .clone()
+    }
+
+    fn order(&self) -> MutexGuard<'_, ()> {
+        self.standby_order
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn wait_while<'a>(

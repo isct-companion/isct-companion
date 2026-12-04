@@ -140,15 +140,16 @@ pub(crate) fn clean_up(data: &Path, tunnel: Option<u32>) {
 }
 
 /// Calls `changed` on the system's notification thread whenever an IPv4
-/// route is added, changed or removed, for the life of the process.
-pub(crate) fn watch_routes(changed: Box<dyn Fn() + Send + Sync>) -> Result<(), String> {
+/// route is added, changed or removed, with its interface's index when the
+/// system says, for the life of the process.
+pub(crate) fn watch_routes(changed: Box<dyn Fn(Option<u32>) + Send + Sync>) -> Result<(), String> {
     unsafe extern "system" fn notified(
         context: *const core::ffi::c_void,
-        _row: *const MIB_IPFORWARD_ROW2,
+        row: *const MIB_IPFORWARD_ROW2,
         _kind: MIB_NOTIFICATION_TYPE,
     ) {
-        let changed = unsafe { &*context.cast::<Box<dyn Fn() + Send + Sync>>() };
-        changed();
+        let changed = unsafe { &*context.cast::<Box<dyn Fn(Option<u32>) + Send + Sync>>() };
+        changed(unsafe { row.as_ref() }.map(|row| row.InterfaceIndex));
     }
     // Never freed: the registration lasts as long as the process.
     let context = Box::into_raw(Box::new(changed));
