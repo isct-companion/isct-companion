@@ -50,7 +50,6 @@
   "appUpdate.checkAutomatically": "自动检查更新",
   "appUpdate.upToDate": "已是最新版本。",
   "appUpdater.isctcompanionVersion": "IsctCompanion {{version}}",
-  "assignments.countEarlierBackToThe": "更早的 {{count}} 项（到本学季开始）",
   "assignments.countMore": "还有 {{count}} 项",
   "assignments.hidden": "已隐藏",
   "assignments.hiddenAssignments": "隐藏的作业",

@@ -50,7 +50,6 @@
   "appUpdate.checkAutomatically": "Check for updates automatically",
   "appUpdate.upToDate": "You have the latest version.",
   "appUpdater.isctcompanionVersion": "IsctCompanion {{version}}",
-  "assignments.countEarlierBackToThe": "{{count}} earlier, back to the quarter start",
   "assignments.countMore": "+{{count}} more",
   "assignments.hidden": "Hidden",
   "assignments.hiddenAssignments": "Hidden assignments",

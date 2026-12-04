@@ -56,11 +56,9 @@ pub struct AssignmentGroups {
     pub due_this_week_ids: Vec<String>,
     pub later_ids: Vec<String>,
     pub undated_ids: Vec<String>,
-    /// Past deadlines shown at once: the recent window of the current
-    /// quarter, or every past deadline of any other quarter.
+    /// Past deadlines shown immediately, newest first.
     pub past_recent_ids: Vec<String>,
-    /// Older past deadlines of the current quarter, back to its start; a list
-    /// folds these until asked.
+    /// Older deadlines folded in the global and current-quarter archives.
     pub past_earlier_ids: Vec<String>,
     pub hidden_ids: Vec<String>,
 }

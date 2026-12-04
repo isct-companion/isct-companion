@@ -3015,39 +3015,26 @@ checks:
     title: Today and Lecture Desk list the assignments Core's task view groups
     persona: undergraduate-senior
     preconditions: |
-      The desktop app signed in to a real LMS account with open, missed,
-      submitted and graded assignments in the current quarter.
+      A desktop workspace synced with LMS, with assignments in two quarters,
+      including a recent missed deadline and a submitted assignment.
     steps:
       - action: |
-          On Today, pin an assignment due next month, and have one missed (due in
-          the last week, not submitted) plus one submitted or graded; read the
-          assignments section.
+          Read the assignment rows on Today, then open All assignments.
         reason: |
-          Pinned work leads, is listed once and counted as active; a last-week
-          miss is styled as missed with its count; submitted, graded and
-          other-quarter work never shows.
+          Check that past-due styling is distinguishable from the countdown of
+          upcoming work, and that a submitted row in the archive reads as submitted.
       - action: |
-          Click All assignments.
+          Expand older work, then choose one quarter in Lecture Desk.
         reason: |
-          Lecture Desk shows the quarter record with This week and Past deadline
-          counts; submitted rows say Submitted instead of a countdown; open work
-          counts down in two units; a miss shows its deadline as "ago"; work older
-          than two weeks folds behind "N earlier, back to the quarter start" and
-          expands on click.
-      - action: |
-          In Assignments mode read a row's subtitle, open Hidden assignments,
-          switch to a quarter without work and back.
-        reason: |
-          Rows show course · state; a hidden row names its course and restores;
-          an empty quarter says so; nothing errors on the switch.
-    observe: The assignments section on Today and the Lecture Desk assignment list.
+          Verify that the archive's selected scope and the course and state on
+          each row remain legible when switching between the two lists.
+    observe: The Today assignment rows and the full and quarter-specific archives in Lecture Desk.
     expected: |
-      Each group holds what the reasons above say, with no submitted or
-      other-quarter work on Today and no error on a quarter switch.
+      The selected scope is visible. Course, submission status and deadline
+      can be distinguished on the native desktop at the user's display scale.
     why_manual: |
-      A glance check of what the screen draws; Core's task view decides the
-      groups and is tested in Core, and the e2e suite no longer asserts drawn
-      rows.
+      Legibility and visual distinction at native display scale require the
+      desktop shell. Core and shell tests cover inclusion, routing and restoring hidden work.
     covers:
       - apps/desktop/src/pages/today/TodayAssignments.tsx
       - apps/desktop/src/pages/lectures/LectureAssignments.tsx

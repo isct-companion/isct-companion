@@ -2059,13 +2059,11 @@ export type AssignmentGroups = {
   laterIds: Array<string>;
   undatedIds: Array<string>;
   /**
-   * Past deadlines shown at once: the recent window of the current
-   * quarter, or every past deadline of any other quarter.
+   * Past deadlines shown immediately, newest first.
    */
   pastRecentIds: Array<string>;
   /**
-   * Older past deadlines of the current quarter, back to its start; a list
-   * folds these until asked.
+   * Older deadlines folded in the global and current-quarter archives.
    */
   pastEarlierIds: Array<string>;
   hiddenIds: Array<string>;

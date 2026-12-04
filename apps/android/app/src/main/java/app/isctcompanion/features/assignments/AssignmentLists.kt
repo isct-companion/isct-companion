@@ -74,7 +74,7 @@ import app.isctcompanion.shared.rememberNow
 import java.time.Instant
 import kotlinx.coroutines.launch
 
-/** 今日's 課題: what is left to do this quarter, in the groups of Core's task
+/** 今日's 課題: what is left to do across quarters, in the groups of Core's task
  * timeline (`AssignmentBoard.today`), as items of 今日's list. Swipe right
  * pins, swipe left hides; every assignment, submitted and hidden included,
  * sits behind すべて. */
