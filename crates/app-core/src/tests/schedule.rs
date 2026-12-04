@@ -812,32 +812,31 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     }
     let now = DateTime::parse_from_rfc3339("2026-04-13T08:00:00+09:00").unwrap();
     let view = task_view(&data, now).unwrap();
-    let term = &view.by_term["2026-1Q"];
-    assert_eq!(term.pending_ids, vec!["soon", "later"]);
+    assert_eq!(view.pending_ids, vec!["soon", "later"]);
     // Today: open work, pinned work until it is submitted (even overdue),
     // and the last week's misses, including unlinked work of this quarter.
-    assert_eq!(term.today.pinned_ids, vec!["past", "later"]);
-    assert_eq!(term.today.due_this_week_ids, vec!["soon"]);
-    assert!(term.today.later_ids.is_empty() && term.today.undated_ids.is_empty());
-    assert_eq!(term.today.past_recent_ids, vec!["orphan", "missed"]);
-    assert!(term.today.past_earlier_ids.is_empty() && term.today.hidden_ids.is_empty());
+    assert_eq!(view.today.pinned_ids, vec!["past", "later"]);
+    assert_eq!(view.today.due_this_week_ids, vec!["soon"]);
+    assert!(view.today.later_ids.is_empty() && view.today.undated_ids.is_empty());
+    assert_eq!(view.today.past_recent_ids, vec!["orphan", "missed"]);
+    assert!(view.today.past_earlier_ids.is_empty() && view.today.hidden_ids.is_empty());
     // Record: every assignment whatever its state; the current quarter folds
     // past work older than two weeks.
-    assert_eq!(term.record.pinned_ids, vec!["later"]);
+    assert_eq!(view.record.pinned_ids, vec!["later"]);
     assert_eq!(
-        term.record.due_this_week_ids,
+        view.record.due_this_week_ids,
         vec!["soon", "done", "lms-done"]
     );
     assert_eq!(
-        term.record.undated_ids,
+        view.record.undated_ids,
         vec!["undated-done", "invalid", "undated"]
     );
     assert_eq!(
-        term.record.past_recent_ids,
+        view.record.past_recent_ids,
         vec!["orphan", "past", "past-done", "missed"]
     );
-    assert_eq!(term.record.past_earlier_ids, vec!["old"]);
-    assert_eq!(term.record.hidden_ids, vec!["hidden"]);
+    assert_eq!(view.record.past_earlier_ids, vec!["old"]);
+    assert_eq!(view.record.hidden_ids, vec!["hidden"]);
     assert!(!view.deadlines.contains_key("undated-done"));
     // One submitted rule for every shell, including the LMS status field.
     assert_eq!(
@@ -889,35 +888,56 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             (state, availability)
         );
     }
-    // Another quarter lists all of its past work at once; unlinked work
-    // belongs only to the current quarter.
-    let mut ended = data.clone();
-    ended["currentTerm"] = json!("2026-2Q");
-    let ended = task_view(&ended, now).unwrap();
-    let next = &ended.by_term["2026-2Q"];
-    let ended = &ended.by_term["2026-1Q"].record;
-    assert_eq!(
-        ended.past_recent_ids,
-        vec!["past", "past-done", "missed", "old"]
+    // On the phones Today reads the default board even if the selected timetable
+    // still points at last quarter. A new quarter cannot dismiss a deadline.
+    data["courses"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"next","termId":"2026-2Q"}));
+    data["assignments"].as_array_mut().unwrap().push(json!({"id":"next-report","courseId":"next","dueAt":"2026-04-14T12:00:00+09:00","sourceUrl":"https://lms.s.isct.ac.jp/"}));
+    let board = |data: &Value| assignment_board(data, now, None).unwrap();
+    let ids = |rows: &[DeadlineItem]| {
+        rows.iter()
+            .map(|row| row.assignment_id.clone())
+            .collect::<Vec<_>>()
+    };
+    data["currentTerm"] = json!("2026-1Q");
+    let before = board(&data);
+    assert!(ids(&before.today.due_this_week).contains(&"next-report".into()));
+    assert!(!ids(&before.hand_in.due_this_week).contains(&"next-report".into()));
+    data["currentTerm"] = json!("2026-2Q");
+    let next = board(&data);
+    assert_eq!(ids(&next.today.due_this_week), ["soon", "next-report"]);
+    assert_eq!(ids(&next.hand_in.due_this_week), ["next-report"]);
+    let current = assignment_board(&data, now, Some("2026-2Q".into())).unwrap();
+    assert_eq!(ids(&current.record.due_this_week), ["next-report"]);
+    let report = data["assignments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|row| row["id"] == "soon")
+        .unwrap();
+    data["assignments"][report]["hidden"] = json!(true);
+    let hidden = board(&data);
+    assert!(!ids(&hidden.today.due_this_week).contains(&"soon".into()));
+    assert!(ids(&hidden.record.hidden).contains(&"soon".into()));
+    data["assignments"][report]["hidden"] = json!(false);
+    assert!(ids(&board(&data).today.due_this_week).contains(&"soon".into()));
+    data["assignments"][report]["pinned"] = json!(true);
+    let after = now + chrono::Duration::days(15);
+    assert!(
+        ids(&assignment_board(&data, after, None).unwrap().today.pinned).contains(&"soon".into())
     );
-    assert!(ended.past_earlier_ids.is_empty());
-    assert_eq!(ended.hidden_ids, vec!["hidden"]);
-    // The next quarter keeps the old quarter's work still left to do (open,
-    // pinned, missed this week) on Today and in its record, but not what is
-    // submitted, hidden, undated or missed longer ago.
-    assert_eq!(next.pending_ids, term.pending_ids);
-    for groups in [&next.today, &next.record] {
-        assert_eq!(groups.due_this_week_ids, vec!["soon"]);
-        assert!(groups.later_ids.is_empty() && groups.undated_ids.is_empty());
-        assert!(groups.past_earlier_ids.is_empty() && groups.hidden_ids.is_empty());
-    }
-    assert_eq!(next.today.pinned_ids, term.today.pinned_ids);
-    assert_eq!(next.today.past_recent_ids, term.today.past_recent_ids);
-    assert_eq!(next.record.pinned_ids, vec!["later"]);
-    assert_eq!(
-        next.record.past_recent_ids,
-        vec!["orphan", "past", "missed"]
+    data["assignments"][report]["submission"] = json!("submitted");
+    assert!(
+        !ids(&assignment_board(&data, after, None).unwrap().today.pinned).contains(&"soon".into())
     );
+    let original = assignment_board(&data, after, Some("2026-1Q".into())).unwrap();
+    assert!(original
+        .record
+        .past_recent
+        .iter()
+        .any(|row| row.assignment_id == "soon" && row.submitted));
     assert_eq!(view.nearest_by_course["course"], "soon");
     assert_eq!(
         view.deadlines["soon"].units,
@@ -1074,8 +1094,8 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
 
     // Work for the course counts in 4Q, and its class times continue into 4Q.
     let tasks = task_view(&data, at("2026-12-07T07:00:00+09:00")).unwrap();
-    assert_eq!(tasks.by_term["2026-4Q"].pending_ids, vec!["report"]);
-    assert_eq!(tasks.by_term["2026-3Q"].pending_ids, vec!["report"]);
+    assert_eq!(tasks.by_term["2026-4Q"].due_this_week_ids, vec!["report"]);
+    assert_eq!(tasks.by_term["2026-3Q"].due_this_week_ids, vec!["report"]);
     let timeline = course_timeline(
         &data,
         &SchoolReads::fixture(&data),
@@ -1460,7 +1480,6 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     .unwrap() else {
         panic!("board expected")
     };
-    assert_eq!(board.term, "2026-1Q");
     assert_eq!(ids(&board.today.pinned), ["pin"]);
     assert_eq!(ids(&board.today.due_this_week), ["tonight", "soon"]);
     assert_eq!(ids(&board.today.later), ["next-week"]);
@@ -1500,7 +1519,6 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     let Ok(WorkspaceQueryResult::AssignmentBoard(second)) = other("2026-2Q") else {
         panic!("board expected")
     };
-    assert_eq!(second.term, "2026-2Q");
     assert!(second.record.due_this_week.is_empty() && second.record.past_recent.is_empty());
     assert!(other("spring").is_err());
 }

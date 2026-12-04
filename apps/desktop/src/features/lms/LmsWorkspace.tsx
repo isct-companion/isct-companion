@@ -268,8 +268,8 @@ export function LmsWorkspaceBody({
     now: timelineNow,
   }).value;
   const pendingAssignmentIds = useMemo(
-    () => new Set(taskView?.byTerm?.[course.termId]?.pendingIds ?? []),
-    [course.termId, taskView],
+    () => new Set(taskView?.pendingIds ?? []),
+    [taskView],
   );
   const classAt = content?.classAt ?? undefined;
   /** The lesson the course is at, for marking rows of schedule tables. */

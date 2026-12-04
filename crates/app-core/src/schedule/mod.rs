@@ -1,6 +1,7 @@
 //! Calendar and schedule read models shared by every application shell.
 
 mod agenda_layout;
+mod assignment_board;
 pub(crate) mod alternation;
 mod calendar;
 mod civil;
@@ -83,7 +84,8 @@ pub use tasks::TaskView;
 pub(crate) use timing::{clock_for_periods, validate_period_range};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;
-pub use today::AssignmentBoard;
+pub use assignment_board::AssignmentBoard;
+pub(crate) use assignment_board::assignment_board;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
 pub(crate) use {
     alternation::class_group_choices, alternation::validate_class_groups,
@@ -135,7 +137,7 @@ pub(crate) use {
 #[cfg(test)]
 use timing::timetable_axis;
 pub(crate) use {
-    today::assignment_board, today::today_view, today::RecentKind, today::TodayClass,
+    today::today_view, today::RecentKind, today::TodayClass,
     today::TodayPhase, today::TodayView,
 };
 pub(crate) use today_agenda::TodayAgenda;
@@ -205,8 +207,7 @@ pub enum WorkspaceQuery {
         reach: u8,
         mode: TimetableMode,
     },
-    /// Phone assignment lists: a quarter's timeline as rows, the current
-    /// quarter's unless `term` names another (the iPad 授業 page's 課題).
+    /// Phone assignment lists. Without a term the archive covers every quarter.
     AssignmentBoard {
         now: String,
         #[serde(default)]
@@ -1100,7 +1101,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         tasks::CountdownUnit::decl(cfg),
         tasks::CountdownComponent::decl(cfg),
         tasks::AssignmentGroups::decl(cfg),
-        tasks::TermTaskView::decl(cfg),
         TaskView::decl(cfg),
         TodayPhase::decl(cfg),
         TodayClass::decl(cfg),
@@ -1113,7 +1113,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         crate::announcements::AnnouncementLink::decl(cfg),
         crate::announcements::AnnouncementView::decl(cfg),
         crate::announcements::AnnouncementsView::decl(cfg),
-        today::DeadlineGroups::decl(cfg),
+        assignment_board::DeadlineGroups::decl(cfg),
         AssignmentBoard::decl(cfg),
         AcademicYearIndex::decl(cfg),
         CourseTimetableControl::decl(cfg),

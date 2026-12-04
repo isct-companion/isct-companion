@@ -2071,28 +2071,27 @@ export type AssignmentGroups = {
   hiddenIds: Array<string>;
 };
 
-export type TermTaskView = {
-  /**
-   * Unsubmitted work with a future deadline.
-   */
-  pendingIds: Array<string>;
-  /**
-   * What is left to do: unsubmitted upcoming or pinned work, and work
-   * missed during the last week.
-   */
-  today: AssignmentGroups;
-  /**
-   * Every assignment of the quarter, whatever its submission state.
-   */
-  record: AssignmentGroups;
-};
-
 export type TaskView = {
   deadlines: { [key in string]: TaskDeadlineView };
   states: { [key in string]: AssignmentState };
   handInAvailability: { [key in string]: HandInAvailability };
   nearestByCourse: { [key in string]: string };
-  byTerm: { [key in string]: TermTaskView };
+  /**
+   * Upcoming unsubmitted assignments, in deadline order.
+   */
+  pendingIds: Array<string>;
+  /**
+   * Work to attend to across all quarters.
+   */
+  today: AssignmentGroups;
+  /**
+   * All visible assignment records, including hidden and submitted work.
+   */
+  record: AssignmentGroups;
+  /**
+   * Each quarter's record, scoped by the course's academic affiliation.
+   */
+  byTerm: { [key in string]: AssignmentGroups };
 };
 
 export type TodayPhase =
@@ -2225,7 +2224,7 @@ export type DeadlineGroups = {
 };
 
 export type AssignmentBoard = {
-  term: string;
+  handIn: DeadlineGroups;
   today: DeadlineGroups;
   record: DeadlineGroups;
 };

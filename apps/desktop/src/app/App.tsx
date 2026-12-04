@@ -604,7 +604,6 @@ export function WorkspaceApp() {
             data={data}
             sidebar={todayFolded ? undefined : todayToggle}
             active={page === "home" && !todayFolded}
-            term={todayTerm}
             announcements={announcements?.active}
             openExam={openExam}
             open={(courseId, _tab, context) => openLecture(courseId, context)}

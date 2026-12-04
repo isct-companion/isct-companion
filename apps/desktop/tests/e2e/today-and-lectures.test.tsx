@@ -158,6 +158,12 @@ function taskViewFor(workspace: Workspace, term: TermId = TERM): TaskView {
     hiddenIds: [],
     ...rest,
   });
+  const record = groups(
+    [],
+    pick("upcoming", "handed-in", "a1"),
+    pick("missed", "closed"),
+    { hiddenIds: pick("a2") },
+  );
   return {
     deadlines: Object.fromEntries(
       workspace.assignments
@@ -187,18 +193,10 @@ function taskViewFor(workspace: Workspace, term: TermId = TERM): TaskView {
     ),
     handInAvailability: {},
     nearestByCourse: {},
-    byTerm: {
-      [term]: {
-        pendingIds: pick("upcoming"),
-        today: groups([], pick("upcoming", "a1"), pick("missed")),
-        record: groups(
-          [],
-          pick("upcoming", "handed-in", "a1"),
-          pick("missed", "closed"),
-          { hiddenIds: pick("a2") },
-        ),
-      },
-    },
+    pendingIds: pick("upcoming"),
+    today: groups([], pick("upcoming", "a1"), pick("missed")),
+    record,
+    byTerm: { [term]: record },
   };
 }
 
@@ -285,7 +283,7 @@ async function assignmentsSection(mounted: MountedApp): Promise<HTMLElement> {
 }
 
 describe("Today's assignments", () => {
-  it("opens the quarter's full record on Lecture Desk", async () => {
+  it("opens the full assignment record on Lecture Desk", async () => {
     const mounted = await mountToday(todayWorkspace());
     const section = await assignmentsSection(mounted);
     const all = await required(

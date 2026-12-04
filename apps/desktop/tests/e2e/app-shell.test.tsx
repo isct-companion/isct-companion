@@ -13,6 +13,7 @@ import {
   offering,
   overviewFor,
   planItemFor,
+  emptyTaskView,
   planningWeekFor,
   lectureListFor,
   typeInto,
@@ -171,13 +172,7 @@ function shellQueries(): QueryTable {
       lectureListFor(core.workspace),
     planningWeek: (_query: unknown, core: FakeCore) =>
       planningWeekFor(core.workspace),
-    taskView: {
-      byTerm: {},
-      nearestByCourse: {},
-      deadlines: {},
-      states: {},
-      handInAvailability: {},
-    },
+    taskView: emptyTaskView(),
   };
 }
 

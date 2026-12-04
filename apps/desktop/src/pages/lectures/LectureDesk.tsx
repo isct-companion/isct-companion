@@ -90,7 +90,7 @@ function LectureDeskBody({
   ) => ReactNode;
   /** Brings a hidden assignment back to Today and this list. */
   restoreAssignment?: (assignmentId: string) => void;
-  /** Changes when Today asks for the current quarter's assignment list. */
+  /** Changes when Today asks for the full assignment archive. */
   assignmentsRequest?: number;
 }) {
   const sidebar = usePanelRef();
@@ -115,7 +115,7 @@ function LectureDeskBody({
     setFloating(false);
     setQuery("");
     chosenHere.current = true;
-    select(courseId, assignmentId, shownTerm);
+    select(courseId, assignmentId, allAssignments ? undefined : shownTerm);
   };
 
   // The quarter shown here is browsed on its own; it starts at the current one.
@@ -134,9 +134,12 @@ function LectureDeskBody({
   const [mode, setMode] = useState<"lectures" | "assignments" | "exams">(
     "lectures",
   );
+  const [allQuarters, setAllQuarters] = useState(false);
+  const allAssignments = mode === "assignments" && allQuarters;
   // Only a new request switches; a quarter change keeps the chosen mode.
   useEntrance(assignmentsRequest || undefined, () => {
     setMode("assignments");
+    setAllQuarters(true);
     setQuery("");
     setShownTerm(term);
   });
@@ -155,12 +158,14 @@ function LectureDeskBody({
   // Only a new navigation selects its mode and quarter.
   useEntrance(entry?.request, () => {
     if (!entry) return;
-    if (takeChoice()) setEntering(entry.courseId);
+    const fromList = takeChoice();
+    if (fromList) setEntering(entry.courseId);
+    else setAllQuarters(false);
     setMode(entry.assignmentId ? "assignments" : "lectures");
     setQuery("");
     const course = data.courses.find((course) => course.id === entry.courseId);
     const target = entry.term ?? course?.termId;
-    if (target) setShownTerm(target as TermId);
+    if (target && !(fromList && allAssignments)) setShownTerm(target as TermId);
   });
   useEntrance(examEntry?.request, () => {
     if (!examEntry) return;
@@ -184,7 +189,7 @@ function LectureDeskBody({
   const search = useScheduleQuery<
     import("../../generated/persistence").LectureSearch
   >(
-    { kind: "lectureSearch", term: shownTerm, query },
+    { kind: "lectureSearch", term: allAssignments ? null : shownTerm, query },
     Boolean(query.trim()),
   ).value;
   const taskView = snapshot?.[1];
@@ -282,22 +287,28 @@ function LectureDeskBody({
           <UiSelect
             className="lectureTerm"
             aria-label={t("common.quarter")}
-            value={shownTerm}
+            value={allAssignments ? "all" : shownTerm}
             onChange={(value) => {
               setQuery("");
-              setShownTerm(value as TermId);
+              setAllQuarters(value === "all");
+              if (value !== "all") setShownTerm(value as TermId);
             }}
-            data={[...new Set(terms.map((item) => item.slice(0, 4)))].map(
-              (year) => ({
-                group: year,
-                items: terms
-                  .filter((item) => item.startsWith(`${year}-`))
-                  .map((item) => ({
-                    value: item,
-                    label: item.replace("-", " "),
-                  })),
-              }),
-            )}
+            data={[
+              ...(mode === "assignments"
+                ? [{ value: "all", label: t("lectures.allQuarters") }]
+                : []),
+              ...[...new Set(terms.map((item) => item.slice(0, 4)))].map(
+                (year) => ({
+                  group: year,
+                  items: terms
+                    .filter((item) => item.startsWith(`${year}-`))
+                    .map((item) => ({
+                      value: item,
+                      label: item.replace("-", " "),
+                    })),
+                }),
+              ),
+            ]}
           />
           <div
             className="dueScope lectureMode"
@@ -361,7 +372,7 @@ function LectureDeskBody({
             <LectureAssignments
               data={data}
               taskView={taskView}
-              shownTerm={shownTerm}
+              shownTerm={allAssignments ? undefined : shownTerm}
               search={search}
               needle={needle}
               entry={entry}

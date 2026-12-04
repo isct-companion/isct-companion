@@ -6,6 +6,7 @@ import {
   click,
   mountApp,
   overviewFor,
+  emptyTaskView,
   planningWeekFor,
   lectureListFor,
   until,
@@ -231,13 +232,7 @@ describe("The weekly event editor", () => {
               dayKind: "teachingDay",
               nextClass: null,
               exams: [],
-              tasks: {
-                deadlines: {},
-                states: {},
-                handInAvailability: {},
-                nearestByCourse: {},
-                byTerm: {},
-              },
+              tasks: emptyTaskView(),
               nextBoundary: new Date(
                 Date.parse(now) + 86_400_000,
               ).toISOString(),
