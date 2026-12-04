@@ -449,42 +449,6 @@ fn put_user_record_in_transaction(
         return serde_json::from_str(&raw)
             .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")));
     }
-    match table {
-        "assignment_marks" => {
-            transaction.execute(
-                    "UPDATE assignment_marks SET source_key=?2,assignment_id=?3,hidden=?4,completed_at=?5 WHERE id=?1",
-                    params![
-                        id,
-                        value.get("sourceKey").and_then(Value::as_str),
-                        value.get("assignmentId").and_then(Value::as_str),
-                        value.get("hidden").and_then(Value::as_bool).unwrap_or(false),
-                        value.get("completedAt").and_then(Value::as_str),
-                    ],
-                ).map_err(DataError::from)?;
-        }
-        "course_overrides" => {
-            transaction.execute(
-                    "UPDATE course_overrides SET source_key=?2,course_id=?3,title=?4,instructor=?5,color=?6 WHERE id=?1",
-                    params![
-                        id,
-                        value.get("sourceKey").and_then(Value::as_str),
-                        value.get("courseId").and_then(Value::as_str),
-                        value.get("title").and_then(Value::as_str),
-                        value.get("instructor").and_then(Value::as_str),
-                        value.get("color").and_then(Value::as_str),
-                    ],
-                ).map_err(DataError::from)?;
-        }
-        "schedule_overrides" => {
-            transaction
-                .execute(
-                    "UPDATE schedule_overrides SET target_key=?2 WHERE id=?1",
-                    params![id, value.get("targetKey").and_then(Value::as_str)],
-                )
-                .map_err(DataError::from)?;
-        }
-        _ => {}
-    }
     Ok(value)
 }
 
@@ -845,7 +809,11 @@ impl DataStore {
         store.write(None, ensure_defaults_in)?;
         // Courses the registry named since the last start take their formal
         // ids; the first start after an upgrade folds older ids too.
-        store.write(None, course_keys::settle)?;
+        store.write(None, |transaction| {
+            // Rows a sync imported before every write kept these columns.
+            index_overlay_columns(transaction, None)?;
+            course_keys::settle(transaction)
+        })?;
         Ok((store, created))
     }
 

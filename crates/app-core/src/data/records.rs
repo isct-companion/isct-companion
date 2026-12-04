@@ -290,7 +290,55 @@ pub(super) fn upsert_row(
             ],
         )
         .map_err(DataError::from)?;
+    index_overlay_columns(transaction, Some((table, id)))?;
     Ok(true)
+}
+
+/// Keeps the columns an overlay is found by (its source or target key, and
+/// the rest the table indexes) in step with its JSON, for one row or, with
+/// `None`, every row. Whatever wrote the row (an edit, a cloud merge, a
+/// restore, a course merge), the next edit then finds it. A row whose key
+/// another row already holds keeps its columns.
+pub(super) fn index_overlay_columns(
+    transaction: &Transaction<'_>,
+    row: Option<(&str, &str)>,
+) -> Result<(), DataError> {
+    const COLUMNS: &[(&str, &str)] = &[
+        (
+            "course_overrides",
+            "source_key=json_extract(value,'$.sourceKey'),
+             course_id=json_extract(value,'$.courseId'),
+             title=json_extract(value,'$.title'),
+             instructor=json_extract(value,'$.instructor'),
+             color=json_extract(value,'$.color')",
+        ),
+        (
+            "assignment_marks",
+            "source_key=json_extract(value,'$.sourceKey'),
+             assignment_id=json_extract(value,'$.assignmentId'),
+             hidden=COALESCE(json_extract(value,'$.hidden'),0),
+             completed_at=json_extract(value,'$.completedAt')",
+        ),
+        (
+            "schedule_overrides",
+            "target_key=json_extract(value,'$.targetKey')",
+        ),
+    ];
+    for (table, columns) in COLUMNS {
+        match row {
+            Some((written, id)) if written == *table => {
+                transaction.execute(
+                    &format!("UPDATE OR IGNORE {table} SET {columns} WHERE id=?1"),
+                    [id],
+                )?;
+            }
+            Some(_) => {}
+            None => {
+                transaction.execute(&format!("UPDATE OR IGNORE {table} SET {columns}"), [])?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<Value>, DataError> {

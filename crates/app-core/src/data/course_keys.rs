@@ -169,11 +169,11 @@ fn formal_of_offering(
     connection: &Connection,
     year: i32,
     offering: &str,
-    printed: Option<&str>,
+    printed: &[String],
 ) -> Result<Option<String>, DataError> {
     let mut subjects = BTreeSet::new();
     let mut codes = printed_codes_of(connection, year, offering)?;
-    codes.extend(printed.map(str::to_owned));
+    codes.extend(printed.iter().cloned());
     for code in codes {
         if let Some(subject) = registry_subject(connection, &code)? {
             subjects.insert(subject);
@@ -185,16 +185,38 @@ fn formal_of_offering(
         .map(|subject| formal_id(&subject, year, offering)))
 }
 
-/// The formal id the offering keys among `keys` name.
+/// The formal id the offering keys among `keys` name. Besides the codes
+/// stored sources print for the offering, the codes the course's own LMS
+/// courses print (`keys`' `lms:` keys) find its subject: a past year has no
+/// catalog, but its LMS course still names its code.
 fn formal_of_keys(
     connection: &Connection,
     keys: &[String],
     printed: Option<&str>,
 ) -> Result<Option<String>, DataError> {
+    let mut codes: Vec<String> = printed.map(str::to_owned).into_iter().collect();
+    for lms_id in keys.iter().filter_map(|key| key.strip_prefix("lms:")) {
+        let Ok(lms_id) = lms_id.parse::<i64>() else {
+            continue;
+        };
+        let mut statement = connection.prepare_cached(
+            "SELECT json_extract(value,'$.shortname') FROM lms_courses
+             WHERE json_extract(value,'$.lmsId')=?1",
+        )?;
+        let shortnames = statement
+            .query_map([lms_id], |row| row.get::<_, Option<String>>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        codes.extend(
+            shortnames
+                .into_iter()
+                .flatten()
+                .map(|name| lms_course_code(&name)),
+        );
+    }
     let mut formal = BTreeSet::new();
     for key in keys {
         if let Some((year, offering)) = offering_of_key(key) {
-            formal.extend(formal_of_offering(connection, year, offering, printed)?);
+            formal.extend(formal_of_offering(connection, year, offering, &codes)?);
         }
     }
     Ok((formal.len() == 1)
@@ -208,10 +230,17 @@ fn offering_of_key(key: &str) -> Option<(i32, &str)> {
     Some((year.parse().ok()?, offering))
 }
 
-/// Whether `id` is a course the person made: its row keeps its id.
+/// Whether `id` is a course the person made: a course of their own, with no
+/// offering of the school, whose row keeps its id. The person's copy of a
+/// school course they edited (it has the offering) moves with that course.
 fn is_manual_course(connection: &Connection, id: &str) -> Result<bool, DataError> {
     Ok(connection
-        .query_row("SELECT 1 FROM manual_courses WHERE id=?1", [id], |_| Ok(()))
+        .query_row(
+            "SELECT 1 FROM manual_courses
+             WHERE id=?1 AND COALESCE(json_extract(value,'$.offeringId'),'')=''",
+            [id],
+            |_| Ok(()),
+        )
         .optional()?
         .is_some())
 }
@@ -237,6 +266,27 @@ pub(crate) fn settle(transaction: &Transaction<'_>) -> Result<usize, DataError> 
         let keys = keys_of(transaction, &id)?;
         if let Some(formal) = formal_of_keys(transaction, &keys, None)? {
             absorb(transaction, &id, &formal)?;
+            moved += 1;
+        }
+    }
+    // A copy of an edited course a sync brought under an id its course has
+    // since left (another device's, or this device's before it settled)
+    // joins the course.
+    let edited: Vec<String> = {
+        let mut statement = transaction.prepare(
+            "SELECT id FROM manual_courses
+             WHERE deleted_at IS NULL AND COALESCE(json_extract(value,'$.offeringId'),'')<>''",
+        )?;
+        let ids = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        ids
+    };
+    for id in edited {
+        if let Some(course) = lookup(transaction, &manual_key(&id))?
+            .filter(|course| *course != id && is_formal(course))
+        {
+            move_edited_course(transaction, &id, &course)?;
             moved += 1;
         }
     }
@@ -490,25 +540,68 @@ fn absorb(transaction: &Transaction<'_>, from: &str, into: &str) -> Result<(), D
                     params![id, serde_json::to_string(&value)?, hash],
                 )
                 .map_err(DataError::from)?;
+            index_overlay_columns(transaction, Some((table, &id)))?;
         }
-    }
-    for table in ["plan_items", "course_overrides"] {
-        transaction
-            .execute(
-                &format!("UPDATE {table} SET course_id=?2 WHERE course_id=?1"),
-                params![from, into],
-            )
-            .map_err(DataError::from)?;
     }
     transaction
         .execute(
-            "UPDATE schedule_overrides
-             SET target_key=json_extract(value, '$.targetKey')
-             WHERE json_extract(value, '$.targetKey') LIKE ?1 || '%'",
-            [format!("{into}-")],
+            "UPDATE plan_items SET course_id=?2 WHERE course_id=?1",
+            params![from, into],
         )
         .map_err(DataError::from)?;
+    move_edited_course(transaction, from, into)?;
     log::info!(target: "app_core::data", "Merged two ids of one course");
+    Ok(())
+}
+
+/// The person's copy of a school course they edited is kept under the
+/// course's id, so it moves with the course: the copy goes to `into` with its
+/// revision and content (another device that settles writes the same), and
+/// the copy under `from` becomes a tombstone, so cloud copies drop it too.
+fn move_edited_course(
+    transaction: &Transaction<'_>,
+    from: &str,
+    into: &str,
+) -> Result<(), DataError> {
+    let stored: Option<String> = transaction
+        .query_row(
+            "SELECT value FROM manual_courses WHERE id=?1 AND deleted_at IS NULL
+             AND COALESCE(json_extract(value,'$.offeringId'),'')<>''",
+            [from],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(stored) = stored else {
+        return Ok(());
+    };
+    let mut value: Value = serde_json::from_str(&stored)
+        .map_err(|_| DataError::storage("manual_courses contains invalid JSON"))?;
+    let present = transaction
+        .query_row(
+            "SELECT 1 FROM manual_courses WHERE id=?1 AND deleted_at IS NULL",
+            [into],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if !present {
+        let mut moved = value.clone();
+        moved["id"] = into.into();
+        upsert_row(transaction, "manual_courses", &moved, true)?;
+    }
+    transaction.execute(
+        "INSERT OR IGNORE INTO course_keys(key, course_id, updated_at) VALUES (?1, ?2, ?3)",
+        params![manual_key(into), into, now()],
+    )?;
+    let device = read_setting(transaction, "deviceId")?
+        .and_then(|id| id.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "core".into());
+    let timestamp = now();
+    value["rev"] = (value["rev"].as_u64().unwrap_or(0) + 1).into();
+    value["updatedAt"] = timestamp.clone().into();
+    value["updatedBy"] = device.into();
+    value["deletedAt"] = timestamp.into();
+    upsert_row(transaction, "manual_courses", &value, true)?;
     Ok(())
 }
 
@@ -690,7 +783,16 @@ pub(crate) fn from_synced(
 ) -> Result<(), DataError> {
     if table == "manual_courses" {
         if let Some(id) = row.get("id").and_then(Value::as_str) {
-            resolve_or(transaction, &[manual_key(id)], Some(id))?;
+            // An edited school course names its offering, which finds the
+            // course it is a copy of.
+            let offering = row
+                .get("termId")
+                .and_then(Value::as_str)
+                .and_then(|term| term.get(..4)?.parse::<i32>().ok())
+                .zip(row.get("offeringId").and_then(Value::as_str))
+                .and_then(|(year, offering)| offering_key(year, offering));
+            let keys: Vec<String> = offering.into_iter().chain([manual_key(id)]).collect();
+            resolve_or(transaction, &keys, Some(id))?;
         }
     }
     for field in course_fields(table) {

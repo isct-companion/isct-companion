@@ -56,6 +56,9 @@ impl DataStore {
                     import_setting(transaction, &incoming)?;
                 }
             }
+            // Copies that name a course by external key, or an edited
+            // course under an id its course has left, join the formal course.
+            course_keys::settle(transaction)?;
             Ok(())
         })
     }
@@ -123,6 +126,7 @@ impl DataStore {
                 stamp(&mut incoming, rev);
                 import_setting(transaction, &incoming)?;
             }
+            course_keys::settle(transaction)?;
             Ok(())
         })
     }

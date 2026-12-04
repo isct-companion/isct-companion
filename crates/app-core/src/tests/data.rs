@@ -1275,66 +1275,155 @@ fn a_temporary_course_takes_its_formal_id_when_the_registry_names_its_subject() 
 }
 
 /// The first start after the upgrade folds ids minted before subject ids
-/// (`2026-202601691`, a UUIDv7) into the formal ids their offering keys now
-/// have, records and all, keeping each old id as an alias; a course the
-/// person made keeps its own id and keys. Starting again changes nothing.
+/// into the formal ids their offerings now have, keeping each old id as an
+/// alias, and starting again changes nothing:
+/// - `2026-202601691`, a school course the person edited: its copy in
+///   `manual_courses` (offering, LMS source, colour) moves to the formal id,
+///   its old copy becomes a tombstone, and its overrides follow, including
+///   one a sync imported without the columns an edit fills;
+/// - a 2025 course, whose year has no catalog: the code its own LMS course
+///   prints finds the subject;
+/// - a course the person made (no offering) keeps its id; an id with no
+///   offering key has nothing to fold into.
 #[test]
 fn older_course_ids_fold_into_formal_ids_once_at_start() {
     let directory = std::env::temp_dir().join(format!("isct-companion-fold-{}", Uuid::new_v4()));
     let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
-    // Planned before the registry was published: the person's course.
-    store
-        .put_user_record(
-            "manual_courses",
-            json!({"id":"planned-mine","kind":"course","termId":"2026-1Q","offeringId":"202601692",
-            "code":"","title":"Mine","instructor":"","credits":1,
-            "creditSplit":{"lecture":1,"exercise":0,"lab":0},"instructionLanguage":"other",
-            "color":"#526e91","source":{"provider":"manual"},"meetings":[]}),
-        )
-        .unwrap();
     publish_registry_and_catalog(&store);
-    let legacy = "2026-202601691";
+    let edited = "2026-202601691";
+    let past = "2025-202501234";
     let minted = Uuid::now_v7().to_string();
+    let stamp = json!({"rev": 3, "updatedAt": "2026-05-01T00:00:00Z", "updatedBy": "device-a"});
+    let row = |value: Value| {
+        let mut row = stamp.clone();
+        row.as_object_mut()
+            .unwrap()
+            .extend(value.as_object().unwrap().clone());
+        row
+    };
     store
         .write(None, |transaction| -> Result<(), DataError> {
             for (key, id) in [
-                ("offering:2026:202601691", legacy),
+                ("offering:2026:202601691", edited),
+                ("lms:8433", edited),
+                ("kyomu:2026:202601691", edited),
+                ("manual:2026-202601691", edited),
+                ("offering:2025:202501234", past),
+                ("lms:8001", past),
                 ("lms:11", minted.as_str()),
+                ("manual:mine", "mine"),
             ] {
                 transaction.execute(
                     "INSERT INTO course_keys(key, course_id, updated_at) VALUES (?1, ?2, ?3)",
                     params![key, id, now()],
                 )?;
             }
+            // Rows as an earlier version stored them.
+            upsert_row(
+                transaction,
+                "manual_courses",
+                &row(
+                    json!({"id":edited,"kind":"course","termId":"2026-1Q","offeringId":"202601691",
+                    "code":"PHY.M204","title":"物理数学I","instructor":"","credits":2,
+                    "creditSplit":{"lecture":2,"exercise":0,"lab":0},"instructionLanguage":"ja",
+                    "color":"#aa3355","source":{"provider":"lms","externalId":"8433"},
+                    "meetings":[{"days":[1],"periods":[1,2],"room":"M-110"}]}),
+                ),
+                true,
+            )?;
+            upsert_row(
+                transaction,
+                "manual_courses",
+                &row(
+                    json!({"id":"mine","kind":"course","termId":"2026-1Q","code":"",
+                    "title":"Reading group","instructor":"","credits":0,
+                    "creditSplit":{"lecture":0,"exercise":0,"lab":0},"instructionLanguage":"other",
+                    "color":"#526e91","source":{"provider":"manual"},"meetings":[]}),
+                ),
+                true,
+            )?;
+            // A cloud merge wrote only the row, not its columns.
+            transaction.execute(
+                "INSERT INTO course_overrides(id, value, hash, updated_at, updated_by, rev)
+                 VALUES ('imported', ?1, 'h', '2026-05-01T00:00:00Z', 'device-a', 3)",
+                [row(
+                    json!({"id":"imported","sourceKey":"lms:default:course:8433",
+                    "courseId":edited,"lessonLog":[{"occurrence":"2026-04-13","sectionId":3}]}),
+                )
+                .to_string()],
+            )?;
+            upsert_row(
+                transaction,
+                "lms_courses",
+                &row(
+                    json!({"id":"lms-course:8001","lmsId":8001,"offeringId":"202501234",
+                    "shortname":"PHY.M204-01[2025]","year":2025,"title":{"ja":"物理数学I"}}),
+                ),
+                true,
+            )?;
             Ok(())
         })
         .unwrap();
     store
         .put_user_record(
             "plan_items",
-            json!({"id":"plan","kind":"plan-item","courseId":legacy,"termId":"2026-1Q","state":"planned"}),
+            json!({"id":"plan","kind":"plan-item","courseId":edited,"termId":"2026-1Q","state":"planned"}),
         )
         .unwrap();
     drop(store);
 
     let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
-    let plan = store.user_rows("plan_items").unwrap().remove(0);
-    assert_eq!(plan["courseId"], PHY_M204_2026);
     let lookup = |key: &str| {
         store
             .write(None, |transaction| course_keys::lookup(transaction, key))
             .unwrap()
     };
     assert_eq!(
-        lookup(&format!("internal:{legacy}")).as_deref(),
+        store.user_rows("plan_items").unwrap()[0]["courseId"],
+        PHY_M204_2026
+    );
+    assert_eq!(
+        lookup(&format!("internal:{edited}")).as_deref(),
         Some(PHY_M204_2026)
     );
-    // An id with no offering key has nothing to fold into.
-    assert_eq!(lookup("lms:11"), Some(minted.clone()));
+    let copies = store.user_rows("manual_courses").unwrap();
+    let copy = |id: &str| copies.iter().find(|row| row["id"] == id).unwrap();
+    assert_eq!(copy(PHY_M204_2026)["color"], "#aa3355");
+    assert_eq!(copy(PHY_M204_2026)["rev"], 3);
+    assert!(copy(edited)["deletedAt"].is_string());
+    assert!(copy("mine")["deletedAt"].is_null());
+    assert_eq!(lookup("manual:mine").as_deref(), Some("mine"));
+    let document = store.export_document().unwrap();
+    let imported = document["tables"]["course_overrides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "imported")
+        .unwrap();
+    assert_eq!(imported["courseId"], PHY_M204_2026);
+    let columns: (Option<String>, Option<String>) = store
+        .write(None, |transaction| {
+            transaction
+                .query_row(
+                    "SELECT source_key, course_id FROM course_overrides WHERE id='imported'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .map_err(DataError::from)
+        })
+        .unwrap();
     assert_eq!(
-        lookup("offering:2026:202601692").as_deref(),
-        Some("planned-mine")
+        columns,
+        (
+            Some("lms:default:course:8433".into()),
+            Some(PHY_M204_2026.into())
+        )
     );
+    assert_eq!(
+        lookup("lms:8001").as_deref(),
+        Some("8892d064.2025.202501234")
+    );
+    assert_eq!(lookup("lms:11"), Some(minted.clone()));
     assert_eq!(store.write(None, course_keys::settle).unwrap(), 0);
     drop(store);
     let _ = fs::remove_dir_all(directory);
@@ -1436,4 +1525,31 @@ fn synced_copies_name_registry_courses_by_formal_id() {
         .unwrap();
     let plans = upgraded.export_document().unwrap();
     assert_eq!(plans["tables"]["plan_items"][0]["courseId"], PHY_M204_2026);
+}
+
+/// A copy of format 2 brings the person's edit of a school course under the
+/// id its first device gave it. An upgraded device that knows the registry
+/// keeps that edit as the formal course's copy and drops the old id, and the
+/// copy it writes back says both, so the first device follows.
+#[test]
+fn an_edited_course_in_an_older_copy_joins_its_formal_course() {
+    let upgraded = store("edited-upgraded");
+    publish_registry_and_catalog(&upgraded);
+    let mut older = upgraded.export_document().unwrap();
+    older["schemaVersion"] = json!(7);
+    older["tables"]["manual_courses"] = json!([{"id":"2026-202601691","rev":4,
+        "updatedAt":"2026-05-01T00:00:00Z","updatedBy":"device-a","kind":"course",
+        "termId":"2026-1Q","offeringId":"202601691","code":"PHY.M204","title":"物理数学I",
+        "instructor":"","credits":2,"creditSplit":{"lecture":2,"exercise":0,"lab":0},
+        "instructionLanguage":"ja","color":"#aa3355","source":{"provider":"kyomu","externalId":"202601691"},
+        "meetings":[]}]);
+    upgraded
+        .merge_cloud_data(&older, WorkspaceChangeSource::CloudSync)
+        .unwrap();
+    let written = upgraded.export_document().unwrap();
+    let rows = written["tables"]["manual_courses"].as_array().unwrap();
+    let row = |id: &str| rows.iter().find(|row| row["id"] == id).unwrap();
+    assert_eq!(row(PHY_M204_2026)["color"], "#aa3355");
+    assert!(row("2026-202601691")["deletedAt"].is_string());
+    assert!(row("2026-202601691")["rev"].as_u64() > Some(4));
 }
