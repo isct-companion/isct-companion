@@ -74,8 +74,9 @@ fn temporary_id() -> String {
 }
 
 /// The subject the registry names for a code as a source prints it
-/// (`LAS.P106-01`, `ENT.A635(LAC.A635)`): its class suffix dropped, every
-/// code it names in the same subject, merges followed.
+/// (`LAS.P106-01`, `ENT.B101(LAS.F101)-02`): its class suffix dropped, each
+/// code it names looked up exactly, merges followed. The codes the registry
+/// lists must all name one subject; a code it does not list names none.
 fn registry_subject(connection: &Connection, printed: &str) -> Result<Option<String>, DataError> {
     let printed = printed.trim();
     let printed = match printed.rsplit_once('-') {
@@ -105,10 +106,7 @@ fn registry_subject(connection: &Connection, printed: &str) -> Result<Option<Str
                 })
             })
             .transpose()?;
-        match subject {
-            Some(subject) => subjects.insert(subject),
-            None => return Ok(None),
-        };
+        subjects.extend(subject);
     }
     Ok((subjects.len() == 1)
         .then(|| subjects.into_iter().next())
@@ -258,14 +256,50 @@ pub(crate) fn settle(transaction: &Transaction<'_>) -> Result<usize, DataError> 
             .collect::<Result<Vec<_>, _>>()?;
         ids
     };
+    // An edited school course whose id no key names (or no offering key
+    // does) still names its offering in its own row.
+    let edited: Vec<(String, Option<String>)> = {
+        let mut statement = transaction.prepare(
+            "SELECT id, json_extract(value,'$.termId') || ':' || json_extract(value,'$.offeringId')
+             FROM manual_courses
+             WHERE deleted_at IS NULL AND COALESCE(json_extract(value,'$.offeringId'),'')<>''",
+        )?;
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows
+    };
+    let own_offering = |id: &str| {
+        edited
+            .iter()
+            .find(|(edited, _)| edited == id)
+            .and_then(|(_, offering)| offering.as_deref())
+            .and_then(|offering| offering.split_once(':'))
+            .and_then(|(term, offering)| offering_key(term.get(..4)?.parse().ok()?, offering))
+    };
+    let mut ids = ids;
+    for (id, _) in &edited {
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
     let mut moved = 0;
     for id in ids {
         if is_formal(&id) || is_manual_course(transaction, &id)? {
             continue;
         }
-        let keys = keys_of(transaction, &id)?;
+        let mut keys = keys_of(transaction, &id)?;
+        let own =
+            own_offering(&id).filter(|_| !keys.iter().any(|key| key.starts_with("offering:")));
+        keys.extend(own.clone());
         if let Some(formal) = formal_of_keys(transaction, &keys, None)? {
             absorb(transaction, &id, &formal)?;
+            if let Some(key) = own {
+                transaction.execute(
+                    "INSERT OR IGNORE INTO course_keys(key, course_id, updated_at) VALUES (?1, ?2, ?3)",
+                    params![key, formal, now()],
+                )?;
+            }
             moved += 1;
         }
     }

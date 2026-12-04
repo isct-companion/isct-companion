@@ -1281,8 +1281,11 @@ fn a_temporary_course_takes_its_formal_id_when_the_registry_names_its_subject() 
 ///   `manual_courses` (offering, LMS source, colour) moves to the formal id,
 ///   its old copy becomes a tombstone, and its overrides follow, including
 ///   one a sync imported without the columns an edit fills;
+/// - an edited course whose id no offering key names (`catalog-description:…`
+///   with no key at all): the offering its own row names finds it;
 /// - a 2025 course, whose year has no catalog: the code its own LMS course
-///   prints finds the subject;
+///   prints finds the subject, even printed as `ENT.B101(LAS.F101)-02`
+///   when the registry lists only one of the two codes;
 /// - a course the person made (no offering) keeps its id; an id with no
 ///   offering key has nothing to fold into.
 #[test]
@@ -1312,6 +1315,8 @@ fn older_course_ids_fold_into_formal_ids_once_at_start() {
                 ("lms:8001", past),
                 ("lms:11", minted.as_str()),
                 ("manual:mine", "mine"),
+                ("offering:2025:202509876", "2025-202509876"),
+                ("lms:8002", "2025-202509876"),
             ] {
                 transaction.execute(
                     "INSERT INTO course_keys(key, course_id, updated_at) VALUES (?1, ?2, ?3)",
@@ -1359,6 +1364,23 @@ fn older_course_ids_fold_into_formal_ids_once_at_start() {
                     json!({"id":"lms-course:8001","lmsId":8001,"offeringId":"202501234",
                     "shortname":"PHY.M204-01[2025]","year":2025,"title":{"ja":"物理数学I"}}),
                 ),
+                true,
+            )?;
+            upsert_row(
+                transaction,
+                "lms_courses",
+                &row(json!({"id":"lms-course:8002","lmsId":8002,"offeringId":"202509876",
+                    "shortname":"ENT.B101(LAS.F101)-02[2025]","year":2025,"title":{"ja":"Seminar"}})),
+                true,
+            )?;
+            upsert_row(
+                transaction,
+                "manual_courses",
+                &row(json!({"id":"catalog-description:2026:202600572","kind":"course",
+                    "termId":"2026-1Q","offeringId":"202600572","code":"MTH.Z381","title":"Seminar",
+                    "instructor":"","credits":1,"creditSplit":{"lecture":1,"exercise":0,"lab":0},
+                    "instructionLanguage":"ja","color":"#526e91",
+                    "source":{"provider":"kyomu","externalId":"202600572"},"meetings":[]})),
                 true,
             )?;
             Ok(())
@@ -1422,6 +1444,18 @@ fn older_course_ids_fold_into_formal_ids_once_at_start() {
     assert_eq!(
         lookup("lms:8001").as_deref(),
         Some("8892d064.2025.202501234")
+    );
+    assert_eq!(
+        lookup("lms:8002").as_deref(),
+        Some("1257a844.2025.202509876")
+    );
+    let described = lookup("offering:2026:202600572").unwrap();
+    assert!(course_keys::is_formal(&described), "{described}");
+    assert!(copy("catalog-description:2026:202600572")["deletedAt"].is_string());
+    assert_eq!(copy(&described)["code"], "MTH.Z381");
+    assert_eq!(
+        lookup("internal:catalog-description:2026:202600572").as_deref(),
+        Some(described.as_str())
     );
     assert_eq!(lookup("lms:11"), Some(minted.clone()));
     assert_eq!(store.write(None, course_keys::settle).unwrap(), 0);
