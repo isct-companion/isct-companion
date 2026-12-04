@@ -21,10 +21,8 @@ use vpn_protocol::{Request, StandbyEvent};
 const RETRY: Duration = Duration::from_secs(30);
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
-/// Raised by every change the thread must look at again; the read loop
-/// takes it between the helper's lines.
-static NETWORK_CHANGED: AtomicBool = AtomicBool::new(false);
-/// Counts changes, for the thread waiting between connections.
+/// Counts changes of the network or on-demand: the thread compares it
+/// between the helper's lines and waits on it between connections.
 static CHANGES: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
 
 /// Turns on-demand connecting on or off: the one place that does, so the
@@ -39,7 +37,6 @@ pub(crate) fn set(app: &tauri::AppHandle, service: &VpnService, on: bool) {
 
 /// The network or on-demand changed.
 pub(crate) fn changed() {
-    NETWORK_CHANGED.store(true, Ordering::SeqCst);
     let (count, ready) = &CHANGES;
     if let Ok(mut count) = count.lock() {
         *count += 1;
@@ -82,7 +79,7 @@ fn ensure(app: tauri::AppHandle) {
                 wait_for_change(seen, None);
                 continue;
             }
-            if let Err(error) = hold(&app, &service) {
+            if let Err(error) = hold(&app, &service, seen) {
                 log::warn!("[vpn] standby: {error}");
                 wait_for_change(changes(), Some(RETRY));
             }
@@ -98,7 +95,6 @@ fn ensure(app: tauri::AppHandle) {
 /// Rereads the network; whether standby is wanted now. The card is told when
 /// the device joins or leaves campus, so it says why nothing is held.
 fn reread(app: &tauri::AppHandle, service: &VpnService) -> bool {
-    NETWORK_CHANGED.store(false, Ordering::SeqCst);
     let before = service.on_campus();
     service.network(super::addresses());
     if service.on_campus() != before {
@@ -124,8 +120,8 @@ fn bypass() -> Vec<Ipv4Addr> {
 }
 
 /// One standby connection, until the helper or Core ends it. `Ok` when Core
-/// turned on-demand off.
-fn hold(app: &tauri::AppHandle, service: &Arc<VpnService>) -> Result<(), String> {
+/// turned on-demand off. `seen`: the change count the last reread followed.
+fn hold(app: &tauri::AppHandle, service: &Arc<VpnService>, mut seen: u64) -> Result<(), String> {
     let mut stream = standby_stream().map_err(|error| error.to_string())?;
     let request = Request::Standby { bypass: bypass() };
     let line = serde_json::to_string(&request).map_err(|error| error.to_string())?;
@@ -148,8 +144,12 @@ fn hold(app: &tauri::AppHandle, service: &Arc<VpnService>) -> Result<(), String>
         if !service.on_demand() {
             return Ok(());
         }
-        if NETWORK_CHANGED.load(Ordering::SeqCst) && !reread(app, service) {
-            return Ok(());
+        let count = changes();
+        if count != seen {
+            seen = count;
+            if !reread(app, service) {
+                return Ok(());
+            }
         }
         match serde_json::from_str::<StandbyEvent>(line.trim()) {
             // A tunnel came or went: the helper says so before any check

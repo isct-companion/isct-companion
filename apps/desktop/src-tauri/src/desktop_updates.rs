@@ -115,7 +115,7 @@ pub(crate) fn start(app: &AppHandle, core: &app_core::Core) {
     }
     core.start_app_updates(app.package_info().version.to_string());
     if let Ok(update) = core.app_update() {
-        found(app, update, false);
+        found(app, update);
     }
 }
 
@@ -291,7 +291,7 @@ async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u
 /// What Core's checks found: a newer release is offered, none means this
 /// version is current. A download already under way or done is left as it
 /// is. With automatic updates on, an offered release is fetched at once.
-pub(crate) fn found(app: &AppHandle, update: AppUpdate, manual: bool) {
+pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     let Ok(current) = snapshot(app) else {
         return;
     };
@@ -299,7 +299,7 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate, manual: bool) {
         return;
     }
     let Some(release) = update.release else {
-        if manual || current.phase != "idle" {
+        if current.phase != "idle" {
             let _ = phase(app, "current", None, None);
         }
         return;
@@ -334,7 +334,7 @@ pub(crate) async fn check(app: AppHandle) -> Result<UpdateStatus, String> {
     match core_ports::core(&app).check_app_update().await {
         Ok(update) => {
             if snapshot(&app)?.phase == "checking" {
-                found(&app, update, true);
+                found(&app, update);
             }
             snapshot(&app)
         }

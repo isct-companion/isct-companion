@@ -26,7 +26,7 @@ impl EventSink for DesktopEvents {
             // The native updater carries what Core found to the webview as
             // its own status (`app-update-status`).
             CoreEvent::AppUpdate(update) => {
-                crate::desktop_updates::found(&self.0, update, false);
+                crate::desktop_updates::found(&self.0, update);
                 return Ok(());
             }
             _ => {}
