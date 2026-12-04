@@ -9,10 +9,10 @@
 //! check: the route hook is compiled into this binary and written to a
 //! root-owned folder, and a release build verifies openconnect's signature
 //! before each start (`prepare`). When an app update replaces this binary it
-//! exits after its reply, with no tunnel up, and launchd starts the new one.
+//! exits once no tunnel depends on it, and launchd starts the new one.
 
 use super::ondemand::StandbyIf;
-use super::{handle, log, new_state, parse_args, Config, Inner};
+use super::{log, new_state, parse_args, session, Config, State, Tunnel};
 use std::ffi::CString;
 use std::fs;
 use std::io::Write;
@@ -21,8 +21,6 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
-use std::thread;
 use vpn_protocol::SOCKET_PATH;
 
 const PID_FILE: &str = "/var/run/app.isctcompanion.vpnhelper.pid";
@@ -186,29 +184,48 @@ pub(crate) fn main() {
         }
     }
     log(&cfg, "helper started");
+    let served = listener.set_nonblocking(true).and_then(|()| {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        runtime.block_on(serve(listener, cfg.clone(), new_state()))
+    });
+    if let Err(error) = served {
+        log(&cfg, &format!("serve: {error}"));
+        std::process::exit(1);
+    }
+}
 
-    let state = new_state();
-    super::ondemand::watch_idle(cfg.clone(), Arc::clone(&state));
+/// One session per connection, until the process ends.
+async fn serve(listener: UnixListener, cfg: Config, state: State) -> std::io::Result<()> {
+    let listener = tokio::net::UnixListener::from_std(listener)?;
     let started_as = exe_identity();
-    for conn in listener.incoming() {
-        match conn {
-            Ok(stream) => {
-                let cfg = cfg.clone();
-                let state = Arc::clone(&state);
-                thread::spawn(move || {
-                    if let Ok(writer) = stream.try_clone() {
-                        handle(stream, writer, &cfg, &state);
-                    }
-                    // An update replaced this binary: hand over to the new
-                    // one once no tunnel depends on this process.
-                    if exe_identity() != started_as && state.lock().unwrap().child.is_none() {
-                        log(&cfg, "helper replaced; exiting for launchd to start it");
-                        std::process::exit(0);
-                    }
-                });
+    loop {
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(error) => {
+                log(&cfg, &format!("accept: {error}"));
+                continue;
             }
-            Err(e) => log(&cfg, &format!("accept: {e}")),
-        }
+        };
+        hand_over_if_replaced(&cfg, &state, started_as);
+        let (cfg, state) = (cfg.clone(), state.clone());
+        tokio::spawn(async move {
+            let (reader, writer) = stream.into_split();
+            session::serve(cfg.clone(), state.clone(), reader, writer).await;
+            hand_over_if_replaced(&cfg, &state, started_as);
+        });
+    }
+}
+
+/// An update replaced this binary: hand over to the new one once no tunnel
+/// depends on this process. A session open now sees its connection close
+/// and opens a new one to the new helper.
+fn hand_over_if_replaced(cfg: &Config, state: &State, started_as: Option<(u64, u64)>) {
+    if exe_identity() != started_as && state.lock().tunnel.is_none() {
+        log(cfg, "helper replaced; exiting for launchd to start it");
+        std::process::exit(0);
     }
 }
 
@@ -235,11 +252,13 @@ pub(crate) fn prepare(cmd: &mut Command, cfg: &Config) -> Result<(), String> {
 pub(crate) fn adopt(_child: &Child, _cfg: &Config) {}
 
 /// The route hook's own output marks the route (`Observation::Route`).
-pub(crate) fn confirm_route(_state: &mut Inner) {}
+pub(crate) fn confirm_route(_tunnel: &mut Tunnel) {}
 
-pub(crate) fn terminate(child: &Child, _cfg: &Config) {
+/// openconnect is not reaped before its output closes, so `pid` is still
+/// it.
+pub(crate) fn terminate(pid: u32, _cfg: &Config) {
     unsafe {
-        libc::kill(child.id() as i32, libc::SIGTERM);
+        libc::kill(pid as i32, libc::SIGTERM);
     }
 }
 
@@ -249,8 +268,8 @@ pub(crate) fn after_stop(_cfg: &Config) {
 }
 
 /// The tunnel's utun, named by the route hook's `route add` line.
-pub(crate) fn tunnel_index(state: &Inner) -> Option<u32> {
-    let name = CString::new(state.ifname.as_deref()?).ok()?;
+pub(crate) fn tunnel_index(tunnel: &Tunnel) -> Option<u32> {
+    let name = CString::new(tunnel.ifname.as_deref()?).ok()?;
     let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
     (index != 0).then_some(index)
 }
@@ -311,8 +330,8 @@ fn route(action: &str, net: Ipv4Addr, len: u8, interface: &StandbyIf) -> Result<
 /// The tunnel's routes point at its utun by name.
 pub(crate) type Via = String;
 
-pub(crate) fn tunnel_via(state: &Inner) -> Option<Via> {
-    state.ifname.clone()
+pub(crate) fn tunnel_via(tunnel: &Tunnel) -> Option<Via> {
+    tunnel.ifname.clone()
 }
 
 /// A publisher's address through the tunnel.

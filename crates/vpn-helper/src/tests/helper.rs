@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use tokio::sync::mpsc;
 
 /// The daemon acts only on these openconnect lines. A change in wording
 /// upstream must show up here, not as a silently never-connected tunnel.
@@ -52,13 +54,6 @@ fn a_line_that_is_not_utf8_does_not_end_the_reading() {
     );
 }
 
-#[test]
-fn state_follows_the_route_then_the_child_process() {
-    assert_eq!(state_of(true, true), HelperState::Connected);
-    assert_eq!(state_of(false, true), HelperState::Connecting);
-    assert_eq!(state_of(false, false), HelperState::Disconnected);
-}
-
 /// The session end openconnect prints is what the countdown and the ending
 /// reminder rest on; the helper runs it with TZ=UTC so the zone is fixed.
 #[test]
@@ -80,68 +75,115 @@ fn the_session_end_is_read_from_openconnects_utc_line() {
     );
 }
 
+/// A stand-in openconnect: a shell script with `body`, run as the helper
+/// runs openconnect.
 #[cfg(unix)]
-fn exiting_child() -> std::process::Child {
-    Command::new("/usr/bin/true").spawn().unwrap()
-}
-
-#[cfg(windows)]
-fn exiting_child() -> std::process::Child {
-    Command::new("cmd").args(["/C", "exit"]).spawn().unwrap()
-}
-
-fn inner_with_exited_child(routed: bool) -> Inner {
-    let mut child = exiting_child();
-    child.wait().unwrap();
-    Inner {
-        child: Some(child),
-        address: Some("10.1.2.3".into()),
-        ifname: Some("utun7".into()),
-        tun_index: None,
-        routed,
-        error: None,
-        expires: Some(1),
-        ended: None,
-        publishers_v4: Vec::new(),
-        publishers_v6: Vec::new(),
+fn stand_in(name: &str, body: &str) -> Config {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("isct-tunnel-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let openconnect = dir.join("openconnect");
+    std::fs::write(&openconnect, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&openconnect, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Config {
+        socket: dir.join("socket"),
+        openconnect,
+        script: "/usr/bin/true".into(),
+        server: "apm.invalid".into(),
+        libdirs: Vec::new(),
+        log: dir.join("log"),
     }
 }
 
-/// openconnect exits on its own when the session or the network ends. The
-/// helper must stop reporting the tunnel, or the app shows it connected and
-/// never announces the end; that is an ending, not a failure.
-#[test]
-fn a_tunnel_whose_openconnect_exited_is_reported_ended() {
-    let mut st = inner_with_exited_child(true);
-    assert!(reap(&mut st));
-    assert_eq!(
-        state_of(st.routed, st.child.is_some()),
-        HelperState::Disconnected
-    );
-    assert_eq!((st.address, st.expires, st.error), (None, None, None));
+/// Starts the stand-in and returns the tunnel states the sessions are told,
+/// up to the first one that is down.
+#[cfg(unix)]
+fn run_tunnel(cfg: &Config, then: impl FnOnce(&State)) -> Vec<Report> {
+    let state = new_state();
+    let (events, mut told) = mpsc::unbounded_channel();
+    state.lock().sessions.push((1, events));
+    let cookie = SessionCookie::new("MRHSession=a").unwrap();
+    let limits = IdleLimits {
+        quiet_secs: 300,
+        unused_secs: 1800,
+        use_bytes: 2048,
+        use_window_secs: 60,
+    };
+    start(cfg, &state, &cookie, limits);
+    let mut seen = Vec::new();
+    let mut then = Some(then);
+    while let Some(Event::Tunnel { tunnel }) = told.blocking_recv() {
+        let up = matches!(tunnel, Report::Up { .. });
+        let down = matches!(tunnel, Report::Down { .. });
+        seen.push(tunnel);
+        if down {
+            break;
+        }
+        if up {
+            if let Some(then) = then.take() {
+                then(&state);
+            }
+        }
+    }
+    seen
 }
 
-/// One that never came up failed, and the reason stays for the next report.
+/// The app hears about the tunnel only when it changes: connecting, up with
+/// its address and session end, and down with why. openconnect's output
+/// closing is its exit, so a tunnel whose openconnect ended by itself (its
+/// session, or a network change) is reported ended rather than left
+/// connected; one that never came up failed; one the app stopped is stopped.
+#[cfg(unix)]
 #[test]
-fn an_openconnect_that_never_came_up_leaves_its_failure() {
-    let mut st = inner_with_exited_child(false);
-    assert!(reap(&mut st));
-    assert!(st
-        .error
-        .is_some_and(|error| error.contains("openconnect exited")));
-    let mut idle = Inner {
-        child: None,
-        address: None,
-        ifname: None,
-        tun_index: None,
-        routed: false,
-        error: None,
-        expires: None,
-        ended: None,
-        publishers_v4: Vec::new(),
-        publishers_v6: Vec::new(),
+fn a_tunnel_is_reported_as_it_comes_up_and_as_its_openconnect_ends() {
+    let up_lines = "echo 'Configured as 10.1.2.3, with SSL connected'\n\
+                    echo 'add net 131.112.0.0: gateway utun250'";
+    let up = |expires| Report::Up {
+        address: "10.1.2.3".into(),
+        expires,
     };
-    assert!(!reap(&mut idle));
+    let ended = stand_in(
+        "ended",
+        &format!(
+            "{up_lines}\n\
+             echo 'Session authentication will expire at Tue, 03 Nov 2026 08:55:07 UTC'"
+        ),
+    );
+    assert_eq!(
+        run_tunnel(&ended, |_| {}),
+        [
+            Report::Connecting,
+            up(None),
+            up(Some(1_793_696_107)),
+            Report::Down {
+                end: Some(End::Exited)
+            }
+        ]
+    );
+
+    let failed = stand_in("failed", "echo 'Configured as 10.1.2.3'\nexit 3");
+    let seen = run_tunnel(&failed, |_| {});
+    assert!(
+        matches!(
+            seen.as_slice(),
+            [Report::Connecting, Report::Down { end: Some(End::Failed { detail }) }]
+                if detail.contains("openconnect exited")
+        ),
+        "{seen:?}"
+    );
+
+    let stopped = stand_in("stopped", &format!("{up_lines}\nexec sleep 30"));
+    let stopping = stopped.clone();
+    assert_eq!(
+        run_tunnel(&stopped, move |state| stop(&stopping, state, End::Stopped)),
+        [
+            Report::Connecting,
+            up(None),
+            Report::Down {
+                end: Some(End::Stopped)
+            }
+        ]
+    );
 }
 
 /// The route hook run for real over stub `route`, `netstat`, `scutil`,

@@ -585,19 +585,26 @@ impl Core {
         self.sync.duties_changed();
     }
 
-    /// The desktop's campus VPN: Core runs a check of the tunnel at its
-    /// session's deadlines and hands it to `listener`. The service stays the
-    /// shell's, over its helper socket; Core only keeps the deadlines.
+    /// The desktop's campus VPN: the service over the shell's helper link
+    /// tells `listener` every change, and its deadlines join the planner. A
+    /// tunnel coming up is a new way to the school, where a paused school
+    /// host may be probed at once.
     #[cfg(feature = "campus-vpn")]
     pub fn attach_vpn(
         &self,
         service: Arc<crate::vpn::VpnService>,
         listener: Arc<dyn crate::vpn::VpnListener>,
     ) {
-        let hints = self.sync.hints();
-        service.on_change(Box::new(move || hints.duties_changed()));
+        let (changed, up) = (self.sync.hints(), self.sync.hints());
+        service.attach(
+            listener,
+            crate::vpn::VpnHooks {
+                duties_changed: Box::new(move || changed.duties_changed()),
+                tunnel_up: Box::new(move || up.send(Hint::NetworkPath)),
+            },
+        );
         self.sync
-            .register(Arc::new(crate::vpn::VpnDeadlines { service, listener }));
+            .register(Arc::new(crate::vpn::VpnDeadlines { service }));
         self.sync.duties_changed();
     }
 

@@ -1,12 +1,21 @@
 //! Privileged helper for the IsctCompanion campus VPN.
 //!
-//! The GUI never runs privileged code: it sends a start request with the
-//! F5 session cookie to this helper's local socket, and the helper runs
-//! openconnect with a route hook that installs only campus routes. On macOS
-//! it is a launchd daemon on a root:staff 0660 Unix socket (`unix.rs`); on
-//! Windows a LocalSystem service on a named pipe (`windows.rs`). A production
-//! build must also verify the peer's code signature.
+//! The GUI never runs privileged code: it keeps one connection to this
+//! helper's local socket (`session.rs`), sends a start with the F5 session
+//! cookie, and the helper runs openconnect with a route hook that installs
+//! only campus routes. On macOS it is a launchd daemon on a root:staff 0660
+//! Unix socket (`unix.rs`); on Windows a LocalSystem service on a named pipe
+//! (`windows.rs`). A production build must also verify the peer's code
+//! signature.
+//!
+//! The helper executes and reports; the app decides. Nothing here runs on a
+//! clock while no tunnel is up: openconnect's exit is its output closing,
+//! the app's going is its connection closing, and the tunnel's route is the
+//! route hook's output (macOS) or a route-change notification (Windows).
+//! While a tunnel is up its traffic is sampled (`idle.rs`), as the system
+//! has no event for a tunnel going quiet.
 
+mod idle;
 mod ondemand;
 #[cfg(unix)]
 #[path = "unix.rs"]
@@ -15,21 +24,29 @@ mod platform;
 #[path = "windows.rs"]
 mod platform;
 mod publisher_routes;
+mod session;
 #[cfg(windows)]
 mod windows_net;
 
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
-use vpn_protocol::{Ending, HelperState, Reply, Request, SessionCookie, HELPER_REVISION};
+use std::time::{Duration, SystemTime};
+use tokio::sync::{mpsc, watch};
+use vpn_protocol::{End, Event, IdleLimits, SessionCookie, Tunnel as Report};
 
 const DEFAULT_SERVER: &str = "apm.nap.gsic.titech.ac.jp";
 /// The only subnet sent through the tunnel; the default route stays put.
 const CAMPUS_NET: &str = "131.112.0.0";
+/// How long openconnect has to bring the campus route up.
+const START_WAIT: Duration = Duration::from_secs(30);
+/// How long openconnect has to log out once asked to end, before it is
+/// killed.
+const STOP_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 struct Config {
@@ -41,49 +58,128 @@ struct Config {
     log: PathBuf,
 }
 
-struct Inner {
-    child: Option<Child>,
+/// A running openconnect and what it has reported.
+struct Tunnel {
+    /// Tells this openconnect's output and timers from a later one's.
+    generation: u64,
+    child: Child,
     address: Option<String>,
     ifname: Option<String>,
     /// The tunnel's interface index, where openconnect reports one (Windows).
     tun_index: Option<u32>,
     routed: bool,
-    error: Option<String>,
     expires: Option<i64>,
-    /// Why the helper ended the last tunnel itself; kept past `clear` until
-    /// the next start or stop.
-    ended: Option<Ending>,
-    /// The publisher sites' addresses (`Request::Routes`), kept across
+    /// Reported up: the campus route and the address are both there.
+    up: bool,
+    idle: IdleLimits,
+    /// How the helper is ending it, once it asked openconnect to end.
+    ending: Option<End>,
+}
+
+struct Inner {
+    tunnel: Option<Tunnel>,
+    /// How the last tunnel ended, until the next start.
+    last_end: Option<End>,
+    generation: u64,
+    /// The publisher sites' addresses (`Command::Routes`), kept across
     /// tunnels: the app sets them, not a connection.
-    publishers_v4: Vec<std::net::Ipv4Addr>,
-    publishers_v6: Vec<std::net::Ipv6Addr>,
+    publishers_v4: Vec<Ipv4Addr>,
+    publishers_v6: Vec<Ipv6Addr>,
+    /// The open sessions' event channels.
+    sessions: Vec<(u64, mpsc::UnboundedSender<Event>)>,
 }
 
 impl Inner {
-    fn clear(&mut self) {
-        self.address = None;
-        self.ifname = None;
-        self.tun_index = None;
-        self.routed = false;
-        self.error = None;
-        self.expires = None;
+    fn report(&self) -> Report {
+        match &self.tunnel {
+            Some(tunnel) if tunnel.up => Report::Up {
+                address: tunnel.address.clone().unwrap_or_default(),
+                expires: tunnel.expires,
+            },
+            Some(_) => Report::Connecting,
+            None => Report::Down {
+                end: self.last_end.clone(),
+            },
+        }
+    }
+
+    /// Sends `event` to every session; a closed one is dropped. Called with
+    /// the lock held, so events reach each session in the order they
+    /// happened.
+    fn broadcast(&mut self, event: &Event) {
+        self.sessions
+            .retain(|(_, events)| events.send(event.clone()).is_ok());
+    }
+
+    fn tell_tunnel(&mut self) {
+        let event = Event::Tunnel {
+            tunnel: self.report(),
+        };
+        self.broadcast(&event);
+    }
+
+    fn tunnel_of(&mut self, generation: u64) -> Option<&mut Tunnel> {
+        self.tunnel
+            .as_mut()
+            .filter(|tunnel| tunnel.generation == generation)
     }
 }
 
-type State = Arc<Mutex<Inner>>;
+/// What standby's routes follow: the tunnel's interface while one is up,
+/// and the publishers' IPv4 addresses.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Routing {
+    pub(crate) tunnel: Option<u32>,
+    pub(crate) publishers: Vec<Ipv4Addr>,
+}
 
-/// Notices an openconnect that exited by itself and forgets its tunnel. One
-/// that had come up ended (its session, or a network change); one that never
-/// did leaves its failure for the next report. True when it exited.
-fn reap(st: &mut Inner) -> bool {
-    let Some(status) = st.child.as_mut().and_then(|c| c.try_wait().ok()).flatten() else {
-        return false;
-    };
-    let failure = (!st.routed).then(|| format!("openconnect exited: {status}"));
-    st.child = None;
-    st.clear();
-    st.error = failure;
-    true
+struct Shared {
+    inner: Mutex<Inner>,
+    /// Signalled when a tunnel comes up or goes.
+    changed: Condvar,
+    routing: watch::Sender<Routing>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Waits on `changed` while `waiting` holds, at most `limit`.
+    fn wait_while<'a>(
+        &self,
+        inner: MutexGuard<'a, Inner>,
+        limit: Duration,
+        waiting: impl FnMut(&mut Inner) -> bool,
+    ) -> MutexGuard<'a, Inner> {
+        self.changed
+            .wait_timeout_while(inner, limit, waiting)
+            .map(|(inner, _)| inner)
+            .unwrap_or_else(|poisoned| poisoned.into_inner().0)
+    }
+}
+
+type State = Arc<Shared>;
+
+fn new_state() -> State {
+    Arc::new(Shared {
+        inner: Mutex::new(Inner {
+            tunnel: None,
+            last_end: None,
+            generation: 0,
+            publishers_v4: Vec::new(),
+            publishers_v6: Vec::new(),
+            sessions: Vec::new(),
+        }),
+        changed: Condvar::new(),
+        routing: watch::Sender::new(Routing::default()),
+    })
+}
+
+fn main() {
+    platform::main();
 }
 
 /// A fact openconnect printed that the daemon acts on. Everything else is
@@ -166,92 +262,68 @@ fn utc_seconds(text: &str) -> Option<i64> {
     Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
-/// The state the daemon reports for the facts it holds. A child process that
-/// has not installed the route yet is still connecting.
-fn state_of(routed: bool, has_child: bool) -> HelperState {
-    if routed {
-        HelperState::Connected
-    } else if has_child {
-        HelperState::Connecting
-    } else {
-        HelperState::Disconnected
+/// Applies what openconnect `generation` printed.
+fn observed(cfg: &Config, state: &State, generation: u64, observation: Observation) {
+    let mut inner = state.lock();
+    let Some(tunnel) = inner.tunnel_of(generation) else {
+        return;
+    };
+    match observation {
+        Observation::Address(address) => tunnel.address = Some(address),
+        Observation::Route(ifname) => {
+            tunnel.ifname = Some(ifname);
+            tunnel.routed = true;
+        }
+        Observation::Device { name, index } => {
+            tunnel.ifname = Some(name);
+            tunnel.tun_index = Some(index);
+        }
+        Observation::Expires(at) => tunnel.expires = Some(at),
+        Observation::Other => return,
     }
-}
-
-fn main() {
-    platform::main();
-}
-
-fn new_state() -> State {
-    Arc::new(Mutex::new(Inner {
-        child: None,
-        address: None,
-        ifname: None,
-        tun_index: None,
-        routed: false,
-        error: None,
-        ended: None,
-        expires: None,
-        publishers_v4: Vec::new(),
-        publishers_v6: Vec::new(),
-    }))
-}
-
-/// openconnect's interface while its tunnel carries the campus routes. Like
-/// a status, it first forgets a tunnel whose openconnect has exited.
-fn current_tunnel(cfg: &Config, state: &State) -> Option<u32> {
-    let mut st = state
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if reap(&mut st) {
-        platform::after_stop(cfg);
-    }
-    platform::confirm_route(&mut st);
-    st.routed.then(|| platform::tunnel_index(&st)).flatten()
-}
-
-/// Answers one request line read from `reader` on `writer`.
-fn handle(reader: impl Read, mut writer: impl Write, cfg: &Config, state: &State) {
-    let mut reader = BufReader::new(reader);
-    let mut line = String::new();
-    if reader.read_line(&mut line).is_err() {
+    // Up already: a later address or session end is news of its own.
+    if tunnel.up {
+        inner.tell_tunnel();
         return;
     }
-    let reply = match Request::from_line(&line) {
-        Ok(Request::Start { cookie }) => start(cfg, state, &cookie),
-        // It writes its own lines until the app hangs up.
-        Ok(Request::Standby { bypass }) => return ondemand::serve(writer, cfg, state, bypass),
-        Ok(Request::Stop) => {
-            let reply = stop(cfg, state);
-            state.lock().unwrap().ended = None;
-            reply
-        }
-        Ok(Request::Status) => status(cfg, state),
-        Ok(Request::Routes { v4, v6 }) => {
-            {
-                let mut st = state.lock().unwrap();
-                st.publishers_v4 = v4;
-                st.publishers_v6 = v6;
-            }
-            publisher_routes::sync(cfg, state);
-            status(cfg, state)
-        }
-        Err(e) => Reply::error(format!("bad request: {e}")),
-    };
-    let _ = writeln!(
-        writer,
-        "{}",
-        serde_json::to_string(&reply).unwrap_or_default()
-    );
+    settle(cfg, state, inner);
 }
 
-fn start(cfg: &Config, state: &State, cookie: &SessionCookie) -> Reply {
-    let _ = stop(cfg, state);
-    {
-        let mut st = state.lock().unwrap();
-        st.clear();
-        st.ended = None;
+/// The route table changed (Windows): the campus route may be up now.
+#[cfg(windows)]
+fn route_changed(cfg: &Config, state: &State) {
+    settle(cfg, state, state.lock());
+}
+
+/// Reports the tunnel up once openconnect has both its address and the
+/// campus route, and from then on routes the publishers through it and
+/// watches it for idleness.
+fn settle(cfg: &Config, state: &State, mut inner: MutexGuard<'_, Inner>) {
+    let Some(tunnel) = inner.tunnel.as_mut() else {
+        return;
+    };
+    platform::confirm_route(tunnel);
+    if tunnel.up || !tunnel.routed || tunnel.address.is_none() {
+        return;
     }
+    tunnel.up = true;
+    let (generation, index, idle) = (
+        tunnel.generation,
+        platform::tunnel_index(tunnel),
+        tunnel.idle,
+    );
+    inner.tell_tunnel();
+    state.routing.send_modify(|routing| routing.tunnel = index);
+    drop(inner);
+    state.changed.notify_all();
+    publisher_routes::sync(cfg, state);
+    idle::watch(cfg.clone(), state.clone(), generation, idle);
+}
+
+/// Starts openconnect with `cookie`, ending any tunnel first. What follows
+/// is reported as it happens: up, or down with the reason.
+fn start(cfg: &Config, state: &State, cookie: &SessionCookie, idle: IdleLimits) {
+    stop(cfg, state, End::Stopped);
 
     let mut cmd = Command::new(&cfg.openconnect);
     cmd.arg("--protocol=f5")
@@ -259,8 +331,8 @@ fn start(cfg: &Config, state: &State, cookie: &SessionCookie) -> Reply {
         .arg("--non-inter")
         .arg("--script")
         .arg(&cfg.script);
-    if let Err(e) = platform::prepare(&mut cmd, cfg) {
-        return Reply::error(e);
+    if let Err(detail) = platform::prepare(&mut cmd, cfg) {
+        return failed(cfg, state, detail);
     }
     cmd.arg(&cfg.server)
         // Its session-expiry line then names UTC, which `utc_seconds` reads.
@@ -272,83 +344,77 @@ fn start(cfg: &Config, state: &State, cookie: &SessionCookie) -> Reply {
         .stderr(Stdio::piped());
 
     let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => return Reply::error(format!("spawn openconnect: {e}")),
+        Ok(child) => child,
+        Err(error) => return failed(cfg, state, format!("spawn openconnect: {error}")),
     };
     platform::adopt(&child, cfg);
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(cookie.as_str().as_bytes());
         let _ = stdin.write_all(b"\n");
     }
-    let pid = child.id();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    {
-        let mut st = state.lock().unwrap();
-        st.child = Some(child);
+    let generation = {
+        let mut inner = state.lock();
+        inner.generation += 1;
+        let generation = inner.generation;
+        inner.tunnel = Some(Tunnel {
+            generation,
+            child,
+            address: None,
+            ifname: None,
+            tun_index: None,
+            routed: false,
+            expires: None,
+            up: false,
+            idle,
+            ending: None,
+        });
+        inner.last_end = None;
+        inner.tell_tunnel();
+        generation
+    };
+    // Its standard output closing is openconnect exiting.
+    for (stream, exits) in [
+        (
+            stdout.map(|out| Box::new(out) as Box<dyn Read + Send>),
+            true,
+        ),
+        (
+            stderr.map(|err| Box::new(err) as Box<dyn Read + Send>),
+            false,
+        ),
+    ] {
+        if let Some(stream) = stream {
+            let (cfg, state) = (cfg.clone(), state.clone());
+            thread::spawn(move || read_stream(stream, &cfg, &state, generation, exits));
+        }
     }
-    if let Some(out) = stdout {
-        let s = Arc::clone(state);
-        let c = cfg.clone();
-        thread::spawn(move || read_stream(out, c, s));
-    }
-    if let Some(err) = stderr {
-        let s = Arc::clone(state);
-        let c = cfg.clone();
-        thread::spawn(move || read_stream(err, c, s));
-    }
+    // One that does not come up in time is reported as failed, so nothing
+    // half up stays behind it.
+    let (cfg, state) = (cfg.clone(), state.clone());
+    thread::spawn(move || {
+        let inner = state.wait_while(state.lock(), START_WAIT, |inner| {
+            inner.tunnel_of(generation).is_some_and(|tunnel| !tunnel.up)
+        });
+        let late = inner
+            .tunnel
+            .as_ref()
+            .is_some_and(|tunnel| tunnel.generation == generation && !tunnel.up);
+        drop(inner);
+        if late {
+            let detail = "timeout waiting for openconnect".to_string();
+            end_tunnel(&cfg, &state, generation, End::Failed { detail });
+        }
+    });
+}
 
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let up = {
-            let mut st = state.lock().unwrap();
-            // A stop, or a newer start, took this tunnel away; what happens
-            // from here belongs to them.
-            if st.child.as_ref().map(Child::id) != Some(pid) {
-                return Reply::error("the connection was stopped");
-            }
-            platform::confirm_route(&mut st);
-            if let (Some(addr), true) = (st.address.clone(), st.routed) {
-                Some(Reply {
-                    ok: true,
-                    state: HelperState::Connected,
-                    detail: None,
-                    address: Some(addr),
-                    ifname: st.ifname.clone(),
-                    pid: Some(pid),
-                    expires: st.expires,
-                    revision: HELPER_REVISION,
-                    ended: None,
-                    program: None,
-                })
-            } else {
-                None
-            }
-        };
-        // Up: the publishers go through it too, before the app is told.
-        if let Some(reply) = up {
-            publisher_routes::sync(cfg, state);
-            return reply;
-        }
-        {
-            let mut st = state.lock().unwrap();
-            if let Some(err) = st.error.clone() {
-                return Reply::error(err);
-            }
-            let exited = st.child.as_mut().and_then(|c| c.try_wait().ok()).flatten();
-            if let Some(status) = exited {
-                st.child = None;
-                st.error = Some(format!("openconnect exited: {status}"));
-                return Reply::error(format!("openconnect exited: {status}"));
-            }
-        }
-        if Instant::now() > deadline {
-            // Reported as failed, so nothing half up may stay behind it.
-            let _ = stop(cfg, state);
-            return Reply::error("timeout waiting for openconnect");
-        }
-        thread::sleep(Duration::from_millis(200));
-    }
+/// A start that never got as far as openconnect.
+fn failed(cfg: &Config, state: &State, detail: String) {
+    log(cfg, &detail);
+    let mut inner = state.lock();
+    inner.last_end = Some(End::Failed { detail });
+    inner.tell_tunnel();
 }
 
 /// Calls `each` with every line of `reader`. openconnect prints system error
@@ -367,72 +433,82 @@ fn each_line(reader: impl Read, mut each: impl FnMut(&str)) {
     }
 }
 
-fn read_stream<R: Read + Send + 'static>(reader: R, cfg: Config, state: State) {
+fn read_stream(reader: impl Read, cfg: &Config, state: &State, generation: u64, exits: bool) {
     each_line(reader, |line| {
-        log(&cfg, line);
-        match observe(line) {
-            Observation::Address(addr) => state.lock().unwrap().address = Some(addr),
-            Observation::Route(ifname) => {
-                let mut st = state.lock().unwrap();
-                st.ifname = Some(ifname);
-                st.routed = true;
-            }
-            Observation::Device { name, index } => {
-                let mut st = state.lock().unwrap();
-                st.ifname = Some(name);
-                st.tun_index = Some(index);
-            }
-            Observation::Expires(at) => state.lock().unwrap().expires = Some(at),
-            Observation::Other => {}
-        }
+        log(cfg, line);
+        observed(cfg, state, generation, observe(line));
     });
-}
-
-fn stop(cfg: &Config, state: &State) -> Reply {
-    let child = {
-        let mut st = state.lock().unwrap();
-        st.child.take()
-    };
-    if let Some(mut child) = child {
-        // Asked to end, openconnect logs out and runs the hook's disconnect.
-        platform::terminate(&child, cfg);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break;
-                }
-            }
-        }
+    if exits {
+        exited(cfg, state, generation);
     }
-    platform::after_stop(cfg);
-    state.lock().unwrap().clear();
-    publisher_routes::sync(cfg, state);
-    Reply::disconnected()
 }
 
-fn status(cfg: &Config, state: &State) -> Reply {
-    let mut st = state.lock().unwrap();
+/// openconnect `generation` has exited: its tunnel is gone. One that had
+/// come up ended (its session, or a network change) unless the helper ended
+/// it; one that never did failed.
+fn exited(cfg: &Config, state: &State, generation: u64) {
+    let mut inner = state.lock();
+    let Some(mut tunnel) = inner
+        .tunnel
+        .take_if(|tunnel| tunnel.generation == generation)
+    else {
+        return;
+    };
+    let status = tunnel.child.wait();
     // A killed openconnect skips its hook's disconnect; what it left behind
     // must not outlive it.
-    if reap(&mut st) {
-        platform::after_stop(cfg);
+    platform::after_stop(cfg);
+    let end = tunnel.ending.take().unwrap_or_else(|| match status {
+        _ if tunnel.up => End::Exited,
+        Ok(status) => End::Failed {
+            detail: format!("openconnect exited: {status}"),
+        },
+        Err(error) => End::Failed {
+            detail: format!("openconnect: {error}"),
+        },
+    });
+    log(cfg, &format!("tunnel down: {end:?}"));
+    inner.last_end = Some(end);
+    inner.tell_tunnel();
+    state.routing.send_modify(|routing| routing.tunnel = None);
+    drop(inner);
+    state.changed.notify_all();
+    // The publisher routes and IPv6 refusals go with the tunnel.
+    publisher_routes::sync(cfg, state);
+}
+
+/// Ends whatever tunnel is up, reported as `end`.
+fn stop(cfg: &Config, state: &State, end: End) {
+    let generation = state.lock().tunnel.as_ref().map(|tunnel| tunnel.generation);
+    if let Some(generation) = generation {
+        end_tunnel(cfg, state, generation, end);
     }
-    Reply {
-        ok: true,
-        state: state_of(st.routed, st.child.is_some()),
-        detail: st.error.clone(),
-        address: st.address.clone(),
-        ifname: st.ifname.clone(),
-        pid: st.child.as_ref().map(|c| c.id()),
-        expires: st.expires.filter(|_| st.routed),
-        revision: HELPER_REVISION,
-        ended: st.ended,
-        program: own_program(),
+}
+
+/// Asks openconnect `generation` to end, which logs out and runs the hook's
+/// disconnect, and returns once it has gone: killed if it does not end in
+/// time, and given up on if even then its output stays open.
+fn end_tunnel(cfg: &Config, state: &State, generation: u64, end: End) {
+    let pid = {
+        let mut inner = state.lock();
+        let Some(tunnel) = inner.tunnel_of(generation) else {
+            return;
+        };
+        tunnel.ending.get_or_insert(end);
+        tunnel.child.id()
+    };
+    platform::terminate(pid, cfg);
+    let alive = |inner: &mut Inner| inner.tunnel_of(generation).is_some();
+    let mut inner = state.wait_while(state.lock(), STOP_WAIT, alive);
+    if let Some(tunnel) = inner.tunnel_of(generation) {
+        let _ = tunnel.child.kill();
+        inner = state.wait_while(inner, STOP_WAIT, alive);
+    }
+    let stuck = inner.tunnel_of(generation).is_some();
+    drop(inner);
+    if stuck {
+        log(cfg, "openconnect's output stayed open after it was killed");
+        exited(cfg, state, generation);
     }
 }
 

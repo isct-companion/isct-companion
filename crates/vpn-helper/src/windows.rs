@@ -9,11 +9,10 @@
 //!   isct-vpn-helper.exe interrupt <pid>           Ctrl+C on that process's console
 //!   isct-vpn-helper.exe [options]                 serve in the foreground (development)
 
-use super::{handle, log, new_state, parse_args, windows_net, Config, Inner, State};
+use super::{log, new_state, parse_args, session, windows_net, Config, State, Tunnel};
 use std::ffi::OsString;
-use std::fs::{self, File};
-use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle};
+use std::fs;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -22,13 +21,12 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 use vpn_protocol::{PIPE_PATH, SERVICE_NAME};
 use windows::core::{w, BOOL, PCWSTR};
-use windows::Win32::Foundation::{ERROR_PIPE_CONNECTED, HANDLE};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Globalization::{MultiByteToWideChar, CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS};
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
 use windows::Win32::System::Console::{
     AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler, CTRL_C_EVENT,
 };
@@ -36,10 +34,6 @@ use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
     SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-};
-use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 
 const HELPER_EXE: &str = "isct-vpn-helper.exe";
@@ -170,7 +164,7 @@ mod service {
             ServiceControlAccept::empty(),
             Duration::from_secs(10),
         );
-        let _ = crate::stop(&cfg, &state);
+        crate::stop(&cfg, &state, vpn_protocol::End::Stopped);
         report(
             ServiceState::Stopped,
             ServiceControlAccept::empty(),
@@ -185,7 +179,15 @@ mod service {
 fn serve(cfg: Config, state: State) {
     let _ = fs::create_dir_all(data_dir());
     windows_net::clean_up(&data_dir(), None);
-    crate::ondemand::watch_idle(cfg.clone(), state.clone());
+    // A tunnel is up once its campus route is: the route table says when.
+    let watched = {
+        let (cfg, state) = (cfg.clone(), state.clone());
+        windows_net::watch_routes(Box::new(move || crate::route_changed(&cfg, &state)))
+    };
+    if let Err(error) = watched {
+        log(&cfg, &format!("route changes: {error}"));
+        return;
+    }
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     if let Err(error) = unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -199,61 +201,54 @@ fn serve(cfg: Config, state: State) {
         return;
     }
     // Kept for the life of the process; every pipe instance uses it.
-    let security = SECURITY_ATTRIBUTES {
+    let mut security = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,
         bInheritHandle: BOOL(0),
     };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => return log(&cfg, &format!("runtime: {error}")),
+    };
     log(&cfg, "helper started");
-    let path: Vec<u16> = cfg.socket.as_os_str().encode_wide().chain([0]).collect();
-    let mut first = true;
-    loop {
+    if let Err(error) = runtime.block_on(accept(&cfg, &state, &mut security)) {
+        log(&cfg, &format!("create pipe: {error}"));
+    }
+}
+
+/// One session per client, until the process ends.
+async fn accept(
+    cfg: &Config,
+    state: &State,
+    security: &mut SECURITY_ATTRIBUTES,
+) -> std::io::Result<()> {
+    use tokio::net::windows::named_pipe::ServerOptions;
+    let security: *mut SECURITY_ATTRIBUTES = security;
+    let instance = |first: bool| {
+        let mut options = ServerOptions::new();
         // The first instance must be ours: a pipe someone else created
         // earlier under this name would otherwise collect the cookies.
-        let open_mode = if first {
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE
-        } else {
-            PIPE_ACCESS_DUPLEX
-        };
-        let pipe = unsafe {
-            CreateNamedPipeW(
-                PCWSTR(path.as_ptr()),
-                open_mode,
-                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                PIPE_UNLIMITED_INSTANCES,
-                4096,
-                4096,
-                0,
-                Some(&security),
-            )
-        };
-        if pipe.is_invalid() {
-            log(
-                &cfg,
-                &format!("create pipe: {}", windows::core::Error::from_thread()),
-            );
-            if first {
-                return;
-            }
-            thread::sleep(Duration::from_secs(1));
+        options
+            .first_pipe_instance(first)
+            .reject_remote_clients(true);
+        unsafe { options.create_with_security_attributes_raw(&cfg.socket, security.cast()) }
+    };
+    let mut server = instance(true)?;
+    loop {
+        if let Err(error) = server.connect().await {
+            log(cfg, &format!("pipe connect: {error}"));
+            server = instance(false)?;
             continue;
         }
-        first = false;
-        let connected = match unsafe { ConnectNamedPipe(pipe, None) } {
-            Ok(()) => true,
-            Err(error) => error.code() == ERROR_PIPE_CONNECTED.to_hresult(),
-        };
-        // The pipe handle is now owned by `File`, which closes it.
-        let stream = unsafe { File::from_raw_handle(pipe.0) };
-        if !connected {
-            continue;
-        }
+        let client = std::mem::replace(&mut server, instance(false)?);
         let (cfg, state) = (cfg.clone(), state.clone());
-        thread::spawn(move || {
-            handle(&stream, &stream, &cfg, &state);
-            // The client reads to the end of the line; let it, then hang up.
-            let _ = stream.sync_all();
-            let _ = unsafe { DisconnectNamedPipe(HANDLE(stream.as_raw_handle())) };
+        tokio::spawn(async move {
+            let (reader, writer) = tokio::io::split(client);
+            session::serve(cfg, state, reader, writer).await;
         });
     }
 }
@@ -319,23 +314,24 @@ pub(crate) fn adopt(child: &Child, cfg: &Config) {
 }
 
 /// openconnect's hook output does not reach the helper on Windows, so the
-/// route table is read instead: up once the campus route is on the tunnel.
-pub(crate) fn confirm_route(state: &mut Inner) {
-    if state.routed || state.address.is_none() {
+/// route table is read instead, as its lines and route changes come: up
+/// once the campus route is on the tunnel.
+pub(crate) fn confirm_route(tunnel: &mut Tunnel) {
+    if tunnel.routed || tunnel.address.is_none() {
         return;
     }
-    if let Some(index) = state.tun_index {
-        state.routed = windows_net::campus_route_on(index);
+    if let Some(index) = tunnel.tun_index {
+        tunnel.routed = windows_net::campus_route_on(index);
     }
 }
 
 /// Ctrl+C reaches every process on a console, and sharing openconnect's took
 /// the service down with it, so a short-lived copy of the helper sends it.
-pub(crate) fn terminate(child: &Child, cfg: &Config) {
+pub(crate) fn terminate(pid: u32, cfg: &Config) {
     let sent = std::env::current_exe().and_then(|exe| {
         Command::new(exe)
             .arg("interrupt")
-            .arg(child.id().to_string())
+            .arg(pid.to_string())
             .creation_flags(CREATE_NO_WINDOW)
             .status()
     });
@@ -506,15 +502,15 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 mod tests;
 
 /// The tunnel's Wintun adapter, as openconnect named its index.
-pub(crate) fn tunnel_index(state: &Inner) -> Option<u32> {
-    state.tun_index
+pub(crate) fn tunnel_index(tunnel: &Tunnel) -> Option<u32> {
+    tunnel.tun_index
 }
 
 /// The tunnel's routes point at its adapter by index.
 pub(crate) type Via = u32;
 
-pub(crate) fn tunnel_via(state: &Inner) -> Option<Via> {
-    state.tun_index
+pub(crate) fn tunnel_via(tunnel: &Tunnel) -> Option<Via> {
+    tunnel.tun_index
 }
 
 /// A publisher's address through the tunnel.

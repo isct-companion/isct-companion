@@ -1,8 +1,11 @@
-//! Campus VPN decisions: what state the person sees, what a connect or a
-//! disconnect asks of the helper, how the helper's report becomes that
-//! state, and when the session's end needs a look ([`VpnDeadlines`], a duty
-//! of the `PlanEngine`). The helper socket and the desktop shell live behind
-//! `VpnPort` and `VpnListener`; nothing here does IO.
+//! Campus VPN decisions. Core owns every one: what state the person sees,
+//! when a tunnel starts and with which idle limits, whether standby holds the
+//! campus routes (on-demand, off the campus network), whether a demand signs
+//! in, and when the session's end is told ([`VpnDeadlines`], a duty of the
+//! `PlanEngine`). The privileged helper only executes and reports; the
+//! desktop shell carries its facts here ([`HelperFact`]) and these decisions
+//! to it ([`VpnPort`]), and shows what [`VpnListener`] hears. Nothing here
+//! does IO.
 
 pub mod f5;
 
@@ -10,13 +13,14 @@ use crate::school_session::CampusVpnError;
 use chrono::Duration;
 use chrono::{DateTime, Utc};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex, MutexGuard,
+    Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak,
 };
 use thiserror::Error;
-use vpn_protocol::{Ending, HelperState, SessionCookie, HELPER_REVISION};
+pub use vpn_protocol::IdleLimits;
+use vpn_protocol::SessionCookie;
 
 /// Failures the person can act on. `code` is the stable name the UI keys its
 /// guidance on, e.g. "helper_not_installed" leads to the install step.
@@ -104,20 +108,48 @@ pub enum VpnState {
     Error(VpnError),
 }
 
-/// The helper's answer, already parsed from its wire reply by the shell.
+/// What the helper reported, as the shell translated it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HelperReport {
-    pub state: HelperState,
-    pub address: Option<String>,
-    pub detail: Option<String>,
-    /// When the tunnel's session ends, as openconnect reported it.
-    pub expires_at: Option<DateTime<Utc>>,
-    /// The answering helper's revision.
-    pub revision: u32,
-    /// Why the helper ended the last tunnel itself.
-    pub ended: Option<Ending>,
-    /// The file the helper runs from, when it says.
-    pub program: Option<PathBuf>,
+pub enum HelperFact {
+    /// The link to the helper is open: it runs from `program`, and the
+    /// tunnel stands as `tunnel`.
+    Attached {
+        program: Option<PathBuf>,
+        tunnel: TunnelFact,
+    },
+    Tunnel(TunnelFact),
+    /// Something used the campus network through standby with no tunnel up.
+    Demand,
+    /// Standby could not hold the campus routes.
+    StandbyFailed(String),
+    /// The link closed, or could not open.
+    Lost(VpnError),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TunnelFact {
+    /// None is up; how the last one ended, if one has.
+    Down(Option<TunnelEnd>),
+    Connecting,
+    Up {
+        address: String,
+        /// When the APM session behind the tunnel ends, if known.
+        expires_at: Option<DateTime<Utc>>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TunnelEnd {
+    /// The person's disconnect, or a newer start.
+    Stopped,
+    /// It was up and ended by itself: its session, or the network under it.
+    Exited,
+    /// It never came up.
+    Failed(String),
+    /// Unused past the idle limit Core gave it.
+    Idle,
+    /// Unused past the unused limit, connections still open.
+    Unused,
 }
 
 /// What the person is told without asking: once before the session's end,
@@ -140,17 +172,9 @@ pub enum VpnNotice {
     },
 }
 
-/// One check's outcome: at a deadline of the session, or after the network
-/// or the helper's standby said the tunnel may have changed.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VpnCheck {
-    pub state: VpnState,
-    pub notice: Option<VpnNotice>,
-}
-
 /// A tunnel up this long proves the sign-in works; the counts restart. It
-/// must stay shorter than the helper's idle disconnect (5 minutes), or every
-/// tunnel ended for being unused would count as one that did not last.
+/// must stay shorter than the first idle step, or every tunnel ended for
+/// being unused would count as one that did not last.
 const STABLE_MINUTES: i64 = 3;
 /// Logins the school accepted whose tunnel did not last, in a row, before
 /// on-demand connecting gives up rather than keep posting the password.
@@ -160,6 +184,28 @@ const MAX_SPENT: u32 = 6;
 /// otherwise sign in each time the idle tunnel ends, which the school would
 /// see as a login storm. A press is never held back.
 const HOURLY_LOGINS: usize = 6;
+
+/// How long a tunnel with no use and no open connection is kept, growing a
+/// step each time one is wanted again soon after being ended for it, so a
+/// person who keeps coming back is not signed in over and over.
+const IDLE_STEPS_MINUTES: [i64; 3] = [5, 10, 15];
+/// A tunnel started within this of an idle ending was ended too early.
+const SOON_AGAIN_MINUTES: i64 = 10;
+/// A tunnel without use for this long is ended even with connections open:
+/// they are forgotten ones, kept up by keepalives alone.
+const UNUSED_MINUTES: i64 = 30;
+/// Use is at least this much traffic within `USE_WINDOW_SECS`; less is
+/// keepalives (an SSH `ServerAliveInterval` sends some tens of bytes).
+const USE_BYTES: u64 = 2 * 1024;
+const USE_WINDOW_SECS: u64 = 60;
+
+/// How long standby that could not hold the routes waits before trying
+/// again.
+const STANDBY_RETRY_SECS: i64 = 30;
+/// The waits before opening a link to a helper that went away again: it may
+/// be restarting, as after an app update. Past the last, only standby keeps
+/// trying, at that wait.
+const REOPEN_SECS: [i64; 3] = [2, 10, 30];
 
 /// The sign-ins on-demand connecting made on its own,
 /// which must not keep posting a password that cannot work.
@@ -203,12 +249,15 @@ impl Attempts {
         self.logins.push(now);
     }
 
-    /// A tunnel seen up at `now`: one up this long proves the sign-in works.
-    fn up(&mut self, now: DateTime<Utc>) {
-        let since = *self.up_since.get_or_insert(now);
-        if now - since >= Duration::minutes(STABLE_MINUTES) {
+    /// The tunnel went down at `now`: one that lasted proves the sign-in
+    /// works, and the counts restart.
+    fn down(&mut self, now: DateTime<Utc>) {
+        let lasted = self
+            .up_since
+            .take()
+            .is_some_and(|since| now - since >= Duration::minutes(STABLE_MINUTES));
+        if lasted {
             *self = Self {
-                up_since: Some(since),
                 logins: std::mem::take(&mut self.logins),
                 ..Self::default()
             };
@@ -230,9 +279,6 @@ impl Attempts {
             // Offline or the school not answering: no password was accepted,
             // so this only waits.
             _ => {}
-        }
-        if matches!(state, VpnState::Connected { .. }) {
-            self.up_since = Some(now);
         }
         self.back_off(now);
         Ok(())
@@ -261,13 +307,24 @@ fn hopeless(error: &VpnError) -> bool {
     )
 }
 
+/// Who asked for a sign-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    Press,
+    Demand,
+}
+
 /// Held while one sign-in to the APM runs: the sessions are one-time, so a
-/// press and a reconnect must not each spend one.
-pub struct LoginGuard(Arc<AtomicBool>);
+/// press and a demand must not each spend one. Hand it back with the
+/// sign-in's outcome (`VpnService::signed_in`).
+pub struct LoginGuard {
+    running: Arc<AtomicBool>,
+    origin: Origin,
+}
 
 impl Drop for LoginGuard {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.running.store(false, Ordering::SeqCst);
     }
 }
 
@@ -326,206 +383,365 @@ pub(crate) fn normalize_publisher(input: &str) -> Option<String> {
 /// How long before the session's end the reminder comes.
 pub(crate) const ENDING_NOTICE_MINUTES: i64 = 10;
 
-/// The helper's socket. Implementations block; the shell calls them off the
-/// UI thread.
+/// What Core asks of the helper. Every call returns at once; what follows is
+/// reported back as `HelperFact`s.
 pub trait VpnPort: Send + Sync {
-    fn status(&self) -> Result<HelperReport, VpnError>;
-    fn start(&self, cookie: &SessionCookie) -> Result<HelperReport, VpnError>;
-    fn stop(&self) -> Result<HelperReport, VpnError>;
-    /// Hands the helper the publisher sites' addresses (`Request::Routes`).
-    fn routes(&self, v4: &[Ipv4Addr], v6: &[Ipv6Addr]) -> Result<HelperReport, VpnError>;
+    /// Opens the link to the helper unless it is open or opening. Every fact
+    /// the helper reports reaches `facts` in order, on a thread where it may
+    /// block; the first is `Attached` or `Lost`.
+    fn open(&self, facts: Arc<dyn Fn(HelperFact) + Send + Sync>);
+    /// Starts a tunnel the helper ends once it is unused by `idle`'s
+    /// measure, also after the app has gone.
+    fn start_tunnel(&self, cookie: &SessionCookie, idle: IdleLimits) -> Result<(), VpnError>;
+    fn stop_tunnel(&self) -> Result<(), VpnError>;
+    /// Holds the campus routes on standby, past `bypass`, while the link is
+    /// open.
+    fn hold_standby(&self, bypass: &[Ipv4Addr]) -> Result<(), VpnError>;
+    fn release_standby(&self) -> Result<(), VpnError>;
+    /// The publisher sites' addresses, routed through the tunnel and standby.
+    fn route_publishers(&self, v4: &[Ipv4Addr], v6: &[Ipv6Addr]) -> Result<(), VpnError>;
+    /// The addresses `name` resolves to now. Blocks.
+    fn resolve(&self, name: &str) -> Vec<IpAddr>;
 }
 
-/// The state a helper report means to the person. The helper keeps the last
-/// tunnel failure until the next start or stop, so a disconnected helper
-/// that still carries a detail has failed rather than stopped cleanly. An
-/// outdated helper keeps a tunnel it has up; with none up it is updated
-/// before the next connect. So does a helper running from another file than
-/// `own_helper`, the one this app registers (`None` where the helper is a
-/// copy installed elsewhere, as on Windows).
-pub fn project(report: HelperReport, own_helper: Option<&Path>) -> VpnState {
-    if report.state != HelperState::Connected {
-        if report.revision < HELPER_REVISION {
-            return VpnState::Error(VpnError::HelperOutdated);
-        }
-        if let (Some(own), Some(program)) = (own_helper, &report.program) {
-            if program != own {
-                return VpnState::Error(VpnError::HelperElsewhere(program.display().to_string()));
-            }
-        }
-    }
-    match report.state {
-        HelperState::Connected => VpnState::Connected {
-            address: report.address,
-            expires_at: report.expires_at,
-        },
-        HelperState::Connecting => VpnState::Connecting,
-        HelperState::Disconnected => match report.detail {
-            Some(detail) => VpnState::Error(VpnError::Tunnel(detail)),
-            None => VpnState::Disconnected,
-        },
-        HelperState::Error => VpnState::Error(VpnError::Tunnel(
-            report.detail.unwrap_or_else(|| "unknown".into()),
-        )),
-    }
+/// The shell's side: it shows each state and notice, and signs in when Core
+/// asks.
+pub trait VpnListener: Send + Sync {
+    fn changed(&self, state: VpnState, notice: Option<VpnNotice>);
+    /// An on-demand start wants a fresh APM session: sign in, and hand the
+    /// outcome to `VpnService::signed_in` with `login`.
+    fn sign_in(&self, login: LoginGuard);
+}
+
+/// What Core's planner hears from the service.
+pub(crate) struct VpnHooks {
+    /// A deadline moved (`VpnService::next_due`).
+    pub(crate) duties_changed: Box<dyn Fn() + Send + Sync>,
+    /// A tunnel came up: a new way to the school, where a paused school host
+    /// may be probed now.
+    pub(crate) tunnel_up: Box<dyn Fn() + Send + Sync>,
+}
+
+/// The link to the helper as Core sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Link {
+    Closed(Option<VpnError>),
+    Opening,
+    Open { program: Option<PathBuf> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Standby {
+    Released,
+    Held,
+    Failed { retry_at: DateTime<Utc> },
+}
+
+struct Inner {
+    link: Link,
+    tunnel: TunnelFact,
+    state: VpnState,
+    /// The end the ending reminder was given for, so it comes once.
+    warned: Option<DateTime<Utc>>,
+    /// On while on-demand connecting is: a standby demand may sign in.
+    on_demand: Option<Attempts>,
+    /// On the campus network, as last read from `addresses`: the VPN is not
+    /// needed there.
+    on_campus: bool,
+    /// The device's addresses as `network` last reported them, read again
+    /// once a sign-in or tunnel no longer holds the answer.
+    addresses: Vec<IpAddr>,
+    /// The last tunnel's own address, left out of that reading: a closed
+    /// tunnel's interface may still be listed.
+    tunnel_address: Option<IpAddr>,
+    standby: Standby,
+    /// The publisher sites the person chose; `None` is the default list.
+    publishers: Option<Vec<String>>,
+    /// The current idle step, and when an idle ending last happened.
+    idle_step: usize,
+    idle_ended: Option<DateTime<Utc>>,
+    /// Links lost in a row, and when to open the next.
+    reopen: (usize, Option<DateTime<Utc>>),
 }
 
 pub struct VpnService {
     port: Arc<dyn VpnPort>,
-    state: Mutex<VpnState>,
-    /// The end the ending reminder was given for, so it comes once.
-    warned: Mutex<Option<DateTime<Utc>>>,
-    /// The end a check at or after it already looked at: a tunnel the helper
-    /// still reports up past it is left to the network's events.
-    end_checked: Mutex<Option<DateTime<Utc>>>,
-    /// Told after every change of state, so Core's duty sees the next
-    /// deadline (`Core::attach_vpn`).
-    changed: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
-    /// On while on-demand connecting is: a standby demand may sign in.
-    on_demand: Mutex<Option<Attempts>>,
+    me: Weak<VpnService>,
+    inner: Mutex<Inner>,
+    /// Signalled on every change, for the calls that wait on the helper.
+    settled: Condvar,
+    listener: OnceLock<Arc<dyn VpnListener>>,
+    hooks: OnceLock<VpnHooks>,
     logging_in: Arc<AtomicBool>,
-    /// On the campus network, as `network` last read it: the VPN is not
-    /// needed there.
-    on_campus: AtomicBool,
-    /// The publisher sites the person chose; `None` is the default list.
-    publishers: Mutex<Option<Vec<String>>>,
-    /// The helper file this app registers, links resolved (`project`).
+    /// The helper file this app registers, links resolved. A helper running
+    /// from any other file is another copy's (`None` where the helper is a
+    /// copy installed elsewhere, as on Windows).
     own_helper: Option<PathBuf>,
 }
 
 impl VpnService {
-    pub fn new(port: Arc<dyn VpnPort>) -> Self {
-        Self {
+    pub fn new(port: Arc<dyn VpnPort>, own_helper: Option<PathBuf>) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self {
             port,
-            state: Mutex::new(VpnState::Disconnected),
-            warned: Mutex::new(None),
-            end_checked: Mutex::new(None),
-            changed: std::sync::OnceLock::new(),
-            on_demand: Mutex::new(None),
+            me: me.clone(),
+            inner: Mutex::new(Inner {
+                link: Link::Closed(None),
+                tunnel: TunnelFact::Down(None),
+                state: VpnState::Disconnected,
+                warned: None,
+                on_demand: None,
+                on_campus: false,
+                addresses: Vec::new(),
+                tunnel_address: None,
+                standby: Standby::Released,
+                publishers: None,
+                idle_step: 0,
+                idle_ended: None,
+                reopen: (0, None),
+            }),
+            settled: Condvar::new(),
+            listener: OnceLock::new(),
+            hooks: OnceLock::new(),
             logging_in: Arc::new(AtomicBool::new(false)),
-            on_campus: AtomicBool::new(false),
-            publishers: Mutex::new(None),
-            own_helper: None,
-        }
+            own_helper,
+        })
     }
 
-    /// The helper file this app registers with the system, links resolved.
-    /// A helper answering from any other file is not this app's.
-    pub fn with_own_helper(mut self, own_helper: PathBuf) -> Self {
-        self.own_helper = Some(own_helper);
-        self
-    }
-
-    /// The one sign-in in progress, or `None` when another holds it.
-    pub fn begin_login(&self) -> Option<LoginGuard> {
-        (!self.logging_in.swap(true, Ordering::SeqCst)).then(|| LoginGuard(self.logging_in.clone()))
+    /// The shell's listener and the planner's hooks, attached once.
+    pub(crate) fn attach(&self, listener: Arc<dyn VpnListener>, hooks: VpnHooks) {
+        let _ = self.listener.set(listener);
+        let _ = self.hooks.set(hooks);
     }
 
     pub fn state(&self) -> VpnState {
-        self.lock().clone()
+        self.lock().state.clone()
     }
 
-    /// Ask the helper what it is doing, for example after the app starts.
+    /// Where the VPN stands, opening the link to the helper first if it is
+    /// closed (at launch, or after the helper went away).
     pub fn refresh(&self) -> VpnState {
-        let next = self.settle(self.port.status());
-        self.store(next)
+        self.open_link();
+        let inner = self.wait_while(self.lock(), |inner| inner.link == Link::Opening);
+        inner.state.clone()
     }
 
-    /// Whether a connect would start a tunnel: not while one is up, so a
-    /// second press spends no new login and starts no second openconnect.
-    pub fn needs_login(&self) -> bool {
-        !matches!(self.state(), VpnState::Connected { .. })
-    }
-
-    /// Connect with a fresh session cookie. The helper ends any tunnel, this
-    /// one included, once it carries nothing for a while.
-    pub fn connect(&self, cookie: &SessionCookie) -> VpnState {
-        if !self.needs_login() {
-            return self.state();
+    /// A press of Connect: the sign-in to spend, or the state to show
+    /// instead. The helper is asked first: a login is one-time, so none is
+    /// spent on a helper that cannot start the tunnel or a tunnel already up.
+    pub fn press(&self) -> Result<LoginGuard, VpnState> {
+        let state = self.refresh();
+        let usable = match &state {
+            VpnState::Error(error) => {
+                !error.install_fixes() && *error != VpnError::HelperNeedsApproval
+            }
+            VpnState::Disconnected => true,
+            VpnState::Connecting | VpnState::Connected { .. } => false,
+        };
+        if !usable {
+            return Err(state);
         }
-        self.store(VpnState::Connecting);
-        let next = self.settle(self.port.start(cookie));
-        self.store(next)
+        // A demand's sign-in is doing this already.
+        self.begin_login(Origin::Press).ok_or(VpnState::Connecting)
     }
 
-    /// Turns on-demand connecting on or off. While on, the shell keeps the
-    /// helper's standby open and passes its demands to `demanded`.
+    /// The sign-in `login` stood for finished: with a session, the tunnel
+    /// starts and this returns once it is up or has failed.
+    pub fn signed_in(
+        &self,
+        login: LoginGuard,
+        session: Result<SessionCookie, CampusVpnError>,
+    ) -> VpnState {
+        self.signed_in_at(login, session, crate::clock::now())
+    }
+
+    fn signed_in_at(
+        &self,
+        login: LoginGuard,
+        session: Result<SessionCookie, CampusVpnError>,
+        now: DateTime<Utc>,
+    ) -> VpnState {
+        let state = match session {
+            Err(error) => self.failed(VpnError::Login(error)),
+            // Turned off, or reached the campus network, while signing in:
+            // no tunnel behind the person's back.
+            Ok(_) if login.origin == Origin::Demand && !self.wants_standby() => self.state(),
+            Ok(cookie) => self.start(&cookie, now),
+        };
+        if login.origin == Origin::Demand {
+            let notice = self.demand_finished(&state, now);
+            self.tell(state.clone(), notice);
+        }
+        drop(login);
+        self.wait_ended(now);
+        state
+    }
+
+    fn start(&self, cookie: &SessionCookie, now: DateTime<Utc>) -> VpnState {
+        if let Err(error) = self.send_publisher_routes() {
+            log::warn!(target: "app_core::vpn", "publisher routes: {error}");
+        }
+        let idle = self.idle_limits(now);
+        self.store(VpnState::Connecting, None);
+        if let Err(error) = self.port.start_tunnel(cookie, idle) {
+            return self.failed(error);
+        }
+        let inner = self.wait_while(self.lock(), |inner| {
+            inner.state == VpnState::Connecting && matches!(inner.link, Link::Open { .. })
+        });
+        inner.state.clone()
+    }
+
+    /// The limits the next tunnel is ended by. Wanted again soon after an
+    /// idle ending, the quiet time grows a step; otherwise it is the first.
+    fn idle_limits(&self, now: DateTime<Utc>) -> IdleLimits {
+        let mut inner = self.lock();
+        let again = inner
+            .idle_ended
+            .take()
+            .is_some_and(|ended| now - ended <= Duration::minutes(SOON_AGAIN_MINUTES));
+        inner.idle_step = if again {
+            (inner.idle_step + 1).min(IDLE_STEPS_MINUTES.len() - 1)
+        } else {
+            0
+        };
+        let secs = |minutes: i64| minutes as u64 * 60;
+        IdleLimits {
+            quiet_secs: secs(IDLE_STEPS_MINUTES[inner.idle_step]),
+            unused_secs: secs(UNUSED_MINUTES),
+            use_bytes: USE_BYTES,
+            use_window_secs: USE_WINDOW_SECS,
+        }
+    }
+
+    /// The person's disconnect; returns once the tunnel is down.
+    pub fn disconnect(&self) -> VpnState {
+        if let Err(error) = self.port.stop_tunnel() {
+            return self.failed(error);
+        }
+        let inner = self.wait_while(self.lock(), |inner| {
+            !matches!(inner.tunnel, TunnelFact::Down(_)) && matches!(inner.link, Link::Open { .. })
+        });
+        inner.state.clone()
+    }
+
+    /// A failure outside the helper (the sign-in, the helper's install):
+    /// the error is the state the person sees until the next change.
+    pub fn failed(&self, error: VpnError) -> VpnState {
+        self.store(VpnState::Error(error), None)
+    }
+
+    /// Turns on-demand connecting on or off.
     pub fn set_on_demand(&self, on: bool) {
-        let mut current = lock(&self.on_demand);
-        match (on, current.is_some()) {
-            (true, false) => *current = Some(Attempts::default()),
-            (false, _) => *current = None,
-            (true, true) => {}
+        {
+            let mut inner = self.lock();
+            match (on, inner.on_demand.is_some()) {
+                (true, false) => inner.on_demand = Some(Attempts::default()),
+                (false, _) => inner.on_demand = None,
+                (true, true) => {}
+            }
         }
+        self.reconcile(crate::clock::now());
     }
 
     pub fn on_demand(&self) -> bool {
-        lock(&self.on_demand).is_some()
+        self.lock().on_demand.is_some()
     }
 
-    /// The device's addresses now; whether it is on the campus network.
-    /// While a sign-in runs or a tunnel is up the last answer stands: the
-    /// tunnel's own campus address appears before Core knows it, and would
-    /// read as the campus network and tear standby down mid-sign-in.
-    pub fn network(&self, addresses: impl IntoIterator<Item = IpAddr>) -> bool {
-        if self.logging_in.load(Ordering::SeqCst)
-            || matches!(
-                self.state(),
-                VpnState::Connected { .. } | VpnState::Connecting
-            )
-        {
-            return self.on_campus();
+    /// The device's addresses changed.
+    pub fn network(&self, addresses: impl IntoIterator<Item = IpAddr>) {
+        self.lock().addresses = addresses.into_iter().collect();
+        let changed = self.read_campus();
+        self.reconcile(crate::clock::now());
+        // The card says why nothing is held.
+        if changed {
+            self.tell(self.state(), None);
         }
-        let on = crate::campus_network::on_campus(addresses, None);
-        self.on_campus.store(on, Ordering::SeqCst);
-        on
+    }
+
+    /// Reads "on campus?" from the last addresses; returns whether it
+    /// changed. While a sign-in runs or a tunnel is up the last answer
+    /// stands: the tunnel's own campus address appears before Core knows
+    /// it, and would read as the campus network and tear standby down
+    /// mid-sign-in. Each end of that wait reads again, so a network change
+    /// it held back is not lost.
+    fn read_campus(&self) -> bool {
+        let mut inner = self.lock();
+        if self.logging_in.load(Ordering::SeqCst)
+            || matches!(inner.tunnel, TunnelFact::Up { .. } | TunnelFact::Connecting)
+        {
+            return false;
+        }
+        let on =
+            crate::campus_network::on_campus(inner.addresses.iter().copied(), inner.tunnel_address);
+        std::mem::replace(&mut inner.on_campus, on) != on
+    }
+
+    /// A sign-in or tunnel that held the campus answer ended at `now`.
+    fn wait_ended(&self, now: DateTime<Utc>) {
+        if self.read_campus() {
+            self.reconcile(now);
+            self.tell(self.state(), None);
+        }
     }
 
     pub fn on_campus(&self) -> bool {
-        self.on_campus.load(Ordering::SeqCst)
+        self.lock().on_campus
     }
 
-    /// Whether the helper's standby should hold the campus routes: on-demand
-    /// is on and campus hosts are not reached directly anyway.
-    pub fn wants_standby(&self) -> bool {
-        self.on_demand() && !self.on_campus()
-    }
-
-    /// Whether a standby demand at `now` should sign in: standby is wanted,
-    /// no tunnel is up, the wait after a failed attempt is over, and the
-    /// hour's sign-ins are not spent. A yes counts as one of them.
-    pub fn demanded(&self, now: DateTime<Utc>) -> bool {
-        if !self.needs_login() || self.on_campus() {
-            return false;
-        }
-        let mut current = lock(&self.on_demand);
-        let Some(attempts) = current.as_mut().filter(|attempts| attempts.due(now)) else {
-            return false;
-        };
-        attempts.login(now);
-        true
+    /// Whether standby should hold the campus routes: on-demand is on and
+    /// campus hosts are not reached directly anyway.
+    fn wants_standby(&self) -> bool {
+        let inner = self.lock();
+        inner.on_demand.is_some() && !inner.on_campus
     }
 
     /// While on-demand connecting has spent the hour's sign-ins, when it may
     /// sign in again; the card says so.
     pub fn demand_paused_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        lock(&self.on_demand).as_ref()?.paused_until(now)
+        self.lock().on_demand.as_ref()?.paused_until(now)
+    }
+
+    /// A demand at `now`: the sign-in to start, when standby is wanted, no
+    /// tunnel is up or coming, no sign-in runs, the wait after a failed
+    /// attempt is over and the hour's sign-ins are not spent. A yes counts
+    /// as one of them.
+    fn demand(&self, now: DateTime<Utc>) -> Option<LoginGuard> {
+        if !self.wants_standby() || !matches!(self.lock().tunnel, TunnelFact::Down(_)) {
+            return None;
+        }
+        if !self.lock().on_demand.as_ref()?.due(now) {
+            return None;
+        }
+        let login = self.begin_login(Origin::Demand)?;
+        self.lock().on_demand.as_mut()?.login(now);
+        Some(login)
     }
 
     /// A demand's sign-in finished as `state`. What signing in again cannot
     /// fix turns on-demand off.
-    pub fn demand_finished(&self, state: &VpnState, now: DateTime<Utc>) -> Option<VpnNotice> {
-        let mut current = lock(&self.on_demand);
-        let code = current.as_mut()?.finished(state, now).err()?;
-        *current = None;
-        Some(VpnNotice::DemandStopped { code })
+    fn demand_finished(&self, state: &VpnState, now: DateTime<Utc>) -> Option<VpnNotice> {
+        let stopped = {
+            let mut inner = self.lock();
+            let code = inner.on_demand.as_mut()?.finished(state, now).err()?;
+            inner.on_demand = None;
+            code
+        };
+        self.reconcile(now);
+        Some(VpnNotice::DemandStopped { code: stopped })
+    }
+
+    fn begin_login(&self, origin: Origin) -> Option<LoginGuard> {
+        (!self.logging_in.swap(true, Ordering::SeqCst)).then(|| LoginGuard {
+            running: self.logging_in.clone(),
+            origin,
+        })
     }
 
     /// The person's publisher list as stored; `None` restores the default.
     /// Entries are normalized and deduplicated, and ones that cannot be host
-    /// names are dropped.
+    /// names are dropped. The helper gets the new list at once.
     pub fn set_publishers(&self, list: Option<Vec<String>>) {
-        *lock(&self.publishers) = list.map(|list| {
+        self.lock().publishers = list.map(|list| {
             let mut hosts: Vec<String> = Vec::new();
             for host in list.iter().filter_map(|entry| normalize_publisher(entry)) {
                 if !hosts.contains(&host) {
@@ -534,11 +750,16 @@ impl VpnService {
             }
             hosts
         });
+        if matches!(self.lock().link, Link::Open { .. }) {
+            if let Err(error) = self.send_publisher_routes() {
+                log::warn!(target: "app_core::vpn", "publisher routes: {error}");
+            }
+        }
     }
 
     /// The publisher sites sent through the tunnel now.
     pub fn publishers(&self) -> Vec<String> {
-        lock(&self.publishers).clone().unwrap_or_else(|| {
+        self.lock().publishers.clone().unwrap_or_else(|| {
             DEFAULT_PUBLISHERS
                 .iter()
                 .map(|host| host.to_string())
@@ -548,7 +769,7 @@ impl VpnService {
 
     /// Whether the list is the default one, so the card offers no reset.
     pub fn publishers_are_default(&self) -> bool {
-        lock(&self.publishers).is_none()
+        self.lock().publishers.is_none()
     }
 
     /// The names a publisher is reached by: a bare domain (`nature.com`) is
@@ -561,20 +782,17 @@ impl VpnService {
         names
     }
 
-    /// Hands the helper the publisher sites' addresses now, as `resolve` (the
-    /// shell's DNS) finds each name: before a connect and when standby
-    /// starts, so a publisher's changing CDN addresses are followed, and when
-    /// the list changes. An address the campus network covers already, or a
-    /// name that does not resolve, is left out.
-    pub fn send_publisher_routes(
-        &self,
-        resolve: impl Fn(&str) -> Vec<IpAddr>,
-    ) -> Result<(), VpnError> {
+    /// Hands the helper the publisher sites' addresses as they resolve now:
+    /// before a start and when standby starts, so a publisher's changing CDN
+    /// addresses are followed, and when the list changes. An address the
+    /// campus network covers already, or a name that does not resolve, is
+    /// left out.
+    fn send_publisher_routes(&self) -> Result<(), VpnError> {
         let mut v4: Vec<Ipv4Addr> = Vec::new();
         let mut v6: Vec<Ipv6Addr> = Vec::new();
         for host in self.publishers() {
             for name in Self::publisher_names(&host) {
-                for ip in resolve(&name) {
+                for ip in self.port.resolve(&name) {
                     match ip {
                         IpAddr::V4(ip) if !crate::campus_network::on_campus([ip.into()], None) => {
                             v4.push(ip)
@@ -589,149 +807,360 @@ impl VpnService {
         v4.dedup();
         v6.sort();
         v6.dedup();
-        self.port.routes(&v4, &v6).map(|_| ())
+        self.port.route_publishers(&v4, &v6)
     }
 
     /// Campus hosts standby must leave to the physical network: the hosts
     /// Core itself signs in to and reads, so neither the sign-in a demand
     /// starts nor the app's own refreshes wait on a tunnel.
-    pub fn standby_bypass_hosts() -> impl Iterator<Item = &'static str> {
+    pub(crate) fn standby_bypass_hosts() -> impl Iterator<Item = &'static str> {
         crate::net::Host::ALL
             .iter()
             .copied()
             .map(crate::net::Host::name)
     }
 
-    /// When the tunnel's session next needs a look: the reminder before its
-    /// end, then its end. `None` without a tunnel whose end is known.
-    pub fn next_due(&self) -> Option<DateTime<Utc>> {
-        let VpnState::Connected {
-            expires_at: Some(end),
-            ..
-        } = self.state()
-        else {
-            return None;
-        };
-        let notice_at = end - Duration::minutes(ENDING_NOTICE_MINUTES);
-        if *lock(&self.warned) != Some(end) && crate::clock::now() < end {
-            return Some(notice_at);
-        }
-        (*lock(&self.end_checked) != Some(end)).then_some(end)
-    }
-
-    pub(crate) fn on_change(&self, changed: Box<dyn Fn() + Send + Sync>) {
-        let _ = self.changed.set(changed);
-    }
-
-    /// A check of a tunnel that is up: the helper's state and the reminder
-    /// due at `now`.
-    pub fn watch(&self, now: DateTime<Utc>) -> VpnCheck {
-        let before = self.state();
-        if let VpnState::Connected {
-            expires_at: Some(end),
-            ..
-        } = before
-        {
-            if now >= end {
-                *lock(&self.end_checked) = Some(end);
-            }
-        }
-        let report = self.port.status();
-        let ended = report.as_ref().ok().and_then(|report| report.ended);
-        let state = self.store(self.settle(report));
-        if matches!(state, VpnState::Connected { .. }) {
-            if let Some(attempts) = lock(&self.on_demand).as_mut() {
-                attempts.up(now);
-            }
-        }
-        // With on-demand on, an ending is not news: the next use brings the
-        // tunnel back, and an unused one is ended on purpose.
-        let notice = self
-            .notice(&before, &state, now)
-            .map(|notice| match (notice, ended) {
-                (VpnNotice::Ended, Some(Ending::Unused)) => VpnNotice::Unused,
-                (notice, _) => notice,
+    /// Their campus addresses, looked up now: the routes are set from
+    /// addresses, not names.
+    fn standby_bypass(&self) -> Vec<Ipv4Addr> {
+        let mut addresses: Vec<Ipv4Addr> = Self::standby_bypass_hosts()
+            .flat_map(|host| self.port.resolve(host))
+            .filter_map(|address| match address {
+                IpAddr::V4(address) => Some(address),
+                IpAddr::V6(_) => None,
             })
-            .filter(|notice| *notice != VpnNotice::Ended || !self.on_demand());
-        VpnCheck { state, notice }
+            .collect();
+        addresses.sort();
+        addresses.dedup();
+        addresses
     }
 
-    /// A tunnel that was up and now is not, without a disconnect (which
-    /// stores `Disconnected` before any check sees it), ended on its own. A
-    /// helper that does not answer is not an ending.
-    fn notice(&self, before: &VpnState, after: &VpnState, now: DateTime<Utc>) -> Option<VpnNotice> {
-        match (before, after) {
+    /// Brings the helper in line with what Core wants now: the link open
+    /// while standby is wanted, and standby held exactly while it is.
+    fn reconcile(&self, now: DateTime<Utc>) {
+        let wants = self.wants_standby();
+        let (link_open, standby) = {
+            let inner = self.lock();
             (
-                VpnState::Connected { .. },
-                VpnState::Disconnected | VpnState::Error(VpnError::Tunnel(_)),
-            ) => Some(VpnNotice::Ended),
-            (
-                _,
-                VpnState::Connected {
-                    expires_at: Some(end),
-                    ..
-                },
-            ) => self.ending(*end, now),
+                matches!(inner.link, Link::Open { .. }),
+                inner.standby.clone(),
+            )
+        };
+        if !link_open {
+            if wants {
+                self.open_link();
+            }
+            return;
+        }
+        let set = |standby| self.lock().standby = standby;
+        match (wants, standby) {
+            (true, Standby::Released) => self.hold(now),
+            (true, Standby::Failed { retry_at }) if now >= retry_at => self.hold(now),
+            (false, Standby::Held) => {
+                set(Standby::Released);
+                if let Err(error) = self.port.release_standby() {
+                    log::warn!(target: "app_core::vpn", "standby release: {error}");
+                }
+            }
+            (false, Standby::Failed { .. }) => set(Standby::Released),
+            _ => {}
+        }
+    }
+
+    fn hold(&self, now: DateTime<Utc>) {
+        self.lock().standby = Standby::Held;
+        // Reaching a publisher wakes standby too, at the addresses it has now.
+        let sent = self
+            .send_publisher_routes()
+            .and_then(|()| self.port.hold_standby(&self.standby_bypass()));
+        if let Err(error) = sent {
+            self.standby_failed(error.to_string(), now);
+        }
+    }
+
+    fn standby_failed(&self, detail: String, now: DateTime<Utc>) {
+        log::warn!(target: "app_core::vpn", "standby: {detail}");
+        self.lock().standby = Standby::Failed {
+            retry_at: now + Duration::seconds(STANDBY_RETRY_SECS),
+        };
+        self.duties_changed();
+    }
+
+    fn open_link(&self) {
+        {
+            let mut inner = self.lock();
+            if !matches!(inner.link, Link::Closed(_)) {
+                return;
+            }
+            inner.link = Link::Opening;
+            inner.reopen.1 = None;
+        }
+        let me = self.me.clone();
+        self.port.open(Arc::new(move |fact| {
+            if let Some(service) = me.upgrade() {
+                service.observe(fact, crate::clock::now());
+            }
+        }));
+    }
+
+    /// One fact from the helper.
+    fn observe(&self, fact: HelperFact, now: DateTime<Utc>) {
+        match fact {
+            HelperFact::Attached { program, tunnel } => {
+                {
+                    let mut inner = self.lock();
+                    inner.link = Link::Open { program };
+                    inner.reopen = (0, None);
+                    // A new helper holds no standby of this app's.
+                    inner.standby = Standby::Released;
+                }
+                self.tunnel_changed(tunnel, now);
+                self.reconcile(now);
+            }
+            HelperFact::Tunnel(tunnel) => self.tunnel_changed(tunnel, now),
+            HelperFact::Demand => {
+                if let Some(login) = self.demand(now) {
+                    match self.listener.get() {
+                        Some(listener) => listener.sign_in(login),
+                        None => drop(login),
+                    }
+                }
+            }
+            HelperFact::StandbyFailed(detail) => self.standby_failed(detail, now),
+            HelperFact::Lost(error) => {
+                {
+                    let mut inner = self.lock();
+                    // It may be restarting (an app update hands over to the
+                    // new helper this way); others need the person.
+                    let passing = matches!(
+                        error,
+                        VpnError::HelperUnreachable(_)
+                            | VpnError::HelperNotStarting
+                            | VpnError::Timeout
+                            | VpnError::Protocol(_)
+                    );
+                    let wants = inner.on_demand.is_some() && !inner.on_campus;
+                    let tries = inner.reopen.0;
+                    inner.reopen = (
+                        tries + 1,
+                        (passing && (tries < REOPEN_SECS.len() || wants)).then(|| {
+                            now + Duration::seconds(REOPEN_SECS[tries.min(REOPEN_SECS.len() - 1)])
+                        }),
+                    );
+                    inner.link = Link::Closed(Some(error));
+                    inner.standby = Standby::Released;
+                    inner.tunnel = TunnelFact::Down(None);
+                }
+                // A helper that went away is not an ending: no notice.
+                let state = self.project();
+                self.store(state, None);
+                self.duties_changed();
+            }
+        }
+    }
+
+    fn tunnel_changed(&self, tunnel: TunnelFact, now: DateTime<Utc>) {
+        let came_up = {
+            let mut inner = self.lock();
+            let was_up = matches!(inner.tunnel, TunnelFact::Up { .. });
+            match &tunnel {
+                TunnelFact::Up { address, .. } => {
+                    inner.tunnel_address = address.parse().ok();
+                    if let Some(attempts) = inner.on_demand.as_mut() {
+                        attempts.up_since.get_or_insert(now);
+                    }
+                }
+                TunnelFact::Down(end) => {
+                    if let Some(attempts) = inner.on_demand.as_mut() {
+                        attempts.down(now);
+                    }
+                    if was_up {
+                        match end {
+                            Some(TunnelEnd::Idle) => inner.idle_ended = Some(now),
+                            // Forgotten rather than paused: the next tunnel
+                            // starts afresh.
+                            Some(TunnelEnd::Unused) => inner.idle_ended = None,
+                            _ => {}
+                        }
+                    }
+                }
+                TunnelFact::Connecting => {}
+            }
+            inner.tunnel = tunnel.clone();
+            !was_up && matches!(tunnel, TunnelFact::Up { .. })
+        };
+        let before = self.state();
+        let after = self.project();
+        let notice = self.ending_notice(&before, &after, &tunnel);
+        self.store(after, notice);
+        if matches!(tunnel, TunnelFact::Down(_)) {
+            self.wait_ended(now);
+        }
+        if came_up {
+            if let Some(hooks) = self.hooks.get() {
+                (hooks.tunnel_up)();
+            }
+        }
+    }
+
+    /// The state the link and the tunnel mean to the person.
+    fn project(&self) -> VpnState {
+        let inner = self.lock();
+        let program = match &inner.link {
+            Link::Closed(Some(error)) => return VpnState::Error(error.clone()),
+            Link::Closed(None) | Link::Opening => return inner.state.clone(),
+            Link::Open { program } => program,
+        };
+        // A helper from another copy of the app is not updated with this
+        // one and stops for good once that copy is deleted; it is
+        // registered again from here, but a tunnel it has up is left alone.
+        if let (Some(own), Some(program)) = (&self.own_helper, program) {
+            if program != own && !matches!(inner.tunnel, TunnelFact::Up { .. }) {
+                return VpnState::Error(VpnError::HelperElsewhere(program.display().to_string()));
+            }
+        }
+        match &inner.tunnel {
+            TunnelFact::Up {
+                address,
+                expires_at,
+            } => VpnState::Connected {
+                address: Some(address.clone()),
+                expires_at: *expires_at,
+            },
+            TunnelFact::Connecting => VpnState::Connecting,
+            TunnelFact::Down(Some(TunnelEnd::Failed(detail))) => {
+                VpnState::Error(VpnError::Tunnel(detail.clone()))
+            }
+            TunnelFact::Down(_) => VpnState::Disconnected,
+        }
+    }
+
+    /// A tunnel that was up and is not, other than by a disconnect or a new
+    /// start, ended on its own. With on-demand on that is not news: the next
+    /// use brings it back. One ended though connections were still open
+    /// through it (a forgotten SSH) is told even then: they are cut.
+    fn ending_notice(
+        &self,
+        before: &VpnState,
+        after: &VpnState,
+        tunnel: &TunnelFact,
+    ) -> Option<VpnNotice> {
+        if !matches!(before, VpnState::Connected { .. })
+            || matches!(after, VpnState::Connected { .. })
+        {
+            return None;
+        }
+        match tunnel {
+            TunnelFact::Down(Some(TunnelEnd::Unused)) => Some(VpnNotice::Unused),
+            TunnelFact::Down(Some(TunnelEnd::Stopped)) => None,
+            TunnelFact::Down(_) if !self.on_demand() => Some(VpnNotice::Ended),
             _ => None,
         }
     }
 
-    /// The reminder for `end`, once, in the last minutes before it.
-    fn ending(&self, end: DateTime<Utc>, now: DateTime<Utc>) -> Option<VpnNotice> {
-        let left = (end - now).num_seconds();
-        let mut warned = lock(&self.warned);
-        if left <= 0 || left > ENDING_NOTICE_MINUTES * 60 || *warned == Some(end) {
-            return None;
+    /// When the service next needs a look: the reminder before the session's
+    /// end, standby trying again, or a link reopened.
+    pub fn next_due(&self) -> Option<DateTime<Utc>> {
+        let inner = self.lock();
+        let reminder = match &inner.state {
+            VpnState::Connected {
+                expires_at: Some(end),
+                ..
+            } if inner.warned != Some(*end) => {
+                Some(*end - Duration::minutes(ENDING_NOTICE_MINUTES))
+            }
+            _ => None,
+        };
+        let standby = match inner.standby {
+            Standby::Failed { retry_at } => Some(retry_at),
+            _ => None,
+        };
+        [reminder, standby, inner.reopen.1]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// The service's deadlines at `now`.
+    fn due(&self, now: DateTime<Utc>) {
+        let reminder = {
+            let mut inner = self.lock();
+            match inner.state.clone() {
+                VpnState::Connected {
+                    expires_at: Some(end),
+                    ..
+                } if inner.warned != Some(end)
+                    && now >= end - Duration::minutes(ENDING_NOTICE_MINUTES) =>
+                {
+                    inner.warned = Some(end);
+                    let left = (end - now).num_seconds();
+                    (left > 0).then(|| VpnNotice::EndingSoon {
+                        minutes: (left + 59) / 60,
+                    })
+                }
+                _ => None,
+            }
+        };
+        if reminder.is_some() {
+            self.tell(self.state(), reminder);
         }
-        *warned = Some(end);
-        Some(VpnNotice::EndingSoon {
-            minutes: (left + 59) / 60,
-        })
-    }
-
-    /// The login step failed before the helper was asked: the error is the
-    /// state the person sees.
-    pub fn failed(&self, error: VpnError) -> VpnState {
-        self.store(VpnState::Error(error))
-    }
-
-    /// The person's disconnect.
-    pub fn disconnect(&self) -> VpnState {
-        let next = self.settle(self.port.stop());
-        self.store(next)
-    }
-
-    fn settle(&self, result: Result<HelperReport, VpnError>) -> VpnState {
-        match result {
-            Ok(report) => project(report, self.own_helper.as_deref()),
-            Err(error) => VpnState::Error(error),
+        let reopen = {
+            let mut inner = self.lock();
+            let due = inner.reopen.1.is_some_and(|at| now >= at);
+            if due {
+                inner.reopen.1 = None;
+            }
+            due
+        };
+        if reopen {
+            self.open_link();
         }
+        self.reconcile(now);
+        self.duties_changed();
     }
 
-    fn store(&self, next: VpnState) -> VpnState {
-        *self.lock() = next.clone();
-        if let Some(changed) = self.changed.get() {
-            changed();
-        }
+    fn store(&self, next: VpnState, notice: Option<VpnNotice>) -> VpnState {
+        self.lock().state = next.clone();
+        self.settled.notify_all();
+        self.tell(next.clone(), notice);
+        self.duties_changed();
         next
     }
 
-    fn lock(&self) -> MutexGuard<'_, VpnState> {
-        lock(&self.state)
+    fn tell(&self, state: VpnState, notice: Option<VpnNotice>) {
+        if let Some(listener) = self.listener.get() {
+            listener.changed(state, notice);
+        }
+    }
+
+    fn duties_changed(&self) {
+        if let Some(hooks) = self.hooks.get() {
+            (hooks.duties_changed)();
+        }
+    }
+
+    fn wait_while<'a>(
+        &self,
+        inner: MutexGuard<'a, Inner>,
+        waiting: impl FnMut(&mut Inner) -> bool,
+    ) -> MutexGuard<'a, Inner> {
+        self.settled
+            .wait_while(inner, waiting)
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
-/// The shell's side of a check Core ran: it shows the state and the notice.
-pub trait VpnListener: Send + Sync {
-    fn checked(&self, check: VpnCheck);
-}
-
-/// The tunnel session's deadlines: the reminder before its end and its end.
-/// Every other change (the tunnel ending early, a connect or a disconnect)
-/// is an event the shell passes on.
+/// The service's deadlines as a duty of the planner: the reminder before
+/// the session's end, standby trying again and a link reopened. Every other
+/// change is a fact the helper reports.
 pub(crate) struct VpnDeadlines {
     pub(crate) service: Arc<VpnService>,
-    pub(crate) listener: Arc<dyn VpnListener>,
 }
 
 impl crate::plan::Duty for VpnDeadlines {
@@ -747,19 +1176,14 @@ impl crate::plan::Duty for VpnDeadlines {
     fn run(self: Arc<Self>) -> crate::net::BoxFuture<'static, ()> {
         Box::pin(async move {
             let service = self.service.clone();
-            // The helper's socket blocks.
-            match tokio::task::spawn_blocking(move || service.watch(crate::clock::now())).await {
-                Ok(check) => self.listener.checked(check),
-                Err(error) => crate::diagnostics::report("campus-vpn", &error),
+            // Name lookups for standby block.
+            if let Err(error) =
+                tokio::task::spawn_blocking(move || service.due(crate::clock::now())).await
+            {
+                crate::diagnostics::report("campus-vpn", &error);
             }
         })
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[cfg(test)]

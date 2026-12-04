@@ -11,8 +11,9 @@ path = "src/main.rs"
 [dependencies]
 vpn-protocol = { path = "../vpn-protocol" }
 serde_json = "1"
-# On-demand standby (`src/ondemand.rs`): the standby TUN, a userspace TCP/IP
-# stack that holds the first connections, and sockets bound to the tunnel.
+# The app's sessions (`src/session.rs`) over the socket or pipe, and on-demand
+# standby (`src/ondemand.rs`): the standby TUN, a userspace TCP/IP stack that
+# holds the first connections, and sockets bound to the tunnel.
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 ipstack = "1"
 tun = { version = "0.8", features = ["async"] }
@@ -26,8 +27,8 @@ libc = "0.2"
 windows-service = "0.8"
 # The resolver rule under the DNS client's NRPT key (`src/windows_net.rs`).
 windows-registry = "0.6"
-# The pipe, console, job object and IP Helper calls; the version the desktop
-# shell already uses.
+# The pipe's security, console, job object and IP Helper calls; the version
+# the desktop shell already uses.
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Globalization",
@@ -36,11 +37,8 @@ windows = { version = "0.62", features = [
     "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Authorization",
-    "Win32_Storage_FileSystem",
     "Win32_System_Console",
-    "Win32_System_IO",
     "Win32_System_JobObjects",
-    "Win32_System_Pipes",
     "Win32_System_Threading",
 ] }
 

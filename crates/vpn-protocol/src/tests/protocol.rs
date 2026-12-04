@@ -1,46 +1,108 @@
 use super::*;
 
+fn limits() -> IdleLimits {
+    IdleLimits {
+        quiet_secs: 300,
+        unused_secs: 1800,
+        use_bytes: 2048,
+        use_window_secs: 60,
+    }
+}
+
 /// The daemon and the app agree on these exact strings; a rename here would
 /// silently break every installed helper.
 #[test]
-fn start_request_uses_the_wire_names() {
-    let request = Request::from_line(r#"{"op":"start","cookie":"MRHSession=a; F5_ST=b"}"#).unwrap();
+fn commands_and_events_use_the_wire_names() {
     assert_eq!(
-        request,
-        Request::Start {
-            cookie: SessionCookie::new("MRHSession=a; F5_ST=b").unwrap()
+        Command::from_line(
+            r#"{"op":"start","cookie":"MRHSession=a; F5_ST=b","idle":{"quiet_secs":300,"unused_secs":1800,"use_bytes":2048,"use_window_secs":60}}"#
+        )
+        .unwrap(),
+        Command::Start {
+            cookie: SessionCookie::new("MRHSession=a; F5_ST=b").unwrap(),
+            idle: limits(),
         }
     );
-    assert!(Request::from_line(r#"{"op":"stop"}"#).is_ok());
-    assert!(Request::from_line(r#"{"op":"status"}"#).is_ok());
+    for line in [
+        r#"{"op":"hello"}"#,
+        r#"{"op":"stop"}"#,
+        r#"{"op":"release"}"#,
+    ] {
+        assert!(Command::from_line(line).is_ok(), "{line}");
+    }
     assert_eq!(
-        Request::from_line(r#"{"op":"standby","bypass":["131.112.12.180"]}"#).unwrap(),
-        Request::Standby {
+        Command::from_line(r#"{"op":"standby","bypass":["131.112.12.180"]}"#).unwrap(),
+        Command::Standby {
             bypass: vec![std::net::Ipv4Addr::new(131, 112, 12, 180)]
         }
     );
     assert_eq!(
-        StandbyEvent::Standby { tunnel: true }.to_line(),
-        r#"{"event":"standby","tunnel":true}"#
-    );
-    assert_eq!(StandbyEvent::Demand.to_line(), r#"{"event":"demand"}"#);
-    assert_eq!(
-        Request::from_line(r#"{"op":"routes","v4":["162.159.135.42"],"v6":["2606:4700::1"]}"#)
+        Command::from_line(r#"{"op":"routes","v4":["162.159.135.42"],"v6":["2606:4700::1"]}"#)
             .unwrap(),
-        Request::Routes {
+        Command::Routes {
             v4: vec![std::net::Ipv4Addr::new(162, 159, 135, 42)],
             v6: vec!["2606:4700::1".parse().unwrap()],
         }
     );
+    assert_eq!(Event::Demand.to_line(), r#"{"event":"demand"}"#);
+    assert_eq!(
+        Event::Tunnel {
+            tunnel: Tunnel::Up {
+                address: "10.1.2.3".into(),
+                expires: Some(1)
+            }
+        }
+        .to_line(),
+        r#"{"event":"tunnel","tunnel":{"state":"up","address":"10.1.2.3","expires":1}}"#
+    );
+    assert_eq!(
+        Event::Tunnel {
+            tunnel: Tunnel::Down {
+                end: Some(End::Failed {
+                    detail: "boom".into()
+                })
+            }
+        }
+        .to_line(),
+        r#"{"event":"tunnel","tunnel":{"state":"down","end":{"cause":"failed","detail":"boom"}}}"#
+    );
+    let hello = Event::Hello {
+        revision: HELPER_REVISION,
+        program: None,
+        tunnel: Tunnel::Down { end: None },
+    };
+    assert_eq!(
+        serde_json::from_str::<Event>(&hello.to_line()).unwrap(),
+        hello
+    );
 }
 
-/// The helper accepts start/stop/status only; anything else must be refused
-/// instead of falling through to a default operation.
+/// Every helper before the event protocol answers a line it cannot read
+/// with a status reply, never with `Event::Hello`; the app installs its own
+/// helper instead of reading that reply as anything.
 #[test]
-fn unknown_operations_and_empty_cookies_are_refused() {
-    assert!(Request::from_line(r#"{"op":"reboot"}"#).is_err());
-    assert!(Request::from_line(r#"{"op":"start","cookie":"  "}"#).is_err());
-    assert!(Request::from_line(r#"{"op":"start"}"#).is_err());
+fn an_older_helpers_reply_is_no_event() {
+    let reply = r#"{"ok":false,"state":"error","detail":"bad request: unknown variant `hello`","revision":9}"#;
+    assert!(serde_json::from_str::<Event>(reply).is_err());
+}
+
+/// The helper accepts the listed commands only; anything else must be
+/// refused instead of falling through to a default operation, and a start
+/// carries the limits that end it.
+#[test]
+fn unknown_operations_empty_cookies_and_starts_without_limits_are_refused() {
+    assert!(Command::from_line(r#"{"op":"reboot"}"#).is_err());
+    assert!(Command::from_line(r#"{"op":"status"}"#).is_err());
+    let start = |cookie: &str| {
+        format!(
+            r#"{{"op":"start","cookie":"{cookie}","idle":{}}}"#,
+            serde_json::to_string(&limits()).unwrap()
+        )
+    };
+    assert!(Command::from_line(&start("  ")).is_err());
+    assert!(Command::from_line(r#"{"op":"start"}"#).is_err());
+    assert!(Command::from_line(r#"{"op":"start","cookie":"MRHSession=a"}"#).is_err());
+    assert!(Command::from_line(&start("MRHSession=a")).is_ok());
 }
 
 #[test]
@@ -56,30 +118,10 @@ fn cookie_never_prints_its_value() {
     let cookie = SessionCookie::new("MRHSession=secret").unwrap();
     let rendered = format!(
         "{cookie:?} {:?}",
-        Request::Start {
-            cookie: cookie.clone()
+        Command::Start {
+            cookie: cookie.clone(),
+            idle: limits(),
         }
     );
     assert!(!rendered.contains("secret"));
-}
-
-#[test]
-fn reply_state_serializes_as_lowercase_names() {
-    let json = serde_json::to_string(&Reply::disconnected()).unwrap();
-    assert_eq!(
-        json,
-        format!(r#"{{"ok":true,"state":"disconnected","revision":{HELPER_REVISION}}}"#)
-    );
-    // Only a status reply says where the helper runs from.
-    let other: Reply =
-        serde_json::from_str(r#"{"ok":true,"state":"connected","revision":1}"#).unwrap();
-    assert_eq!(other.program, None);
-    let error = serde_json::to_value(Reply::error("boom")).unwrap();
-    assert_eq!(error["state"], "error");
-    assert_eq!(error["detail"], "boom");
-    let unused = Reply {
-        ended: Some(Ending::Unused),
-        ..Reply::disconnected()
-    };
-    assert_eq!(serde_json::to_value(unused).unwrap()["ended"], "unused");
 }

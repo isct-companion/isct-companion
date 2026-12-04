@@ -1,4 +1,4 @@
-//! The publisher sites' routes (`Request::Routes`): their papers are licensed
+//! The publisher sites' routes (`Command::Routes`): their papers are licensed
 //! to campus addresses, so their IPv4 addresses go through the tunnel like
 //! the campus network. The tunnel carries no IPv6, so their IPv6 addresses
 //! are refused while a tunnel or standby is up; a browser racing both then
@@ -6,14 +6,14 @@
 //! routes the IPv4 ones itself (`ondemand`), so reaching a publisher wakes it.
 //!
 //! What is installed is kept here and only the difference is applied, so
-//! `sync` can run on every change: a tunnel up or down, a new list, standby.
+//! `sync` runs on every change: a tunnel up or down, a new list, standby.
 
 use super::{log, platform, Config, State};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-/// Whether standby holds the campus routes now; set by `ondemand::serve`.
+/// Whether standby holds the campus routes now; set by `ondemand::run`.
 pub(crate) static STANDBY: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
@@ -33,11 +33,17 @@ static APPLIED: Mutex<Applied> = Mutex::new(Applied {
 /// Brings the installed routes in line with the state now.
 pub(crate) fn sync(cfg: &Config, state: &State) {
     let (via, v4, v6) = {
-        let st = state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let via = st.routed.then(|| platform::tunnel_via(&st)).flatten();
-        (via, st.publishers_v4.clone(), st.publishers_v6.clone())
+        let inner = state.lock();
+        let via = inner
+            .tunnel
+            .as_ref()
+            .filter(|tunnel| tunnel.up)
+            .and_then(platform::tunnel_via);
+        (
+            via,
+            inner.publishers_v4.clone(),
+            inner.publishers_v6.clone(),
+        )
     };
     let refuse_v6 = via.is_some() || STANDBY.load(Ordering::SeqCst);
     let mut applied = APPLIED
@@ -88,4 +94,17 @@ pub(crate) fn sync(cfg: &Config, state: &State) {
         }
     }
     applied.v6 = want6;
+}
+
+/// The publishers' addresses as the app sent them now.
+pub(crate) fn set(cfg: &Config, state: &State, v4: Vec<Ipv4Addr>, v6: Vec<Ipv6Addr>) {
+    {
+        let mut inner = state.lock();
+        state
+            .routing
+            .send_modify(|routing| routing.publishers.clone_from(&v4));
+        inner.publishers_v4 = v4;
+        inner.publishers_v6 = v6;
+    }
+    sync(cfg, state);
 }

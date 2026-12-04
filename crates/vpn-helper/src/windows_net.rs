@@ -12,6 +12,7 @@ use std::fs;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::Command;
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Foundation::{
     ERROR_INSUFFICIENT_BUFFER, ERROR_OBJECT_ALREADY_EXISTS, NO_ERROR, WIN32_ERROR,
 };
@@ -19,8 +20,9 @@ use windows::Win32::NetworkManagement::IpHelper::{
     CreateIpForwardEntry2, CreateUnicastIpAddressEntry, DeleteIpForwardEntry2, FreeMibTable,
     GetBestRoute2, GetIfEntry2, GetIpForwardTable2, GetIpInterfaceEntry, GetTcpTable,
     InitializeIpForwardEntry, InitializeIpInterfaceEntry, InitializeUnicastIpAddressEntry,
-    SetIpInterfaceEntry, MIB_IF_ROW2, MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
-    MIB_IPINTERFACE_ROW, MIB_TCPTABLE, MIB_TCP_STATE_ESTAB, MIB_UNICASTIPADDRESS_ROW,
+    NotifyRouteChange2, SetIpInterfaceEntry, MIB_IF_ROW2, MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
+    MIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE, MIB_TCPTABLE, MIB_TCP_STATE_ESTAB,
+    MIB_UNICASTIPADDRESS_ROW,
 };
 use windows::Win32::Networking::WinSock::{
     setsockopt, IpDadStatePreferred, IpPrefixOriginManual, IpSuffixOriginManual, AF_INET, IN_ADDR,
@@ -135,6 +137,31 @@ pub(crate) fn clean_up(data: &Path, tunnel: Option<u32>) {
     }
     let _ = fs::remove_file(pinned);
     flush_dns();
+}
+
+/// Calls `changed` on the system's notification thread whenever an IPv4
+/// route is added, changed or removed, for the life of the process.
+pub(crate) fn watch_routes(changed: Box<dyn Fn() + Send + Sync>) -> Result<(), String> {
+    unsafe extern "system" fn notified(
+        context: *const core::ffi::c_void,
+        _row: *const MIB_IPFORWARD_ROW2,
+        _kind: MIB_NOTIFICATION_TYPE,
+    ) {
+        let changed = unsafe { &*context.cast::<Box<dyn Fn() + Send + Sync>>() };
+        changed();
+    }
+    // Never freed: the registration lasts as long as the process.
+    let context = Box::into_raw(Box::new(changed));
+    let mut handle = HANDLE::default();
+    check("watch route changes", unsafe {
+        NotifyRouteChange2(
+            AF_INET,
+            Some(notified),
+            context.cast_const().cast(),
+            false,
+            &mut handle,
+        )
+    })
 }
 
 /// Whether 131.112.0.0/16 goes through interface `index`.

@@ -2,9 +2,9 @@
 //! (`plugin:campus-vpn|status`, `connect`, `disconnect`, `on_demand`,
 //! `install`): install once, then one press signs in to the APM with the
 //! saved Tokyo Tech account and connects, or on-demand connecting signs in
-//! when something uses the campus network (`standby`). The helper ends any
-//! tunnel left unused. Decisions are app-core's; this plugin carries them to
-//! the webview and does the IO (`helper`).
+//! when something uses the campus network. The helper ends any tunnel left
+//! unused, by limits Core gives it. Decisions are app-core's; this plugin
+//! carries them to the webview and the helper and does the IO (`helper`).
 use crate::{core_ports::core, require_local_main, CommandError};
 use app_core::vpn::{VpnError, VpnService, VpnState};
 use serde::Serialize;
@@ -14,15 +14,21 @@ use tauri::Manager;
 mod helper;
 #[cfg(target_os = "macos")]
 mod macos;
-mod standby;
 #[cfg(target_os = "windows")]
 mod windows;
 
-/// The system's network path changed (`system_events`): standby rereads
-/// whether it is on campus, and a tunnel that is up is checked.
+/// The system's network path changed (`system_events`): Core rereads
+/// whether the device is on campus.
 pub(crate) fn network_changed(app: &tauri::AppHandle) {
-    standby::changed();
-    helper::check(app);
+    // The system's first network report may come before the plugin is set up.
+    let Some(service) = app
+        .try_state::<Arc<VpnService>>()
+        .map(|state| state.inner().clone())
+    else {
+        return;
+    };
+    // Standby may look names up.
+    tauri::async_runtime::spawn_blocking(move || service.network(addresses()));
 }
 
 pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -39,7 +45,8 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         // the main window, both of which exist by then.
         .on_event(|app, event| {
             if let tauri::RunEvent::Ready = event {
-                helper::start(app.clone());
+                let service = service(app);
+                helper::start(app, service.clone());
                 // This device's choice, kept across launches.
                 let stored = core(app)
                     .store
@@ -54,10 +61,12 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                     .ok()
                     .flatten()
                     .and_then(|value| serde_json::from_value::<Vec<String>>(value).ok());
-                service(app).set_publishers(publishers);
-                if stored.and_then(|value| value.as_bool()) == Some(true) {
-                    standby::set(app, &service(app), true);
-                }
+                let on_demand = stored.and_then(|value| value.as_bool()) == Some(true);
+                tauri::async_runtime::spawn_blocking(move || {
+                    service.network(addresses());
+                    service.set_publishers(publishers);
+                    service.set_on_demand(on_demand);
+                });
             }
         })
         .build()
@@ -122,25 +131,8 @@ impl From<VpnState> for VpnStatus {
     }
 }
 
-/// The addresses a name resolves to now, IPv4 and IPv6.
-fn resolve(name: &str) -> Vec<std::net::IpAddr> {
-    use std::net::ToSocketAddrs;
-    (name, 443)
-        .to_socket_addrs()
-        .map(|found| found.map(|address| address.ip()).collect())
-        .unwrap_or_default()
-}
-
-/// Hands the helper the publisher sites' addresses as they resolve now. A
-/// helper that cannot take them only misses the papers, so this logs.
-pub(crate) fn send_publisher_routes(service: &VpnService) {
-    if let Err(error) = service.send_publisher_routes(resolve) {
-        log::warn!("[vpn] publisher routes: {error}");
-    }
-}
-
 /// This device's addresses, for Core to tell the campus network apart.
-pub(crate) fn addresses() -> Vec<std::net::IpAddr> {
+fn addresses() -> Vec<std::net::IpAddr> {
     if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
@@ -152,7 +144,7 @@ pub(crate) fn addresses() -> Vec<std::net::IpAddr> {
 fn report(service: &VpnService, state: VpnState) -> VpnStatus {
     VpnStatus {
         on_demand: service.on_demand(),
-        on_campus: service.network(addresses()),
+        on_campus: service.on_campus(),
         publishers: service.publishers(),
         publishers_default: service.publishers_are_default(),
         demand_paused_until: service
@@ -224,8 +216,8 @@ async fn settled(
     Ok(report(&service, state))
 }
 
-/// Signs in to the APM and connects. The helper is asked first: a login is
-/// one-time, so none is spent on a missing helper or a tunnel already up.
+/// Signs in to the APM and connects, when Core says a press may spend a
+/// one-time login.
 #[tauri::command]
 async fn connect(
     webview: tauri::Webview,
@@ -233,34 +225,18 @@ async fn connect(
 ) -> Result<VpnStatus, CommandError> {
     require_local_main(&webview)?;
     let service = service(&app);
-    let before = {
-        let service = service.clone();
-        blocking(move || service.refresh()).await?
-    };
-    if matches!(
-        &before,
-        VpnState::Error(error) if error.install_fixes() || *error == VpnError::HelperNeedsApproval
-    ) || !service.needs_login()
-    {
-        return Ok(report(&service, before));
-    }
-    // A reconnect in progress is doing this already; sessions are one-time.
-    let Some(_login) = service.begin_login() else {
-        return Ok(report(&service, VpnState::Connecting));
-    };
-    {
-        let service = service.clone();
-        blocking(move || send_publisher_routes(&service)).await?;
-    }
-    let login = match core(&app).sessions().campus_vpn_login().await {
+    let pressing = service.clone();
+    let login = match blocking(move || pressing.press()).await? {
         Ok(login) => login,
-        Err(error) => {
-            let state = service.failed(VpnError::Login(error));
-            return Ok(report(&service, state));
-        }
+        Err(state) => return Ok(report(&service, state)),
     };
+    let session = core(&app)
+        .sessions()
+        .campus_vpn_login()
+        .await
+        .map(|login| login.cookie);
     let connecting = service.clone();
-    let state = blocking(move || connecting.connect(&login.cookie)).await?;
+    let state = blocking(move || connecting.signed_in(login, session)).await?;
     Ok(report(&service, state))
 }
 
@@ -274,7 +250,8 @@ async fn on_demand(
 ) -> Result<VpnStatus, CommandError> {
     require_local_main(&webview)?;
     let service = service(&app);
-    standby::set(&app, &service, enabled);
+    let setting = service.clone();
+    blocking(move || setting.set_on_demand(enabled)).await?;
     Ok(report(&service, service.state()))
 }
 
@@ -288,11 +265,8 @@ async fn publishers(
 ) -> Result<VpnStatus, CommandError> {
     require_local_main(&webview)?;
     let service = service(&app);
-    service.set_publishers(list);
-    {
-        let service = service.clone();
-        blocking(move || send_publisher_routes(&service)).await?;
-    }
+    let setting = service.clone();
+    blocking(move || setting.set_publishers(list)).await?;
     Ok(report(&service, service.state()))
 }
 
@@ -343,7 +317,7 @@ async fn install(
         helper::Install::Ready => {}
     }
     // launchd and the service manager start the helper asynchronously, and
-    // an updated one replaces the running one after its next reply; give it
+    // an updated one replaces the running one once its link closes; give it
     // a moment to listen. A helper still missing after that is reported as
     // such (macOS: `HelperNotStarting`), never as installed.
     for _ in 0..30 {

@@ -2493,8 +2493,17 @@ checks:
           Leave the tunnel up into its last ten minutes with another page of
           the app open, then let it end.
         reason: |
-          The reminder and the ended notice come from the minute check, not
-          from the Settings page; neither may reconnect.
+          The reminder comes from Core's own deadline and the ended notice
+          from the helper reporting the tunnel's end, not from the Settings
+          page or a poll; neither may reconnect.
+      - action: |
+          With the tunnel up, sleep the Mac for ten minutes, wake it, and
+          read the VPN card and `netstat -rn -f inet`.
+        reason: |
+          Nothing polls the helper: the card learns that openconnect died in
+          sleep only from the helper's event on the app's open connection. A
+          card still showing Connected over a dead tunnel, or a second
+          tunnel started behind it, means that event or the link was lost.
       - action: |
           While connected, switch to another network so the tunnel ends, and
           run `route -n get 131.112.12.180` and `scutil --dns`.
@@ -2531,6 +2540,7 @@ checks:
       reachable from automated suites.
     covers:
       - crates/vpn-helper/src/main.rs
+      - crates/vpn-helper/src/session.rs
       - crates/vpn-helper/src/tests/helper.rs
       - crates/vpn-helper/assets/vpnc-script
       - crates/vpn-protocol/src/lib.rs
@@ -2620,6 +2630,14 @@ checks:
           A refused password must turn on-demand off with one notice, not post
           the password again on every connection.
       - action: |
+          Press Connect, quit the app, and leave the tunnel unused for more
+          than 5 minutes; then read the helper log and the routes.
+        reason: |
+          The helper ends an idle tunnel with the limits Core handed it at
+          start, so it must end on time with no app running; a tunnel left
+          up holds one of the school's few VPN ports until the session
+          expires.
+      - action: |
           Quit the app (and once, force-quit it), then check the routes again.
         reason: |
           Standby lives only on the app's connection to the helper; a route
@@ -2634,17 +2652,20 @@ checks:
       notice, a subscribed paper opens in full through the tunnel and an added
       publisher works too, on campus the card says no VPN is needed with campus routes on
       the physical interface and a press asks first, a refused password
-      stops it once, and no standby route or
-      interface remains after the app quits.
+      stops it once, a tunnel left behind by a quit app still ends when
+      idle, and no standby route or interface remains after the app quits.
     why_manual: |
       Needs root or a service to own the standby interface and routes, the
       school's F5 login and a real tunnel; none is reachable from the suites.
     covers:
       - crates/vpn-helper/src/ondemand.rs
+      - crates/vpn-helper/src/idle.rs
+      - crates/vpn-helper/src/session.rs
       - crates/vpn-helper/src/unix.rs
       - crates/vpn-helper/src/windows.rs
       - crates/vpn-helper/src/windows_net.rs
-      - apps/desktop/src-tauri/src/plugins/campus_vpn/standby.rs
+      - crates/app-core/src/vpn/mod.rs
+      - apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs
       - apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs
       - crates/app-core/src/campus_network.rs
       - crates/vpn-helper/src/publisher_routes.rs
@@ -2750,6 +2771,7 @@ checks:
       order, the service command line) are covered by the vpn-helper tests.
     covers:
       - crates/vpn-helper/src/main.rs
+      - crates/vpn-helper/src/session.rs
       - crates/vpn-helper/src/windows.rs
       - crates/vpn-helper/src/windows_net.rs
       - crates/vpn-helper/src/tests/windows.rs

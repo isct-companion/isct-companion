@@ -1,17 +1,21 @@
 //! Wire format between IsctCompanion and the campus VPN privileged helper.
 //!
 //! One JSON object per line over the helper's local socket: a Unix socket on
-//! macOS, a named pipe on Windows. Both the app-core client side and the
-//! privileged daemon depend on this crate alone, so the two ends cannot drift
-//! apart and the daemon never links the app's domain code.
+//! macOS, a named pipe on Windows. The app keeps one connection open for as
+//! long as it runs: it sends `Command`s, and the helper sends an `Event` only
+//! when something changed. Closing the connection is how the helper learns
+//! the app has gone. Both the desktop shell and the privileged daemon depend
+//! on this crate alone, so the two ends cannot drift apart and the daemon
+//! never links the app's domain code.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-/// The helper this app bundles. An installed helper that reports less (or
-/// nothing, as the first ones did) is replaced before the next connect.
-pub const HELPER_REVISION: u32 = 9;
+/// The helper this app bundles. An installed helper that answers `Hello`
+/// with another revision, or with anything but `Event::Hello` (as every
+/// helper before the event protocol does), is installed again.
+pub const HELPER_REVISION: u32 = 10;
 
 /// Socket the daemon listens on; the daemon creates it as root:staff 0660.
 #[cfg(unix)]
@@ -81,27 +85,32 @@ impl fmt::Debug for SessionCookie {
     }
 }
 
-/// The only operations the helper accepts.
+/// What the app sends, one line each. The first line on a connection is
+/// `Hello`; the rest follow in any order and are applied in the order sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
-pub enum Request {
-    /// Starts a tunnel, which the helper ends itself once it carries no
-    /// traffic for a while: the school asks for connecting on demand and
-    /// disconnecting as soon as possible.
+pub enum Command {
+    /// Opens the session; the helper answers `Event::Hello`.
+    Hello,
+    /// Starts a tunnel, ending any other first. The helper ends it itself
+    /// once it is unused by `idle`'s measure, whether or not the app is still
+    /// running: the school asks for disconnecting as soon as possible.
     Start {
         cookie: SessionCookie,
+        idle: IdleLimits,
     },
     Stop,
-    Status,
-    /// Holds the campus routes on the helper's standby interface for as long
-    /// as this connection stays open, and reports on it as `StandbyEvent`
-    /// lines. The connection closing, the app quitting or crashing with it,
-    /// takes the routes away. `bypass` are campus addresses the sign-in and
-    /// the app itself reach directly, which standby must not capture.
+    /// Holds the campus routes on the helper's standby interface while this
+    /// connection stays open and until `Release`. Something using them while
+    /// no tunnel is up is told as `Event::Demand`. `bypass` are campus
+    /// addresses the sign-in and the app itself reach directly, which standby
+    /// must not capture.
     Standby {
         #[serde(default)]
         bypass: Vec<Ipv4Addr>,
     },
+    /// Takes standby's routes away.
+    Release,
     /// The publisher sites' addresses, which go through the tunnel like the
     /// campus network (their papers are licensed to campus addresses), and
     /// to standby while it holds the routes. The tunnel carries IPv4 only,
@@ -115,117 +124,99 @@ pub enum Request {
     },
 }
 
-impl Request {
-    /// Parse one request line. An unknown `op` or a malformed cookie is an
+impl Command {
+    /// Parse one command line. An unknown `op` or a malformed cookie is an
     /// error, never a default.
     pub fn from_line(line: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(line.trim())
     }
-}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum HelperState {
-    Disconnected,
-    Connecting,
-    Connected,
-    Error,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Reply {
-    pub ok: bool,
-    pub state: HelperState,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub address: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ifname: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pid: Option<u32>,
-    /// When the tunnel's session ends (Unix seconds), as openconnect reported.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires: Option<i64>,
-    /// The answering helper's `HELPER_REVISION`.
-    pub revision: u32,
-    /// Why the helper ended the last tunnel itself, until the next start or
-    /// stop. `None` when nothing has, or the person stopped it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ended: Option<Ending>,
-    /// The file the answering helper runs from, in a status reply. On macOS
-    /// launchd runs the helper inside whichever copy of the app registered
-    /// it, so the app tells its own helper from another copy's by this.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program: Option<String>,
-}
-
-/// A tunnel the helper ended on its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Ending {
-    /// No traffic and no open connection through it for the idle time.
-    Idle,
-    /// No real traffic for half an hour, whatever connections it still held:
-    /// a forgotten session holding one of the school's few VPN ports.
-    Unused,
-}
-
-impl Reply {
-    pub fn error(detail: impl Into<String>) -> Self {
-        Self {
-            ok: false,
-            state: HelperState::Error,
-            detail: Some(detail.into()),
-            address: None,
-            ifname: None,
-            pid: None,
-            expires: None,
-            revision: HELPER_REVISION,
-            ended: None,
-            program: None,
-        }
-    }
-
-    pub fn disconnected() -> Self {
-        Self {
-            ok: true,
-            state: HelperState::Disconnected,
-            detail: None,
-            address: None,
-            ifname: None,
-            pid: None,
-            expires: None,
-            revision: HELPER_REVISION,
-            ended: None,
-            program: None,
-        }
-    }
-}
-
-/// One line the helper writes on a standby connection.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "event", rename_all = "lowercase")]
-pub enum StandbyEvent {
-    /// Standby is up, sent every `STANDBY_HEARTBEAT_SECS` too: a write that
-    /// fails is how the helper learns the app has gone. `tunnel` is whether a
-    /// tunnel carries the campus routes instead of standby.
-    Standby { tunnel: bool },
-    /// Something used the campus network while no tunnel was up.
-    Demand,
-    /// Standby could not be set up or ended; the connection closes after it.
-    Failed { detail: String },
-}
-
-impl StandbyEvent {
     pub fn to_line(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
     }
 }
 
-/// How often the helper writes on a standby connection. The app treats a
-/// connection silent for several of these as a helper that went away.
-pub const STANDBY_HEARTBEAT_SECS: u64 = 2;
+/// When the helper ends a tunnel nobody uses, as the app decides it. Use is
+/// at least `use_bytes` through the tunnel within `use_window_secs`; less is
+/// keepalives (an SSH `ServerAliveInterval` sends some tens of bytes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IdleLimits {
+    /// No use and no open TCP connection through the tunnel for this long
+    /// ends it (`End::Idle`).
+    pub quiet_secs: u64,
+    /// No use for this long ends it whatever connections it still holds
+    /// (`End::Unused`): forgotten ones, kept up by keepalives alone.
+    pub unused_secs: u64,
+    pub use_bytes: u64,
+    pub use_window_secs: u64,
+}
+
+/// What the helper sends, one line each, only when it changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    /// The answer to `Command::Hello`: who answers, and the tunnel now.
+    Hello {
+        revision: u32,
+        /// The file the helper runs from. On macOS launchd runs the helper
+        /// inside whichever copy of the app registered it, so the app tells
+        /// its own helper from another copy's by this.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        program: Option<String>,
+        tunnel: Tunnel,
+    },
+    /// The tunnel changed.
+    Tunnel { tunnel: Tunnel },
+    /// Something used the campus network through standby while no tunnel
+    /// was up. Sent on the connection that holds standby.
+    Demand,
+    /// Standby could not be set up or ended; its routes are gone.
+    StandbyFailed { detail: String },
+}
+
+impl Event {
+    pub fn to_line(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
+/// Where the tunnel stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum Tunnel {
+    /// None is up; `end` is how the last one ended, if one has.
+    Down {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<End>,
+    },
+    /// openconnect runs and the campus route is not up yet.
+    Connecting,
+    /// The campus route goes through the tunnel.
+    Up {
+        address: String,
+        /// When the tunnel's session ends (Unix seconds), as openconnect
+        /// reported.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expires: Option<i64>,
+    },
+}
+
+/// How a tunnel ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "cause", rename_all = "lowercase")]
+pub enum End {
+    /// `Command::Stop`, or a newer `Start`.
+    Stopped,
+    /// openconnect exited after the tunnel was up: its session ended, or the
+    /// network under it did.
+    Exited,
+    /// It never came up; `detail` says why.
+    Failed { detail: String },
+    /// Unused past `IdleLimits::quiet_secs`.
+    Idle,
+    /// Unused past `IdleLimits::unused_secs`, connections still open.
+    Unused,
+}
 
 #[cfg(test)]
 #[path = "tests/protocol.rs"]

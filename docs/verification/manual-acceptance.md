@@ -236,9 +236,9 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-ABOUT-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/app/App.tsx |
 | `DESKTOP-ABOUT-DESIGN` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/about.css<br>apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/pages/about/IconToy.tsx |
 | `DESKTOP-TOOLS-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/tools/ToolsPage.tsx<br>apps/desktop/src/pages/tools/ToolCard.tsx<br>apps/desktop/src/pages/tools/tools.css<br>apps/desktop/src/platform/available-tools.ts<br>apps/desktop/src/app/App.tsx<br>apps/desktop/src/platform/desktop-bridge/campus-tools.ts |
-| `DESKTOP-CAMPUS-VPN` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/vpn-helper/src/main.rs<br>crates/vpn-helper/src/tests/helper.rs<br>crates/vpn-helper/assets/vpnc-script<br>crates/vpn-protocol/src/lib.rs<br>crates/vpn-protocol/src/tests/protocol.rs<br>crates/app-core/src/tests/vpn.rs<br>crates/app-core/src/tests/vpn__f5.rs<br>crates/app-core/src/vpn/mod.rs<br>crates/app-core/src/vpn/f5.rs<br>crates/app-core/src/school_session/vpn.rs<br>crates/app-core/src/tests/school_session__vpn.rs<br>crates/adpt-isct/src/login.rs<br>crates/vpn-helper/src/unix.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/macos.rs<br>crates/vpn-helper/assets/app.isctcompanion.vpn.plist<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>apps/desktop/src/pages/tools/CampusVpn.tsx<br>scripts/desktop/bundle-vpn.mjs<br>scripts/desktop/tauri.mjs |
-| `DESKTOP-CAMPUS-VPN-ON-DEMAND` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/vpn-helper/src/ondemand.rs<br>crates/vpn-helper/src/unix.rs<br>crates/vpn-helper/src/windows.rs<br>crates/vpn-helper/src/windows_net.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/standby.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>crates/app-core/src/campus_network.rs<br>crates/vpn-helper/src/publisher_routes.rs<br>apps/desktop/src/pages/tools/VpnPublishers.tsx<br>apps/desktop/src/pages/tools/CampusVpn.tsx |
-| `DESKTOP-CAMPUS-VPN-WINDOWS` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/vpn-helper/src/main.rs<br>crates/vpn-helper/src/windows.rs<br>crates/vpn-helper/src/windows_net.rs<br>crates/vpn-helper/src/tests/windows.rs<br>crates/vpn-helper/src/tests/windows_net.rs<br>crates/vpn-helper/assets/isct-vpn-script.js<br>crates/vpn-protocol/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>apps/desktop/src/pages/tools/CampusVpn.tsx<br>apps/desktop/src/pages/settings/registry.ts<br>scripts/desktop/bundle-vpn.mjs<br>scripts/desktop/bundle-vpn-windows.mjs |
+| `DESKTOP-CAMPUS-VPN` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/vpn-helper/src/main.rs<br>crates/vpn-helper/src/session.rs<br>crates/vpn-helper/src/tests/helper.rs<br>crates/vpn-helper/assets/vpnc-script<br>crates/vpn-protocol/src/lib.rs<br>crates/vpn-protocol/src/tests/protocol.rs<br>crates/app-core/src/tests/vpn.rs<br>crates/app-core/src/tests/vpn__f5.rs<br>crates/app-core/src/vpn/mod.rs<br>crates/app-core/src/vpn/f5.rs<br>crates/app-core/src/school_session/vpn.rs<br>crates/app-core/src/tests/school_session__vpn.rs<br>crates/adpt-isct/src/login.rs<br>crates/vpn-helper/src/unix.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/macos.rs<br>crates/vpn-helper/assets/app.isctcompanion.vpn.plist<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>apps/desktop/src/pages/tools/CampusVpn.tsx<br>scripts/desktop/bundle-vpn.mjs<br>scripts/desktop/tauri.mjs |
+| `DESKTOP-CAMPUS-VPN-ON-DEMAND` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/vpn-helper/src/ondemand.rs<br>crates/vpn-helper/src/idle.rs<br>crates/vpn-helper/src/session.rs<br>crates/vpn-helper/src/unix.rs<br>crates/vpn-helper/src/windows.rs<br>crates/vpn-helper/src/windows_net.rs<br>crates/app-core/src/vpn/mod.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>crates/app-core/src/campus_network.rs<br>crates/vpn-helper/src/publisher_routes.rs<br>apps/desktop/src/pages/tools/VpnPublishers.tsx<br>apps/desktop/src/pages/tools/CampusVpn.tsx |
+| `DESKTOP-CAMPUS-VPN-WINDOWS` | desktop | 理工学系 1年生・初学期 | —<br>not run | crates/vpn-helper/src/main.rs<br>crates/vpn-helper/src/session.rs<br>crates/vpn-helper/src/windows.rs<br>crates/vpn-helper/src/windows_net.rs<br>crates/vpn-helper/src/tests/windows.rs<br>crates/vpn-helper/src/tests/windows_net.rs<br>crates/vpn-helper/assets/isct-vpn-script.js<br>crates/vpn-protocol/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs<br>apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs<br>apps/desktop/src/pages/tools/CampusVpn.tsx<br>apps/desktop/src/pages/settings/registry.ts<br>scripts/desktop/bundle-vpn.mjs<br>scripts/desktop/bundle-vpn-windows.mjs |
 | `DESKTOP-MCP-LIVE` | desktop | Narrow window, keyboard only | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | apps/desktop/src-tauri/src/agent_server.rs<br>apps/desktop/src/pages/settings/AgentSettings.tsx<br>crates/app-core/src/agent/** |
 | `DESKTOP-MCP-LMS-WRITE` | desktop | Two devices, interrupted work | —<br>not run | crates/app-core/src/net/moodle/submission.rs<br>crates/app-core/src/submissions/**<br>crates/app-core/src/agent/submissions.rs<br>crates/app-core/src/deadlines.rs<br>apps/desktop/src-tauri/src/agent_server.rs<br>apps/desktop/src/pages/settings/AgentSettings.tsx |
 | `DESKTOP-STORE-POWER-LOSS` | desktop | Two devices, interrupted work | —<br>not run | crates/app-core/src/data/connection.rs<br>crates/app-core/src/data/migrations.rs<br>crates/app-core/src/data/root.rs |
@@ -3003,18 +3003,25 @@ campus VPN helper not yet installed for the first run.
      zone would shift it by hours.
 9. Leave the tunnel up into its last ten minutes with another page of
    the app open, then let it end.
-   - *Why:* The reminder and the ended notice come from the minute check, not
-     from the Settings page; neither may reconnect.
-10. While connected, switch to another network so the tunnel ends, and
+   - *Why:* The reminder comes from Core's own deadline and the ended notice
+     from the helper reporting the tunnel's end, not from the Settings
+     page or a poll; neither may reconnect.
+10. With the tunnel up, sleep the Mac for ten minutes, wake it, and
+   read the VPN card and `netstat -rn -f inet`.
+   - *Why:* Nothing polls the helper: the card learns that openconnect died in
+     sleep only from the helper's event on the app's open connection. A
+     card still showing Connected over a dead tunnel, or a second
+     tunnel started behind it, means that event or the link was lost.
+11. While connected, switch to another network so the tunnel ends, and
    run `route -n get 131.112.12.180` and `scutil --dns`.
    - *Why:* The APM's pin must follow the new network's gateway and the campus
      resolvers must be gone until the tunnel is back; otherwise neither
      openconnect nor a new sign-in can reach the APM.
-11. Disconnect, then check the routes and the scoped DNS resolver.
+12. Disconnect, then check the routes and the scoped DNS resolver.
    - *Why:* Disconnect must remove 131.112.0.0/16, the host route pinning the APM
      (131.112.12.180) and the isct.ac.jp resolver. A pin left behind points
      at this network's gateway and blocks connecting from the next one.
-12. With the tunnel down, change the Tokyo Tech password on the portal
+13. With the tunnel down, change the Tokyo Tech password on the portal
    (the app keeps the old one), press Connect once, then search the app
    log for "step: campus VPN password". Change the password back.
    - *Why:* The proxy showing its password form again is a refusal: the walk must
@@ -3043,6 +3050,7 @@ reachable from automated suites.
 **Covers**
 
 - `crates/vpn-helper/src/main.rs`
+- `crates/vpn-helper/src/session.rs`
 - `crates/vpn-helper/src/tests/helper.rs`
 - `crates/vpn-helper/assets/vpnc-script`
 - `crates/vpn-protocol/src/lib.rs`
@@ -3123,7 +3131,13 @@ Run once on macOS and once on Windows.
 7. Save a wrong password in the school account, then reach a campus host.
    - *Why:* A refused password must turn on-demand off with one notice, not post
      the password again on every connection.
-8. Quit the app (and once, force-quit it), then check the routes again.
+8. Press Connect, quit the app, and leave the tunnel unused for more
+   than 5 minutes; then read the helper log and the routes.
+   - *Why:* The helper ends an idle tunnel with the limits Core handed it at
+     start, so it must end on time with no app running; a tunnel left
+     up holds one of the school's few VPN ports until the session
+     expires.
+9. Quit the app (and once, force-quit it), then check the routes again.
    - *Why:* Standby lives only on the app's connection to the helper; a route
      left behind sends campus traffic into an interface nobody serves.
 
@@ -3140,8 +3154,8 @@ it until 30 minutes without real traffic and then ends with the unused
 notice, a subscribed paper opens in full through the tunnel and an added
 publisher works too, on campus the card says no VPN is needed with campus routes on
 the physical interface and a press asks first, a refused password
-stops it once, and no standby route or
-interface remains after the app quits.
+stops it once, a tunnel left behind by a quit app still ends when
+idle, and no standby route or interface remains after the app quits.
 
 **Why this is manual**
 
@@ -3151,10 +3165,13 @@ school's F5 login and a real tunnel; none is reachable from the suites.
 **Covers**
 
 - `crates/vpn-helper/src/ondemand.rs`
+- `crates/vpn-helper/src/idle.rs`
+- `crates/vpn-helper/src/session.rs`
 - `crates/vpn-helper/src/unix.rs`
 - `crates/vpn-helper/src/windows.rs`
 - `crates/vpn-helper/src/windows_net.rs`
-- `apps/desktop/src-tauri/src/plugins/campus_vpn/standby.rs`
+- `crates/app-core/src/vpn/mod.rs`
+- `apps/desktop/src-tauri/src/plugins/campus_vpn/helper.rs`
 - `apps/desktop/src-tauri/src/plugins/campus_vpn/mod.rs`
 - `crates/app-core/src/campus_network.rs`
 - `crates/vpn-helper/src/publisher_routes.rs`
@@ -3256,6 +3273,7 @@ order, the service command line) are covered by the vpn-helper tests.
 **Covers**
 
 - `crates/vpn-helper/src/main.rs`
+- `crates/vpn-helper/src/session.rs`
 - `crates/vpn-helper/src/windows.rs`
 - `crates/vpn-helper/src/windows_net.rs`
 - `crates/vpn-helper/src/tests/windows.rs`

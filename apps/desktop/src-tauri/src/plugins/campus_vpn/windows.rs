@@ -1,13 +1,11 @@
 //! The Windows campus VPN helper: a LocalSystem service on a named pipe,
 //! installed once through the UAC prompt. The helper binary is its own
 //! installer (`isct-vpn-helper.exe install`, crates/vpn-helper/src/windows.rs).
-use super::helper::{converse, io_error, Install};
-use app_core::vpn::{HelperReport, VpnError};
-use std::{
-    fs::OpenOptions, io::ErrorKind, os::windows::ffi::OsStrExt, path::Path, sync::mpsc, thread,
-    time::Duration,
-};
-use vpn_protocol::{Request, PIPE_PATH, SERVICE_NAME};
+use super::helper::{io_error, Install};
+use app_core::vpn::VpnError;
+use std::{io::ErrorKind, os::windows::ffi::OsStrExt, path::Path, time::Duration};
+use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
+use vpn_protocol::{PIPE_PATH, SERVICE_NAME};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_PIPE_BUSY};
 use windows::Win32::System::Services::{
@@ -22,46 +20,14 @@ use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 /// The helper binary in the app's `resources/vpn`.
 pub(crate) const HELPER: &str = "isct-vpn-helper.exe";
 
-pub(crate) struct HelperSocket;
-
-impl HelperSocket {
-    pub(crate) fn installed() -> Self {
-        Self
-    }
-
-    /// A pipe has no read timeout, so the exchange runs on its own thread and
-    /// a helper that does not answer in time is reported as such; the thread
-    /// ends when the helper answers or goes away.
-    pub(crate) fn exchange(
-        &self,
-        request: &Request,
-        timeout: Duration,
-    ) -> Result<HelperReport, VpnError> {
-        let pipe = open_pipe()?;
-        let request = request.clone();
-        let (sender, answer) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = sender.send(converse(&pipe, &request));
-        });
-        answer
-            .recv_timeout(timeout)
-            .unwrap_or(Err(VpnError::Timeout))
-    }
-}
-
-/// The connection standby lives on. A pipe has no read timeout; a helper
-/// that goes away closes it, which ends the read.
-pub(crate) fn standby_stream() -> Result<std::fs::File, VpnError> {
-    open_pipe()
-}
-
-fn open_pipe() -> Result<std::fs::File, VpnError> {
+/// A connection to the helper's pipe.
+pub(crate) async fn connect() -> Result<NamedPipeClient, VpnError> {
     for _ in 0..20 {
-        match OpenOptions::new().read(true).write(true).open(PIPE_PATH) {
+        match ClientOptions::new().open(PIPE_PATH) {
             Ok(pipe) => return Ok(pipe),
-            // Every instance is serving another request for a moment.
+            // Every instance is serving another client for a moment.
             Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) => {
-                thread::sleep(Duration::from_millis(100));
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
             // No pipe: either the installer never ran or the service is not
             // running, which the service manager tells apart.
