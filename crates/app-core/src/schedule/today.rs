@@ -219,6 +219,9 @@ pub struct AssignmentBoard {
     pub term: String,
     pub today: DeadlineGroups,
     pub record: DeadlineGroups,
+    /// The quarters whose record lists any assignment, newest first, the
+    /// board's own among them: the ones すべて can switch to.
+    pub record_terms: Vec<String>,
 }
 
 pub(super) fn jst() -> Result<FixedOffset, ScheduleError> {
@@ -692,9 +695,20 @@ pub(crate) fn assignment_board(
     let term = term.unwrap_or_else(|| reminder_term(workspace));
     let view = task_view(workspace, now)?;
     let groups = view.by_term.get(&term).cloned().unwrap_or_default();
+    let mut record_terms: Vec<String> = view
+        .by_term
+        .iter()
+        .filter(|(key, quarter)| **key == term || quarter.record.ids().next().is_some())
+        .map(|(key, _)| key.clone())
+        .collect();
+    if !record_terms.contains(&term) {
+        record_terms.push(term.clone());
+    }
+    record_terms.sort_by(|a, b| b.cmp(a));
     Ok(AssignmentBoard {
         today: deadline_groups(workspace, &groups.today, now),
         record: deadline_groups(workspace, &groups.record, now),
+        record_terms,
         term,
     })
 }
