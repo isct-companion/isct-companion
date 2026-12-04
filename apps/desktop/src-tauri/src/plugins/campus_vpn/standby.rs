@@ -12,18 +12,18 @@ use app_core::vpn::{VpnError, VpnService};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock};
 use tauri::Manager;
+use tokio::sync::watch;
 use vpn_protocol::{Request, StandbyEvent};
 
 /// How long a helper that cannot hold standby is left before trying again.
-const RETRY: Duration = Duration::from_secs(30);
+const RETRY: chrono::Duration = chrono::Duration::seconds(30);
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Counts changes of the network or on-demand: the thread compares it
 /// between the helper's lines and waits on it between connections.
-static CHANGES: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
+static CHANGES: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 
 /// Turns on-demand connecting on or off: the one place that does, so the
 /// thread hears it at once.
@@ -37,30 +37,11 @@ pub(crate) fn set(app: &tauri::AppHandle, service: &VpnService, on: bool) {
 
 /// The network or on-demand changed.
 pub(crate) fn changed() {
-    let (count, ready) = &CHANGES;
-    if let Ok(mut count) = count.lock() {
-        *count += 1;
-    }
-    ready.notify_all();
+    CHANGES.send_modify(|count| *count = count.wrapping_add(1));
 }
 
-/// The change count now. Taken before looking at the state a wait depends
-/// on, so a change while looking is not lost.
 fn changes() -> u64 {
-    CHANGES.0.lock().map(|count| *count).unwrap_or_default()
-}
-
-/// Waits until a change after `seen`, at most `limit` when one is given.
-fn wait_for_change(seen: u64, limit: Option<Duration>) {
-    let (count, ready) = &CHANGES;
-    let Ok(guard) = count.lock() else {
-        return;
-    };
-    // A poisoned lock only ends the wait early; the caller looks again.
-    match limit {
-        Some(limit) => drop(ready.wait_timeout_while(guard, limit, |count| *count == seen)),
-        None => drop(ready.wait_while(guard, |count| *count == seen)),
-    }
+    *CHANGES.borrow()
 }
 
 /// Starts the standby thread unless it runs already. It ends by itself once
@@ -72,15 +53,26 @@ fn ensure(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let service = app.state::<Arc<VpnService>>().inner().clone();
         while service.on_demand() {
-            let seen = changes();
+            let mut changes = CHANGES.subscribe();
+            let seen = *changes.borrow_and_update();
             if !reread(&app, &service) {
                 // On campus: nothing to hold until the device leaves.
-                wait_for_change(seen, None);
+                let _ = tauri::async_runtime::block_on(changes.changed());
                 continue;
             }
             if let Err(error) = hold(&app, &service, seen) {
                 log::warn!("[vpn] standby: {error}");
-                wait_for_change(changes(), Some(RETRY));
+                let core = crate::core_ports::core(&app);
+                let keep_running = tauri::async_runtime::block_on(async {
+                    tokio::select! {
+                        _ = changes.changed() => true,
+                        reached = core.operation_delay(RETRY) => reached,
+                    }
+                });
+                if !keep_running {
+                    RUNNING.store(false, Ordering::SeqCst);
+                    return;
+                }
             }
         }
         RUNNING.store(false, Ordering::SeqCst);

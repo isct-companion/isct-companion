@@ -181,7 +181,7 @@ async fn deadline_timer(
         let wait = directive
             .at
             .filter(|_| reported != Some(directive.revision))
-            .map(|at| (at - app_core::clock::now()).to_std().unwrap_or_default());
+            .map(app_core::clock::until);
         let sleep = async {
             match wait {
                 Some(wait) => tokio::time::sleep(wait).await,

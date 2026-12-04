@@ -421,10 +421,14 @@ describe("the query cache", () => {
     const fresh = await queryClient.fetchQuery({
       queryKey: ["burst"],
       queryFn: ({ signal }) =>
-        freshAnswer(async () => {
-          const seq = seqs.shift()!;
-          return { value: seq, reads: ["assignments"], seq };
-        }, signal),
+        freshAnswer(
+          async () => {
+            const seq = seqs.shift()!;
+            return { value: seq, reads: ["assignments"], seq };
+          },
+          signal,
+          async () => {},
+        ),
     });
     expect(fresh.seq).toBe(7);
   });

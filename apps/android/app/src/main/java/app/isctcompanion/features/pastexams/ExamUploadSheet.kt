@@ -96,7 +96,8 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import app.isctcompanion.shared.waitForScreen
+import app.isctcompanion.core.ScreenTime
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -272,11 +273,12 @@ internal fun UploadSheet(
     }
 
     // Subjects to add, as the browse search finds them.
-    LaunchedEffect(query) {
+    val searchSession = LocalModel.current.session
+    LaunchedEffect(query, searchSession) {
         val trimmed = query.trim()
         hits = null
         if (trimmed.isEmpty()) return@LaunchedEffect
-        delay(300)
+        if (searchSession?.waitForScreen(ScreenTime.ExamSearch) != true) return@LaunchedEffect
         hits = try {
             (model.examShare(ExamAction.Search(trimmed)) as ExamAnswer.Subjects).v1
                 .filterNot { it.code in current.draft.subjectCodes }

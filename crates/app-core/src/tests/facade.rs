@@ -180,11 +180,52 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     .unwrap()
     .clone();
     assert!(directive.at.unwrap() <= crate::clock::now() + chrono::Duration::minutes(2));
+    // Multiple views share the shell deadline; unregistering the earliest
+    // view restores the next one without asking the OS to run background work.
+    use crate::plan::ScreenDeadline;
+    let at = crate::clock::now() + chrono::Duration::seconds(5);
+    let later = at + chrono::Duration::seconds(1);
+    let second = core.screen_wait(ScreenDeadline::At(later));
+    let first = core.screen_wait(ScreenDeadline::At(at));
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        directives.wait_for(|d| d.at == Some(at) && d.background == directive.background),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    first.cancel();
+    assert!(!first.reached().await);
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        directives.wait_for(|d| d.at == Some(later)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    core.sync_hint(Hint::Background);
+    let overdue = core.screen_wait(ScreenDeadline::At(crate::clock::now()));
     core.deadline_reached(directive.revision);
-    core.deadline_reached(0);
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(core.wake_directive().revision >= directive.revision);
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        directives.wait_for(|d| d.at != Some(later)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), overdue.reached())
+            .await
+            .is_err()
+    );
+    core.sync_hint(Hint::Foreground);
+    assert!(
+        tokio::time::timeout(Duration::from_secs(3), overdue.reached())
+            .await
+            .unwrap()
+    );
     core.shutdown().await;
+    assert!(!second.reached().await);
 }
 
 #[tokio::test]
@@ -233,10 +274,14 @@ impl WorkspaceEvents {
     }
 
     /// Waits for a held background change; the window is 250 ms.
-    fn wait_for(&self, count: usize) -> Vec<Published> {
+    fn wait_for(&self, core: &Core, count: usize) -> Vec<Published> {
         for _ in 0..200 {
             if self.published().len() >= count {
                 break;
+            }
+            let directive = core.wake_directive();
+            if directive.at.is_some_and(|at| at <= crate::clock::now()) {
+                core.deadline_reached(directive.revision);
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -467,8 +512,8 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
 /// each show at the next query, never the cached state. A catalog commit
 /// tells shells which year changed, at most once per window and year, with
 /// the version a page read after it names; queries that miss together agree.
-#[test]
-fn finder_queries_follow_catalog_and_workspace_commits() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finder_queries_follow_catalog_and_workspace_commits() {
     let store = store("finder-cache");
     let events = Arc::new(RecordedEvents::default());
     let core = Core::with_events(
@@ -476,6 +521,9 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
         Arc::new(SchoolAuthService::new(MemoryVault::default())),
         events.clone(),
     );
+    core.sync_hint(Hint::Network {
+        network: Network::Offline,
+    });
     let offering = |id: &str, year: u16, code: &str| {
         json!({"id":id,"year":year,"quarters":["3Q"],"code":code,
             "title":{"ja":code},"instructors":[],"instructionLanguage":"ja",
@@ -517,6 +565,10 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
         for _ in 0..200 {
             if heard().len() >= count {
                 break;
+            }
+            let directive = core.wake_directive();
+            if directive.at.is_some_and(|at| at <= crate::clock::now()) {
+                core.deadline_reached(directive.revision);
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -601,18 +653,21 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
 /// A sync commits key after key. The shell hears the first commit at once
 /// and the rest of its window merged, each event naming what changed; those
 /// names feed every field the commits changed.
-#[test]
-fn background_commits_reach_shells_merged_with_the_records_they_changed() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     use crate::sync_state::{self, Commit, Key, Outcome};
     use WorkspaceChangeSource::SchoolPull;
     let store = store("background-writes");
     let events = Arc::new(WorkspaceEvents::default());
     // Held so the store's commits reach `events`.
-    let _core = Core::with_events(
+    let core = Core::with_events(
         store.clone(),
         Arc::new(SchoolAuthService::new(MemoryVault::default())),
         events.clone(),
     );
+    core.sync_hint(Hint::Network {
+        network: Network::Offline,
+    });
     // Every workspace field with the sync records, as one view reads them.
     let whole = || {
         let mut whole = serde_json::Value::clone(&store.load_reads().unwrap().0);
@@ -670,7 +725,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
         .unwrap();
     assert_eq!(events.published().len(), 1, "held until the window ends");
     assert_eq!(
-        events.wait_for(2)[1],
+        events.wait_for(&core, 2)[1],
         (
             SchoolPull,
             None,
@@ -715,8 +770,12 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
         store.clone(),
         Arc::new(SchoolAuthService::new(MemoryVault::default())),
     );
-    let cloud =
-        CloudSync::new(root.join("cloud.sqlite"), &[CloudProvider::GoogleDrive], &[]).unwrap();
+    let cloud = CloudSync::new(
+        root.join("cloud.sqlite"),
+        &[CloudProvider::GoogleDrive],
+        &[],
+    )
+    .unwrap();
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     assert_eq!(cloud.next_due(), None, "no ports, nothing due");
     cloud.attach(crate::cloud_sync::CloudServices {

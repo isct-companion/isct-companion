@@ -301,8 +301,7 @@ struct PastExamsScreen: View {
         // Results follow the typing, a moment after it stops.
         .task(id: trimmed) {
             guard !trimmed.isEmpty else { return }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
+            guard let session = model.session, await session.waitForScreen(.examSearch) else { return }
             if case let .subjects(found)? = await page.call(model, .search(query: trimmed)), !Task.isCancelled {
                 hits = (trimmed, found)
             }

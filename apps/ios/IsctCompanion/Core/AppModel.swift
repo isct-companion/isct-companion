@@ -241,11 +241,11 @@ final class AppModel {
     private func armDeadline() {
         deadlineTask?.cancel()
         deadlineTask = nil
-        guard let session, let directive, let raw = directive.at, let at = Self.date(raw) else { return }
+        guard let session, let directive, let at = directive.at else { return }
         let revision = directive.revision
         deadlineTask = Task {
-            let wait = AppClock.until(at)
-            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard let wait = try? wakeDelayMs(at: at) else { return }
+            if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
             guard !Task.isCancelled else { return }
             _ = try? session.deadlineReached(revision: revision)
         }
@@ -270,7 +270,8 @@ final class AppModel {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundMaintenance)
         }
         for request in requests {
-            let earliest = Self.date(request.earliest).map(AppClock.system) ?? Date()
+            guard let delay = try? wakeDelayMs(at: request.earliest) else { continue }
+            let earliest = Date(timeIntervalSinceNow: Double(delay) / 1000)
             switch request.work {
             case .network:
                 let task = BGAppRefreshTaskRequest(identifier: Self.backgroundRefresh)

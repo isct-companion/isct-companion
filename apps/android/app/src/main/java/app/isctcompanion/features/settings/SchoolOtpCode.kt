@@ -56,7 +56,8 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import app.isctcompanion.core.ScreenTime
+import app.isctcompanion.shared.waitForScreen
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 
@@ -105,7 +106,7 @@ private fun SchoolOtpCodeSheet(close: () -> Unit) {
                 current = next
             }
             seconds = ((current?.remainingMillis() ?: 0) + 999) / 1000
-            delay(1000 - System.currentTimeMillis() % 1000)
+            if (model.session?.waitForScreen(ScreenTime.Second) != true) return@LaunchedEffect
         }
     }
 

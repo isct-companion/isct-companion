@@ -5,7 +5,7 @@ import { countdownText } from "../lib/deadline-text";
 import { formatJst } from "../lib/civil-date";
 import { t } from "../i18n";
 import { scheduleQuery } from "../platform/core-query";
-import { wallNow } from "../platform/use-clock";
+import { atScreenTime, wallNow } from "../platform/use-clock";
 import { Tag, type TagRole } from "./ui";
 
 /** Core supplies each display and its next refresh instant. */
@@ -27,24 +27,21 @@ export function DueChip({
   useEffect(() => {
     if (submitted || !isIntersecting || !view.nextChangeAt) return;
     let cancelled = false;
-    const timer = setTimeout(
-      () => {
-        void scheduleQuery<TaskDeadlineView>({
-          kind: "deadlineDisplay",
-          at: view.at,
-          now: new Date(wallNow()).toISOString(),
-        }).then(
-          (next) => {
-            if (!cancelled) setRefresh({ initial: due, view: next });
-          },
-          () => undefined,
-        );
-      },
-      Math.max(1, Date.parse(view.nextChangeAt) - wallNow()),
-    );
+    const stop = atScreenTime(view.nextChangeAt, () => {
+      void scheduleQuery<TaskDeadlineView>({
+        kind: "deadlineDisplay",
+        at: view.at,
+        now: new Date(wallNow()).toISOString(),
+      }).then(
+        (next) => {
+          if (!cancelled) setRefresh({ initial: due, view: next });
+        },
+        () => undefined,
+      );
+    });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      stop?.();
     };
   }, [due, isIntersecting, submitted, view]);
 

@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.isctcompanion.design.Format
-import app.isctcompanion.shared.UiClock
+import app.isctcompanion.shared.waitForScreen
 import app.isctcompanion.design.Localizer
 import java.io.File
 import java.time.Instant
@@ -111,7 +111,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** Google Drive sign-in; the activity in front attaches its consent screen. */
     val drive = DriveTokens(context)
     val web = WebRouter(browser, scope, context, notices::show)
-    internal var session: Session? = null
+    internal var session: Session? by mutableStateOf(null)
         private set
     internal val backup = CloudBackup(
         session = { session },
@@ -311,9 +311,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         deadlineJob = null
         val session = session ?: return
         val directive = directive ?: return
-        val at = Format.date(directive.at) ?: return
+        val at = directive.at ?: return
         deadlineJob = scope.launch {
-            val wait = at.toEpochMilli() - Instant.now().toEpochMilli()
+            val wait = wakeDelayMs(at)
             if (wait > 0) delay(wait)
             runCatching { session.deadlineReached(directive.revision) }
         }
@@ -478,7 +478,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         boundaryJob?.cancel()
         val at = Format.date(today?.nextBoundary) ?: return
         boundaryJob = scope.launch {
-            UiClock.until(at, ProcessLifecycleOwner.get().lifecycle)
+            if (session?.waitForScreen(ScreenTime.At(at.toEpochMilli())) != true) return@launch
             dashboardReads.invalidate()
             scheduleRefresh()?.join()
         }

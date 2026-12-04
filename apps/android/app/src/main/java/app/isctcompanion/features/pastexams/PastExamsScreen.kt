@@ -83,7 +83,8 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.lookup
 import app.isctcompanion.design.t
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
+import app.isctcompanion.shared.waitForScreen
+import app.isctcompanion.core.ScreenTime
 import kotlinx.coroutines.launch
 
 private enum class Tab(val key: String) {
@@ -466,10 +467,11 @@ private fun BrowseList(calls: ExamCalls) {
     var query by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<Pair<String, List<ExamSubject>>?>(null) }
     val courses = rememberCurrentCourses()
-    LaunchedEffect(query) {
+    val searchSession = LocalModel.current.session
+    LaunchedEffect(query, searchSession) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@LaunchedEffect
-        delay(300)
+        if (searchSession?.waitForScreen(ScreenTime.ExamSearch) != true) return@LaunchedEffect
         (calls.call(ExamAction.Search(trimmed)) as? ExamAnswer.Subjects)?.v1?.let { hits = query to it }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {

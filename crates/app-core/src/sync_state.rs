@@ -233,8 +233,12 @@ pub(crate) fn expires_at(fetched: DateTime<Utc>, ttl: Option<Duration>) -> Optio
 /// Retry delay after `failures` consecutive failures: 5 min, ×3 each time,
 /// at most 6 h.
 pub(crate) fn backoff(failures: u32) -> Duration {
-    let minutes = 5i64.saturating_mul(3i64.saturating_pow(failures.saturating_sub(1)));
-    Duration::minutes(minutes.min(6 * 60))
+    Duration::minutes(crate::backoff::delay(
+        5,
+        3,
+        6 * 60,
+        failures.saturating_sub(1),
+    ))
 }
 
 /// A complete read of one key.

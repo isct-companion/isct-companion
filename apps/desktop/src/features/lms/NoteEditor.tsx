@@ -1,3 +1,4 @@
+import { desktopBridge } from "../../platform/native";
 import { ReaderTools } from "../../components/files/ReaderPane";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
@@ -96,13 +97,13 @@ export function NoteEditor({
     text: "",
     dirty: false,
   });
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cancelSave = useRef<(() => void) | undefined>(undefined);
   const mounted = useRef(true);
   const loadedNote = useRef<string | undefined>(undefined);
   const savedCallback = useRef(onSaved);
   savedCallback.current = onSaved;
   const flush = () => {
-    clearTimeout(timer.current);
+    cancelSave.current?.();
     if (removed.current || !draft.current.dirty) return;
     const value = draft.current.text;
     draft.current.dirty = false;
@@ -184,7 +185,7 @@ export function NoteEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, context.courseId, context.section, reload]);
   const remove = async () => {
-    clearTimeout(timer.current);
+    cancelSave.current?.();
     removed.current = true;
     setDeleting(true);
     try {
@@ -241,8 +242,11 @@ export function NoteEditor({
               writeRecovery(id, value);
               setText(value);
               setStatus(t("lms.unsavedChanges"));
-              clearTimeout(timer.current);
-              timer.current = setTimeout(flush, 800);
+              cancelSave.current?.();
+              cancelSave.current = desktopBridge?.screenWait?.(
+                { after: 800 },
+                flush,
+              );
             }}
           />
         </Suspense>

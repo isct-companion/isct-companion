@@ -105,22 +105,29 @@ struct MatrixCameraScreen: View {
             fail(t("settings.matrixCamera.cameraAccessWasDeniedAllow"))
             return
         }
+        guard !Task.isCancelled, error == nil else { return }
         let controller = MatrixCameraController(session: session) { update in
             switch update {
             case let .ready(torch):
                 hasTorch = torch
             case let .state(next):
                 state = next
-                if next.phase == .complete {
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    finish(next.cells)
-                }
             case let .failed(message):
                 fail(message)
             }
         }
         camera = controller
         controller.start()
+        do {
+            let result = try await session.completion()
+            guard !Task.isCancelled, camera === controller, error == nil else { return }
+            state = result
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            finish(result.cells)
+        } catch {
+            guard !Task.isCancelled, camera === controller, self.error == nil else { return }
+            fail(AppModel.describe(error))
+        }
     }
 
     private func fail(_ message: String) {
@@ -288,8 +295,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
     private var nextFrame: UInt32 = 0
     private var started = CACurrentMediaTime()
     private var stopped = false
-    private var wakeup: DispatchSourceTimer?
-    private var lastFrame = CACurrentMediaTime()
     /// The capture angle, which the preview follows.
     @MainActor private var angle: CGFloat?
     @MainActor weak var display: FrameLayerView? {
@@ -358,12 +363,7 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
             report(.ready(torch: device.hasTorch))
             started = CACurrentMediaTime()
             capture.startRunning()
-            // Core's deadline advances even when no frame arrives.
-            let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now() + 0.1, repeating: 0.1)
-            timer.setEventHandler { [weak self] in self?.wake() }
-            timer.resume()
-            wakeup = timer
+
         }
     }
 
@@ -397,7 +397,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
         queue.async { [self] in
             guard !stopped else { return }
             stopped = true
-            wakeup?.cancel()
             rotationObservation = nil
             if let interruption { NotificationCenter.default.removeObserver(interruption) }
             capture.stopRunning()
@@ -418,11 +417,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
         Task { @MainActor in update(value) }
     }
 
-    private func wake() {
-        guard !stopped, CACurrentMediaTime() - lastFrame >= 0.1 else { return }
-        do { report(.state(try scan.poll())) } catch { fail(error) }
-    }
-
     private func fail(_ error: Error) {
         guard !stopped else { return }
         report(.failed(AppModel.describe(error)))
@@ -431,7 +425,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
 
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard !stopped, let pixels = CMSampleBufferGetImageBuffer(buffer) else { return }
-        lastFrame = CACurrentMediaTime()
         let frameId = nextFrame
         nextFrame &+= 1
         let frame: MatrixCameraFrame
@@ -466,6 +459,7 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
             fail(error)
             return
         }
+        guard state.phase != .complete else { return }
         let size = CGSize(width: Int(frame.width), height: Int(frame.height))
         // Only an outline fitted on this frame; a stale one would point
         // where the card was.
@@ -474,7 +468,6 @@ final class MatrixCameraController: NSObject, AVCaptureVideoDataOutputSampleBuff
             self?.display?.show(size: size, outline: outline)
             self?.update(.state(state))
         }
-        if state.phase == .complete { stop() }
     }
 }
 

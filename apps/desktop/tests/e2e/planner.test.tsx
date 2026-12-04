@@ -1393,35 +1393,30 @@ describe("the year and quarter picker", () => {
       () => host.querySelector<HTMLButtonElement>('[aria-label="2025 2Q"]'),
       "the 2025 2Q quarter",
     );
-    // Pin only this gesture's clock so a busy native build cannot turn the
-    // assertion about the first click into an assertion after the quiet window.
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "performance", "Date"],
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="2025 1Q"]')!
+        .click();
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="2025 3Q"]')!
+        .click();
+      quarter.click();
     });
-    try {
-      await act(async () => {
-        host
-          .querySelector<HTMLButtonElement>('[aria-label="2025 1Q"]')!
-          .click();
-        host
-          .querySelector<HTMLButtonElement>('[aria-label="2025 3Q"]')!
-          .click();
-        quarter.click();
-      });
-      expect(
-        core.intents.filter((candidate) => candidate.kind === "selectTerm"),
-      ).toHaveLength(1);
-      // The last quarter is already selected while only the first has saved.
-      expect(core.workspace.selectedTerm).toBe("2025-1Q");
-      expect(
-        host
-          .querySelector('[aria-label="2025 2Q"]')
-          ?.getAttribute("aria-selected"),
-      ).toBe("true");
-      await act(async () => vi.advanceTimersByTimeAsync(100));
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(
+      core.intents.filter((candidate) => candidate.kind === "selectTerm"),
+    ).toHaveLength(1);
+    // The last quarter is already selected while only the first has saved.
+    expect(core.workspace.selectedTerm).toBe("2025-1Q");
+    expect(
+      host
+        .querySelector('[aria-label="2025 2Q"]')
+        ?.getAttribute("aria-selected"),
+    ).toBe("true");
+    // The scripted host fires the outstanding trailing write.
+    const wait = core.commands("screen_wait").filter(({ args }) =>
+      typeof args.deadline === "object" && args.deadline !== null && "after" in args.deadline,
+    ).at(-1)!;
+    await act(async () => (wait.args.updates as { onmessage(): void }).onmessage());
 
     await settled(() =>
       expect(

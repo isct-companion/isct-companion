@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -8,7 +8,7 @@ import {
   Search,
 } from "lucide-react";
 import { Accordion } from "radix-ui";
-import { useDebounceValue } from "usehooks-ts";
+import { desktopBridge } from "../../platform/native";
 import {
   Button,
   EmptyState,
@@ -90,7 +90,7 @@ export function BrowseList({
   openUpload: OpenUpload;
 }) {
   const [query, setQuery] = useState("");
-  const [debounced] = useDebounceValue(query.trim(), 300);
+  const trimmed = query.trim();
   const [hits, setHits] = useState<{ query: string; items: ExamSubject[] }>();
   // The panel opened last: its page is what "Open on web" and a reload
   // follow. Panels open several at once (`manual` and `openKeys` below).
@@ -101,19 +101,23 @@ export function BrowseList({
   const [pages, setPages] = useState<Record<string, PanelState>>({});
   /** A course opened from elsewhere that this quarter's list lacks. */
   const [extra, setExtra] = useState<string>();
-  const searchSeq = useRef(0);
-
   useEffect(() => {
-    if (!debounced) return setHits(undefined);
-    const seq = ++searchSeq.current;
-    void call({ kind: "search", query: debounced }).then((answer) => {
-      if (seq !== searchSeq.current) return;
-      setHits({
-        query: debounced,
-        items: answer?.kind === "subjects" ? answer.value : [],
+    if (!active || !trimmed) return setHits(undefined);
+    let current = true;
+    const stop = desktopBridge?.screenWait?.("examSearch", () => {
+      void call({ kind: "search", query: trimmed }).then((answer) => {
+        if (current)
+          setHits({
+            query: trimmed,
+            items: answer?.kind === "subjects" ? answer.value : [],
+          });
       });
     });
-  }, [debounced, call]);
+    return () => {
+      current = false;
+      stop?.();
+    };
+  }, [active, trimmed, call]);
 
   const searching = !!query.trim();
   const timetable = useScheduleQuery<ExamCourseList>(
@@ -188,7 +192,7 @@ export function BrowseList({
       hasExam: true,
     });
   const entries: Entry[] | undefined = searching
-    ? hits?.query === debounced && debounced === query.trim()
+    ? hits?.query === trimmed
       ? hits.items.map((subject) => ({
           key: `search:${subject.code}`,
           title: subjectLabel(subject),

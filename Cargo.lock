@@ -3045,6 +3045,7 @@ dependencies = [
  "security-framework 3.7.0",
  "serde",
  "serde_json",
+ "socket2",
  "subtle",
  "tauri",
  "tauri-build",

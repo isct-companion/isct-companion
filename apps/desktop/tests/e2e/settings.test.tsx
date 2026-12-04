@@ -712,12 +712,14 @@ it(
     }));
     app = await mountSettings(paths.settings("developer"), {
       handle: (command, args) => {
-        if (command === "application_logs")
-          return {
-            entries: args.after ? [] : entries,
+        if (command === "watch_application_logs") {
+          (args.updates as { onmessage: (page: unknown) => void }).onmessage({
+            entries,
             cursor: 1500,
             dropped: false,
-          };
+          });
+          return 1;
+        }
         if (command === "export_application_logs") return "exported log text";
         if (command === "save_file" || command === "copy_application_logs")
           return true;

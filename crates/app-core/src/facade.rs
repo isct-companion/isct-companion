@@ -299,19 +299,27 @@ impl Core {
             events: events.clone().map(|events| {
                 let sink = events.clone();
                 // Delivered after every commit it merges has landed.
-                let workspace = Coalescer::new(COALESCE_WINDOW, move |source, changes| {
-                    let _ = sink.emit(crate::events::CoreEvent::WorkspaceChanged {
-                        source,
-                        revision: None,
-                        changes,
-                        seq: seq.get(),
+                let scheduler = plan_hints.clone();
+                let schedule = move |delay, action| scheduler.after(delay, action);
+                let workspace =
+                    Coalescer::new(COALESCE_WINDOW, schedule.clone(), move |source, changes| {
+                        let _ = sink.emit(crate::events::CoreEvent::WorkspaceChanged {
+                            source,
+                            revision: None,
+                            changes,
+                            seq: seq.get(),
+                        });
                     });
-                });
                 let sink = events.clone();
-                let catalog = Coalescer::new(COALESCE_WINDOW, move |year, versions: Vec<u64>| {
-                    let version = versions.last().copied().unwrap_or_default();
-                    let _ = sink.emit(crate::events::CoreEvent::CatalogChanged { year, version });
-                });
+                let catalog = Coalescer::new(
+                    COALESCE_WINDOW,
+                    schedule,
+                    move |year, versions: Vec<u64>| {
+                        let version = versions.last().copied().unwrap_or_default();
+                        let _ =
+                            sink.emit(crate::events::CoreEvent::CatalogChanged { year, version });
+                    },
+                );
                 StoreEvents {
                     sink: events,
                     workspace,
@@ -626,6 +634,17 @@ impl Core {
         &self,
     ) -> Result<crate::app_updates::AppUpdate, crate::app_updates::AppUpdateError> {
         self.app_updates.check(true).await
+    }
+
+    /// A one-shot subscription to a deadline while the screen is in front.
+    pub fn screen_wait(&self, deadline: crate::plan::ScreenDeadline) -> crate::plan::DeadlineWait {
+        self.sync.screen_wait(deadline)
+    }
+
+    /// An in-progress operation may keep going with the window out of focus.
+    /// Dropping its future removes its deadline. Shutdown resolves it as false.
+    pub async fn operation_delay(&self, delay: chrono::Duration) -> bool {
+        self.sync.operation_delay(delay).await
     }
 
     /// When Core next has work, as last published (`wake-directive`).

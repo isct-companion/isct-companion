@@ -324,6 +324,7 @@ pub(crate) fn touches_user_data(tables: &BTreeSet<String>) -> bool {
 /// often it hears one at most.
 pub(crate) const COALESCE_WINDOW: Duration = Duration::from_millis(250);
 
+type Schedule = dyn Fn(Duration, Box<dyn FnOnce() + Send>) + Send + Sync;
 type Deliver<K, V> = dyn Fn(K, Vec<V>) + Send + Sync;
 
 /// Delivers background changes at most once per window and source. The
@@ -334,6 +335,7 @@ type Deliver<K, V> = dyn Fn(K, Vec<V>) + Send + Sync;
 pub(crate) struct Coalescer<K = WorkspaceChangeSource, V = WorkspaceChange> {
     window: Duration,
     state: Mutex<Window<K, V>>,
+    schedule: Box<Schedule>,
     deliver: Box<Deliver<K, V>>,
 }
 
@@ -342,8 +344,6 @@ struct Window<K, V> {
     open_until: Option<Instant>,
     /// Merged per source, in the order sources first appeared.
     pending: Vec<(K, BTreeSet<V>)>,
-    /// A thread owns the trailing delivery.
-    flushing: bool,
 }
 
 impl<K, V> Default for Window<K, V> {
@@ -351,7 +351,6 @@ impl<K, V> Default for Window<K, V> {
         Self {
             open_until: None,
             pending: Vec::new(),
-            flushing: false,
         }
     }
 }
@@ -363,10 +362,12 @@ where
 {
     pub(crate) fn new(
         window: Duration,
+        schedule: impl Fn(Duration, Box<dyn FnOnce() + Send>) + Send + Sync + 'static,
         deliver: impl Fn(K, Vec<V>) + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
             window,
+            schedule: Box::new(schedule),
             state: Mutex::default(),
             deliver: Box::new(deliver),
         })
@@ -375,12 +376,14 @@ where
     pub(crate) fn push(self: &Arc<Self>, source: K, changes: BTreeSet<V>) {
         let now = Instant::now();
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.open_until.is_none_or(|until| until <= now) {
+        let until = state.open_until.unwrap_or(now);
+        if state.pending.is_empty() && until <= now {
             state.open_until = Some(now + self.window);
             drop(state);
             (self.deliver)(source, changes.into_iter().collect());
             return;
         }
+        let first = state.pending.is_empty();
         match state
             .pending
             .iter_mut()
@@ -389,60 +392,24 @@ where
             Some((_, merged)) => merged.extend(changes),
             None => state.pending.push((source, changes)),
         }
-        if state.flushing {
-            return;
-        }
-        state.flushing = true;
         drop(state);
-        // Commits arrive on whatever thread wrote, with or without an async
-        // runtime, so the trailing delivery gets its own thread. It ends one
-        // quiet window after its last delivery; after `Core::shutdown` its
-        // deliveries reach a cleared sink and are dropped.
-        let this = self.clone();
-        let spawned = std::thread::Builder::new()
-            .name("coalesced-changes".into())
-            .spawn(move || this.flush());
-        if spawned.is_err() {
-            // No thread to wait with: deliver now rather than never.
-            self.flush_now();
-            self.state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .flushing = false;
+        if first {
+            let this = self.clone();
+            (self.schedule)(
+                until.saturating_duration_since(now),
+                Box::new(move || this.flush()),
+            );
         }
     }
 
     fn flush(&self) {
-        loop {
-            let until = self
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .open_until;
-            if let Some(until) = until {
-                std::thread::sleep(until.saturating_duration_since(Instant::now()));
-            }
-            if !self.flush_now() {
-                return;
-            }
-        }
-    }
-
-    /// Delivers what is pending and opens a new window; false when nothing
-    /// was pending, which ends the trailing thread.
-    fn flush_now(&self) -> bool {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let pending = std::mem::take(&mut state.pending);
-        if pending.is_empty() {
-            state.flushing = false;
-            return false;
-        }
         state.open_until = Some(Instant::now() + self.window);
         drop(state);
         for (source, changes) in pending {
             (self.deliver)(source, changes.into_iter().collect());
         }
-        true
     }
 }
 

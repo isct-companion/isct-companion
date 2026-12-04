@@ -352,7 +352,12 @@ async fn install(
         if !matches!(&state, VpnState::Error(error) if error.install_fixes()) {
             return Ok(report(&service, state));
         }
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        if !core(&app)
+            .operation_delay(chrono::Duration::milliseconds(300))
+            .await
+        {
+            break;
+        }
     }
     settled(service, VpnService::refresh).await
 }

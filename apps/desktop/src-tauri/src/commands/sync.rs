@@ -26,3 +26,31 @@ pub(crate) async fn sync_snapshot(
     require_local_main(&webview)?;
     Ok(core_ports::core(&app).sync_snapshot().await)
 }
+
+struct ScreenWait(app_core::plan::DeadlineWait);
+impl tauri::Resource for ScreenWait {
+    fn close(self: std::sync::Arc<Self>) {
+        self.0.cancel();
+    }
+}
+
+/// The webview owns the registration, so destroying it also cancels the wait.
+#[tauri::command]
+pub(crate) fn screen_wait(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    deadline: app_core::plan::ScreenDeadline,
+    updates: tauri::ipc::Channel<()>,
+) -> Result<u32, CommandError> {
+    use tauri::Manager;
+    require_local_main(&webview)?;
+    let registration = core_ports::core(&app).screen_wait(deadline);
+    let ready = registration.reached();
+    let id = webview.resources_table().add(ScreenWait(registration));
+    tauri::async_runtime::spawn(async move {
+        if ready.await {
+            let _ = updates.send(());
+        }
+    });
+    Ok(id)
+}

@@ -21,6 +21,7 @@ import {
   quietly,
   requireString,
   subscribe,
+  subscribeResource,
   type InvokeNative,
   type ListenNative,
 } from "./desktop-bridge/helpers";
@@ -245,7 +246,10 @@ export interface DesktopBridge
     SchoolWebBridge,
     CampusToolsBridge,
     CloudSyncBridge {
-  applicationLogs?(after?: number): Promise<ApplicationLogSnapshot>;
+  watchApplicationLogs?(
+    receive: (page: ApplicationLogSnapshot) => void,
+    failed: () => void,
+  ): () => void;
   /** The retained log as plain text for a bug report. */
   exportApplicationLogs?(): Promise<string>;
   /** Copies the retained log to the system clipboard from the shell. */
@@ -292,6 +296,17 @@ export interface DesktopBridge
     callback: (event: { year: number; version: number }) => void,
   ): () => void;
   /** A shell fact or intent for Core's sync planner; never waits for a read. */
+  screenWait?(
+    deadline:
+      | "minute"
+      | "second"
+      | "examSearch"
+      | { at: string }
+      | { after: number }
+      | { queryRetry: number },
+    due: () => void,
+    failed?: () => void,
+  ): () => void;
   syncHint?(hint: SyncHint): Promise<void>;
   /** Core's sync snapshot now. */
   syncSnapshot?(): Promise<SyncSnapshot>;
@@ -312,6 +327,17 @@ export function createTauriDesktopBridge(
   const { invokeCommand, result, booleanCommand } = commands;
   return {
     runtime: "tauri",
+    screenWait: (deadline, due, failed) =>
+      subscribeResource(
+        invoke,
+        "screen_wait",
+        { deadline },
+        (_, close) => {
+          close();
+          due();
+        },
+        failed,
+      ),
     os: nativeOs(),
     checkAppUpdate: () => result<AppUpdateStatus>("check_app_update"),
     downloadAppUpdate: (version) =>
@@ -323,7 +349,8 @@ export function createTauriDesktopBridge(
         (payload) => (typeof payload?.phase === "string" ? payload : undefined),
         callback,
       ),
-    applicationLogs: (after) => result("application_logs", { after }),
+    watchApplicationLogs: (receive, failed) =>
+      subscribeResource(invoke, "watch_application_logs", {}, receive, failed),
     exportApplicationLogs: async () =>
       requireString(
         "export_application_logs",
@@ -475,7 +502,7 @@ declare global {
 let bridge: DesktopBridge | undefined;
 export function getDesktopBridge(): DesktopBridge | undefined {
   if (bridge) return bridge;
-  if ("__TAURI_INTERNALS__" in window)
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window)
     return (bridge = createTauriDesktopBridge(
       (command, payload) => tauriInvoke<unknown>(command, payload),
       async <T>(event: string, callback: (payload: T) => void) => {

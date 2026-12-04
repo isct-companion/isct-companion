@@ -27,7 +27,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     process::Command,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tauri::{AppHandle, Manager};
 use url::Url;
@@ -151,16 +151,7 @@ async fn sign_in(
             tauri::async_runtime::spawn_blocking(move || join(&name))
                 .await
                 .map_err(shell)??;
-            let started = Instant::now();
-            loop {
-                if let Some(address) = campus_address(&interface) {
-                    break address;
-                }
-                if started.elapsed() > Duration::from_secs(30) {
-                    return Err(format!("{SSID} did not assign an address.").into());
-                }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
+            wait_for_address(&crate::core_ports::core(app), &interface).await?
         }
     };
     let client = client(&interface, address)?;
@@ -191,9 +182,59 @@ async fn sign_in(
         if let Ok(None) = probe(&client).await {
             return Ok(CampusWifiOutcome::SignedIn);
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        if !crate::core_ports::core(app)
+            .operation_delay(chrono::Duration::seconds(1))
+            .await
+        {
+            return Err("Wi-Fi sign-in stopped.".into());
+        }
     }
     Err("The portal answered but the network is still closed.".into())
+}
+
+/// The default path can stay on Ethernet while Wi-Fi obtains its lease.
+async fn wait_for_address(
+    core: &app_core::Core,
+    interface: &str,
+) -> Result<Ipv4Addr, CommandError> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    use std::io::Read;
+    use tokio::io::{unix::AsyncFd, Interest};
+
+    // Subscribe before checking the interface, including when DHCP completed during join.
+    let socket = Socket::new(
+        Domain::from(libc::AF_ROUTE),
+        Type::RAW,
+        Some(Protocol::from(libc::AF_INET)),
+    )
+    .map_err(shell)?;
+    socket.set_nonblocking(true).map_err(shell)?;
+    let changes = AsyncFd::new(socket).map_err(shell)?;
+    let address = async {
+        loop {
+            if let Some(address) = campus_address(interface) {
+                return Ok(address);
+            }
+            // Every Darwin route message starts with length, version and type.
+            let mut header = [0; 4];
+            loop {
+                let read = changes
+                    .async_io(Interest::READABLE, |mut socket| socket.read(&mut header))
+                    .await
+                    .map_err(shell)?;
+                if read == header.len() && i32::from(header[3]) == libc::RTM_NEWADDR {
+                    break;
+                }
+            }
+        }
+    };
+    tokio::select! {
+        found = address => found,
+        reached = core.operation_delay(chrono::Duration::seconds(30)) => {
+            if reached { Err(format!("{SSID} did not assign an address.").into()) }
+            else { Err("Wi-Fi sign-in stopped.".into()) }
+        }
+    }
 }
 
 /// `None` when online, otherwise the splash page the network redirects to,

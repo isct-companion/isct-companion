@@ -7,6 +7,9 @@
 //! an LMS worker keeps its transport open across keys; a one-off read
 //! queued for the lane takes the next free slot first.
 mod lease;
+mod waits;
+mod wake;
+pub use waits::{DeadlineWait, ScreenDeadline};
 
 use lease::{Gate, LeaseControl, LeaseWriter};
 pub(crate) use lease::{Gated, KeyEnd, Lease};
@@ -231,6 +234,11 @@ struct State {
     background_next: Option<DateTime<Utc>>,
     announcement_boundary: Option<DateTime<Utc>>,
     duties: Vec<Slot>,
+    screen: waits::Waits,
+    operations: waits::Waits,
+    business_at: Option<DateTime<Utc>>,
+    business_background: Vec<BackgroundRequest>,
+    business_fired: Option<DateTime<Utc>>,
     /// One-off reads waiting for a slot of their lane.
     reads: VecDeque<Pending>,
     /// Every queued or running one-off read, by key, with its answer.
@@ -250,6 +258,7 @@ struct Shared {
     state: Mutex<State>,
     gate: Arc<Gate>,
     wake: Notify,
+    waits_changed: Notify,
     tasks: RuntimeTasks,
     runtime: OnceLock<tokio::runtime::Handle>,
     driving: AtomicBool,
@@ -398,6 +407,11 @@ impl PlanEngine {
                 background_next: None,
                 announcement_boundary: None,
                 duties: Vec::new(),
+                screen: Default::default(),
+                operations: Default::default(),
+                business_at: None,
+                business_background: Vec::new(),
+                business_fired: None,
                 reads: VecDeque::new(),
                 answers: HashMap::new(),
                 running: HashMap::new(),
@@ -406,6 +420,7 @@ impl PlanEngine {
             }),
             gate: Arc::new(Gate::default()),
             wake: Notify::new(),
+            waits_changed: Notify::new(),
             tasks: RuntimeTasks::default(),
             runtime: OnceLock::new(),
             driving: AtomicBool::new(false),
@@ -424,35 +439,6 @@ impl PlanEngine {
     /// A duty brought its next time forward: look again now.
     pub(crate) fn duties_changed(&self) {
         self.0.wake.notify_one();
-    }
-
-    /// The shell's timer for `revision` fired. A stale revision only costs
-    /// one look; the plan is evaluated again only when its own time came.
-    pub(crate) fn deadline_reached(&self, revision: u64) {
-        self.ensure_started();
-        {
-            let mut state = guard(&self.0.state);
-            if state
-                .plan_next
-                .into_iter()
-                .chain(state.announcement_boundary)
-                .any(|at| at <= crate::clock::now())
-            {
-                state.evaluate = true;
-            }
-        }
-        log::debug!(target: "app_core::plan", "deadline {revision} reached");
-        self.0.wake.notify_one();
-    }
-
-    /// The directive as last published.
-    pub(crate) fn wake_directive(&self) -> WakeDirective {
-        self.0.directive.borrow().clone()
-    }
-
-    /// Every directive from now on, for a shell timer in this process.
-    pub(crate) fn wake_directives(&self) -> watch::Receiver<WakeDirective> {
-        self.0.directive.subscribe()
     }
 
     /// An LMS write starts on `key`'s resource: a read leased before now
@@ -993,6 +979,8 @@ impl PlanEngine {
         {
             let mut state = guard(&self.0.state);
             state.stopped = true;
+            state.screen.clear();
+            state.operations.clear();
             for lease in state.leases.values() {
                 lease.cancel.cancel();
             }
@@ -1011,6 +999,10 @@ impl PlanEngine {
     async fn drive(self) {
         loop {
             tokio::select! {
+                _ = self.0.waits_changed.notified() => {
+                    self.publish_wake();
+                    continue;
+                }
                 _ = self.0.wake.notified() => {}
                 _ = self.0.tasks.closed() => break,
             }
@@ -1548,139 +1540,6 @@ impl PlanEngine {
         self.0
             .version
             .send_modify(|version| *version = version.wrapping_add(1));
-    }
-
-    /// The earliest deadline of the plan and every duty, and what an OS
-    /// background opportunity would find due, sent when it changed.
-    fn publish_directive(&self) {
-        let now = crate::clock::now();
-        let (plan, background_plan, waiting, duties, failures, announcement) = {
-            let state = guard(&self.0.state);
-            let instant = Instant::now();
-            // A failed run without a retry time leaves the snapshot then.
-            let failures = state
-                .batches
-                .iter()
-                .filter(|batch| {
-                    snapshot::shows_run(batch.group.dataset)
-                        && batch.idle()
-                        && batch.failed.values().all(|failed| failed.retry.is_none())
-                        && !batch.failed.is_empty()
-                })
-                .filter_map(|batch| batch.finished_at)
-                .map(|at| {
-                    now + chrono::Duration::from_std(
-                        FAILURE_SHOWN.saturating_sub(instant.saturating_duration_since(at)),
-                    )
-                    .unwrap_or_default()
-                })
-                .min();
-            let waiting = state.plan.iter().any(|candidate| {
-                candidate.held.is_none() && planner::can_run_in_background(candidate.key.dataset)
-            }) || !state.reads.is_empty();
-            let duties = state
-                .duties
-                .iter()
-                .map(|slot| (slot.duty.clone(), slot.running))
-                .collect::<Vec<_>>();
-            let announcement = state
-                .announcement_boundary
-                .filter(|_| state.facts.foreground);
-            (
-                state.plan_next,
-                state.background_next,
-                waiting,
-                duties,
-                failures,
-                announcement,
-            )
-        };
-        // Work waiting only for a lane slot needs no timer (a read ending
-        // wakes the engine), but an OS opportunity would find it due.
-        let mut network = plan;
-        let mut background_network = background_plan;
-        let mut local: Option<DateTime<Utc>> = None;
-        let earliest = |slot: &mut Option<DateTime<Utc>>, at: DateTime<Utc>| {
-            *slot = Some(slot.map_or(at, |current| current.min(at)));
-        };
-        for (duty, running) in duties {
-            let Some(at) = (!running).then(|| duty.next_due()).flatten() else {
-                continue;
-            };
-            match duty.work() {
-                BackgroundWork::Network => {
-                    earliest(&mut network, at);
-                    earliest(&mut background_network, at);
-                }
-                BackgroundWork::Local => earliest(&mut local, at),
-            }
-        }
-        // Whole seconds, rounded up: every shell parses them, and a timer
-        // never fires before the work is due.
-        let second = |at: DateTime<Utc>| {
-            DateTime::from_timestamp(
-                at.timestamp() + i64::from(at.timestamp_subsec_nanos() > 0),
-                0,
-            )
-            .unwrap_or(at)
-        };
-        let network = network.map(second);
-        let background_network = background_network.map(second);
-        let local = local.map(second);
-        let at = [
-            network,
-            local,
-            failures.map(second),
-            announcement.map(second),
-        ]
-        .into_iter()
-        .flatten()
-        .min();
-        let background = [
-            (
-                BackgroundWork::Network,
-                background_network
-                    .into_iter()
-                    .chain(waiting.then(|| second(now)))
-                    .min(),
-            ),
-            (BackgroundWork::Local, local),
-        ]
-        .into_iter()
-        .filter_map(|(work, earliest)| {
-            earliest.map(|earliest| BackgroundRequest {
-                work,
-                earliest: earliest.max(second(now)),
-            })
-        })
-        .collect::<Vec<_>>();
-        let mut published = None;
-        self.0.directive.send_if_modified(|current| {
-            // Only a move of the deadline or of what is asked of the OS is
-            // news; a past deadline renewed to now is the same one.
-            let same_at = match (current.at, at) {
-                (Some(current), Some(at)) => current == at || (current <= now && at <= now),
-                (current, at) => current == at,
-            };
-            let same_background = current.background.len() == background.len()
-                && current.background.iter().zip(&background).all(|(a, b)| {
-                    a.work == b.work
-                        && (a.earliest == b.earliest || (a.earliest <= now && b.earliest <= now))
-                });
-            if same_at && same_background {
-                return false;
-            }
-            *current = WakeDirective {
-                revision: current.revision.wrapping_add(1),
-                at,
-                background,
-            };
-            published = Some(current.clone());
-            true
-        });
-        if let (Some(directive), Some(events)) = (published, self.0.events.get()) {
-            let _ = events.emit(CoreEvent::WakeDirective(directive));
-        }
     }
 }
 

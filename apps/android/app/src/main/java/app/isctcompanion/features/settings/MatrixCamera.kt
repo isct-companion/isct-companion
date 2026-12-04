@@ -81,10 +81,8 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 
 /** The outline Core fitted on an analysed frame, and that frame's size. */
 private class Shown(val width: Int, val height: Int, val outline: List<MatrixPoint>)
@@ -124,6 +122,7 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
     }
 
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
+    DisposableEffect(camera) { onDispose { camera.stop() } }
     DisposableEffect(granted) {
         if (granted) {
             camera.start(context, lifecycle, preview) { update ->
@@ -131,11 +130,6 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
                     is LiveCamera.Update.Frame -> {
                         shown = update.shown
                         state = update.state
-                        if (update.state.phase == MatrixCameraPhase.COMPLETE) finish(update.state.cells)
-                    }
-                    is LiveCamera.Update.State -> {
-                        state = update.state
-                        if (update.state.phase == MatrixCameraPhase.COMPLETE) finish(update.state.cells)
                     }
                     is LiveCamera.Update.Failed -> fail(update.message)
                 }
@@ -150,27 +144,13 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
         lifecycle.lifecycle.addObserver(observer)
         onDispose {
             lifecycle.lifecycle.removeObserver(observer)
-            camera.stop()
         }
     }
-    // Core's deadline advances even when no frame arrives.
-    LaunchedEffect(granted) {
-        while (granted && isActive && !camera.stopped) {
-            delay(100)
-            if (SystemClock.elapsedRealtime() - camera.lastFrame >= 100) {
-                val next = withContext(Dispatchers.IO) { camera.poll() }
-                // A frame callback or cancellation may have stopped this scan
-                // while the poll was running. Do not deliver its late result.
-                if (camera.stopped) break
-                when (next) {
-                    is LiveCamera.Update.State -> {
-                        state = next.state
-                        if (next.state.phase == MatrixCameraPhase.COMPLETE) finish(next.state.cells)
-                    }
-                    is LiveCamera.Update.Failed -> fail(next.message)
-                    else -> Unit
-                }
-            }
+    LaunchedEffect(session, granted) {
+        if (granted) {
+            runCatching { session.completion() }
+                .onSuccess { if (isActive && !camera.stopped) { state = it; finish(it.cells) } }
+                .onFailure { if (isActive && !camera.stopped) fail(AppModel.describe(it)) }
         }
     }
     // The focus square fades as the system camera's does.
@@ -293,7 +273,6 @@ private fun LiveGrid(cells: List<MatrixCell>) {
 private class LiveCamera(private val scan: MatrixCameraSession) {
     sealed interface Update {
         class Frame(val shown: Shown, val state: MatrixCameraState) : Update
-        class State(val state: MatrixCameraState) : Update
         class Failed(val message: String) : Update
     }
 
@@ -304,8 +283,6 @@ private class LiveCamera(private val scan: MatrixCameraSession) {
     private var main: java.util.concurrent.Executor? = null
     private var nextFrame = 0u
     private val started = SystemClock.elapsedRealtime()
-    @Volatile var lastFrame = SystemClock.elapsedRealtime()
-        private set
     val stopped: Boolean get() = closed.get()
 
     fun start(context: Context, owner: androidx.lifecycle.LifecycleOwner, view: PreviewView, update: (Update) -> Unit) {
@@ -356,7 +333,6 @@ private class LiveCamera(private val scan: MatrixCameraSession) {
 
     private fun analyse(image: ImageProxy): Update? {
         if (closed.get()) return null
-        lastFrame = SystemClock.elapsedRealtime()
         val frameId = nextFrame++
         val (y, u, v) = image.planes
         fun bytes(plane: ImageProxy.PlaneProxy): ByteArray {
@@ -391,14 +367,6 @@ private class LiveCamera(private val scan: MatrixCameraSession) {
     fun focus(point: MeteringPoint) {
         if (closed.get()) return
         control?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
-    }
-
-    /** Core's state without a frame; the dialog handles terminal updates. */
-    fun poll(): Update? {
-        if (closed.get()) return null
-        return runCatching { Update.State(scan.poll()) }.getOrElse {
-            Update.Failed(AppModel.describe(it))
-        }
     }
 
     fun stop() {

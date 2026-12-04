@@ -25,6 +25,7 @@ mod duties;
 mod freshness;
 mod planner;
 mod runner;
+pub use runner::{DeadlineWait, ScreenDeadline};
 mod school;
 mod snapshot;
 

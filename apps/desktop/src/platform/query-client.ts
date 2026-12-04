@@ -1,10 +1,29 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { WorkspaceChange } from "../generated/persistence";
 
-class SupersededAnswer extends Error {
-  constructor() {
-    super("Core snapshot was superseded by a newer commit.");
-  }
+import { getDesktopBridge } from "./desktop-bridge";
+
+function waitForRetry(attempt: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const wait = getDesktopBridge()?.screenWait;
+    if (!wait) throw new Error("Core scheduler unavailable.");
+    const cancel = wait(
+      { queryRetry: attempt },
+      () => finish(resolve),
+      () =>
+        finish(() => reject(new Error("Could not schedule a query retry."))),
+    );
+    function abort() {
+      cancel();
+      reject(signal?.reason);
+    }
+    function finish(done: () => void) {
+      signal?.removeEventListener("abort", abort);
+      done();
+    }
+    signal?.addEventListener("abort", abort, { once: true });
+  });
 }
 
 /**
@@ -24,10 +43,7 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: Infinity,
       gcTime: 5 * 60_000,
-      // TanStack owns the wait and cancellation; a burst must neither spin
-      // the UI thread nor turn a known-stale answer into an infinite cache hit.
-      retry: (_count, error) => error instanceof SupersededAnswer,
-      retryDelay: (attempt) => Math.min(50 * 2 ** attempt, 250),
+      retry: false,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
     },
@@ -75,18 +91,21 @@ export function everythingChanged() {
   void queryClient.invalidateQueries();
 }
 
-/** Accept only an answer no older than a change it reads. The query
- * client's retry policy waits and reads again while the query is needed. */
+/** A commit that overtook this read invalidates its answer. The query owns
+ * the retry wait, so a view disappearing cancels its Core deadline too. */
 export async function freshAnswer<T>(
   load: () => Promise<CoreAnswer<T>>,
   signal?: AbortSignal,
+  wait = waitForRetry,
 ): Promise<CoreAnswer<T>> {
-  signal?.throwIfAborted();
-  const answer = await load();
-  signal?.throwIfAborted();
-  if (answer.reads.some((name) => answer.seq < (latest.get(name) ?? 0)))
-    throw new SupersededAnswer();
-  return answer;
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    const answer = await load();
+    signal?.throwIfAborted();
+    if (answer.reads.every((name) => answer.seq >= (latest.get(name) ?? 0)))
+      return answer;
+    await wait(attempt, signal);
+  }
 }
 
 /** Forget every answer and the sequence heard; a test starts afresh. */

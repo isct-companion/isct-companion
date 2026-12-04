@@ -274,9 +274,9 @@ pub trait AgentListener: Send + Sync {
 
 /// When a failed start is tried again: 5 s, doubled, at most 5 min.
 #[cfg(feature = "agent")]
-const LISTENER_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+const LISTENER_RETRY: i64 = 5;
 #[cfg(feature = "agent")]
-const LISTENER_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const LISTENER_RETRY_MAX: i64 = 5 * 60;
 
 #[cfg(feature = "agent")]
 pub(crate) struct AgentAccess {
@@ -352,15 +352,13 @@ impl Duty for AgentAccess {
                 Ok(()) => self.failures.store(0, Ordering::Release),
                 Err(error) => {
                     let failures = self.failures.fetch_add(1, Ordering::AcqRel);
-                    let wait = LISTENER_RETRY
-                        .saturating_mul(1 << failures.min(6))
-                        .min(LISTENER_RETRY_MAX);
+                    let wait =
+                        crate::backoff::delay(LISTENER_RETRY, 2, LISTENER_RETRY_MAX, failures);
                     if failures == 0 {
                         log::error!("[mcp] server unavailable: {error}");
                     }
                     if let Ok(mut next) = self.next.lock() {
-                        let retry =
-                            crate::clock::now() + Duration::from_std(wait).unwrap_or_default();
+                        let retry = crate::clock::now() + Duration::seconds(wait);
                         *next = Some(next.map_or(retry, |next| next.min(retry)));
                     }
                 }
