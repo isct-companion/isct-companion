@@ -1452,6 +1452,104 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
     engine.shutdown().await;
 }
 
+// The site list marks the site whose page is on screen, and picking a site
+// always shows a page of that site: a view the person took to another site
+// comes back on its own last page, and picking the marked site goes to its
+// start page in one step, whichever view showed it.
+#[tokio::test]
+async fn picking_a_site_shows_a_page_of_that_site() {
+    let (engine, browser, _, _) = engine();
+    let listener = browser.listener();
+    let (lms, portal, syllabus) = (
+        SchoolSite::ScienceLms,
+        SchoolSite::SciencePortal,
+        SchoolSite::Syllabus,
+    );
+    let sequence = AtomicU64::new(0);
+    let id = |site: SchoolSite| {
+        *browser
+            .current
+            .lock()
+            .unwrap()
+            .keys()
+            .find(|id| id.site == site)
+            .unwrap()
+    };
+    // The listener hands pages to the engine's runtime; wait until Core has it.
+    let load = |site: SchoolSite, raw: &'static str| {
+        listener.page_loaded(PageLoaded {
+            page: PageId {
+                browser: id(site),
+                sequence: sequence.fetch_add(1, Ordering::Relaxed) + 1,
+            },
+            cause: None,
+            url: Url::parse(raw).unwrap(),
+        });
+        let engine = engine.clone();
+        async move {
+            tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                while engine.page(site).url.as_deref() != Some(raw) {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{raw} did not arrive"));
+        }
+    };
+    let pick = |site: SchoolSite| {
+        let engine = engine.clone();
+        async move { engine.open(site, "web", SchoolWebEntry::Pick).await.unwrap() }
+    };
+    let navigations = || navigations(&browser);
+    let course = "https://lms.s.isct.ac.jp/2025/course/view.php?id=1";
+    let settings = "https://isct.ex-tic.com/idm/user/mfa_setting/";
+    let home = "https://www.isct.ac.jp/ja";
+
+    pick(portal).await;
+    load(portal, settings).await;
+    pick(lms).await;
+    assert_eq!(engine.page(lms).shown_site, Some(lms), "no page yet");
+    load(lms, course).await;
+    assert_eq!(engine.page(lms).shown_site, Some(lms));
+    load(lms, "https://isct.ex-tic.com/idm/user/portal/").await;
+    assert_eq!(engine.page(lms).shown_site, Some(portal));
+
+    // The marked site opens its start page in its own view, not the page
+    // it showed before.
+    let before = navigations().len();
+    pick(portal).await;
+    assert_eq!(
+        navigations()[before..],
+        [Url::parse(portal.start_url()).unwrap()]
+    );
+
+    // The LMS view comes back on the last LMS page it showed.
+    pick(lms).await;
+    assert_eq!(navigations().last(), Some(&Url::parse(course).unwrap()));
+    load(lms, course).await;
+    load(lms, home).await;
+    assert_eq!(engine.page(lms).shown_site, None, "a page of no school site");
+    pick(lms).await;
+    assert_eq!(navigations().last(), Some(&Url::parse(course).unwrap()));
+    load(lms, course).await;
+
+    // Picking it again, its page on screen, goes home.
+    pick(lms).await;
+    assert_eq!(
+        navigations().last(),
+        Some(&Url::parse(lms.start_url()).unwrap())
+    );
+
+    // A view still on its own site comes back as it was.
+    pick(syllabus).await;
+    load(syllabus, "https://syllabus.s.isct.ac.jp/courses/2026/1").await;
+    pick(lms).await;
+    let before = navigations().len();
+    pick(syllabus).await;
+    assert_eq!(navigations().len(), before);
+    engine.shutdown().await;
+}
+
 // R2: a person's new POST always goes through; only the engine sending an
 // old form again is stopped. 教務Web pages, paging included, are postbacks.
 #[tokio::test]

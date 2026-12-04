@@ -125,6 +125,7 @@ fn every_core_event_reaches_the_ui_under_its_listened_name_and_payload() {
                 site: SchoolSite::ScienceLms,
                 revision: 9,
                 url: Some(url.clone()),
+                shown_site: None,
                 popups: 2,
                 back: SchoolWebStep::Yes,
                 forward: SchoolWebStep::Unknown,
@@ -140,7 +141,7 @@ fn every_core_event_reaches_the_ui_under_its_listened_name_and_payload() {
                 outside: false,
             }),
             "school-web-page",
-            json!({"site":"science-lms","revision":9,"url":url,"popups":2,"back":"yes","forward":"unknown","notice":{"url":url,"reason":"host-not-found"},"access":{"kind":"problem","problem":"still-sign-in"},"signIn":true,"otp":null,"outside":false}),
+            json!({"site":"science-lms","revision":9,"url":url,"shownSite":null,"popups":2,"back":"yes","forward":"unknown","notice":{"url":url,"reason":"host-not-found"},"access":{"kind":"problem","problem":"still-sign-in"},"signIn":true,"otp":null,"outside":false}),
         ),
         (
             CoreEvent::SchoolWebNotice {

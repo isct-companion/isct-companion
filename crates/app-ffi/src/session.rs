@@ -491,6 +491,25 @@ impl Session {
             })
         })
     }
+    /// The person picked `site` in the web screen's site list: Core shows a
+    /// page of that site, its start page when it is the one marked
+    /// (`SchoolWebPage::shown_site`, `SchoolWebEntry::Pick`).
+    pub fn pick_school(&self, site: SchoolSite) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, move |i, _| async move {
+            Ok(OperationResult::SchoolWeb {
+                result: project(
+                    i.core
+                        .school_browser()?
+                        .open(
+                            project_input(site)?,
+                            WEB_SURFACE,
+                            app_core::school_browser::SchoolWebEntry::Pick,
+                        )
+                        .await?,
+                )?,
+            })
+        })
+    }
     /// Opens `site`'s start page as it is, with no sign-in: Core writes no
     /// identity, so the person signs in on the page by hand (the Connect
     /// form's App OTP entry for the Science Tokyo portal).

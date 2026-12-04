@@ -71,6 +71,10 @@ export type SchoolWebPage = {
   /** Grows with every change; keep the highest seen. */
   revision: number;
   url: string | null;
+  /** The site whose page that is, which the site list marks: `site` on its
+   * own pages and the sign-in on the way, another site when the person went
+   * there from this view, null outside every school site. */
+  shownSite: SchoolSite | null;
   /** Popups open over the view. */
   popups: number;
   back: SchoolWebStep;
@@ -108,6 +112,9 @@ export type SchoolWebEntry =
   | { kind: "resume" }
   | { kind: "go"; url: string }
   | { kind: "return"; url: string }
+  /** Picked in the site list: Core shows a page of that site, its start
+   * page when it is the one marked (`SchoolWebPage.shownSite`). */
+  | { kind: "pick" }
   /** The site's start page as it is: Core writes no identity and signs in
    * nowhere, so the person signs in on the page by hand. */
   | { kind: "unsigned" }
@@ -130,6 +137,7 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     typeof page.site === "string" &&
     Number.isSafeInteger(page.revision) &&
     (page.url === null || typeof page.url === "string") &&
+    (page.shownSite === null || typeof page.shownSite === "string") &&
     Number.isSafeInteger(page.popups) &&
     schoolWebSteps.includes(page.back) &&
     schoolWebSteps.includes(page.forward) &&

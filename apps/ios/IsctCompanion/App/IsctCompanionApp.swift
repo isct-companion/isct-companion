@@ -362,7 +362,7 @@ struct RootView: View {
     private func pickSite(_ choice: SitePick) {
         if case let .site(site) = choice, navigator.tab != .web {
             navigator.tab = .web
-            if site == web.tabSite { return }
+            if site == web.markedSite { return }
         }
         web.perform(choice)
     }

@@ -198,6 +198,22 @@ pub(crate) fn is_login_url(url: &Url) -> bool {
         })
 }
 
+/// The site whose page `url` is when the view of `view` shows it, the one a
+/// site list marks: the view's own site on its pages and on the identity
+/// provider's sign-in and hand-off pages (the trip to them), another site
+/// when the person went to its page from this view, and `None` on a page of
+/// no school site. Extic is both the Science Tokyo provider and the portal:
+/// only its user area (`/idm/user/`, the portal and its settings) is the
+/// portal, its other pages are the hand-off.
+pub(crate) fn page_site(view: SchoolSite, url: &Url) -> Option<SchoolSite> {
+    let extic_hand_off = url.host_str() == Some("isct.ex-tic.com")
+        && !url.path().starts_with("/idm/user/");
+    if is_identity_login(url) || extic_hand_off {
+        return Some(view);
+    }
+    SchoolSite::for_url(url.as_str())
+}
+
 /// A page that signs the person out: the sign-in page it ends on is what they
 /// asked for. A school's logout route says so in its path.
 pub(crate) fn is_logout_url(url: &Url) -> bool {

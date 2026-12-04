@@ -82,6 +82,11 @@ pub struct SchoolWebPage {
     pub revision: u64,
     /// `None` until the view has a page.
     pub url: Option<String>,
+    /// The site whose page that is (`policy::page_site`), which a site list
+    /// marks: `site` until the view has a page and on the sign-in trip to
+    /// it, another site when the person went to its page from this view,
+    /// `None` on a page of no school site.
+    pub shown_site: Option<SchoolSite>,
     /// Popups open over the view (hosts with inline popups).
     pub popups: usize,
     /// What the app's Back does: step back, or close a popup at the start of
@@ -135,6 +140,13 @@ pub enum SchoolWebEntry {
     /// An app link: the popups over the view close and the view itself goes
     /// to the URL, unless it is there already.
     Go { url: String },
+    /// The person picked the site in a site list. The site the list marks
+    /// (`SchoolWebPage::shown_site` of the site on screen) goes to its start
+    /// page, as an app link; another site's view comes back as they left it
+    /// while it shows that site's page, and otherwise (they went from it to
+    /// another site, or to none) on the last page of its own it showed, or
+    /// its start page. Picking a site always shows a page of that site.
+    Pick,
     /// Back to what the surface showed before: `Resume` when the surface was
     /// the last to present the view, `Go` when another one did meanwhile.
     Return { url: String },

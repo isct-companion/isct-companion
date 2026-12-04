@@ -23,6 +23,40 @@ fn sign_in_pages_are_recognized_for_identity_providers_and_services() {
 }
 
 #[test]
+fn a_page_belongs_to_its_site_and_the_sign_in_trip_to_the_view_it_is_in() {
+    let view = SchoolSite::ScienceLms;
+    for (raw, site) in [
+        ("https://lms.s.isct.ac.jp/2025/my/", Some(view)),
+        ("https://lms.s.isct.ac.jp/2025/login/index.php", Some(view)),
+        // The provider's sign-in and hand-off pages on the way to the view.
+        ("https://isct.ex-tic.com/auth/session", Some(view)),
+        ("https://isct.ex-tic.com/saml2/idp/SSOService", Some(view)),
+        (
+            "https://portal.nap.gsic.titech.ac.jp/GetAccess/Login",
+            Some(view),
+        ),
+        // The provider's own site and other school sites are theirs.
+        (
+            "https://isct.ex-tic.com/idm/user/portal/",
+            Some(SchoolSite::SciencePortal),
+        ),
+        (
+            "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja",
+            Some(SchoolSite::TokyoPortal),
+        ),
+        (
+            "https://syllabus.s.isct.ac.jp/courses/2026/1",
+            Some(SchoolSite::Syllabus),
+        ),
+        // Outside every site.
+        ("https://www.isct.ac.jp/ja", None),
+        ("https://docs.google.com/forms/d/1", None),
+    ] {
+        assert_eq!(page_site(view, &Url::parse(raw).unwrap()), site, "{raw}");
+    }
+}
+
+#[test]
 fn automation_reaches_adapter_sites_and_identity_providers_only() {
     for raw in [
         "https://lms.s.isct.ac.jp/2025/my/",

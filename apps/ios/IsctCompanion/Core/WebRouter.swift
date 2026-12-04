@@ -125,20 +125,33 @@ final class WebRouter {
     }
 
     /// Back to the site's own start page (Core's `start_url`), as tapping the
-    /// tab or the site again does.
+    /// tab again does.
     func goHome(_ site: SchoolSite) {
         tabSite = site
         open(site, target: try? schoolStartUrl(site: site))
     }
 
-    /// Picks a site in the picker; picking the shown one returns it home.
+    /// Picks a site in the picker: Core shows a page of it, the start page
+    /// of the one marked (`SchoolWebEntry::Pick`). Core's opening makes the
+    /// site the one on screen; telling it before would change what is marked.
     func choose(_ site: SchoolSite) {
-        if site == tabSite, opened.contains(site) {
-            goHome(site)
-        } else {
-            showTab(site)
-        }
-        setVisible(site)
+        tabSite = site
+        load(site) { try $0.pickSchool(site: site) }
+    }
+
+    /// The site the picker marks: the one whose page Core says the ウェブ tab
+    /// shows, which a link in it may have left `tabSite` for; nil on a page
+    /// of no school site.
+    var markedSite: SchoolSite? {
+        guard let page = pages[tabSite] else { return tabSite }
+        return page.shownSite
+    }
+
+    /// The ウェブ tab's title: the marked site, or the page's host outside
+    /// every school site.
+    var tabTitle: String {
+        if let site = markedSite { return Self.name(site) }
+        return url(tabSite)?.host ?? Self.name(tabSite)
     }
 
     /// A web page appeared or disappeared on screen. Core publishes

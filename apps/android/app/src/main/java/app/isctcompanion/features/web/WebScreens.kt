@@ -396,7 +396,7 @@ private fun SignInDialog(host: SchoolBrowserHost) {
 }
 
 /** ウェブ tab, as on iOS: the page fills the screen under one bar. The title
- * is the shown site and opens the site list (picking the shown site again
+ * is the marked site and opens the site list (picking the marked site
  * returns it to its start page); back and forward lead, the page menu
  * trails. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -427,7 +427,8 @@ fun WebTabScreen() {
     }
 }
 
-/** The shown site's name with a drop-down mark; the list checks the shown site. */
+/** The marked site's name (`WebRouter.tabTitle`) with a drop-down mark; the
+ * list checks the marked site. */
 @Composable
 private fun SiteTitle() {
     val web = LocalModel.current.web
@@ -438,14 +439,14 @@ private fun SiteTitle() {
             modifier = Modifier.clip(RoundedCornerShape(Theme.radiusChip)).clickable { open = true }
                 .padding(horizontal = Theme.space4, vertical = Theme.space2),
         ) {
-            Text(WebRouter.name(web.tabSite), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(web.tabTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Icon(Icons.Rounded.ArrowDropDown, t("common.switchSites"))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (site in WebRouter.tabSites) {
                 DropdownMenuItem(
                     text = { Text(WebRouter.name(site)) },
-                    trailingIcon = { if (site == web.tabSite) Icon(Icons.Rounded.Check, null) },
+                    trailingIcon = { if (site == web.markedSite) Icon(Icons.Rounded.Check, null) },
                     onClick = {
                         open = false
                         web.choose(site)

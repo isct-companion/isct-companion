@@ -179,14 +179,14 @@ struct WebTabScreen: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { PageBars(site: web.tabSite) }
         .background(Theme.bg)
-        .navigationTitle(WebRouter.name(web.tabSite))
+        .navigationTitle(web.tabTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
             ForEach(WebRouter.tabSites, id: \.self) { site in
                 Button {
                     web.choose(site)
                 } label: {
-                    if site == web.tabSite {
+                    if site == web.markedSite {
                         Label(WebRouter.name(site), systemImage: "checkmark")
                     } else {
                         Text(WebRouter.name(site))
@@ -264,7 +264,7 @@ extension WebRouter {
     }
 }
 
-/// The site picker's rows: one per site in `WebRouter.tabSites` (the shown one
+/// The site picker's rows: one per site in `WebRouter.tabSites` (the marked one
 /// checked), a divider, then 再読み込み and ブラウザで開く. The same buttons fill
 /// the tab's long-press panel and the workstation rail row's context menu, where
 /// the menu draws them itself and ignores the panel's styling.
@@ -278,7 +278,7 @@ struct SitePickerRows: View {
 
     var body: some View {
         ForEach(WebRouter.tabSites, id: \.self) { site in
-            row(.site(site), WebRouter.name(site), icon: site == web.tabSite ? "checkmark" : nil)
+            row(.site(site), WebRouter.name(site), icon: site == web.markedSite ? "checkmark" : nil)
         }
         Divider()
         row(.reload, t("common.reload"), icon: "arrow.clockwise")

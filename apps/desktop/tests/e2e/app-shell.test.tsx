@@ -796,6 +796,62 @@ describe("web-page residency", () => {
         search,
       ),
     );
+
+    // The tab marked is the site whose page Core says is on screen, which a
+    // link in the page may have left the LMS view's site for, and none
+    // outside every site. Every tab picked, the view's own included, asks
+    // Core for a page of its site.
+    const marked = () =>
+      [...host.querySelectorAll(".webTab[aria-current='page']")].map((tab) =>
+        tab.getAttribute("title"),
+      );
+    const tab = (name: string) =>
+      required(
+        () => host.querySelector<HTMLButtonElement>(`.webTab[title="${name}"]`),
+        name,
+      );
+    await until(() =>
+      expect(core.listenerCount("school-web-page")).toBeGreaterThan(0),
+    );
+    const page = {
+      site: "science-lms",
+      revision: 10,
+      url: "https://isct.ex-tic.com/idm/user/portal/",
+      shownSite: "science-portal",
+      popups: 0,
+      back: "yes",
+      forward: "no",
+      notice: null,
+      access: null,
+      signIn: false,
+      otp: null,
+      outside: false,
+    };
+    await act(async () => core.emit("school-web-page", page));
+    await until(() => expect(marked()).toEqual(["Science Tokyo Portal"]));
+    await act(async () =>
+      core.emit("school-web-page", {
+        ...page,
+        revision: 11,
+        url: "https://www.isct.ac.jp/ja",
+        shownSite: null,
+      }),
+    );
+    await until(() => expect(marked()).toEqual([]));
+    await click(await tab("Science Tokyo LMS"));
+    await until(() =>
+      expect(opened().at(-1)?.args).toMatchObject({
+        site: "science-lms",
+        entry: { kind: "pick" },
+      }),
+    );
+    await click(await tab("Science Tokyo Portal"));
+    await until(() =>
+      expect(opened().at(-1)?.args).toMatchObject({
+        site: "science-portal",
+        entry: { kind: "pick" },
+      }),
+    );
   }, 20_000);
 });
 

@@ -458,6 +458,7 @@ describe("the LMS view in the reader", () => {
       site: "science-lms",
       revision: 3,
       url: forum,
+      shownSite: "science-lms",
       popups: 0,
       back: "no",
       forward: "unknown",

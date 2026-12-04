@@ -1,6 +1,6 @@
 use super::policy::{
     browsing_url, is_identity_login, is_login_url, is_logout_url, navigation_rule, new_window_rule,
-    reopen_url, restore_record, DenyReason, Verdict,
+    page_site, reopen_url, restore_record, DenyReason, Verdict,
 };
 use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
@@ -128,6 +128,10 @@ struct ViewState {
     failure: Option<SchoolWebFailure>,
     /// The surface that last brought the view on screen (`open`).
     presenter: Option<String>,
+    /// The last page of its own site the view itself showed, as Reload
+    /// would open it again (`reopen_url`): where picking the site returns
+    /// once the person went from it to another site (`SchoolWebEntry::Pick`).
+    own: Option<Url>,
 }
 
 struct Popup {
@@ -201,6 +205,7 @@ impl State {
             site,
             revision: 0,
             url: None,
+            shown_site: Some(site),
             popups: 0,
             back: SchoolWebStep::No,
             forward: SchoolWebStep::No,
@@ -248,6 +253,9 @@ impl State {
             }
         }
         page.outside = page.url.as_deref().is_some_and(super::outside_school);
+        if let Some(url) = &page.url {
+            page.shown_site = Url::parse(url).ok().and_then(|url| page_site(site, &url));
+        }
         if page
             .otp
             .as_ref()
@@ -257,6 +265,29 @@ impl State {
             page.access = None;
         }
         page
+    }
+
+    /// What picking `site` in a site list opens (`SchoolWebEntry::Pick`):
+    /// `Go` or `Resume`, never another pick.
+    fn pick(&self, site: SchoolSite, inline_popups: bool) -> SchoolWebEntry {
+        let start = || SchoolWebEntry::Go {
+            url: site.start_url().to_string(),
+        };
+        let marked = self
+            .browsing
+            .and_then(|shown| self.page(shown, inline_popups).shown_site);
+        if marked == Some(site) {
+            return start();
+        }
+        match self.views.get(&site) {
+            Some(view) if self.page(site, inline_popups).shown_site != Some(site) => view
+                .own
+                .as_ref()
+                .map_or_else(start, |own| SchoolWebEntry::Go {
+                    url: own.to_string(),
+                }),
+            _ => SchoolWebEntry::Resume,
+        }
     }
 
     /// The page of `site` under the revision it was last stamped with, or a
@@ -327,7 +358,8 @@ pub(super) fn entry_target(
     site: SchoolSite,
 ) -> Option<String> {
     match entry {
-        SchoolWebEntry::Resume => None,
+        // A pick is `Go` or `Resume` by the time it gets here (`State::pick`).
+        SchoolWebEntry::Resume | SchoolWebEntry::Pick => None,
         SchoolWebEntry::Return { .. } if presenter == Some(surface) => None,
         SchoolWebEntry::Go { url } | SchoolWebEntry::Return { url } => Some(url),
         SchoolWebEntry::Unsigned => Some(site.start_url().to_string()),
@@ -408,6 +440,13 @@ impl SchoolBrowserEngine {
         surface: &str,
         entry: SchoolWebEntry,
     ) -> Result<SchoolWebResult, SchoolBrowserError> {
+        let entry = match entry {
+            SchoolWebEntry::Pick => self
+                .0
+                .state
+                .with(|state| state.pick(site, self.0.capabilities.inline_popups)),
+            entry => entry,
+        };
         let (view, current, presenter) = {
             let state = self.0.state.guard();
             let view = state.views.get(&site);
@@ -858,6 +897,7 @@ impl SchoolBrowserEngine {
                     history: None,
                     failure: None,
                     presenter: None,
+                    own: None,
                 },
             );
             id
@@ -1041,6 +1081,11 @@ impl Inner {
             view.url = safe_loaded.clone();
             view.failure = None;
             view.visit.arrived(&event.url);
+            if SchoolSite::for_url(event.url.as_str()) == Some(event.page.browser.site)
+                && !is_login_url(&event.url)
+            {
+                view.own = reopen_url(event.url.as_str()).or(view.own.take());
+            }
             // Another page: what an operation left to say is over.
             if view.op.is_none() {
                 view.problem = None;
