@@ -56,12 +56,11 @@ fn wait_for_change(seen: u64, limit: Option<Duration>) {
     let Ok(guard) = count.lock() else {
         return;
     };
-    let _ = match limit {
-        Some(limit) => ready
-            .wait_timeout_while(guard, limit, |count| *count == seen)
-            .map(|_| ()),
-        None => ready.wait_while(guard, |count| *count == seen).map(|_| ()),
-    };
+    // A poisoned lock only ends the wait early; the caller looks again.
+    match limit {
+        Some(limit) => drop(ready.wait_timeout_while(guard, limit, |count| *count == seen)),
+        None => drop(ready.wait_while(guard, |count| *count == seen)),
+    }
 }
 
 /// Starts the standby thread unless it runs already. It ends by itself once
