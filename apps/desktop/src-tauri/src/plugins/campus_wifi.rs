@@ -209,7 +209,9 @@ async fn wait_for_address(
     )
     .map_err(shell)?;
     socket.set_nonblocking(true).map_err(shell)?;
-    let changes = AsyncFd::new(socket).map_err(shell)?;
+    // SAFETY: the owned socket keeps the same open descriptor until AsyncFd drops it.
+    let changes =
+        unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE) }.map_err(shell)?;
     let address = async {
         loop {
             if let Some(address) = campus_address(interface) {
