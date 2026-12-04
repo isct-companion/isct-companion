@@ -76,7 +76,8 @@ pub struct TermTaskView {
     /// What is left to do: unsubmitted upcoming or pinned work, and work
     /// missed during the last week.
     pub today: AssignmentGroups,
-    /// Every assignment of the quarter, whatever its submission state.
+    /// Every assignment of the quarter, whatever its submission state. The
+    /// current quarter also lists other quarters' work still left to do.
     pub record: AssignmentGroups,
 }
 
@@ -251,7 +252,7 @@ pub(crate) fn task_view(
     for term in terms {
         // A course on several quarters' timetables (3Q–4Q) lists its work in
         // each. Work whose course is unknown joins the current quarter while
-        // it is still recent.
+        // it is still recent, and so does unfinished work of other quarters.
         let course_ids: HashSet<String> = scheduled_courses(workspace, &term)
             .iter()
             .filter_map(|row| text(row, "id").map(str::to_owned))
@@ -270,19 +271,27 @@ pub(crate) fn task_view(
         {
             let Some(id) = text(row, "id") else { continue };
             let due = parsed.get(id).copied();
+            let is_hidden = row.get("hidden").and_then(Value::as_bool) == Some(true);
+            let submitted = states.get(id).is_some_and(|state| state.is_submitted());
+            let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
             let belongs = match text(row, "courseId") {
                 Some(course) if known_courses.contains(course) => course_ids.contains(course),
                 _ => current && due.is_some_and(|due| due >= missed_since),
             };
-            if !belongs {
+            // Work still left to do for a course of another quarter (3Q work
+            // due after 4Q starts) stays with the current quarter for as long
+            // as Today would list it, so no shell loses it at the turn.
+            let carried = current
+                && !is_hidden
+                && !submitted
+                && (pinned || due.is_some_and(|due| due >= missed_since));
+            if !belongs && !carried {
                 continue;
             }
-            if row.get("hidden").and_then(Value::as_bool) == Some(true) {
+            if is_hidden {
                 hidden.push((due, id));
                 continue;
             }
-            let submitted = states.get(id).is_some_and(|state| state.is_submitted());
-            let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
             if pinned && !submitted {
                 today_pinned.push((due, id));
             }

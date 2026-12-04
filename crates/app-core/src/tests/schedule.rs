@@ -894,6 +894,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     let mut ended = data.clone();
     ended["currentTerm"] = json!("2026-2Q");
     let ended = task_view(&ended, now).unwrap();
+    let next = &ended.by_term["2026-2Q"];
     let ended = &ended.by_term["2026-1Q"].record;
     assert_eq!(
         ended.past_recent_ids,
@@ -901,6 +902,22 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     );
     assert!(ended.past_earlier_ids.is_empty());
     assert_eq!(ended.hidden_ids, vec!["hidden"]);
+    // The next quarter keeps the old quarter's work still left to do (open,
+    // pinned, missed this week) on Today and in its record, but not what is
+    // submitted, hidden, undated or missed longer ago.
+    assert_eq!(next.pending_ids, term.pending_ids);
+    for groups in [&next.today, &next.record] {
+        assert_eq!(groups.due_this_week_ids, vec!["soon"]);
+        assert!(groups.later_ids.is_empty() && groups.undated_ids.is_empty());
+        assert!(groups.past_earlier_ids.is_empty() && groups.hidden_ids.is_empty());
+    }
+    assert_eq!(next.today.pinned_ids, term.today.pinned_ids);
+    assert_eq!(next.today.past_recent_ids, term.today.past_recent_ids);
+    assert_eq!(next.record.pinned_ids, vec!["later"]);
+    assert_eq!(
+        next.record.past_recent_ids,
+        vec!["orphan", "past", "missed"]
+    );
     assert_eq!(view.nearest_by_course["course"], "soon");
     assert_eq!(
         view.deadlines["soon"].units,
