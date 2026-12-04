@@ -2,8 +2,9 @@
 //! `lms_reader` projects it into the document that crosses the shell boundary.
 //!
 //! Only an inert subset survives: no scripts, forms, styles or Moodle's own
-//! controls; links only over https; pictures become links to themselves,
-//! which shells label in the UI language. Everything Core reads from that
+//! controls; links and pictures only over https, a picture keeping the
+//! link around it; shells label pictures in the UI language. Tables come
+//! with each cell's grid column resolved. Everything Core reads from that
 //! text comes from the document too: where the course is in a lesson
 //! schedule table, a lesson's one-line summary, whether a label is only
 //! pictures, an assignment's attachments, announcements and plain text.
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+use ego_tree::iter::Edge;
 use ego_tree::{NodeId, NodeRef};
 use regex::Regex;
 use scraper::{Html, Node, Selector};
@@ -22,6 +24,10 @@ use unicode_normalization::UnicodeNormalization;
 
 /// Longest source read.
 const MAX_SOURCE: usize = 100_000;
+
+/// Deepest element the builder walks into; deeper markup is read as plain
+/// text in one pass, so the recursion stays within a thread's stack.
+const MAX_DEPTH: usize = 64;
 
 /// Elements dropped with everything inside them.
 const DROPPED: &str =
@@ -128,9 +134,15 @@ pub struct RichSpan {
     #[serde(default, skip_serializing_if = "false_value")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
     pub code: bool,
+    /// Where a click goes: the enclosing link, for a picture too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub link: Option<RichLink>,
+    /// A picture's https source. A picture without a link of its own
+    /// opens itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub image: Option<String>,
 }
 
 /// An https link. Shells open it as Core decides for the course
@@ -151,8 +163,6 @@ pub enum RichLinkKind {
     Page,
     /// An LMS file (`pluginfile.php`).
     File,
-    /// A picture shown in the text; the span's text is its description.
-    Image,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -182,7 +192,11 @@ pub enum RichRowMark {
 #[serde(rename_all = "camelCase")]
 pub struct RichTableCell {
     pub header: bool,
+    /// The grid column the cell starts at, from zero, after the row and
+    /// column spans of earlier cells: shells place the cell there.
+    pub column: u32,
     pub colspan: u32,
+    /// At most the rows left in the table.
     pub rowspan: u32,
     pub spans: Vec<RichSpan>,
 }
@@ -405,6 +419,8 @@ struct Builder<'a> {
     /// The next text starts a span of its own: a link begins or ends, so
     /// two links to one file stay two.
     split: bool,
+    /// Elements entered, up to `MAX_DEPTH`.
+    depth: usize,
 }
 
 fn build(page: &Html, skip: &HashSet<NodeId>) -> RichDoc {
@@ -427,6 +443,7 @@ impl<'a> Builder<'a> {
             contexts: Vec::new(),
             lists: Vec::new(),
             split: false,
+            depth: 0,
         }
     }
 
@@ -442,7 +459,12 @@ impl<'a> Builder<'a> {
         }
         match node.value() {
             Node::Text(text) => self.text(text),
-            Node::Element(element) => self.element(node, element),
+            Node::Element(_) if self.depth >= MAX_DEPTH => self.flat(node),
+            Node::Element(element) => {
+                self.depth += 1;
+                self.element(node, element);
+                self.depth -= 1;
+            }
             Node::Comment(_) | Node::ProcessingInstruction(_) | Node::Doctype(_) => {}
             _ => self.children(node),
         }
@@ -479,6 +501,24 @@ impl<'a> Builder<'a> {
                 self.flush();
             }
             _ => self.children(node),
+        }
+    }
+
+    /// The text under `node` in document order, without its structure.
+    fn flat(&mut self, node: NodeRef<'_, Node>) {
+        let mut hidden: Option<NodeId> = None;
+        for edge in node.traverse() {
+            match edge {
+                Edge::Open(inner) if hidden.is_none() => {
+                    if self.skip.contains(&inner.id()) {
+                        hidden = Some(inner.id());
+                    } else if let Node::Text(text) = inner.value() {
+                        self.text(text);
+                    }
+                }
+                Edge::Close(inner) if hidden == Some(inner.id()) => hidden = None,
+                _ => {}
+            }
         }
     }
 
@@ -519,10 +559,7 @@ impl<'a> Builder<'a> {
         if let Some(last) = self.line.last_mut().filter(|last| {
             !split
                 && last.link == self.link
-                && last
-                    .link
-                    .as_ref()
-                    .is_none_or(|link| link.kind != RichLinkKind::Image)
+                && last.image.is_none()
                 && Style {
                     bold: last.bold,
                     italic: last.italic,
@@ -542,6 +579,7 @@ impl<'a> Builder<'a> {
             strike: style.strike,
             code: style.code,
             link: self.link.clone(),
+            image: None,
         });
     }
 
@@ -583,10 +621,6 @@ impl<'a> Builder<'a> {
         else {
             return;
         };
-        let saved = self.link.replace(RichLink {
-            url: url.into(),
-            kind: RichLinkKind::Image,
-        });
         let alt = element.attr("alt").unwrap_or_default().trim().to_owned();
         let style = self.style;
         self.line.push(RichSpan {
@@ -597,8 +631,8 @@ impl<'a> Builder<'a> {
             strike: style.strike,
             code: style.code,
             link: self.link.clone(),
+            image: Some(url.into()),
         });
-        self.link = saved;
     }
 
     fn anchor(&mut self, node: NodeRef<'_, Node>, element: &scraper::node::Element) {
@@ -671,6 +705,7 @@ impl<'a> Builder<'a> {
         self.flush();
         let mut rows = Vec::new();
         self.rows(node, &mut rows);
+        place(&mut rows);
         if !rows.is_empty() {
             self.blocks.push(RichBlock::Table { rows });
         }
@@ -710,6 +745,7 @@ impl<'a> Builder<'a> {
 
     fn cell(&self, node: NodeRef<'_, Node>, element: &scraper::node::Element) -> RichTableCell {
         let mut inner = Builder::new(self.skip);
+        inner.depth = self.depth;
         inner.children(node);
         inner.flush();
         let mut spans: Vec<RichSpan> = Vec::new();
@@ -761,6 +797,7 @@ impl<'a> Builder<'a> {
         };
         RichTableCell {
             header: element.name() == "th",
+            column: 0,
             colspan: span("colspan"),
             rowspan: span("rowspan"),
             spans,
@@ -811,14 +848,39 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// Places each cell in the table's grid as HTML does: at the first column
+/// of its row that no earlier cell spans, its row span cut at the table's
+/// end.
+fn place(rows: &mut [RichTableRow]) {
+    let count = rows.len();
+    // Per row, the columns taken by cells of earlier rows.
+    let mut taken: Vec<HashSet<u32>> = vec![HashSet::new(); count];
+    for (index, row) in rows.iter_mut().enumerate() {
+        let mut column = 0;
+        for cell in &mut row.cells {
+            while taken[index].contains(&column) {
+                column += 1;
+            }
+            cell.column = column;
+            cell.rowspan = cell
+                .rowspan
+                .min(u32::try_from(count - index).unwrap_or(u32::MAX));
+            for below in taken
+                .iter_mut()
+                .skip(index + 1)
+                .take(cell.rowspan as usize - 1)
+            {
+                below.extend(column..column + cell.colspan);
+            }
+            column += cell.colspan;
+        }
+    }
+}
+
 /// Drops whitespace at the line's ends, empty runs, and a line that shows
 /// nothing.
 fn trim_spans(spans: &mut Vec<RichSpan>) {
-    let picture = |span: &RichSpan| {
-        span.link
-            .as_ref()
-            .is_some_and(|link| link.kind == RichLinkKind::Image)
-    };
+    let picture = |span: &RichSpan| span.image.is_some();
     for line in spans.iter_mut().filter(|span| !picture(span)) {
         // A line break's neighbouring spaces.
         while line.text.contains(" \n") || line.text.contains("\n ") {
@@ -1044,10 +1106,8 @@ impl RichDoc {
     /// side instead of one block each.
     pub(crate) fn image_only(&self) -> bool {
         let picture = |span: &RichSpan| {
-            span.link.as_ref().is_some_and(|link| {
-                link.kind == RichLinkKind::Image
-                    && url::Url::parse(&link.url)
-                        .is_ok_and(|url| adpt_isct::lms::is_plugin_file_url(&url))
+            span.image.as_deref().is_some_and(|image| {
+                url::Url::parse(image).is_ok_and(|url| adpt_isct::lms::is_plugin_file_url(&url))
             })
         };
         self.blocks.iter().all(|block| {
@@ -1149,6 +1209,6 @@ pub(super) fn mark_rows(rows: &mut [RichTableRow], current: Option<u32>) {
     }
 }
 
-#[cfg(all(test, moodle_ws_captures))]
+#[cfg(test)]
 #[path = "../tests/lms_html.rs"]
 mod tests;

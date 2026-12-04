@@ -118,21 +118,24 @@ function opener(context: Context, url: string, title: string) {
   };
 }
 
-/** A picture or picture file: its thumbnail and caption. */
+/** A picture or picture file: its thumbnail and caption. A click opens
+ * `target`, the link around the picture, or else the picture. */
 function ImageCard({
   url,
+  target = url,
   caption,
   context,
 }: {
   url: string;
+  target?: string;
   caption: string;
   context: Context;
 }) {
   return (
     <a
-      href={url}
+      href={target}
       className="lmsAttachmentCard lmsImageCard"
-      onClick={opener(context, url, caption)}
+      onClick={opener(context, target, caption)}
     >
       <ImageThumbnail url={url} files={context.files} />
       <span className="lmsImageCaption">{caption}</span>
@@ -188,16 +191,17 @@ function styled(span: RichSpan, text: ReactNode) {
 function Spans({ spans, context }: { spans: RichSpan[]; context: Context }) {
   return spans.map((span, index) => {
     const link = span.link;
-    if (!link) return <span key={index}>{styled(span, span.text)}</span>;
-    if (link.kind === "image")
+    if (span.image)
       return (
         <ImageCard
           key={index}
-          url={link.url}
+          url={span.image}
+          target={link?.url}
           caption={span.text || t("lms.image")}
           context={context}
         />
       );
+    if (!link) return <span key={index}>{styled(span, span.text)}</span>;
     if (link.kind === "file")
       return (
         <FileCard
@@ -231,8 +235,8 @@ function Spans({ spans, context }: { spans: RichSpan[]; context: Context }) {
 function holdsBlock(spans: RichSpan[], context: Context) {
   return spans.some(
     (span) =>
+      !span.image &&
       span.link &&
-      span.link.kind !== "image" &&
       context.folders?.of(span.link.url) !== undefined,
   );
 }

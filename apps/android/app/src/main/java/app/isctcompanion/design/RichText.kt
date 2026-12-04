@@ -42,7 +42,6 @@ import app.isctcompanion.core.LessonItemKind
 import app.isctcompanion.core.LineStyle
 import app.isctcompanion.core.LocalizedReaderDoc
 import app.isctcompanion.core.ReaderBlock
-import app.isctcompanion.core.RichLinkKind
 import app.isctcompanion.core.RichRowMark
 import app.isctcompanion.core.RichSpan
 import app.isctcompanion.core.RichTableCell
@@ -144,14 +143,15 @@ private fun nativeText(lines: List<TextLine>, look: RichLook): AnnotatedString =
 }
 
 /** Spans with their emphasis and links over `base`; a picture reads as a
- * link labelled by its description. */
+ * link labelled by its description, to the link around it or else itself. */
 private fun spans(spans: List<RichSpan>, look: RichLook, base: SpanStyle = SpanStyle()): AnnotatedString =
     buildAnnotatedString {
         withStyle(base) {
             for (span in spans) {
-                val link = span.link
-                val text = if (link != null && link.kind == RichLinkKind.IMAGE) {
-                    "${look.image}: ${span.text.ifEmpty { link.url.substringAfterLast('/') }}"
+                val image = span.image
+                val target = span.link?.url ?: image
+                val text = if (image != null) {
+                    "${look.image}: ${span.text.ifEmpty { image.substringAfterLast('/') }}"
                 } else {
                     span.text
                 }
@@ -166,31 +166,34 @@ private fun spans(spans: List<RichSpan>, look: RichLook, base: SpanStyle = SpanS
                         ),
                     ),
                 )
-                if (link == null) {
+                if (target == null) {
                     withStyle(style) { append(text) }
                 } else {
                     withLink(
                         LinkAnnotation.Clickable(
-                            link.url,
+                            target,
                             TextLinkStyles(SpanStyle(color = look.accent, textDecoration = TextDecoration.Underline)),
-                        ) { look.open(link.url) },
+                        ) { look.open(target) },
                     ) { withStyle(style) { append(text) } }
                 }
             }
         }
     }
 
-/** A table whose columns line up across rows, each as wide as its widest
- * cell up to a limit; wide tables scroll sideways. Header cells are muted,
- * the row of the lesson the course is at highlighted, earlier rows muted,
- * cancelled ones struck through. A cell spanning rows takes one. */
+/** A table placed where Core put each cell (`column`, `colspan`,
+ * `rowspan`): each column as wide as its widest one-column cell up to a
+ * limit, each row as tall as its tallest one-row cell, and a cell spanning
+ * rows taller than they are deepens the last. Wide tables scroll sideways.
+ * Header cells are muted, the row of the lesson the course is at
+ * highlighted, earlier rows muted, cancelled ones struck through. */
 @Composable
 private fun RichTable(rows: List<RichTableRow>, look: RichLook) {
-    class Placed(val row: Int, val column: Int, val span: Int, val cell: RichTableCell, val mark: RichRowMark?)
-    val placed = rows.flatMapIndexed { r, row ->
-        var column = 0
-        row.cells.map { cell -> Placed(r, column, cell.colspan.toInt(), cell, row.mark).also { column += it.span } }
+    class Placed(val row: Int, val cell: RichTableCell, val mark: RichRowMark?) {
+        val column = cell.column.toInt()
+        val span = cell.colspan.toInt()
+        val rows = cell.rowspan.toInt()
     }
+    val placed = rows.flatMapIndexed { r, row -> row.cells.map { Placed(r, it, row.mark) } }
     val line = Theme.colors.line
     val accent = look.accent
     val accentSoft = Theme.colors.accentSoft
@@ -225,15 +228,19 @@ private fun RichTable(rows: List<RichTableRow>, look: RichLook) {
                     widths[cell.column] = maxOf(widths[cell.column], measurables[index].maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(most))
                 }
             }
-            val cellWidth = { cell: Placed -> (cell.column until minOf(cell.column + cell.span, columns)).sumOf { widths[it] } }
+            val cellWidth = { cell: Placed -> (cell.column until cell.column + cell.span).sumOf { widths[it] } }
             val heights = IntArray(rows.size)
-            placed.forEachIndexed { index, cell ->
-                heights[cell.row] = maxOf(heights[cell.row], measurables[index].minIntrinsicHeight(cellWidth(cell)))
-            }
-            val placeables = placed.mapIndexed { index, cell ->
-                measurables[index].measure(Constraints.fixed(cellWidth(cell), heights[cell.row]))
+            placed.indices.sortedBy { placed[it].rows }.forEach { index ->
+                val cell = placed[index]
+                val last = cell.row + cell.rows - 1
+                val need = measurables[index].minIntrinsicHeight(cellWidth(cell))
+                val have = (cell.row..last).sumOf { heights[it] }
+                if (need > have) heights[last] += need - have
             }
             val tops = heights.runningFold(0) { top, height -> top + height }
+            val placeables = placed.mapIndexed { index, cell ->
+                measurables[index].measure(Constraints.fixed(cellWidth(cell), tops[cell.row + cell.rows] - tops[cell.row]))
+            }
             layout(widths.sum(), tops.last()) {
                 placed.forEachIndexed { index, cell ->
                     placeables[index].place(widths.take(cell.column).sum(), tops[cell.row])

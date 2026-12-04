@@ -80,38 +80,100 @@ struct RichDocView: View {
 
 }
 
-/// A table as a grid: header cells muted, the row of the lesson the course
-/// is at highlighted, earlier rows muted, cancelled ones struck through.
-/// Wide tables scroll sideways.
+/// A table placed where Core put each cell (`column`, `colspan`,
+/// `rowspan`): header cells muted, the row of the lesson the course is at
+/// highlighted, earlier rows muted, cancelled ones struck through. Wide
+/// tables scroll sideways.
 private struct RichTable: View {
     let rows: [RichTableRow]
 
     var body: some View {
         ScrollView(.horizontal) {
-            Grid(alignment: .topLeading, horizontalSpacing: Theme.space5, verticalSpacing: 0) {
+            TableGrid {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    if index > 0 { Divider().gridCellUnsizedAxes(.horizontal) }
-                    GridRow {
-                        ForEach(Array(row.cells.enumerated()), id: \.offset) { column, cell in
-                            Text(attributed(cell.spans, base: cell.header ? .footnote.weight(.semibold) : .subheadline))
-                                .foregroundStyle(cell.header || row.mark == .past || row.mark == .off ? Theme.muted : Theme.ink)
-                                .strikethrough(row.mark == .off)
-                                .frame(minWidth: 60, maxWidth: 280, alignment: .leading)
-                                .padding(.vertical, Theme.space3)
-                                .overlay(alignment: .leading) {
-                                    if row.mark == .now && column == 0 {
-                                        Rectangle().fill(Theme.accent).frame(width: 3).offset(x: -Theme.space4)
-                                    }
-                                }
-                                .gridCellColumns(Int(cell.colspan))
-                        }
+                    ForEach(Array(row.cells.enumerated()), id: \.offset) { _, cell in
+                        let now = row.mark == .now
+                        Text(attributed(cell.spans, base: cell.header ? .footnote.weight(.semibold) : .subheadline))
+                            .foregroundStyle(cell.header || row.mark == .past || row.mark == .off ? Theme.muted : Theme.ink)
+                            .strikethrough(row.mark == .off)
+                            .padding(.horizontal, Theme.space4)
+                            .padding(.vertical, Theme.space3)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .background(now ? Theme.accentSoft : .clear)
+                            .overlay(alignment: .leading) {
+                                if now && cell.column == 0 { Rectangle().fill(Theme.accent).frame(width: 3) }
+                            }
+                            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 0.5) }
+                            .layoutValue(key: TableSlot.self, value: TableSlot(row: index, cell: cell))
                     }
-                    .background(row.mark == .now ? Theme.accentSoft : .clear)
                 }
             }
-            .padding(.leading, Theme.space4)
         }
         .scrollIndicators(.hidden)
+    }
+}
+
+/// Where a cell sits in its table's grid.
+private struct TableSlot: LayoutValueKey {
+    static let defaultValue = TableSlot(row: 0, column: 0, columns: 1, rows: 1)
+    let row: Int
+    let column: Int
+    let columns: Int
+    let rows: Int
+}
+
+extension TableSlot {
+    init(row: Int, cell: RichTableCell) {
+        self.init(row: row, column: Int(cell.column), columns: Int(cell.colspan), rows: Int(cell.rowspan))
+    }
+}
+
+/// Cells at their `TableSlot`: each column as wide as its widest
+/// one-column cell within 60–280 pt, each row as tall as its tallest
+/// one-row cell; a cell spanning rows taller than they are deepens the last.
+private struct TableGrid: SwiftUI.Layout {
+    private struct Placement {
+        var lefts: [CGFloat]
+        var tops: [CGFloat]
+
+        func frame(_ slot: TableSlot) -> CGRect {
+            CGRect(x: lefts[slot.column], y: tops[slot.row],
+                   width: lefts[slot.column + slot.columns] - lefts[slot.column],
+                   height: tops[slot.row + slot.rows] - tops[slot.row])
+        }
+    }
+
+    private func placement(_ subviews: Subviews) -> Placement {
+        let slots = subviews.map { $0[TableSlot.self] }
+        let columns = slots.map { $0.column + $0.columns }.max() ?? 0
+        let rows = slots.map { $0.row + $0.rows }.max() ?? 0
+        var widths = Array(repeating: CGFloat(60), count: columns)
+        for (view, slot) in zip(subviews, slots) where slot.columns == 1 {
+            widths[slot.column] = max(widths[slot.column], min(280, view.sizeThatFits(.unspecified).width))
+        }
+        let lefts = widths.reduce(into: [CGFloat(0)]) { $0.append(($0.last ?? 0) + $1) }
+        let width = { (slot: TableSlot) in lefts[slot.column + slot.columns] - lefts[slot.column] }
+        var heights = Array(repeating: CGFloat(0), count: rows)
+        for (view, slot) in zip(subviews, slots).sorted(by: { $0.1.rows < $1.1.rows }) {
+            let need = view.sizeThatFits(ProposedViewSize(width: width(slot), height: nil)).height
+            let have = heights[slot.row..<slot.row + slot.rows].reduce(0, +)
+            if need > have { heights[slot.row + slot.rows - 1] += need - have }
+        }
+        return Placement(lefts: lefts, tops: heights.reduce(into: [CGFloat(0)]) { $0.append(($0.last ?? 0) + $1) })
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let grid = placement(subviews)
+        return CGSize(width: grid.lefts.last ?? 0, height: grid.tops.last ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let grid = placement(subviews)
+        for view in subviews {
+            let frame = grid.frame(view[TableSlot.self])
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
     }
 }
 
@@ -136,13 +198,14 @@ private func nativeText(_ lines: [TextLine]) -> AttributedString {
 }
 
 /// Spans in the app's text style `base`, with their emphasis and links;
-/// a picture reads as a link labelled by its description.
+/// a picture reads as a link labelled by its description, to the link around
+/// it or else itself.
 private func attributed(_ spans: [RichSpan], base: Font) -> AttributedString {
     var out = AttributedString()
     for span in spans {
         var text = span.text
-        if span.link?.kind == .image {
-            text = "\(t("lms.image")): \(text.isEmpty ? URL(string: span.link?.url ?? "")?.lastPathComponent ?? "" : text)"
+        if let image = span.image {
+            text = "\(t("lms.image")): \(text.isEmpty ? URL(string: image)?.lastPathComponent ?? "" : text)"
         }
         var piece = AttributedString(text)
         var font = span.code ? base.monospaced() : base
@@ -151,7 +214,7 @@ private func attributed(_ spans: [RichSpan], base: Font) -> AttributedString {
         piece.font = font
         if span.underline { piece.underlineStyle = .single }
         if span.strike { piece.strikethroughStyle = .single }
-        if let link = span.link, let url = URL(string: link.url) { piece.link = url }
+        if let url = (span.link?.url ?? span.image).flatMap(URL.init(string:)) { piece.link = url }
         out += piece
     }
     return out

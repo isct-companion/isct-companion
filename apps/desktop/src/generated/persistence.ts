@@ -2010,12 +2010,20 @@ export type RichSpan = {
   underline?: boolean;
   strike?: boolean;
   code?: boolean;
+  /**
+   * Where a click goes: the enclosing link, for a picture too.
+   */
   link?: RichLink;
+  /**
+   * A picture's https source. A picture without a link of its own
+   * opens itself.
+   */
+  image?: string;
 };
 
 export type RichLink = { url: string; kind: RichLinkKind };
 
-export type RichLinkKind = "page" | "file" | "image";
+export type RichLinkKind = "page" | "file";
 
 export type RichTableRow = {
   /**
@@ -2030,7 +2038,15 @@ export type RichRowMark = "now" | "past" | "off";
 
 export type RichTableCell = {
   header: boolean;
+  /**
+   * The grid column the cell starts at, from zero, after the row and
+   * column spans of earlier cells: shells place the cell there.
+   */
+  column: number;
   colspan: number;
+  /**
+   * At most the rows left in the table.
+   */
   rowspan: number;
   spans: Array<RichSpan>;
 };
