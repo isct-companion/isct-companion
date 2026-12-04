@@ -6,7 +6,9 @@
 //! unused, by limits Core gives it. Decisions are app-core's; this plugin
 //! carries them to the webview and the helper and does the IO (`helper`).
 use crate::{core_ports::core, require_local_main, CommandError};
-use app_core::vpn::{VpnError, VpnService, VpnState};
+#[cfg(target_os = "macos")]
+use app_core::vpn::VpnError;
+use app_core::vpn::{VpnService, VpnState};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::Manager;
