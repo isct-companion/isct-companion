@@ -3,7 +3,7 @@ name: Campus map rules
 # The map page's rules (focus, taps, search, selection) checked against the
 # published export, by fixed real places. They need the file, which this
 # repository does not hold (they compile only when ISCT_CAMPUS_MAP_EXPORT names
-# it), so they run only when the map's code changes, against pinned exports
+# it), so they run only when the map's code changes, against the pinned export
 # (slotledger `approach/campus-map-tests`).
 on:
   workflow_call:
@@ -14,11 +14,8 @@ permissions:
 env:
   # The host the app downloads the map from, at one commit: the bytes never
   # change, and the hash proves it. Move both together, on purpose.
-  EXPORT_URL: https://raw.githubusercontent.com/isct-companion/Isct-Data/41be452f36121344f5b9c001d51d469c88bce935/campus-map/v2/campus-map.json.gz
-  EXPORT_SHA256: 568dc5445e5ce191445c8455e0b2923c9f2210f4a5912252590650eb43fb3a86
-
-  UPDATE_URL: https://raw.githubusercontent.com/isct-companion/Isct-Data/beb1edbe9624a109530552164b565c3a26d9a8fa/campus-map/v2/campus-map.json.gz
-  UPDATE_SHA256: 8e14affee09aa29c7c1f79537c50ac23228921769b16b2b01827a49d0ee616e9
+  EXPORT_URL: https://raw.githubusercontent.com/isct-companion/Isct-Data/fa8f738d9904c0c87dcefb57e13e6ea3b1da96f1/campus-map/v3/campus-map.json.gz
+  EXPORT_SHA256: ba844cabd34250c3ba395aa5dbad0c3220c8527ae669593256d9d34715e9d6e7
 
 jobs:
   rules:
@@ -35,12 +32,9 @@ jobs:
         run: |
           curl -fsSL --retry 3 --retry-all-errors "$EXPORT_URL" -o "$RUNNER_TEMP/campus-map.json.gz"
           echo "$EXPORT_SHA256  $RUNNER_TEMP/campus-map.json.gz" | sha256sum -c -
-          curl -fsSL --retry 3 --retry-all-errors "$UPDATE_URL" -o "$RUNNER_TEMP/campus-map-update.json.gz"
-          echo "$UPDATE_SHA256  $RUNNER_TEMP/campus-map-update.json.gz" | sha256sum -c -
       - name: Prepare Isct-Data fixtures
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Run the rules
         env:
           ISCT_CAMPUS_MAP_EXPORT: ${{ runner.temp }}/campus-map.json.gz
-          ISCT_CAMPUS_MAP_UPDATE: ${{ runner.temp }}/campus-map-update.json.gz
         run: cargo test -p app-core --features campus-map --locked campus_map

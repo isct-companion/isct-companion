@@ -3,6 +3,7 @@ package app.isctcompanion.features.settings
 import app.isctcompanion.design.BackButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
@@ -254,7 +255,7 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         }
         ThemeCard()
         LanguageCard()
-        // No maps-app choice: Android has no Apple Maps, and Core opens Google Maps.
+        MapCard()
         WebCard()
         WidgetCard()
         // As on iOS: About holds the version, the tips and the logs; the
@@ -483,6 +484,26 @@ private fun WidgetCard() {
     // home-screen shortcut permission, with no API to read or ask for it, and
     // drop the request silently while it is off.
     Footer(t("widget.pinHint"))
+}
+
+/** How a room picked by name opens on the campus map: the flat floor or the
+ * building overview; Core applies it. No maps-app choice, as iOS has:
+ * Android has no Apple Maps, and Core opens Google Maps. */
+@Composable
+private fun MapCard() {
+    val model = LocalModel.current
+    val scope = rememberCoroutineScope()
+    Spacer(Modifier.height(Theme.space4))
+    SectionLabel(t("settings.main.map"))
+    Card {
+        Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
+            IconHeading(t("settings.main.roomsOpenIn"), Icons.Rounded.Layers, Theme.colors.accent)
+            Choices(
+                listOf("flat" to t("settings.main.roomFlatMap"), "overview" to t("settings.main.roomBuildingOverview")),
+                model.records.settings.optString("campusMapRoomView", "flat"),
+            ) { view -> scope.launch { model.updateSettings { it.put("campusMapRoomView", view) } } }
+        }
+    }
 }
 
 @Composable

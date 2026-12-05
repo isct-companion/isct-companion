@@ -47,6 +47,7 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.flow.first
 import org.maplibre.android.MapLibre
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 
 /** What the page's own controls cover at each edge of the map, in pixels:
@@ -88,7 +89,11 @@ fun FloorMapView(
     val view = remember {
         // MapLibre is initialised once before its first view.
         MapLibre.getInstance(context)
-        MapView(context)
+        // A TextureView, not MapLibre's default SurfaceView: a SurfaceView
+        // is a window of its own that reaches the screen on its own time, so
+        // the stack drawn over it slid against the map while it moved.
+        // MapLibre warns texture mode costs some drawing speed.
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true))
     }
     val painter = remember { FloorPainter(view) }
     var placed by remember { mutableStateOf(emptyList<PlacedMark>()) }
@@ -118,6 +123,9 @@ fun FloorMapView(
         withFrameNanos {}
         painter.frame(framing, animated)
     }
+    LaunchedEffect(painter, scene?.page, scene?.revision, scene?.dataHash, scene?.stacked) {
+        painter.prepareStack(scene)
+    }
     val font = MaterialTheme.typography.labelSmall.fontSize
     val fontPx = with(LocalDensity.current) { font.toPx() }
     Box(modifier) {
@@ -127,13 +135,19 @@ fun FloorMapView(
             update = { painter.show(scene, palette, dark, chrome, showsPosition, animates, fontPx) },
         )
         val current = scene
-        val picture = stack?.takeIf { current?.stacked == true && it.revision == current.revision && it.hash == current.dataHash }
-        StackDrawing(picture) { painter.drawnStack = it }
+        val picture = stack?.takeIf { current?.stacked == true && it.page == current.page && it.hash == current.dataHash }
+        StackDrawing(picture, painter::didDraw)
         if (current != null) {
-            val spoken = if (current.stacked) picture?.plan?.labels.orEmpty().map {
-                PlacedMark(current.dataHash, current.levelId, it.mark, it.box.centerX().toInt(), it.box.centerY().toInt())
+            val spoken = if (current.stacked) {
+                painter.drawnStack?.takeIf { it.matches(current) }?.plan?.labels.orEmpty().map {
+                    PlacedMark(current.dataHash, current.levelId, it.mark, it.box.centerX().toInt(), it.box.centerY().toInt())
+                }
             } else placed.filter { it.hash == current.dataHash && it.level == current.levelId }
-            SpokenMarks(spoken) { onSelect(it, current.levelId) }
+            SpokenMarks(spoken) { item, place ->
+                val active = painter.canActivate(item, current)
+                if (active) onSelect(place, item.level)
+                active
+            }
         }
     }
 }
@@ -146,7 +160,7 @@ internal data class PlacedMark(val hash: String, val level: String?, val mark: C
  * each mark in view that carry its name and, for a room, a building or an entrance, the
  * same pick a tap makes. A finger still reaches the map through them. */
 @Composable
-private fun SpokenMarks(placed: List<PlacedMark>, onSelect: (CampusMapPlace) -> Unit) {
+private fun SpokenMarks(placed: List<PlacedMark>, onSelect: (PlacedMark, CampusMapPlace) -> Boolean) {
     val half = with(LocalDensity.current) { (SPOKEN_DP.dp / 2).roundToPx() }
     for (item in placed) {
         key(item.mark.id) {
@@ -178,10 +192,7 @@ private fun SpokenMarks(placed: List<PlacedMark>, onSelect: (CampusMapPlace) -> 
                         if (place != null) {
                             role = Role.Button
                             selected = chosen
-                            onClick {
-                                onSelect(place)
-                                true
-                            }
+                            onClick { onSelect(item, place) }
                         }
                     },
             )

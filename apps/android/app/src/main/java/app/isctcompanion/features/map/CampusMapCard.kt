@@ -100,13 +100,15 @@ internal fun CardDetails(
                 CampusMapCardKind.ROOM -> card.buildingName.takeIf { it != card.title }
             },
             card.levelName,
-            campusName(card.campus),
+            card.campusName,
         )
         Text(
             subtitle.joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted,
         )
-        if (card.noFloorPlans) {
+        if (card.roomUnplaced) {
+            Text(t("campusMap.notOnFloorPlans"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+        } else if (card.noFloorPlans) {
             Text(t("campusMap.noFloorPlans"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
         }
         Actions(card, openInMaps, select, photos, takePhoto)

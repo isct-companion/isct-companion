@@ -515,6 +515,10 @@ contract!(Settings {
     /// Which maps app the campus map's "Open in Maps" links open in; absent
     /// reads as `apple`. Per device: what is installed differs.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"apple\" | \"google\""))] pub maps_app: Option<String>,
+    /// How a room picked by name (a course's room, a search result) opens
+    /// on the campus map: the flat floor or the building overview; absent
+    /// reads as `flat`. Follows the user to every phone.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"flat\" | \"overview\""))] pub campus_map_room_view: Option<String>,
     pub notifications: Notifications, pub cloud: CloudSettings,
     pub(crate) subscription_refresh: SubscriptionRefreshSettings,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub customization: Option<Customization>,

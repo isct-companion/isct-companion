@@ -99,7 +99,11 @@ pub(crate) fn sanitize_setting(row: &mut Value) {
             value.retain(|key, _| {
                 matches!(
                     key.as_str(),
-                    "departmentId" | "notifications" | "customization" | "theme"
+                    "departmentId"
+                        | "notifications"
+                        | "customization"
+                        | "theme"
+                        | "campusMapRoomView"
                 )
             });
             if let Some(notifications) = value

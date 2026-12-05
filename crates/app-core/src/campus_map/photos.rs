@@ -1,4 +1,4 @@
-//! Photos of a building whose map data is not marked complete, sent to the
+//! Building floor photos sent to the
 //! maintainers' private inbox (`https://isctcomp.app/api/floor-photos`, the
 //! Homepage repository's `functions/_lib/floor-photo.ts`). Nothing sent is
 //! shown to anyone; the photos are material for refining the map, and the

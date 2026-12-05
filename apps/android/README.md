@@ -80,10 +80,10 @@ UniFFI checks signatures when the library loads.
   window size (iOS moves it to the leading edge in a wide one), and a card
   folds to its header, its one other stop; the position button follows the
   person until they move the map, with no heading mode.
-- Course rooms and search results open their floor plan. The overview button
+- A room picked by name (a course's room, a search result) opens in the view chosen in Settings → Map: its floor plan by default, or the overview. The overview button
   shows the whole building with the selected floor’s rooms and walls visible, including underground levels, street level and
   entrance floors. The picker changes floors in place. A tap on the active floor picks its room;
-  closing the overview keeps that room in the flat map. Leaving a building clears its selection; ordinary entry starts on
+  the room picked stays highlighted either way the overview is switched. Leaving a building clears its selection; ordinary entry starts on
   the new building's street level.
 - Logins stay on the device (Keystore); there is no iCloud Keychain to share
   them with the desktop app.
