@@ -1,6 +1,5 @@
 //! Draw the floor and the current place from the page selection.
 use super::*;
-use crate::campus_map::CampusMapAmenityTone;
 
 impl Page {
     pub(in crate::campus_map) fn render(&self, page: u64) -> CampusMapScene {
@@ -24,27 +23,13 @@ impl Page {
             let interior = self.interior_layers(&record.id);
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
-                    // Native label collision gives the first label its space.
-                    let mut labels: Vec<_> = self
-                        .room_marks(&record.id)
-                        .chain(self.amenity_marks(&record.id))
-                        .collect();
-                    labels.sort_by_key(|mark| match mark.kind {
-                        CampusMapMarkKind::Room {
-                            highlighted: true, ..
-                        } => 0,
-                        CampusMapMarkKind::Amenity { tone, .. } => match tone {
-                            CampusMapAmenityTone::Aed => 1,
-                            CampusMapAmenityTone::Restroom => 2,
-                            CampusMapAmenityTone::Stay => 3,
-                            CampusMapAmenityTone::Passage => 5,
-                        },
-                        _ => 4, // Ordinary room labels precede passage icons.
-                    });
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
                         layers: interior,
-                        labels,
+                        labels: self
+                            .room_marks(&record.id)
+                            .chain(self.amenity_marks(&record.id))
+                            .collect(),
                     });
                 }
             } else {

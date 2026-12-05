@@ -56,7 +56,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             coords[i * 2 + 1] = y(mark.point)
         }
     }
-    data class Label(val mark: CampusMapMark, val box: RectF, val baseline: Float)
+    class Label(val index: Int, val box: RectF, val baseline: Float)
 
     private fun path(polygons: List<CampusMapPolygon>, lines: List<List<CampusMapPoint>>) = Path().apply {
         fillType = Path.FillType.EVEN_ODD
@@ -83,12 +83,12 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
         return Layout(matrix, scale, labelBounds(matrix, viewport, density, fontPx))
     }
 
-    private fun labelBounds(matrix: Matrix, viewport: RectF, density: Float, fontPx: Float): Map<String, Label> {
+    private fun labelBounds(matrix: Matrix, viewport: RectF, density: Float, fontPx: Float): List<Label> {
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = fontPx }
         val metrics = text.fontMetrics
         val coords = labelCenters.copyOf()
         matrix.mapPoints(coords)
-        val candidates = mutableMapOf<String, Label>()
+        val visible = mutableListOf<Label>()
         for ((i, mark) in labels.withIndex()) {
             val x = coords[2 * i]
             val y = coords[2 * i + 1]
@@ -105,28 +105,21 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
                 }
                 else -> continue
             }
-            candidates[mark.id] = Label(mark, box, baseline)
+            visible.add(Label(i, box, baseline))
         }
-        return candidates
+        return visible
     }
 
-    inner class Layout(private val matrix: Matrix, private val scale: Float, private val candidates: Map<String, Label>) {
-        fun select(selection: Selection): Projected {
-            val visible = mutableListOf<Label>()
-            // Core orders selected rooms first. Changing priority can also uncover a neighbour.
-            for (mark in selection.labels) {
-                val candidate = candidates[mark.id] ?: continue
-                if (visible.none { RectF.intersects(it.box, candidate.box) }) {
-                    visible.add(if (mark == candidate.mark) candidate else candidate.copy(mark = mark))
-                }
-            }
-            return Projected(matrix, scale, visible, selection.highlight)
-        }
+    inner class Layout(private val matrix: Matrix, private val scale: Float, private val labels: List<Label>) {
+        fun select(selection: Selection) = Projected(matrix, scale, labels, selection)
     }
 
-    inner class Projected(private val matrix: Matrix, private val scale: Float, val labels: List<Label>, private val highlight: Ink?) {
+    inner class Projected(private val matrix: Matrix, private val scale: Float, val labels: List<Label>, private val selection: Selection) {
+        // For this floor and data hash the anchors stay in export order across room selections.
+        fun mark(label: Label) = selection.labels[label.index]
+
         fun hit(x: Float, y: Float, onFloor: Boolean): CampusMapStackHit? {
-            val mark = labels.firstOrNull { it.box.contains(x, y) }?.mark
+            val mark = labels.lastOrNull { it.box.contains(x, y) }?.let(::mark)
             when (val kind = mark?.kind) {
                 is CampusMapMarkKind.Room -> return CampusMapStackHit.Label(kind.unitId)
                 is CampusMapMarkKind.Amenity -> return CampusMapStackHit.Amenity
@@ -172,7 +165,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
                 canvas.drawPath(group.path, ink)
             }
             groups.forEach(::drawGroup)
-            highlight?.let(::drawGroup)
+            selection.highlight?.let(::drawGroup)
             canvas.restoreToCount(saved)
             drawBorder()
 
@@ -181,7 +174,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             ink.textSize = fontPx
             ink.textAlign = Paint.Align.CENTER
             for (label in labels) {
-                when (val kind = label.mark.kind) {
+                when (val kind = mark(label).kind) {
                     is CampusMapMarkKind.Room -> {
                         ink.color = colors.surface.copy(alpha = 0.85f).toArgb()
                         canvas.drawRect(label.box, ink)

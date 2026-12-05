@@ -223,7 +223,8 @@ internal class FloorPainter(private val view: MapView) {
         if (scene !== source || item.hash != source.dataHash || item.level != source.levelId) return false
         if (!source.stacked) return true
         val drawn = drawnStack ?: return false
-        return drawn.matches(source) && drawn.plan?.labels.orEmpty().any { it.mark == item.mark }
+        val plan = drawn.plan ?: return false
+        return drawn.matches(source) && plan.labels.any { plan.mark(it) == item.mark }
     }
 
     /** MapLibre's compass and attribution button sit clear of the page's

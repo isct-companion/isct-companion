@@ -258,7 +258,7 @@ pub enum CampusMapMarkKind {
     },
     /// An amenity's icon. `key` is stable lowercase (`restroom-male`):
     /// shells name the icon and the spoken name after it. `tone` colours
-    /// its badge and decides which marks give way first as the map zooms out.
+    /// its badge.
     Amenity {
         key: String,
         tone: CampusMapAmenityTone,
@@ -275,8 +275,7 @@ pub enum CampusMapMarkKind {
 }
 
 /// The class of an amenity, which colours its badge (slotledger
-/// `approach/campus-map-icons`). Listed most important first: as marks
-/// collide, a later tone gives way to an earlier one.
+/// `approach/campus-map-icons`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CampusMapAmenityTone {
@@ -397,7 +396,7 @@ pub struct CampusMapScene {
     pub data_hash: String,
     /// Bottom to top: the footprints, then the floor shown, if any.
     pub layers: Vec<CampusMapLayer>,
-    /// Bottom to top. Shell map APIs resolve collisions between these marks.
+    /// Campus marks, in drawing order from bottom to top.
     pub marks: Vec<CampusMapMark>,
     /// The focused building's floors, top floor first; empty when no floor
     /// is shown.

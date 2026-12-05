@@ -118,7 +118,7 @@ final class StackFloorPlan {
     /// Invert the displayed floor plane, including its height and perspective.
     func hit(_ at: CGPoint, in parent: CALayer, onFloor: Bool) -> CampusMapStackHit? {
         guard !layer.isHidden else { return nil }
-        for (mark, visual, _) in labels where !visual.isHidden && visual.frame.contains(at) {
+        for (mark, visual, _) in labels.reversed() where !visual.isHidden && visual.frame.contains(at) {
             if case let .room(id, _, _) = mark.kind {
                 return .label(unitId: id)
             }
@@ -159,15 +159,11 @@ final class StackFloorPlan {
         layer.transform = m
         layer.isHidden = false
         labelLayer.isHidden = false
-        var occupied: [CGRect] = []
         for (mark, visual, spoken) in labels {
             visual.isHidden = true
-            guard let center = sight.at(mark.point, height: height) else { continue }
+            guard let center = sight.at(mark.point, height: height), visible.contains(center) else { continue }
             visual.position = center
-            let box = visual.frame.insetBy(dx: -1, dy: -1)
-            guard visible.contains(center), !occupied.contains(where: { $0.intersects(box) }) else { continue }
             spoken.accessibilityFrameInContainerSpace = visual.frame
-            occupied.append(box)
             visual.isHidden = false
         }
         let scale = hypot(b.x - a.x, b.y - a.y) / size.width

@@ -69,9 +69,7 @@ final class FloorMark: NSObject, MKAnnotation {
     }
 }
 
-/// MapKit drops colliding marks as the map zooms out, building names first;
-/// highlighted rooms and entrances remain visible. A room mark selects its room; an entrance mark
-/// is 44 pt to touch around its 28 pt badge.
+/// Marks stay at their published anchors. Entrances have a 44 pt touch target.
 final class FloorMarkView: MKAnnotationView {
     static let reuse = "floor-mark"
     private static let touchSide: CGFloat = 44
@@ -80,7 +78,7 @@ final class FloorMarkView: MKAnnotationView {
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        collisionMode = .rectangle
+        displayPriority = .required
         canShowCallout = false
         isAccessibilityElement = true
         addSubview(label)
@@ -108,7 +106,6 @@ final class FloorMarkView: MKAnnotationView {
             label.sizeToFit()
             frame.size = label.bounds.size
             label.frame.origin = .zero
-            displayPriority = highlighted ? .required : .defaultLow
             zPriority = highlighted ? .max : .defaultUnselected
             accessibilityLabel = name
             accessibilityTraits = highlighted ? [.button, .selected] : .button
@@ -127,22 +124,16 @@ final class FloorMarkView: MKAnnotationView {
             label.sizeToFit()
             frame.size = label.bounds.size
             label.frame.origin = .zero
-            displayPriority = MKFeatureDisplayPriority(rawValue: 200)
             zPriority = .defaultUnselected
             accessibilityLabel = name
             accessibilityTraits = .button
         case let .amenity(key, tone):
-            // A white glyph on a badge of its class's colour; stairs and
-            // elevators are smaller and give way first, under room labels.
-            let passage = tone == .passage
             showIcon(icons.amenity(key, tone: tone, traits: traits))
-            displayPriority = Self.priority(for: tone)
-            zPriority = passage ? .min : .defaultUnselected
+            zPriority = .defaultUnselected
             accessibilityLabel = t("campusMap.amenity.\(key)")
             accessibilityTraits = .image
         case let .entrance(_, name, selected):
             showIcon(icons.entrance(selected: selected, traits: traits), touchSide: Self.touchSide)
-            displayPriority = .required
             zPriority = selected ? .max : .defaultSelected
             accessibilityLabel = name ?? t("campusMap.entrance")
             accessibilityTraits = selected ? [.button, .selected] : .button
@@ -158,16 +149,6 @@ final class FloorMarkView: MKAnnotationView {
         badge.frame = bounds
     }
 
-    /// Core lists tones most important first; MapKit keeps the higher one.
-    private static func priority(for tone: CampusMapAmenityTone) -> MKFeatureDisplayPriority {
-        switch tone {
-        case .aed: .defaultHigh
-        case .restroom: MKFeatureDisplayPriority(rawValue: 700)
-        case .stay: MKFeatureDisplayPriority(rawValue: 650)
-        // Under the room labels (250), over the building names (200).
-        case .passage: MKFeatureDisplayPriority(rawValue: 240)
-        }
-    }
 }
 
 extension CampusMapPolygon {

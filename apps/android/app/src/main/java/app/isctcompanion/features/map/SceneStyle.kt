@@ -25,7 +25,7 @@ import kotlin.math.pow
 
 /** Core's scene as the content of one loaded MapLibre style: every role has
  * one GeoJSON source and its style layers (line widths in metres), and the
- * marks one more, placed by MapLibre's own symbol collision. A source is
+ * marks one more, anchored at Core's coordinates. A source is
  * rewritten only when the ids of Core's layers in it change, so unchanged
  * geometry stays as it is when another part of the scene changes. The
  * features carry only Core's coordinates and ids. */
@@ -67,14 +67,14 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
         style.addLayer(fill(CampusMapLayerRole.HIGHLIGHT, palette.accent.copy(alpha = 0.35f).toArgb()))
         style.addLayer(stroke(CampusMapLayerRole.HIGHLIGHT, palette.accent.toArgb(), 2f))
 
-        // MapLibre places the symbols of upper layers first, so the order
-        // is the priority: building names give way to everything, room
-        // labels to amenities, and entrances and the selected room always
-        // show.
+        fun symbols(id: String) = SymbolLayer(id, MARKS).withProperties(
+            PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true),
+            PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
+        )
         val kind = Expression.get("kind")
         val lit = Expression.get("lit")
         style.addLayer(
-            SymbolLayer(BUILDINGS, MARKS)
+            symbols(BUILDINGS)
                 .withFilter(Expression.eq(kind, Expression.literal("building")))
                 .withProperties(
                     PropertyFactory.textField(Expression.get("label")),
@@ -86,7 +86,7 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
                 ),
         )
         style.addLayer(
-            SymbolLayer(LABELS, MARKS)
+            symbols(LABELS)
                 .withFilter(Expression.all(Expression.eq(kind, Expression.literal("room")), Expression.eq(lit, Expression.literal(false))))
                 .withProperties(
                     PropertyFactory.textField(Expression.get("label")),
@@ -96,27 +96,23 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
                 ),
         )
         style.addLayer(
-            SymbolLayer(AMENITIES, MARKS)
+            symbols(AMENITIES)
                 .withFilter(Expression.eq(kind, Expression.literal("amenity")))
                 .withProperties(PropertyFactory.iconImage(Expression.get("icon"))),
         )
         style.addLayer(
-            SymbolLayer(ENTRANCES, MARKS)
+            symbols(ENTRANCES)
                 .withFilter(Expression.eq(kind, Expression.literal("entrance")))
-                .withProperties(
-                    PropertyFactory.iconImage(Expression.get("icon")),
-                    PropertyFactory.iconAllowOverlap(true),
-                ),
+                .withProperties(PropertyFactory.iconImage(Expression.get("icon"))),
         )
         style.addLayer(
-            SymbolLayer(LIT_LABELS, MARKS)
+            symbols(LIT_LABELS)
                 .withFilter(Expression.all(Expression.eq(kind, Expression.literal("room")), Expression.eq(lit, Expression.literal(true))))
                 .withProperties(
                     PropertyFactory.textField(Expression.get("label")),
                     PropertyFactory.textFont(arrayOf(FONT_BOLD)),
                     PropertyFactory.textSize(13f),
                     PropertyFactory.textColor(palette.accent.toArgb()),
-                    PropertyFactory.textAllowOverlap(true),
                 ),
         )
     }

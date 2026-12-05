@@ -141,9 +141,11 @@ fun FloorMapView(
         StackDrawing(picture, icons, painter::didDraw)
         if (current != null) {
             val spoken = if (current.stacked) {
-                painter.drawnStack?.takeIf { it.matches(current) }?.plan?.labels.orEmpty().map {
-                    PlacedMark(current.dataHash, current.levelId, it.mark, it.box.centerX().toInt(), it.box.centerY().toInt())
-                }
+                painter.drawnStack?.takeIf { it.matches(current) }?.plan?.let { plan ->
+                    plan.labels.map { label ->
+                        PlacedMark(current.dataHash, current.levelId, plan.mark(label), label.box.centerX().toInt(), label.box.centerY().toInt())
+                    }
+                }.orEmpty()
             } else placed.filter { it.hash == current.dataHash && it.level == current.levelId }
             SpokenMarks(spoken) { item, place ->
                 val active = painter.canActivate(item, current)
