@@ -239,10 +239,10 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
                 SchoolAuthProfile.TOKYO_TECH, tokyoTech, model.credentials?.tokyoTech, model.sessions?.tokyoTech,
                 model.syncSource("kyomu")?.lastUpdated,
             ) { open(SettingsPage.Account(SchoolAuthProfile.TOKYO_TECH)) }
-            RowDivider(inset = ICON_ROW_INSET)
-            CampusWifiRow()
         }
         Card(Modifier.padding(top = Theme.space8)) {
+            CampusWifiRow()
+            RowDivider(inset = ICON_ROW_INSET)
             NavRow(
                 t("common.notifications"), ReminderLeads.summary(model.preferences?.notifications),
                 Icons.Rounded.Notifications, Theme.colors.danger,
