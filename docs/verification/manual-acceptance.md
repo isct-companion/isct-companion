@@ -2,8 +2,8 @@
 
 # Manual acceptance
 
-Behaviour that CI cannot reach, written to be executed by a person or by an
-agent driving the real GUI. The source of truth is
+Persistent risks with serious consequences that ordinary use can miss and
+automated tests cannot reliably expose. The source of truth is
 [`manual-checks.yaml`](manual-checks.yaml); this file is rendered from it.
 
 ```sh
@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 173 checks must be re-run before the next release.**
+**5 of 171 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**168 checks have never been run or could not be run:**
+**166 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -55,8 +55,6 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-NARROW-WINDOW` — never verified
 - `DESKTOP-PAGE-OVERLAYS` — never verified
 - `DESKTOP-WINDOWS-SNAP-LAYOUT` — never verified
-- `DESKTOP-CAMPUS-WIFI` — never verified
-- `MOBILE-CAMPUS-WIFI-ROUTING` — never verified
 - `DESKTOP-CAMPUS-PRINTER-QUEUE` — never verified
 - `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` — never verified
 - `DESKTOP-ABOUT-PAGE` — never verified
@@ -231,8 +229,6 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
 | `DESKTOP-WINDOWS-SNAP-LAYOUT` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src-tauri/src/lib.rs |
-| `DESKTOP-CAMPUS-WIFI` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src-tauri/src/plugins/campus_wifi.rs<br>crates/app-core/src/campus_wifi.rs<br>crates/app-core/src/campus_wifi/apple.rs |
-| `MOBILE-CAMPUS-WIFI-ROUTING` | native | 理工学系 1年生・初学期 | —<br>not run | crates/app-core/src/campus_wifi.rs<br>crates/app-core/src/campus_wifi/apple.rs<br>crates/app-ffi/src/campus_wifi.rs<br>apps/ios/IsctCompanion/Core/CampusWifi.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/CampusWifi.kt |
 | `DESKTOP-CAMPUS-PRINTER-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | crates/adpt-printer/src/cups.rs<br>crates/app-core/src/campus_printer/mod.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/cups.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/mod.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx |
 | `DESKTOP-CAMPUS-PRINTER-WINDOWS-QUEUE` | desktop | 修士課程 1年・前期課程 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs<br>apps/desktop/src/pages/tools/CampusPrinter.tsx<br>crates/app-core/src/campus_printer/mod.rs<br>crates/app-core/src/campus_printer/ipp.rs<br>crates/app-core/src/campus_printer/ipp/attributes.rs |
 | `DESKTOP-ABOUT-PAGE` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/about/AboutPage.tsx<br>apps/desktop/src/app/App.tsx |
@@ -2571,95 +2567,6 @@ content, which no automated suite has.
 - `apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx`
 - `apps/desktop/src/features/lms/LmsReader.tsx`
 - `apps/desktop/src-tauri/src/lib.rs`
-
-**Last recorded** never run
-
-### Campus Wi-Fi join from the app (`DESKTOP-CAMPUS-WIFI`)
-
-**Area** desktop · **Persona** 理工学系 1年生・初学期 · **Result** —
-
-> Not verified: never verified
-
-**Preconditions**
-
-A desktop build on campus with the campus network in range.
-
-**Steps**
-
-1. Open Tools → Campus Wi-Fi and connect.
-   - *Why:* The join goes through OS-level WPA configuration, which has no
-     in-process substitute.
-2. Compare the reported state and address ranges with the NOC guide.
-   - *Why:* The ranges are hard-coded; a mismatch means the app would offer the
-     connection on a network it cannot reach.
-
-**Where to look**
-
-The Tools → Campus Wi-Fi state, the OS network list, and the NOC
-guide's published ranges.
-
-**Expected**
-
-The join succeeds, the state reflects the connection, and the ranges
-match the NOC guide.
-
-**Why this is manual**
-
-Requires the campus network and OS-level wireless configuration.
-
-**Covers**
-
-- `apps/desktop/src-tauri/src/plugins/campus_wifi.rs`
-- `crates/app-core/src/campus_wifi.rs`
-- `crates/app-core/src/campus_wifi/apple.rs`
-
-**Last recorded** never run
-
-### Campus portal signs in over an unvalidated Wi-Fi connection (`MOBILE-CAMPUS-WIFI-ROUTING`)
-
-**Area** native · **Persona** 理工学系 1年生・初学期 · **Result** —
-
-> Not verified: never verified
-
-**Preconditions**
-
-An iPhone and an Android phone on campus with cellular data enabled,
-a saved Tokyo Tech account and an expired ScienceTokyo portal session.
-
-**Steps**
-
-1. On each phone join ScienceTokyo in system settings. Leave its portal
-   unsigned, keep cellular data on and tap Sign in to campus Wi-Fi on
-   the app’s main Settings screen.
-   - *Why:* The default internet route may stay on cellular until the campus
-     network grants access. Both the DNS lookup and login must use Wi-Fi.
-2. After the app reports success, disable cellular data, load a fresh
-   external web page and tap the same action again.
-   - *Why:* A fresh page on Wi-Fi alone confirms the grant independently of the
-     app's probe. A second tap should recognize the existing grant.
-
-**Where to look**
-
-The result notice on each phone, its selected Wi-Fi in system settings
-and the browser with cellular data off.
-
-**Expected**
-
-Both phones remain on ScienceTokyo, reach the internet over Wi-Fi
-and report that they are already online on the second tap.
-
-**Why this is manual**
-
-The campus access point grants access per device, and its interaction
-with the cellular route requires physical phones and real credentials.
-
-**Covers**
-
-- `crates/app-core/src/campus_wifi.rs`
-- `crates/app-core/src/campus_wifi/apple.rs`
-- `crates/app-ffi/src/campus_wifi.rs`
-- `apps/ios/IsctCompanion/Core/CampusWifi.swift`
-- `apps/android/app/src/main/java/app/isctcompanion/core/CampusWifi.kt`
 
 **Last recorded** never run
 

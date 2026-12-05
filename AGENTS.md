@@ -136,17 +136,15 @@ Then decide whether the behaviour belongs in a test at all:
 
 - Automatable and cheap to run every commit: put it in `apps/desktop/tests/unit`
   or `apps/desktop/tests/e2e`.
-- A lasting product risk that needs real credentials, a consent screen,
-  hardware, a signed bundle or a native shell: add a check to
-  `docs/verification/manual-checks.yaml`, not a test. Each check names a
-  persona, states why each step exists, says where to observe the result, and
-  justifies in `why_manual` why automation cannot reach it. Run
+- Reserve `docs/verification/manual-checks.yaml` for persistent failures with
+  serious consequences that ordinary use can miss and automated tests cannot
+  reliably expose. In `why_manual`, explain all three. Name the persona, the
+  reason for each step and where to observe the outcome. Run
   `yarn verify:manual stale` to see which checks a change invalidated.
-- A newly added feature working at all (it opens, it shows, a tap does what it
-  should): no check and no e2e script. The person tries new features
-  themselves; manual checks are only for lasting product risks the suites
-  cannot reach. Logic behind the screen still gets its test at the layer that
-  owns it, usually Core.
+- Try visible, low-impact behaviour once during development, even when it
+  requires a real device, account or campus network. Leave it out of the
+  manual checklist and e2e suite. Test domain logic at its owning layer when
+  it protects a distinct failure.
 
 One-time migration, refactor cutover, and upgrade acceptance checks do not enter
 the long-lasting manual checklist. Remind the user to perform them in the
