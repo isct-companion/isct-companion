@@ -61,9 +61,9 @@ struct SettingsScreen: View {
                     NavigationLink(value: SettingsRoute.account(.tokyoTech)) {
                         accountRow(.tokyoTech, t("settings.main.tokyoTechFormer"), model.syncSource("kyomu")?.lastUpdated)
                     }
-                    CampusWifiRow()
                 }
                 Section {
+                    CampusWifiRow()
                     NavigationLink(value: SettingsRoute.notifications) {
                         row(t("common.notifications"), notificationSummary, icon: "bell.fill", tint: Theme.danger)
                     }

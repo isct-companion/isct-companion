@@ -2629,8 +2629,8 @@ a saved Tokyo Tech account and an expired ScienceTokyo portal session.
 **Steps**
 
 1. On each phone join ScienceTokyo in system settings. Leave its portal
-   unsigned, keep cellular data on and tap Sign in to campus Wi-Fi in
-   the app's Settings → School accounts.
+   unsigned, keep cellular data on and tap Sign in to campus Wi-Fi on
+   the app’s main Settings screen.
    - *Why:* The default internet route may stay on cellular until the campus
      network grants access. Both the DNS lookup and login must use Wi-Fi.
 2. After the app reports success, disable cellular data, load a fresh
