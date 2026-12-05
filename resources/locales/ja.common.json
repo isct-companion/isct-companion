@@ -15,6 +15,7 @@
   "common.close": "閉じる",
   "common.connectSchoolAccounts": "学校アカウントを接続",
   "common.couldNotStart": "起動できませんでした",
+  "common.countMore": "ほか{{count}}件",
   "common.courses": "授業",
   "common.coursesOnly": "授業のみ",
   "common.coursesWeeklyEvents": "授業＋定例の予定",

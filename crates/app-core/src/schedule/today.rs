@@ -180,6 +180,8 @@ pub struct TodayView {
     /// Grades and materials that changed recently and are still unopened,
     /// in every phase and even when `class_materials` shows them too.
     pub recent: Vec<RecentItem>,
+    /// Remaining unopened items, in the same order, for inline expansion.
+    pub more_recent: Vec<RecentItem>,
     /// When the phase or hero changes next; shells re-query then.
     pub next_boundary: Option<String>,
 }
@@ -461,6 +463,7 @@ pub(crate) fn today_view(
             .is_some_and(|due| due < limit)
     };
 
+    let mut items = unseen(workspace, now, &date).into_iter().map(|row| row.item);
     let mut view = TodayView {
         date: date.clone(),
         term,
@@ -476,10 +479,10 @@ pub(crate) fn today_view(
         class_materials: Vec::new(),
         class_assignments: Vec::new(),
         deadline_hero: None,
-        recent: Vec::new(),
+        recent: items.by_ref().take(RECENT_ITEMS).collect(),
+        more_recent: items.collect(),
         next_boundary: None,
     };
-    view.recent = recent(workspace, now, &date);
     match phase {
         TodayPhase::BeforeClasses | TodayPhase::BetweenClasses => {}
         TodayPhase::InClass => {
@@ -550,16 +553,6 @@ pub(crate) fn today_view(
         .min()
         .map(|at| at.to_rfc3339());
     Ok(view)
-}
-
-/// Grades and materials changed within the last few days, newest first.
-/// One opened since its last change (`recentSeen`) is no longer new.
-fn recent(workspace: &Value, now: DateTime<FixedOffset>, date: &str) -> Vec<RecentItem> {
-    unseen(workspace, now, date)
-        .into_iter()
-        .take(RECENT_ITEMS)
-        .map(|unseen| unseen.item)
-        .collect()
 }
 
 /// Every item that is new now, past the few Today shows: read all marks

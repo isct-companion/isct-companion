@@ -15,6 +15,7 @@
   "common.close": "关闭",
   "common.connectSchoolAccounts": "连接学校账号",
   "common.couldNotStart": "无法启动",
+  "common.countMore": "还有 {{count}} 项",
   "common.courses": "课程",
   "common.coursesOnly": "仅课程",
   "common.coursesWeeklyEvents": "课程＋固定日程",

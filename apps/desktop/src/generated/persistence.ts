@@ -2344,6 +2344,10 @@ export type TodayView = {
    */
   recent: Array<RecentItem>;
   /**
+   * Remaining unopened items, in the same order, for inline expansion.
+   */
+  moreRecent: Array<RecentItem>;
+  /**
    * When the phase or hero changes next; shells re-query then.
    */
   nextBoundary: string | null;
