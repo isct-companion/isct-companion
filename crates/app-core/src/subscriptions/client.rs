@@ -360,9 +360,9 @@ impl SubscriptionClient {
             .validate(|raw| validate_class_schedules(raw, year))
     }
 
-    /// The campus map of format 2: its `.gz` bytes, checked against the
+    /// The campus map of format 3: its `.gz` bytes, checked against the
     /// index hash (which covers those bytes) and unpacked and parsed before
-    /// anything is stored. An index without format 2, a bad hash or a file
+    /// anything is stored. An index without format 3, a bad hash or a file
     /// of another format fails the read and keeps the stored copy.
     #[cfg(feature = "campus-map")]
     pub(crate) async fn fetch_campus_map(
@@ -374,8 +374,8 @@ impl SubscriptionClient {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
         let source = index
             .campus_map
-            .get(crate::campus_map::FORMAT_KEY)
-            .ok_or("the campus map of format 2 is not published in this index")?;
+            .get(&crate::campus_map::FORMAT_VERSION.to_string())
+            .ok_or("the required campus map format is not published in this index")?;
         let url = source_url(&base, source)?;
         if known_hash == Some(source.hash.as_str()) {
             return Ok(ReferenceFetch::from_source(url, source, None));

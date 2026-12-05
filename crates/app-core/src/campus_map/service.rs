@@ -51,17 +51,20 @@ impl CampusMapService {
         Ok(Some(map))
     }
 
-    /// The content language names read in, and the maps app the card's
-    /// links open in.
+    /// The content language names read in, the maps app the card's links
+    /// open in, and the view a room picked by name opens in (the flat map
+    /// unless the person chose the overview).
     fn preferences(&self) -> Result<page::Preferences, CampusMapError> {
         let workspace = self.store.load_fields(&[])?;
+        let setting = |key: &str| {
+            workspace
+                .pointer(&format!("/settings/{key}"))
+                .and_then(serde_json::Value::as_str)
+        };
         Ok(page::Preferences {
             language: ContentLanguage::of(&workspace),
-            maps: map::MapsApp::from_setting(
-                workspace
-                    .pointer("/settings/mapsApp")
-                    .and_then(serde_json::Value::as_str),
-            ),
+            maps: map::MapsApp::from_setting(setting("mapsApp")),
+            rooms_in_overview: setting("campusMapRoomView") == Some("overview"),
         })
     }
 

@@ -15,7 +15,9 @@ pub(super) fn settings_parts(settings: &Value) -> (Value, Value, Value) {
         },
         "customization": settings.get("customization"),
         // The background theme follows the user to every device.
-        "theme": settings.get("theme")
+        "theme": settings.get("theme"),
+        // How a room picked by name shows on the campus map, on every phone.
+        "campusMapRoomView": settings.get("campusMapRoomView")
     });
     let device = json!({
         "lmsBilingualFilter": settings.get("lmsBilingualFilter"),
@@ -72,6 +74,7 @@ const PREFERENCE_CHOICES: &[(&str, &[&str])] = &[
     ("/closeWindow", &["ask", "quit", "background"]),
     ("/contentLanguage", &["auto", "ja", "en"]),
     ("/mapsApp", &["apple", "google"]),
+    ("/campusMapRoomView", &["flat", "overview"]),
     (
         "/notifications/localPermission",
         &["default", "denied", "granted"],

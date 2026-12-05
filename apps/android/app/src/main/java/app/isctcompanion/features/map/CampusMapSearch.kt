@@ -40,12 +40,6 @@ import app.isctcompanion.core.CampusMapSearchResult
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 
-@Composable
-internal fun campusName(campus: String): String = when (campus) {
-    "suzukakedai" -> t("campusMap.suzukakedai")
-    else -> t("campusMap.ookayama")
-}
-
 /** A capsule floating over the map, as iOS draws it: no inner field box. */
 @Composable
 internal fun SearchBar(
@@ -126,7 +120,7 @@ private fun SearchRow(result: CampusMapSearchResult, pick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(Theme.space1, Alignment.CenterVertically),
     ) {
         Text(result.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
-        val details = listOfNotNull(result.buildingName.takeIf { it != result.title }, result.levelName, campusName(result.campus))
+        val details = listOfNotNull(result.buildingName.takeIf { it != result.title }, result.levelName, result.campusName)
         Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
         if (result.noFloorPlan) {
             Text(t("campusMap.notOnFloorPlans"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.warn)
