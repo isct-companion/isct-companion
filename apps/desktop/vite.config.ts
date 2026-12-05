@@ -72,6 +72,9 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     define: {
+      "import.meta.env.ISCT_DEV_BUILD": JSON.stringify(
+        command === "serve" || process.env.TAURI_ENV_DEBUG === "true",
+      ),
       "import.meta.env.ISCT_INTERACTION_TRACE": JSON.stringify(trace),
       "import.meta.env.ISCT_CAMPUS_VPN": JSON.stringify(hasCampusVpn(target)),
       "import.meta.env.ISCT_TARGET_OS": JSON.stringify(targetOs(target)),

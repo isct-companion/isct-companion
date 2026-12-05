@@ -367,7 +367,7 @@ export function createTauriDesktopBridge(
       ),
     copyApplicationLogs: () => booleanCommand("copy_application_logs"),
     recordApplicationError: (message) =>
-      result("application_error", { message }),
+      invokeCommand<void>("application_error", { message }),
     installAppUpdate: (version) =>
       invokeCommand<void>("install_app_update", { version }),
     mutateWorkspace: (intent) => result("mutate_workspace", { intent }),

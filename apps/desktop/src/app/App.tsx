@@ -92,6 +92,7 @@ import type {
 } from "../generated/persistence";
 import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
+import { listenForApplicationErrors } from "./application-errors";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
 import type { AcademicProfile, TermId, Workspace } from "../lib/model";
@@ -244,26 +245,7 @@ export function WorkspaceApp() {
     overview.value,
     page === "timetable",
   );
-  useEffect(() => {
-    const report = (message: string) => {
-      void desktopBridge
-        ?.recordApplicationError?.(message)
-        .catch(() => undefined);
-    };
-    const error = (event: ErrorEvent) => report(event.message);
-    const rejection = (event: PromiseRejectionEvent) =>
-      report(
-        event.reason instanceof Error
-          ? event.reason.message
-          : String(event.reason),
-      );
-    window.addEventListener("error", error);
-    window.addEventListener("unhandledrejection", rejection);
-    return () => {
-      window.removeEventListener("error", error);
-      window.removeEventListener("unhandledrejection", rejection);
-    };
-  }, []);
+  useEffect(listenForApplicationErrors, []);
   // Campus VPN reminders come whichever page is open; the system
   // notification is worded in the UI language.
   useEffect(
