@@ -52,6 +52,8 @@ jobs:
               mkdir -p "$root/$(dirname "$path")"
               curl -fsSL --retry 3 --retry-all-errors "$ISCT_DATA_URL/$path" -o "$root/$path"
             done
+      - name: Prepare shared test fixtures
+        run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Run the contracts
         env:
           ISCT_DATA_DIR: ${{ runner.temp }}/isct-data
