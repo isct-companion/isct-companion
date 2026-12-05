@@ -595,15 +595,37 @@ pub fn forum_discussion_links(html: &str, page_url: &Url) -> Vec<Url> {
     links
 }
 
-/// Every post of a discussion page as an `<article>`: the subject as `<h5>`,
-/// the shown date as `<time>`, the body and attachments outside it.
-pub fn forum_posts(html: &str, page_url: &Url) -> String {
+/// The post date Moodle prints (`2026年 4月 13日 10:00`, Japan time) as
+/// RFC 3339.
+fn japanese_post_date(label: &str) -> Option<String> {
+    static DATE: std::sync::LazyLock<Result<Regex, regex::Error>> =
+        std::sync::LazyLock::new(|| {
+            Regex::new(r"(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日.*?(\d{1,2}):(\d{2})")
+        });
+    let parts = DATE.as_ref().ok()?.captures(label)?;
+    let number = |index| parts.get(index)?.as_str().parse::<u32>().ok();
+    let date = chrono::NaiveDate::from_ymd_opt(
+        parts.get(1)?.as_str().parse().ok()?,
+        number(2)?,
+        number(3)?,
+    )?;
+    let time = date.and_hms_opt(number(4)?, number(5)?, 0)?;
+    let jst = chrono::FixedOffset::east_opt(9 * 3600)?;
+    Some(
+        time.and_local_timezone(jst)
+            .single()?
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+    )
+}
+
+/// Read post identity and metadata separately from the teacher's HTML.
+pub fn forum_posts(html: &str, page_url: &Url) -> Vec<super::ForumPost> {
     let page = Html::parse_document(html);
     let writer = Writer {
         base: page_url,
         skip: HashSet::new(),
     };
-    let mut articles = Vec::new();
+    let mut posts = Vec::new();
     for post in page
         .root_element()
         .descendants()
@@ -618,22 +640,18 @@ pub fn forum_posts(html: &str, page_url: &Url) -> String {
         let Some(content) = element_by_id(&page, &format!("post-content-{number}")) else {
             continue;
         };
-        let mut article = String::from("<article id=\"announcement-p");
-        article.push_str(number);
-        article.push_str("\" data-source-url=\"");
-        escape(page_url.as_str(), true, &mut article);
-        article.push_str("\">");
-        if let Some(heading) = select_all(post, "h3").first() {
-            article.push_str("<h5>");
-            escape(&text_of(*heading), false, &mut article);
-            article.push_str("</h5>");
-        }
-        if let Some(time) = select_all(post, "time").first() {
-            article.push_str("<time>");
-            escape(&text_of(*time), false, &mut article);
-            article.push_str("</time>");
-        }
-        article.push_str(&writer.outer(*content));
+        let title = select_all(post, "h3")
+            .first()
+            .map(|h| collapse_whitespace(&text_of(*h)))
+            .unwrap_or_default();
+        let posted_at = select_all(post, "time").first().and_then(|time| {
+            time.value()
+                .attr("datetime")
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|date| date.to_rfc3339())
+                .or_else(|| japanese_post_date(&text_of(*time)))
+        });
+        let mut body_html = writer.outer(*content);
         for link in select_all(post, "a[href]") {
             let inside = link
                 .ancestors()
@@ -644,13 +662,18 @@ pub fn forum_posts(html: &str, page_url: &Url) -> String {
                 .and_then(|raw| page_url.join(raw).ok())
                 .is_some_and(|url| url.path().contains("/pluginfile.php/"));
             if attachment && !inside {
-                article.push_str(&writer.outer(*link));
+                body_html.push_str(&writer.outer(*link));
             }
         }
-        article.push_str("</article>");
-        articles.push(article);
+        posts.push(super::ForumPost {
+            id: format!("announcement-p{number}"),
+            title,
+            source_url: page_url.to_string(),
+            posted_at,
+            body_html,
+        });
     }
-    articles.join("\n")
+    posts
 }
 
 /// One's own work as an assignment or quiz page shows it, in the raw

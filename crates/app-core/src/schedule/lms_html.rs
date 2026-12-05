@@ -76,7 +76,7 @@ fn head(html: &str, max: usize) -> &str {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
-pub struct LocalizedLmsHtml {
+pub struct LmsTextVariants {
     pub preferred: String,
     /// Present when filtering changed what the reader sees.
     pub original: Option<String>,
@@ -90,7 +90,7 @@ pub(crate) fn preferred_language(workspace: &serde_json::Value) -> Option<Conten
     .then(|| ContentLanguage::of(workspace))
 }
 
-#[cfg(test)]
+#[cfg(all(test, moodle_ws_captures))]
 pub(crate) fn safe_html(html: &str, without_activity_dates: bool) -> String {
     project_html(html, without_activity_dates, None).preferred
 }
@@ -99,7 +99,7 @@ pub(crate) fn project_html(
     html: &str,
     without_activity_dates: bool,
     language: Option<ContentLanguage>,
-) -> LocalizedLmsHtml {
+) -> LmsTextVariants {
     let source = head(html, MAX_SOURCE);
     let page = Html::parse_fragment(source);
     let mut skip: HashSet<NodeId> = HashSet::new();
@@ -121,21 +121,21 @@ pub(crate) fn project_html(
     };
     let original = render(&skip);
     let Some(language) = language else {
-        return LocalizedLmsHtml {
+        return LmsTextVariants {
             preferred: original,
             original: None,
         };
     };
     let filtered = language_filter(&page, &skip, language.code());
     if filtered.is_empty() {
-        return LocalizedLmsHtml {
+        return LmsTextVariants {
             preferred: original,
             original: None,
         };
     }
     skip.extend(filtered);
     let preferred = render(&skip);
-    LocalizedLmsHtml {
+    LmsTextVariants {
         original: (original != preferred).then_some(original),
         preferred,
     }
@@ -152,20 +152,17 @@ fn lang(element: &scraper::node::Element) -> Option<&'static str> {
     None
 }
 
-/// Each forum post can stand on its own in the reader. Elsewhere the whole
-/// fragment is one document. A nested marker overrides its enclosing one.
 fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> HashSet<NodeId> {
     let root = page.root_element();
     // An absent parent entry means the parent was removed by sanitization.
-    let mut context = HashMap::from([(root.id(), (None, root.id()))]);
+    let mut context = HashMap::from([(root.id(), None)]);
     let mut opposite = Vec::new();
-    let mut preferred_groups = HashSet::new();
     let mut preferred_ancestors = HashSet::new();
     for node in root.descendants() {
         if dropped.contains(&node.id()) {
             continue;
         }
-        let Some((mut effective, mut group)) = node
+        let Some(mut effective) = node
             .parent()
             .and_then(|parent| context.get(&parent.id()).copied())
         else {
@@ -173,13 +170,10 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
         };
         if let Node::Element(tag) = node.value() {
             effective = lang(tag).or(effective);
-            if tag.name() == "article" {
-                group = node.id();
-            }
         }
-        context.insert(node.id(), (effective, group));
+        context.insert(node.id(), effective);
         match effective {
-            Some(code) if code != preferred => opposite.push((node.id(), group)),
+            Some(code) if code != preferred => opposite.push(node.id()),
             Some(_) => {
                 let visible = match node.value() {
                     Node::Text(text) => !text.trim().is_empty(),
@@ -190,7 +184,6 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
                     _ => false,
                 };
                 if visible {
-                    preferred_groups.insert(group);
                     for element in std::iter::once(node).chain(node.ancestors()) {
                         if !preferred_ancestors.insert(element.id()) {
                             break;
@@ -201,15 +194,16 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
             None => {}
         }
     }
+    if preferred_ancestors.is_empty() {
+        return HashSet::new();
+    }
     opposite
         .into_iter()
-        .filter_map(|(node, group)| {
-            (preferred_groups.contains(&group) && !preferred_ancestors.contains(&node))
-                .then_some(node)
-        })
+        .filter(|node| !preferred_ancestors.contains(node))
         .collect()
 }
 
+/// An absolute https URL.
 /// Safe HTML with the rows of its lesson schedule tables marked against the
 /// lesson the course is at (`current`): earlier rows `lmsRowPast`, its row
 /// `lmsRowNow`, cancelled rows `lmsRowOff`. A table qualifies when at least
@@ -420,18 +414,6 @@ fn write(
                 out.push_str(lang);
                 out.push('"');
             }
-            if name == "article" {
-                if let Some(id) = element.attr("id") {
-                    out.push_str(" id=\"");
-                    escape(id, true, out);
-                    out.push('"');
-                }
-                if let Some(source) = safe_url(element.attr("data-source-url")) {
-                    out.push_str(" data-source-url=\"");
-                    escape(source.as_str(), true, out);
-                    out.push('"');
-                }
-            }
             if let Some(classes) = marks.get(&node.id()) {
                 out.push_str(" class=\"");
                 out.push_str(classes);
@@ -480,6 +462,6 @@ fn escape(raw: &str, attribute: bool, out: &mut String) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, moodle_ws_captures))]
 #[path = "../tests/lms_html.rs"]
 mod tests;

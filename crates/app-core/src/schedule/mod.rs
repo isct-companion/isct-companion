@@ -763,7 +763,7 @@ pub fn query(
                 school,
                 &course_id,
                 parse_timestamp(&now)?,
-            )))
+            )?))
         }
         WorkspaceQuery::AssignmentDetail { assignment_id } => {
             Ok(WorkspaceQueryResult::AssignmentDetail(assignment_detail(
@@ -1150,7 +1150,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         course_content::LessonContent::decl(cfg),
         course_content::LessonItem::decl(cfg),
         course_content::LessonItemKind::decl(cfg),
-        lms_html::LocalizedLmsHtml::decl(cfg),
+        course_content::CoursePost::decl(cfg),
+        lms_html::LmsTextVariants::decl(cfg),
         course_detail::AssignmentAttachment::decl(cfg),
         course_detail::CourseMeeting::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),

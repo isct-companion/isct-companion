@@ -28,10 +28,11 @@ pub const USER_SCHEMA_VERSION: i64 = 3;
 /// in `dataset_state`. Versions 3/4 were used by both sets of changes.
 /// Versions 7/8: the catalog is Isct-Data's (`catalog_files`), with the
 /// subject registry (`subjects`, `subject_codes`).
+/// Versions 9/10 store forum posts separately from the module introduction.
 #[cfg(not(feature = "campus-map"))]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 7;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 9;
 #[cfg(feature = "campus-map")]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 8;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 10;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);
 
 /// `PRAGMA user_version` of a store: its user and school formats, which change
@@ -390,11 +391,11 @@ fn create_school(connection: &Connection) -> Result<(), DataError> {
 }
 
 /// Brings school tables of an older format of this build (1/2 of 1.4.0, 3/4,
-/// 5/6) forward in place, inside the caller's transaction: every school row
+/// 5/6, 7/8) forward in place, inside the caller's transaction: every school row
 /// stays, so an upgrade is not seen even offline or signed out. Returns
 /// `false` for any other format (a newer one, or the other build's).
 ///
-/// Each later format only added tables and columns: `dataset_state`'s change
+/// Earlier schema additions include `dataset_state`'s change
 /// time and due marks (3/4; a store of 3/4 may have either), the tables of
 /// [`ADDED_SCHEMA`], and the campus map's in builds that have it. The sync
 /// records of 教務's course search (`catalog.official`, which no longer

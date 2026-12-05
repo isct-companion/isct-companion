@@ -265,7 +265,7 @@ private fun LessonPage(
         if (lesson.summaryHtml.isNotEmpty()) Surface { HtmlText(lesson.summaryHtml, courseId, originalHtml = lesson.originalSummaryHtml) }
         for (group in groups(lesson.items)) {
             val item = group.first()
-            if (group.size == 1 && item.bodyHtml != null) {
+            if (group.size == 1 && item.hasInlineContent) {
                 InlineItem(item, courseId)
             } else {
                 Card {
@@ -291,12 +291,14 @@ private fun LessonPage(
     }
 }
 
+private val LessonItem.hasInlineContent get() = bodyHtml != null || posts.isNotEmpty()
+
 /** Items in LMS order: text shown in place stands on its own; runs of files
  * and links share one card. */
 private fun groups(items: List<LessonItem>): List<List<LessonItem>> {
     val groups = mutableListOf<MutableList<LessonItem>>()
     for (item in items) {
-        if (groups.isEmpty() || item.bodyHtml != null || groups.last().last().bodyHtml != null) {
+        if (groups.isEmpty() || item.hasInlineContent || groups.last().last().hasInlineContent) {
             groups.add(mutableListOf(item))
         } else {
             groups.last().add(item)
@@ -318,6 +320,15 @@ private fun InlineItem(item: LessonItem, courseId: String) {
             else -> Unit
         }
         item.bodyHtml?.let { HtmlText(it, courseId, originalHtml = item.originalBodyHtml) }
+        for (post in item.posts) {
+            Text(post.title.ifEmpty { t("lms.announcement") }, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
+            Format.date(post.postedAt)?.let { date ->
+                Text("${Format.shownDate(Format.tokyo(date).toLocalDate())} ${Format.time(date)}",
+                    style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+            }
+            HtmlText(post.body.preferred, courseId, originalHtml = post.body.original)
+        }
     }
 }
 

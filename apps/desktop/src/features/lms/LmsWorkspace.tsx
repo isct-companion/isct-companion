@@ -1,5 +1,5 @@
 import { downloadLimit } from "../../lib/course-file-policy";
-import { shownDate } from "../../lib/civil-date";
+import { shownDate, formatTimestamp } from "../../lib/civil-date";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { GuideTip } from "../../components/guide";
@@ -31,7 +31,7 @@ import { detectPlatform } from "../../platform/capabilities";
 import { useClock } from "../../platform/use-clock";
 import type { PageProgress } from "../../platform/sync";
 import { ageText } from "../../lib/sync-text";
-import { announcements, formatLmsDate, contentText, safeUrl } from "./content";
+import { safeUrl } from "./content";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
   useScheduleQueries,
@@ -247,21 +247,32 @@ export function LmsWorkspaceBody({
     () => sections.filter((section) => section.number != null),
     [sections],
   );
+  const searchText = (id: string) => {
+    const text = content?.searchText?.[id];
+    return (
+      (original ? (text?.original ?? text?.preferred) : text?.preferred) ?? ""
+    );
+  };
   const announcementCards = useMemo(
     () =>
       sections.flatMap((section) =>
         section.items.flatMap((item) => {
           const m = materials.get(item.materialId);
           return item.kind === "forum" && m
-            ? announcements(item.bodyHtml ?? undefined).map((post) => ({
-                ...post,
+            ? (item.posts ?? []).map((post) => ({
+                title: post.title || t("lms.announcement"),
+                html:
+                  (original ? post.body.original : null) ?? post.body.preferred,
+                url: post.sourceUrl,
+                postedAt: post.postedAt,
+                postId: post.id,
                 id: `announcement:${m.id}:${post.id}`,
                 section: section.title,
               }))
             : [];
         }),
       ),
-    [sections, materials],
+    [sections, materials, original],
   );
   const announcement = announcementCards.find((post) => post.id === selected);
   const taskView = useScheduleQuery<TaskView>({
@@ -314,25 +325,13 @@ export function LmsWorkspaceBody({
   // Assignments outside any section get one rail entry of their own.
   const otherAssignments = assignmentsIn(content?.otherAssignmentIds ?? []);
   const hasActivities = otherAssignments.length > 0;
-  const searchable = useMemo(
-    () =>
-      new Map([
-        ...sections.flatMap((s) => [
-          [s.summaryHtml, contentText(s.summaryHtml)] as const,
-          ...s.items.map(
-            (item) =>
-              [item.bodyHtml ?? "", contentText(item.bodyHtml ?? "")] as const,
-          ),
-        ]),
-        ...assignments.map((a) => [a.details, contentText(a.details)] as const),
-      ]),
-    [sections, assignments],
-  );
-  const matches = (title: string, html?: string) =>
-    !query.trim() ||
-    `${title} ${html ? searchable.get(html) || contentText(html) : ""}`
-      .toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase());
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = (title: string, id: string) =>
+    !needle ||
+    `${title} ${searchText(id)}`.toLocaleLowerCase().includes(needle);
+  const itemMatches = (item: LessonItem) =>
+    matches(item.title, item.materialId) ||
+    (item.posts ?? []).some((post) => matches(post.title, post.id));
   const reader = useLmsReader({
     data,
     query,
@@ -450,42 +449,46 @@ export function LmsWorkspaceBody({
       />
     );
   };
-  const forumCards = (m: Material) => {
+  const forumCards = (m: Material, intro: string | null) => {
     const posts = announcementCards.filter((post) =>
       post.id.startsWith(`announcement:${m.id}:`),
     );
     return (
       <article className="lmsInlineActivity" key={m.id}>
         <h4>{m.title}</h4>
-        {posts.length ? (
-          posts.map((post) => (
-            <button
-              type="button"
-              className={`lmsAnnouncementCard${selected === post.id ? " selected" : ""}`}
-              key={post.id}
-              onClick={() =>
-                open({
-                  id: post.id,
-                  title: post.title,
-                  kind: "announcement",
-                  url: post.url,
-                })
-              }
-            >
-              <span className="lmsCardType">
-                {formatLmsDate(post.date, data.settings.locale)}
-              </span>
-              <strong>{post.title}</strong>
-              <span className="lmsCardExcerpt">
-                {contentText(post.html)
-                  .trim()
-                  .replace(/\s+/g, " ")
-                  .slice(0, 140)}
-              </span>
-              <LmsIcon name="chevron" className="lmsCardArrow" />
-            </button>
-          ))
-        ) : (
+        {intro && (
+          <RichContent
+            html={intro}
+            files={files}
+            openLink={openLink}
+            folders={linkedFolders}
+          />
+        )}
+        {posts.map((post) => (
+          <button
+            type="button"
+            className={`lmsAnnouncementCard${selected === post.id ? " selected" : ""}`}
+            key={post.id}
+            onClick={() =>
+              open({
+                id: post.id,
+                title: post.title,
+                kind: "announcement",
+                url: post.url,
+              })
+            }
+          >
+            <span className="lmsCardType">
+              {formatTimestamp(post.postedAt, data.settings.locale)}
+            </span>
+            <strong>{post.title}</strong>
+            <span className="lmsCardExcerpt">
+              {searchText(post.postId).slice(0, 140)}
+            </span>
+            <LmsIcon name="chevron" className="lmsCardArrow" />
+          </button>
+        ))}
+        {!posts.length && !intro && (
           <p className="lmsQuiet">
             {t("lms.noAnnouncementsYet")}{" "}
             {safeUrl(m.url) && (
@@ -561,8 +564,8 @@ export function LmsWorkspaceBody({
     const id = `section:${section.id}`;
     const items = section.items;
     if (
-      !matches(section.title, section.summaryHtml) &&
-      !items.some((item) => matches(item.title, item.bodyHtml ?? undefined))
+      !matches(section.title, `section:${section.section}`) &&
+      !items.some(itemMatches)
     )
       return null;
     const lesson = section.number != null ? section : undefined;
@@ -622,8 +625,8 @@ export function LmsWorkspaceBody({
               items.filter(
                 (item) =>
                   !query ||
-                  matches(item.title, item.bodyHtml ?? undefined) ||
-                  matches(section.title, section.summaryHtml),
+                  itemMatches(item) ||
+                  matches(section.title, `section:${section.section}`),
               ),
             ).map((item) => {
               if (Array.isArray(item))
@@ -641,7 +644,8 @@ export function LmsWorkspaceBody({
                   </div>
                 );
               const m = materials.get(item.materialId);
-              if (item.kind === "forum") return m ? forumCards(m) : null;
+              if (item.kind === "forum")
+                return m ? forumCards(m, item.bodyHtml) : null;
               if (
                 item.bodyHtml &&
                 (item.kind === "page" || item.kind === "label")
@@ -994,7 +998,7 @@ export function LmsWorkspaceBody({
                     {/* Only assignments outside any section; the rest sit in their lesson. */}
                     {(() => {
                       const loose = otherAssignments.filter((a) =>
-                        matches(a.title, a.details),
+                        matches(a.title, a.id),
                       );
                       return loose.length ? (
                         <section

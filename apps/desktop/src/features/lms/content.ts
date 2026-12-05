@@ -1,4 +1,3 @@
-import { formatTimestamp } from "../../lib/civil-date";
 import { extension, fileFamily, previewKind } from "../../lib/file-types";
 import { t } from "../../i18n";
 /** Render a bounded, inert subset of teacher HTML. No scripts, forms or styles. */
@@ -197,56 +196,4 @@ export function safeUrl(raw?: string | null): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-export function contentText(html?: string): string {
-  if (!html) return "";
-  const body = new DOMParser().parseFromString(
-    html.slice(0, 100000),
-    "text/html",
-  ).body;
-  body
-    .querySelectorAll("script,style,iframe,object,embed,form")
-    .forEach((node) => node.remove());
-  body.querySelectorAll("br").forEach((node) => node.replaceWith(" "));
-  return body.textContent ?? "";
-}
-
-export function announcements(html?: string) {
-  if (!html) return [];
-  const page = new DOMParser().parseFromString(
-    html.slice(0, 100000),
-    "text/html",
-  );
-  return [...page.getElementsByTagName("article")].map((article, index) => {
-    const titleNode = article.getElementsByTagName("h5")[0];
-    const title = titleNode?.textContent?.trim() || t("lms.announcement");
-    const time =
-      article.getElementsByTagName("time")[0] ||
-      (article.getElementsByTagName("p")[0]?.textContent?.match(/^\d{4}年/)
-        ? article.getElementsByTagName("p")[0]
-        : undefined);
-    const date = time?.textContent || "";
-    titleNode?.remove();
-    time?.remove();
-    return {
-      id: article.id || String(index),
-      title,
-      date,
-      html: article.innerHTML,
-      url: safeUrl(article.getAttribute("data-source-url")),
-    };
-  });
-}
-
-export function formatLmsDate(value: string, locale: string) {
-  const parts = value.match(
-    /(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日.*?(\d{1,2}):(\d{2})/,
-  );
-  if (!parts) return value;
-  const [, year, month, day, hour, minute] = parts;
-  const date = new Date(
-    `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}T${hour.padStart(2, "0")}:${minute}:00+09:00`,
-  );
-  return formatTimestamp(date, locale) ?? value;
 }
