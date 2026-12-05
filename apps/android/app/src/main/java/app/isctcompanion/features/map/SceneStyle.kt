@@ -67,24 +67,23 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
         style.addLayer(fill(CampusMapLayerRole.HIGHLIGHT, palette.accent.copy(alpha = 0.35f).toArgb()))
         style.addLayer(stroke(CampusMapLayerRole.HIGHLIGHT, palette.accent.toArgb(), 2f))
 
-        fun symbols(id: String) = SymbolLayer(id, MARKS).withProperties(
-            PropertyFactory.textAllowOverlap(true),
-            PropertyFactory.iconAllowOverlap(true),
-        )
         val kind = Expression.get("kind")
         val lit = Expression.get("lit")
         style.addLayer(
-            symbols(AMENITIES)
+            SymbolLayer(AMENITIES, MARKS)
                 .withFilter(Expression.eq(kind, Expression.literal("amenity")))
                 .withProperties(PropertyFactory.iconImage(Expression.get("icon"))),
         )
         style.addLayer(
-            symbols(ENTRANCES)
+            SymbolLayer(ENTRANCES, MARKS)
                 .withFilter(Expression.eq(kind, Expression.literal("entrance")))
-                .withProperties(PropertyFactory.iconImage(Expression.get("icon"))),
+                .withProperties(
+                    PropertyFactory.iconImage(Expression.get("icon")),
+                    PropertyFactory.iconAllowOverlap(true),
+                ),
         )
         style.addLayer(
-            symbols(BUILDINGS)
+            SymbolLayer(BUILDINGS, MARKS)
                 .withFilter(Expression.eq(kind, Expression.literal("building")))
                 .withProperties(
                     PropertyFactory.textField(Expression.get("label")),
@@ -96,7 +95,7 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
                 ),
         )
         style.addLayer(
-            symbols(LABELS)
+            SymbolLayer(LABELS, MARKS)
                 .withFilter(Expression.all(Expression.eq(kind, Expression.literal("room")), Expression.eq(lit, Expression.literal(false))))
                 .withProperties(
                     PropertyFactory.textField(Expression.get("label")),
@@ -106,12 +105,13 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
                 ),
         )
         style.addLayer(
-            symbols(LIT_LABELS)
+            SymbolLayer(LIT_LABELS, MARKS)
                 .withFilter(Expression.all(Expression.eq(kind, Expression.literal("room")), Expression.eq(lit, Expression.literal(true))))
                 .withProperties(
                     PropertyFactory.textField(Expression.get("label")),
                     PropertyFactory.textFont(arrayOf(FONT_BOLD)),
                     PropertyFactory.textSize(13f),
+                    PropertyFactory.textAllowOverlap(true),
                     PropertyFactory.textColor(palette.accent.toArgb()),
                 ),
         )

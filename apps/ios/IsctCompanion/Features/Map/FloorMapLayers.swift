@@ -69,7 +69,7 @@ final class FloorMark: NSObject, MKAnnotation {
     }
 }
 
-/// Marks stay at their published anchors. Entrances have a 44 pt touch target.
+/// MapKit hides crowded annotations by display priority. Visible room names draw above icons.
 final class FloorMarkView: MKAnnotationView {
     static let reuse = "floor-mark"
     private static let touchSide: CGFloat = 44
@@ -78,7 +78,7 @@ final class FloorMarkView: MKAnnotationView {
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        displayPriority = .required
+        collisionMode = .rectangle
         canShowCallout = false
         isAccessibilityElement = true
         addSubview(label)
@@ -106,6 +106,7 @@ final class FloorMarkView: MKAnnotationView {
             label.sizeToFit()
             frame.size = label.bounds.size
             label.frame.origin = .zero
+            displayPriority = highlighted ? .required : .defaultLow
             // Building names use 500; selected rooms use 1000.
             zPriority = highlighted ? .max : MKAnnotationViewZPriority(rawValue: 750)
             accessibilityLabel = name
@@ -125,16 +126,24 @@ final class FloorMarkView: MKAnnotationView {
             label.sizeToFit()
             frame.size = label.bounds.size
             label.frame.origin = .zero
+            displayPriority = MKFeatureDisplayPriority(rawValue: 200)
             zPriority = .defaultUnselected
             accessibilityLabel = name
             accessibilityTraits = .button
         case let .amenity(key, tone):
             showIcon(icons.amenity(key, tone: tone, traits: traits))
+            displayPriority = switch tone {
+            case .aed: .defaultHigh
+            case .restroom: MKFeatureDisplayPriority(rawValue: 700)
+            case .stay: MKFeatureDisplayPriority(rawValue: 650)
+            case .passage: MKFeatureDisplayPriority(rawValue: 240)
+            }
             zPriority = .min
             accessibilityLabel = t("campusMap.amenity.\(key)")
             accessibilityTraits = .image
         case let .entrance(_, name, selected):
             showIcon(icons.entrance(selected: selected, traits: traits), touchSide: Self.touchSide)
+            displayPriority = .required
             zPriority = .min
             accessibilityLabel = name ?? t("campusMap.entrance")
             accessibilityTraits = selected ? [.button, .selected] : .button
@@ -150,7 +159,6 @@ final class FloorMarkView: MKAnnotationView {
         frame.size = CGSize(width: side, height: side)
         badge.frame = bounds
     }
-
 }
 
 extension CampusMapPolygon {
