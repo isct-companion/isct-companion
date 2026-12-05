@@ -124,17 +124,16 @@ final class WebRouter {
         }
     }
 
-    /// Back to the site's own start page (Core's `start_url`), as tapping the
-    /// tab or the site again does.
+    /// Tapping the bottom Web tab again opens the site's start page.
     func goHome(_ site: SchoolSite) {
         tabSite = site
         open(site, target: try? schoolStartUrl(site: site))
     }
 
-    /// Picks a site in the picker; picking the shown one returns it home.
+    /// Re-selecting the open site uses the same action as the page menu’s Reload.
     func choose(_ site: SchoolSite) {
         if site == tabSite, opened.contains(site) {
-            goHome(site)
+            reload(site)
         } else {
             showTab(site)
         }

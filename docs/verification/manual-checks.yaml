@@ -1455,11 +1455,11 @@ checks:
           another site's view, means the rule table or the site mapping is
           wrong.
       - action: |
-          On Science Tokyo Portal, open Password Change, then click Science
-          Tokyo Portal in the site list again. Repeat on 教務Web and LMS.
+          Open an LMS course page. Click LMS in the site list again and
+          watch the page reload. Follow a link and use Back to return.
         reason: |
-          Choosing the site already shown must load its start page, not only
-          rewrite the address bar while the view stays on the old page.
+          The selected site acts as a browser tab. Re-selecting it uses
+          Reload, and Back follows the history of that tab.
       - action: |
           Go Back and Forward with the app's buttons across a page reached by
           a 教務Web postback (a 学期 or page switch on the 成績 list).
@@ -1536,8 +1536,8 @@ checks:
       Forward, the download list, the OS file manager, the file panel as a
       sheet on the app window, and the draft area's file list.
     expected: |
-      Every link opens in the site's own view, choosing the shown site again
-      loads its start page, Back and Forward move through
+      Each site opens in its own view. Re-selecting LMS reloads the course
+      page. Back and Forward move through
       the pages without the 教務Web error page or a resent form, and the OS
       reveals the saved file. On macOS the LMS draft area accepts Finder
       files, in the main view and in a popup, before and after switching
@@ -6849,9 +6849,8 @@ checks:
           the title; follow another link and tap the ウェブ tab in the bottom
           bar.
         reason: |
-          Re-picking the shown site or the tab returns it to Core's start page
-          (schoolStartUrl), as on iOS. Staying on the inner page means the tap
-          only restores the last page.
+          Re-selecting the site in the title menu uses Reload. Tapping the
+          bottom Web tab again opens the site's start page, as on iOS.
       - action: |
           At the top of a page, pull down; then scroll down a long page and
           pull again.
@@ -6869,8 +6868,8 @@ checks:
     observe: The ウェブ tab, a pushed school page and 設定 › ウェブ on the device.
     expected: |
       The bars match the iOS layout, the size and first site survive a
-      relaunch and match in both places, a re-pick goes to the site's start
-      page, and a pull at the top reloads.
+      relaunch and match in both places. Re-selecting the site and pulling
+      at the top both use Reload. Re-selecting the bottom Web tab goes home.
     why_manual: |
       A person sees the page, its text size and the pull spinner at a glance
       in the real WebView; the start URLs are Core's and covered by its

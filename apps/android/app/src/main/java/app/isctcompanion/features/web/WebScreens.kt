@@ -396,9 +396,8 @@ private fun SignInDialog(host: SchoolBrowserHost) {
 }
 
 /** ウェブ tab, as on iOS: the page fills the screen under one bar. The title
- * is the shown site and opens the site list (picking the shown site again
- * returns it to its start page); back and forward lead, the page menu
- * trails. */
+ * names the selected site and opens the site list; back and forward lead,
+ * the page menu trails. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WebTabScreen() {
