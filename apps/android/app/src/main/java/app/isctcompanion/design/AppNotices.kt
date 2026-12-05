@@ -1,5 +1,6 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.Preference
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
@@ -77,7 +78,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
     var welcome by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<AppNotices.Message?>(null) }
     val offered = remember { mutableSetOf<String>() }
-    val release = model.updater.offer.takeIf { model.records.settings.optBoolean("appUpdateChecks", true) }
+    val release = model.updater.offer.takeIf { model.preferences?.appUpdateChecks ?: true }
     val feed = model.announcements
     val announcementsReady = model.announcementsReady
     val undo = model.undo
@@ -109,7 +110,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
                     AppNotices.Action(t("common.later"), close),
                     AppNotices.Action(t("appUpdate.prompt.skip")) {
                         close()
-                        scope.launch { model.updateSettings { it.put("skippedAppVersion", release.version) } }
+                        scope.launch { model.setPreference(Preference.SkippedAppVersion(release.version)) }
                     },
                 ),
                 cancelled = close,

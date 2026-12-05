@@ -155,7 +155,7 @@ function finderPage(
     missingCodes: [],
     ineligibleCodes: [],
     catalogVersion: 1,
-    contentRevision: core.revision,
+    contentRevision: `${core.seq}`,
     reads: FINDER_READS,
     seq: 0,
   };
@@ -657,7 +657,6 @@ describe("the course planner", () => {
                 courses: rows,
                 planItems: rows.map((course) => planItemFor(course)),
               }),
-              `${core.revision}+placed`,
             );
           }
         },
@@ -721,7 +720,6 @@ describe("the course planner", () => {
                       courses: rows,
                       planItems: rows.map((course) => planItemFor(course)),
                     }),
-                    `${core.revision}+placed`,
                   );
                   return core.commit();
                 })
@@ -899,8 +897,8 @@ describe("course eligibility", () => {
         queries: plannerQueries(),
         handle: finderHandler({ courses: [eligible] }, (command, args) => {
           if (command === "mutate_workspace") {
-            const mutation = args.mutation as { intent: { kind: string } };
-            if (mutation.intent.kind === "addCatalogCourses")
+            const intent = args.intent as { kind: string };
+            if (intent.kind === "addCatalogCourses")
               throw new Error("write failed");
           }
           return undefined;
@@ -1124,6 +1122,7 @@ function meetingCourse(meeting: Course["meetings"][number]): Course {
     meetings: [meeting],
     source: { provider: "manual" },
     id: "course-1",
+    editVersion: "opened-course",
     rev: 1,
     updatedAt: "2026-10-15T00:00:00Z",
     updatedBy: "test",
@@ -1353,10 +1352,10 @@ describe("the year and quarter picker", () => {
         }),
         apply: (intent, core) => {
           if (intent.kind === "selectTerm")
-            core.publish(
-              { ...core.workspace, selectedTerm: intent.termId as TermId },
-              `${core.revision}+term`,
-            );
+            core.publish({
+              ...core.workspace,
+              selectedTerm: intent.termId as TermId,
+            });
         },
       },
       { route: paths.timetable() },

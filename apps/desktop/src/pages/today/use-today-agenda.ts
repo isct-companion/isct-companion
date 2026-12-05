@@ -7,15 +7,14 @@ import { useViewQuery } from "../../platform/view-query";
 export function useTodayAgenda(date: string | null, active: boolean) {
   const state = useViewQuery(
     ["schedule", "todayAgenda", date],
-    async () => {
-      const answer = await scheduleAnswers<[TodayAgenda]>([
+    () =>
+      scheduleAnswers<[TodayAgenda]>([
         { kind: "todayAgenda", date, now: new Date(wallNow()).toISOString() },
-      ]);
-      return { ...answer, value: answer.value[0] };
-    },
+      ]),
     active,
   );
-  const { error, pending, retry, value } = state;
+  const { error, pending, retry } = state;
+  const value = state.value?.[0];
   const nextBoundary = value?.nextBoundary;
   useEffect(() => {
     if (!active || pending || error || !retry || !nextBoundary) return;
@@ -25,5 +24,5 @@ export function useTodayAgenda(date: string | null, active: boolean) {
     );
     return () => clearTimeout(timer);
   }, [active, error, nextBoundary, pending, retry]);
-  return state;
+  return { ...state, value };
 }

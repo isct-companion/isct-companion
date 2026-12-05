@@ -80,6 +80,16 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .delete_user_record("personal_events", &deleted)
         .unwrap();
     laptop.add_event("added after");
+    // A preference never changed has no record in the old copy.
+    crate::workspace::WorkspaceService::new(laptop.store.clone())
+        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+            shown: None,
+            edited: json!({"notifications": {"exams": false}}),
+        })
+        .unwrap();
+    let exam_reminders = |fixture: &Fixture| {
+        fixture.store.load_workspace().unwrap()["settings"]["notifications"]["exams"].clone()
+    };
     let phone = Fixture::new();
     phone
         .backup
@@ -95,6 +105,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .restore(&old, WorkspaceChangeSource::CloudRestore)
         .unwrap();
     assert_eq!(laptop.events(), ["deleted by mistake", "kept"]);
+    assert_eq!(exam_reminders(&laptop), true);
     let restored = laptop.backup.snapshot().unwrap();
     // Restoring the same copy again changes nothing.
     laptop
@@ -114,6 +125,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         phone.events(),
         ["deleted by mistake", "kept", "offline on the phone"]
     );
+    assert_eq!(exam_reminders(&phone), true);
     // The old copy arriving late cannot undo the restore.
     phone
         .backup

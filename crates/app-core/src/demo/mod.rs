@@ -20,7 +20,7 @@ use crate::lms_ingest::{
 use crate::notes::CourseFolder;
 use crate::ports::{SecretError, SecretVault};
 use crate::sync_state::{self, Key};
-use crate::workspace::{WorkspaceIntent, WorkspaceMutation};
+use crate::workspace::{EditedRow, WorkspaceIntent};
 use crate::Core;
 use adpt_isct::lms::{LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment};
 use chrono::{DateTime, TimeZone, Utc};
@@ -196,13 +196,21 @@ pub fn seed(core: &Core, course_root: &Path) -> Result<(), String> {
             WorkspaceIntent::SaveCourse {
                 draft: json!({"color": color, "onTimetable": true}),
                 term_id: "2026-2Q".into(),
-                existing_id: Some(course_id(store, *lms_course)?),
+                // A new demo store holds no course overlay yet.
+                editing: Some(EditedRow {
+                    id: course_id(store, *lms_course)?,
+                    version: "missing".into(),
+                }),
             },
         )?;
     }
-    let mut settings = store.load_fields(&["settings"]).map_err(text)?["settings"].clone();
-    settings["departmentId"] = scene.department_id.clone().into();
-    mutate(core, WorkspaceIntent::ReplaceSettings { settings })?;
+    mutate(
+        core,
+        WorkspaceIntent::UpdateSettings {
+            shown: None,
+            edited: json!({ "departmentId": scene.department_id }),
+        },
+    )?;
     mutate(core, WorkspaceIntent::MarkAllRecentSeen)?;
     school_pull(store, |tx| {
         for content in &scene.fresh {
@@ -240,12 +248,8 @@ fn school_pull(
 }
 
 fn mutate(core: &Core, intent: WorkspaceIntent) -> Result<(), String> {
-    let expected_revision = core.workspace.revision().map_err(text)?;
     core.workspace
-        .mutate_commit(WorkspaceMutation {
-            expected_revision,
-            intent,
-        })
+        .mutate_commit(intent)
         .map(|_| ())
         .map_err(text)
 }

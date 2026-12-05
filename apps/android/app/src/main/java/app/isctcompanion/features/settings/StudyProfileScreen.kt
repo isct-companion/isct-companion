@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.Preference
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +49,7 @@ internal fun StudyProfilePage() {
 
     // Core stores only ids of its department table, so the stored id is a
     // picker value as it is.
-    val departmentId = model.records.settings.optString("departmentId")
+    val departmentId = model.preferences?.departmentId.orEmpty()
     val departmentOptions = listOf("" to t("settings.studyProfile.notSet")) +
         departments.map { it.id to it.name }
     // The desktop's choices: the ten years up to next year, plus a stored one.
@@ -95,7 +96,7 @@ internal fun StudyProfilePage() {
     Page {
         Card {
             PickerRow(t("settings.main.department"), departmentId, departmentOptions) { id ->
-                scope.launch { model.updateSettings { if (id.isEmpty()) it.remove("departmentId") else it.put("departmentId", id) } }
+                scope.launch { model.setPreference(Preference.DepartmentId(id.ifEmpty { null })) }
             }
             RowDivider(inset = Theme.rowX)
             PickerRow(

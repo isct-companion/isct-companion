@@ -50,9 +50,6 @@ export type FakeCoreOptions = {
    * bootstrap injects them. Default: the printer, which every desktop has. */
   tools?: readonly DesktopTool[];
   schoolRecords?: SchoolRecords;
-  /** Starts at `revision`; `mutateWorkspace` advances it. */
-  revision?: string;
-  revisionAfterMutation?: string;
   capabilities?: Record<string, unknown>;
   credentialStatus?: unknown;
   /** What `sync_snapshot` answers; a test pushes changes with
@@ -77,18 +74,15 @@ export type FakeCore = {
   calls: CommandCall[];
   /** The `intent` of every accepted `mutate_workspace`, in order. */
   intents: WorkspaceIntent[];
-  /** Every `mutate_workspace` payload, including the expected revision. */
-  mutations: { expectedRevision: string; intent: WorkspaceIntent }[];
-  revision: string;
   /** Core's commit sequence; each `commit` advances it. */
   seq: number;
   workspace: Workspace;
   schoolRecords: SchoolRecords;
   /** Replaces the stored workspace, as another client would. */
-  publish(workspace: Workspace, revision?: string): void;
+  publish(workspace: Workspace): void;
   /** What `mutate_workspace` answers for the live store, for a `handle`
-   * that commits by itself; `revision` overrides the one it reports. */
-  commit(revision?: string): CoreWorkspaceCommit;
+   * that commits by itself. */
+  commit(): CoreWorkspaceCommit;
   /** Delivers a native event to every registered listener. A background
    * `workspace-changed` names its `changes`; the shell queries again what
    * reads them. */
@@ -129,31 +123,22 @@ let nextCallbackId = 1;
 export function installFakeCore(options: FakeCoreOptions): FakeCore {
   const calls: CommandCall[] = [];
   const intents: WorkspaceIntent[] = [];
-  const mutations: { expectedRevision: string; intent: WorkspaceIntent }[] = [];
   const listeners: Listener[] = [];
   const callbacks = new Map<number, (payload: unknown) => void>();
 
   const core: FakeCore = {
     calls,
     intents,
-    mutations,
-    revision: options.revision ?? "revision:1",
     seq: 0,
     workspace: structuredClone(options.workspace),
     schoolRecords: structuredClone(
       options.schoolRecords ?? emptySchoolRecords(),
     ),
-    publish(workspace, revision) {
+    publish(workspace) {
       core.workspace = structuredClone(workspace);
-      if (revision) core.revision = revision;
     },
-    commit(revision) {
-      if (revision) core.revision = revision;
-      return {
-        changes: [...EVERY_CHANGE],
-        revision: core.revision,
-        seq: ++core.seq,
-      };
+    commit() {
+      return { changes: [...EVERY_CHANGE], seq: ++core.seq };
     },
     emit(event, payload) {
       // Core advances its commit sequence before it tells anyone about the
@@ -254,23 +239,10 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
       case "plugin:event|emit_to":
         core.emit(String(args.event), args.payload);
         return null;
-      case "workspace_revision":
-        return core.revision;
       case "mutate_workspace": {
-        const mutation = args.mutation as {
-          expectedRevision: string;
-          intent: WorkspaceIntent;
-        };
-        expect(mutation.expectedRevision, "mutation revision").toBe(
-          core.revision,
-        );
-        mutations.push(mutation);
-        intents.push(mutation.intent);
-        if (options.apply) {
-          options.apply(mutation.intent, core);
-        } else {
-          core.revision = options.revisionAfterMutation ?? `${core.revision}+1`;
-        }
+        const intent = args.intent as WorkspaceIntent;
+        intents.push(intent);
+        options.apply?.(intent, core);
         return core.commit();
       }
       case "schedule_query": {
@@ -283,22 +255,24 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
             reads.add(change);
           }
         }
+        const values = queries.map((query) => ({
+          // These requests return a normalized value with a different tag,
+          // matching WorkspaceQueryResult on the native side.
+          kind:
+            (
+              {
+                validateAcademicProfile: "academicProfile",
+                academicTermForDate: "academicTerm",
+              } as Record<string, string>
+            )[query.kind] ?? query.kind,
+          value: answerQuery(query),
+        }));
         return {
-          revision: core.revision,
           reads: [...reads],
           seq: core.seq,
-          values: queries.map((query) => ({
-            // These requests return a normalized value with a different tag,
-            // matching WorkspaceQueryResult on the native side.
-            kind:
-              (
-                {
-                  validateAcademicProfile: "academicProfile",
-                  academicTermForDate: "academicTerm",
-                } as Record<string, string>
-              )[query.kind] ?? query.kind,
-            value: answerQuery(query),
-          })),
+          values,
+          // Core's digest of each value; the content itself stands in.
+          hashes: values.map(({ value }) => JSON.stringify(value) ?? ""),
         };
       }
       case "finder_query":
@@ -362,6 +336,44 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
 }
 
 /** Core's planner with nothing running and no source read yet. */
+type Fields = Record<string, unknown>;
+const isFields = (value: unknown): value is Fields =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `settings` after an `updateSettings` intent, stored the way Core stores
+ * one (`apply_form_edit`): only the fields `edited` changed from `shown`,
+ * nested objects merged into what is stored, a dropped or null field
+ * cleared. */
+export function settingsAfter(
+  settings: Workspace["settings"],
+  intent: Extract<WorkspaceIntent, { kind: "updateSettings" }>,
+): Workspace["settings"] {
+  const patch = (shown: Fields, edited: Fields): Fields => {
+    const changes: Fields = {};
+    for (const key of new Set([...Object.keys(shown), ...Object.keys(edited)])) {
+      const [before, after] = [shown[key], edited[key]];
+      if (after === undefined) changes[key] = null;
+      else if (isFields(before) && isFields(after)) {
+        const nested = patch(before, after);
+        if (Object.keys(nested).length) changes[key] = nested;
+      } else if (JSON.stringify(before) !== JSON.stringify(after))
+        changes[key] = after;
+    }
+    return changes;
+  };
+  const apply = (target: Fields, part: Fields) => {
+    for (const [key, value] of Object.entries(part)) {
+      if (value === null) delete target[key];
+      else if (isFields(value) && isFields(target[key]))
+        apply(target[key] as Fields, value);
+      else target[key] = value;
+    }
+  };
+  const next = structuredClone(settings) as unknown as Fields;
+  apply(next, patch((intent.shown ?? {}) as Fields, intent.edited as Fields));
+  return next as unknown as Workspace["settings"];
+}
+
 export function idleSync(): SyncSnapshot {
   return {
     generation: 1,

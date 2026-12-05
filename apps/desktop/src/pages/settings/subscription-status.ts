@@ -1,3 +1,4 @@
+import type { SyncLabel } from "../../generated/persistence";
 import type { Subscription, Workspace } from "../../lib/model";
 import { useScheduleQuery } from "../../platform/core-query";
 
@@ -7,7 +8,7 @@ export const subscriptionRow = (data: Workspace, kind: Subscription["kind"]) =>
 export type SubscriptionState =
   | { state: "off" }
   | { state: "no-year" }
-  | { state: "error"; message: string }
+  | { state: "error"; reason: SyncLabel }
   | { state: "current"; fetchedAt: string }
   | { state: "pending" };
 

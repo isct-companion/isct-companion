@@ -3542,42 +3542,31 @@ the headless suites cannot stand in for.
 
 **Preconditions**
 
-The desktop app signed in to a real LMS account with open, missed,
-submitted and graded assignments in the current quarter.
+A desktop workspace synced with LMS, with assignments in two quarters,
+including a recent missed deadline and a submitted assignment.
 
 **Steps**
 
-1. On Today, pin an assignment due next month, and have one missed (due in
-   the last week, not submitted) plus one submitted or graded; read the
-   assignments section.
-   - *Why:* Pinned work leads, is listed once and counted as active; a last-week
-     miss is styled as missed with its count; submitted, graded and
-     other-quarter work never shows.
-2. Click All assignments.
-   - *Why:* Lecture Desk shows the quarter record with This week and Past deadline
-     counts; submitted rows say Submitted instead of a countdown; open work
-     counts down in two units; a miss shows its deadline as "ago"; work older
-     than two weeks folds behind "N earlier, back to the quarter start" and
-     expands on click.
-3. In Assignments mode read a row's subtitle, open Hidden assignments,
-   switch to a quarter without work and back.
-   - *Why:* Rows show course · state; a hidden row names its course and restores;
-     an empty quarter says so; nothing errors on the switch.
+1. Read the assignment rows on Today, then open All assignments.
+   - *Why:* Check that past-due styling is distinguishable from the countdown of
+     upcoming work, and that a submitted row in the archive reads as submitted.
+2. Expand older work, then choose one quarter in Lecture Desk.
+   - *Why:* Verify that the archive's selected scope and the course and state on
+     each row remain legible when switching between the two lists.
 
 **Where to look**
 
-The assignments section on Today and the Lecture Desk assignment list.
+The Today assignment rows and the full and quarter-specific archives in Lecture Desk.
 
 **Expected**
 
-Each group holds what the reasons above say, with no submitted or
-other-quarter work on Today and no error on a quarter switch.
+The selected scope is visible. Course, submission status and deadline
+can be distinguished on the native desktop at the user's display scale.
 
 **Why this is manual**
 
-A glance check of what the screen draws; Core's task view decides the
-groups and is tested in Core, and the e2e suite no longer asserts drawn
-rows.
+Legibility and visual distinction at native display scale require the
+desktop shell. Core and shell tests cover inclusion, routing and restoring hidden work.
 
 **Covers**
 

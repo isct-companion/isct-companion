@@ -379,7 +379,7 @@ async fn stored_file_is_renewed_without_a_fetch_while_its_index_is_unchanged() {
     let fresh = state(&store, "calendar", 2026).unwrap();
     assert_eq!(
         fresh.validator.as_deref(),
-        Some("index-v1:remote-v1:4@https://example.test/index.json")
+        Some("index-v1:remote-v1:4@https://example.test/index.json https://example.test/data.json")
     );
 
     // The planner does not read a fresh file on its own.
@@ -530,10 +530,12 @@ async fn failed_read_keeps_rows_and_backs_off_until_a_retry_succeeds() {
         read(&store, &reader, &IndexProbes::default(), "calendar", 2026).await,
         KeyEnd::Failed { kind, .. } if kind == "network"
     ));
-    let failed = subscription_row(&store.load_workspace().unwrap(), "calendar")
-        .unwrap()
-        .clone();
-    assert_eq!(failed["lastError"], "offline");
+    let shown = |store: &DataStore| {
+        subscription_views(&store.load_fields(&["subscriptions", "freshness"]).unwrap())["calendar"]
+            ["state"]["state"]
+            .clone()
+    };
+    assert_eq!(shown(&store), "error");
     assert_eq!(rows(&store, "calendar", 2026), 8);
     let backing_off = state(&store, "calendar", 2026).unwrap();
     assert_eq!(
@@ -553,68 +555,10 @@ async fn failed_read_keeps_rows_and_backs_off_until_a_retry_succeeds() {
     // The planner waits out the backoff; a refresh press reads anyway.
     assert!(matches!(due(&store, "calendar", 2026), Due::BackingOff(_)));
     read(&store, &reader, &IndexProbes::default(), "calendar", 2026).await;
-    let retried = subscription_row(&store.load_workspace().unwrap(), "calendar")
-        .unwrap()
-        .clone();
-    assert!(retried["lastError"].is_null());
-    assert!(retried.get("remoteHash").is_none());
+    assert_eq!(shown(&store), "current");
     let recovered = state(&store, "calendar", 2026).unwrap();
     assert_eq!((recovered.failures, recovered.last_error), (0, None));
     assert!(recovered.fetched_at.is_some());
-}
-
-struct EditingTransport {
-    store: DataStore,
-}
-
-impl ReferenceTransport for EditingTransport {
-    fn probe<'a>(&'a self, _index_url: &'a str) -> ReferenceTransportFuture<'a, String> {
-        Box::pin(async { Ok("index-v1".into()) })
-    }
-
-    fn fetch<'a>(
-        &'a self,
-        _kind: &'a str,
-        _index_url: &'a str,
-        scope: FileScope,
-        _expected_index_hash: &'a str,
-        _known_hash: Option<&'a str>,
-    ) -> ReferenceTransportFuture<'a, TransportFetch> {
-        Box::pin(async move {
-            let year = scope.year().unwrap_or(0);
-            let mut row = self.store.user_rows("subscriptions")?.remove(0);
-            let revision = row["rev"].as_u64().unwrap();
-            row["url"] = json!("https://user.example/new-index.json");
-            self.store.put_user_record_checked(
-                "subscriptions",
-                row,
-                crate::data::WorkspaceChangeSource::UserIntent,
-                Some(revision),
-            )?;
-            Ok(calendar_fetch(year))
-        })
-    }
-}
-
-#[tokio::test]
-async fn user_revision_and_url_change_wins_over_inflight_metadata() {
-    let store = store("user-wins");
-    put_subscription(&store, "calendar", true, json!({}));
-    let transport = Arc::new(EditingTransport {
-        store: store.clone(),
-    });
-    read(
-        &store,
-        &reader(transport),
-        &IndexProbes::default(),
-        "calendar",
-        2026,
-    )
-    .await;
-    let workspace = store.load_workspace().unwrap();
-    let row = subscription_row(&workspace, "calendar").unwrap();
-    assert_eq!(row["url"], "https://user.example/new-index.json");
-    assert!(row["fetchedAt"].is_null());
 }
 
 /// Cancels the lease while the file downloads, as a reset or shutdown does.
@@ -739,19 +683,30 @@ async fn the_study_guide_follows_the_admission_year_and_stays_fresh_for_a_year()
 }
 
 #[test]
-fn subscription_views_follow_the_selected_year_and_reject_bad_fetch_dates() {
-    let mut workspace = json!({"selectedTerm":"2026-3Q","currentTerm":"2025-4Q","academicProfile":{"admissionYear":2024},"subscriptions":[{"kind":"calendar","year":2026,"fetchedAt":"not-a-date"}]});
+fn subscription_views_follow_the_selected_year_and_its_reads() {
+    let mut workspace = json!({"selectedTerm":"2026-3Q","currentTerm":"2025-4Q","academicProfile":{"admissionYear":2024},
+        "subscriptions":[{"kind":"calendar","enabled":true}],
+        "freshness":{"reference/calendar/2026":{"fetchedAt":"not-a-date"}}});
     let views = subscription_views(&workspace);
     // The study guide follows the cohort, not the term being viewed.
     assert_eq!(views["departments"]["year"], 2024);
     assert_eq!(views["calendar"]["year"], 2026);
     assert_eq!(views["calendar"]["state"]["state"], "pending");
-    workspace["subscriptions"][0]["fetchedAt"] = json!("2026-10-06T12:00:00Z");
+    workspace["freshness"]["reference/calendar/2026"] = json!({
+        "fetchedAt":"2026-10-06T12:00:00Z","source":"https://example.test/calendar-2026.json"});
+    let views = subscription_views(&workspace);
+    assert_eq!(views["calendar"]["state"]["state"], "current");
     assert_eq!(
-        subscription_views(&workspace)["calendar"]["state"]["state"],
-        "current"
+        views["calendar"]["dataUrl"],
+        "https://example.test/calendar-2026.json"
     );
-    workspace["subscriptions"][0]["year"] = json!(2025);
+    workspace["freshness"]["reference/calendar/2026"]["lastError"] = json!("network");
+    assert_eq!(
+        subscription_views(&workspace)["calendar"]["state"],
+        json!({"state":"error","reason":{"key":"syncStatus.failure.unreachable","args":{}}})
+    );
+    // Another year has no read of its own yet.
+    workspace["selectedTerm"] = json!("2025-3Q");
     assert_eq!(
         subscription_views(&workspace)["calendar"]["state"]["state"],
         "pending"

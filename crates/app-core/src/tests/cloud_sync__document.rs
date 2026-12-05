@@ -112,7 +112,7 @@ fn parses_workspace_wrapper_and_compares_only_restorable_content() {
         parse_cloud_workspace(&serde_json::to_vec(&file).unwrap())
             .unwrap()
             .document["schemaVersion"],
-        7
+        8
     );
     let parsed = parse_cloud_workspace(&serde_json::to_vec(&file).unwrap()).unwrap();
     let mut later = parsed.document.clone();
@@ -146,7 +146,7 @@ impl WorkspaceTransport for ConflictOnce {
         &'a self,
         _provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
-        _expected_revision: Option<u64>,
+        _expected: Option<&'a CloudWorkspaceFile>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let mut state = self
@@ -185,13 +185,20 @@ async fn conflict_retry_merges_the_new_remote_before_writing() {
         None,
     )
     .unwrap();
-    let replacement = make_workspace_file(
-        document(json!([note("first-remote", 1), note("late-remote", 1)])),
+    let mut replacement = make_workspace_file(
+        document(json!([note("outdated", 1)])),
         "remote",
         None,
         Some(&first),
     )
     .unwrap();
+    // The new canonical file is outdated. A current-format Drive sibling
+    // still holds the events from the other device.
+    replacement.document["schemaVersion"] = 7.into();
+    replacement.siblings.push(document(json!([
+        note("first-remote", 1),
+        note("late-remote", 1)
+    ])));
     let transport = ConflictOnce {
         state: Mutex::new(ConflictState {
             remote: first,
@@ -313,6 +320,7 @@ async fn tagged_writes_carry_the_tag_read_with_the_expected_revision() {
         .merge_and_push(provider, &document(json!([note("mac")])), "mac")
         .await
         .unwrap();
+    let stale = cloud.transport().read(provider).await.unwrap().unwrap();
     let merged = cloud
         .merge_and_push(provider, &document(json!([note("phone")])), "phone")
         .await
@@ -324,14 +332,15 @@ async fn tagged_writes_carry_the_tag_read_with_the_expected_revision() {
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].device, "iPhone");
 
-    // A write whose revision was not the last one read never reaches the
-    // store: another device may have replaced the object since.
+    // A later read must not lend its tag to a stale conditional write.
     let workspace = cloud.transport();
     let current = workspace.read(provider).await.unwrap().unwrap();
-    let stale = current.revision - 1;
     assert_eq!(
-        workspace.write(provider, &current, Some(stale)).await,
+        workspace.write(provider, &current, Some(&stale)).await,
         Err(DocumentError::Conflict)
     );
-    assert_eq!(store.writes.lock().unwrap().len(), 2);
+    assert_eq!(
+        store.writes.lock().unwrap().last(),
+        Some(&Some("tag-1".into()))
+    );
 }

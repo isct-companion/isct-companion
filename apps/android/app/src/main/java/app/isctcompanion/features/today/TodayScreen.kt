@@ -211,8 +211,6 @@ private fun TodayContent(today: TodayView, now: Instant) {
             ClassStack(today.upcoming, now)
         }
     }
-    // Every phase, under the classes and this class's materials: Core lists
-    // what is new and unopened, even an item the class card shows too.
     if (today.recent.isNotEmpty()) {
         RecentLabel()
         RecentCard(today.recent)

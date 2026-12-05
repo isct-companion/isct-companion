@@ -103,7 +103,7 @@ export function AssignmentGroupList({
           >
             {showEarlier
               ? t("common.showLess")
-              : t("assignments.countEarlierBackToThe", {
+              : t("assignments.showCountEarlier", {
                   count: earlier.length,
                 })}
           </UiButton>

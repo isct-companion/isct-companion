@@ -422,7 +422,6 @@ pub fn run() {
             commands::cloud::cloud_credential_backup_status,
             commands::cloud::enable_cloud_credential_sync,
             commands::cloud::clear_cloud_credential_sync_password,
-            commands::workspace::workspace_revision,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
             commands::workspace::mutate_workspace,

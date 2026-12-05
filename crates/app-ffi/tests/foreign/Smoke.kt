@@ -32,13 +32,12 @@ fun main(args:Array<String>) = runBlocking {
     check(offline is SchoolConnectOutcome.Unreachable) { "An offline connect must not sign in" }
     check(!(session.credentialStatus().value() as OperationResult.Credentials).status.tokyoTech.saved)
     val stream=session.subscribe()
-    val first=(session.workspaceRevision().value() as OperationResult.Text).value
-    val op=session.mutateCommit(WorkspaceMutation(first,WorkspaceIntent.SetAdmissionYear(2026)))
+    val op=session.mutateCommit(WorkspaceIntent.SetAdmissionYear(2026))
     check(!op.cancel())
     val committed=(op.value() as OperationResult.Committed).commit
-    check(first!=committed.revision)
-    try {session.mutateCommit(WorkspaceMutation(first,WorkspaceIntent.SetAdmissionYear(2025))).value();error("Missing conflict")}
-    catch(_:SdkException.Conflict) {}
+    check(committed.changes.isNotEmpty())
+    try {session.mutateCommit(WorkspaceIntent.SetAdmissionYear(1999)).value();error("Missing rejection")}
+    catch(_:SdkException.InvalidInput) {}
     check(stream.next() is StreamUpdate.Event)
     val queries=listOf(WorkspaceQuery.Glance("2026-10-15T09:00:00+09:00"),WorkspaceQuery.NotificationPlan("2026-10-15T09:00:00+09:00","2026-10-16T09:00:00+09:00",null))
     val result=(session.scheduleQuery(queries).value() as OperationResult.Schedule).snapshot
@@ -60,7 +59,7 @@ fun main(args:Array<String>) = runBlocking {
     stream.unsubscribe()
     try {stream.next();error("Expected closed stream")}catch(_:SdkException.Closed){}
     session.shutdown();session.shutdown()
-    try {session.workspaceRevision();error("Expected closed")}catch(_:SdkException.Closed){}
+    try {session.mutateCommit(WorkspaceIntent.MarkTimetableReviewed);error("Expected closed")}catch(_:SdkException.Closed){}
     session.close();stream.close();directory.deleteRecursively()
     println("KOTLIN_CORE_SDK_SMOKE_PASSED")
 }

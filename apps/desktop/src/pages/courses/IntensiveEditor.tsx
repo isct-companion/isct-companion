@@ -8,6 +8,8 @@ import {
 } from "../../components/ui";
 import { useState } from "react";
 import type { IntensiveSchedule } from "../../lib/model";
+import { editedRow } from "../../lib/workspace-intents";
+import type { EditedRow } from "../../generated/persistence";
 import { scheduleQuery } from "../../platform/core-query";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { t } from "../../i18n";
@@ -22,11 +24,14 @@ export function IntensiveEditor({
   value?: IntensiveSchedule;
   opened: boolean;
   close: () => void;
+  /** `editing` is the schedule as the editor opened on it, if any. */
   save: (
     value: Pick<IntensiveSchedule, "from" | "to" | "periods" | "days" | "room">,
+    editing: EditedRow | undefined,
   ) => Promise<unknown> | void;
 }) {
   const submission = useSubmissionGuard();
+  const [editing] = useState(() => value && editedRow(value));
   const [from, setFrom] = useState(value?.from ?? "");
   const [to, setTo] = useState(value?.to ?? "");
   const [first, setFirst] = useState(value?.periods[0] ?? 1);
@@ -124,7 +129,7 @@ export function IntensiveEditor({
             disabled={submission.busy || !days.length}
             onClick={() =>
               void submission.run(() =>
-                save({ from, to, periods: [first, last], days }),
+                save({ from, to, periods: [first, last], days }, editing),
               )
             }
           >

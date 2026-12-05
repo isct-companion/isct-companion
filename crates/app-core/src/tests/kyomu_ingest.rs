@@ -138,7 +138,7 @@ fn captured_student_pages_commit_once_and_keep_the_persons_choices() {
         .expect("the official admission date gives the admission year");
     let chosen = if department == "cs" { "mcs" } else { "cs" };
     store
-        .put_workspace_setting("userPreferences", json!({"departmentId": chosen}))
+        .put_workspace_setting("preference.departmentId", json!(chosen))
         .unwrap();
     let mut saved = workspace["academicProfile"].clone();
     saved["admissionYear"] = json!(admitted - 1);

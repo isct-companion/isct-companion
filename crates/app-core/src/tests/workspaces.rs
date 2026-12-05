@@ -323,6 +323,7 @@ fn brief_carries_the_description_due_time_and_each_attachment() {
     let mut detail = AssignmentDetail {
         assignment_id: "a1".into(),
         course_id: "c1".into(),
+        course_title: String::new(),
         title: "Report 3".into(),
         due_at: Some("2026-11-05T14:59:00Z".into()),
         deadline: None,

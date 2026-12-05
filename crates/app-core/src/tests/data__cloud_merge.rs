@@ -26,7 +26,7 @@ fn a_copy_never_removes_records_it_lacks_and_drops_legacy_fields() {
             .len(),
         1
     );
-    assert_eq!(merged["schemaVersion"], 7);
+    assert_eq!(merged["schemaVersion"], 8);
     assert_eq!(merged["exportedAt"], "2026-01-01T00:00:00Z");
     for field in ["sync", "localNotes"] {
         assert!(merged.get(field).is_none(), "{field}");
@@ -65,4 +65,20 @@ fn edits_deletes_and_ties_converge() {
         .unwrap()
         .is_empty());
     assert_eq!(merge(&a, &b), merge(&merge(&a, &b), &b));
+
+    // Three offline edits of one setting converge in either grouping.
+    let theme = |value: &str, at: &str| json!({"tables":{"settings":[{"key":"preference.theme","value":value,"rev":5,"updatedAt":at,"updatedBy":value}]}});
+    let moss = theme("moss", "2026-01-02T00:00:00Z");
+    let sky = theme("sky", "2026-01-01T00:00:00Z");
+    let met = merge(&moss, &sky);
+    assert_eq!(met, merge(&sky, &moss));
+    assert_eq!(met["tables"]["settings"][0]["value"], "moss");
+    let third = theme("warm", "2026-01-03T00:00:00Z");
+    let joined = merge(&met, &third);
+    assert_eq!(joined, merge(&moss, &merge(&sky, &third)));
+    assert_eq!(
+        joined["tables"]["settings"][0],
+        third["tables"]["settings"][0]
+    );
+    assert_eq!(merge(&met, &sky), met);
 }

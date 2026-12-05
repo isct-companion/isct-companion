@@ -101,6 +101,24 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
     }
 }
 
+/// `row` as its table's type has it, for the tables whose rows once carried
+/// more: an older build kept a subscription's last fetch time and error on
+/// it, which are this device's and never enter a backup or a new edit.
+pub(super) fn current_shape(table: &str, row: Value) -> Result<Value, DataError> {
+    if table != "subscriptions" {
+        return Ok(row);
+    }
+    let typed: crate::contracts::Subscription = serde_json::from_value(row)
+        .map_err(|error| DataError::from(format!("{table} validation failed: {error}")))?;
+    let mut row = serde_json::to_value(typed).map_err(DataError::from)?;
+    if row["deletedAt"].is_null() {
+        if let Some(object) = row.as_object_mut() {
+            object.remove("deletedAt");
+        }
+    }
+    Ok(row)
+}
+
 pub(super) fn validate_user_record(table: &str, value: &Value) -> Result<(), DataError> {
     use crate::contracts::*;
     match table {
@@ -146,12 +164,35 @@ pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Valu
     read_json_rows(connection, table, &sql, [])
 }
 
+/// Form baselines come from persisted columns in the same read as the
+/// displayed row. They never enter a stored record or a backup.
+pub(super) fn editable_rows(
+    connection: &Connection,
+    table: &str,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<Value>, DataError> {
+    // Concatenation makes the JSON array an opaque text token inside the row.
+    let sql = format!(
+        "SELECT json_set(value, '$.editVersion',
+             json_array(id, rev, updated_at, updated_by, deleted_at, hash) || '')
+         FROM {table} {filter} ORDER BY id"
+    );
+    read_json_rows(connection, table, &sql, params)
+}
+
 pub(super) fn read_visible_rows(
     connection: &Connection,
     table: &str,
 ) -> Result<Vec<Value>, DataError> {
     if table == "schedule_overrides" {
         return schedule_overrides::read_effective(connection);
+    }
+    if matches!(
+        table,
+        "calendar_exceptions" | "personal_events" | "intensive_schedules"
+    ) {
+        return editable_rows(connection, table, "", []);
     }
     if !SCHOOL_CACHE_TABLES.contains(&table) {
         return read_rows(connection, table);

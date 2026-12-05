@@ -323,6 +323,7 @@ impl JournalStore {
                             last_synced_at: None,
                             error: None,
                             synced_version: None,
+                            blocked: None,
                         })
                         .collect(),
                     ..SyncState::default()
@@ -332,6 +333,15 @@ impl JournalStore {
         };
         journal.recover();
         journal.park(supported);
+        for provider in &mut journal.state.providers {
+            if provider
+                .blocked
+                .is_some_and(|mismatch| mismatch.found <= crate::data::BACKUP_SCHEMA_VERSION)
+            {
+                provider.blocked = None;
+                provider.error = None;
+            }
+        }
         // A provider absent from this binary cannot execute. Drop only its
         // transport deliveries, preserving documents/recovery files and other receipts.
         for job in &mut journal.jobs {
@@ -353,6 +363,7 @@ impl JournalStore {
                     last_synced_at: None,
                     error: None,
                     synced_version: None,
+                    blocked: None,
                 });
             }
         }

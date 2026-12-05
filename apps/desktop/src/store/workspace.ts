@@ -1,30 +1,23 @@
 import { t } from "../i18n";
 import { getDesktopBridge } from "../platform/desktop-bridge";
 import type { WorkspaceChangedEvent } from "../platform/desktop-bridge";
-import type { Workspace } from "../lib/model";
+import type { AcademicProfile, Workspace } from "../lib/model";
 import type { ClassGroup } from "../generated/persistence";
 import { repository } from "../storage/repository";
 import type {
   CoreWorkspaceCommit,
   WorkspaceIntent,
-  WorkspaceMutation,
 } from "../lib/workspace-intents";
 import type { WorkspaceChange } from "../generated/persistence";
 import { requireAction } from "../platform/actions";
 import { detectPlatform } from "../platform/capabilities";
 import { createStore } from "zustand/vanilla";
 import { changesCommitted, everythingChanged } from "../platform/query-client";
-import { fetchRecords, type RecordField } from "../platform/records";
+import { fetchRecords } from "../platform/records";
 
-/**
- * The shell's side of writing: where the next intent starts from and how
- * the last one went. Records themselves live only in the query cache
- * (`platform/records`); nothing here copies them.
- */
+/** Workspace records live in the query cache. The store tracks writes and invalidations. */
 export type WorkspaceState = {
   readonly status: "idle" | "loading" | "ready" | "error";
-  /** Baseline for user intents; school and reference ingests keep it. */
-  readonly revision: string;
   /** Latest commit sequence per name and number of full reloads. The
    * finder refreshes its open page by the names its page read. */
   readonly viewRevisions: ViewRevisions;
@@ -34,35 +27,29 @@ export type ViewRevisions = Readonly<
   Partial<Record<WorkspaceChange | "all", number>>
 >;
 export type WorkspaceEdit = (draft: Workspace) => Workspace | void;
-
-type WorkspaceService = {
-  /** The revision the next intent is made against. */
-  revision(): Promise<string>;
-  mutate(mutation: WorkspaceMutation): Promise<CoreWorkspaceCommit>;
+type SettingsFields = {
+  [Key in keyof Workspace["settings"]]?: Workspace["settings"][Key] extends
+    | unknown[]
+    | undefined
+    ? Workspace["settings"][Key] | null
+    : Partial<Workspace["settings"][Key]> | null;
 };
 
-/** What an intent built from stored records starts from: `fields` read
- * fresh from Core inside the write queue, so two quick edits never copy
- * the same old records. */
-type DraftIntent = {
-  fields: readonly RecordField[];
-  build: (draft: Workspace) => WorkspaceIntent;
+type WorkspaceService = {
+  /** Whether Core's store answers: the settings records. */
+  open(): Promise<void>;
+  mutate(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
 };
 
 export function createWorkspaceStore(service: WorkspaceService) {
   const state = createStore<WorkspaceState>(() =>
     Object.freeze({
       status: "idle",
-      revision: "",
       viewRevisions: {},
     }),
   );
   let loading: Promise<void> | undefined;
   let writes: Promise<unknown> = Promise.resolve();
-  const localMutationRevisions = new Set<string>();
-  /** A background writer (cloud sync, the scheduler, an agent) may have
-   * moved the revision; the next intent reads it first. */
-  let revisionStale = false;
   const publish = (next: WorkspaceState) => {
     state.setState(Object.freeze(next), true);
   };
@@ -80,17 +67,14 @@ export function createWorkspaceStore(service: WorkspaceService) {
           : Math.max(viewRevisions[change] ?? 0, seq);
     return viewRevisions;
   };
-  /** Reads the revision again and refetches every answer: anything may have
-   * changed (startup, an intent that lost a race, an import). */
+  /** Refetches every answer: anything may have changed (an import, the
+   * person's refresh). */
   const reload = () => {
-    // A revision read participates in the same queue as writes: waiting for
-    // preceding writes alone lets a following commit overtake the read.
-    const operation = writes.then(async () => {
-      const revision = await service.revision();
+    // Queued behind preceding writes, so the answers read include them.
+    const operation = writes.then(() => {
       publish({
         ...state.getState(),
         status: "ready",
-        revision,
         viewRevisions: counted(["all"]),
         error: undefined,
       });
@@ -99,48 +83,25 @@ export function createWorkspaceStore(service: WorkspaceService) {
     writes = operation.catch(() => undefined);
     return operation;
   };
-  const mutate = (intent: WorkspaceIntent | DraftIntent) => {
+  const mutate = (intent: WorkspaceIntent) => {
     const operation = writes.then(async () => {
-      const current = state.getState();
-      if (current.status !== "ready" || !current.revision)
+      // An intent made while the store opens waits for it.
+      if (loading) await loading;
+      if (state.getState().status !== "ready")
         throw new Error(t("workspace.workspaceIsNotReady"));
       try {
-        if (revisionStale) {
-          revisionStale = false;
-          publish({ ...state.getState(), revision: await service.revision() });
-        }
-        const resolved =
-          "build" in intent
-            ? intent.build(
-                structuredClone(await fetchRecords(intent.fields)) as Workspace,
-              )
-            : intent;
-        const commit = await service.mutate({
-          expectedRevision: state.getState().revision,
-          intent: resolved,
-        });
+        const commit = await service.mutate(intent);
         changesCommitted(commit.changes, commit.seq);
         publish({
           ...state.getState(),
-          revision: commit.revision,
           viewRevisions: counted(commit.changes, commit.seq),
         });
-        localMutationRevisions.add(commit.revision);
-        if (localMutationRevisions.size > 32)
-          localMutationRevisions.delete(
-            localMutationRevisions.values().next().value!,
-          );
         return commit;
       } catch (error) {
-        // The intent may have lost a race with school, cloud, or another
-        // native writer. Read where the next one starts and what is stored
-        // now for the person to review; never replay the failed intent.
-        try {
-          publish({ ...state.getState(), revision: await service.revision() });
-          everythingChanged();
-        } catch {
-          // Keep the original mutation error.
-        }
+        // A saved row may have changed since the form read it (another
+        // device, an agent): read what is stored now for the person to
+        // review; never replay the failed intent.
+        everythingChanged();
         throw error;
       }
     });
@@ -153,22 +114,6 @@ export function createWorkspaceStore(service: WorkspaceService) {
       ...state.getState(),
       viewRevisions: counted(event.changes, event.seq),
     });
-    if (event.source !== "user-intent") {
-      revisionStale = true;
-      return;
-    }
-    // Core emits before the native command resolves. Wait for the command's
-    // own commit, then treat another client's write as a background one.
-    // Delivery order is not commit order, so the event's revision may
-    // already be superseded: the next intent reads the current one inside
-    // the write queue, and `changesCommitted` above already refetched the
-    // answers that read these changes.
-    await writes;
-    if (!event.revision) {
-      await reload();
-      return;
-    }
-    if (!localMutationRevisions.has(event.revision)) revisionStale = true;
   };
   return {
     getState: state.getState,
@@ -179,12 +124,11 @@ export function createWorkspaceStore(service: WorkspaceService) {
       if (loading) return loading;
       publish({ ...state.getState(), status: "loading", error: undefined });
       loading = service
-        .revision()
-        .then((revision) => {
+        .open()
+        .then(() => {
           publish({
             ...state.getState(),
             status: "ready",
-            revision,
             error: undefined,
           });
         })
@@ -217,9 +161,7 @@ const desktopBridge =
 /** Browser preview has no Core process: nothing to write against. */
 export function createBrowserPreviewService(): WorkspaceService {
   return {
-    async revision() {
-      return "preview";
-    },
+    async open() {},
     async mutate() {
       throw new Error(t("workspace.workspaceEditsNeedTheNative"));
     },
@@ -228,8 +170,8 @@ export function createBrowserPreviewService(): WorkspaceService {
 const internalWorkspaceStore = createWorkspaceStore(
   desktopBridge
     ? {
-        revision: () => desktopBridge.workspaceRevision(),
-        mutate: (mutation) => desktopBridge.mutateWorkspace(mutation),
+        open: () => fetchRecords([]).then(() => undefined),
+        mutate: (intent) => desktopBridge.mutateWorkspace(intent),
       }
     : createBrowserPreviewService(),
 );
@@ -246,25 +188,19 @@ export const workspaceStore = {
 };
 
 export const workspaceActions = {
-  /** Read everything again: the revision and every answer in use. */
+  /** Read every answer in use again. */
   refreshSchool() {
     return internalWorkspaceStore.reload();
   },
   mutate(intent: WorkspaceIntent) {
     return internalWorkspaceStore.mutate(intent);
   },
-  editCalendar(edit: WorkspaceEdit) {
+  editAcademicProfile(shown: AcademicProfile, edited: AcademicProfile) {
     requireAction("edit-calendar-advanced", detectPlatform());
     return internalWorkspaceStore.mutate({
-      fields: ["academicProfile", "exceptions"],
-      build: (draft) => {
-        const next = edit(draft) ?? draft;
-        return {
-          kind: "editAcademicCalendar",
-          academicProfile: next.academicProfile,
-          exceptions: next.exceptions,
-        };
-      },
+      kind: "editAcademicProfile",
+      shown,
+      edited,
     });
   },
   setStudyProfile(
@@ -278,18 +214,26 @@ export const workspaceActions = {
       studyEnrollments: studyEnrollments ?? [],
     });
   },
-  updateSettings(edit: WorkspaceEdit) {
+  /** A settings form's edit. `shown` is the settings the form rendered:
+   * Core stores only the fields the edit changed from them, and refuses a
+   * changed field that is no longer stored as the form showed it. */
+  editSettings(shown: Workspace["settings"], edit: WorkspaceEdit) {
     requireAction("change-local-preference", detectPlatform());
-    // Resolve form edits inside the transport queue, after adopting the preceding
-    // Core result. Two immediate preference edits must not copy the same old snapshot.
-    // The whole object replaces the stored one, so cleared keys stay cleared;
-    // Core validates the values.
+    const draft = structuredClone({ settings: shown }) as Workspace;
+    const edited = (edit(draft) ?? draft).settings;
     return internalWorkspaceStore.mutate({
-      fields: ["settings"],
-      build: (draft) => ({
-        kind: "replaceSettings",
-        settings: (edit(draft) ?? draft).settings,
-      }),
+      kind: "updateSettings",
+      shown,
+      edited,
+    });
+  },
+  /** Sets the named settings no form showed (an answer to a prompt, an OS
+   * fact). Core merges nested fields into what is stored. */
+  setSettings(fields: SettingsFields) {
+    requireAction("change-local-preference", detectPlatform());
+    return internalWorkspaceStore.mutate({
+      kind: "updateSettings",
+      edited: fields as Partial<Workspace["settings"]>,
     });
   },
   /** The red/white group of a semester's 物理学演習・実験 ("2026-3Q4Q"). */

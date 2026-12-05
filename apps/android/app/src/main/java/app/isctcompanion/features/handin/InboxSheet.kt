@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AppModel
-import app.isctcompanion.core.HandInAvailability
 import app.isctcompanion.core.SharedInbox
 import app.isctcompanion.design.DeadlineRow
 import app.isctcompanion.design.EmptyState
@@ -98,7 +97,7 @@ internal fun InboxSheet() {
             )
             TextButton(onClick = { SharedInbox.discard(selection) }) { Text(t("common.cancel")) }
         }
-        val groups = model.board?.today
+        val groups = model.board?.handIn
         val sections = groups?.let {
             listOf(
                 t("common.pinned") to it.pinned,
@@ -106,8 +105,7 @@ internal fun InboxSheet() {
                 t("assignments.nextWeekAndLater") to it.later,
                 t("common.noDeadline") to it.undated,
                 t("common.past") to it.pastRecent,
-            ).map { (title, rows) -> title to rows.filter { row -> row.handInAvailability == HandInAvailability.PREPARE_DRAFT } }
-                .filter { (_, rows) -> rows.isNotEmpty() }
+            ).filter { (_, rows) -> rows.isNotEmpty() }
         }
         LazyColumn {
             item(key = "files") {

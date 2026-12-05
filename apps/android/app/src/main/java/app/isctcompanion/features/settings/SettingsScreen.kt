@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.Preference
 import app.isctcompanion.design.BackButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Language
@@ -241,13 +242,13 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         }
         Card(Modifier.padding(top = Theme.space8)) {
             NavRow(
-                t("common.notifications"), ReminderLeads.summary(model.records.settings.optJSONObject("notifications")),
+                t("common.notifications"), ReminderLeads.summary(model.preferences?.notifications),
                 Icons.Rounded.Notifications, Theme.colors.danger,
             ) { open(SettingsPage.Notifications) }
             RowDivider(inset = ICON_ROW_INSET)
             NavRow(t("settings.main.studyProfile"), null, Icons.Rounded.School) { open(SettingsPage.StudyProfile) }
             RowDivider(inset = ICON_ROW_INSET)
-            NavRow(t("settings.main.dataUpdates"), dataSummary(model.records.settings), Icons.Rounded.Sync, Theme.colors.ok) {
+            NavRow(t("settings.main.dataUpdates"), dataSummary(model.preferences), Icons.Rounded.Sync, Theme.colors.ok) {
                 open(SettingsPage.DataUpdates)
             }
             RowDivider(inset = ICON_ROW_INSET)
@@ -394,8 +395,8 @@ private fun UpdateRows() {
         if (release != null) updater.install() else scope.launch { model.checkForUpdate(manual = true) }
     }
     RowDivider(inset = ICON_ROW_INSET)
-    SwitchRow(t("appUpdate.checkAutomatically"), model.records.settings.optBoolean("appUpdateChecks", true)) { on ->
-        scope.launch { model.updateSettings { it.put("appUpdateChecks", on) } }
+    SwitchRow(t("appUpdate.checkAutomatically"), model.preferences?.appUpdateChecks ?: true) { on ->
+        scope.launch { model.setPreference(Preference.AppUpdateChecks(on)) }
     }
 }
 
@@ -500,8 +501,8 @@ private fun MapCard() {
             IconHeading(t("settings.main.roomsOpenIn"), Icons.Rounded.Layers, Theme.colors.accent)
             Choices(
                 listOf("flat" to t("settings.main.roomFlatMap"), "overview" to t("settings.main.roomBuildingOverview")),
-                model.records.settings.optString("campusMapRoomView", "flat"),
-            ) { view -> scope.launch { model.updateSettings { it.put("campusMapRoomView", view) } } }
+                model.preferences?.campusMapRoomView ?: "flat",
+            ) { view -> scope.launch { model.setPreference(Preference.CampusMapRoomView(view)) } }
         }
     }
 }

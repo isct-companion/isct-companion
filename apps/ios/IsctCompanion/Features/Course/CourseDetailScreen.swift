@@ -21,20 +21,19 @@ struct CourseDetailScreen: View {
     @State private var marks = 0
 
     var body: some View {
-        let course = model.records.courses[courseId] ?? [:]
-        let title = course.text("title") ?? ""
+        let title = detail?.title ?? ""
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.space7) {
                 VStack(alignment: .leading, spacing: Theme.space3) {
                     Text(title)
                         .font(.largeTitle.bold())
                         .foregroundStyle(Theme.ink)
-                    Text(subtitle(course))
+                    Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(Theme.muted)
                     examLines
                     links(title: title)
-                    roomLinks(course)
+                    roomLinks
                 }
                 if !lessons.isEmpty {
                     LessonChips(
@@ -191,33 +190,18 @@ struct CourseDetailScreen: View {
 
     // MARK: Header
 
-    private struct Meeting {
-        let day: Int
-        let start: String
-        let end: String
-        let room: String
-    }
-
-    private func meetings(_ course: [String: Any]) -> [Meeting] {
-        (course["meetings"] as? [[String: Any]] ?? []).compactMap { row in
-            guard let start = row.text("startTime"), let end = row.text("endTime") else { return nil }
-            let day = (row["days"] as? [NSNumber])?.first?.intValue ?? 0
-            return Meeting(day: day, start: start, end: end, room: row.text("room") ?? "")
-        }
-    }
-
     /// The course's distinct room strings, in meeting order.
-    private func rooms(_ course: [String: Any]) -> [String] {
+    private var rooms: [String] {
         var seen = Set<String>()
-        return meetings(course).map(\.room).filter { !$0.isEmpty && seen.insert($0).inserted }
+        return (detail?.meetings ?? []).map(\.room).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     /// The way to the campus map, one chip per room string; a chip shows only
     /// once Core can place its string.
-    private func roomLinks(_ course: [String: Any]) -> some View {
+    private var roomLinks: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.space4) {
-                ForEach(rooms(course), id: \.self) { room in
+                ForEach(rooms, id: \.self) { room in
                     RoomMapButton(room: room) {
                         LinkChip(title: room, icon: "map").lineLimit(1)
                     }
@@ -228,14 +212,15 @@ struct CourseDetailScreen: View {
     }
 
     /// `CSC.T273 · 月 3–4限 · W5-101`, `CSC.T273 · Mon Periods 3–4 · W5-101`
-    private func subtitle(_ course: [String: Any]) -> String {
+    private var subtitle: String {
         let days = Format.weekdays
-        var parts = [course.text("code")].compactMap { $0 }
-        if let meeting = meetings(course).first {
-            let start = model.periods.first { $0.startTime == meeting.start }?.periods.first
-            let end = model.periods.first { $0.endTime == meeting.end }?.periods.last
-            let periods = start.flatMap { s in end.flatMap { Format.periods([s, $0]) } }
-            parts.append([days[min(max(meeting.day, 0), 6)], periods ?? "\(meeting.start)–\(meeting.end)"].joined(separator: " "))
+        var parts = [detail?.code].compactMap { $0 }
+        if let meeting = detail?.meetings.first {
+            let periods = meeting.periods.flatMap { span in
+                span.first.flatMap { first in span.last.flatMap { Format.periods([first, $0]) } }
+            }
+            let day = Int(meeting.days.first ?? 0)
+            parts.append([days[min(max(day, 0), 6)], periods ?? "\(meeting.startTime)–\(meeting.endTime)"].joined(separator: " "))
             if !meeting.room.isEmpty { parts.append(meeting.room) }
         }
         return parts.joined(separator: " · ")

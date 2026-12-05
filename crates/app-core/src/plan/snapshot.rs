@@ -46,7 +46,8 @@ pub(super) fn label_name(dataset: Dataset) -> String {
     dataset.name().replace('.', "-")
 }
 
-fn failure_reason(kind: &str) -> Label {
+/// The sentence a person sees for a failed read's `error_kind`.
+pub(crate) fn failure_reason(kind: &str) -> Label {
     let known = match kind {
         "timeout" => "timedOut",
         "offline" => "noConnection",
@@ -54,7 +55,7 @@ fn failure_reason(kind: &str) -> Label {
         "site-changed" => "siteChanged",
         "storage" => "notSaved",
         "parse" => "unreadable",
-        "dns" | "tls" | "connect" => "unreachable",
+        "network" | "dns" | "tls" | "connect" => "unreachable",
         "stalled" => "interrupted",
         "too-large" => "tooLarge",
         "host-paused" => "paused",

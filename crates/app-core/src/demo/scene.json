@@ -985,7 +985,6 @@
   {
    "kind": "saveEvent",
    "termId": "2026-2Q",
-   "existingId": "demo-club",
    "draft": {
     "title": "サークル",
     "room": "",
@@ -999,7 +998,6 @@
   {
    "kind": "saveEvent",
    "termId": "2026-2Q",
-   "existingId": "demo-lab-visit",
    "draft": {
     "title": "研究室見学",
     "room": "",

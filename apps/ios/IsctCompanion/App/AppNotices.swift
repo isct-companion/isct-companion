@@ -75,7 +75,7 @@ struct AppNoticeLayer: ViewModifier {
     private var interactive: Bool { scenePhase == .active }
     private var activeIds: [String] { model.announcements?.active.map(\.id) ?? [] }
     private var updateCandidate: AppRelease? {
-        (model.records.settings["appUpdateChecks"] as? Bool ?? true) ? model.updateOffer : nil
+        (model.preferences?.appUpdateChecks ?? true) ? model.updateOffer : nil
     }
     private var pendingAnnouncements: [AnnouncementView] {
         model.announcementsReady ? model.announcements?.pending ?? [] : []

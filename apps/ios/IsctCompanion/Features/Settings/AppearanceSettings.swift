@@ -9,7 +9,7 @@ struct ThemeSection: View {
     private static let names = ["warm": "settings.main.warm", "cool": "settings.main.cool", "paper": "settings.main.paper", "mist": "settings.main.mist", "moss": "settings.main.moss"]
 
     var body: some View {
-        let chosen = model.records.settings.text("theme") ?? "warm"
+        let chosen = model.preferences?.theme ?? "warm"
         Section {
             HStack(spacing: 0) {
                 Label { Text(t("settings.main.theme")) } icon: { SettingsIcon(symbol: "paintpalette", tint: Theme.accent) }
@@ -25,7 +25,7 @@ struct ThemeSection: View {
     private func swatch(_ id: String, selected: Bool) -> some View {
         let set = IsctThemes.all[id].map { scheme == .dark ? $0.dark : $0.light }
         return Button {
-            Task { await model.updateSettings { $0["theme"] = id } }
+            Task { await model.setPreference(.theme(value: id)) }
         } label: {
             Circle()
                 .fill(set?.bg ?? Theme.bg)
@@ -46,33 +46,18 @@ struct LanguageSection: View {
 
     var body: some View {
         Section {
-            Picker(selection: binding("locale", default: "en")) {
-                Text(verbatim: "English").tag("en")
-                Text(verbatim: "日本語").tag("ja")
-                Text(verbatim: "中文").tag("zh")
-            } label: {
+            AppLanguagePicker {
                 Label { Text(t("common.language")) } icon: { SettingsIcon(symbol: "character.bubble", tint: Theme.accent) }
             }
-            Picker(selection: binding("contentLanguage", default: "auto")) {
-                Text(t("common.automatic")).tag("auto")
-                Text(verbatim: "English").tag("en")
-                Text(verbatim: "日本語").tag("ja")
-            } label: {
+            CourseLanguagePicker {
                 Label { Text(t("settings.main.schoolContentLanguage")) } icon: { SettingsIcon(symbol: "text.book.closed", tint: Theme.accent) }
             }
             Toggle(t("settings.appearance.showOneLanguageInBilingual"), isOn: Binding(
-                get: { model.records.settings["lmsBilingualFilter"] as? Bool == true },
-                set: { value in Task { await model.updateSettings { $0["lmsBilingualFilter"] = value } } }
+                get: { model.preferences?.lmsBilingualFilter == true },
+                set: { on in Task { await model.setPreference(.lmsBilingualFilter(on: on)) } }
             ))
         } footer: {
             Text(t("settings.main.courseNamesRoomsAndSyllabus"))
         }
-    }
-
-    private func binding(_ key: String, default fallback: String) -> Binding<String> {
-        Binding(
-            get: { model.records.settings.text(key) ?? fallback },
-            set: { value in Task { await model.updateSettings { $0[key] = value } } }
-        )
     }
 }

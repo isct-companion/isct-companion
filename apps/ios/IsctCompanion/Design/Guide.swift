@@ -62,10 +62,8 @@ struct WelcomeSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker(t("common.appLanguage"), selection: binding("locale", default: "en")) {
-                        Text(verbatim: "English").tag("en")
-                        Text(verbatim: "日本語").tag("ja")
-                        Text(verbatim: "中文").tag("zh")
+                    AppLanguagePicker {
+                        Text(t("common.appLanguage"))
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Theme.surface)
@@ -73,10 +71,8 @@ struct WelcomeSheet: View {
                     Text(t("common.appLanguage"))
                 }
                 Section {
-                    Picker(t("guide.courseAndSyllabusLanguage"), selection: binding("contentLanguage", default: "auto")) {
-                        Text(t("common.automatic")).tag("auto")
-                        Text(verbatim: "English").tag("en")
-                        Text(verbatim: "日本語").tag("ja")
+                    CourseLanguagePicker {
+                        Text(t("guide.courseAndSyllabusLanguage"))
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Theme.surface)
@@ -112,12 +108,5 @@ struct WelcomeSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-    }
-
-    private func binding(_ key: String, default fallback: String) -> Binding<String> {
-        Binding(
-            get: { model.records.settings.text(key) ?? fallback },
-            set: { value in Task { await model.updateSettings { $0[key] = value } } }
-        )
     }
 }

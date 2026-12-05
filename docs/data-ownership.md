@@ -35,8 +35,8 @@ Settings offers two resets, both decided in Core (`crates/app-core/src/reset.rs`
 - **Clear school caches and resync** deletes the school, reference and derived
   caches (every school-cache table, `offerings`, `offerings_fts`),
   `dataset_state`, `sync_runs`,
-  the cache settings rows (`kyomuAcademicIdentity`, `kyomuSearchOptions:*`),
-  the refresh bookkeeping inside subscription rows and the LMS token. Options
+  the cache settings rows (`kyomuAcademicIdentity`, `kyomuSearchOptions:*`)
+  and the LMS token. Options
   also remove the school WebView cookies and downloaded attachments. User
   tables, overlays, subscriptions (kind, URL, on/off), scheduled tasks, settings,
   saved credentials, notes and `course_identity_map` (the course ids overlays and

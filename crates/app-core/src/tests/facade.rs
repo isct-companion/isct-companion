@@ -1,5 +1,5 @@
 use super::*;
-use crate::workspace::{tests::ReadBack, WorkspaceIntent, WorkspaceMutation};
+use crate::workspace::{tests::ReadBack, WorkspaceIntent};
 use crate::{
     cloud_sync::{
         CloudFuture, CloudProvider, CloudSync, CloudSyncError, CloudTransport, CloudVersion,
@@ -217,7 +217,7 @@ impl EventSink for RecordedEvents {
     }
 }
 
-type Published = (WorkspaceChangeSource, Option<String>, Vec<WorkspaceChange>);
+type Published = (WorkspaceChangeSource, Vec<WorkspaceChange>);
 
 #[derive(Default)]
 struct WorkspaceEvents {
@@ -248,16 +248,12 @@ impl EventSink for WorkspaceEvents {
     fn emit(&self, event: CoreEvent) -> Result<(), EventError> {
         if let CoreEvent::WorkspaceChanged {
             source,
-            revision,
             changes,
             seq,
         } = event
         {
             self.seqs.lock().unwrap().push(seq);
-            self.changes
-                .lock()
-                .unwrap()
-                .push((source, revision, changes));
+            self.changes.lock().unwrap().push((source, changes));
         }
         if self.fail.load(Ordering::Relaxed) {
             return Err(EventError::Delivery("event channel closed".into()));
@@ -374,16 +370,9 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     core.shutdown().await;
 }
 
-fn admission_year(
-    core: &Core,
-    expected_revision: String,
-    year: i32,
-) -> Result<ReadBack, crate::data::DataError> {
-    core.workspace.apply(WorkspaceMutation {
-        expected_revision,
-        intent: WorkspaceIntent::SetAdmissionYear {
-            admission_year: Some(year),
-        },
+fn admission_year(core: &Core, year: i32) -> Result<ReadBack, crate::data::DataError> {
+    core.workspace.apply(WorkspaceIntent::SetAdmissionYear {
+        admission_year: Some(year),
     })
 }
 
@@ -409,18 +398,11 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
     };
     let before = query_seq();
 
-    let committed =
-        admission_year(&core, core.workspace.read_back().unwrap().revision, 2026).unwrap();
-    let [(source, revision, names)] = &changes()[..] else {
+    admission_year(&core, 2026).unwrap();
+    let [(source, names)] = &changes()[..] else {
         panic!("one event per committed intent: {:?}", changes());
     };
-    assert_eq!(
-        (*source, revision.as_deref()),
-        (
-            WorkspaceChangeSource::UserIntent,
-            Some(committed.revision.as_str())
-        )
-    );
+    assert_eq!(*source, WorkspaceChangeSource::UserIntent);
     assert!(names.contains(&WorkspaceChange::Settings), "{names:?}");
     // The event names the commit's sequence: an answer read before it is
     // older, one read after it is not.
@@ -431,10 +413,10 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
     // A rejected intent and one that changes no row publish nothing and
     // leave the sequence where it was.
     assert!(matches!(
-        admission_year(&core, "stale".into(), 2025),
-        Err(crate::data::DataError::Conflict(_))
+        admission_year(&core, 1999),
+        Err(crate::data::DataError::InvalidInput(_))
     ));
-    admission_year(&core, committed.revision.clone(), 2026).unwrap();
+    admission_year(&core, 2026).unwrap();
     assert_eq!(changes().len(), 1);
     assert_eq!(query_seq(), heard);
 
@@ -448,15 +430,15 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
                 json!({"term":"2026-3Q","title":"Review","days":[1],"startTime":"09:00","endTime":"09:45"}),
             )
             .unwrap();
-        let (source, revision, names) = changes().last().cloned().unwrap();
-        assert_eq!((source, revision), (WorkspaceChangeSource::Mcp, None));
+        let (source, names) = changes().last().cloned().unwrap();
+        assert_eq!(source, WorkspaceChangeSource::Mcp);
         // A weekly event is a row of `personal_events`.
         assert!(names.contains(&WorkspaceChange::Events), "{names:?}");
     }
 
     // A failed delivery neither fails nor undoes the committed write.
     events.fail.store(true, Ordering::Relaxed);
-    let after = admission_year(&core, core.workspace.read_back().unwrap().revision, 2027).unwrap();
+    let after = admission_year(&core, 2027).unwrap();
     assert_eq!(after.workspace["academicProfile"]["admissionYear"], 2027);
     // The MCP write above exists only with the desktop's `agent` feature.
     assert_eq!(changes().len(), if cfg!(feature = "agent") { 3 } else { 2 });
@@ -647,7 +629,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
         .unwrap();
     assert_eq!(
         events.published(),
-        [(SchoolPull, None, vec![WorkspaceChange::Freshness])]
+        [(SchoolPull, vec![WorkspaceChange::Freshness])]
     );
 
     // The next key lands inside the window: held, then merged.
@@ -673,7 +655,6 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
         events.wait_for(2)[1],
         (
             SchoolPull,
-            None,
             vec![WorkspaceChange::Registrations, WorkspaceChange::Freshness]
         )
     );
@@ -684,7 +665,7 @@ fn background_commits_reach_shells_merged_with_the_records_they_changed() {
     let heard: Vec<WorkspaceChange> = events
         .published()
         .into_iter()
-        .flat_map(|(_, _, names)| names)
+        .flat_map(|(_, names)| names)
         .collect();
     for (field, value) in after.as_object().unwrap() {
         if before.get(field) != Some(value) {
@@ -715,8 +696,12 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
         store.clone(),
         Arc::new(SchoolAuthService::new(MemoryVault::default())),
     );
-    let cloud =
-        CloudSync::new(root.join("cloud.sqlite"), &[CloudProvider::GoogleDrive], &[]).unwrap();
+    let cloud = CloudSync::new(
+        root.join("cloud.sqlite"),
+        &[CloudProvider::GoogleDrive],
+        &[],
+    )
+    .unwrap();
     core.runtime.attach_cloud(cloud.clone()).unwrap();
     assert_eq!(cloud.next_due(), None, "no ports, nothing due");
     cloud.attach(crate::cloud_sync::CloudServices {
@@ -728,7 +713,7 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
     cloud.run_due().await.unwrap();
     assert_eq!(cloud.next_due(), None, "captured; idle until a change");
 
-    admission_year(&core, core.workspace.read_back().unwrap().revision, 2026).unwrap();
+    admission_year(&core, 2026).unwrap();
     let due = cloud.next_due().unwrap();
     assert!(due > crate::clock::now() && due <= crate::clock::now() + chrono::Duration::seconds(5));
 
@@ -975,14 +960,14 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     mutate(WorkspaceIntent::SaveCourse {
         draft: json!({"title":"Old personal course","meetings":[]}),
         term_id: "2025-1Q".into(),
-        existing_id: None,
+        editing: None,
     });
     let added = mutate(WorkspaceIntent::SaveCourse {
         draft: json!({"title":"Personal seminar","meetings":[{
             "days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio"
         }]}),
         term_id: "2026-1Q".into(),
-        existing_id: None,
+        editing: None,
     });
     let course = added.workspace["courses"]
         .as_array()
@@ -1004,17 +989,16 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     mutate(WorkspaceIntent::SelectTerm {
         term_id: "2026-3Q".into(),
     });
-    let mut settings = core.workspace.read_back().unwrap().workspace["settings"].clone();
-    for (name, value) in [
-        ("classes", json!(false)),
-        ("exams", json!(true)),
-        ("quizzes", json!(true)),
-        ("examLeadMinutes", json!(10)),
-        ("assignments", json!(false)),
-    ] {
-        settings["notifications"][name] = value;
-    }
-    mutate(WorkspaceIntent::ReplaceSettings { settings });
+    mutate(WorkspaceIntent::UpdateSettings {
+        shown: None,
+        edited: json!({"notifications": {
+            "classes": false,
+            "exams": true,
+            "quizzes": true,
+            "examLeadMinutes": 10,
+            "assignments": false
+        }}),
+    });
     let first = format!("{course}-weekly-0-2026-04-20");
     let second = format!("{course}-weekly-0-2026-06-08");
     let detail_at = |now: &str| {
@@ -1081,6 +1065,20 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     let listed = |now: &str| detail_at(now).exams.iter().any(|exam| exam.key == first);
     assert!(listed("2026-04-20T10:29:00+09:00"));
     assert!(!listed("2026-04-20T10:30:00+09:00"));
+    // No commit announces that end, so the answer says when it expires: a
+    // shell holding it reads again from then.
+    let valid_until = core
+        .schedule_query(vec![WorkspaceQuery::CourseDetail {
+            course_id: course.clone(),
+            now: "2026-04-20T10:29:00+09:00".into(),
+        }])
+        .unwrap()
+        .valid_until
+        .unwrap();
+    assert_eq!(
+        chrono::DateTime::parse_from_rfc3339(&valid_until).unwrap(),
+        chrono::DateTime::parse_from_rfc3339("2026-04-20T10:30:00+09:00").unwrap()
+    );
     // Two source quarters move into one reminder window. With no official
     // exams, scanning only the current/selected quarter necessarily misses one.
     for (key, start, end) in [(&first, "08:50", "10:30"), (&second, "10:45", "12:25")] {
@@ -1128,10 +1126,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     });
     let error = core
         .workspace
-        .mutate_commit(WorkspaceMutation {
-            expected_revision: core.workspace.revision().unwrap(),
-            intent: edit(&second, None, None, None),
-        })
+        .mutate_commit(edit(&second, None, None, None))
         .unwrap_err();
     // A disappeared mark is a specific domain failure.
     assert_eq!(

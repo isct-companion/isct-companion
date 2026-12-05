@@ -35,14 +35,18 @@ fn transport(error: impl ToString) -> DocumentError {
     DocumentError::Transport(error.to_string())
 }
 
-#[derive(Debug, Deserialize)]
-struct DriveFile {
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct DriveFile {
     id: String,
+    etag: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct DriveFiles {
-    files: Option<Vec<DriveFile>>,
+    #[serde(default)]
+    items: Vec<DriveFile>,
+    #[serde(rename = "nextPageToken")]
+    next: Option<String>,
 }
 
 /// The workspace envelope and the encrypted credential file in Drive's
@@ -50,9 +54,6 @@ struct DriveFiles {
 pub struct GoogleDrive<A> {
     client: reqwest::Client,
     auth: A,
-    /// Duplicate workspace files the last read merged in. Once a write that
-    /// carries their union lands, they are deleted, so the folder keeps one.
-    merged_duplicates: std::sync::Mutex<Vec<String>>,
 }
 
 impl<A: DriveAuthorization> GoogleDrive<A> {
@@ -62,11 +63,7 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
             .timeout(Duration::from_secs(45))
             .build()
             .map_err(|_| transport("Cloud HTTP client initialization failed."))?;
-        Ok(Self {
-            client,
-            auth,
-            merged_duplicates: std::sync::Mutex::default(),
-        })
+        Ok(Self { client, auth })
     }
 
     pub fn authorization(&self) -> &A {
@@ -119,36 +116,39 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         ))
     }
 
-    async fn file_ids(&self, name: &str) -> Result<Vec<String>, DocumentError> {
-        let mut url = endpoint("https://www.googleapis.com/drive/v3/files")?;
-        url.query_pairs_mut()
+    /// Collect every same-name object and the change tag that guards its bytes.
+    async fn files_named(&self, name: &str) -> Result<Vec<DriveFile>, DocumentError> {
+        let mut base = endpoint("https://www.googleapis.com/drive/v2/files")?;
+        base.query_pairs_mut()
             .append_pair("spaces", "appDataFolder")
-            .append_pair("q", &format!("name = '{name}' and trashed = false"))
-            .append_pair("fields", "files(id)")
-            .append_pair("pageSize", "100");
-        let response = self
-            .send(reqwest::Method::GET, url, None, None, None)
-            .await?;
-        if !response.status().is_success() {
-            return Err(transport(format!(
-                "Google Drive lookup failed ({}).",
-                response.status().as_u16()
-            )));
+            .append_pair("q", &format!("title = '{name}' and trashed = false"))
+            .append_pair("fields", "nextPageToken,items(id,etag)")
+            .append_pair("maxResults", "100");
+        let mut files = Vec::new();
+        let mut url = base.clone();
+        loop {
+            let response = self
+                .send(reqwest::Method::GET, url, None, None, None)
+                .await?;
+            if !response.status().is_success() {
+                return Err(transport(format!(
+                    "Google Drive lookup failed ({}).",
+                    response.status().as_u16()
+                )));
+            }
+            let page: DriveFiles = serde_json::from_slice(
+                &read_response_limited(response, 1024 * 1024)
+                    .await
+                    .map_err(transport)?,
+            )
+            .map_err(transport)?;
+            files.extend(page.items);
+            let Some(next) = page.next else { break };
+            url = base.clone();
+            url.query_pairs_mut().append_pair("pageToken", &next);
         }
-        let files: DriveFiles = serde_json::from_slice(
-            &read_response_limited(response, 1024 * 1024)
-                .await
-                .map_err(transport)?,
-        )
-        .map_err(|_| transport("Google Drive lookup response was invalid."))?;
-        let mut ids = files
-            .files
-            .unwrap_or_default()
-            .into_iter()
-            .map(|file| file.id)
-            .collect::<Vec<_>>();
-        ids.sort();
-        Ok(ids)
+        files.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(files)
     }
 
     async fn download(&self, id: &str) -> Result<Vec<u8>, DocumentError> {
@@ -173,15 +173,16 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
 
     /// Reads a file by name; `None` when the folder has none.
     pub(crate) async fn read_file(&self, name: &str) -> Result<Option<Vec<u8>>, DocumentError> {
-        match self.file_ids(name).await?.first() {
-            Some(id) => self.download(id).await.map(Some),
+        match self.files_named(name).await?.first() {
+            Some(file) => self.download(&file.id).await.map(Some),
             None => Ok(None),
         }
     }
 
     /// Replaces a file by name, creating it in the app folder if missing.
     pub(crate) async fn write_file(&self, name: &str, bytes: Vec<u8>) -> Result<(), DocumentError> {
-        let response = if let Some(id) = self.file_ids(name).await?.first() {
+        let response = if let Some(file) = self.files_named(name).await?.first() {
+            let id = &file.id;
             let mut url = endpoint(&format!(
                 "https://www.googleapis.com/upload/drive/v3/files/{id}"
             ))?;
@@ -195,28 +196,38 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
             )
             .await?
         } else {
-            let boundary = format!(
-                "isct-companion-{}",
-                code_exchange::random_urlsafe::<18>().map_err(transport)?
-            );
-            let metadata = serde_json::json!({ "name": name, "parents": ["appDataFolder"] });
-            let mut body = format!(
+            return self.create_file(name, bytes).await;
+        };
+        Self::write_result(response)
+    }
+
+    async fn create_file(&self, name: &str, bytes: Vec<u8>) -> Result<(), DocumentError> {
+        let boundary = format!(
+            "isct-companion-{}",
+            code_exchange::random_urlsafe::<18>().map_err(transport)?
+        );
+        let metadata = serde_json::json!({ "name": name, "parents": ["appDataFolder"] });
+        let mut body = format!(
                 "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Type: application/json\r\n\r\n"
             )
             .into_bytes();
-            body.extend_from_slice(&bytes);
-            body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-            let mut url = endpoint("https://www.googleapis.com/upload/drive/v3/files")?;
-            url.query_pairs_mut().append_pair("uploadType", "multipart");
-            self.send(
+        body.extend_from_slice(&bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let mut url = endpoint("https://www.googleapis.com/upload/drive/v3/files")?;
+        url.query_pairs_mut().append_pair("uploadType", "multipart");
+        let response = self
+            .send(
                 reqwest::Method::POST,
                 url,
                 Some(&format!("multipart/related; boundary={boundary}")),
                 Some(body),
                 None,
             )
-            .await?
-        };
+            .await?;
+        Self::write_result(response)
+    }
+
+    fn write_result(response: reqwest::Response) -> Result<(), DocumentError> {
         if !response.status().is_success() {
             return Err(transport(format!(
                 "Cloud file write failed ({}).",
@@ -231,19 +242,19 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         // create siblings; choose a stable canonical id and retain both
         // documents until their union has been committed there.
         let mut current: Option<CloudWorkspaceFile> = None;
-        let mut duplicates = Vec::new();
-        for id in self.file_ids(CLOUD_FILE_NAME).await? {
-            let file = document::parse_cloud_workspace(&self.download(&id).await?)?;
+
+        for object in self.files_named(CLOUD_FILE_NAME).await? {
+            let mut file = document::parse_cloud_workspace(&self.download(&object.id).await?)?;
             match current.as_mut() {
                 Some(current) => {
                     current.siblings.push(file.document);
-                    duplicates.push(id);
+                    current.drive_files.push(object);
                 }
-                None => current = Some(file),
+                None => {
+                    file.drive_files.push(object);
+                    current = Some(file);
+                }
             }
-        }
-        if let Ok(mut merged) = self.merged_duplicates.lock() {
-            *merged = duplicates;
         }
         Ok(current)
     }
@@ -251,59 +262,21 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
     async fn write_workspace(
         &self,
         file: &CloudWorkspaceFile,
-        expected: Option<u64>,
+        expected: Option<&CloudWorkspaceFile>,
     ) -> Result<(), DocumentError> {
         let bytes = serde_json::to_vec(file).map_err(transport)?;
         if bytes.len() > MAX_BODY_BYTES {
             return Err(DocumentError::TooLarge);
         }
-        let Some(id) = self.file_ids(CLOUD_FILE_NAME).await?.into_iter().next() else {
-            return match expected {
-                None => self.write_file(CLOUD_FILE_NAME, bytes).await,
-                Some(_) => Err(DocumentError::Conflict),
-            };
+        let Some(expected) = expected else {
+            // A concurrent first upload creates a sibling for the next merge.
+            return self.create_file(CLOUD_FILE_NAME, bytes).await;
         };
-        // v2 exposes the file ETag; the upload below is conditional on it, so
-        // a write that landed after this read fails with 412 and is merged
-        // again. Media downloads do not accept it: Drive answers If-Match on
-        // `alt=media` with 412 conditionNotMet even when nothing changed, so
-        // the content is read plainly.
-        let meta = self
-            .send(
-                reqwest::Method::GET,
-                endpoint(&format!(
-                    "https://www.googleapis.com/drive/v2/files/{id}?fields=etag"
-                ))?,
-                None,
-                None,
-                None,
-            )
-            .await?;
-        if !meta.status().is_success() {
-            return Err(transport("Google Drive metadata read failed."));
-        }
-        let meta: serde_json::Value = serde_json::from_slice(
-            &read_response_limited(meta, 65536)
-                .await
-                .map_err(transport)?,
-        )
-        .map_err(transport)?;
-        let etag = meta["etag"]
-            .as_str()
-            .ok_or_else(|| transport("Google Drive did not return a version tag."))?;
-        let current = document::parse_cloud_workspace(&self.download(&id).await?)?;
-        if Some(current.revision) != expected
-            || file.previous.first().is_some_and(|previous| {
-                !document::workspace_contents_equal(&current.document, &previous.document)
-            })
-        {
-            log::warn!(
-                "Google Drive changed before write: expected {:?}, observed {}",
-                expected,
-                current.revision
-            );
-            return Err(DocumentError::Conflict);
-        }
+        let (primary, duplicates) = expected
+            .drive_files
+            .split_first()
+            .ok_or(DocumentError::Conflict)?;
+        let id = &primary.id;
         let response = self
             .send(
                 reqwest::Method::PUT,
@@ -312,10 +285,13 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
                 ))?,
                 Some("application/json"),
                 Some(bytes),
-                Some(etag),
+                Some(&primary.etag),
             )
             .await?;
-        if response.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+        if matches!(
+            response.status(),
+            reqwest::StatusCode::PRECONDITION_FAILED | reqwest::StatusCode::NOT_FOUND
+        ) {
             log::warn!("Google Drive rejected conditional write");
             return Err(DocumentError::Conflict);
         }
@@ -325,24 +301,18 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
                 response.status()
             )));
         }
-        self.delete_merged_duplicates(&id).await;
+        self.delete_merged_duplicates(duplicates).await;
         Ok(())
     }
 
-    /// A duplicate is only ever created, never written again: every writer
-    /// targets the first file id. So one this write merged holds nothing the
-    /// written file lacks. A failed delete leaves it for the next merge.
-    async fn delete_merged_duplicates(&self, written: &str) {
-        let duplicates = self
-            .merged_duplicates
-            .lock()
-            .map(|mut merged| std::mem::take(&mut *merged))
-            .unwrap_or_default();
-        for id in duplicates.iter().filter(|id| id.as_str() != written) {
-            let deleted = match endpoint(&format!("https://www.googleapis.com/drive/v3/files/{id}"))
+    /// A racing edit keeps its own file for the next reconciliation.
+    async fn delete_merged_duplicates(&self, duplicates: &[DriveFile]) {
+        for file in duplicates {
+            let id = &file.id;
+            let deleted = match endpoint(&format!("https://www.googleapis.com/drive/v2/files/{id}"))
             {
                 Ok(url) => self
-                    .send(reqwest::Method::DELETE, url, None, None, None)
+                    .send(reqwest::Method::DELETE, url, None, None, Some(&file.etag))
                     .await
                     .is_ok_and(|response| response.status().is_success()),
                 Err(_) => false,
@@ -383,11 +353,11 @@ impl<A: DriveAuthorization> WorkspaceTransport for GoogleDrive<A> {
         &'a self,
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
-        expected_revision: Option<u64>,
+        expected: Option<&'a CloudWorkspaceFile>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             only_drive(provider)?;
-            self.write_workspace(file, expected_revision).await
+            self.write_workspace(file, expected).await
         })
     }
 

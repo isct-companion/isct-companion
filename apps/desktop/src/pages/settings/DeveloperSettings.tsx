@@ -41,7 +41,7 @@ export function useDeveloperMode() {
 export function DeveloperSettings({
   data,
   update,
-  calendarUpdate,
+  saveAcademicProfile,
   developer,
   setDeveloper,
   notify,
@@ -49,7 +49,10 @@ export function DeveloperSettings({
 }: {
   data: Workspace;
   update: (f: (d: Workspace) => Workspace) => void;
-  calendarUpdate: (f: (d: Workspace) => Workspace) => Promise<unknown>;
+  saveAcademicProfile: (
+    shown: AcademicProfile,
+    edited: AcademicProfile,
+  ) => Promise<unknown>;
   developer: boolean;
   setDeveloper: (value: boolean) => void;
   notify: (message: string) => void;
@@ -78,20 +81,8 @@ export function DeveloperSettings({
             <div data-setting="profile">
               <ProfileEditor
                 profile={data.academicProfile}
-                save={async (profile) => {
-                  await calendarUpdate((draft) => {
-                    if (
-                      JSON.stringify(draft.academicProfile) !==
-                      JSON.stringify(data.academicProfile)
-                    ) {
-                      throw new Error(
-                        t(
-                          "settings.developer.theAcademicProfileChangedElsewhere",
-                        ),
-                      );
-                    }
-                    return { ...draft, academicProfile: profile };
-                  });
+                save={async (shown, edited) => {
+                  await saveAcademicProfile(shown, edited);
                   notify(t("settings.developer.academicProfileSaved"));
                 }}
               />
@@ -116,18 +107,20 @@ function ProfileEditor({
   save,
 }: {
   profile: AcademicProfile;
-  save: (profile: AcademicProfile) => Promise<void>;
+  /** Core stores only the fields changed from `shown`, and refuses one
+   * changed elsewhere since. */
+  save: (shown: AcademicProfile, edited: AcademicProfile) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<AcademicProfile>(() =>
     structuredClone(profile),
   );
-  const [baseline, setBaseline] = useState(() => JSON.stringify(profile));
+  const [shown, setShown] = useState(() => structuredClone(profile));
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
     if (dirty || saving) return;
     setDraft(structuredClone(profile));
-    setBaseline(JSON.stringify(profile));
+    setShown(structuredClone(profile));
     setRaw(null);
   }, [profile, dirty, saving]);
   const [raw, setRaw] = useState<string | null>(null);
@@ -147,14 +140,11 @@ function ProfileEditor({
     });
   const commit = async () => {
     if (saving) return;
-    if (baseline !== JSON.stringify(profile)) {
-      setError(t("settings.developer.theAcademicProfileChangedElsewhere"));
-      return;
-    }
     setSaving(true);
     try {
       const value = await validated();
-      await save(value);
+      await save(shown, value);
+      setShown(value);
       setDraft(value);
       setRaw(null);
       setError("");
@@ -342,7 +332,7 @@ function ProfileEditor({
             setDraft(structuredClone(profile));
             setRaw(null);
             setDirty(false);
-            setBaseline(JSON.stringify(profile));
+            setShown(structuredClone(profile));
             setError("");
           }}
         >

@@ -555,8 +555,12 @@ impl Tool for Recommended {
         let admission = workspace
             .pointer("/academicProfile/admissionYear")
             .and_then(Value::as_i64);
-        let rows = visible_rows(&workspace, "recommendedCourses")
+        // No read model loads the list (`workspace_changes::listed`).
+        let rows = cx
+            .store
+            .table_rows("recommended_courses")?
             .into_iter()
+            .filter(|row| row.get("deletedAt").is_none())
             .filter(|row| {
                 // Settings may hold a scoped id such as "school:ee".
                 text(row, "departmentId")

@@ -27,7 +27,7 @@ enum SharedInbox {
         let due: String
     }
 
-    struct Choices: Codable {
+    struct Choices: Codable, Equatable {
         var language: String
         var assignments: [Choice]
     }

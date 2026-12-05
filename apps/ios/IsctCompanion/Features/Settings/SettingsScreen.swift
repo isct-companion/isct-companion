@@ -200,8 +200,8 @@ struct SettingsScreen: View {
             .disabled(model.checkingUpdate)
         }
         Toggle(isOn: Binding(
-            get: { model.records.settings["appUpdateChecks"] as? Bool ?? true },
-            set: { on in Task { await model.updateSettings { $0["appUpdateChecks"] = on } } }
+            get: { model.preferences?.appUpdateChecks ?? true },
+            set: { on in Task { await model.setPreference(.appUpdateChecks(on: on)) } }
         )) {
             Label { Text(t("appUpdate.checkAutomatically")) } icon: {
                 SettingsIcon(symbol: "arrow.triangle.2.circlepath", tint: Theme.muted)
@@ -258,17 +258,16 @@ struct SettingsScreen: View {
     }
 
     private var notificationSummary: String {
-        let settings = model.records.settings["notifications"] as? [String: Any] ?? [:]
+        guard let choices = model.preferences?.notifications else { return t("settings.main.off") }
         var parts: [String] = []
-        if settings["classes"] as? Bool == true {
-            parts.append(t("settings.main.classesLead", ["lead": ReminderLeads.label(ReminderLeads.classLead(settings))]))
+        if choices.classes {
+            parts.append(t("settings.main.classesLead", ["lead": ReminderLeads.label(Int(choices.classLeadMinutes))]))
         }
-        if ReminderLeads.exams(settings) {
-            parts.append(t("settings.main.examsLead", ["lead": ReminderLeads.label(ReminderLeads.examLead(settings))]))
+        if choices.exams {
+            parts.append(t("settings.main.examsLead", ["lead": ReminderLeads.label(Int(choices.examLeadMinutes))]))
         }
-        if settings["assignments"] as? Bool == true {
-            let leads = ReminderLeads.assignmentLeads(settings)
-            parts.append(t("settings.main.assignmentsCount", ["count": leads.count]))
+        if choices.assignments {
+            parts.append(t("settings.main.assignmentsCount", ["count": choices.assignmentLeadMinutes.count]))
         }
         return parts.isEmpty ? t("settings.main.off") : parts.joined(separator: " · ")
     }
@@ -280,8 +279,7 @@ struct SettingsScreen: View {
     }
 
     private var dataSummary: String {
-        let refresh = model.records.settings["subscriptionRefresh"] as? [String: Any] ?? [:]
-        return refresh["allowCellular"] as? Bool == true ? t("settings.main.updateOnCellularData") : t("settings.main.updatesAutomaticallyOnWiFi")
+        model.preferences?.allowCellular == true ? t("settings.main.updateOnCellularData") : t("settings.main.updatesAutomaticallyOnWiFi")
     }
 
     /// An account with its session as Core reports it, and a paused site.

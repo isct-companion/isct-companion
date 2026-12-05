@@ -330,14 +330,11 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .unwrap()
             .is_none());
 
-        let workspace = crate::workspace::WorkspaceService::new(service.store.clone());
-        let opened = workspace.read_back().unwrap();
-        let mut settings = opened.workspace["settings"].clone();
-        settings["campusMapRoomView"] = serde_json::json!("overview");
-        workspace
-            .mutate_commit(crate::workspace::WorkspaceMutation {
-                expected_revision: opened.revision,
-                intent: crate::workspace::WorkspaceIntent::ReplaceSettings { settings },
+        crate::workspace::WorkspaceService::new(service.store.clone())
+            .mutate_commit(crate::workspace::WorkspaceIntent::SetPreferences {
+                changes: vec![crate::schedule::Preference::CampusMapRoomView {
+                    value: "overview".into(),
+                }],
             })
             .unwrap();
         let preferred = service.open(service.reserve(), Some("W9-324")).unwrap();

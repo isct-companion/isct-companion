@@ -41,6 +41,8 @@ pub(crate) enum InstructionLanguage {
 }
 
 contract!(SyncMeta {
+    /// Core's opaque form baseline, present on editable views only.
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub edit_version: Option<String>,
     pub id: String,
     #[cfg_attr(feature = "ts", ts(type = "number"))] pub rev: u64,
     pub(crate) updated_at: String,
@@ -410,15 +412,8 @@ impl ScheduleOverride {
 }
 contract!(Subscription {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub data_url: Option<String>, pub url: String,
+    pub url: String,
     #[cfg_attr(feature = "ts", ts(type = "(typeof REFERENCE_KINDS)[number]"))] pub kind: String, pub enabled: bool,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub index_hash: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub remote_hash: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub source_ts: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub fetched_at: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub last_error: Option<String>,
-    // Academic or admission year the stored hashes were checked for.
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub year: Option<i32>,
 });
 contract!(ScheduledTask {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
@@ -470,7 +465,6 @@ contract!(CloudSettings {
 contract!(SubscriptionRefreshSettings {
     #[cfg_attr(feature = "ts", ts(type = "\"daily\""))] pub frequency: String,
     pub(crate) allow_cellular: bool,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub last_checked_at: Option<String>,
 });
 contract!(SiteCustomization { pub css: String, pub js: String, pub enabled: bool, });
 contract!(SiteCustomizations { pub portal: SiteCustomization, pub lms: SiteCustomization, pub syllabus: SiteCustomization, });
@@ -499,8 +493,6 @@ contract!(Settings {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub restore_school_page: Option<bool>,
     /// What closing the desktop window does; absent reads as `ask`.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"ask\" | \"quit\" | \"background\""))] pub close_window: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub active_school_site: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub school_web_zoom: Option<f64>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub show_grades: Option<bool>,
     /// Whether this device connects the campus VPN when something uses the
     /// campus network (desktop only); absent reads as off.

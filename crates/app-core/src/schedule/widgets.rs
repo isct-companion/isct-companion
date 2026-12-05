@@ -3,11 +3,12 @@
 
 use super::{
     array,
+    assignment_board::open_assignment_groups,
     calendar::academic_year_of,
     calendar_between, parse_civil_date, parse_timestamp,
     tasks::assignment_boundaries,
     teaching_periods,
-    today::{at, class_moment, open_assignment_groups, timed_classes, LOOKAHEAD_DAYS},
+    today::{at, class_moment, timed_classes, LOOKAHEAD_DAYS},
     tokyo_date, ScheduleError, SchoolReads, TodayClass, TodayPhase,
 };
 use crate::{

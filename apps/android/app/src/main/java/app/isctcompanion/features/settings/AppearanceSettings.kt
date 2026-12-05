@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.Preference
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Translate
 import app.isctcompanion.design.t
@@ -43,7 +44,7 @@ import kotlinx.coroutines.launch
 internal fun ThemeCard() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val selected = model.records.settings.optString("theme").ifEmpty { "warm" }
+    val selected = model.preferences?.theme ?: "warm"
     val dark = isSystemInDarkTheme()
     val themes = listOf("warm" to t("settings.main.warm"), "cool" to t("settings.main.cool"), "paper" to t("settings.main.paper"), "mist" to t("settings.main.mist"), "moss" to t("settings.main.moss"))
     Card(Modifier.padding(top = Theme.space8)) {
@@ -65,7 +66,7 @@ internal fun ThemeCard() {
                             .background(neutrals.bg)
                             .border(1.dp, neutrals.line, CircleShape)
                             .selectable(chosen, role = Role.RadioButton) {
-                                if (!chosen) scope.launch { model.updateSettings { it.put("theme", id) } }
+                                if (!chosen) scope.launch { model.setPreference(Preference.Theme(id)) }
                             }
                             .semantics { contentDescription = label },
                         contentAlignment = Alignment.Center,
@@ -84,30 +85,28 @@ internal fun ThemeCard() {
 internal fun LanguageCard() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val settings = model.records.settings
-    fun set(key: String, value: String) = scope.launch { model.updateSettings { it.put(key, value) } }
+    val preferences = model.preferences
+    fun set(change: Preference) = scope.launch { model.setPreference(change) }
     Card(Modifier.padding(top = Theme.space8)) {
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
             IconHeading(t("common.language"), Icons.Rounded.Translate, Theme.colors.accent)
             Choices(
                 listOf("en" to "English", "ja" to "日本語", "zh" to "中文"),
-                settings.optString("locale").ifEmpty { "en" },
-            ) { set("locale", it) }
+                preferences?.locale ?: "en",
+            ) { set(Preference.Locale(it)) }
             IconHeading(t("settings.main.schoolContentLanguage"), Icons.AutoMirrored.Rounded.MenuBook, Theme.colors.accent, Modifier.padding(top = Theme.space3))
             Choices(
                 listOf("auto" to t("common.automatic"), "en" to "English", "ja" to "日本語"),
-                settings.optString("contentLanguage").ifEmpty { "auto" },
-            ) { set("contentLanguage", it) }
+                preferences?.contentLanguage ?: "auto",
+            ) { set(Preference.ContentLanguage(it)) }
             Text(
                 t("settings.main.courseNamesRoomsAndSyllabus"),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
             )
             SwitchRow(
                 t("settings.appearance.showOneLanguageInBilingual"),
-                settings.optBoolean("lmsBilingualFilter"),
-            ) { enabled ->
-                scope.launch { model.updateSettings { it.put("lmsBilingualFilter", enabled) } }
-            }
+                preferences?.lmsBilingualFilter == true,
+            ) { enabled -> set(Preference.LmsBilingualFilter(enabled)) }
         }
     }
 }

@@ -73,11 +73,11 @@ export function useDesktopUpdates(
         void install(status, version).catch(notify.error);
       if (choice === "skip" || choice === "off")
         void workspaceActions
-          .updateSettings((draft) => {
-            if (choice === "skip") draft.settings.skippedAppVersion = version;
-            else draft.settings.appUpdateChecks = false;
-            return draft;
-          })
+          .setSettings(
+            choice === "skip"
+              ? { skippedAppVersion: version }
+              : { appUpdateChecks: false },
+          )
           .catch(notify.error);
     },
   };

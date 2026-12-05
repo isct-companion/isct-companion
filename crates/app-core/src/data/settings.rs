@@ -1,24 +1,120 @@
 use super::*;
 use crate::study_profile::ADMISSION_YEARS;
 
-pub(super) fn settings_parts(settings: &Value) -> (Value, Value, Value) {
-    let user = json!({
-        "departmentId": settings.get("departmentId"),
-        "notifications": {
-            "classes": settings.pointer("/notifications/classes"),
-            "exams": settings.pointer("/notifications/exams"),
-            "quizzes": settings.pointer("/notifications/quizzes"),
-            "examLeadMinutes": settings.pointer("/notifications/examLeadMinutes"),
-            "assignments": settings.pointer("/notifications/assignments"),
-            "classLeadMinutes": settings.pointer("/notifications/classLeadMinutes"),
-            "assignmentLeadMinutes": settings.pointer("/notifications/assignmentLeadMinutes")
-        },
-        "customization": settings.get("customization"),
-        // The background theme follows the user to every device.
-        "theme": settings.get("theme"),
-        // How a room picked by name shows on the campus map, on every phone.
-        "campusMapRoomView": settings.get("campusMapRoomView")
-    });
+/// Each preference that follows the person to every device is a settings
+/// record of its own, so two devices that change different preferences both
+/// keep their change (`approach/cloud-record-merge`): its key, and where it
+/// sits in the settings.
+pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
+    ("preference.departmentId", "/departmentId"),
+    ("preference.campusMapRoomView", "/campusMapRoomView"),
+    ("preference.theme", "/theme"),
+    // Each school page's CSS, script and switch is its own field: an edit
+    // of one must not replace another device's edit of the next.
+    (
+        "preference.customization.background",
+        "/customization/background",
+    ),
+    (
+        "preference.customization.sites.portal.css",
+        "/customization/sites/portal/css",
+    ),
+    (
+        "preference.customization.sites.portal.js",
+        "/customization/sites/portal/js",
+    ),
+    (
+        "preference.customization.sites.portal.enabled",
+        "/customization/sites/portal/enabled",
+    ),
+    (
+        "preference.customization.sites.lms.css",
+        "/customization/sites/lms/css",
+    ),
+    (
+        "preference.customization.sites.lms.js",
+        "/customization/sites/lms/js",
+    ),
+    (
+        "preference.customization.sites.lms.enabled",
+        "/customization/sites/lms/enabled",
+    ),
+    (
+        "preference.customization.sites.syllabus.css",
+        "/customization/sites/syllabus/css",
+    ),
+    (
+        "preference.customization.sites.syllabus.js",
+        "/customization/sites/syllabus/js",
+    ),
+    (
+        "preference.customization.sites.syllabus.enabled",
+        "/customization/sites/syllabus/enabled",
+    ),
+    ("preference.customization.hooks", "/customization/hooks"),
+    ("preference.notifications.classes", "/notifications/classes"),
+    (
+        "preference.notifications.classLeadMinutes",
+        "/notifications/classLeadMinutes",
+    ),
+    ("preference.notifications.exams", "/notifications/exams"),
+    (
+        "preference.notifications.examLeadMinutes",
+        "/notifications/examLeadMinutes",
+    ),
+    ("preference.notifications.quizzes", "/notifications/quizzes"),
+    (
+        "preference.notifications.assignments",
+        "/notifications/assignments",
+    ),
+    (
+        "preference.notifications.assignmentLeadMinutes",
+        "/notifications/assignmentLeadMinutes",
+    ),
+];
+
+/// Where the synced preference `key` sits in the settings.
+pub(super) fn synced_preference(key: &str) -> Option<&'static str> {
+    SYNCED_PREFERENCES
+        .iter()
+        .find(|(name, _)| *name == key)
+        .map(|(_, pointer)| *pointer)
+}
+
+/// `value` placed at `pointer` in `target`, replacing what was there.
+pub(super) fn set_at(target: &mut Value, pointer: &str, value: Value) {
+    let mut parts = pointer.trim_start_matches('/').split('/').peekable();
+    let mut slot = target;
+    while let Some(part) = parts.next() {
+        if !slot.is_object() {
+            *slot = json!({});
+        }
+        let Value::Object(object) = slot else {
+            return;
+        };
+        if parts.peek().is_none() {
+            object.insert(part.into(), value);
+            return;
+        }
+        slot = object.entry(part).or_insert(Value::Null);
+    }
+}
+
+/// The settings split into the synced preferences (key, place, value; null
+/// when unset), this device's preferences and the cloud settings.
+pub(super) fn settings_parts(
+    settings: &Value,
+) -> (Vec<(&'static str, &'static str, Value)>, Value, Value) {
+    let synced = SYNCED_PREFERENCES
+        .iter()
+        .map(|(key, pointer)| {
+            (
+                *key,
+                *pointer,
+                settings.pointer(pointer).cloned().unwrap_or(Value::Null),
+            )
+        })
+        .collect();
     let device = json!({
         "lmsBilingualFilter": settings.get("lmsBilingualFilter"),
         "autoDownloadLimitMb": settings.get("autoDownloadLimitMb"),
@@ -33,8 +129,6 @@ pub(super) fn settings_parts(settings: &Value) -> (Value, Value, Value) {
         "skippedAppVersion": settings.get("skippedAppVersion"),
         "restoreSchoolPage": settings.get("restoreSchoolPage"),
         "closeWindow": settings.get("closeWindow"),
-        "activeSchoolSite": settings.get("activeSchoolSite"),
-        "schoolWebZoom": settings.get("schoolWebZoom"),
         "showGrades": settings.get("showGrades"),
         "campusVpnOnDemand": settings.get("campusVpnOnDemand"),
         "campusVpnPublishers": settings.get("campusVpnPublishers"),
@@ -42,7 +136,10 @@ pub(super) fn settings_parts(settings: &Value) -> (Value, Value, Value) {
         "locale": settings.get("locale"),
         "contentLanguage": settings.get("contentLanguage"),
         "mapsApp": settings.get("mapsApp"),
-        "subscriptionRefresh": settings.get("subscriptionRefresh"),
+        "subscriptionRefresh": settings.get("subscriptionRefresh").map(|refresh| json!({
+            "frequency": refresh.get("frequency"),
+            "allowCellular": refresh.get("allowCellular")
+        })),
         // A per-device acknowledgement; it does not sync.
         "dataNoticeAcknowledgedAt": settings.get("dataNoticeAcknowledgedAt"),
         "notifications": {"localPermission": settings.pointer("/notifications/localPermission")}
@@ -50,7 +147,7 @@ pub(super) fn settings_parts(settings: &Value) -> (Value, Value, Value) {
     let cloud = settings
         .get("cloud")
         .map_or_else(|| json!({}), retire_providers);
-    (user, device, cloud)
+    (synced, device, cloud)
 }
 
 /// The cloud settings with providers this app no longer offers turned off.
@@ -114,7 +211,10 @@ pub(super) fn validate_choices(
 /// A stored department is one of `departments.json`'s ids, exactly; every
 /// reader looks it up with `SyllabusDepartment::by_id`.
 fn validate_department(settings: &Value) -> Result<(), DataError> {
-    match settings.get("departmentId").filter(|value| !value.is_null()) {
+    match settings
+        .get("departmentId")
+        .filter(|value| !value.is_null())
+    {
         None => Ok(()),
         Some(id)
             if id
@@ -211,7 +311,14 @@ pub(super) fn validate_study_enrollments(profile: &Value) -> Result<(), DataErro
 /// Every writer of a settings row meets the same value rules.
 pub(super) fn validate_setting(key: &str, value: &Value) -> Result<(), DataError> {
     match key {
-        "userPreferences" | "devicePreferences" => validate_preference_values(value),
+        "devicePreferences" => validate_preference_values(value),
+        key if synced_preference(key).is_some() => {
+            let mut settings = json!({});
+            if let Some(pointer) = synced_preference(key) {
+                set_at(&mut settings, pointer, value.clone());
+            }
+            validate_preference_values(&settings)
+        }
         "cloud" => validate_choices(value, CLOUD_CHOICES),
         "classGroups" => Ok(crate::schedule::validate_class_groups(value)?),
         "academicProfile" => {
@@ -233,9 +340,71 @@ pub(super) fn validate_setting(key: &str, value: &Value) -> Result<(), DataError
     }
 }
 
+/// Applies to `stored` the fields a form changed from what it was `shown`.
+/// Fields the form left alone keep what is stored now; a changed field that
+/// is no longer stored as the form showed it is a conflict
+/// (`approach/workspace-revision-conflict`).
+pub(crate) fn apply_form_edit(
+    stored: &mut Value,
+    shown: &Value,
+    edited: &Value,
+    label: &str,
+) -> Result<(), DataError> {
+    if !shown.is_object() || !edited.is_object() {
+        return Err(format!("{label} must be an object").into());
+    }
+    let patch = settings_patch(shown, edited);
+    if !unchanged_since(stored, shown, &patch) {
+        return Err(DataError::conflict(format!(
+            "{label} changed elsewhere since the form opened"
+        )));
+    }
+    apply_preferences(stored, Value::Object(patch));
+    Ok(())
+}
+
+/// Whether every field `patch` writes that the form showed is stored as it
+/// was shown, including a field that was absent.
+fn unchanged_since(stored: &Value, shown: &Value, patch: &Map<String, Value>) -> bool {
+    patch.iter().all(
+        |(key, change)| match (stored.get(key), shown.get(key), change) {
+            (stored, None, _) => stored.is_none(),
+            (
+                Some(stored @ Value::Object(_)),
+                Some(shown @ Value::Object(_)),
+                Value::Object(change),
+            ) => unchanged_since(stored, shown, change),
+            (stored, Some(shown), _) => stored == Some(shown),
+        },
+    )
+}
+
+/// The fields `edited` changed from `shown`, nested: a field it dropped or
+/// set to null is null, which clears it (`apply_preferences`).
+fn settings_patch(shown: &Value, edited: &Value) -> Map<String, Value> {
+    let empty = Map::new();
+    let shown = shown.as_object().unwrap_or(&empty);
+    let edited = edited.as_object().unwrap_or(&empty);
+    let mut patch = Map::new();
+    for key in shown.keys().chain(edited.keys()) {
+        let change = match (shown.get(key), edited.get(key)) {
+            (_, None) => Some(Value::Null),
+            (Some(old @ Value::Object(_)), Some(new @ Value::Object(_))) => {
+                Some(Value::Object(settings_patch(old, new)))
+                    .filter(|nested| nested.as_object().is_some_and(|nested| !nested.is_empty()))
+            }
+            (old, Some(new)) => (old != Some(new)).then(|| new.clone()),
+        };
+        if let Some(change) = change {
+            patch.insert(key.clone(), change);
+        }
+    }
+    patch
+}
+
 /// Stored preference parts are complete snapshots of their fields: a null
 /// field was cleared and removes any default or legacy value beneath it.
-pub(super) fn apply_preferences(target: &mut Value, part: Value) {
+pub(crate) fn apply_preferences(target: &mut Value, part: Value) {
     let (Some(target), Value::Object(part)) = (target.as_object_mut(), part) else {
         return;
     };

@@ -218,7 +218,7 @@ struct RootView: View {
             }
             // System controls follow the app's language.
             .environment(\.locale, Localizer.shared.locale)
-            .environment(\.isctTheme, model.records.settings.text("theme") ?? "warm")
+            .environment(\.isctTheme, model.preferences?.theme ?? "warm")
             .onOpenURL { url in
                 if url.isFileURL {
                     Task { await inbox.receiveOpenIn(url) }

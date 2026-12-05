@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.Preference
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,8 +34,8 @@ fun WelcomeSheet(onClosed: () -> Unit, connect: () -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val settings = model.records.settings
-    fun set(key: String, value: String) = scope.launch { model.updateSettings { it.put(key, value) } }
+    val preferences = model.preferences
+    fun set(change: Preference) = scope.launch { model.setPreference(change) }
     fun close(then: () -> Unit = {}) {
         scope.launch { state.hide() }.invokeOnCompletion {
             Guide.closeWelcome()
@@ -57,13 +58,13 @@ fun WelcomeSheet(onClosed: () -> Unit, connect: () -> Unit) {
             SectionLabel(t("common.appLanguage"))
             Choices(
                 listOf("en" to "English", "ja" to "日本語", "zh" to "中文"),
-                settings.optString("locale").ifEmpty { "en" },
-            ) { set("locale", it) }
+                preferences?.locale ?: "en",
+            ) { set(Preference.Locale(it)) }
             SectionLabel(t("guide.courseAndSyllabusLanguage"))
             Choices(
                 listOf("auto" to t("common.automatic"), "en" to "English", "ja" to "日本語"),
-                settings.optString("contentLanguage").ifEmpty { "auto" },
-            ) { set("contentLanguage", it) }
+                preferences?.contentLanguage ?: "auto",
+            ) { set(Preference.ContentLanguage(it)) }
             if (model.needsAccount) {
                 Button(onClick = { close(connect) }, modifier = Modifier.fillMaxWidth().padding(top = Theme.space8)) {
                     Text(t("common.connectSchoolAccounts"), fontWeight = FontWeight.SemiBold)

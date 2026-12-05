@@ -122,35 +122,6 @@ fn a_retired_cloud_provider_reads_and_saves_as_none() {
 }
 
 #[test]
-fn reference_poll_clock_preserves_other_device_preferences() {
-    let store = store("reference-poll");
-    store
-        .put_workspace_setting(
-            "devicePreferences",
-            json!({
-                "appearance":"dark", "locale":"ja", "subscriptionRefresh":{
-                    "frequency":"daily", "allowCellular":true
-                }
-            }),
-        )
-        .unwrap();
-    store.record_reference_poll().unwrap();
-    let workspace = store.load_workspace().unwrap();
-    assert_eq!(workspace["settings"]["appearance"], "dark");
-    assert_eq!(workspace["settings"]["locale"], "ja");
-    assert_eq!(
-        workspace["settings"]["subscriptionRefresh"]["allowCellular"],
-        true
-    );
-    assert!(DateTime::parse_from_rfc3339(
-        workspace["settings"]["subscriptionRefresh"]["lastCheckedAt"]
-            .as_str()
-            .unwrap()
-    )
-    .is_ok());
-}
-
-#[test]
 fn cloud_merge_preserves_offline_edits_device_state_and_concurrent_local_writes() {
     let a = store("cloud-a");
     let b = store("cloud-b");
@@ -453,12 +424,9 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
     transaction.commit().unwrap();
     let service = crate::workspace::WorkspaceService::new(store.clone());
     let mark = |id: &str| {
-        service.apply(crate::workspace::WorkspaceMutation {
-            expected_revision: service.revision().unwrap(),
-            intent: crate::workspace::WorkspaceIntent::MarkRecentSeen {
-                list: crate::schedule::RecentKind::Grade,
-                id: id.into(),
-            },
+        service.apply(crate::workspace::WorkspaceIntent::MarkRecentSeen {
+            list: crate::schedule::RecentKind::Grade,
+            id: id.into(),
         })
     };
     let first = mark("assignment-1").unwrap();
@@ -814,7 +782,7 @@ fn courses_merge_when_any_of_their_sources_is_written() {
 fn assignment_pin_round_trips_as_a_syncable_overlay() {
     let store = store("pinned-assignment");
     insert_school_assignment(&store);
-    store
+    let pinned = store
         .put_user_record(
             "assignment_marks",
             json!({"sourceKey":"lms:default:assignment:42","hidden":false,"pinned":true}),
@@ -829,7 +797,7 @@ fn assignment_pin_round_trips_as_a_syncable_overlay() {
     store
         .put_user_record(
             "assignment_marks",
-            json!({"sourceKey":"lms:default:assignment:42","hidden":false,"pinned":false}),
+            json!({"id":pinned["id"],"sourceKey":"lms:default:assignment:42","hidden":false,"pinned":false}),
         )
         .unwrap();
     assert_eq!(
@@ -899,8 +867,28 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
             }),
         )
         .unwrap();
+    // An older build kept a subscription's last fetch on its row; that is
+    // this device's, so neither a backup nor the next edit carries it.
+    store
+        .put_user_record(
+            "subscriptions",
+            json!({"kind":"calendar","url":"https://example.org/index.json","enabled":true}),
+        )
+        .unwrap();
+    store
+        .write::<_, DataError>(None, |transaction| {
+            Ok(transaction.execute_batch(
+                "UPDATE subscriptions SET value=json_set(value,'$.fetchedAt','2026-01-01T00:00:00Z','$.lastError','offline')",
+            )?)
+        })
+        .unwrap();
     let document = store.export_document().unwrap();
-    assert_eq!(document["schemaVersion"], 7);
+    let subscription = &document["tables"]["subscriptions"][0];
+    assert_eq!(subscription["url"], "https://example.org/index.json");
+    for retired in ["fetchedAt", "lastError"] {
+        assert!(subscription.get(retired).is_none(), "{retired}");
+    }
+    assert_eq!(document["schemaVersion"], 8);
     assert!(document.get("localNotes").is_none());
     assert!(document.pointer("/tables/assignments").is_none());
     assert!(document.pointer("/tables/lms_items").is_none());
@@ -1006,12 +994,11 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     document["localNotes"] = json!({ "notes": [] });
     assert_eq!(
         parse_import(&document.to_string()).unwrap_err().to_string(),
-        "the backup uses schema version 5; this app reads version 7"
+        "the backup uses schema version 5; this app reads version 8"
     );
-    // Version 6 still opens: its notes and restore generations are ignored.
-    document["schemaVersion"] = json!(6);
-    document["sync"] = json!({"workspaceId":"a","generation":{"counter":3,"id":"g"}});
-    assert!(parse_import(&document.to_string()).is_ok());
+    // The format before it is refused the same way (no reader for it).
+    document["schemaVersion"] = json!(7);
+    assert!(parse_import(&document.to_string()).is_err());
     let _ = fs::remove_dir_all(store.directory());
 }
 
@@ -1022,7 +1009,6 @@ impl CommitObserver for HeardCommits {
     fn committed(
         &self,
         _source: WorkspaceChangeSource,
-        _revision: Option<String>,
         _seq: u64,
         tables: &std::collections::BTreeSet<String>,
     ) {
@@ -1069,9 +1055,9 @@ fn commits_report_the_tables_they_changed() {
 
 /// Freshness lives in sync.db, so a sync commit that only records it reaches
 /// the views that read it and leaves every other view as cached: the same
-/// workspace, the same intent revision. A commit to a table the view read
-/// reads it again; a commit to one it did not leaves it. The exam timetable
-/// counts as read, though a view reuses it.
+/// workspace and revision. A commit to a table the view read
+/// reads it again; a commit to one it did not leaves it. Only a view that
+/// names `exams` reads the exam timetable and follows its commits.
 #[test]
 fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     use crate::sync_state::{Commit, Dataset, Key, Outcome};
@@ -1079,7 +1065,6 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     let records: BTreeSet<&'static str> = ["grades"].into_iter().collect();
     let freshness: BTreeSet<&'static str> = ["freshness", "pageAvailability"].into_iter().collect();
     let (workspace, _, revision) = store.view(&records).unwrap();
-    let intent = store.intent_revision().unwrap();
     store
         .write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
             let commit = Commit {
@@ -1099,7 +1084,6 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     let (refreshed, _, refreshed_revision) = store.view(&records).unwrap();
     assert!(Arc::ptr_eq(&workspace, &refreshed));
     assert_eq!(refreshed_revision, revision);
-    assert_eq!(store.intent_revision().unwrap(), intent);
     let (synced, _, _) = store.view(&freshness).unwrap();
     assert!(synced["freshness"].get("kyomu.page/grades").is_some());
     assert_eq!(
@@ -1133,15 +1117,27 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
             .unwrap();
     };
     commit(row("gpa_by_term", "gpa:1", "{\"id\":\"gpa:1\"}"));
-    let (kept, school, _) = store.view(&records).unwrap();
+    let (kept, _, _) = store.view(&records).unwrap();
     assert!(Arc::ptr_eq(&rebuilt, &kept));
+    let with_exams: BTreeSet<&'static str> = ["grades", "exams"].into_iter().collect();
+    let (_, school, _) = store.view(&with_exams).unwrap();
     commit(row(
         "exams",
         "exam:1",
         r#"{"id":"exam:1","academicYear":2026,"level":"undergraduate","quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-13","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1],"rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"kyomu"}"#,
     ));
-    let (_, after_exam, _) = store.view(&records).unwrap();
+    let (after, _, _) = store.view(&records).unwrap();
+    assert!(Arc::ptr_eq(&kept, &after));
+    let (_, after_exam, _) = store.view(&with_exams).unwrap();
     assert!(!Arc::ptr_eq(&school.exams, &after_exam.exams));
+
+    // With no calendar boundary, the cached current term follows the selection.
+    crate::workspace::WorkspaceService::new(store.clone())
+        .mutate_commit(crate::workspace::WorkspaceIntent::SelectTerm {
+            term_id: "2099-3Q".into(),
+        })
+        .unwrap();
+    assert_eq!(store.view(&records).unwrap().0["currentTerm"], "2099-3Q");
 
     // A reset drops every table, which no update hook reports.
     store.rebuild_cache().unwrap();
