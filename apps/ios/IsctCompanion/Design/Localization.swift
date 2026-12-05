@@ -6,8 +6,8 @@ import Observation
 ///
 /// Strings are keyed by namespaced message keys (`settings.reset.caches.title`)
 /// and read from the catalogs the desktop uses
-/// (`resources/locales/{en,ja,zh}.json`, i18next format with `{{name}}`
-/// placeholders). `en.json` holds every key with its English copy, and a
+/// (`resources/locales`, i18next format with `{{name}}`
+/// placeholders). The English groups hold every key with its English copy, and a
 /// language that lacks a key reads the English one. These catalogs are read
 /// directly rather than through a String Catalog because the language is an
 /// in-app setting, not the system's, and the placeholders must stay the

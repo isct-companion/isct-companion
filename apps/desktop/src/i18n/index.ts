@@ -1,25 +1,38 @@
-import i18next from "i18next";
+import i18next, { type BackendModule } from "i18next";
 import { initReactI18next } from "react-i18next";
-// English is the source of truth: every key has its copy in en.json, and ja
-// and zh carry the same key set.
-import en from "../../../../resources/locales/en.json";
-import ja from "../../../../resources/locales/ja.json";
-import zh from "../../../../resources/locales/zh.json";
+// English is the bundled fallback. The selected language loads as one chunk.
+import en from "./catalogs/en";
 export { intlLocale, relativeTimeAgo } from "./locale";
-void i18next.use(initReactI18next).init({
-  resources: {
-    en: { translation: en },
-    ja: { translation: ja },
-    zh: { translation: zh },
-  },
-  lng: "en",
-  fallbackLng: "en",
-  keySeparator: false,
-  nsSeparator: false,
-  interpolation: { escapeValue: false },
-  react: { useSuspense: false },
-  initAsync: false,
-});
+type Catalog = { default: Record<string, string> };
+const catalogs: Record<string, () => Promise<Catalog>> = {
+  ja: () => import("./catalogs/ja"),
+  zh: () => import("./catalogs/zh"),
+};
+// i18next's backend interface, so `changeLanguage` resolves once the catalog
+// is in; i18next-resources-to-backend would only wrap this one call.
+const chunks: BackendModule = {
+  type: "backend",
+  init: () => undefined,
+  read: (language, _namespace, done) =>
+    void catalogs[language]!().then(
+      (catalog) => done(null, catalog.default),
+      (error: Error) => done(error, null),
+    ),
+};
+void i18next
+  .use(chunks)
+  .use(initReactI18next)
+  .init({
+    resources: { en: { translation: en } },
+    partialBundledLanguages: true,
+    lng: "en",
+    fallbackLng: "en",
+    keySeparator: false,
+    nsSeparator: false,
+    interpolation: { escapeValue: false },
+    react: { useSuspense: false },
+    initAsync: false,
+  });
 export default i18next;
 
 /** A key of the shared catalogs (`resources/locales`). A label that reaches

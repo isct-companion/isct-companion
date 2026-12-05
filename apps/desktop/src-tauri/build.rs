@@ -85,7 +85,7 @@ fn build_widget_bridge() {
 // Native controls and the Windows print queue use the shared UI catalogs
 // without a running WebView.
 fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
-    use std::{env, fmt::Write, fs, path::PathBuf};
+    use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
     let platform_fields = match os {
         "macos" => [
@@ -106,16 +106,20 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
     ];
     let mut source = String::new();
     for (language, name) in [("en", "EN"), ("ja", "JA"), ("zh", "ZH")] {
-        let path = format!("../../../resources/locales/{language}.json");
-        println!("cargo::rerun-if-changed={path}");
-        let catalog: std::collections::BTreeMap<String, String> =
-            serde_json::from_slice(&fs::read(&path)?)?;
+        let mut catalog = BTreeMap::new();
+        for suffix in [".json", ".common.json"] {
+            let path = format!("../../../resources/locales/{language}{suffix}");
+            println!("cargo::rerun-if-changed={path}");
+            catalog.extend(serde_json::from_slice::<BTreeMap<String, String>>(
+                &fs::read(path)?,
+            )?);
+        }
         writeln!(source, "static {name}: NativeText = NativeText {{")?;
         writeln!(source, "    window: WindowText {{")?;
         for (field, key) in fields.into_iter().chain(platform_fields) {
             let value = catalog
                 .get(key)
-                .ok_or_else(|| format!("{path}: missing {key}"))?;
+                .ok_or_else(|| format!("{language}: missing {key}"))?;
             writeln!(source, "        {field}: {value:?},")?;
         }
         writeln!(source, "    }},")?;
@@ -131,7 +135,7 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
             ] {
                 let value = catalog
                     .get(key)
-                    .ok_or_else(|| format!("{path}: missing {key}"))?;
+                    .ok_or_else(|| format!("{language}: missing {key}"))?;
                 writeln!(source, "        {field}: {value:?},")?;
             }
             writeln!(source, "    }},")?;

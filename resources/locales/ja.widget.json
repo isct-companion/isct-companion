@@ -1,0 +1,21 @@
+{
+  "widget.courses": "授業",
+  "widget.courses.description": "次の授業、教室と今日の時間割を確認できます。",
+  "widget.assignments": "未提出の課題",
+  "widget.assignments.description": "未提出の課題と締切を確認できます。",
+  "widget.openToUpdate": "アプリを開いて更新",
+  "widget.pin": "ホーム画面にウィジェットを追加",
+  "widget.pinHint": "タップしても何も起きない場合は、このアプリの権限設定で「ホーム画面のショートカット」を許可してから、もう一度お試しください。",
+  "widget.onHomeScreen": "ホーム画面に追加済み",
+  "widget.noClasses": "予定されている授業はありません",
+  "widget.noAssignments": "未提出の課題はありません",
+  "widget.updated": "最終更新 {{time}}",
+  "widget.overdue": "期限超過 · {{time}}",
+  "widget.phase.beforeClasses": "次の授業",
+  "widget.phase.betweenClasses": "次の授業",
+  "widget.phase.inClass": "授業中",
+  "widget.phase.afterClasses": "次の授業日",
+  "widget.phase.noClasses": "次の授業日",
+  "widget.addOnPhone": "ホーム画面の空いている場所を長押しし、IsctCompanion のウィジェットを追加できます。",
+  "widget.addOnMac": "デスクトップで「ウィジェットを編集」を開き、IsctCompanion を選びます。"
+}

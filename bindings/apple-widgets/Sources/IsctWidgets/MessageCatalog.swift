@@ -40,10 +40,15 @@ public struct MessageCatalog: Sendable {
     }
 
     private static func load(_ language: String, in bundle: Bundle) -> [String: String] {
-        guard let url = bundle.url(forResource: language, withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let catalog = try? JSONDecoder().decode([String: String].self, from: data)
-        else { return [:] }
-        return catalog
+        // The target's Copy Bundle Resources phase chooses which groups it ships.
+        var messages: [String: String] = [:]
+        for url in bundle.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? []
+        where url.lastPathComponent.hasPrefix(language + ".") {
+            guard let data = try? Data(contentsOf: url),
+                  let group = try? JSONDecoder().decode([String: String].self, from: data)
+            else { continue }
+            messages.merge(group) { current, _ in current }
+        }
+        return messages
     }
 }

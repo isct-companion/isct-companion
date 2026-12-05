@@ -180,11 +180,13 @@ function placeholders(text: string): string[] {
   return [...text.matchAll(/{{[^}]+}}/g)].map((match) => match[0]).sort();
 }
 
-function loadLocale(name: "en" | "ja" | "zh"): Record<string, string> {
-  return JSON.parse(readRepoFile(`resources/locales/${name}.json`)) as Record<
-    string,
-    string
-  >;
+const groups = ["", ".common", ".widget", ".share"] as const;
+function readGroup(language: string, group: string): Record<string, string> {
+  return JSON.parse(readRepoFile(`resources/locales/${language}${group}.json`));
+}
+
+function loadLocale(language: string): Record<string, string> {
+  return Object.assign({}, ...groups.map((group) => readGroup(language, group)));
 }
 
 const en = loadLocale("en");
@@ -298,9 +300,20 @@ describe("workspace seeding", () => {
 describe("Chinese translation catalogue", () => {
   const keys = Object.keys(en);
 
-  it("gives English, Japanese and Chinese exactly the same key set", () => {
-    expect(Object.keys(ja).sort()).toEqual(keys.slice().sort());
-    expect(Object.keys(zh).sort()).toEqual(keys.slice().sort());
+  it("ships the same keys for each feature in all three languages", () => {
+    const owner: Record<string, string> = {
+      common: ".common",
+      widget: ".widget",
+      shareViewController: ".share",
+    };
+    for (const group of groups) {
+      const expected = keys
+        .filter((key) => (owner[key.split(".")[0]!] ?? "") === group)
+        .sort();
+      for (const language of ["en", "ja", "zh"]) {
+        expect(Object.keys(readGroup(language, group)).sort()).toEqual(expected);
+      }
+    }
   });
 
   it("names every key <area>.<subject>.<what> instead of by its English text", () => {

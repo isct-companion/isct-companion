@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import i18n from "../i18n";
 import type { Workspace } from "../lib/model";
@@ -12,11 +12,24 @@ if (material) document.documentElement.dataset.windowMaterial = material;
 // shell keeps the traffic lights' corner clear (styles.css `[data-os]`).
 document.documentElement.dataset.os = nativeOs() ?? "web";
 
+/** Applies the workspace's language and look; true once the chosen
+ * language's catalog is in, so the shell never paints in another language
+ * first. */
 export function useAppearance(data: Workspace | undefined) {
+  const locale = data?.settings.locale;
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    void i18n.changeLanguage(data?.settings.locale ?? "en");
-    document.documentElement.lang = data?.settings.locale ?? "en";
-  }, [data?.settings.locale]);
+    if (!locale) return;
+    let current = true;
+    void i18n.changeLanguage(locale).then(() => {
+      if (!current) return;
+      document.documentElement.lang = locale;
+      setReady(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, [locale]);
   // The generated dark CSS follows system changes through a media query.
   useEffect(() => {
     if (!data) return;
@@ -42,4 +55,5 @@ export function useAppearance(data: Workspace | undefined) {
     data?.settings.textSize,
     data?.settings.customization,
   ]);
+  return ready;
 }
