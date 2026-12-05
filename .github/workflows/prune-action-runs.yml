@@ -1,0 +1,37 @@
+name: Clean up workflow runs
+
+on:
+  schedule:
+    - cron: '17 18 * * *' # 03:17 in Japan.
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: prune-action-runs
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep the latest two pages of workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GH_REPO/actions/runs"
+          # Collect every page before deleting anything so page boundaries stay stable.
+          gh api --paginate "$endpoint?per_page=100" \
+            --jq '.workflow_runs[] | {id, created_at, status}' |
+            jq -sr 'unique_by(.id) | sort_by(.created_at, .id) | reverse | .[50:][]
+              | select(.status == "completed") | .id' > "$RUNNER_TEMP/old-runs"
+
+          while read -r id; do
+            gh api --method DELETE "$endpoint/$id"
+            sleep 1
+          done < "$RUNNER_TEMP/old-runs"
+          echo "Deleted $(wc -l < "$RUNNER_TEMP/old-runs") old workflow runs." >> "$GITHUB_STEP_SUMMARY"
