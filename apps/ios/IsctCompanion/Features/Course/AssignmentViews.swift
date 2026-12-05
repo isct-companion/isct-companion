@@ -18,7 +18,7 @@ struct AssignmentScreen: View {
             VStack(alignment: .leading, spacing: Theme.space7) {
                 if let assignment {
                     NavigationLink(value: CourseRoute(id: assignment.courseId)) {
-                        Text(model.records.courses[assignment.courseId]?.text("title") ?? "")
+                        Text(assignment.courseTitle)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.accent)
                     }
@@ -38,7 +38,6 @@ struct AssignmentScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            // Pin and hide, as the lists' swipes do, for this quarter's work.
             if let item = model.board?.record.item(assignmentId) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

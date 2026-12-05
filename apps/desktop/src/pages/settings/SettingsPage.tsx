@@ -5,6 +5,7 @@ import { settingsSection } from "../../app/routes";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { english, t, type MessageKey } from "../../i18n";
 import type {
+  AcademicProfile,
   ScheduledTask,
   StudyEnrollment,
   Workspace,
@@ -87,7 +88,7 @@ function SettingsBody({
   data,
   mutate,
   update,
-  advancedCalendarUpdate,
+  saveAcademicProfile,
   caps,
   section,
   setSection,
@@ -102,8 +103,10 @@ function SettingsBody({
   mutate: (intent: WorkspaceIntent) => Promise<unknown>;
   /** Preferences and device state. */
   update: Update;
-  /** Calendar overrides, academic profile and subscription rows. */
-  advancedCalendarUpdate: (f: (d: Workspace) => Workspace) => Promise<unknown>;
+  saveAcademicProfile: (
+    shown: AcademicProfile,
+    edited: AcademicProfile,
+  ) => Promise<unknown>;
   caps: ReturnType<typeof resolveCapabilities>;
   section: Section;
   setSection: (s: Section) => void;
@@ -249,7 +252,7 @@ function SettingsBody({
       <DeveloperSettings
         data={data}
         update={update}
-        calendarUpdate={advancedCalendarUpdate}
+        saveAcademicProfile={saveAcademicProfile}
         developer={developer}
         setDeveloper={setDeveloper}
         notify={notify}

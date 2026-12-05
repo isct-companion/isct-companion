@@ -1,30 +1,40 @@
 use super::*;
-use crate::subscriptions::tests::{
-    FIXTURE_ACADEMIC_CALENDAR_2026, FIXTURE_DEPARTMENTS_2025, FIXTURE_DEPARTMENTS_2026,
-    FIXTURE_INDEX,
-};
+use crate::subscriptions::tests::isct_data;
 
+/// Each published file hashes, the way Core checks a download, to what the
+/// index declares for it, and the index names the paths Core reads.
 #[test]
-fn published_sources_verify_against_their_manifest_hash_and_an_edited_source_does_not() {
-    let index: SubscriptionIndex = serde_json::from_str(FIXTURE_INDEX).unwrap();
-    let calendar = &index.academic_years["2026"].academic_calendar;
-    let cohort_2025 = &index.admission_years["2025"].departments;
-    let cohort_2026 = &index.admission_years["2026"].departments;
-    // The published files are pretty-printed while the manifest hashes their
-    // content, so these pass only if Core hashes content the way Isct-Data does.
-    for (raw, source) in [
-        (FIXTURE_ACADEMIC_CALENDAR_2026, calendar),
-        (FIXTURE_DEPARTMENTS_2025, cohort_2025),
-        (FIXTURE_DEPARTMENTS_2026, cohort_2026),
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_files_match_the_index_they_were_published_with() {
+    let index: SubscriptionIndex = serde_json::from_str(&isct_data("index.json")).unwrap();
+    let guide = |year: &str| index.admission_years[year].departments_v2.clone().unwrap();
+    let courses = &index.academic_years["2026"].courses;
+    for source in [
+        index.academic_years["2026"].academic_calendar.clone(),
+        guide("2025"),
+        guide("2026"),
+        index.subjects["1"].clone(),
     ] {
-        validate_indexed_source(source).unwrap();
-        verify_source_hash(raw, &source.hash).unwrap();
+        verify_source_hash(&isct_data(&source.source), &source.hash)
+            .unwrap_or_else(|error| panic!("{}: {error}", source.source));
     }
-
-    let mut edited: Value = serde_json::from_str(FIXTURE_DEPARTMENTS_2026).unwrap();
-    edited["admissionYear"] = 2025.into();
-    assert!(verify_source_hash(&edited.to_string(), &cohort_2026.hash).is_err());
-    assert!(verify_source_hash(FIXTURE_DEPARTMENTS_2025, &cohort_2026.hash).is_err());
+    let mut ids = std::collections::HashSet::new();
+    for source in courses {
+        let group = course_path_group(&source.source, 2026).expect("published course path");
+        let raw = isct_data(&source.source);
+        verify_source_hash(&raw, &source.hash).unwrap_or_else(|e| panic!("{}: {e}", source.source));
+        let file = validate_course_file(&raw, 2026, group)
+            .unwrap_or_else(|e| panic!("{}: {e}", source.source));
+        for offering in file.offerings {
+            assert!(
+                ids.insert(offering.id.clone()),
+                "{}: duplicate {}",
+                source.source,
+                offering.id
+            );
+        }
+    }
+    assert!(!ids.is_empty());
 }
 
 #[test]

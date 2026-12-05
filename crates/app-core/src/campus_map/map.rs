@@ -7,8 +7,8 @@ use super::{
     geometry::{self, Viewport},
     matching::{alias_key, Mention, Patterns},
     search::{Found, Index},
-    CampusMapBounds, CampusMapError, CampusMapLevel, CampusMapPlace, CampusMapPoint,
-    CampusMapPolygon,
+    CampusMapBounds, CampusMapCardKind, CampusMapError, CampusMapLevel, CampusMapPlace,
+    CampusMapPoint, CampusMapPolygon,
 };
 use crate::locale::ContentLanguage;
 use std::collections::{HashMap, HashSet};
@@ -70,9 +70,6 @@ pub(super) struct Map {
     search: Index,
 }
 
-/// The campuses the export knows, with their Japanese names.
-const CAMPUS_NAMES: [(&str, &str); 2] = [("ookayama", "大岡山"), ("suzukakedai", "すずかけ台")];
-
 /// One room or building a room string names: where the map page opens.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Target {
@@ -80,10 +77,10 @@ pub(super) struct Target {
     /// The room's code, or the words of the string when only the building
     /// is known.
     pub(super) label: String,
+    pub(super) kind: CampusMapCardKind,
     pub(super) building: usize,
     pub(super) building_name: String,
-    /// The floor shown on entry: the highlighted room's; `None` for a
-    /// building without floor plans.
+    /// The floor known for the selection, independently of the camera.
     pub(super) level: Option<usize>,
     /// All units belonging to the room on the selected floor.
     pub(super) units: Vec<usize>,
@@ -101,6 +98,7 @@ enum Place {
     Building {
         building: usize,
         label: String,
+        kind: CampusMapCardKind,
         level: Option<String>,
     },
 }
@@ -159,11 +157,23 @@ impl Map {
         let mut buildings = HashMap::new();
         let mut levels = HashMap::new();
         let mut entrances = HashMap::new();
-        for (index, building) in export.buildings.iter().enumerate() {
-            if !CAMPUS_NAMES
-                .iter()
-                .any(|(campus, _)| *campus == building.campus)
+        for (key, campus) in &export.campuses {
+            let [west, south, east, north] = campus.bounds;
+            if west >= east
+                || south >= north
+                || campus
+                    .name
+                    .ja
+                    .as_deref()
+                    .is_none_or(|s| s.trim().is_empty())
             {
+                return Err(invalid(format!(
+                    "campus {key} lacks bounds or a Japanese name"
+                )));
+            }
+        }
+        for (index, building) in export.buildings.iter().enumerate() {
+            if !export.campuses.contains_key(&building.campus) {
                 return Err(invalid(format!(
                     "building {} has campus {}",
                     building.id, building.campus
@@ -222,8 +232,17 @@ impl Map {
         }
         let mut rooms = HashMap::new();
         for (index, room) in export.rooms.iter().enumerate() {
-            if !buildings.contains_key(&room.building_id) {
+            let Some(building) = buildings.get(&room.building_id) else {
                 return Err(invalid(format!("room {} has no building", room.id)));
+            };
+            if room.level_id.as_ref().is_some_and(|level| {
+                !room.unit_ids.is_empty()
+                    || levels.get(level).map(|(owner, _)| owner) != Some(building)
+            }) {
+                return Err(invalid(format!(
+                    "room {} has an invalid directory floor",
+                    room.id
+                )));
             }
             if rooms.insert(room.id.clone(), index).is_some() {
                 return Err(invalid(format!("room {} is listed twice", room.id)));
@@ -252,8 +271,17 @@ impl Map {
                 .push(index);
         }
         for room in &export.rooms {
-            if room.unit_ids.iter().any(|unit| !units.contains_key(unit)) {
-                return Err(invalid(format!("room {} names a missing unit", room.id)));
+            let building = buildings[&room.building_id];
+            for id in &room.unit_ids {
+                let Some(&unit) = units.get(id) else {
+                    return Err(invalid(format!("room {} names a missing unit", room.id)));
+                };
+                if levels[&export.units[unit].level_id].0 != building {
+                    return Err(invalid(format!(
+                        "room {} names a unit outside its building",
+                        room.id
+                    )));
+                }
             }
         }
         let mut amenities_by_level: HashMap<String, Vec<usize>> = HashMap::new();
@@ -417,12 +445,22 @@ impl Map {
     pub(super) fn map_label(&self, building: usize, language: ContentLanguage) -> String {
         let record = &self.export.buildings[building];
         let name = record.name.pick(language).unwrap_or_default();
-        CAMPUS_NAMES
-            .iter()
-            .find(|(campus, _)| *campus == record.campus)
-            .and_then(|(_, prefix)| name.strip_prefix(prefix))
+        self.export.campuses[&record.campus]
+            .name
+            .ja
+            .as_deref()
+            .and_then(|prefix| name.strip_prefix(prefix))
             .filter(|rest| !rest.is_empty())
             .unwrap_or(name)
+            .to_owned()
+    }
+
+    pub(super) fn campus_name(&self, building: usize, language: ContentLanguage) -> String {
+        let key = &self.export.buildings[building].campus;
+        self.export.campuses[key]
+            .name
+            .pick(language)
+            .unwrap_or_default()
             .to_owned()
     }
 
@@ -528,11 +566,13 @@ impl Map {
         self.search.search(query)
     }
 
-    /// Prefer an explicitly named floor containing this room, otherwise its
-    /// lowest mapped floor. Search subtitles and all selection paths agree.
+    /// Directory-only rooms can have a floor without a unit polygon.
     pub(super) fn room_level(&self, room: usize, hint: Option<usize>) -> Option<(usize, usize)> {
-        self.export.rooms[room]
-            .unit_ids
+        let room = &self.export.rooms[room];
+        if let Some(id) = &room.level_id {
+            return Some(self.levels[id]);
+        }
+        room.unit_ids
             .iter()
             .map(|id| self.levels[&self.export.units[self.units[id]].level_id])
             .min_by_key(|&(b, l)| (Some(l) != hint, self.export.buildings[b].levels[l].ordinal))
@@ -544,8 +584,41 @@ impl Map {
         room: usize,
         level: Option<String>,
         language: ContentLanguage,
-    ) -> Option<Target> {
+    ) -> Target {
         self.target(Place::Room { room, level }, language)
+    }
+
+    /// A course can name a room before the directory assigns it a room ID.
+    pub(super) fn rebind_room(
+        &self,
+        previous: &Map,
+        target: &Target,
+        language: ContentLanguage,
+    ) -> Option<Target> {
+        let old_building = &previous.export.buildings[target.building];
+        let level = target.level.map(|l| old_building.levels[l].name.clone());
+        if let CampusMapPlace::Room { id } = &target.place {
+            return self
+                .rooms
+                .get(id)
+                .map(|&room| self.room_target(room, level, language));
+        }
+        let building = *self.buildings.get(&old_building.id)?;
+        let room = self
+            .alias(&target.label)
+            .into_iter()
+            .flatten()
+            .find(|&room| self.room_building(room) == building);
+        let place = match room {
+            Some(room) => Place::Room { room, level },
+            None => Place::Building {
+                building,
+                label: target.label.clone(),
+                kind: CampusMapCardKind::Room,
+                level,
+            },
+        };
+        Some(self.target(place, language))
     }
 
     /// A building's footprint box, else its centre.
@@ -559,16 +632,8 @@ impl Map {
         ])
     }
 
-    /// The box around every building of a campus: where a page opened on
-    /// no room string starts.
     pub(super) fn campus_bounds(&self, campus: &str) -> Option<geometry::Rect> {
-        geometry::bounds(
-            self.export
-                .buildings
-                .iter()
-                .filter(|building| building.campus == campus)
-                .flat_map(|building| building.footprint.iter().flatten()),
-        )
+        self.export.campuses.get(campus).map(|record| record.bounds)
     }
 
     /// The rooms an alias spelling names, in the export's order.
@@ -583,10 +648,8 @@ impl Map {
         (!rooms.is_empty()).then_some(rooms)
     }
 
-    pub(super) fn room_building(&self, room: usize) -> Option<usize> {
-        self.buildings
-            .get(&self.export.rooms[room].building_id)
-            .copied()
+    pub(super) fn room_building(&self, room: usize) -> usize {
+        self.buildings[&self.export.rooms[room].building_id]
     }
 
     /// One mention: a room by its alias (the parsed code first, then the
@@ -608,6 +671,11 @@ impl Map {
         let building = |building: usize| Place::Building {
             building,
             label: label.clone(),
+            kind: if mention.room.is_some() {
+                CampusMapCardKind::Room
+            } else {
+                CampusMapCardKind::Building
+            },
             level: mention.level.clone(),
         };
         if let Some(code) = &mention.building {
@@ -655,7 +723,7 @@ impl Map {
         let with_room: HashSet<usize> = places
             .iter()
             .filter_map(|place| match place {
-                Place::Room { room, .. } => self.room_building(*room),
+                Place::Room { room, .. } => Some(self.room_building(*room)),
                 Place::Building { .. } => None,
             })
             .collect();
@@ -678,7 +746,7 @@ impl Map {
         let mut seen = HashSet::new();
         self.places(raw)
             .into_iter()
-            .filter_map(|place| self.target(place, language))
+            .map(|place| self.target(place, language))
             .filter(|t| seen.insert((t.place.clone(), t.level)))
             .collect()
     }
@@ -692,35 +760,35 @@ impl Map {
             .position(|level| level.name == name)
     }
 
-    fn target(&self, place: Place, language: ContentLanguage) -> Option<Target> {
-        let (building, label, room, hint) = match place {
+    fn target(&self, place: Place, language: ContentLanguage) -> Target {
+        let (building, label, room, hint, kind) = match place {
             Place::Room { room, level } => (
-                self.room_building(room)?,
+                self.room_building(room),
                 self.export.rooms[room].code.clone(),
                 Some(room),
                 level,
+                CampusMapCardKind::Room,
             ),
             Place::Building {
                 building,
                 label,
+                kind,
                 level,
-            } => (building, label, None, level),
+            } => (building, label, None, level, kind),
         };
         let record = &self.export.buildings[building];
         let hinted = self.named_level(building, hint.as_deref());
         let mapped = room.and_then(|r| self.room_level(r, hinted));
-        let level = mapped
-            .map(|(_, l)| l)
-            .or(hinted)
-            .or_else(|| self.street_level(building));
-        let (place, units) = match room.zip(mapped) {
-            Some((r, (_, l))) => {
-                let room = &self.export.rooms[r];
+        let level = mapped.map(|(_, l)| l).or(hinted);
+        let (place, units) = match room {
+            Some(index) => {
+                let room = &self.export.rooms[index];
+                let floor_id = level.map(|l| &record.levels[l].id);
                 let units: Vec<_> = room
                     .unit_ids
                     .iter()
                     .map(|id| self.units[id])
-                    .filter(|u| self.export.units[*u].level_id == record.levels[l].id)
+                    .filter(|u| Some(&self.export.units[*u].level_id) == floor_id)
                     .collect();
                 (
                     CampusMapPlace::Room {
@@ -738,7 +806,8 @@ impl Map {
         };
         let focus = geometry::bounds(units.iter().flat_map(|u| &self.export.units[*u].polygon))
             .unwrap_or_else(|| self.building_bounds(building));
-        Some(Target {
+        Target {
+            kind,
             place,
             label,
             building,
@@ -746,6 +815,6 @@ impl Map {
             level,
             units,
             focus,
-        })
+        }
     }
 }

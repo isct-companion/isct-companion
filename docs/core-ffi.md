@@ -64,8 +64,9 @@ Keychain/Keystore identity. Credentials never appear in query results.
 
 All service methods return an `Operation` immediately. Its identity is assigned
 before work is admitted. `awaitResult()` returns a typed `OperationResult`;
-`status()` recovers the current pending/terminal result. `mutateCommit` answers
-the changes it made, the next `revision` (user writes) and the commit `seq`;
+`status()` recovers the current pending/terminal result. `mutateCommit` takes
+one intent and answers the changes it made and the commit `seq`; a save of a
+row the shell showed carries that row's `rev`, which Core checks;
 `scheduleQuery` results carry the `seq` they were read at.
 
 - A Swift/Kotlin task stopping its wait does not abort admitted work.
@@ -87,7 +88,7 @@ the changes it made, the next `revision` (user writes) and the commit `seq`;
 
 | Surface               | Main methods                                                                                                     |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Workspace/read models | `workspaceRevision`, `mutateCommit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`  |
+| Workspace/read models | `mutateCommit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                       |
 | Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpLink`, `deleteCredentials`                                        |
 | School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `schoolBrowsing`, back/forward/reload         |
 | Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                    |
@@ -205,7 +206,7 @@ iOS simulator tests exercise model preparation and inference.
 
 ## Verification boundary
 
-The real-facade Rust tests cover revision conflicts, typed conversion, committed
+The real-facade Rust tests cover typed conversion, committed
 writes after caller detachment, queue overflow/recovery, subscription disposal,
 cooperative cancellation, timeout without aborting a commit, callback failures,
 shutdown failures, stale callback rejection and native-port release.

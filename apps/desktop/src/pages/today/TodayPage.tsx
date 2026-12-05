@@ -3,11 +3,7 @@ import { ExamCards } from "../../components/exams/ExamCards";
 import { useEffect, useRef, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { useReveal } from "../../components/ui";
-import {
-  type PersonalEvent,
-  type TermId,
-  type Workspace,
-} from "../../lib/model";
+import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
 import { AnnouncementBanners } from "../../components/notifications/AnnouncementBanners";
@@ -29,7 +25,6 @@ const teachingLabel = {
 
 export function Today({
   data,
-  term,
   announcements,
   open,
   openExam,
@@ -43,7 +38,6 @@ export function Today({
   active = true,
 }: {
   data: Workspace;
-  term: TermId;
   announcements?: readonly AnnouncementView[];
   open: (
     courseId: string,
@@ -53,7 +47,7 @@ export function Today({
   openExam?: (key: string, term: string) => void;
   openEvent: (event: PersonalEvent) => void;
   openTask: (assignmentId: string) => void;
-  /** Lecture Desk's full list of the quarter's assignments. */
+  /** Lecture Desk's full assignment archive. */
   openAssignments?: () => void;
   hideAssignment: (assignmentId: string) => void;
   active?: boolean;
@@ -148,7 +142,6 @@ export function Today({
         />
         <TodayAssignments
           data={data}
-          term={term}
           taskView={tasks}
           tasksLoading={tasksLoading}
           tasksReveal={tasksReveal}

@@ -22,7 +22,7 @@
 use super::{migrations, root::StorePaths, DataError};
 use rusqlite::{
     hooks::{Action, AuthAction, AuthContext, Authorization},
-    Connection, OpenFlags, Transaction, TransactionBehavior,
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use std::{
     collections::BTreeSet,
@@ -209,33 +209,61 @@ pub(crate) fn commit_then<T, U, E: From<DataError>>(
             },
         ))
         .map_err(DataError::from)?;
-    let result: Result<U, E> = (|| {
+    let result: Result<(U, BTreeSet<String>), E> = (|| {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(DataError::from)?;
+        let inputs = super::course_merge::Inputs::read(&transaction)?;
         let value = operation(&transaction)?;
         // Courses the write fed are merged again before it commits.
         let written = touched
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        super::course_merge::refresh(&transaction, &written)?;
-        let tables = touched
+        super::course_merge::refresh(&transaction, &written, &inputs)?;
+        let touched = touched
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|(_, table, _)| table.clone())
-            .collect();
+            .clone();
+        let tables = changed_tables(&transaction, &touched)?;
         let value = then(&transaction, value, &tables)?;
         transaction.commit().map_err(DataError::from)?;
-        Ok(value)
+        Ok((value, tables))
     })();
     // The write has already committed or rolled back; a hook that fails to
     // detach only keeps recording into a list nobody reads.
     let _ = connection.update_hook(None::<fn(Action, &str, &str, i64)>);
-    let tables = std::mem::take(&mut *touched.lock().unwrap_or_else(PoisonError::into_inner))
-        .into_iter()
-        .map(|(_, table, _)| table)
-        .collect();
-    result.map(|value| (value, tables))
+    result
+}
+
+/// The tables `touched` rows belong to, and for each settings row written
+/// `settings/<key>` beside `settings`, so a view that read other keys keeps
+/// its rows (`DataStore::view`). A deleted settings row cannot be read back
+/// to name its key: it counts as every key (`settings/*`).
+fn changed_tables(
+    transaction: &Transaction<'_>,
+    touched: &[super::course_merge::Touched],
+) -> Result<BTreeSet<String>, DataError> {
+    let mut tables = BTreeSet::new();
+    for (action, table, rowid) in touched {
+        if table == "settings" {
+            let key: Option<String> = if *action == Action::SQLITE_DELETE {
+                None
+            } else {
+                transaction
+                    .query_row("SELECT key FROM settings WHERE rowid=?1", [rowid], |row| {
+                        row.get(0)
+                    })
+                    .optional()?
+            };
+            tables.insert(setting_table(key.as_deref().unwrap_or("*")));
+        }
+        tables.insert(table.clone());
+    }
+    Ok(tables)
+}
+
+/// The name a commit reports a written settings row under.
+pub(crate) fn setting_table(key: &str) -> String {
+    format!("settings/{key}")
 }

@@ -171,9 +171,14 @@ private struct TodayContent: View {
         case .noClasses:
             UpcomingExams(exams: today.upcomingExams)
             ClassStack(items: today.upcoming, now: now, spread: spread)
-            if !today.recent.isEmpty {
-                RecentLabel()
-                RecentCard(items: today.recent)
+        }
+        if !today.recent.isEmpty {
+            RecentLabel()
+            RecentCard(items: today.recent)
+            if !today.moreRecent.isEmpty {
+                DisclosureGroup(t("common.countMore", ["count": today.moreRecent.count])) {
+                    RecentCard(items: today.moreRecent)
+                }
             }
         }
     }
@@ -689,7 +694,7 @@ private struct UpcomingExams: View {
     }
 }
 
-/// Day off: grades and materials that changed recently. Opening one tells
+/// Grades and materials that changed recently. Opening one tells
 /// Core it has been seen, so it leaves the list until it changes again.
 private struct RecentCard: View {
     let items: [RecentItem]

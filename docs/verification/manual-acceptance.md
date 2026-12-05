@@ -251,11 +251,11 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-PULL-STRESS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/store/workspace.ts<br>apps/desktop/src/platform/core-query.ts<br>apps/desktop/src/app/useOpenHint.ts<br>apps/desktop/src/platform/sync-intents.ts<br>apps/desktop/src/store/sync.ts<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/app/interaction-trace.ts<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/useOutlineReading.ts |
 | `DESKTOP-SYNC-STATUS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/app/SchoolStatus.tsx<br>apps/desktop/src/lib/sync-text.ts<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/pages/courses/CoursesPage.tsx<br>apps/desktop/src/components/PullRing.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/platform/native-menu.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>crates/app-core/src/net/breaker.rs<br>crates/app-core/src/plan/runner/lease.rs<br>crates/app-core/src/plan/runner/mod.rs |
 | `DESKTOP-PLANNING-PANEL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/pages/courses/CoursePanel.tsx<br>apps/desktop/src/styles.css |
-| `DESKTOP-FINDER-CATALOG-DOWNLOAD` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/facade.rs |
+| `DESKTOP-FINDER-CATALOG-DOWNLOAD` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/reference_refresh.rs<br>crates/app-core/src/facade.rs |
 | `DESKTOP-FINDER-COMMIT` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/platform/query-client.ts<br>apps/desktop/src/store/workspace.ts<br>apps/desktop/src/pages/courses/useFinderSelection.ts<br>crates/app-core/src/workspace/mod.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/read_models.rs<br>crates/app-core/src/course_query/mod.rs<br>crates/app-core/src/course_query/catalog.rs<br>crates/app-core/src/course_query/conditions.rs<br>crates/app-core/src/course_query/matching.rs<br>crates/app-core/src/course_query/personal.rs |
 | `DESKTOP-FINDER-IME-KANA` | desktop | 理工学系 1年生・初学期 | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts |
 | `DESKTOP-FINDER-IME-PINYIN` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/useFinder.ts |
-| `DESKTOP-SYLLABUS-IN-APP` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/courses/syllabus-frame.tsx<br>apps/desktop/src/pages/courses/CoursePanel.tsx<br>apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/features/lms/useLmsReader.ts<br>crates/app-core/src/net/kyomu.rs<br>crates/adpt-isct/src/kyomu/search.rs |
+| `DESKTOP-SYLLABUS-IN-APP` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/courses/syllabus-frame.tsx<br>apps/desktop/src/pages/courses/CoursePanel.tsx<br>apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src/features/lms/useLmsReader.ts<br>crates/app-core/src/net/kyomu.rs<br>crates/adpt-isct/src/urls.rs |
 | `NATIVE-DEVICE-FLOWS` | native | 理工学系 1年生・初学期 | **unreached**<br>2026-10-16 · human · `b598ae6` | apps/android/**<br>apps/ios/**<br>bindings/**<br>crates/app-ffi/** |
 | `RELEASE-SIGNING` | release | Narrow window, keyboard only | —<br>not run | scripts/desktop/macos-signing.mjs<br>.github/workflows/desktop-release.yml<br>.github/workflows/apple-signing-check.yml |
 | `IOS-TESTFLIGHT-RELEASE` | release | Two devices, interrupted work | —<br>not run | .github/workflows/ios-release.yml<br>docs/mobile-release.md |
@@ -266,7 +266,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-ASSIGNMENT-LMS-EXIT` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/adpt-isct/src/lms/pages.rs<br>crates/app-core/src/net/moodle/mapping.rs<br>apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx |
 | `DESKTOP-REMINDER-TIMES` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/pages/settings/NotificationSettings.tsx<br>apps/desktop/src-tauri/src/commands/notifications.rs<br>apps/desktop/src-tauri/src/notifications_macos.rs<br>apps/desktop/src-tauri/src/commands/platform.rs<br>apps/desktop/src/app/useWorkspaceRuntime.ts<br>scripts/desktop/tauri.mjs<br>crates/app-core/src/schedule/reminders/mod.rs<br>crates/app-core/src/deadlines.rs<br>apps/desktop/src-tauri/src/core_ports.rs |
 | `DESKTOP-PHYSICS-PAIR` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src/components/timetable/timetable.tsx<br>crates/app-core/src/schedule/alternation.rs |
-| `SCHOOL-OFFICIAL-COURSE-PAGES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/plan/school.rs<br>crates/adpt-isct/src/kyomu/search.rs<br>crates/adpt-isct/src/kyomu/pages.rs<br>crates/app-core/src/net/kyomu.rs<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/data/school_projection.rs<br>apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx |
+| `SCHOOL-OFFICIAL-COURSE-PAGES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/plan/school.rs<br>crates/app-core/src/subscriptions/courses.rs<br>crates/adpt-isct/src/kyomu/pages.rs<br>crates/app-core/src/net/kyomu.rs<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/data/school_projection.rs<br>apps/desktop/src/pages/courses/CourseFinder.tsx<br>apps/desktop/src/pages/courses/CoursePlanningPage.tsx |
 | `DESKTOP-SIGNED-UPDATES` | desktop | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-16 · agent · `af4f026` | apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/tauri.conf.json |
 | `DESKTOP-WINDOWS-UPDATES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/desktop_updates.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/app/useDesktopUpdates.ts<br>apps/desktop/src/store/app-update.ts<br>apps/desktop/src/pages/about/AboutPage.tsx<br>crates/app-core/src/app_updates.rs |
 | `DESKTOP-DEV-BUILD-UPDATES` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/desktop_updates.rs |
@@ -1876,10 +1876,10 @@ A Signed in account; at least one course with downloadable material.
      the adapter sites. A link that does nothing, or a site opening in
      another site's view, means the rule table or the site mapping is
      wrong.
-2. On Science Tokyo Portal, open Password Change, then click Science
-   Tokyo Portal in the site list again. Repeat on 教務Web and LMS.
-   - *Why:* Choosing the site already shown must load its start page, not only
-     rewrite the address bar while the view stays on the old page.
+2. Open an LMS course page. Click LMS in the site list again and
+   watch the page reload. Follow a link and use Back to return.
+   - *Why:* The selected site acts as a browser tab. Re-selecting it uses
+     Reload, and Back follows the history of that tab.
 3. Go Back and Forward with the app's buttons across a page reached by
    a 教務Web postback (a 学期 or page switch on the 成績 list).
    - *Why:* Back and Forward are WebKit's own history now. A page served from
@@ -1946,8 +1946,8 @@ sheet on the app window, and the draft area's file list.
 
 **Expected**
 
-Every link opens in the site's own view, choosing the shown site again
-loads its start page, Back and Forward move through
+Each site opens in its own view. Re-selecting LMS reloads the course
+page. Back and Forward move through
 the pages without the 教務Web error page or a resent form, and the OS
 reveals the saved file. On macOS the LMS draft area accepts Finder
 files, in the main view and in a popup, before and after switching
@@ -3542,42 +3542,31 @@ the headless suites cannot stand in for.
 
 **Preconditions**
 
-The desktop app signed in to a real LMS account with open, missed,
-submitted and graded assignments in the current quarter.
+A desktop workspace synced with LMS, with assignments in two quarters,
+including a recent missed deadline and a submitted assignment.
 
 **Steps**
 
-1. On Today, pin an assignment due next month, and have one missed (due in
-   the last week, not submitted) plus one submitted or graded; read the
-   assignments section.
-   - *Why:* Pinned work leads, is listed once and counted as active; a last-week
-     miss is styled as missed with its count; submitted, graded and
-     other-quarter work never shows.
-2. Click All assignments.
-   - *Why:* Lecture Desk shows the quarter record with This week and Past deadline
-     counts; submitted rows say Submitted instead of a countdown; open work
-     counts down in two units; a miss shows its deadline as "ago"; work older
-     than two weeks folds behind "N earlier, back to the quarter start" and
-     expands on click.
-3. In Assignments mode read a row's subtitle, open Hidden assignments,
-   switch to a quarter without work and back.
-   - *Why:* Rows show course · state; a hidden row names its course and restores;
-     an empty quarter says so; nothing errors on the switch.
+1. Read the assignment rows on Today, then open All assignments.
+   - *Why:* Check that past-due styling is distinguishable from the countdown of
+     upcoming work, and that a submitted row in the archive reads as submitted.
+2. Expand older work, then choose one quarter in Lecture Desk.
+   - *Why:* Verify that the archive's selected scope and the course and state on
+     each row remain legible when switching between the two lists.
 
 **Where to look**
 
-The assignments section on Today and the Lecture Desk assignment list.
+The Today assignment rows and the full and quarter-specific archives in Lecture Desk.
 
 **Expected**
 
-Each group holds what the reasons above say, with no submitted or
-other-quarter work on Today and no error on a quarter switch.
+The selected scope is visible. Course, submission status and deadline
+can be distinguished on the native desktop at the user's display scale.
 
 **Why this is manual**
 
-A glance check of what the screen draws; Core's task view decides the
-groups and is tested in Core, and the e2e suite no longer asserts drawn
-rows.
+Legibility and visual distinction at native display scale require the
+desktop shell. Core and shell tests cover inclusion, routing and restoring hidden work.
 
 **Covers**
 
@@ -4010,8 +3999,8 @@ real school failure only exist against the live services.
 
 **Preconditions**
 
-A desktop build with this quarter's courses on the timetable, signed in
-to TokyoTech so course search returns results.
+A desktop build with this quarter's courses on the timetable and the
+year's course catalog downloaded, so course search returns results.
 
 **Steps**
 
@@ -4060,7 +4049,7 @@ and the school's syllabus frame fits only shows on screen.
 **Preconditions**
 
 A desktop build with a fresh workspace (or after clearing the school
-cache), signed in to TokyoTech.
+cache), online; no school account is needed.
 
 **Steps**
 
@@ -4075,8 +4064,8 @@ cache), signed in to TokyoTech.
      following the snapshot.
 3. Clear the field and watch the stored count in the finder header
    while the download is still running.
-   - *Why:* Core commits one department at a time and tells the finder each
-     year that changed. The count and the rows must grow in steps,
+   - *Why:* Core commits one Isct-Data course file at a time and tells the
+     finder each year that changed. The count and the rows must grow in steps,
      several times before the download ends; rows that appear only once
      it finishes mean the catalog-changed event does not reach the
      finder. The rows must not flicker or jump back to the top more than
@@ -4098,13 +4087,13 @@ requests while typing.
 
 **Expected**
 
-The download notice, then results that fill in department by
-department without retyping, and instant results offline.
+The download notice, then results that fill in file by file without
+retyping, and instant results offline.
 
 **Why this is manual**
 
-The first-download timing needs a real empty cache and the real 教務Web
-catalog. The switch on a catalog-changed event is covered in
+The first-download timing needs a real empty cache and the real
+Isct-Data course files. The switch on a catalog-changed event is covered in
 tests/e2e/planner.test.tsx, the event's per-year coalescing in
 Core's facade tests and the shown year's first-read priority in the
 sync planner tests; how a real download fills the list is a glance
@@ -4116,6 +4105,7 @@ check.
 - `apps/desktop/src/pages/courses/useFinder.ts`
 - `apps/desktop/src/pages/courses/CoursePlanningPage.tsx`
 - `crates/app-core/src/catalog.rs`
+- `crates/app-core/src/reference_refresh.rs`
 - `crates/app-core/src/facade.rs`
 
 **Last recorded** never run
@@ -4317,7 +4307,7 @@ glance check (AGENTS.md §5).
 - `apps/desktop/src/features/lms/LmsReader.tsx`
 - `apps/desktop/src/features/lms/useLmsReader.ts`
 - `crates/app-core/src/net/kyomu.rs`
-- `crates/adpt-isct/src/kyomu/search.rs`
+- `crates/adpt-isct/src/urls.rs`
 
 **Last recorded** never run
 
@@ -5039,7 +5029,7 @@ Headless tests exercise the parser, shared projections and UI paging only.
 **Covers**
 
 - `crates/app-core/src/plan/school.rs`
-- `crates/adpt-isct/src/kyomu/search.rs`
+- `crates/app-core/src/subscriptions/courses.rs`
 - `crates/adpt-isct/src/kyomu/pages.rs`
 - `crates/app-core/src/net/kyomu.rs`
 - `crates/app-core/src/catalog.rs`
@@ -7764,9 +7754,8 @@ needed, the SSO login page is enough.
 4. Follow a link inside the page, then pick the shown site again from
    the title; follow another link and tap the ウェブ tab in the bottom
    bar.
-   - *Why:* Re-picking the shown site or the tab returns it to Core's start page
-     (schoolStartUrl), as on iOS. Staying on the inner page means the tap
-     only restores the last page.
+   - *Why:* Re-selecting the site in the title menu uses Reload. Tapping the
+     bottom Web tab again opens the site's start page, as on iOS.
 5. At the top of a page, pull down; then scroll down a long page and
    pull again.
    - *Why:* A pull at the top shows the spinner and reloads through Core; mid
@@ -7785,8 +7774,8 @@ The ウェブ tab, a pushed school page and 設定 › ウェブ on the device.
 **Expected**
 
 The bars match the iOS layout, the size and first site survive a
-relaunch and match in both places, a re-pick goes to the site's start
-page, and a pull at the top reloads.
+relaunch and match in both places. Re-selecting the site and pulling
+at the top both use Reload. Re-selecting the bottom Web tab goes home.
 
 **Why this is manual**
 

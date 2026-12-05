@@ -61,7 +61,8 @@ const FilePopover = lazy(() =>
 );
 
 export type CourseEntry = {
-  term?: string;
+  /** Null opens the all-quarter archive. Omitted uses the course’s own quarter. */
+  term?: string | null;
   courseId: string;
   request: number;
   date?: string;
@@ -272,8 +273,8 @@ export function LmsWorkspaceBody({
     now: timelineNow,
   }).value;
   const pendingAssignmentIds = useMemo(
-    () => new Set(taskView?.byTerm?.[course.termId]?.pendingIds ?? []),
-    [course.termId, taskView],
+    () => new Set(taskView?.pendingIds ?? []),
+    [taskView],
   );
   const classAt = content?.classAt ?? undefined;
   /** The lesson the course is at, for marking rows of schedule tables. */

@@ -1,6 +1,5 @@
 import { Clock } from "lucide-react";
 import { notify as appNotify } from "../../components/notifications/notify";
-import { errorText } from "../../lib/error-text";
 import { useState } from "react";
 import { t, type MessageKey } from "../../i18n";
 import type { ScheduledTask, Workspace } from "../../lib/model";
@@ -78,11 +77,10 @@ export function AutomationSettings({
   const runNow = async (task: ScheduledTask) => {
     if (!runScheduledTask) return;
     setRunning(task.id);
-    let result: string;
     try {
-      result = await runScheduledTask(task);
+      await runScheduledTask(task);
     } catch (error) {
-      result = errorText(error) ?? t("settings.automation.runFailed");
+      appNotify.error(error);
     } finally {
       setRunning(undefined);
     }
@@ -128,9 +126,9 @@ export function AutomationSettings({
                   checked={task.enabled}
                   onChange={(enabled) =>
                     void mutate({
-                      kind: "saveScheduledTask",
-                      draft: { ...task, enabled },
-                      existingId: task.id,
+                      kind: "setScheduledTaskEnabled",
+                      taskId: task.id,
+                      enabled,
                     }).catch(appNotify.error)
                   }
                 />

@@ -1,13 +1,21 @@
 import { CalendarDays } from "lucide-react";
-import { formatDay, formatJst, isCivilDate, tokyoDate } from "../../lib/civil-date";
+import {
+  formatDay,
+  formatJst,
+  isCivilDate,
+  tokyoDate,
+} from "../../lib/civil-date";
 import { useClock } from "../../platform/use-clock";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
 import { runsFor } from "../../platform/sync";
+import { labelText } from "../../lib/sync-text";
 import { notify as appNotify } from "../../components/notifications/notify";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { t, type MessageKey } from "../../i18n";
 import type { CalendarException, Workspace } from "../../lib/model";
+import { editedRow } from "../../lib/workspace-intents";
+import type { EditedRow } from "../../generated/persistence";
 import {
   useScheduleQuery,
   type AcademicYearIndex,
@@ -24,7 +32,8 @@ type Draft = Pick<
   CalendarException,
   "date" | "type" | "replacementDay" | "label"
 >;
-type Editing = { id: string | "new"; draft: Draft; fixedDate?: boolean };
+/** `row` is the exception as the editor opened on it; absent for a new one. */
+type Editing = { row?: EditedRow; draft: Draft; fixedDate?: boolean };
 const blank: Draft = { date: "", type: "no-class", label: "" };
 
 function weekdayName(day: number, locale: Workspace["settings"]["locale"]) {
@@ -128,7 +137,7 @@ export function AcademicCalendarSettings({
     ) : subscriptionState.state === "error" ? (
       <Status tone="error" action={checkButton}>
         {t("settings.academicCalendar.couldNotUpdateTheOfficial")}{" "}
-        <small>{subscriptionState.message}</small>
+        <small>{labelText(subscriptionState.reason)}</small>
       </Status>
     ) : (
       !view.published &&
@@ -166,7 +175,7 @@ export function AcademicCalendarSettings({
       await mutate({
         kind: "saveCalendarException",
         draft: values,
-        existingId: editing.id === "new" ? undefined : editing.id,
+        editing: editing.row,
       });
       setEditing(null);
       notify(t("settings.academicCalendar.calendarSaved"));
@@ -174,10 +183,10 @@ export function AcademicCalendarSettings({
       appNotify.error(error);
     }
   };
-  const remove = async (id: string) => {
+  const remove = async (exception: EditedRow) => {
     if (readOnly) return;
     try {
-      await mutate({ kind: "deleteCalendarException", exceptionId: id });
+      await mutate({ kind: "deleteCalendarException", exception });
       setEditing(null);
     } catch (error) {
       appNotify.error(error);
@@ -187,7 +196,7 @@ export function AcademicCalendarSettings({
     setEditing(
       day.exception
         ? {
-            id: day.exception.id,
+            row: editedRow(day.exception),
             fixedDate: day.origin === "changed",
             draft: {
               date: day.date,
@@ -197,7 +206,6 @@ export function AcademicCalendarSettings({
             },
           }
         : {
-            id: "new",
             fixedDate: true,
             draft: {
               date: day.date,
@@ -208,11 +216,9 @@ export function AcademicCalendarSettings({
           },
     );
 
-  const editingException =
-    editing && editing.id !== "new"
-      ? view.days.find((day) => day.exception?.id === editing.id)
-      : undefined;
-  const editingExceptionRow = editingException?.exception;
+  const editingException = editing?.row
+    ? view.days.find((day) => day.exception?.id === editing.row?.id)
+    : undefined;
   const editor = editing && !readOnly && (
     <form className="calendarEditor" onSubmit={save}>
       <label>
@@ -297,13 +303,13 @@ export function AcademicCalendarSettings({
         />
       </label>
       <div className="actions end wide">
-        {editingExceptionRow && (
+        {editing.row && editingException && (
           <UiButton
             className="textButton"
             type="button"
-            onClick={() => remove(editingExceptionRow!.id)}
+            onClick={() => remove(editing.row!)}
           >
-            {editingException!.origin === "changed"
+            {editingException.origin === "changed"
               ? t("settings.academicCalendar.useOfficial")
               : t("common.delete")}
           </UiButton>
@@ -328,10 +334,8 @@ export function AcademicCalendarSettings({
   const editingKey = (day: CalendarDayView) =>
     editing !== null &&
     (day.exception
-      ? editing.id === day.exception.id
-      : editing.id === "new" &&
-        editing.fixedDate &&
-        editing.draft.date === day.date);
+      ? editing.row?.id === day.exception.id
+      : !editing.row && editing.fixedDate && editing.draft.date === day.date);
 
   return (
     <>
@@ -387,14 +391,14 @@ export function AcademicCalendarSettings({
           <div className="actions calendarAdd">
             <UiButton
               className="textButton"
-              disabled={editing?.id === "new" && !editing.fixedDate}
-              onClick={() => setEditing({ id: "new", draft: { ...blank } })}
+              disabled={editing !== null && !editing.row && !editing.fixedDate}
+              onClick={() => setEditing({ draft: { ...blank } })}
             >
               ＋ {t("settings.academicCalendar.addADay")}
             </UiButton>
           </div>
         )}
-        {editing?.id === "new" && !editing.fixedDate && editor}
+        {editing !== null && !editing.row && !editing.fixedDate && editor}
         <div data-setting="days" className="calendarDays">
           {view.days.length === 0 && (
             <EmptyState compact icon={CalendarDays}>

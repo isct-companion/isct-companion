@@ -460,21 +460,6 @@ impl KeyEnd {
             reason: Some(reason.chars().take(MAX_FAILURE_REASON).collect()),
         }
     }
-
-    /// The ending of a gated write that did not happen.
-    pub(crate) fn from_gated<E: std::fmt::Display>(
-        gated: Gated<E>,
-        kind: &str,
-        source: &str,
-    ) -> Self {
-        match gated {
-            Gated::Stale => Self::Stale,
-            Gated::Failed(error) => {
-                log::warn!(target: "app_core::sync", "commit failed: {error}");
-                Self::failed(kind, source)
-            }
-        }
-    }
 }
 
 /// What the runner records for a read that wrote no rows: the key's
@@ -584,11 +569,6 @@ fn default_source(key: &Key, locator: Option<&str>) -> String {
             .and_then(|url| url::Url::parse(&url).ok())
             .map(|url| sync_state::source_of_url(&url))
             .unwrap_or_default(),
-        Dataset::CatalogOfficial => format!(
-            "{}{}",
-            adpt_isct::kyomu::HOST,
-            crate::catalog::KYOMU_SEARCH_PATH
-        ),
         Dataset::Reference => locator.unwrap_or_default().into(),
         Dataset::Announcements => crate::announcements::URL.into(),
     }

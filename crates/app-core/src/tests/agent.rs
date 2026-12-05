@@ -113,12 +113,7 @@ impl Fixture {
     /// Applies a workspace intent the way the app does.
     fn intent(&self, intent: crate::workspace::WorkspaceIntent) {
         let service = crate::workspace::WorkspaceService::new(self.store.clone());
-        service
-            .mutate_commit(crate::workspace::WorkspaceMutation {
-                expected_revision: service.revision().unwrap(),
-                intent,
-            })
-            .unwrap();
+        service.mutate_commit(intent).unwrap();
     }
 }
 
@@ -200,7 +195,7 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
     // Writers that bypass the shared save meet the same contract.
     let error = fixture
         .store
-        .agent_write(|write, _| {
+        .agent_write(&[], |write, _| {
             write.put(
                 "personal_events",
                 json!({"kind":"event","termId":"2026-3Q","title":"Raw","room":"","days":[],"startTime":"09:00","endTime":"10:00"}),
@@ -440,7 +435,7 @@ fn transaction_rechecks_revoked_access_before_running_the_write() {
         )
         .unwrap();
     let ran = std::cell::Cell::new(false);
-    let result = fixture.store.agent_write(|_, _| {
+    let result = fixture.store.agent_write(&[], |_, _| {
         ran.set(true);
         Ok(())
     });
@@ -750,7 +745,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
     });
     fixture.intent(SaveScheduleOverride {
         draft: json!({"targetKey":key("2026-11-30"),"targetKind":"course","date":"2026-12-10","hidden":false}),
-        existing_id: None,
+        editing: None,
     });
     let raw = json!({"schemaVersion":1,"academicYear":2026,"timezone":"Asia/Tokyo",
     "source":[{"id":"official","title":"Exam notice","url":"https://example.com/exams.pdf"}],

@@ -386,7 +386,7 @@ pub(super) struct CatalogAnswer {
 impl Tool for SearchCatalog {
     const NAME: &'static str = "search_catalog";
     const DESCRIPTION: &'static str =
-        "Search the local bilingual course catalog (the 教務 course search the app last read).";
+        "Search the local bilingual course catalog (the public syllabus catalog Isct-Data publishes, as last read).";
     const EFFECT: Effect = Effect::Read;
     type Args = QueryArgs;
     type Output = CatalogAnswer;
@@ -555,12 +555,15 @@ impl Tool for Recommended {
         let admission = workspace
             .pointer("/academicProfile/admissionYear")
             .and_then(Value::as_i64);
-        let rows = visible_rows(&workspace, "recommendedCourses")
+        // No read model loads the list (`workspace_changes::listed`).
+        let rows = cx
+            .store
+            .table_rows("recommended_courses")?
             .into_iter()
+            .filter(|row| row.get("deletedAt").is_none())
             .filter(|row| {
-                // Settings may hold a scoped id such as "school:ee".
                 text(row, "departmentId")
-                    .is_some_and(|id| id == department || department.ends_with(&format!(":{id}")))
+                    .is_some_and(|id| crate::course_query::chosen_department(id, department))
                     && admission.is_none_or(|year| {
                         row.get("admissionYear").and_then(Value::as_i64) == Some(year)
                     })

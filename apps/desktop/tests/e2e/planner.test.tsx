@@ -31,6 +31,7 @@ import type {
   FinderCourse,
   FinderPage,
   FinderRowView,
+  Quarter,
 } from "@app/generated/persistence";
 import type { Course, TermId, Workspace } from "@app/lib/model";
 import type { WorkspaceIntent } from "@app/lib/workspace-intents";
@@ -127,7 +128,6 @@ function finderPage(
       recommended: options.recommended ?? {},
       departments: [],
       busy: [],
-      officialOptions: [],
     },
     factors: nextKeys.map(factorFor),
     duplicates: 0,
@@ -155,7 +155,7 @@ function finderPage(
     missingCodes: [],
     ineligibleCodes: [],
     catalogVersion: 1,
-    contentRevision: core.revision,
+    contentRevision: `${core.seq}`,
     reads: FINDER_READS,
     seq: 0,
   };
@@ -605,8 +605,8 @@ describe("the course planner", () => {
     await snapshot([
       {
         run: "catalog",
-        dataset: "catalog.official",
-        label: { key: "sync.dataset.catalog.official", args: {} },
+        dataset: "reference",
+        label: { key: "sync.dataset.reference", args: {} },
         priority: "visible",
         done: 3,
         total: 40,
@@ -621,7 +621,7 @@ describe("the course planner", () => {
         `Downloading the ${year} course catalog`,
       ),
     );
-    // Core commits one department while the run goes on. Another year's
+    // Core commits the year's courses while the run goes on. Another year's
     // commit is not this finder's; the shown year's is queried at once.
     stored = [eligible];
     const queries = () =>
@@ -657,7 +657,6 @@ describe("the course planner", () => {
                 courses: rows,
                 planItems: rows.map((course) => planItemFor(course)),
               }),
-              `${core.revision}+placed`,
             );
           }
         },
@@ -721,7 +720,6 @@ describe("the course planner", () => {
                       courses: rows,
                       planItems: rows.map((course) => planItemFor(course)),
                     }),
-                    `${core.revision}+placed`,
                   );
                   return core.commit();
                 })
@@ -899,8 +897,8 @@ describe("course eligibility", () => {
         queries: plannerQueries(),
         handle: finderHandler({ courses: [eligible] }, (command, args) => {
           if (command === "mutate_workspace") {
-            const mutation = args.mutation as { intent: { kind: string } };
-            if (mutation.intent.kind === "addCatalogCourses")
+            const intent = args.intent as { kind: string };
+            if (intent.kind === "addCatalogCourses")
               throw new Error("write failed");
           }
           return undefined;
@@ -1124,6 +1122,7 @@ function meetingCourse(meeting: Course["meetings"][number]): Course {
     meetings: [meeting],
     source: { provider: "manual" },
     id: "course-1",
+    editVersion: "opened-course",
     rev: 1,
     updatedAt: "2026-10-15T00:00:00Z",
     updatedBy: "test",
@@ -1353,10 +1352,10 @@ describe("the year and quarter picker", () => {
         }),
         apply: (intent, core) => {
           if (intent.kind === "selectTerm")
-            core.publish(
-              { ...core.workspace, selectedTerm: intent.termId as TermId },
-              `${core.revision}+term`,
-            );
+            core.publish({
+              ...core.workspace,
+              selectedTerm: intent.termId as TermId,
+            });
         },
       },
       { route: paths.timetable() },
@@ -1467,59 +1466,57 @@ describe("the year and quarter picker", () => {
  * The committed school fixtures the planner reads.
  * ------------------------------------------------------------------ */
 
-type PublicCourse = {
-  externalId: string;
-  year: number;
-  quarter: "1Q" | "2Q" | "3Q" | "4Q";
+type PublishedCourse = {
+  id: string;
   code: string;
-  title: string;
-  instructor: string;
-  credits: number;
+  title: { en: string };
+  instructors: { en: string }[];
+  quarters: number[];
+  schedule: {
+    kind: "weekly";
+    day: number;
+    periods: [number, number];
+    room: string;
+  }[];
+  credits: FinderCourse["credits"];
   language: string;
-  meetings: Course["meetings"];
-  url: string;
-  fetchedAt: string;
-};
-type OfficialDepartments = {
-  admissionYear: number;
-  source: { url: string }[];
-  departments: Array<{
-    id: string;
-    name: { ja: string; en: string };
-    syllabusScope: string;
-    unitCode: string;
-    guidePdf: string;
-    recommended: Array<{
-      category: { ja: string; en?: string };
-      level: number;
-      code: string;
-      group: string;
-      mark?: "required" | "recommended";
-      title: { ja: string; en?: string };
-      credits: { lecture: number; exercise: number; lab: number };
-    }>;
-  }>;
+  syllabusUpdated: string;
 };
 
-const parsedCourses = () =>
-  JSON.parse(
-    readRepoFile("crates/app-core/tests/fixtures/catalog/course-examples.json"),
-  ) as PublicCourse[];
-const departments = (year: 2025 | 2026) =>
-  JSON.parse(
-    readRepoFile(
-      `crates/app-core/tests/fixtures/subscriptions/data/${year}/departments.json`,
-    ),
-  ) as OfficialDepartments;
-
-/** Core returns one block per meeting day; the harness fixture only uses day 2. */
 describe("published school data", () => {
   it("shows CSC.T354 with its published meetings and guide mark", async () => {
-    const source = parsedCourses().find(
+    const readPublished = (path: string) =>
+      JSON.parse(
+        readRepoFile(
+          `crates/app-core/tests/fixtures/subscriptions/data/2026/${path}.json`,
+        ),
+      );
+    const courses: { academicYear: number; offerings: PublishedCourse[] } =
+      readPublished("courses");
+    const departments: {
+      departments: {
+        id: string;
+        recommended: {
+          code: string;
+          group: string;
+          mark: "required" | "recommended";
+        }[];
+      }[];
+    } = readPublished("departments-v2");
+    const source = courses.offerings.find(
       (course) => course.code === "CSC.T354",
     )!;
-    const recommendation = departments(2026)
-      .departments.find((item) => item.id === "cs")!
+    const meetings = source.schedule.map(({ day, periods, room }) => ({
+      days: [day],
+      periods,
+      room,
+      startTime: "10:45",
+      endTime: "12:25",
+    }));
+    const url = `https://syllabus.s.isct.ac.jp/courses/2026/${source.id}`;
+    const updatedAt = `${source.syllabusUpdated}T00:00:00Z`;
+    const recommendation = departments.departments
+      .find((item) => item.id === "cs")!
       .recommended.find((item) => item.code === "CSC.T354")!;
 
     const workspace = workspaceFixture();
@@ -1529,49 +1526,45 @@ describe("published school data", () => {
     workspace.academicProfile.admissionYear = 2026;
     workspace.settings.departmentId = "cs";
     const course = {
-      id: `kyomu:${source.externalId}`,
+      id: `kyomu:${source.id}`,
       rev: 1,
-      updatedAt: source.fetchedAt,
+      updatedAt,
       updatedBy: "catalog-fixture",
       kind: "course",
       termId: "2026-2Q",
       code: source.code,
-      title: source.title,
-      instructor: source.instructor,
-      credits: source.credits,
-      creditSplit: { lecture: source.credits, exercise: 0, lab: 0 },
-      instructionLanguage: source.language === "Japanese" ? "ja" : "en",
+      title: source.title.en,
+      instructor: source.instructors[0].en,
+      credits:
+        source.credits.lecture + source.credits.exercise + source.credits.lab,
+      creditSplit: source.credits,
+      instructionLanguage: source.language,
       color: "#52657a",
-      meetings: source.meetings,
-      url: source.url,
+      meetings,
+      url,
       source: {
         provider: "kyomu",
-        externalId: source.externalId,
-        fetchedAt: source.fetchedAt,
+        externalId: source.id,
+        fetchedAt: updatedAt,
       },
     } as Course;
     workspace.courses = [course];
     workspace.planItems = [planItemFor(course)];
 
     const real: FinderCourse = {
-      id: source.externalId,
+      id: source.id,
       code: source.code,
-      year: source.year,
-      quarters: [source.quarter],
-      title: source.title,
-      instructors: [source.instructor],
-      credits: { lecture: source.credits, exercise: 0, lab: 0 },
-      instructionLanguage: source.language === "Japanese" ? "ja" : "en",
-      format: { kinds: ["lecture"] },
-      schedule: source.meetings.map((meeting) => ({
-        kind: "weekly",
-        day: meeting.days[0],
-        periods: [meeting.periods[0], meeting.periods.at(-1)!] as [
-          number,
-          number,
-        ],
-      })),
-      syllabusUrl: source.url,
+      year: courses.academicYear,
+      quarters: source.quarters.map(
+        (quarter): Quarter => `${quarter}Q` as Quarter,
+      ),
+      title: source.title.en,
+      instructors: source.instructors.map(({ en }) => en),
+      credits: source.credits,
+      instructionLanguage: source.language,
+      format: { kinds: ["lecture", "exercise"] },
+      schedule: source.schedule,
+      syllabusUrl: url,
     };
 
     app = await mountApp(

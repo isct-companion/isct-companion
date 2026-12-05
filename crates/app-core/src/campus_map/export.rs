@@ -1,4 +1,4 @@
-//! The Isct-Data campus map export, format 2, as published: gzip of one JSON
+//! The Isct-Data campus map export, format 3, as published: gzip of one JSON
 //! object. Only this format is read; any other `formatVersion` is refused
 //! before its fields are looked at.
 use super::{CampusMapError, FORMAT_VERSION, MAX_JSON_BYTES};
@@ -113,12 +113,20 @@ pub(super) struct Export {
     #[allow(dead_code)]
     pub(crate) format_version: u32,
     pub(crate) attribution: Vec<String>,
+    pub(crate) campuses: BTreeMap<String, Campus>,
     pub(crate) buildings: Vec<Building>,
     pub units: Vec<Unit>,
     pub(crate) amenities: Vec<Amenity>,
     pub(crate) linework: Vec<Linework>,
     pub(crate) rooms: Vec<Room>,
     pub(crate) aliases: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Campus {
+    pub name: Localized,
+    pub bounds: super::geometry::Rect,
 }
 
 #[derive(Debug, Deserialize)]
@@ -198,18 +206,19 @@ pub(super) struct Room {
     pub id: String,
     pub code: String,
     pub building_id: String,
+    pub(crate) level_id: Option<String>,
     pub(crate) unit_ids: Vec<String>,
 }
 
 /// Only the version, read before the strict parse so a later format is
-/// refused as a format, not as malformed v2.
+/// refused as a format, not as malformed v3.
 #[derive(Deserialize)]
 struct Version {
     #[serde(rename = "formatVersion")]
     format_version: Option<serde_json::Value>,
 }
 
-/// Unpacks the file (at most [`MAX_JSON_BYTES`]) and parses format 2.
+/// Unpacks the file (at most [`MAX_JSON_BYTES`]) and parses format 3.
 pub(super) fn read(gz: &[u8]) -> Result<Export, CampusMapError> {
     let mut json = Vec::new();
     flate2::read::GzDecoder::new(gz)
@@ -224,7 +233,7 @@ pub(super) fn read(gz: &[u8]) -> Result<Export, CampusMapError> {
     parse(&json)
 }
 
-/// Parses the unpacked JSON of format 2.
+/// Parses the unpacked JSON of format 3.
 fn parse(json: &[u8]) -> Result<Export, CampusMapError> {
     let version: Version =
         serde_json::from_slice(json).map_err(|error| CampusMapError::Invalid(error.to_string()))?;

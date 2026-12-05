@@ -15,13 +15,12 @@ extension AppModel {
     }
 
     /// The quarter's current draft targets, for the share extension.
-    func writeShareChoices(_ board: AssignmentBoard) {
-        let groups = board.today
+    func shareChoices(_ board: AssignmentBoard) -> SharedInbox.Choices {
+        let groups = board.handIn
         let rows = groups.pinned + groups.dueThisWeek + groups.later + groups.undated + groups.pastRecent
-        var seen = Set<String>()
-        let choices = rows.filter { $0.handInAvailability == .prepareDraft && seen.insert($0.assignmentId).inserted }.map {
+        let choices = rows.map {
             SharedInbox.Choice(id: $0.assignmentId, title: $0.title, course: $0.courseTitle, due: Format.due($0.dueAt))
         }
-        SharedInbox.writeChoices(SharedInbox.Choices(language: Localizer.shared.language, assignments: choices))
+        return SharedInbox.Choices(language: Localizer.shared.language, assignments: choices)
     }
 }

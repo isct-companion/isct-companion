@@ -115,10 +115,7 @@ export function WorkspaceDialogs({
   const acknowledgeDataNotice = () => {
     setDataNoticeAnswered(true);
     void workspaceActions
-      .updateSettings((draft) => {
-        draft.settings.dataNoticeAcknowledgedAt = new Date().toISOString();
-        return draft;
-      })
+      .setSettings({ dataNoticeAcknowledgedAt: new Date().toISOString() })
       .catch((error) => {
         notify.error(error);
         setDataNoticeAnswered(false);

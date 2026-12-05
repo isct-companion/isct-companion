@@ -356,7 +356,8 @@ fn apply_page(
                     continue;
                 };
                 if let Some(Ok(year)) = offering.get(..4).map(str::parse::<i32>) {
-                    resolve_course_id(tx, "kyomu", offering, year, Some(offering))?;
+                    let code = course.get("code").and_then(Value::as_str);
+                    resolve_course_id(tx, "kyomu", offering, year, Some(offering), code)?;
                 }
                 let id = format!("kyomu-registration:{offering}");
                 ids.insert(id.clone());

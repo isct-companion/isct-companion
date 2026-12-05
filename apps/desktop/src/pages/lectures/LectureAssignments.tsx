@@ -19,14 +19,14 @@ export function LectureAssignments({
 }: {
   data: Workspace;
   taskView?: TaskView;
-  shownTerm: TermId;
+  shownTerm?: TermId;
   search?: LectureSearch;
   needle: string;
   entry: CourseEntry | null;
   choose: (courseId: string, assignmentId?: string) => void;
   restoreAssignment?: (assignmentId: string) => void;
 }) {
-  const taskTerm = taskView?.byTerm?.[shownTerm];
+  const groups = shownTerm ? taskView?.byTerm[shownTerm] : taskView?.record;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
   const courseById = new Map(data.courses.map((course) => [course.id, course]));
   const matchesWork = (assignment: Assignment) => {
@@ -85,7 +85,7 @@ export function LectureAssignments({
   return (
     <AssignmentGroupList
       key={shownTerm}
-      groups={taskTerm?.record}
+      groups={groups}
       assignments={byAssignment}
       row={workRow}
       hiddenRow={restoreAssignment ? hiddenRow : undefined}
@@ -94,7 +94,9 @@ export function LectureAssignments({
       empty={t(
         needle
           ? "lectures.noMatchingAssignments"
-          : "lectures.noAssignmentsThisQuarter",
+          : shownTerm
+            ? "lectures.noAssignmentsThisQuarter"
+            : "lectures.noAssignments",
       )}
     />
   );

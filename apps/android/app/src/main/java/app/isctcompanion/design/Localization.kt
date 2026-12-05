@@ -12,8 +12,8 @@ import java.util.Locale
  *
  * Strings are keyed by namespaced message keys (`settings.reset.caches.title`)
  * and read from the catalogs the desktop uses
- * (`resources/locales/{en,ja,zh}.json`, i18next format with `{{name}}`
- * placeholders, packaged as assets). `en.json` holds every key with its
+ * (`resources/locales`, i18next format with `{{name}}`
+ * placeholders, packaged as assets). The English groups hold every key with its
  * English copy, and a language that lacks a key reads the English one. They
  * are read directly rather than through `strings.xml` because the language is
  * an in-app setting, not the system's, and the placeholders must stay the
@@ -45,11 +45,13 @@ internal class MessageCatalog(context: Context, stored: String?) {
     companion object {
         fun language(stored: String?): String = stored?.takeIf { it == "ja" || it == "zh" } ?: "en"
 
-        private fun load(context: Context, language: String): Map<String, String> = runCatching {
-            val text = context.assets.open("$language.json").bufferedReader().use { it.readText() }
-            val json = JSONObject(text)
-            json.keys().asSequence().associateWith { json.getString(it) }
-        }.getOrDefault(emptyMap())
+        private fun load(context: Context, language: String): Map<String, String> = buildMap {
+            for (suffix in listOf(".json", ".common.json", ".widget.json", ".share.json")) {
+                val text = context.assets.open(language + suffix).bufferedReader().use { it.readText() }
+                val group = JSONObject(text)
+                for (key in group.keys()) put(key, group.getString(key))
+            }
+        }
     }
 }
 

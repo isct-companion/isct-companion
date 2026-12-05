@@ -89,13 +89,13 @@ impl<V: SecretVault> WorkspaceTransport for DesktopCloudService<V> {
         &'a self,
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
-        expected_revision: Option<u64>,
+        expected: Option<&'a CloudWorkspaceFile>,
     ) -> document::BoxFuture<'a, ()> {
         #[cfg(target_os = "macos")]
         if provider == CloudProvider::Icloud {
-            return self.icloud.write(provider, file, expected_revision);
+            return self.icloud.write(provider, file, expected);
         }
-        self.drive.write(provider, file, expected_revision)
+        self.drive.write(provider, file, expected)
     }
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {

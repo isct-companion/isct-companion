@@ -1,7 +1,7 @@
 import type { MessageKey } from "../i18n";
 import type {
   CoreWorkspaceCommit,
-  WorkspaceMutation,
+  WorkspaceIntent,
 } from "../lib/workspace-intents";
 import type { FinderRequest } from "./finder-contract";
 import type { FinderPage } from "../generated/persistence";
@@ -88,15 +88,12 @@ export type WorkspaceChangedEvent = {
   source:
     | "user-intent"
     | "reference-pull"
-    | "reference-poll"
     | "school-pull"
     | "scheduler"
     | "mcp"
     | "cloud-sync"
     | "cloud-restore"
     | "reset";
-  /** The committed user-intent revision, when the source can provide it. */
-  revision?: string;
   /** What changed; answers that read one of these are fetched again. */
   changes: WorkspaceChange[];
   /** Core's commit sequence once these commits landed; a query answer
@@ -259,10 +256,8 @@ export interface DesktopBridge
   ): Promise<AppUpdateStatus>;
   appUpdateState?(): Promise<AppUpdateStatus>;
   installAppUpdate?(version?: string): Promise<void>;
-  /** The revision the next intent is made against. */
-  workspaceRevision(): Promise<string>;
-  /** Commits one intent; answers what it changed and the next revision. */
-  mutateWorkspace(mutation: WorkspaceMutation): Promise<CoreWorkspaceCommit>;
+  /** Commits one intent; answers what it changed and its commit sequence. */
+  mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
   finderQuery(request: FinderRequest): Promise<FinderPage>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
     values: { kind: string; value: unknown }[];
@@ -270,6 +265,8 @@ export interface DesktopBridge
     reads: WorkspaceChange[];
     /** Core's commit sequence read before the values' data. */
     seq: number;
+    /** Core's digest of each value, in order. */
+    hashes: string[];
   }>;
   runtime: DesktopRuntime;
   /** The build's operating system; see `nativeOs`. */
@@ -331,13 +328,7 @@ export function createTauriDesktopBridge(
     appUpdateState: () => result<AppUpdateStatus>("app_update_state"),
     installAppUpdate: (version) =>
       invokeCommand<void>("install_app_update", { version }),
-    workspaceRevision: async () => {
-      const revision = await invokeCommand("workspace_revision");
-      if (typeof revision !== "string")
-        throw new Error("workspace_revision returned an invalid result.");
-      return revision;
-    },
-    mutateWorkspace: (mutation) => result("mutate_workspace", { mutation }),
+    mutateWorkspace: (intent) => result("mutate_workspace", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),
@@ -369,22 +360,17 @@ export function createTauriDesktopBridge(
     onWorkspaceChanged: async (callback) => {
       const unlisten = await listen<unknown>("workspace-changed", (event) => {
         if (!event || typeof event !== "object") return;
-        const { source, revision, changes, seq } = event as Record<
-          string,
-          unknown
-        >;
+        const { source, changes, seq } = event as Record<string, unknown>;
         // Unknown future sources must still make the queries refetch.
         if (
           typeof source !== "string" ||
           typeof seq !== "number" ||
-          (revision !== undefined && typeof revision !== "string") ||
           !Array.isArray(changes) ||
           changes.some((change) => typeof change !== "string")
         )
           return;
         callback({
           source: source as WorkspaceChangedEvent["source"],
-          ...(revision === undefined ? {} : { revision }),
           changes: changes as WorkspaceChange[],
           seq,
         });

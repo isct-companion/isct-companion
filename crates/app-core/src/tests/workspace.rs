@@ -1,11 +1,10 @@
 use super::*;
 
-/// What a test reads back around a write: the revision the next intent is
-/// made against, every workspace field (`DataStore::load_reads`) and the
-/// commit sequence, read one after another.
+/// What a test reads back around a write: every workspace field
+/// (`DataStore::load_reads`) and the commit sequence, which moves only when a
+/// commit changed rows.
 #[derive(Clone)]
 pub(crate) struct ReadBack {
-    pub revision: String,
     pub workspace: Arc<Value>,
     pub school: Arc<crate::schedule::SchoolReads>,
     pub seq: u64,
@@ -16,7 +15,6 @@ impl std::fmt::Debug for ReadBack {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("ReadBack")
-            .field("revision", &self.revision)
             .field("seq", &self.seq)
             .finish_non_exhaustive()
     }
@@ -24,19 +22,17 @@ impl std::fmt::Debug for ReadBack {
 
 impl WorkspaceService {
     pub(crate) fn read_back(&self) -> Result<ReadBack, DataError> {
-        let revision = self.revision()?;
         let (workspace, school) = self.store.load_reads()?;
         Ok(ReadBack {
-            revision,
             workspace,
             school,
             seq: self.store.commit_seq(),
         })
     }
 
-    /// Commits `mutation`, then reads back what it left.
-    pub(crate) fn apply(&self, mutation: WorkspaceMutation) -> Result<ReadBack, DataError> {
-        self.mutate_commit(mutation)?;
+    /// Commits `intent`, then reads back what it left.
+    pub(crate) fn apply(&self, intent: WorkspaceIntent) -> Result<ReadBack, DataError> {
+        self.mutate_commit(intent)?;
         self.read_back()
     }
 }
@@ -46,60 +42,172 @@ fn service(name: &str) -> WorkspaceService {
     WorkspaceService::new(DataStore::initialize_dir(path).unwrap().0)
 }
 
-fn settings_with(snapshot: &ReadBack, edit: impl FnOnce(&mut Value)) -> Value {
-    let mut settings = snapshot.workspace["settings"].clone();
-    edit(&mut settings);
-    settings
+/// Settings fields a caller sets without a form (`UpdateSettings` without a baseline).
+fn settings_patch(fields: Value) -> WorkspaceIntent {
+    WorkspaceIntent::UpdateSettings {
+        shown: None,
+        edited: fields,
+    }
 }
 
 #[test]
-fn stale_revision_cannot_overwrite_a_newer_settings_change() {
-    let service = service("conflict");
-    let original = service.read_back().unwrap();
-    let changed = service
-        .apply(WorkspaceMutation {
-            expected_revision: original.revision.clone(),
-            intent: WorkspaceIntent::ReplaceSettings {
-                settings: settings_with(&original, |s| {
-                    s["appearance"] = json!("dark");
-                    s["theme"] = json!("paper");
-                }),
-            },
-        })
-        .unwrap();
-    assert_ne!(changed.revision, original.revision);
+fn settings_forms_opened_on_one_snapshot_do_not_undo_each_other() {
+    let service = service("settings-forms");
+    let shown = service.read_back().unwrap().workspace["settings"].clone();
+    let form = |edit: &dyn Fn(&mut Value)| {
+        let mut edited = shown.clone();
+        edit(&mut edited);
+        WorkspaceIntent::UpdateSettings {
+            shown: Some(shown.clone()),
+            edited,
+        }
+    };
+    let changed = mutate(
+        &service,
+        form(&|s| {
+            s["appearance"] = json!("dark");
+            s["theme"] = json!("paper");
+        }),
+    );
     assert_eq!(changed.workspace["settings"]["appearance"], "dark");
     // The background theme is a user preference and reads back as stored.
     assert_eq!(changed.workspace["settings"]["theme"], "paper");
+    // The second form still shows the old appearance, and keeps it.
+    let both = mutate(&service, form(&|s| s["density"] = json!("compact")));
+    assert_eq!(both.workspace["settings"]["appearance"], "dark");
+    assert_eq!(both.workspace["settings"]["density"], "compact");
+    // Theme was absent on opening this same form. Another writer set it.
+    assert!(matches!(
+        service.apply(form(&|s| s["theme"] = json!("moss"))),
+        Err(DataError::Conflict(_))
+    ));
+}
 
-    let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: original.revision.clone(),
-            intent: WorkspaceIntent::ReplaceSettings {
-                settings: settings_with(&original, |s| s["density"] = json!("compact")),
-            },
-        })
-        .unwrap_err();
-    assert!(matches!(error, DataError::Conflict(_)));
-    assert_eq!(
-        service.read_back().unwrap().workspace["settings"]["density"],
-        changed.workspace["settings"]["density"]
+/// Each synced preference merges as its own record
+/// (`approach/cloud-record-merge`).
+#[test]
+fn two_devices_changing_different_preferences_both_keep_their_change() {
+    let phone = service("preferences-phone");
+    let mac = service("preferences-mac");
+    mutate(
+        &phone,
+        settings_patch(json!({"notifications": {"classes": false}})),
     );
+    mutate(&mac, settings_patch(json!({"theme": "moss"})));
+    // Each school page's CSS is a preference of its own too.
+    mutate(
+        &phone,
+        settings_patch(json!({"customization": {"sites": {"portal": {"css": "a {}"}}}})),
+    );
+    mutate(
+        &mac,
+        settings_patch(json!({"customization": {"sites": {"lms": {"css": "b {}"}}}})),
+    );
+    // Both change the same preference from its default: one change wins on
+    // both, retaining its original revision.
+    mutate(
+        &phone,
+        settings_patch(json!({"customization": {"background": "dawn.png"}})),
+    );
+    mutate(
+        &mac,
+        settings_patch(json!({"customization": {"background": "dusk.png"}})),
+    );
+    let backup =
+        |service: &WorkspaceService| crate::backup::BackupService::new(service.store.clone());
+    let from_phone = backup(&phone).snapshot().unwrap();
+    let from_mac = backup(&mac).snapshot().unwrap();
+    let synced = crate::data::WorkspaceChangeSource::CloudSync;
+    backup(&phone).apply(&from_mac, synced).unwrap();
+    backup(&mac).apply(&from_phone, synced).unwrap();
+    for service in [&phone, &mac] {
+        let settings = &service.read_back().unwrap().workspace["settings"];
+        assert_eq!(settings["notifications"]["classes"], false);
+        assert_eq!(settings["theme"], "moss");
+        let sites = &settings["customization"]["sites"];
+        assert_eq!(sites["portal"]["css"], "a {}");
+        assert_eq!(sites["lms"]["css"], "b {}");
+    }
+    let shown = |service: &WorkspaceService| {
+        service.read_back().unwrap().workspace["settings"]["customization"]["background"].clone()
+    };
+    assert_eq!(shown(&phone), shown(&mac));
+    let background = |service: &WorkspaceService| {
+        service.store.export_document().unwrap()["tables"]["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == "preference.customization.background")
+            .unwrap()["rev"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!([background(&phone), background(&mac)], [1, 1]);
 }
 
 #[test]
-fn cached_settings_follow_external_commits_and_core_validates_every_value() {
+fn a_form_saves_only_onto_the_row_it_was_opened_on() {
+    let service = service("row-revision");
+    let save = |editing: Option<EditedRow>, title: &str| {
+        service.apply(WorkspaceIntent::SaveEvent {
+            draft: json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            term_id: "2026-3Q".into(),
+            editing,
+        })
+    };
+    // What the editor sends: the event it opened, as the view showed it.
+    let opened = |back: &ReadBack| EditedRow::current(&back.workspace["events"][0]).unwrap();
+    let created = save(None, "Original").unwrap();
+    let edited = save(Some(opened(&created)), "Edited here").unwrap();
+
+    // Another device edited the same revision offline and later; its edit
+    // wins the merge without changing its revision.
+    let backup = crate::backup::BackupService::new(service.store.clone());
+    let mut document = backup.snapshot().unwrap();
+    for row in document["tables"]["personal_events"]
+        .as_array_mut()
+        .unwrap()
+    {
+        row["title"] = json!("Renamed elsewhere");
+        row["updatedAt"] = json!("2030-01-01T00:00:00Z");
+        row["updatedBy"] = json!("other-device");
+    }
+    backup
+        .apply(&document, crate::data::WorkspaceChangeSource::CloudSync)
+        .unwrap();
+    let merged = service.read_back().unwrap();
+    assert_eq!(merged.workspace["events"][0]["title"], "Renamed elsewhere");
+    let stale = save(Some(opened(&edited)), "Edited on an old form").unwrap_err();
+    assert!(matches!(stale, DataError::Conflict(_)));
+    assert_eq!(service.read_back().unwrap().seq, merged.seq);
+
+    let saved = save(Some(opened(&merged)), "Edited on the current form").unwrap();
+    assert_eq!(
+        saved.workspace["events"][0]["title"],
+        "Edited on the current form"
+    );
+    // A form open on an event deleted meanwhile does not bring it back.
+    service
+        .apply(WorkspaceIntent::DeleteEvent {
+            event: opened(&saved),
+        })
+        .unwrap();
+    let deleted = service.read_back().unwrap();
+    let revived = save(Some(opened(&saved)), "Brought back").unwrap_err();
+    assert!(matches!(revived, DataError::Conflict(_)));
+    assert_eq!(service.read_back().unwrap().seq, deleted.seq);
+}
+
+#[test]
+fn core_validates_every_settings_value() {
     let service = service("settings");
-    let original = service.read_back().unwrap();
     let chosen = mutate(
         &service,
-        WorkspaceIntent::ReplaceSettings {
-            settings: settings_with(&original, |s| {
-                s["departmentId"] = json!("cs");
-                s["textSize"] = json!("large");
-                s["dataNoticeAcknowledgedAt"] = json!("2026-10-18T10:00:00Z");
-            }),
-        },
+        settings_patch(json!({
+            "departmentId": "cs",
+            "textSize": "large",
+            "dataNoticeAcknowledgedAt": "2026-10-18T10:00:00Z"
+        })),
     );
     assert_eq!(chosen.workspace["settings"]["departmentId"], "cs");
     // Storage splits settings by an allowlist; a key missing from it is lost.
@@ -107,83 +215,38 @@ fn cached_settings_follow_external_commits_and_core_validates_every_value() {
         chosen.workspace["settings"]["dataNoticeAcknowledgedAt"],
         "2026-10-18T10:00:00Z"
     );
-    // It is a device preference: cloud sync never carries it.
-    let mut synced = json!({"key":"userPreferences","value":{"dataNoticeAcknowledgedAt":"x"}});
-    crate::data::cloud_merge::sanitize_setting(&mut synced);
-    assert_eq!(synced["value"], json!({}));
-    // Warm the reader, then commit a background update. The table it wrote
-    // must invalidate the cached projection, even though this update
-    // deliberately keeps the user-intent revision.
-    let warm = service.read_back().unwrap();
-    let external = service.store.clone();
-    external.record_reference_poll().unwrap();
-    let polled = service.read_back().unwrap();
-    let checked = polled.workspace["settings"]["subscriptionRefresh"]["lastCheckedAt"].clone();
-    assert!(checked.is_string());
-    assert_eq!(polled.revision, warm.revision);
-    assert_ne!(
-        warm.workspace["settings"]["subscriptionRefresh"]["lastCheckedAt"],
-        checked
-    );
 
-    // A form built from the earlier snapshot clears the department and
-    // cannot roll the Core-owned poll clock back.
-    let cleared = mutate(
-        &service,
-        WorkspaceIntent::ReplaceSettings {
-            settings: settings_with(&chosen, |s| {
-                s.as_object_mut().unwrap().remove("departmentId");
-            }),
-        },
-    );
+    // A null clears its field; the others stay.
+    let cleared = mutate(&service, settings_patch(json!({"departmentId": null})));
     assert!(cleared.workspace["settings"].get("departmentId").is_none());
     assert_eq!(cleared.workspace["settings"]["textSize"], "large");
-    assert_eq!(
-        cleared.workspace["settings"]["subscriptionRefresh"]["lastCheckedAt"],
-        checked
-    );
 
     let before = service.read_back().unwrap();
-    for (pointer, value) in [
-        ("/locale", json!("xx")),
-        ("/appearance", json!("blue")),
-        ("/theme", json!("neon")),
-        ("/textSize", json!("huge")),
-        ("/contentLanguage", json!("fr")),
-        ("/density", json!(3)),
-        ("/closeWindow", json!("minimize")),
-        ("/cloud/provider", json!("dropbox")),
+    for patch in [
+        json!({"locale": "xx"}),
+        json!({"appearance": "blue"}),
+        json!({"theme": "neon"}),
+        json!({"textSize": "huge"}),
+        json!({"contentLanguage": "fr"}),
+        json!({"density": 3}),
+        json!({"closeWindow": "minimize"}),
+        json!({"cloud": {"provider": "dropbox"}}),
         // Only the department table's own ids are stored; readers match exactly.
-        ("/departmentId", json!("undergraduate:cs")),
+        json!({"departmentId": "undergraduate:cs"}),
     ] {
-        let error = service
-            .apply(WorkspaceMutation {
-                expected_revision: before.revision.clone(),
-                intent: WorkspaceIntent::ReplaceSettings {
-                    settings: settings_with(&before, |s| {
-                        let (parent, key) = pointer.rsplit_once('/').unwrap();
-                        s.pointer_mut(parent).unwrap()[key] = value;
-                    }),
-                },
-            })
-            .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)), "{pointer}");
+        let error = service.apply(settings_patch(patch.clone())).unwrap_err();
+        assert!(matches!(error, DataError::InvalidInput(_)), "{patch}");
     }
     for intent in [
         WorkspaceIntent::SetAdmissionYear {
             admission_year: Some(1999),
         },
-        WorkspaceIntent::EditAcademicCalendar {
-            academic_profile: json!({"name":"Mine","admissionYear":1990,"gradePath":[],"years":[]}),
-            exceptions: vec![],
+        WorkspaceIntent::EditAcademicProfile {
+            shown: json!({}),
+            edited: json!({"admissionYear":1990}),
         },
     ] {
-        let error = service
-            .apply(WorkspaceMutation {
-                expected_revision: before.revision.clone(),
-                intent,
-            })
-            .unwrap_err();
+        let error = service.apply(intent).unwrap_err();
         assert!(matches!(error, DataError::InvalidInput(_)));
     }
     assert!(matches!(
@@ -192,22 +255,19 @@ fn cached_settings_follow_external_commits_and_core_validates_every_value() {
             .put_workspace_setting("devicePreferences", json!({"locale":"xx"})),
         Err(DataError::InvalidInput(_))
     ));
-    assert_eq!(service.read_back().unwrap().revision, before.revision);
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
     let mut invalid_periods = crate::schedule::default_teaching_periods();
     invalid_periods[1].start_time = "08:00".into();
     let mut profile = before.workspace["academicProfile"].clone();
     profile["teachingPeriods"] = serde_json::to_value(invalid_periods).unwrap();
     let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: before.revision.clone(),
-            intent: WorkspaceIntent::EditAcademicCalendar {
-                academic_profile: profile,
-                exceptions: vec![],
-            },
+        .apply(WorkspaceIntent::EditAcademicProfile {
+            shown: before.workspace["academicProfile"].clone(),
+            edited: profile,
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
-    assert_eq!(service.read_back().unwrap().revision, before.revision);
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
     let year = mutate(
         &service,
         WorkspaceIntent::SetAdmissionYear {
@@ -216,13 +276,11 @@ fn cached_settings_follow_external_commits_and_core_validates_every_value() {
     );
     assert_eq!(year.workspace["academicProfile"]["admissionYear"], 2024);
 
-    // The close prompt remembers a choice without a settings form; the shell
-    // reads it back as a device preference that cloud sync never carries.
+    // The close prompt remembers a choice as a device preference that cloud
+    // sync never carries.
     let remembered = mutate(
         &service,
-        WorkspaceIntent::SetCloseWindow {
-            action: "background".into(),
-        },
+        settings_patch(json!({"closeWindow": "background"})),
     );
     assert_eq!(
         remembered.workspace["settings"]["closeWindow"],
@@ -233,18 +291,6 @@ fn cached_settings_follow_external_commits_and_core_validates_every_value() {
         service.store.device_preference("/closeWindow").unwrap(),
         Some(json!("background"))
     );
-    let mut synced = json!({"key":"userPreferences","value":{"closeWindow":"quit"}});
-    crate::data::cloud_merge::sanitize_setting(&mut synced);
-    assert_eq!(synced["value"], json!({}));
-    let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: remembered.revision.clone(),
-            intent: WorkspaceIntent::SetCloseWindow {
-                action: "minimize".into(),
-            },
-        })
-        .unwrap_err();
-    assert!(matches!(error, DataError::InvalidInput(_)));
 }
 
 #[test]
@@ -305,26 +351,37 @@ fn study_profile_and_calendar_edits_preserve_the_other_profile_fields() {
         saved["academicProfile"]["teachingPeriods"],
         profile["teachingPeriods"]
     );
-    let mut edited = saved["academicProfile"].clone();
-    edited["name"] = json!("Renamed program");
-    edited["teachingPeriods"] = Value::Null;
+    // A profile form opened before the study history was saved writes only
+    // the fields it changed.
+    let profile_form = |edit: &dyn Fn(&mut Value)| {
+        let shown = old.workspace["academicProfile"].clone();
+        let mut edited = shown.clone();
+        edit(&mut edited);
+        WorkspaceIntent::EditAcademicProfile { shown, edited }
+    };
     let calendar = run(
         &service,
-        WorkspaceIntent::EditAcademicCalendar {
-            academic_profile: edited,
-            exceptions: vec![],
-        },
+        profile_form(&|profile| {
+            profile["name"] = json!("Renamed program");
+            profile["teachingPeriods"] = Value::Null;
+        }),
     )
     .unwrap();
     assert_eq!(
         calendar["academicProfile"]["studyEnrollments"],
         saved["academicProfile"]["studyEnrollments"],
-        "calendar edits include the complete profile"
     );
     assert_eq!(
         crate::schedule::teaching_periods(&calendar).unwrap(),
         crate::schedule::default_teaching_periods()
     );
+    // A field changed since the form opened is not overwritten.
+    let error = service
+        .apply(profile_form(&|profile| {
+            profile["name"] = json!("Another name")
+        }))
+        .unwrap_err();
+    assert!(matches!(error, DataError::Conflict(_)));
 }
 
 #[test]
@@ -354,17 +411,14 @@ fn invalid_study_history_is_rejected_atomically() {
         ],
     ] {
         let error = service
-            .apply(WorkspaceMutation {
-                expected_revision: before.revision.clone(),
-                intent: WorkspaceIntent::SetStudyProfile {
-                    admission_year: Some(2026),
-                    study_enrollments,
-                },
+            .apply(WorkspaceIntent::SetStudyProfile {
+                admission_year: Some(2026),
+                study_enrollments,
             })
             .unwrap_err();
         assert!(matches!(error, DataError::InvalidInput(_)));
         let after = service.read_back().unwrap();
-        assert_eq!(after.revision, before.revision);
+        assert_eq!(after.seq, before.seq);
         assert_eq!(
             after.workspace["academicProfile"],
             before.workspace["academicProfile"]
@@ -377,37 +431,30 @@ fn invalid_record_rolls_back_the_whole_intent() {
     let service = service("rollback");
     let original = service.read_back().unwrap();
     let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: original.revision.clone(),
-            intent: WorkspaceIntent::SaveEvent {
-                draft: json!({"title":"Missing required event fields"}),
-                term_id: "2026-3Q".into(),
-                existing_id: None,
-            },
+        .apply(WorkspaceIntent::SaveEvent {
+            draft: json!({"title":"Missing required event fields"}),
+            term_id: "2026-3Q".into(),
+            editing: None,
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
     let after = service.read_back().unwrap();
-    assert_eq!(after.revision, original.revision);
+    assert_eq!(after.seq, original.seq);
     assert!(after.workspace["events"].as_array().unwrap().is_empty());
 }
 
 #[test]
 fn weekly_events_are_normalized_validated_atomically_and_copied() {
     let service = service("event-validation");
-    let original = service.read_back().unwrap();
     // Fields of the old one-date and conflict-toggle editor are dropped.
     let saved = service
-        .apply(WorkspaceMutation {
-            expected_revision: original.revision,
-            intent: WorkspaceIntent::SaveEvent {
-                draft: json!({
-                    "title":" Lab meeting ", "days":[3,1,3], "startTime":"13:30",
-                    "endTime":"15:10", "date":"2026-10-14", "blocking":true
-                }),
-                term_id: "2026-3Q".into(),
-                existing_id: None,
-            },
+        .apply(WorkspaceIntent::SaveEvent {
+            draft: json!({
+                "title":" Lab meeting ", "days":[3,1,3], "startTime":"13:30",
+                "endTime":"15:10", "date":"2026-10-14", "blocking":true
+            }),
+            term_id: "2026-3Q".into(),
+            editing: None,
         })
         .unwrap();
     let event = &saved.workspace["events"][0];
@@ -433,27 +480,20 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
     ] {
         let before = service.read_back().unwrap();
         let error = service
-            .apply(WorkspaceMutation {
-                expected_revision: before.revision.clone(),
-                intent: WorkspaceIntent::SaveEvent {
-                    draft,
-                    term_id: "2026-3Q".into(),
-                    existing_id: None,
-                },
+            .apply(WorkspaceIntent::SaveEvent {
+                draft,
+                term_id: "2026-3Q".into(),
+                editing: None,
             })
             .unwrap_err();
         assert!(matches!(error, DataError::InvalidInput(_)));
-        assert_eq!(service.read_back().unwrap().revision, before.revision);
+        assert_eq!(service.read_back().unwrap().seq, before.seq);
     }
 
-    let before = service.read_back().unwrap();
     let copied = service
-        .apply(WorkspaceMutation {
-            expected_revision: before.revision,
-            intent: WorkspaceIntent::CopyEvents {
-                from_term_id: "2026-3Q".into(),
-                term_id: "2026-4Q".into(),
-            },
+        .apply(WorkspaceIntent::CopyEvents {
+            from_term_id: "2026-3Q".into(),
+            term_id: "2026-4Q".into(),
         })
         .unwrap();
     let events = copied.workspace["events"].as_array().unwrap();
@@ -470,12 +510,9 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
 
     // A quarter without weekly events has nothing to copy.
     let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: copied.revision.clone(),
-            intent: WorkspaceIntent::CopyEvents {
-                from_term_id: "2026-2Q".into(),
-                term_id: "2026-4Q".into(),
-            },
+        .apply(WorkspaceIntent::CopyEvents {
+            from_term_id: "2026-2Q".into(),
+            term_id: "2026-4Q".into(),
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
@@ -491,16 +528,13 @@ fn schedule_override_periods_must_name_a_class_slot() {
         json!({"targetKey":"exam:any","targetKind":"exam","courseId":"course","hidden":false}),
     ] {
         let error = service
-            .apply(WorkspaceMutation {
-                expected_revision: original.revision.clone(),
-                intent: WorkspaceIntent::SaveScheduleOverride {
-                    draft,
-                    existing_id: None,
-                },
+            .apply(WorkspaceIntent::SaveScheduleOverride {
+                draft,
+                editing: None,
             })
             .unwrap_err();
         assert!(matches!(error, DataError::InvalidInput(_)));
-        assert_eq!(service.read_back().unwrap().revision, original.revision);
+        assert_eq!(service.read_back().unwrap().seq, original.seq);
     }
 }
 
@@ -641,18 +675,15 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         ("2026-08-05", Some("13:30"), Some("10:30")),
     ] {
         assert!(service
-            .apply(WorkspaceMutation {
-                expected_revision: original.revision.clone(),
-                intent: WorkspaceIntent::EditExam {
-                    exam_key: second.into(),
-                    date: Some(date.into()),
-                    start_time: start.map(Into::into),
-                    end_time: end.map(Into::into),
-                    room: None,
-                },
+            .apply(WorkspaceIntent::EditExam {
+                exam_key: second.into(),
+                date: Some(date.into()),
+                start_time: start.map(Into::into),
+                end_time: end.map(Into::into),
+                room: None,
             })
             .is_err());
-        assert_eq!(service.read_back().unwrap().revision, original.revision);
+        assert_eq!(service.read_back().unwrap().seq, original.seq);
     }
 
     // Reset keeps the link; choosing the matched course stores nothing.
@@ -699,21 +730,17 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     // A right-click mark is one more field of the same override, so a later
     // schedule edit keeps it and marking the source kind removes it again.
     let commit = service
-        .mutate_commit(WorkspaceMutation {
-            expected_revision: service.read_back().unwrap().revision,
-            intent: WorkspaceIntent::MarkSession {
-                key: second.into(),
-                mark: "cancelled".into(),
-            },
+        .mutate_commit(WorkspaceIntent::MarkSession {
+            key: second.into(),
+            mark: "cancelled".into(),
         })
         .unwrap();
     let marked = service.read_back().unwrap();
     assert_eq!(view(&marked, second).status, "cancelled");
-    // The desktop window hears only what the mark changed, and the revision
-    // its next intent is made against.
+    // The desktop window hears only what the mark changed, at the commit
+    // it reads back.
     assert_eq!(commit.changes, [WorkspaceChange::Calendar]);
-    assert_eq!(commit.revision, marked.revision);
-    assert_eq!(service.revision().unwrap(), marked.revision);
+    assert_eq!(commit.seq, marked.seq);
     let edited = mutate(
         &service,
         WorkspaceIntent::EditExam {
@@ -798,19 +825,16 @@ fn course_batch_validation_happens_before_any_row_is_changed() {
     let service = service("course-batch");
     let original = service.read_back().unwrap();
     let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: original.revision.clone(),
-            intent: WorkspaceIntent::EditCourseBatch {
-                course_ids: vec!["missing".into()],
-                changes: CourseBatchChanges {
-                    credits: Some(21.0),
-                    ..CourseBatchChanges::default()
-                },
+        .apply(WorkspaceIntent::EditCourseBatch {
+            course_ids: vec!["missing".into()],
+            changes: CourseBatchChanges {
+                credits: Some(21.0),
+                ..CourseBatchChanges::default()
             },
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
-    assert_eq!(service.read_back().unwrap().revision, original.revision);
+    assert_eq!(service.read_back().unwrap().seq, original.seq);
 }
 
 pub(crate) fn mutate(service: &WorkspaceService, intent: WorkspaceIntent) -> ReadBack {
@@ -821,11 +845,7 @@ fn try_mutate(service: &WorkspaceService, intent: WorkspaceIntent) -> Result<Rea
     if let WorkspaceIntent::AddCatalogCourses { offerings, .. } = &intent {
         service.store.catalog_upsert_offerings(offerings).unwrap();
     }
-    let expected_revision = service.revision()?;
-    service.apply(WorkspaceMutation {
-        expected_revision,
-        intent,
-    })
+    service.apply(intent)
 }
 
 fn course<'a>(snapshot: &'a ReadBack, id: &str) -> &'a Value {
@@ -901,7 +921,7 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
             crate::data::WorkspaceChangeSource::CloudSync,
         )
         .unwrap();
-    // Two live rows now name the course; the Mac's later mark wins.
+    // Independently created overrides share one synced identity.
     assert_eq!(
         mac.store
             .user_rows("course_overrides")
@@ -909,7 +929,7 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
             .iter()
             .filter(|row| row.get("deletedAt").is_none())
             .count(),
-        2
+        1
     );
     assert_eq!(
         last_mark(&mac.read_back().unwrap(), &course_id)["sectionId"],
@@ -920,7 +940,67 @@ fn a_lesson_mark_shows_after_sync_brings_another_devices_override_row() {
     let latest = last_mark(&marked, &course_id);
     assert_eq!(latest["occurrence"], "2026-10-19T08:50:00+09:00");
     assert_eq!(latest["sectionId"], 103);
-    for service in [phone, mac] {
+
+    // A device whose only override row came from sync renames the course
+    // from the form it opened: the save checks and changes that row, the
+    // one the form showed, instead of finding none ("actual rev 0").
+    let tablet = service("lesson-mark-tablet");
+    let tablet_course = add(&tablet);
+    tablet
+        .store
+        .merge_cloud_data(
+            &phone.store.export_document().unwrap(),
+            crate::data::WorkspaceChangeSource::CloudSync,
+        )
+        .unwrap();
+    let opened = tablet.read_back().unwrap();
+    let mut competing = phone.store.export_document().unwrap();
+    // These aliases counted edits independently. A larger revision on the
+    // older physical row must not displace the most recently edited one.
+    let mut old_id = competing["tables"]["course_overrides"][0].clone();
+    old_id["rev"] = 50.into();
+    old_id["updatedAt"] = "2000-01-01T00:00:00Z".into();
+    let row = &mut competing["tables"]["course_overrides"][0];
+    row["id"] = "other-physical-overlay".into();
+    row["updatedAt"] = "invalid".into();
+    assert!(crate::backup::BackupService::validate(&competing).is_err());
+    competing["tables"]["course_overrides"][0]["updatedAt"] = "2099-01-01T00:00:00Z".into();
+    competing["tables"]["course_overrides"]
+        .as_array_mut()
+        .unwrap()
+        .push(old_id);
+    tablet
+        .store
+        .merge_cloud_data(&competing, crate::data::WorkspaceChangeSource::CloudSync)
+        .unwrap();
+    let stale = WorkspaceIntent::SaveCourse {
+        draft: json!({"title":"stale"}),
+        term_id: "2026-3Q".into(),
+        editing: Some(EditedRow::current(course(&opened, &tablet_course)).unwrap()),
+    };
+    assert!(matches!(tablet.apply(stale), Err(DataError::Conflict(_))));
+    let opened = tablet.read_back().unwrap();
+    let renamed = mutate(
+        &tablet,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Renamed","instructor":"Teacher One","color":"#123456"}),
+            term_id: "2026-3Q".into(),
+            editing: Some(EditedRow::current(course(&opened, &tablet_course)).unwrap()),
+        },
+    );
+    assert_eq!(
+        course(&renamed, &tablet_course)["overrides"]["title"],
+        "Renamed"
+    );
+    assert_eq!(
+        course(&renamed, &tablet_course)["overrides"]["lessonLog"][0]["sectionId"],
+        101
+    );
+    let rows = tablet.store.user_rows("course_overrides").unwrap();
+    assert!(rows
+        .iter()
+        .any(|row| row["id"] == "other-physical-overlay" && row["title"] == "Renamed"));
+    for service in [phone, mac, tablet] {
         let directory = service.store.directory().to_path_buf();
         drop(service);
         let _ = std::fs::remove_dir_all(directory);
@@ -960,7 +1040,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
         WorkspaceIntent::SaveCourse {
             draft: json!({"code":"X.1","title":"Own","instructor":"Me","credits":1,"meetings":[]}),
             term_id: "2026-3Q".into(),
-            existing_id: None,
+            editing: None,
         },
     );
     let manual_id = manual.workspace["courses"]
@@ -973,14 +1053,17 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
         .unwrap()
         .to_owned();
 
-    mutate(
-        &service,
-        WorkspaceIntent::SaveCourse {
-            draft: json!({"title":"Renamed","instructor":"Teacher A","color":"#123456"}),
-            term_id: "2026-3Q".into(),
-            existing_id: Some(catalog_id.clone()),
-        },
-    );
+    // The editor opened on the catalog course writes its overlay row.
+    let rename = |title: &str| WorkspaceIntent::SaveCourse {
+        draft: json!({"title":title,"instructor":"Teacher A","color":"#123456"}),
+        term_id: "2026-3Q".into(),
+        editing: Some(EditedRow::current(course(&added, &catalog_id)).unwrap()),
+    };
+    let renamed = mutate(&service, rename("Renamed"));
+    // A second editor opened on the same course before that save is stale.
+    let error = service.apply(rename("Renamed twice")).unwrap_err();
+    assert!(matches!(error, DataError::Conflict(_)));
+    assert_eq!(service.read_back().unwrap().seq, renamed.seq);
     let marked = mutate(
         &service,
         WorkspaceIntent::RecordLesson {
@@ -1060,7 +1143,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     let deleted = mutate(
         &service,
         WorkspaceIntent::DeleteCourseBatch {
-            course_ids: vec![manual_id.clone(), manual_id.clone()],
+            courses: vec![EditedRow::current(course(&removed, &manual_id)).unwrap(); 2],
         },
     );
     assert!(
@@ -1087,11 +1170,8 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
                 "schedule":[{"kind":"weekly","day":2,"periods":[5,8],"room":{"ja":"西講義棟","en":"West Hall"}}]
             })])
             .unwrap();
-    let original = service.read_back().unwrap();
     let next = service
-            .apply(WorkspaceMutation {
-                expected_revision: original.revision,
-                intent: WorkspaceIntent::AddCatalogCourses {
+            .apply(WorkspaceIntent::AddCatalogCourses {
                     term_id: "2026-3Q".into(),
                     offerings: vec![json!({
                         "id":"202600001", "year":2026, "quarters":["3Q"],
@@ -1103,8 +1183,7 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
                         "content":{"summary":{"ja":"内容"}},
                         "schedule":[{"kind":"weekly","day":2,"periods":[5,8],"room":{"ja":"西講義棟","en":"West Hall"}}]
                     })],
-                },
-            })
+                })
             .unwrap();
     let course = next.workspace["courses"]
         .as_array()
@@ -1141,29 +1220,14 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
             offerings: vec![offering],
         },
     );
-    let before_language = service.read_back().unwrap();
-    let japanese = mutate(
-        &service,
-        WorkspaceIntent::ReplaceSettings {
-            settings: settings_with(&before_language, |settings| {
-                settings["contentLanguage"] = json!("ja")
-            }),
-        },
-    );
+    let japanese = mutate(&service, settings_patch(json!({"contentLanguage": "ja"})));
     let rows = japanese.workspace["courses"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {
         assert_eq!(row["title"], "演習");
         assert_eq!(row["meetings"][0]["room"], "西講義棟");
     }
-    let english = mutate(
-        &service,
-        WorkspaceIntent::ReplaceSettings {
-            settings: settings_with(&japanese, |settings| {
-                settings["contentLanguage"] = json!("en")
-            }),
-        },
-    );
+    let english = mutate(&service, settings_patch(json!({"contentLanguage": "en"})));
     for row in english.workspace["courses"].as_array().unwrap() {
         assert_eq!(row["title"], "Exercise");
         assert_eq!(row["instructor"], "Teacher One / Teacher Two");
@@ -1171,35 +1235,25 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
 }
 
 #[test]
-fn subscription_toggle_and_reset_are_one_revision_checked_intent() {
+fn subscription_toggle_is_one_checked_intent() {
     let service = service("subscription");
-    let original = service.read_back().unwrap();
     let created = service
-        .apply(WorkspaceMutation {
-            expected_revision: original.revision,
-            intent: WorkspaceIntent::SetSubscription {
-                subscription_kind: "calendar".into(),
-                enabled: Some(false),
-                url: Some("https://example.test/index.json".into()),
-                reset_remote: true,
-            },
+        .apply(WorkspaceIntent::SetSubscription {
+            subscription_kind: "calendar".into(),
+            enabled: Some(false),
+            url: Some("https://example.test/index.json".into()),
         })
         .unwrap();
     let row = &created.workspace["subscriptions"][0];
     assert_eq!(row["id"], "subscription:public:calendar");
     assert_eq!(row["enabled"], false);
     assert_eq!(row["url"], "https://example.test/index.json");
-    assert!(row.get("remoteHash").is_none());
 
     let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: created.revision,
-            intent: WorkspaceIntent::SetSubscription {
-                subscription_kind: "calendar".into(),
-                enabled: None,
-                url: Some("http://insecure.test/index.json".into()),
-                reset_remote: false,
-            },
+        .apply(WorkspaceIntent::SetSubscription {
+            subscription_kind: "calendar".into(),
+            enabled: None,
+            url: Some("http://insecure.test/index.json".into()),
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
@@ -1214,20 +1268,15 @@ fn scheduled_task_run_is_committed_with_the_workspace_revision() {
         .unwrap()
         .to_string();
     let next = service
-        .apply(WorkspaceMutation {
-            expected_revision: original.revision.clone(),
-            intent: WorkspaceIntent::RecordScheduledTaskRun {
-                task_id: task_id.clone(),
-                occurrence_at: "2026-09-29T12:00:00.000Z".into(),
-                run_at: "2026-09-29T12:00:01.000Z".into(),
-                result: "Export completed".into(),
-            },
+        .apply(WorkspaceIntent::RecordScheduledTaskRun {
+            task_id: task_id.clone(),
+            occurrence_at: "2026-09-29T12:00:00.000Z".into(),
+            run_at: "2026-09-29T12:00:01.000Z".into(),
+            result: "Export completed".into(),
         })
         .unwrap();
-    // Run bookkeeping is Core-owned: it commits, but does not move the
-    // baseline user edits are checked against.
+    // Run bookkeeping commits.
     assert!(next.seq > original.seq);
-    assert_eq!(next.revision, original.revision);
     let task = next.workspace["scheduledTasks"]
         .as_array()
         .unwrap()
@@ -1261,19 +1310,15 @@ fn scheduled_task_run_is_committed_with_the_workspace_revision() {
         ),
     ] {
         let error = service
-            .apply(WorkspaceMutation {
-                expected_revision: before.revision.clone(),
-                intent: WorkspaceIntent::RecordScheduledTaskRun {
-                    task_id: task.clone(),
-                    occurrence_at,
-                    run_at,
-                    result: "Rejected".into(),
-                },
+            .apply(WorkspaceIntent::RecordScheduledTaskRun {
+                task_id: task.clone(),
+                occurrence_at,
+                run_at,
+                result: "Rejected".into(),
             })
             .unwrap_err();
         assert!(matches!(error, DataError::InvalidInput(_)), "{task}");
         let after = service.read_back().unwrap();
-        assert_eq!(after.revision, before.revision);
         assert_eq!(after.seq, before.seq);
         assert_eq!(after.workspace["scheduledTasks"], tasks_before);
     }
@@ -1283,8 +1328,8 @@ fn scheduled_task_run_is_committed_with_the_workspace_revision() {
 fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
     let service = service("ingest-revision");
     let before = service.read_back().unwrap();
-    // A school ingest, a reference poll and a scheduler run land between
-    // the person's snapshot and their edit.
+    // A school ingest and a scheduler run land between the person's
+    // snapshot and their edit.
     service
         .store
         .catalog_upsert_offerings(&[json!({
@@ -1296,7 +1341,6 @@ fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
             "syllabusUrl":"https://example.invalid/202600009", "fetchedAt":{}
         })])
         .unwrap();
-    service.store.record_reference_poll().unwrap();
     let mut task = service.store.user_rows("scheduled_tasks").unwrap()[0].clone();
     let rev = task["rev"].as_u64();
     task["lastRunAt"] = json!("2026-10-14T00:00:00Z");
@@ -1312,24 +1356,14 @@ fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
         .unwrap();
     let ingested = service.read_back().unwrap();
     assert!(ingested.seq > before.seq);
-    assert_eq!(ingested.revision, before.revision);
 
-    // A toggle built before the background commits still saves and keeps the run record.
     let stale_task = &before.workspace["scheduledTasks"][0];
     let toggled = service
-        .apply(WorkspaceMutation {
-            expected_revision: before.revision.clone(),
-            intent: WorkspaceIntent::SaveScheduledTask {
-                existing_id: stale_task["id"].as_str().map(str::to_owned),
-                draft: json!({
-                    "name": stale_task["name"], "action": stale_task["action"],
-                    "schedule": stale_task["schedule"],
-                    "enabled": !stale_task["enabled"].as_bool().unwrap()
-                }),
-            },
+        .apply(WorkspaceIntent::SetScheduledTaskEnabled {
+            task_id: stale_task["id"].as_str().unwrap().to_owned(),
+            enabled: !stale_task["enabled"].as_bool().unwrap(),
         })
         .unwrap();
-    assert_ne!(toggled.revision, before.revision);
     let saved = toggled.workspace["scheduledTasks"]
         .as_array()
         .unwrap()
@@ -1343,15 +1377,11 @@ fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
 #[test]
 fn calendar_exception_metadata_and_unique_date_are_core_owned() {
     let service = service("calendar-exception");
-    let original = service.read_back().unwrap();
     let created = service
-            .apply(WorkspaceMutation {
-                expected_revision: original.revision,
-                intent: WorkspaceIntent::SaveCalendarException {
+            .apply(WorkspaceIntent::SaveCalendarException {
                     draft: json!({"date":"2026-10-13","type":"replacement","replacementDay":2,"label":" Tuesday classes "}),
-                    existing_id: None,
-                },
-            })
+                    editing: None,
+                })
             .unwrap();
     let row = &created.workspace["exceptions"][0];
     assert!(row["id"].as_str().is_some_and(|id| !id.is_empty()));
@@ -1359,16 +1389,13 @@ fn calendar_exception_metadata_and_unique_date_are_core_owned() {
     assert_eq!(row["label"], "Tuesday classes");
 
     let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: created.revision.clone(),
-            intent: WorkspaceIntent::SaveCalendarException {
-                draft: json!({"date":"2026-10-13","type":"holiday","label":"Duplicate"}),
-                existing_id: None,
-            },
+        .apply(WorkspaceIntent::SaveCalendarException {
+            draft: json!({"date":"2026-10-13","type":"holiday","label":"Duplicate"}),
+            editing: None,
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
-    assert_eq!(service.read_back().unwrap().revision, created.revision);
+    assert_eq!(service.read_back().unwrap().seq, created.seq);
 }
 
 fn run(service: &WorkspaceService, intent: WorkspaceIntent) -> Result<Value, DataError> {
@@ -1434,17 +1461,14 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     let mut submitted = canonical;
     submitted["code"] = json!("CSC.T101");
     let error = service
-        .apply(WorkspaceMutation {
-            expected_revision: before.revision.clone(),
-            intent: WorkspaceIntent::AddCatalogCourses {
-                term_id: "2026-4Q".into(),
-                offerings: vec![allowed.clone(), submitted],
-            },
+        .apply(WorkspaceIntent::AddCatalogCourses {
+            term_id: "2026-4Q".into(),
+            offerings: vec![allowed.clone(), submitted],
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
     let rejected = service.read_back().unwrap();
-    assert_eq!(rejected.revision, before.revision);
+    assert_eq!(rejected.seq, before.seq);
     assert!(rows(&rejected.workspace, "courses")
         .unwrap()
         .any(|course| is_live(course) && course["code"] == "CSC.T301"));
@@ -1607,7 +1631,7 @@ fn a_catalog_add_plans_every_quarter_and_undo_reverses_exactly_that_add() {
     let unchanged = run(
         &service,
         WorkspaceIntent::DeleteCourseBatch {
-            course_ids: vec![course_id.clone()],
+            courses: vec![EditedRow::current(course).unwrap()],
         },
     )
     .unwrap();
@@ -1891,13 +1915,7 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
     // that commit from SQLite and request its undo.
     struct PauseCommit(Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>);
     impl CommitObserver for PauseCommit {
-        fn committed(
-            &self,
-            _: WorkspaceChangeSource,
-            _: Option<String>,
-            _: u64,
-            _: &BTreeSet<String>,
-        ) {
+        fn committed(&self, _: WorkspaceChangeSource, _: u64, _: &BTreeSet<String>) {
             let gate = self.0.lock().unwrap().take();
             if let Some((entered, release)) = gate {
                 entered.send(()).unwrap();
@@ -1929,16 +1947,12 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
             )
         });
         entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        let revision = service.revision().unwrap();
         let (finished_tx, finished_rx) = mpsc::channel();
         let current = &service;
         let undo = scope.spawn(move || {
-            let result = current.mutate_commit(WorkspaceMutation {
-                expected_revision: revision,
-                intent: WorkspaceIntent::UndoCatalogCourses {
-                    term_id: "2026-3Q".into(),
-                    offering_ids: vec!["202630010".into()],
-                },
+            let result = current.mutate_commit(WorkspaceIntent::UndoCatalogCourses {
+                term_id: "2026-3Q".into(),
+                offering_ids: vec!["202630010".into()],
             });
             finished_tx.send(()).unwrap();
             result
@@ -1958,32 +1972,33 @@ fn undo_waits_for_the_catalog_add_receipt_after_its_database_commit() {
 #[test]
 fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
     let service = service("reminder-times");
-    service
-        .store
-        .put_workspace_setting(
-            "userPreferences",
-            json!({"notifications":{"classes":false,"assignments":true,"classLeadMinutes":30}}),
-        )
-        .unwrap();
+    // Before any choice, as after the one-time preference reset, every
+    // reminder is on at the product's lead times.
     let initial = service.read_back().unwrap();
-    assert_eq!(
-        initial.workspace["settings"]["notifications"]["exams"],
-        false
+    let crate::schedule::WorkspaceQueryResult::Preferences(defaults) = crate::schedule::query(
+        &initial.workspace,
+        &initial.school,
+        crate::schedule::WorkspaceQuery::Preferences,
+    )
+    .unwrap() else {
+        panic!("expected preferences");
+    };
+    let notifications = &defaults.notifications;
+    assert!(notifications.classes && notifications.exams);
+    assert!(notifications.quizzes && notifications.assignments);
+    assert_eq!(notifications.class_lead_minutes, 10);
+    assert_eq!(notifications.exam_lead_minutes, 60);
+    assert_eq!(notifications.assignment_lead_minutes, vec![1440, 60]);
+    mutate(
+        &service,
+        settings_patch(json!({"notifications": {"classLeadMinutes": 30}})),
     );
-    assert_eq!(
-        initial.workspace["settings"]["notifications"]["examLeadMinutes"],
-        30
-    );
-    let settings = settings_with(&initial, |settings| {
-        settings["notifications"]["exams"] = json!(false);
-        settings["notifications"]["examLeadMinutes"] = json!(75);
-        settings["notifications"]["assignmentLeadMinutes"] = json!([180, 17]);
-    });
-    let saved = service
-        .apply(WorkspaceMutation {
-            expected_revision: initial.revision,
-            intent: WorkspaceIntent::ReplaceSettings { settings },
-        })
+    service
+        .apply(settings_patch(json!({"notifications": {
+            "exams": false,
+            "examLeadMinutes": 75,
+            "assignmentLeadMinutes": [180, 17]
+        }})))
         .unwrap();
     let read = service.read_back().unwrap();
     let crate::schedule::WorkspaceQueryResult::Records(records) = crate::schedule::query(
@@ -2017,28 +2032,20 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
     assert_eq!(stored["settings"]["notifications"]["examLeadMinutes"], 75);
     assert_eq!(stored["settings"]["notifications"]["exams"], false);
     for invalid_lead in [json!(0), json!(10081), json!("one day")] {
-        let invalid = settings_with(&saved, |settings| {
-            settings["notifications"]["examLeadMinutes"] = invalid_lead
-        });
         assert!(service
-            .apply(WorkspaceMutation {
-                expected_revision: saved.revision.clone(),
-                intent: WorkspaceIntent::ReplaceSettings { settings: invalid },
-            })
+            .apply(settings_patch(
+                json!({"notifications": {"examLeadMinutes": invalid_lead}})
+            ))
             .is_err());
         assert_eq!(
             service.read_back().unwrap().workspace["settings"]["notifications"]["examLeadMinutes"],
             75
         );
     }
-    let invalid = settings_with(&saved, |settings| {
-        settings["notifications"]["assignmentLeadMinutes"] = json!([])
-    });
     assert!(service
-        .apply(WorkspaceMutation {
-            expected_revision: saved.revision,
-            intent: WorkspaceIntent::ReplaceSettings { settings: invalid }
-        })
+        .apply(settings_patch(
+            json!({"notifications": {"assignmentLeadMinutes": []}})
+        ))
         .is_err());
     assert_eq!(
         service.read_back().unwrap().workspace["settings"]["notifications"]

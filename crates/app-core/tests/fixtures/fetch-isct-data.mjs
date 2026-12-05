@@ -9,7 +9,20 @@ const run = promisify(execFile);
 const published = "fbc21733caf08841030cb5b724d1a9693fab2240";
 // These published guides include the groups and marks exercised by the tests.
 const groupedGuides = "7bae277807634cf9eec9554bfad5a44a4a77d3ab";
+const publishedCatalog = "3b1d91234f7e86a91675fbc1acaa8b1e378e1842";
 const files = [
+  [
+    publishedCatalog,
+    "departments-v2/2026.json",
+    "subscriptions/data/2026/departments-v2.json",
+    "43fadbac5df95f871a373d6835391b3fcc779722b92bcdaf7d5f273d9fac3e8f",
+  ],
+  [
+    publishedCatalog,
+    "courses/2026/undergraduate-4.json",
+    "subscriptions/data/2026/courses.json",
+    "98fdee8f24a64be677a87b5bea40c8903fed637a428bfde74c340749b5aa43db",
+  ],
   [
     published,
     "exam/undergraduate/2026-3q.json",
@@ -52,7 +65,8 @@ await Promise.all(
       ["-fsSL", "--retry", "3", "--retry-all-errors", url],
       { encoding: "buffer" },
     );
-    if (sha256(bytes) !== digest) throw new Error(`SHA-256 mismatch for ${url}`);
+    if (sha256(bytes) !== digest)
+      throw new Error(`SHA-256 mismatch for ${url}`);
     await mkdir(dirname(path), { recursive: true });
     const temporary = `${path}.${process.pid}.tmp`;
     try {

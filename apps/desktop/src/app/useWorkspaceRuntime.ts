@@ -43,9 +43,8 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
         if (cancelled || request !== latest) return;
         const { settings } = await fetchRecords([]);
         if (settings.notifications.localPermission === permission) return;
-        await workspaceActions.updateSettings((draft) => {
-          draft.settings.notifications.localPermission = permission;
-          return draft;
+        await workspaceActions.setSettings({
+          notifications: { localPermission: permission },
         });
       } catch (error) {
         // A read failure must never turn into a persisted "denied".

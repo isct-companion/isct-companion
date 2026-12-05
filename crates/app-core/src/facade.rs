@@ -126,13 +126,7 @@ struct StoreEvents {
 }
 
 impl CommitObserver for StoreChanges {
-    fn committed(
-        &self,
-        source: WorkspaceChangeSource,
-        revision: Option<String>,
-        seq: u64,
-        tables: &BTreeSet<String>,
-    ) {
+    fn committed(&self, source: WorkspaceChangeSource, seq: u64, tables: &BTreeSet<String>) {
         if let Some(runtime) = self.runtime.upgrade() {
             if workspace_changes::touches_user_data(tables) {
                 runtime.request_cloud_capture();
@@ -178,7 +172,6 @@ impl CommitObserver for StoreChanges {
                 .sink
                 .emit(crate::events::CoreEvent::WorkspaceChanged {
                     source,
-                    revision,
                     changes: changes.into_iter().collect(),
                     seq,
                 });
@@ -286,7 +279,6 @@ impl Core {
                 let workspace = Coalescer::new(COALESCE_WINDOW, move |source, changes| {
                     let _ = sink.emit(crate::events::CoreEvent::WorkspaceChanged {
                         source,
-                        revision: None,
                         changes,
                         seq: seq.get(),
                     });
@@ -755,13 +747,26 @@ impl Core {
         let seq = self.store.commit_seq();
         let reads = crate::schedule::reads_of(&queries);
         // Only the tables the queries read (`WorkspaceQuery::reads`).
-        let fields = workspace_changes::loaded_fields(reads.iter().copied());
+        let mut fields = workspace_changes::loaded_fields(reads.iter().copied());
+        fields.extend(crate::schedule::listed_records(&queries));
         let (workspace, school, _) = self.store.view(&fields)?;
         let values = queries
             .into_iter()
             .map(|query| crate::schedule::query(&workspace, &school, query))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(ScheduleQuerySnapshot { values, reads, seq })
+        let hashes = values.iter().map(content_hash).collect::<Result<_, _>>()?;
+        let valid_until = values
+            .iter()
+            .filter_map(crate::schedule::WorkspaceQueryResult::changes_at)
+            .min()
+            .map(|at| at.to_utc().to_rfc3339());
+        Ok(ScheduleQuerySnapshot {
+            values,
+            reads,
+            seq,
+            hashes,
+            valid_until,
+        })
     }
 
     pub fn finder_query(
@@ -774,17 +779,9 @@ impl Core {
         let fields =
             workspace_changes::loaded_fields(crate::course_query::FINDER_READS.iter().copied());
         let (workspace, _, content_revision) = self.store.view(&fields)?;
-        let options = self
-            .store
-            .kyomu_search_options(request.year)
-            .map_err(crate::catalog::CatalogError::from)?;
-        let mut page = self.finder.page(
-            &self.store,
-            &workspace,
-            &content_revision,
-            &options,
-            request,
-        )?;
+        let mut page = self
+            .finder
+            .page(&self.store, &workspace, &content_revision, request)?;
         page.seq = seq;
         Ok(page)
     }
@@ -844,6 +841,23 @@ pub struct ScheduleQuerySnapshot {
     pub reads: Vec<WorkspaceChange>,
     /// `DataStore::commit_seq` read before the values' data.
     pub seq: u64,
+    /// A digest of each value's content, in order. An answer whose digest
+    /// equals the one a shell shows changed nothing it renders: the shell
+    /// keeps what it has (`cp7m4s`).
+    pub hashes: Vec<String>,
+    /// When the values change with time alone (`changes_at`), with no
+    /// commit to announce it: a shell holding them reads again from then.
+    pub valid_until: Option<String>,
+}
+
+/// The digest of `value`'s content (`ScheduleQuerySnapshot::hashes`).
+fn content_hash(value: &impl serde::Serialize) -> Result<String, ReadModelError> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    serde_json::to_vec(value)
+        .map_err(crate::data::DataError::from)?
+        .hash(&mut hasher);
+    Ok(format!("{:016x}", hasher.finish()))
 }
 
 #[cfg(test)]

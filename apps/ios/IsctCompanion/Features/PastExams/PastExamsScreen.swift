@@ -169,7 +169,7 @@ struct PastExamsScreen: View {
         }
     }
     private struct CoursesRead: Equatable {
-        let revision: String
+        let revision: Int
         let retry: Int
     }
 

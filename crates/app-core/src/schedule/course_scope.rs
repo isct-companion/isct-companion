@@ -167,6 +167,20 @@ pub(crate) fn course_terms(workspace: &Value, course: &Value) -> Vec<String> {
     terms
 }
 
+/// Index course affiliations once when building records for every quarter.
+pub(super) fn course_ids_by_term(workspace: &Value) -> BTreeMap<String, HashSet<&str>> {
+    let active = ActiveTerms::new(workspace);
+    let mut by_term = BTreeMap::<String, HashSet<&str>>::new();
+    for course in visible_courses(workspace) {
+        if let Some(id) = text(course, "id") {
+            for term in active.including_saved(course) {
+                by_term.entry(term.to_owned()).or_default().insert(id);
+            }
+        }
+    }
+    by_term
+}
+
 /// The quarter's courses, including independently saved courses off the timetable.
 pub(crate) fn term_courses<'a>(workspace: &'a Value, term: &str) -> Vec<&'a Value> {
     let active = ActiveTerms::new(workspace);

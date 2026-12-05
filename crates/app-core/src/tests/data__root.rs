@@ -62,7 +62,10 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
         )
         .unwrap();
     assert_eq!(store.root().collect_retired(now).unwrap(), 0);
-    assert!(directory.join("user.db").is_file(), "kept during the grace period");
+    assert!(
+        directory.join("user.db").is_file(),
+        "kept during the grace period"
+    );
     assert_eq!(
         store
             .root()
@@ -81,11 +84,17 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-/// School tables of another format are not read: they are emptied in one
-/// transaction (with no freshness, which would call the lost rows fresh), every
-/// user row stays, and the file stays where it is. Another user format, or a
-/// file that is not a database, is refused with the file as it was: nothing in
-/// it may be fetched again.
+/// School tables of an older format of this build are upgraded in place
+/// (`migrations::upgrade_school`): 1.4.0's 1/2 (no change times or due marks
+/// in `dataset_state`, no announcements), main's 3/4 (whose `dataset_state`
+/// lacked both newer columns) and 5/6. The rows stay, 教務's offerings among
+/// them, the sync records of
+/// 教務's course search go, and every other key falls due so the first sync
+/// reads it again. Those of a newer format are not read: they are emptied in
+/// one transaction (with no freshness, which would call the lost rows fresh),
+/// every user row stays, and the file stays where it is. Another user format,
+/// or a file that is not a database, is refused with the file as it was:
+/// nothing in it may be fetched again.
 #[test]
 fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
     let directory = scratch("school-format");
@@ -110,7 +119,97 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         migrations::SCHOOL_SCHEMA_VERSION,
     );
 
-    set_version(user, school + 1);
+    for from in [school - 6, school - 4, school - 2] {
+        let older = match from {
+            _ if from == school - 6 => {
+                "ALTER TABLE dataset_state DROP COLUMN changed_at;
+                 ALTER TABLE dataset_state DROP COLUMN due_marks;
+                 DROP TABLE announcements;"
+            }
+            _ if from == school - 4 => {
+                "ALTER TABLE dataset_state DROP COLUMN changed_at;
+                 ALTER TABLE dataset_state DROP COLUMN due_marks;"
+            }
+            _ => "",
+        };
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(&format!(
+                "DROP TABLE subjects; DROP TABLE subject_codes; DROP TABLE catalog_files; {older}
+                 INSERT OR REPLACE INTO offerings(id,value,hash,updated_at,updated_by,rev)
+                   VALUES('202501234','{{\"id\":\"202501234\",\"year\":2025}}','h',
+                          '2025-10-01T00:00:00Z','catalog',1);
+                 INSERT INTO dataset_state(dataset,key,fetched_at)
+                   VALUES('catalog.official','2025/PHY','2025-10-01T00:00:00Z');
+                 INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome)
+                   VALUES('r','catalog.official','2025/PHY','2025-10-01T00:00:00Z',
+                          '2025-10-01T00:00:01Z','complete');"
+            ))
+            .unwrap();
+        set_version(user, from);
+        if from == school - 6 {
+            let database = rusqlite::Connection::open(&path).unwrap();
+            database
+                .execute_batch(
+                    "CREATE TRIGGER fail_due BEFORE UPDATE ON dataset_state
+                 BEGIN SELECT RAISE(FAIL,'migration interrupted'); END;",
+                )
+                .unwrap();
+            assert!(DataStore::initialize_dir(directory.clone()).is_err());
+            assert_eq!(
+                file_version(&path).unwrap(),
+                migrations::store_version(user, from)
+            );
+            assert_eq!(
+                database
+                    .query_row(
+                        "SELECT count(*) FROM sqlite_master WHERE name='subjects'",
+                        [],
+                        |r| r.get::<_, i64>(0)
+                    )
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                database
+                    .query_row(
+                        "SELECT count(*) FROM dataset_state WHERE dataset='catalog.official'",
+                        [],
+                        |r| r.get::<_, i64>(0)
+                    )
+                    .unwrap(),
+                1
+            );
+            database.execute_batch("DROP TRIGGER fail_due").unwrap();
+        }
+        let (store, changed) = DataStore::initialize_dir(directory.clone()).unwrap();
+        assert!(!changed, "format {from}");
+        assert_eq!(store.table_rows("lms_courses").unwrap().len(), 1);
+        // 教務's offerings stay until Isct-Data's file of their year replaces them.
+        assert!(store.catalog_offering("202501234").unwrap().is_some());
+        let states = store.freshness(None).unwrap();
+        assert_eq!(
+            states
+                .iter()
+                .map(|state| state.dataset.as_str())
+                .collect::<Vec<_>>(),
+            ["kyomu.page"],
+            "format {from}"
+        );
+        assert!(!states[0].due_marks.is_empty(), "format {from}");
+        let (runs, subjects): (i64, i64) = rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM sync_runs), (SELECT COUNT(*) FROM subjects)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((runs, subjects), (0, 0), "format {from}");
+        drop(store);
+    }
+
+    set_version(user, school + 2);
     let (store, changed) = DataStore::initialize_dir(directory.clone()).unwrap();
     assert!(changed);
     assert_eq!(store.paths().store_db(), path);

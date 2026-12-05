@@ -42,51 +42,54 @@ impl Tool for PlanAdd {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
         let term = non_empty(&args.term, "term")?;
         let (year, quarter) = parse_term(term)?;
-        Ok(cx.store.agent_write(|write, latest_workspace| {
-            let offering = write.catalog_row(offering_id)?.ok_or_else(|| {
-                DataError::InvalidInput("offering was not found in the local catalog".into())
-            })?;
-            if offering.get("year").and_then(Value::as_i64) != Some(year) {
-                return Err(DataError::InvalidInput(
-                    "offering does not belong to the requested academic year".into(),
-                ));
-            }
-            let quarters = offering
-                .get("quarters")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect::<Vec<_>>();
-            if !quarters.is_empty() && !quarters.iter().any(|value| value == quarter) {
-                return Err(DataError::InvalidInput(format!(
-                    "offering is taught in {}, not {quarter}",
-                    quarters.join(", ")
-                )));
-            }
-            let receipt = crate::workspace::plan_catalog_courses(
-                write,
-                latest_workspace,
-                term,
-                vec![offering],
-                false,
-            )?;
-            let placement = receipt
-                .placements
-                .iter()
-                .find(|placement| placement.term_id == term)
-                .ok_or_else(|| DataError::storage("the requested term was not planned"))?;
-            Ok(PlanAdded {
-                course_id: placement.course_id.clone(),
-                plan_item_id: Some(placement.plan_id.clone()),
-                terms: receipt
-                    .placements
+        Ok(cx.store.agent_write(
+            crate::workspace::reads::CATALOG_PLANS,
+            |write, latest_workspace| {
+                let offering = write.catalog_row(offering_id)?.ok_or_else(|| {
+                    DataError::InvalidInput("offering was not found in the local catalog".into())
+                })?;
+                if offering.get("year").and_then(Value::as_i64) != Some(year) {
+                    return Err(DataError::InvalidInput(
+                        "offering does not belong to the requested academic year".into(),
+                    ));
+                }
+                let quarters = offering
+                    .get("quarters")
+                    .and_then(Value::as_array)
                     .into_iter()
-                    .map(|placement| placement.term_id)
-                    .collect(),
-            })
-        })?)
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>();
+                if !quarters.is_empty() && !quarters.iter().any(|value| value == quarter) {
+                    return Err(DataError::InvalidInput(format!(
+                        "offering is taught in {}, not {quarter}",
+                        quarters.join(", ")
+                    )));
+                }
+                let receipt = crate::workspace::plan_catalog_courses(
+                    write,
+                    latest_workspace,
+                    term,
+                    vec![offering],
+                    false,
+                )?;
+                let placement = receipt
+                    .placements
+                    .iter()
+                    .find(|placement| placement.term_id == term)
+                    .ok_or_else(|| DataError::storage("the requested term was not planned"))?;
+                Ok(PlanAdded {
+                    course_id: placement.course_id.clone(),
+                    plan_item_id: Some(placement.plan_id.clone()),
+                    terms: receipt
+                        .placements
+                        .into_iter()
+                        .map(|placement| placement.term_id)
+                        .collect(),
+                })
+            },
+        )?)
     }
 }
 
@@ -109,7 +112,7 @@ impl Tool for PlanRemove {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
         let term = non_empty(&args.term, "term")?;
         parse_term(term)?;
-        let removed = cx.store.agent_write(|write, _| {
+        let removed = cx.store.agent_write(&[], |write, _| {
             let plans = write.rows("plan_items")?;
             let removed = crate::workspace::remove_catalog_plans(
                 write,
@@ -169,9 +172,11 @@ impl Tool for WeeklyEventCreate {
             "endTime": non_empty(&event.end_time, "endTime")?,
             "room": event.room,
         });
-        let id = cx.store.agent_write(|write, current| {
-            crate::workspace::save_event(write, current, &draft, term, None)
-        })?;
+        let id = cx
+            .store
+            .agent_write(crate::workspace::reads::EVENTS, |write, current| {
+                crate::workspace::save_event(write, current, &draft, term, None)
+            })?;
         Ok(EventWritten { id })
     }
 }
@@ -209,23 +214,25 @@ impl Tool for WeeklyEventUpdate {
 
     fn run(cx: &Context<'_>, change: EventChange) -> Result<EventWritten, AgentError> {
         let id = non_empty(&change.id, "id")?;
-        cx.store.agent_write(|write, current| {
-            let mut row = live_event(current, id)?;
-            let fields = [
-                ("title", change.title.clone().map(Value::from)),
-                ("days", change.days.clone().map(Value::from)),
-                ("startTime", change.start_time.clone().map(Value::from)),
-                ("endTime", change.end_time.clone().map(Value::from)),
-                ("room", change.room.clone().map(Value::from)),
-            ];
-            for (key, value) in fields {
-                if let Some(value) = value {
-                    row[key] = value;
+        cx.store
+            .agent_write(crate::workspace::reads::EVENTS, |write, current| {
+                let mut row = live_event(current, id)?;
+                let editing = crate::workspace::EditedRow::current(&row)?;
+                let fields = [
+                    ("title", change.title.clone().map(Value::from)),
+                    ("days", change.days.clone().map(Value::from)),
+                    ("startTime", change.start_time.clone().map(Value::from)),
+                    ("endTime", change.end_time.clone().map(Value::from)),
+                    ("room", change.room.clone().map(Value::from)),
+                ];
+                for (key, value) in fields {
+                    if let Some(value) = value {
+                        row[key] = value;
+                    }
                 }
-            }
-            let term = text(&row, "termId").unwrap_or_default().to_string();
-            crate::workspace::save_event(write, current, &row, &term, Some(id.into()))
-        })?;
+                let term = text(&row, "termId").unwrap_or_default().to_string();
+                crate::workspace::save_event(write, current, &row, &term, Some(editing))
+            })?;
         Ok(EventWritten { id: id.into() })
     }
 }
@@ -243,10 +250,11 @@ impl Tool for WeeklyEventDelete {
 
     fn run(cx: &Context<'_>, IdArgs { id }: IdArgs) -> Result<EventWritten, AgentError> {
         let id = non_empty(&id, "id")?;
-        cx.store.agent_write(|write, current| {
-            live_event(current, id)?;
-            crate::workspace::delete_event(write, current, id)
-        })?;
+        cx.store
+            .agent_write(crate::workspace::reads::EVENTS, |write, current| {
+                live_event(current, id)?;
+                crate::workspace::delete_event(write, current, id)
+            })?;
         Ok(EventWritten { id: id.into() })
     }
 }
@@ -273,9 +281,12 @@ fn mark_assignment(
     hidden: bool,
 ) -> Result<AssignmentMarked, AgentError> {
     let id = non_empty(id, "id")?;
-    cx.store.agent_write(|write, current| {
-        crate::workspace::set_assignment_mark(write, current, id, Some(hidden), None, None)
-    })?;
+    cx.store.agent_write(
+        crate::workspace::reads::ASSIGNMENT_MARKS,
+        |write, current| {
+            crate::workspace::set_assignment_mark(write, current, id, Some(hidden), None, None)
+        },
+    )?;
     Ok(AssignmentMarked {
         id: id.into(),
         hidden,

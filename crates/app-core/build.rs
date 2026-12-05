@@ -11,5 +11,4 @@ fn main() {
     value("moodle_course_id", "MOODLE_COURSE_ID");
     dir("moodle_envelope_captures", "MOODLE_ENVELOPE_CAPTURES");
     file("campus_map_export", "ISCT_CAMPUS_MAP_EXPORT");
-    file("campus_map_update", "ISCT_CAMPUS_MAP_UPDATE");
 }

@@ -1,6 +1,7 @@
 //! Calendar and schedule read models shared by every application shell.
 
 mod agenda_layout;
+mod assignment_board;
 pub(crate) mod alternation;
 mod calendar;
 mod civil;
@@ -16,10 +17,12 @@ mod ics;
 pub(crate) mod lms_html;
 pub(crate) mod lms_reader;
 mod occurrence;
+mod preferences;
 mod profile_validation;
 mod range;
 mod reminders;
 mod rooms;
+pub use preferences::{NotificationChoices, Preference, Preferences, StudyProfileView};
 pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
 mod lecture_list;
@@ -68,6 +71,10 @@ pub(crate) use occurrence::occurrences_on_date;
 pub use occurrence::PlanningWeek;
 pub(crate) use range::{calendar_between, TimetablePage};
 // Named by callers building a `WorkspaceQuery::TimetableWeeks`.
+#[cfg(any(test, feature = "agent"))]
+pub(crate) use occurrence::schedule_problems;
+#[cfg(feature = "agent")]
+pub(crate) use occurrence::ScheduleProblem;
 pub use range::TimetableMode;
 pub(crate) use reminders::ReminderChanges;
 pub(crate) use requests::ColorCourse;
@@ -79,11 +86,15 @@ pub use search::LectureSearch;
 pub(crate) use tasks::assignment_state;
 pub(crate) use tasks::assignment_submitted;
 pub use tasks::TaskView;
+#[cfg(test)]
+use timing::timetable_axis;
 pub(crate) use timing::{clock_for_periods, validate_period_range};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;
-pub use today::AssignmentBoard;
+pub use assignment_board::AssignmentBoard;
+pub(crate) use assignment_board::assignment_board;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
+pub(crate) use today_agenda::TodayAgenda;
 pub(crate) use {
     alternation::class_group_choices, alternation::validate_class_groups,
     alternation::validate_semester, alternation::ClassGroup, alternation::ClassGroupChoice,
@@ -106,17 +117,17 @@ pub(crate) use {
     occurrence::AgendaOptions, occurrence::GridSlot, occurrence::Occurrence,
     occurrence::OccurrenceKind, occurrence::SessionMark,
 };
-#[cfg(any(test, feature = "agent"))]
-pub(crate) use occurrence::schedule_problems;
-#[cfg(feature = "agent")]
-pub(crate) use occurrence::ScheduleProblem;
 pub use {
     reminders::glance, reminders::NotificationItem, reminders::NotificationPlan,
     reminders::NotificationSink, reminders::NotificationSinkError, reminders::ReminderError,
 };
 pub(crate) use {
-    reminders::notification_plan, reminders::GlanceSnapshot, reminders::NotificationLocale,
-    reminders::ReminderService, reminders::DEFAULT_ASSIGNMENT_LEADS,
+    reminders::notification_plan,
+    reminders::GlanceSnapshot,
+    reminders::NotificationLocale,
+    reminders::ReminderService,
+    reminders::DEFAULT_ASSIGNMENT_LEADS,
+    reminders::{DEFAULT_CLASS_LEAD_MINUTES, DEFAULT_EXAM_LEAD_MINUTES},
 };
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub use {
@@ -131,13 +142,10 @@ pub use {timing::default_teaching_periods, timing::TeachingPeriod};
 pub(crate) use {
     timing::teaching_periods, timing::validate_teaching_periods, timing::TimetableAxis,
 };
-#[cfg(test)]
-use timing::timetable_axis;
 pub(crate) use {
-    today::assignment_board, today::today_view, today::RecentKind, today::TodayClass,
+    today::today_view, today::RecentKind, today::TodayClass,
     today::TodayPhase, today::TodayView,
 };
-pub(crate) use today_agenda::TodayAgenda;
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
 pub enum ScheduleError {
@@ -204,8 +212,7 @@ pub enum WorkspaceQuery {
         reach: u8,
         mode: TimetableMode,
     },
-    /// Phone assignment lists: a quarter's timeline as rows, the current
-    /// quarter's unless `term` names another (the iPad 授業 page's 課題).
+    /// Phone assignment lists. Without a term the archive covers every quarter.
     AssignmentBoard {
         now: String,
         #[serde(default)]
@@ -309,6 +316,10 @@ pub enum WorkspaceQuery {
     Records {
         fields: Vec<String>,
     },
+    /// The settings a phone shows, typed.
+    Preferences,
+    /// The study history the phones' study-profile screen edits.
+    StudyProfile,
 }
 
 use crate::announcements::AnnouncementsView;
@@ -352,9 +363,14 @@ impl WorkspaceQuery {
         }
         let mut reads = self.fixed_reads().to_vec();
         // The exam timetable lives in `SchoolReads` and loads no field, so no
-        // check can tell which answers it reaches. Every query that reads the
-        // workspace re-runs when it changes; it changes a few times a quarter.
-        if !reads.is_empty() && !reads.contains(&Exams) {
+        // check can tell which answers it reaches. Every query that reads
+        // more than settings, subscriptions and announcements re-runs when it
+        // changes, and reads it; it changes a few times a quarter.
+        if reads
+            .iter()
+            .any(|read| !matches!(read, Settings | Subscriptions | Freshness | Announcements))
+            && !reads.contains(&Exams)
+        {
             reads.push(Exams);
         }
         reads
@@ -362,7 +378,7 @@ impl WorkspaceQuery {
 
     fn fixed_reads(&self) -> &'static [WorkspaceChange] {
         match self {
-            Self::Records { .. } => &[Settings],
+            Self::Records { .. } | Self::Preferences | Self::StudyProfile => &[Settings],
             Self::DisplayColor { .. }
             | Self::ValidateAcademicProfile { .. }
             | Self::AcademicTermForDate { .. } => &[],
@@ -373,7 +389,7 @@ impl WorkspaceQuery {
             | Self::QuarterRange { .. }
             | Self::AcademicYear { .. }
             | Self::TimetableYear { .. } => CALENDAR,
-            Self::SubscriptionViews => &[Subscriptions, Settings],
+            Self::SubscriptionViews => &[Subscriptions, Freshness, Settings],
             Self::DeclaredCredits { .. } => &[Registrations, Settings],
             Self::ScheduledCourses { .. } | Self::ExamCourses | Self::ClassGroups { .. } => {
                 &[Courses, Registrations, Finder, Calendar, Plans, Settings]
@@ -463,6 +479,20 @@ impl WorkspaceQuery {
             Self::NotificationPlan { .. } => REMINDER_FIELDS,
         }
     }
+}
+
+/// The listed fields `Records` queries among `queries` name: read models do
+/// not load them (`workspace_changes::listed`), so the query loads them.
+pub(crate) fn listed_records(queries: &[WorkspaceQuery]) -> Vec<&'static str> {
+    queries
+        .iter()
+        .filter_map(|query| match query {
+            WorkspaceQuery::Records { fields } => Some(fields),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|field| crate::workspace_changes::listed(field))
+        .collect()
 }
 
 /// The union of what `queries` read, sorted, for a page that caches them
@@ -591,6 +621,29 @@ pub enum WorkspaceQueryResult {
     NotificationPlan(NotificationPlan),
     ClassGroups(Vec<ClassGroupChoice>),
     Records(#[cfg_attr(feature = "ts", ts(type = "Record<string, unknown>"))] Value),
+    Preferences(Preferences),
+    StudyProfile(StudyProfileView),
+}
+
+impl WorkspaceQueryResult {
+    /// The first moment this answer changes with time alone, with no commit:
+    /// a course page's next exam ending, an open assignment's deadline. A
+    /// shell keeps a held answer only until then.
+    pub(crate) fn changes_at(&self) -> Option<DateTime<FixedOffset>> {
+        match self {
+            Self::CourseDetail(detail) => detail
+                .exams
+                .iter()
+                .chain(&detail.exam_classes)
+                .filter_map(|exam| exam.end_at().ok())
+                .min(),
+            Self::AssignmentDetail(Some(detail)) if detail.state == AssignmentState::Open => detail
+                .deadline
+                .as_ref()
+                .and_then(|deadline| parse_timestamp(&deadline.at).ok()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -685,11 +738,13 @@ pub fn query(
         WorkspaceQuery::TodayAgenda { date, now } => Ok(WorkspaceQueryResult::TodayAgenda(
             today_agenda::read(workspace, school, date.as_deref(), parse_timestamp(&now)?)?,
         )),
-        WorkspaceQuery::TimetableWeeks { monday, reach, mode } => {
-            Ok(WorkspaceQueryResult::TimetableWeeks(range::timetable_weeks(
-                workspace, school, &monday, reach, mode,
-            )?))
-        }
+        WorkspaceQuery::TimetableWeeks {
+            monday,
+            reach,
+            mode,
+        } => Ok(WorkspaceQueryResult::TimetableWeeks(
+            range::timetable_weeks(workspace, school, &monday, reach, mode)?,
+        )),
         WorkspaceQuery::AssignmentBoard { now, term } => {
             let term = term.map(|term| Term::parse(&term)).transpose()?;
             Ok(WorkspaceQueryResult::AssignmentBoard(assignment_board(
@@ -825,6 +880,12 @@ pub fn query(
             parse_timestamp(&horizon)?,
             locale,
         )?)),
+        WorkspaceQuery::Preferences => Ok(WorkspaceQueryResult::Preferences(
+            preferences::preferences(workspace)?,
+        )),
+        WorkspaceQuery::StudyProfile => Ok(WorkspaceQueryResult::StudyProfile(
+            preferences::study_profile(workspace)?,
+        )),
         WorkspaceQuery::Records { fields } => {
             let mut records = serde_json::Map::new();
             for field in fields.iter().map(String::as_str).chain(ALWAYS_RECORDS) {
@@ -944,8 +1005,7 @@ fn workspace_overview(
     let department_id = workspace
         .pointer("/settings/departmentId")
         .and_then(Value::as_str);
-    let department_name = department_id
-        .and_then(crate::course_query::department_name_ja);
+    let department_name = department_id.and_then(crate::course_query::department_name_ja);
     if let Some(name) = department_name {
         if !name.is_empty() {
             default_finder_keys.push(name);
@@ -1067,6 +1127,10 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         NotificationItem::decl(cfg),
         NotificationPlan::decl(cfg),
         ReminderLeadOptions::decl(cfg),
+        Preferences::decl(cfg),
+        NotificationChoices::decl(cfg),
+        Preference::decl(cfg),
+        StudyProfileView::decl(cfg),
         reminders::AssignmentLeadOptions::decl(cfg),
         GlanceSnapshot::decl(cfg),
         AgendaRequestOptions::decl(cfg),
@@ -1099,6 +1163,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         lms_html::RichTableCell::decl(cfg),
         lms_html::RichFile::decl(cfg),
         course_detail::AssignmentAttachment::decl(cfg),
+        course_detail::CourseMeeting::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),
         ExamView::decl(cfg),
         exams::ExamSchedule::decl(cfg),
@@ -1111,7 +1176,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         tasks::CountdownUnit::decl(cfg),
         tasks::CountdownComponent::decl(cfg),
         tasks::AssignmentGroups::decl(cfg),
-        tasks::TermTaskView::decl(cfg),
         TaskView::decl(cfg),
         TodayPhase::decl(cfg),
         TodayClass::decl(cfg),
@@ -1124,7 +1188,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         crate::announcements::AnnouncementLink::decl(cfg),
         crate::announcements::AnnouncementView::decl(cfg),
         crate::announcements::AnnouncementsView::decl(cfg),
-        today::DeadlineGroups::decl(cfg),
+        assignment_board::DeadlineGroups::decl(cfg),
         AssignmentBoard::decl(cfg),
         AcademicYearIndex::decl(cfg),
         CourseTimetableControl::decl(cfg),

@@ -4,7 +4,7 @@
 //! the table with the rest, and the file is downloaded again.
 use super::*;
 
-/// The one row's key: the format the file has (`campus-map/v2`).
+/// The one row's key: the format the file has (`campus-map/v3`).
 const FORMAT: i64 = crate::campus_map::FORMAT_VERSION as i64;
 
 /// Stores the file, replacing the previous one. Returns 1 when it changed.
@@ -14,23 +14,14 @@ pub(crate) fn put_campus_map(
     gz: &[u8],
     units: usize,
 ) -> Result<usize, DataError> {
-    let stored: Option<String> = transaction
-        .query_row(
-            "SELECT hash FROM campus_map WHERE format=?1",
-            [FORMAT],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if stored.as_deref() == Some(hash) {
-        return Ok(0);
-    }
-    transaction.execute(
+    transaction.execute("DELETE FROM campus_map WHERE format <> ?1", [FORMAT])?;
+    let changed = transaction.execute(
         "INSERT INTO campus_map(format,hash,data,units) VALUES(?1,?2,?3,?4)
          ON CONFLICT(format) DO UPDATE SET hash=excluded.hash, data=excluded.data,
-           units=excluded.units",
+           units=excluded.units WHERE campus_map.hash <> excluded.hash",
         params![FORMAT, hash, gz, i64::try_from(units).unwrap_or(i64::MAX)],
     )?;
-    Ok(1)
+    Ok(changed)
 }
 
 /// Units the stored file holds; 0 without one.

@@ -1,8 +1,10 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.Preference
 import app.isctcompanion.design.BackButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
@@ -240,13 +242,13 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         }
         Card(Modifier.padding(top = Theme.space8)) {
             NavRow(
-                t("common.notifications"), ReminderLeads.summary(model.records.settings.optJSONObject("notifications")),
+                t("common.notifications"), ReminderLeads.summary(model.preferences?.notifications),
                 Icons.Rounded.Notifications, Theme.colors.danger,
             ) { open(SettingsPage.Notifications) }
             RowDivider(inset = ICON_ROW_INSET)
             NavRow(t("settings.main.studyProfile"), null, Icons.Rounded.School) { open(SettingsPage.StudyProfile) }
             RowDivider(inset = ICON_ROW_INSET)
-            NavRow(t("settings.main.dataUpdates"), dataSummary(model.records.settings), Icons.Rounded.Sync, Theme.colors.ok) {
+            NavRow(t("settings.main.dataUpdates"), dataSummary(model.preferences), Icons.Rounded.Sync, Theme.colors.ok) {
                 open(SettingsPage.DataUpdates)
             }
             RowDivider(inset = ICON_ROW_INSET)
@@ -254,7 +256,7 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         }
         ThemeCard()
         LanguageCard()
-        // No maps-app choice: Android has no Apple Maps, and Core opens Google Maps.
+        MapCard()
         WebCard()
         WidgetCard()
         // As on iOS: About holds the version, the tips and the logs; the
@@ -393,8 +395,8 @@ private fun UpdateRows() {
         if (release != null) updater.install() else scope.launch { model.checkForUpdate(manual = true) }
     }
     RowDivider(inset = ICON_ROW_INSET)
-    SwitchRow(t("appUpdate.checkAutomatically"), model.records.settings.optBoolean("appUpdateChecks", true)) { on ->
-        scope.launch { model.updateSettings { it.put("appUpdateChecks", on) } }
+    SwitchRow(t("appUpdate.checkAutomatically"), model.preferences?.appUpdateChecks ?: true) { on ->
+        scope.launch { model.setPreference(Preference.AppUpdateChecks(on)) }
     }
 }
 
@@ -483,6 +485,26 @@ private fun WidgetCard() {
     // home-screen shortcut permission, with no API to read or ask for it, and
     // drop the request silently while it is off.
     Footer(t("widget.pinHint"))
+}
+
+/** How a room picked by name opens on the campus map: the flat floor or the
+ * building overview; Core applies it. No maps-app choice, as iOS has:
+ * Android has no Apple Maps, and Core opens Google Maps. */
+@Composable
+private fun MapCard() {
+    val model = LocalModel.current
+    val scope = rememberCoroutineScope()
+    Spacer(Modifier.height(Theme.space4))
+    SectionLabel(t("settings.main.map"))
+    Card {
+        Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
+            IconHeading(t("settings.main.roomsOpenIn"), Icons.Rounded.Layers, Theme.colors.accent)
+            Choices(
+                listOf("flat" to t("settings.main.roomFlatMap"), "overview" to t("settings.main.roomBuildingOverview")),
+                model.preferences?.campusMapRoomView ?: "flat",
+            ) { view -> scope.launch { model.setPreference(Preference.CampusMapRoomView(view)) } }
+        }
+    }
 }
 
 @Composable

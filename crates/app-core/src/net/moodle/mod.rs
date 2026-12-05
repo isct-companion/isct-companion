@@ -105,10 +105,7 @@ impl MoodleError {
     fn wants_cookie_fallback(&self) -> bool {
         matches!(
             self,
-            Self::InvalidToken
-                | Self::ServiceUnavailable(_)
-                | Self::Api(_)
-                | Self::Malformed(_)
+            Self::InvalidToken | Self::ServiceUnavailable(_) | Self::Api(_) | Self::Malformed(_)
         ) || matches!(
             // A gateway or a disabled web service answering the REST path;
             // a busy host is retried, not read another way.
@@ -271,10 +268,7 @@ pub(crate) fn token_functions(dataset: Dataset) -> &'static [MoodleFunction] {
             F::QuizGetUserBestGrade,
         ],
         Dataset::LmsHistory => &[F::SiteInfo, F::CalendarMonthlyView],
-        Dataset::KyomuPage
-        | Dataset::CatalogOfficial
-        | Dataset::Reference
-        | Dataset::Announcements => &[],
+        Dataset::KyomuPage | Dataset::Reference | Dataset::Announcements => &[],
     }
 }
 

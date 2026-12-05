@@ -2,7 +2,7 @@
 use app_core::{
     data::DataStore,
     schedule::{TimetableMode, WorkspaceQuery},
-    workspace::{WorkspaceIntent, WorkspaceMutation, WorkspaceService},
+    workspace::{WorkspaceIntent, WorkspaceService},
 };
 use std::time::Instant;
 
@@ -201,20 +201,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for term in ["2026-1Q", "2026-2Q", "2026-3Q", "2026-4Q"] {
         let start = Instant::now();
-        let revision = service.revision()?;
-        let read_ms = start.elapsed().as_millis();
-        let start = Instant::now();
-        service.mutate_commit(WorkspaceMutation {
-            expected_revision: revision,
-            intent: WorkspaceIntent::SelectTerm {
-                term_id: term.into(),
-            },
+        service.mutate_commit(WorkspaceIntent::SelectTerm {
+            term_id: term.into(),
         })?;
         let mutation_ms = start.elapsed().as_millis();
         let start = Instant::now();
         let _ = core.schedule_query(vec![WorkspaceQuery::PlanningWeek { term: term.into() }])?;
         println!(
-            "{term}: revision_ms={read_ms} mutation_ms={mutation_ms} planning_ms={}",
+            "{term}: mutation_ms={mutation_ms} planning_ms={}",
             start.elapsed().as_millis()
         );
     }
@@ -222,16 +216,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let key = session_key.ok_or("No class session in the probe's range")?;
     for mark in ["cancelled", "class", "exam", "class"] {
         let start = Instant::now();
-        let revision = service.revision()?;
-        let read_ms = start.elapsed().as_millis();
-        let start = Instant::now();
-        // What the desktop command answers: the changes, revision and seq.
-        let commit = service.mutate_commit(WorkspaceMutation {
-            expected_revision: revision,
-            intent: WorkspaceIntent::MarkSession {
-                key: key.clone(),
-                mark: mark.into(),
-            },
+        // What the desktop command answers: the changes and seq.
+        let commit = service.mutate_commit(WorkspaceIntent::MarkSession {
+            key: key.clone(),
+            mark: mark.into(),
         })?;
         let mutation_ms = start.elapsed().as_millis();
         let start = Instant::now();
@@ -241,7 +229,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let view = core.schedule_query(vec![schedule_view()])?;
         let _ = serde_json::to_vec(&view.values)?;
         println!(
-            "mark {mark}: revision_ms={read_ms} mutation_ms={mutation_ms} refresh_ms={} payload_bytes={} payload_encode_ms={payload_ms} changes={:?}",
+            "mark {mark}: mutation_ms={mutation_ms} refresh_ms={} payload_bytes={} payload_encode_ms={payload_ms} changes={:?}",
             start.elapsed().as_millis(),
             payload.len(),
             commit.changes,
@@ -259,16 +247,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     };
     for mark in ["cancelled", "class", "exam", "class"] {
-        // The shell already holds the revision when the click lands.
-        let revision = service.revision()?;
         touch()?;
         let start = Instant::now();
-        service.mutate_commit(WorkspaceMutation {
-            expected_revision: revision,
-            intent: WorkspaceIntent::MarkSession {
-                key: key.clone(),
-                mark: mark.into(),
-            },
+        service.mutate_commit(WorkspaceIntent::MarkSession {
+            key: key.clone(),
+            mark: mark.into(),
         })?;
         let mutation_ms = start.elapsed().as_millis();
         touch()?;

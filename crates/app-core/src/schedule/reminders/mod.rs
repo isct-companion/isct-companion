@@ -28,6 +28,8 @@ pub use {
 };
 
 pub(crate) const DEFAULT_ASSIGNMENT_LEADS: [i64; 2] = [1440, 60];
+pub(crate) const DEFAULT_CLASS_LEAD_MINUTES: i64 = 10;
+pub(crate) const DEFAULT_EXAM_LEAD_MINUTES: i64 = 60;
 
 const CLASS_LEAD_PRESETS: [u32; 4] = [5, 10, 15, 30];
 const EXAM_LEAD_PRESETS: [u32; 5] = [10, 30, 60, 1440, 2880];
@@ -514,8 +516,6 @@ pub fn glance(
 pub(crate) struct NotificationPreferences {
     pub classes: bool,
     pub(crate) class_lead_minutes: i64,
-    /// Older installations delivered exams with class reminders; an unset
-    /// exam switch and time follow the class ones.
     pub(crate) exams: bool,
     pub(crate) exam_lead_minutes: i64,
     /// Quizzes count as exams on Today and in exam reminders.
@@ -526,15 +526,14 @@ pub(crate) struct NotificationPreferences {
 pub(crate) fn notification_preferences(notifications: &Value) -> NotificationPreferences {
     let flag = |name: &str| notifications.get(name).and_then(Value::as_bool);
     let minutes = |name: &str| notifications.get(name).and_then(Value::as_i64);
-    let classes = flag("classes").unwrap_or(false);
-    let class_lead_minutes = minutes("classLeadMinutes").unwrap_or(10);
+    // Every reminder is on by default (`data::defaults`).
     NotificationPreferences {
-        classes,
-        class_lead_minutes,
-        exams: flag("exams").unwrap_or(classes),
-        exam_lead_minutes: minutes("examLeadMinutes").unwrap_or(class_lead_minutes),
+        classes: flag("classes").unwrap_or(true),
+        class_lead_minutes: minutes("classLeadMinutes").unwrap_or(DEFAULT_CLASS_LEAD_MINUTES),
+        exams: flag("exams").unwrap_or(true),
+        exam_lead_minutes: minutes("examLeadMinutes").unwrap_or(DEFAULT_EXAM_LEAD_MINUTES),
         quizzes: flag("quizzes").unwrap_or(true),
-        assignments: flag("assignments").unwrap_or(false),
+        assignments: flag("assignments").unwrap_or(true),
     }
 }
 

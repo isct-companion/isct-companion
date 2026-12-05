@@ -17,7 +17,7 @@ impl DataStore {
             .filter(|row| {
                 row.get("key")
                     .and_then(Value::as_str)
-                    .is_some_and(|key| USER_BACKUP_SETTINGS.contains(&key))
+                    .is_some_and(is_backup_setting)
             })
             .collect();
         tables.insert("settings".into(), Value::Array(settings));
@@ -32,7 +32,11 @@ impl DataStore {
         source: WorkspaceChangeSource,
     ) -> Result<(), DataError> {
         self.write(Some(source), |transaction| {
-            merge_cloud_records(transaction, remote)
+            merge_cloud_records(transaction, remote)?;
+            // Copies that name a course by external key, or an edited
+            // course under an id its course has left, join the formal course.
+            course_keys::settle(transaction)?;
+            Ok(())
         })
     }
 
@@ -69,7 +73,6 @@ impl DataStore {
                 row["updatedBy"] = Value::String(device.clone());
             };
             for table in USER_BACKUP_TABLES {
-                let local = read_rows(transaction, table)?;
                 let mut restored = Vec::new();
                 for incoming in cloud_merge::document_rows(old, table) {
                     validate_user_record(table, incoming)?;
@@ -77,9 +80,11 @@ impl DataStore {
                     course_keys::from_synced(transaction, table, &mut row)?;
                     restored.push(row);
                 }
+                // Resolving an incoming offering can upgrade local aliases.
+                let local = read_rows(transaction, table)?;
                 for incoming in &restored {
                     let current = local.iter().find(|row| row["id"] == incoming["id"]);
-                    if current.is_some_and(|current| same_record(current, incoming)) {
+                    if current.is_some_and(|current| cloud_merge::same_content(current, incoming)) {
                         continue;
                     }
                     let mut stored = incoming.clone();
@@ -100,14 +105,36 @@ impl DataStore {
                     stored["deletedAt"] = Value::String(timestamp.clone());
                     upsert_row(transaction, table, &stored, true)?;
                 }
-                if *table == "schedule_overrides" {
-                    schedule_overrides::restore_effective(transaction, restored, stamp)?;
+                if matches!(
+                    *table,
+                    "schedule_overrides" | "course_overrides" | "assignment_marks"
+                ) && !restored.is_empty()
+                {
+                    restore_winners(transaction, table, restored, stamp)?;
                 }
             }
-            // A setting the old copy lacks keeps its current value: settings
-            // have no deleted state to restore.
             let local = read_settings_export(transaction)?;
-            for mut incoming in backup_settings(old) {
+            let kept = backup_settings(old);
+            // A synced preference the old copy lacks was at its default then
+            // (it gets a record only once changed), so it goes back to it.
+            let defaults = empty_workspace();
+            for (key, pointer) in settings::SYNCED_PREFERENCES {
+                let Some(current) = local.iter().find(|row| row["key"] == *key) else {
+                    continue;
+                };
+                let default = defaults["settings"]
+                    .pointer(pointer)
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                if kept.iter().any(|row| row["key"] == *key) || current["value"] == default {
+                    continue;
+                }
+                let mut row = json!({"key": key, "value": default, "source": "user"});
+                stamp(&mut row, revision(current));
+                import_setting(transaction, &row)?;
+            }
+            // Any other setting the old copy lacks keeps its current value.
+            for mut incoming in kept {
                 let key = string_field(&incoming, "key")?;
                 let current = local.iter().find(|row| row["key"] == key);
                 if current.is_some_and(|current| current["hash"] == incoming["hash"]) {
@@ -117,9 +144,40 @@ impl DataStore {
                 stamp(&mut incoming, rev);
                 import_setting(transaction, &incoming)?;
             }
+            course_keys::settle(transaction)?;
             Ok(())
         })
     }
+}
+
+/// Restore the visible record too when tombstoning an omitted alias makes
+/// it outrank the physical row selected in the backup.
+fn restore_winners(
+    transaction: &Transaction<'_>,
+    table: &str,
+    restored: Vec<Value>,
+    stamp: impl Fn(&mut Value, u64),
+) -> Result<(), DataError> {
+    let current = overlays::winners_by_target(table, read_rows(transaction, table)?)?;
+    for (key, mut desired) in overlays::winners_by_target(table, restored)? {
+        let actual = current
+            .get(&key)
+            .ok_or_else(|| DataError::storage("restored target is missing"))?;
+        if actual["id"] != desired["id"] {
+            let restored_rev: u64 = transaction.query_row(
+                &format!("SELECT rev FROM {table} WHERE id=?1"),
+                [string_field(&desired, "id")?],
+                |row| row.get(0),
+            )?;
+            let rev = revision(actual).max(restored_rev);
+            stamp(&mut desired, rev);
+            if table != "schedule_overrides" {
+                desired["updatedAt"] = overlays::edited_after(actual)?.into();
+            }
+            upsert_row(transaction, table, &desired, true)?;
+        }
+    }
+    Ok(())
 }
 
 fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<(), DataError> {
@@ -139,31 +197,23 @@ fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<
     let local = read_settings_export(transaction)?;
     for incoming in backup_settings(remote) {
         let key = string_field(&incoming, "key")?;
-        if local
-            .iter()
-            .find(|row| row["key"] == key)
-            .is_none_or(|old| cloud_merge::compare(&incoming, old).is_gt())
-        {
+        let old = local.iter().find(|row| row["key"] == key);
+        if old.is_none_or(|old| cloud_merge::compare(&incoming, old).is_gt()) {
             import_setting(transaction, &incoming)?;
         }
     }
     Ok(())
 }
 
-/// The settings rows a backup may carry, sanitized as every merge does.
+/// The settings rows a backup may carry, hashed as stored here.
 fn backup_settings(document: &Value) -> Vec<Value> {
     document["tables"]["settings"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|row| {
-            row["key"]
-                .as_str()
-                .is_some_and(|key| USER_BACKUP_SETTINGS.contains(&key))
-        })
+        .filter(|row| row["key"].as_str().is_some_and(is_backup_setting))
         .map(|row| {
             let mut row = row.clone();
-            cloud_merge::sanitize_setting(&mut row);
             if let Ok(hash) = content_hash(&row["value"]) {
                 row["hash"] = Value::String(hash);
             }
@@ -176,13 +226,12 @@ fn revision(row: &Value) -> u64 {
     row["rev"].as_u64().unwrap_or(0)
 }
 
-fn same_record(left: &Value, right: &Value) -> bool {
-    content_value(left) == content_value(right) && left.get("deletedAt") == right.get("deletedAt")
-}
-
 /// `table`'s rows as synced copies carry them (`course_keys::to_synced`).
 fn synced_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    let mut rows = read_rows(connection, table)?;
+    let mut rows = read_rows(connection, table)?
+        .into_iter()
+        .map(|row| current_shape(table, row))
+        .collect::<Result<Vec<_>, _>>()?;
     for row in &mut rows {
         course_keys::to_synced(connection, table, row)?;
     }
