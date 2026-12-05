@@ -1119,6 +1119,8 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
     };
     assert_eq!(popup.site, site);
     assert_ne!(popup, id);
+    assert!(listener.can_present_ui(popup));
+    assert!(!listener.can_present_ui(id));
     listener.page_loaded(PageLoaded {
         page: PageId {
             browser: popup,
@@ -1162,6 +1164,8 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
     }));
     // window.close() in the picker closes it and the window it opened.
     listener.closed(popup);
+    assert!(!listener.can_present_ui(nested));
+    assert!(listener.can_present_ui(id));
     assert_eq!(*browser.disposed.lock().unwrap(), [nested]);
     assert_eq!(popups_open(&events), [0, 1, 2, 0]);
     assert!(urls(&events).last().unwrap().ends_with("postback.aspx"));
@@ -1537,11 +1541,17 @@ async fn a_form_the_engine_would_send_again_is_never_resubmitted() {
         browser: id,
         sequence: 0,
     };
-    let NewWindowDecision::Popup(_) = browser.listener().new_window(window(opener, result)) else {
+    let listener = browser.listener();
+    let NewWindowDecision::Popup(popup) = listener.new_window(window(opener, result)) else {
         panic!("no window");
     };
     assert!(engine.back(SchoolSite::Kyomu).unwrap());
     assert_eq!(browser.commands.lock().unwrap().last().unwrap().browser, id);
+    assert!(listener.can_present_ui(popup));
+    assert!(listener.can_present_ui(id));
+    engine.leave_screen().unwrap();
+    assert!(!listener.can_present_ui(popup));
+    assert!(!listener.can_present_ui(id));
     engine.shutdown().await;
 }
 

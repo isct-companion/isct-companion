@@ -224,6 +224,10 @@ impl BrowserEvents {
 }
 #[uniffi::export]
 impl BrowserEvents {
+    pub fn can_present_ui(&self, browser: BrowserId) -> Result<bool, SdkError> {
+        Ok(self.listener()?.can_present_ui(project_input(browser)?))
+    }
+
     pub fn page_loaded(
         &self,
         page: PageId,

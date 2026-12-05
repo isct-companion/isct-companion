@@ -142,9 +142,19 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
         }
         if os == "windows" {
             // Core supplies the print result keys at runtime.
-            writeln!(source, "    campus_print: &[")?;
+            writeln!(source, "    windows_labels: &[")?;
             for (key, value) in &catalog {
-                if key.starts_with("campusPrint.") || key.starts_with("tools.campusPrinter.") {
+                if key.starts_with("campusPrint.")
+                    || key.starts_with("tools.campusPrinter.")
+                    || matches!(
+                        key.as_str(),
+                        "common.ok"
+                            | "common.cancel"
+                            | "web.stay"
+                            | "web.leave"
+                            | "web.leaveThisPage"
+                    )
+                {
                     writeln!(source, "        ({key:?}, {value:?}),")?;
                 }
             }
@@ -249,6 +259,15 @@ fn main() {
     }
     let attributes =
         tauri_build::Attributes::new().plugins(tools.iter().map(|tool| (*tool, plugin(tool))));
+    let attributes = if os == "windows" {
+        let path = "src/school_windows/dialog.rc";
+        println!("cargo::rerun-if-changed={path}");
+        attributes.windows_attributes(tauri_build::WindowsAttributes::new().append_rc_content(
+            std::fs::read_to_string(path).expect("Windows school dialog resource"),
+        ))
+    } else {
+        attributes
+    };
     if let Err(error) = tauri_build::try_build(attributes) {
         panic!("{error:#}");
     }

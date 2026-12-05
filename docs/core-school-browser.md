@@ -339,7 +339,10 @@ print panel for the foreground view only (WebKit: the private
 has no hook for a page's `window.print()`, so the page's button does
 nothing there and the app's page menu prints the page on screen through
 `PrintManager`. A `beforeunload` question is shown the same way, and a
-hidden view always leaves.
+hidden view always leaves. The four hosts ask Core's `can_present_ui` about
+the requesting browser. Core checks the foreground site, its sign-in cover
+and the live page or popup. Inline hosts allow the top page. Windows checks
+the requesting window's visibility and shows the dialog on that window.
 
 A file input (`<input type=file>`) chooses files only for the page in front of
 the view on screen, in a main view and a popup alike; anything else chooses
@@ -376,7 +379,7 @@ nothing:
 | Host                             | Facts                                                                                           | History  | Popups                                                    | Drag and drop              | Print, dialogs                                                                    |
 | -------------------------------- | ----------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------- |
 | macOS (`school_webkit/mod.rs`)       | Full                                                                                            | Reported | Inline, siblings of the view                              | Views and popups           | Done; file panel as above                                                         |
-| Windows (interim)                | URL only (`Unknown`, no gesture); no resubmission facts                                         | Unknown  | Separate windows (`NewWindowResponse::Create`)            | WebView2's own, per window | WebView2's own                                                                    |
+| Windows (interim)                | URL only (`Unknown`, no gesture); no resubmission facts                                         | Unknown  | Separate windows (`NewWindowResponse::Create`)            | WebView2's own, per window | WebView2 printing; native script dialogs for visible windows                       |
 | iOS (`SchoolBrowserHost.swift`)  | Full but gesture                                                                                | Reported | Inline, siblings of the view                              | Views and popups (iPad)    | Done                                                                              |
 | Android (`SchoolBrowserHost.kt`) | URL, frame, gesture, redirect; `onFormResubmission`; `ERR_CACHE_MISS` as a load failure         | Reported | `WebViewTransport`, inline, siblings in the `FrameLayout` | WebView's own              | Dialogs and file inputs done; print from the page menu (no `window.print()` hook) |
 

@@ -172,7 +172,7 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
     /// the page is on screen: its site presented by Core, in a window, the
     /// app in front.
     @MainActor fileprivate func presenter(for page: SchoolPage) -> UIViewController? {
-        guard presented?.site == page.id.site, frontWebView(for: page.id.site) === page.webView, !page.webView.isHidden, UIApplication.shared.applicationState == .active,
+        guard (try? listener()?.canPresentUi(browser: page.id)) == true, !page.webView.isHidden, UIApplication.shared.applicationState == .active,
             let window = page.webView.window, var top = window.rootViewController
         else { return nil }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
@@ -253,8 +253,7 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
             guard let listener = listener() else { return }
             // Check the native surface at execution time, after queued navigation or presentation.
             guard page.parent == nil, page.page == expected, !webView.isLoading,
-                !webView.isHidden, webView.isUserInteractionEnabled,
-                frontWebView(for: page.id.site) === webView, presenter(for: page) != nil,
+                webView.isUserInteractionEnabled, presenter(for: page) != nil,
                 let url = webView.url?.absoluteString,
                 (try? listener.otpScriptAllowed(page: expected, actionId: command.actionId, url: url)) == true
             else {

@@ -85,7 +85,7 @@ struct View {
 pub(crate) struct PopupRecord {
     pub(crate) page: AtomicU64,
     #[cfg(windows)]
-    pub(crate) window: Option<tauri::WebviewWindow>,
+    pub(crate) window: tauri::WebviewWindow,
 }
 #[derive(Default)]
 pub(crate) struct Presentation {
@@ -97,6 +97,25 @@ pub(crate) struct Presentation {
     covered: std::collections::HashSet<BrowserId>,
     bounds: WebBounds,
 }
+impl Presentation {
+    fn shown_site(&self) -> Option<SchoolSite> {
+        let site = self.visible?;
+        let view = self.views.get(&site)?;
+        (!self.covered.contains(&view.id)).then_some(site)
+    }
+}
+
+fn place_view(view: &NativeWebview, shown: bool, bounds: WebBounds) -> Result<(), String> {
+    if shown {
+        apply_bounds(view, bounds)?;
+        view.show().map_err(|e| e.to_string())?;
+        let _ = view.set_focus();
+    } else {
+        view.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 enum Operation {
     Present,
     Ensure(BrowserId, Url),
@@ -198,11 +217,7 @@ impl NativeBrowser {
                     let url = view
                         .url()
                         .map_err(|_| "OTP page is unavailable.".to_string())?;
-                    if !self
-                        .presentation
-                        .lock()
-                        .is_ok_and(|state| state.visible == Some(browser.site))
-                        || self.current_page(browser) != Some(page)
+                    if self.current_page(browser) != Some(page)
                         || !view.window().is_visible().unwrap_or(false)
                         || !listener.otp_script_allowed(page, action, &url)
                     {
@@ -305,8 +320,17 @@ impl NativeBrowser {
             #[cfg(target_os = "macos")]
             self.end_file_panels(move |owner| owner == id);
             let _ = view.native.close();
+            #[cfg(windows)]
+            self.dismiss_hidden_dialogs();
         }
     }
+    #[cfg(windows)]
+    fn dismiss_hidden_dialogs(&self) {
+        if let Ok(app) = self.app() {
+            let _ = app.run_on_main_thread(crate::school_windows::dialogs::dismiss_hidden);
+        }
+    }
+
     /// Ends the file panels of the views and popups `owner` names, each
     /// answering Cancel.
     #[cfg(target_os = "macos")]
@@ -407,9 +431,7 @@ impl NativeBrowser {
             }
         }
         #[cfg(windows)]
-        if let Some(window) = record.window {
-            let _ = window.destroy();
-        }
+        let _ = record.window.destroy();
     }
     fn popup_dispatch(&self, command: BrowserCommand) -> Result<(), BrowserError> {
         let id = command.browser;
@@ -442,7 +464,7 @@ impl NativeBrowser {
                 .map_err(|_| BrowserError::Stopped)?
                 .popups
                 .get(&id)
-                .and_then(|popup| popup.window.clone())
+                .map(|popup| popup.window.clone())
                 .ok_or_else(|| BrowserError::Unavailable("The popup is gone.".into()))?;
             crate::school_windows::popup_command(&window, command.command)
                 .map_err(BrowserError::Dispatch)
@@ -536,12 +558,11 @@ impl NativeBrowser {
         let view = create_webview(
             &app,
             id.site,
-            url.as_str(),
-            WebBounds::default(),
-            false,
+            #[cfg(target_os = "macos")]
+            url,
             callbacks,
             #[cfg(windows)]
-            interim,
+            interim.clone(),
         )
         .map_err(BrowserError::Dispatch)?;
         #[cfg(target_os = "macos")]
@@ -561,10 +582,7 @@ impl NativeBrowser {
                     _host: host,
                 },
             );
-            (
-                state.visible == Some(id.site) && !state.covered.contains(&id),
-                state.bounds,
-            )
+            (state.shown_site() == Some(id.site), state.bounds)
         };
         log::info!(
             "[school-web] {:?} view {} mounted window={} shown={visible}",
@@ -572,14 +590,16 @@ impl NativeBrowser {
             id.generation,
             view.window().label()
         );
-        if visible {
-            apply_bounds(&view, bounds).map_err(BrowserError::Dispatch)?;
-            view.show()
-                .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
-            let _ = view.set_focus();
-        } else {
-            view.hide()
-                .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
+        place_view(&view, visible, bounds).map_err(BrowserError::Dispatch)?;
+        #[cfg(windows)]
+        {
+            interim
+                .install_dialogs(&view)
+                .map_err(BrowserError::Dispatch)?;
+            if url.as_str() != "about:blank" {
+                view.navigate(url)
+                    .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
+            }
         }
         Ok(())
     }
@@ -625,13 +645,10 @@ impl NativeBrowser {
                 .presentation
                 .lock()
                 .map_err(|_| "School presentation unavailable.")?;
+            let shown = p.shown_site();
             p.popups
                 .iter()
-                .filter_map(|(id, popup)| {
-                    let shown = p.visible == Some(id.site)
-                        && !p.covered.iter().any(|view| view.site == id.site);
-                    Some((popup.window.clone()?, shown))
-                })
+                .map(|(id, popup)| (popup.window.clone(), shown == Some(id.site)))
                 .collect()
         };
         for (window, shown) in windows {
@@ -648,47 +665,27 @@ impl NativeBrowser {
                 .presentation
                 .lock()
                 .map_err(|_| "School presentation unavailable.")?;
-            (
-                p.views
-                    .values()
-                    .map(|v| (v.id, p.covered.contains(&v.id), v.native.clone()))
-                    .collect::<Vec<_>>(),
-                p.visible,
-                p.bounds,
-            )
+            let shown = p.shown_site();
+            let views = p.views.values().map(|view| {
+                #[cfg(all(target_os = "macos", feature = "dev-school-drag-diagnostics"))]
+                log::info!("[school-web] presentation visible={:?} view={:?} window={} covered={} shown={}",
+                    p.visible, view.id, view.native.window().label(), p.covered.contains(&view.id), shown == Some(view.id.site));
+                (view.id.site, view.native.clone())
+            }).collect::<Vec<_>>();
+            (views, shown, p.bounds)
         };
-        // Drag diagnostics: which views are mounted, which one is shown.
-        #[cfg(all(target_os = "macos", feature = "dev-school-drag-diagnostics"))]
-        log::info!(
-            "[school-web] presentation visible={visible:?} views={:?}",
-            views
-                .iter()
-                .map(|(id, covered, view)| (
-                    id.site,
-                    id.generation,
-                    view.window().label().to_owned(),
-                    visible == Some(id.site) && !covered,
-                    *covered
-                ))
-                .collect::<Vec<_>>()
-        );
         // A file panel answers a page the person can see.
         #[cfg(target_os = "macos")]
         self.end_file_panels(move |owner| Some(owner.site) != visible);
         #[cfg(windows)]
         self.show_popup_windows()?;
-        for (id, covered, view) in views {
-            let shown = visible == Some(id.site) && !covered;
-            if shown {
-                apply_bounds(&view, bounds)?;
-                view.show().map_err(|e| e.to_string())?;
-                let _ = view.set_focus();
-            } else {
-                view.hide().map_err(|e| e.to_string())?;
-            }
+        for (site, view) in views {
+            place_view(&view, Some(site) == visible, bounds)?;
         }
         #[cfg(target_os = "macos")]
         self.arrange_popups();
+        #[cfg(windows)]
+        self.dismiss_hidden_dialogs();
         Ok(())
     }
 }
@@ -761,6 +758,8 @@ impl SchoolBrowser for NativeBrowser {
             }
             #[cfg(target_os = "macos")]
             self.end_file_panels(|_| true);
+            #[cfg(windows)]
+            self.dismiss_hidden_dialogs();
             tokio::task::spawn_blocking(move || {
                 for view in views {
                     let _ = view.close();
@@ -906,13 +905,11 @@ struct WebKitHost {
 
 #[cfg(target_os = "macos")]
 impl crate::school_webkit::Host for WebKitHost {
-    fn foreground(&self) -> bool {
-        self.native.upgrade().is_some_and(|native| {
-            native
-                .presentation
-                .lock()
-                .is_ok_and(|p| p.visible == Some(self.site))
-        })
+    fn can_present_ui(&self, view: BrowserId) -> bool {
+        self.native
+            .upgrade()
+            .and_then(|native| native.listener())
+            .is_some_and(|listener| listener.can_present_ui(view))
     }
 
     fn dialog_opened(&self) -> Box<dyn Fn()> {

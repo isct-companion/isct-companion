@@ -254,7 +254,7 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             is BrowserAction.EvaluateOtp -> {
                 val events = listener() ?: return
                 // Recheck the visible main document after commands reach the UI thread.
-                val allowed = tab.opener == null && tab.page == action.page && !tab.loading && shown(tab)
+                val allowed = tab.opener == null && tab.page == action.page && !tab.loading && webView.isShown
                     && webView.hasWindowFocus() && webView.windowVisibility == View.VISIBLE
                     && runCatching {
                         events.otpScriptAllowed(action.page, command.actionId, webView.url.orEmpty())
@@ -305,7 +305,7 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     /** Whether the person is looking at `tab`: the front page of the site
      * Core presents, attached to a screen and not covered. */
     private fun shown(tab: Tab): Boolean =
-        presented?.site == tab.id.site && tab.root.front === tab && tab.webView.isShown
+        tab.webView.isShown && runCatching { listener()?.canPresentUi(tab.id) }.getOrNull() == true
 
     /** A view or popup, its load sequence and its WebView callbacks. */
     private inner class Tab(val id: BrowserId, val webView: WebView, val opener: Tab?) {

@@ -250,6 +250,8 @@ pub trait SchoolBrowser: Send + Sync {
 }
 
 pub trait SchoolBrowserListener: Send + Sync {
+    /// May this live view or popup ask the person for input right now?
+    fn can_present_ui(&self, browser: BrowserId) -> bool;
     fn page_loaded(&self, event: PageLoaded);
     /// Recheck at native execution time, after any queued visibility or
     /// navigation changes. A result is reported even when evaluation fails.
