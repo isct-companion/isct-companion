@@ -114,6 +114,10 @@ async fn sign_in(
     leave_science_tokyo_x: bool,
     step: impl Fn(CampusWifiStep),
 ) -> Result<CampusWifiOutcome, CommandError> {
+    let auth = app.state::<Arc<SchoolAuthService>>().inner().clone();
+    let Some(credentials) = campus_wifi::saved_account(auth).await.map_err(coded)? else {
+        return Ok(CampusWifiOutcome::NeedsAccount);
+    };
     let interface = wifi_interface().ok_or("No Wi-Fi interface found.")?;
     let address = match apple::network(&interface) {
         Network::Portal(address) => address,
@@ -138,13 +142,9 @@ async fn sign_in(
             }
         }
     };
-    campus_wifi::sign_in(
-        &client(&interface, address)?,
-        app.state::<Arc<SchoolAuthService>>().inner().clone(),
-        step,
-    )
-    .await
-    .map_err(coded)
+    campus_wifi::sign_in(&client(&interface, address)?, &credentials, step)
+        .await
+        .map_err(coded)
 }
 
 /// BSD name of the Wi-Fi interface, e.g. `en0`.
@@ -175,7 +175,7 @@ fn join(interface: &str) -> Result<(), CommandError> {
 
 /// HTTP over the Wi-Fi interface with a cookie store (the splash keeps its
 /// session in cookies) and a resolver bound to the Wi-Fi address.
-fn client(interface: &str, address: Ipv4Addr) -> Result<apple::WifiClient, CommandError> {
+fn client(interface: &str, address: Ipv4Addr) -> Result<reqwest::Client, CommandError> {
     // The lease's DNS server, then a public one (the campus allows public DNS
     // before sign-in).
     let lease = Command::new("/usr/sbin/ipconfig")

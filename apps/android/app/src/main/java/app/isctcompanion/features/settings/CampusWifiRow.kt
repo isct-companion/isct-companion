@@ -23,7 +23,7 @@ internal fun CampusWifiRow() {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     ActionRow(t(if (busy) "common.signingIn" else "tools.campusWifi.signIn"), Icons.Rounded.Wifi,
-        enabled = !busy && model.session != null) {
+        enabled = !busy && model.session != null && model.credentials?.tokyoTech?.saved == true) {
         val session = model.session ?: return@ActionRow
         busy = true
         scope.launch {

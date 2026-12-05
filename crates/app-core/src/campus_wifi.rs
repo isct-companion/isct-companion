@@ -4,7 +4,7 @@ use crate::{
     error_code::{Coded, ErrorCode},
     school_auth::{SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
 };
-use scraper::{Html, Selector};
+use adpt_isct::login::{campus_wifi_form, campus_wifi_rejected};
 use serde::Serialize;
 use std::{future::Future, sync::Arc, time::Duration};
 use url::Url;
@@ -84,7 +84,7 @@ impl Coded for WifiError {
     }
 }
 
-pub struct Response {
+pub struct WifiReply {
     pub status: u16,
     pub location: Option<String>,
     pub body: String,
@@ -96,14 +96,14 @@ pub trait WifiHttp: Sync {
         &self,
         url: &Url,
         form: Option<String>,
-    ) -> impl Future<Output = Result<Response, WifiError>> + Send;
+    ) -> impl Future<Output = Result<WifiReply, WifiError>> + Send;
 }
 
 async fn fetch(
     http: &(impl WifiHttp + ?Sized),
     mut url: Url,
     mut form: Option<String>,
-) -> Result<(Url, String), WifiError> {
+) -> Result<(Url, WifiReply), WifiError> {
     for _ in 0..=10 {
         let was_post = form.is_some();
         let reply = http.request(&url, form.take()).await?;
@@ -120,8 +120,7 @@ async fn fetch(
                     return Err(WifiError::Page);
                 }
             }
-            200..=299 => return Ok((url, reply.body)),
-            _ => return Err(WifiError::Network),
+            _ => return Ok((url, reply)),
         }
     }
     Err(WifiError::Page)
@@ -136,7 +135,11 @@ fn is_splash(url: &Url) -> bool {
 }
 
 async fn probe(http: &(impl WifiHttp + ?Sized)) -> Result<Option<(Url, String)>, WifiError> {
-    let (url, body) = fetch(http, Url::parse(PROBE).map_err(|_| WifiError::Page)?, None).await?;
+    let (url, reply) = fetch(http, Url::parse(PROBE).map_err(|_| WifiError::Page)?, None).await?;
+    if !(200..300).contains(&reply.status) {
+        return Err(WifiError::Network);
+    }
+    let body = reply.body;
     if is_splash(&url) {
         Ok(Some((url, body)))
     } else if url.as_str() == PROBE && body.contains("<TITLE>Success</TITLE>") {
@@ -155,53 +158,33 @@ fn login_form(
     html: &str,
     credentials: &SchoolCredentials,
 ) -> Result<(Url, String), WifiError> {
-    let (action, mut fields) = {
-        let document = Html::parse_document(html);
-        let select = |css: &str| Selector::parse(css).map_err(|_| WifiError::Page);
-        // Meraki serves one template to every network; only the title names
-        // ScienceTokyo, and it gates where the portal password may go.
-        let title: String = document
-            .select(&select("title")?)
-            .flat_map(|title| title.text())
-            .collect();
-        let email = select("input[name=email]")?;
-        let password = select("input[name=password]")?;
-        let form = document
-            .select(&select("form#sign_in_form[method=post]")?)
-            .next()
-            .filter(|form| {
-                title.contains(SSID)
-                    && form.select(&email).next().is_some()
-                    && form.select(&password).next().is_some()
-            })
-            .ok_or(WifiError::Page)?;
-        let action = form
-            .value()
-            .attr("action")
-            .and_then(|action| page.join(action).ok())
-            .filter(|action| is_splash(action) && action.origin() == page.origin())
-            .ok_or(WifiError::Page)?;
-        let hidden: Vec<(String, String)> = form
-            .select(&select("input[type=hidden][name]")?)
-            .map(|input| {
-                let value = input.value();
-                let field = |name| value.attr(name).unwrap_or_default().to_string();
-                (field("name"), field("value"))
-            })
-            .collect();
-        (action, hidden)
-    };
-    fields.push(("email".into(), credentials.username.clone()));
-    fields.push(("password".into(), credentials.password.clone()));
+    let mut form = campus_wifi_form(html, page, SSID).ok_or(WifiError::Page)?;
+    let action = Url::parse(&form.action).map_err(|_| WifiError::Page)?;
+    if !is_splash(&action) || action.origin() != page.origin() {
+        return Err(WifiError::Page);
+    }
+    form.set("email", &credentials.username);
+    form.set("password", &credentials.password);
     let body = url::form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(fields)
+        .extend_pairs(form.fields())
         .finish();
     Ok((action, body))
 }
 
+/// Read the saved account once per tap, before any network change or request.
+pub async fn saved_account(
+    auth: Arc<SchoolAuthService>,
+) -> Result<Option<SchoolCredentials>, WifiError> {
+    Ok(
+        tokio::task::spawn_blocking(move || auth.load(SchoolAuthProfile::TokyoTech))
+            .await
+            .map_err(|_| WifiError::Worker)??,
+    )
+}
+
 pub async fn sign_in(
     http: &(impl WifiHttp + ?Sized),
-    auth: Arc<SchoolAuthService>,
+    credentials: &SchoolCredentials,
     step: impl Fn(Step),
 ) -> Result<Outcome, WifiError> {
     step(Step::OpeningPortal);
@@ -209,20 +192,11 @@ pub async fn sign_in(
         return Ok(Outcome::AlreadyOnline);
     };
     step(Step::SigningIn);
-    let credentials = tokio::task::spawn_blocking(move || auth.load(SchoolAuthProfile::TokyoTech))
-        .await
-        .map_err(|_| WifiError::Worker)??;
-    let Some(credentials) = credentials else {
-        return Ok(Outcome::NeedsAccount);
-    };
-    let (action, form) = login_form(&page, &html, &credentials)?;
+    let (action, form) = login_form(&page, &html, credentials)?;
     // A grant can take effect before the redirect finishes. Never repeat a POST.
-    if let Ok((url, html)) = fetch(http, action, Some(form)).await {
-        let error = Selector::parse(".login-error").map_err(|_| WifiError::Page)?;
+    if let Ok((url, reply)) = fetch(http, action, Some(form)).await {
         if is_splash(&url)
-            && Html::parse_document(&html)
-                .select(&error)
-                .any(|node| !node.value().classes().any(|class| class == "hidden"))
+            && (matches!(reply.status, 401 | 403) || campus_wifi_rejected(&reply.body))
         {
             return Ok(Outcome::Rejected);
         }

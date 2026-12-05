@@ -1,3 +1,4 @@
+import Network
 import IsctCore
 import SwiftUI
 
@@ -12,7 +13,10 @@ struct CampusWifiRow: View {
             Task {
                 defer { busy = false }
                 do {
-                    let interface = await CampusWifi.interfaceName()
+                    let wifi = NWPathMonitor(requiredInterfaceType: .wifi)
+                    defer { wifi.cancel() }
+                    var paths = wifi.makeAsyncIterator()
+                    let interface = await paths.next()?.availableInterfaces.first { $0.type == .wifi }?.name
                     if case let .text(key) = try await session.campusWifiOnInterface(interface: interface).value() {
                         model.notices.show(t(key))
                     }
@@ -27,6 +31,6 @@ struct CampusWifiRow: View {
                 SettingsIcon(symbol: "wifi", tint: Theme.accent)
             }
         }
-        .disabled(busy || model.session == nil)
+        .disabled(busy || model.session == nil || model.credentials?.tokyoTech.saved != true)
     }
 }
