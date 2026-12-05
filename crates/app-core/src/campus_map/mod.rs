@@ -396,7 +396,7 @@ pub struct CampusMapScene {
     pub data_hash: String,
     /// Bottom to top: the footprints, then the floor shown, if any.
     pub layers: Vec<CampusMapLayer>,
-    /// Campus marks, in drawing order from bottom to top.
+    /// Marks anchored to the flat map.
     pub marks: Vec<CampusMapMark>,
     /// The focused building's floors, top floor first; empty when no floor
     /// is shown.

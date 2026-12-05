@@ -68,8 +68,8 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
         style.addLayer(stroke(CampusMapLayerRole.HIGHLIGHT, palette.accent.toArgb(), 2f))
 
         fun symbols(id: String) = SymbolLayer(id, MARKS).withProperties(
-            PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true),
-            PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.textAllowOverlap(true),
+            PropertyFactory.iconAllowOverlap(true),
         )
         val kind = Expression.get("kind")
         val lit = Expression.get("lit")
