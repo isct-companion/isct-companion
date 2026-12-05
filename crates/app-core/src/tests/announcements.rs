@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     data::DataStore,
-    workspace::{WorkspaceIntent, WorkspaceMutation, WorkspaceService},
+    workspace::{WorkspaceIntent, WorkspaceService},
 };
 use chrono::Duration;
 
@@ -54,10 +54,7 @@ fn answering_preserves_the_banner_and_survives_reopen_until_the_feed_or_time_rem
         let workspace = WorkspaceService::new(data.clone());
         assert_eq!(view_at(&data, now).pending[0].id, "newer");
         workspace
-            .mutate_commit(WorkspaceMutation {
-                expected_revision: workspace.revision().unwrap(),
-                intent: WorkspaceIntent::AnswerAnnouncement { id: "newer".into() },
-            })
+            .mutate_commit(WorkspaceIntent::AnswerAnnouncement { id: "newer".into() })
             .unwrap();
     }
     let data = DataStore::initialize_dir(directory.clone()).unwrap().0;

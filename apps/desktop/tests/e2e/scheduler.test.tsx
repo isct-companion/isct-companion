@@ -6,6 +6,7 @@ import {
   click,
   mountApp,
   overviewFor,
+  emptyTaskView,
   planningWeekFor,
   lectureListFor,
   until,
@@ -17,33 +18,13 @@ import { paths } from "@app/app/routes";
 import type { PersonalEvent, ScheduledTask, Workspace } from "@app/lib/model";
 import type { WorkspaceIntent } from "@app/lib/workspace-intents";
 
-/**
- * The weekly event editor and the scheduled-task automation page, over the
- * real shell and a scripted Core.
- *
- * Both surfaces are reached through the shipped routes: the event editor
- * opens from the timetable block a person clicks, the automation page from
- * its settings route, and Core answers the real query path through the
- * harness `queries` table.
- *
- * Local helpers below exist because the harness has no event-block builder
- * (`planningWeekWithEvent`) and no dialog reader (`modal`).
- *
- * Durable run records: the shipped frontend never emits
- * `recordScheduledTaskRun` itself — Core records a run inside
- * `run_scheduled_task` — so this suite covers the durable-record contract at
- * the level the UI can reach: Run now claims the run for the task, and the
- * shell then preserves Core's durable run record and advanced revision when
- * the person next edits the task. The store-level adoption assertions
- * belong to `tests/unit/workspace-store.test.ts`.
- */
-
 /* ------------------------------------------------------------------ *
  * Fixtures.
  * ------------------------------------------------------------------ */
 
 const event: PersonalEvent = {
   id: "event-lab-meeting",
+  editVersion: "opened-event",
   rev: 1,
   updatedAt: "2026-09-28T00:00:00.000Z",
   updatedBy: "device:test",
@@ -114,7 +95,13 @@ function taskSwitch(host: HTMLElement): HTMLInputElement | null {
   return host.querySelector<HTMLInputElement>('[role="switch"]');
 }
 
-type TaskIntent = Extract<WorkspaceIntent, { kind: "saveScheduledTask" }>;
+function applyTaskSwitch(intent: WorkspaceIntent, core: FakeCore) {
+  if (intent.kind !== "setScheduledTaskEnabled") return;
+  const task = core.workspace.scheduledTasks.find(
+    (row) => row.id === intent.taskId,
+  )!;
+  core.publish(withTask(core.workspace, { ...task, enabled: intent.enabled }));
+}
 
 function intentsOfKind<T extends WorkspaceIntent["kind"]>(
   core: FakeCore,
@@ -231,13 +218,7 @@ describe("The weekly event editor", () => {
               dayKind: "teachingDay",
               nextClass: null,
               exams: [],
-              tasks: {
-                deadlines: {},
-                states: {},
-                handInAvailability: {},
-                nearestByCourse: {},
-                byTerm: {},
-              },
+              tasks: emptyTaskView(),
               nextBoundary: new Date(
                 Date.parse(now) + 86_400_000,
               ).toISOString(),
@@ -261,7 +242,10 @@ describe("The weekly event editor", () => {
     await click(await enabledSave());
 
     await until(() => expect(intentsOfKind(core, "saveEvent")).toHaveLength(1));
-    expect(intentsOfKind(core, "saveEvent")[0].existingId).toBe(event.id);
+    expect(intentsOfKind(core, "saveEvent")[0].editing).toEqual({
+      id: event.id,
+      version: event.editVersion,
+    });
     await until(() => expect(modal()).toBeNull());
   }, 40_000);
 
@@ -287,7 +271,7 @@ describe("The weekly event editor", () => {
 
     await until(() => expect(intentsOfKind(core, "saveEvent")).toHaveLength(1));
     const saved = intentsOfKind(core, "saveEvent")[0];
-    expect(saved.existingId).toBe(event.id);
+    expect(saved.editing).toEqual({ id: event.id, version: event.editVersion });
     expect(saved.termId).toBe(event.termId);
     expect(saved.draft).toEqual({
       title: event.title,
@@ -340,64 +324,14 @@ describe("The weekly event editor", () => {
  * ------------------------------------------------------------------ */
 
 describe("Scheduled tasks", () => {
-  it("keeps the existing schedule and revision when a task is switched on", async () => {
+  it("enables a task, runs it, and turns it off again", async () => {
     const workspace = workspaceFixture();
-    // `hook` has no plain-language hint, so the page shows the real schedule.
-    workspace.scheduledTasks = [{ ...DAILY_EXPORT, action: "hook" }];
-
-    app = await mountApp(
-      {
-        workspace,
-        queries: {
-          workspaceOverview: (_query, core) => overviewFor(core.workspace),
-        },
-        apply: (intent, core) => {
-          if (intent.kind === "saveScheduledTask") {
-            core.publish(
-              withTask(core.workspace, intent.draft as ScheduledTask),
-              "revision:2",
-            );
-          }
-        },
-      },
-      { route: paths.settings("automation") },
-    );
-    const { host, core } = app;
-
-    await openAutomation(app);
-    const toggle = taskSwitch(host)!;
-    expect(host.textContent).toContain("21:00");
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-
-    await click(toggle);
-
-    await until(() =>
-      expect(taskSwitch(host)?.getAttribute("aria-checked")).toBe("true"),
-    );
-    // The page still describes the schedule the task already had.
-    expect(host.textContent).toContain("21:00");
-
-    const saved = core.intents.find(
-      (intent): intent is TaskIntent => intent.kind === "saveScheduledTask",
-    );
-    expect(saved?.existingId).toBe(DAILY_EXPORT.id);
-    expect(saved?.draft).toMatchObject({
-      id: DAILY_EXPORT.id,
-      enabled: true,
-      rev: 3,
-      schedule: DAILY_EXPORT.schedule,
-    });
-  }, 40_000);
-
-  it("runs the task from Run now and adopts Core's durable record and revision", async () => {
-    const workspace = workspaceFixture();
-    workspace.scheduledTasks = [{ ...DAILY_EXPORT, enabled: true }];
+    workspace.scheduledTasks = [DAILY_EXPORT];
     const durable: ScheduledTask = {
       ...DAILY_EXPORT,
       enabled: true,
       rev: 4,
       updatedAt: "2026-09-29T12:00:01.000Z",
-      // The occurrence Core records the run against, together with its result.
       lastOccurrenceAt: "2026-09-29T12:00:00.000Z",
       lastRunAt: "2026-09-29T12:00:01.000Z",
       lastResult: "Export completed",
@@ -409,13 +343,11 @@ describe("Scheduled tasks", () => {
         queries: {
           workspaceOverview: (_query, core) => overviewFor(core.workspace),
         },
-        handle: (command, _args, core) => {
-          if (command === "run_scheduled_task") {
-            // Core records the run durably, at its own revision, and
-            // publishes the record as a scheduler change.
-            core.publish(withTask(core.workspace, durable), "revision:42");
+        handle: (command, args, core) => {
+          if (command === "run_scheduled_task" && args.id === durable.id) {
+            core.publish(withTask(core.workspace, durable));
             core.emit("workspace-changed", {
-              seq: 1,
+              seq: core.commit().seq,
               source: "scheduler",
               changes: ["scheduled-tasks"],
             });
@@ -423,14 +355,7 @@ describe("Scheduled tasks", () => {
           }
           return undefined;
         },
-        apply: (intent, core) => {
-          if (intent.kind === "saveScheduledTask") {
-            core.publish(
-              withTask(core.workspace, intent.draft as ScheduledTask),
-              "revision:43",
-            );
-          }
-        },
+        apply: applyTaskSwitch,
       },
       { route: paths.settings("automation") },
     );
@@ -438,40 +363,24 @@ describe("Scheduled tasks", () => {
 
     await openAutomation(app);
 
-    await click(buttonByText(host, "Run now"));
-
-    const run = await until(() => {
-      const call = core.commands("run_scheduled_task").at(-1);
-      if (!call) throw new Error("Run now did not reach Core.");
-      return call;
-    });
-    expect(run.args).toEqual({ id: DAILY_EXPORT.id });
-
-    await until(() => {
-      if (!buttonByText(host, "Run now"))
-        throw new Error("The scheduled task is still running.");
-    });
-
-    // The next edit builds on the revision and run record Core published.
     await click(taskSwitch(host));
     await until(() =>
-      expect(
-        core.mutations.filter(
-          (mutation) => mutation.intent.kind === "saveScheduledTask",
-        ),
-      ).toHaveLength(1),
+      expect(core.workspace.scheduledTasks[0]?.enabled).toBe(true),
     );
-    const nextEdit = core.mutations.find(
-      (mutation) => mutation.intent.kind === "saveScheduledTask",
-    );
-    expect(nextEdit?.expectedRevision).toBe("revision:42");
-    expect(
-      core.workspace.scheduledTasks.find((task) => task.id === durable.id),
-    ).toMatchObject({
-      enabled: false,
-      lastOccurrenceAt: durable.lastOccurrenceAt,
-      lastRunAt: durable.lastRunAt,
-      lastResult: durable.lastResult,
+
+    await click(buttonByText(host, "Run now"));
+
+    const enabledSwitch = await until(() => {
+      expect(core.workspace.scheduledTasks[0]?.lastRunAt).toBe(
+        durable.lastRunAt,
+      );
+      const toggle = taskSwitch(host);
+      expect(toggle?.getAttribute("aria-checked")).toBe("true");
+      return toggle;
     });
+    await click(enabledSwitch);
+    await until(() =>
+      expect(core.workspace.scheduledTasks[0]?.enabled).toBe(false),
+    );
   }, 40_000);
 });

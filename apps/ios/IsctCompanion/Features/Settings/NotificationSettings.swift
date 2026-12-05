@@ -11,28 +11,6 @@ enum ReminderLeads {
         return t("settings.notification.minutesBefore", ["minutes": minutes])
     }
 
-    // Core resolves every preference's default (`notification_preferences`)
-    // before the settings arrive, so these only read the values.
-    static func classLead(_ settings: [String: Any]) -> Int {
-        (settings["classLeadMinutes"] as? NSNumber)?.intValue ?? 0
-    }
-
-    static func exams(_ settings: [String: Any]) -> Bool {
-        settings["exams"] as? Bool == true
-    }
-
-    /// Quizzes count as exams (upcoming exams, exam reminders).
-    static func quizzes(_ settings: [String: Any]) -> Bool {
-        settings["quizzes"] as? Bool == true
-    }
-
-    static func examLead(_ settings: [String: Any]) -> Int {
-        (settings["examLeadMinutes"] as? NSNumber)?.intValue ?? 0
-    }
-
-    static func assignmentLeads(_ settings: [String: Any]) -> [Int] {
-        settings["assignmentLeadMinutes"] as? [Int] ?? []
-    }
 }
 
 /// Reminder switches and their timings; the system permission is asked on the
@@ -46,27 +24,24 @@ struct NotificationsScreen: View {
     @State private var denied = false
     @State private var tested = false
 
-    private var settings: [String: Any] {
-        model.records.settings["notifications"] as? [String: Any] ?? [:]
-    }
-
     var body: some View {
-        let leadOptions = model.records.reminderLeadOptions
+        // Core resolves every choice's default (`notification_preferences`).
+        let choices = model.preferences?.notifications
+        let leadOptions = model.preferences?.reminderLeadOptions
         Form {
             Group {
                 Section {
-                    Toggle(t("settings.main.remindMeBeforeClasses"), isOn: binding("classes", current: settings["classes"] as? Bool ?? false))
-                    if settings["classes"] as? Bool == true, let leadOptions {
-                        Picker(t("settings.main.remindMe"), selection: leadBinding("classLeadMinutes", ReminderLeads.classLead(settings))) {
+                    Toggle(t("settings.main.remindMeBeforeClasses"), isOn: binding(choices?.classes == true) { .classes(on: $0) })
+                    if choices?.classes == true, let choices, let leadOptions {
+                        Picker(t("settings.main.remindMe"), selection: leadBinding(choices.classLeadMinutes) { .classLeadMinutes(minutes: $0) }) {
                             ForEach(leadOptions.classes.map(Int.init), id: \.self) { Text(ReminderLeads.label($0)).tag($0) }
                         }
                     }
                 }
                 Section {
-                    Toggle(t("settings.main.remindMeBeforeExams"), isOn: binding("exams", current: ReminderLeads.exams(settings)))
-                    if ReminderLeads.exams(settings), let leadOptions {
-                        let lead = ReminderLeads.examLead(settings)
-                        Picker(t("settings.main.remindMe"), selection: leadBinding("examLeadMinutes", lead)) {
+                    Toggle(t("settings.main.remindMeBeforeExams"), isOn: binding(choices?.exams == true) { .exams(on: $0) })
+                    if choices?.exams == true, let choices, let leadOptions {
+                        Picker(t("settings.main.remindMe"), selection: leadBinding(choices.examLeadMinutes) { .examLeadMinutes(minutes: $0) }) {
                             ForEach(leadOptions.exams.map(Int.init), id: \.self) {
                                 Text(ReminderLeads.label($0)).tag($0)
                             }
@@ -75,19 +50,19 @@ struct NotificationsScreen: View {
                     // Also decides Today's upcoming exams, so it stays while
                     // reminders are off and asks for no permission.
                     Toggle(isOn: Binding(
-                        get: { ReminderLeads.quizzes(settings) },
-                        set: { on in Task { await model.setNotifications { $0["quizzes"] = on } } })
+                        get: { choices?.quizzes == true },
+                        set: { on in Task { await model.setPreference(.quizzes(on: on)) } })
                     ) {
                         Text(t("settings.main.countQuizzesAsExams"))
                         Text(t("settings.main.quizzesAppearInUpcomingExams"))
                     }
                 }
                 Section {
-                    Toggle(t("settings.main.remindMeBeforeAssignmentDeadlines"), isOn: binding("assignments", current: settings["assignments"] as? Bool ?? false))
-                    if settings["assignments"] as? Bool == true {
+                    Toggle(t("settings.main.remindMeBeforeAssignmentDeadlines"), isOn: binding(choices?.assignments == true) { .assignments(on: $0) })
+                    if choices?.assignments == true, let choices {
                         NavigationLink(value: SettingsRoute.assignmentLeads) {
                             LabeledContent(t("settings.main.remindMe")) {
-                                Text(ReminderLeads.assignmentLeads(settings).sorted(by: >).map(ReminderLeads.label).formatted(.list(type: .and).locale(Localizer.shared.locale)))
+                                Text(choices.assignmentLeadMinutes.map(Int.init).sorted(by: >).map(ReminderLeads.label).formatted(.list(type: .and).locale(Localizer.shared.locale)))
                                     .lineLimit(2)
                             }
                         }
@@ -130,30 +105,26 @@ struct NotificationsScreen: View {
         }
     }
 
-    private func binding(_ key: String, current: Bool) -> Binding<Bool> {
+    /// A reminder switch; turning one on asks the system first and stores
+    /// its answer with the switch.
+    private func binding(_ current: Bool, _ change: @escaping (Bool) -> Preference) -> Binding<Bool> {
         Binding(
             get: { current },
             set: { on in
                 Task {
-                    var permission = "default"
-                    if on {
-                        let granted = await NotificationScheduler.requestPermission()
-                        denied = !granted
-                        permission = granted ? "granted" : "denied"
-                        guard granted else { return }
-                    }
-                    await model.setNotifications {
-                        $0[key] = on
-                        if on { $0["localPermission"] = permission }
-                    }
+                    guard on else { return await model.setPreference(change(false)) }
+                    let granted = await NotificationScheduler.requestPermission()
+                    denied = !granted
+                    guard granted else { return }
+                    await model.setPreferences([change(true), .notificationPermission(state: "granted")])
                 }
             })
     }
 
-    private func leadBinding(_ key: String, _ current: Int) -> Binding<Int> {
+    private func leadBinding(_ current: UInt32, _ change: @escaping (UInt32) -> Preference) -> Binding<Int> {
         Binding(
-            get: { current },
-            set: { minutes in Task { await model.setNotifications { $0[key] = minutes } } })
+            get: { Int(current) },
+            set: { minutes in Task { await model.setPreference(change(UInt32(minutes))) } })
     }
 }
 
@@ -163,19 +134,19 @@ struct AssignmentLeadsScreen: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let options = model.records.reminderLeadOptions?.assignments
-        let chosen = ReminderLeads.assignmentLeads(model.records.settings["notifications"] as? [String: Any] ?? [:])
+        let options = model.preferences?.reminderLeadOptions.assignments
+        let chosen = model.preferences?.notifications.assignmentLeadMinutes ?? []
         Form {
             Group {
                 Section {
                     if let options {
-                        ForEach(options.presets.map(Int.init), id: \.self) { minutes in
+                        ForEach(options.presets, id: \.self) { minutes in
                             let on = chosen.contains(minutes)
                             Button {
                                 toggle(minutes, in: chosen)
                             } label: {
                                 HStack {
-                                    Text(ReminderLeads.label(minutes)).foregroundStyle(Theme.ink)
+                                    Text(ReminderLeads.label(Int(minutes))).foregroundStyle(Theme.ink)
                                     Spacer()
                                     if on { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                                 }
@@ -195,8 +166,8 @@ struct AssignmentLeadsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func toggle(_ minutes: Int, in chosen: [Int]) {
+    private func toggle(_ minutes: UInt32, in chosen: [UInt32]) {
         let next = chosen.contains(minutes) ? chosen.filter { $0 != minutes } : chosen + [minutes]
-        Task { await model.setNotifications { $0["assignmentLeadMinutes"] = next } }
+        Task { await model.setPreference(.assignmentLeadMinutes(minutes: next)) }
     }
 }

@@ -1,8 +1,9 @@
 //! User intents.
 //!
-//! A mutation checks the revision and applies every row change in one SQLite
-//! IMMEDIATE transaction; the fields its writes feed are read back and
-//! validated before that transaction commits, and it answers what changed.
+//! An intent reads its declared fields and writes them under one SQLite
+//! IMMEDIATE transaction. A form checks the displayed row's full edit version
+//! under that lock. The commit tells shells which queries to refresh
+//! (`approach/workspace-revision-conflict`).
 
 mod calendar;
 mod catalog;
@@ -19,7 +20,7 @@ pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
-use crate::schedule::{ClassGroup, RecentKind};
+use crate::schedule::{ClassGroup, Preference, RecentKind};
 use crate::study_profile::StudyEnrollment;
 use crate::workspace_changes::{self, WorkspaceChange};
 use serde::{Deserialize, Serialize};
@@ -31,26 +32,16 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 /// A committed intent as a shell that caches query answers hears it: what
-/// the commit changed, the revision the next intent is made against, and the
-/// commit's sequence.
+/// the commit changed and the commit's sequence.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceCommit {
     /// As in a `workspace-changed` event of the same commit.
     pub changes: Vec<WorkspaceChange>,
-    pub revision: String,
     /// `DataStore::commit_seq` after the commit.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub seq: u64,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceMutation {
-    pub expected_revision: String,
-    pub intent: WorkspaceIntent,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -61,12 +52,21 @@ pub struct WorkspaceMutation {
     rename_all_fields = "camelCase"
 )]
 pub enum WorkspaceIntent {
-    /// The complete settings object from a settings form. Absent optional
-    /// keys are cleared; Core keeps the fields it owns (poll clock, agent
-    /// write history) and validates every value.
-    ReplaceSettings {
-        #[cfg_attr(feature = "ts", ts(type = "Settings"))]
-        settings: Value,
+    /// Settings a phone changed together (`schedule::Preference`).
+    SetPreferences {
+        changes: Vec<Preference>,
+    },
+    /// The settings a form was shown and what it left. Only the fields that
+    /// differ are stored (a field dropped or set to null is cleared), so two
+    /// devices or forms editing different fields do not undo each other; a
+    /// field stored differently from what the form was shown is a conflict.
+    /// A command setting named fields unconditionally omits the baseline.
+    UpdateSettings {
+        #[cfg_attr(feature = "ts", ts(optional, type = "Partial<Settings>"))]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shown: Option<Value>,
+        #[cfg_attr(feature = "ts", ts(type = "Partial<Settings>"))]
+        edited: Value,
     },
     SetAdmissionYear {
         #[cfg_attr(feature = "ts", ts(type = "number | null"))]
@@ -80,11 +80,13 @@ pub enum WorkspaceIntent {
         admission_year: Option<i32>,
         study_enrollments: Vec<StudyEnrollment>,
     },
-    EditAcademicCalendar {
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        academic_profile: Value,
-        #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
-        exceptions: Vec<Value>,
+    /// The academic profile a form was shown and what it left; stored like
+    /// `UpdateSettings`.
+    EditAcademicProfile {
+        #[cfg_attr(feature = "ts", ts(type = "AcademicProfile"))]
+        shown: Value,
+        #[cfg_attr(feature = "ts", ts(type = "AcademicProfile"))]
+        edited: Value,
     },
     SelectTerm {
         term_id: String,
@@ -101,10 +103,10 @@ pub enum WorkspaceIntent {
         term_id: String,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        existing_id: Option<String>,
+        editing: Option<EditedRow>,
     },
     DeleteCourseBatch {
-        course_ids: Vec<String>,
+        courses: Vec<EditedRow>,
     },
     RemoveCatalogPlans {
         course_ids: Vec<String>,
@@ -133,10 +135,10 @@ pub enum WorkspaceIntent {
         term_id: String,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        existing_id: Option<String>,
+        editing: Option<EditedRow>,
     },
     DeleteEvent {
-        event_id: String,
+        event: EditedRow,
     },
     /// Copies every weekly event of `from_term_id` into `term_id`.
     CopyEvents {
@@ -148,17 +150,11 @@ pub enum WorkspaceIntent {
         draft: Value,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        existing_id: Option<String>,
+        editing: Option<EditedRow>,
     },
+    /// Deletes the exception as the editor opened on it.
     DeleteCalendarException {
-        exception_id: String,
-    },
-    SaveSubscription {
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        draft: Value,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        existing_id: Option<String>,
+        exception: EditedRow,
     },
     SetSubscription {
         subscription_kind: String,
@@ -168,8 +164,6 @@ pub enum WorkspaceIntent {
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
         url: Option<String>,
-        #[serde(default)]
-        reset_remote: bool,
     },
     DeleteSubscription {
         subscription_id: String,
@@ -179,7 +173,7 @@ pub enum WorkspaceIntent {
         draft: Value,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
-        existing_id: Option<String>,
+        editing: Option<EditedRow>,
     },
     /// Replaces an exam's personal date, time and room. A field that is
     /// empty or equals the published value follows the source.
@@ -227,15 +221,9 @@ pub enum WorkspaceIntent {
     DeleteScheduleOverride {
         override_id: String,
     },
-    SaveScheduledTask {
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        draft: Value,
-        #[serde(default)]
-        #[cfg_attr(feature = "ts", ts(optional))]
-        existing_id: Option<String>,
-    },
-    DeleteScheduledTask {
+    SetScheduledTaskEnabled {
         task_id: String,
+        enabled: bool,
     },
     RecordScheduledTaskRun {
         task_id: String,
@@ -247,6 +235,9 @@ pub enum WorkspaceIntent {
         course_id: String,
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
         draft: Value,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        editing: Option<EditedRow>,
     },
     SetAssignmentMark {
         assignment_id: String,
@@ -286,11 +277,27 @@ pub enum WorkspaceIntent {
     AnswerAnnouncement {
         id: String,
     },
-    /// The desktop window's close prompt remembered the user's choice.
-    SetCloseWindow {
-        #[cfg_attr(feature = "ts", ts(type = "\"ask\" | \"quit\" | \"background\""))]
-        action: String,
-    },
+}
+
+/// The row a form edits, as the form was opened on it. The save is refused
+/// when the row changed or was deleted since
+/// (`approach/workspace-revision-conflict`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EditedRow {
+    pub id: String,
+    pub version: String,
+}
+
+impl EditedRow {
+    /// `row` as Core reads it now, for a write Core decides itself.
+    pub(crate) fn current(row: &Value) -> Result<Self, DataError> {
+        Ok(Self {
+            id: string(row, "id")?.to_string(),
+            version: string(row, "editVersion")?.to_owned(),
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -312,11 +319,83 @@ pub struct CourseBatchChanges {
 pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     vec![
         WorkspaceCommit::decl(cfg),
-        WorkspaceMutation::decl(cfg),
         WorkspaceIntent::decl(cfg),
+        EditedRow::decl(cfg),
         CourseBatchChanges::decl(cfg),
         WorkspaceChange::decl(cfg),
     ]
+}
+
+/// What intents that agent tools share read (`DataStore::agent_write`).
+pub(crate) mod reads {
+    use crate::workspace_changes::WorkspaceChange::{self, *};
+
+    pub(crate) const EVENTS: &[WorkspaceChange] = &[Events];
+    pub(crate) const ASSIGNMENT_MARKS: &[WorkspaceChange] = &[Assignments];
+    /// Placing catalog offerings: the timetable a plan joins, the person's
+    /// study history and the catalog rows the eligibility rules read.
+    pub(crate) const CATALOG_PLANS: &[WorkspaceChange] =
+        &[Courses, Registrations, Finder, Calendar, Grades, Plans];
+}
+
+impl WorkspaceIntent {
+    /// The records the intent decides with, as the change names that feed
+    /// them (`WorkspaceQuery::reads`); only their fields are read for it
+    /// (`DataStore::workspace_write`). Settings, terms, the selected and
+    /// current term and the calendar always come along.
+    pub(crate) fn reads(&self) -> &'static [WorkspaceChange] {
+        use WorkspaceChange::*;
+        match self {
+            Self::UpdateSettings { .. }
+            | Self::SetPreferences { .. }
+            | Self::SetAdmissionYear { .. }
+            | Self::SetStudyProfile { .. }
+            | Self::SelectTerm { .. }
+            | Self::AddTerm { .. }
+            | Self::RemoveTerm { .. }
+            | Self::UndoCatalogCourses { .. }
+            | Self::MarkTimetableReviewed
+            | Self::AnswerAnnouncement { .. }
+            | Self::SetClassGroup { .. } => &[],
+            Self::EditAcademicProfile { .. } => &[],
+            Self::SaveCalendarException { .. }
+            | Self::DeleteCalendarException { .. }
+            | Self::SaveScheduleOverride { .. }
+            | Self::DeleteScheduleOverride { .. } => &[Calendar],
+            Self::SetCourseOnTimetable { .. } | Self::RecordLesson { .. } => &[Courses],
+            Self::SaveCourse { .. }
+            | Self::DeleteCourseBatch { .. }
+            | Self::RemoveCatalogPlans { .. }
+            | Self::EditCourseBatch { .. } => &[Courses, Plans],
+            Self::SaveIntensiveSchedule { .. } => &[Courses, Calendar],
+            Self::AddCatalogCourses { .. } => reads::CATALOG_PLANS,
+            Self::SaveEvent { .. } | Self::DeleteEvent { .. } | Self::CopyEvents { .. } => {
+                reads::EVENTS
+            }
+            Self::SetSubscription { .. } | Self::DeleteSubscription { .. } => &[Subscriptions],
+            Self::SetScheduledTaskEnabled { .. } | Self::RecordScheduledTaskRun { .. } => {
+                &[ScheduledTasks]
+            }
+            Self::SetAssignmentMark { .. } => reads::ASSIGNMENT_MARKS,
+            Self::MarkRecentSeen { .. } | Self::MarkAllRecentSeen => {
+                &[Courses, Materials, Assignments]
+            }
+            // A session or exam is found on the dated agenda.
+            Self::EditExam { .. }
+            | Self::MarkSession { .. }
+            | Self::LinkExam { .. }
+            | Self::RemoveExam { .. } => &[
+                Courses,
+                Registrations,
+                Finder,
+                Calendar,
+                Plans,
+                Events,
+                Subscriptions,
+                Exams,
+            ],
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -336,34 +415,29 @@ impl WorkspaceService {
         }
     }
 
-    /// The revision the next mutation is made against.
-    pub fn revision(&self) -> Result<String, DataError> {
-        self.store.intent_revision()
-    }
-
-    /// Applies `mutation` and returns what it changed, for a shell that
+    /// Applies `intent` and returns what it changed, for a shell that
     /// queries again what reads those changes.
-    pub fn mutate_commit(&self, mutation: WorkspaceMutation) -> Result<WorkspaceCommit, DataError> {
+    pub fn mutate_commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, DataError> {
         // The receipt and database change are one operation. A second caller
-        // can read the new database revision before this call returns; keep
-        // it from copying the preceding receipt or overwriting the new one.
+        // can see the new database state before this call returns; keep it
+        // from copying the preceding receipt or overwriting the new one.
         let mut receipt = self
             .catalog_undo
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut undo = receipt.clone();
-        let ((), revision, seq, tables) =
-            self.store
-                .workspace_write(&mutation.expected_revision, |write, current, school| {
-                    apply_intent(write, current, school, mutation.intent, &mut undo)
-                })?;
+        let reads = intent.reads();
+        let ((), seq, tables) = self.store.workspace_write(
+            crate::data::WorkspaceChangeSource::UserIntent,
+            reads,
+            |write, current, school| apply_intent(write, current, school, intent, &mut undo),
+        )?;
         // Only a committed add or undo changes what Undo reverses.
         *receipt = undo;
         Ok(WorkspaceCommit {
             changes: workspace_changes::changes_for(&tables)
                 .into_iter()
                 .collect(),
-            revision,
             seq,
         })
     }
@@ -377,10 +451,9 @@ pub(crate) fn save_event(
     current: &Value,
     draft: &Value,
     term_id: &str,
-    existing_id: Option<String>,
+    editing: Option<EditedRow>,
 ) -> Result<String, DataError> {
     validate_term(term_id)?;
-    let id = existing_id.unwrap_or_else(|| Uuid::now_v7().to_string());
     let mut row = Map::new();
     for key in ["title", "room", "days", "startTime", "endTime", "color"] {
         row.insert(key.into(), draft.get(key).cloned().unwrap_or(Value::Null));
@@ -407,14 +480,13 @@ pub(crate) fn save_event(
         "events",
         "personal_events",
         Value::Object(row),
-        Some(id.clone()),
+        editing,
         |row| {
             row.insert("kind".into(), Value::String("event".into()));
             row.insert("termId".into(), Value::String(term_id.into()));
             Ok(())
         },
-    )?;
-    Ok(id)
+    )
 }
 
 pub(crate) fn delete_event(
@@ -461,20 +533,28 @@ fn apply_intent(
     catalog_undo: &mut Option<CatalogAddReceipt>,
 ) -> Result<(), DataError> {
     match intent {
-        WorkspaceIntent::ReplaceSettings { mut settings } => {
-            require_object(&settings, "settings")?;
-            // The subscription poll clock is Core's, whatever the shell sends.
-            let owned = current
-                .pointer("/settings/subscriptionRefresh/lastCheckedAt")
-                .cloned();
-            if let Some(parent) = settings
-                .pointer_mut("/subscriptionRefresh")
-                .and_then(Value::as_object_mut)
-            {
-                match owned {
-                    Some(value) => parent.insert("lastCheckedAt".into(), value),
-                    None => parent.remove("lastCheckedAt"),
-                };
+        WorkspaceIntent::SetPreferences { changes } => {
+            let mut settings = current
+                .get("settings")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            for change in changes {
+                crate::data::apply_preferences(&mut settings, change.patch());
+            }
+            write.save_settings(&settings)
+        }
+        WorkspaceIntent::UpdateSettings { shown, edited } => {
+            let mut settings = current
+                .get("settings")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            if let Some(shown) = shown {
+                crate::data::apply_form_edit(&mut settings, &shown, &edited, "settings")?;
+            } else {
+                if !edited.is_object() {
+                    return Err("settings must be an object".into());
+                }
+                crate::data::apply_preferences(&mut settings, edited);
             }
             write.save_settings(&settings)
         }
@@ -495,19 +575,13 @@ fn apply_intent(
             );
             write.save_setting("academicProfile", &Value::Object(profile))
         }
-        WorkspaceIntent::EditAcademicCalendar {
-            academic_profile,
-            exceptions,
-        } => {
-            require_object(&academic_profile, "academic profile")?;
-            write.save_setting("academicProfile", &academic_profile)?;
-            replace_records(
-                write,
-                current,
-                "exceptions",
-                "calendar_exceptions",
-                exceptions,
-            )
+        WorkspaceIntent::EditAcademicProfile { shown, edited } => {
+            let mut profile = current
+                .get("academicProfile")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            crate::data::apply_form_edit(&mut profile, &shown, &edited, "academic profile")?;
+            write.save_setting("academicProfile", &profile)
         }
         WorkspaceIntent::SelectTerm { term_id } => {
             validate_term(&term_id)?;
@@ -518,10 +592,10 @@ fn apply_intent(
         WorkspaceIntent::SaveCourse {
             draft,
             term_id,
-            existing_id,
-        } => save_course(write, current, draft, term_id, existing_id),
-        WorkspaceIntent::DeleteCourseBatch { course_ids } => {
-            delete_course_batch(write, current, course_ids)
+            editing,
+        } => save_course(write, current, draft, term_id, editing),
+        WorkspaceIntent::DeleteCourseBatch { courses } => {
+            delete_course_batch(write, current, courses)
         }
         WorkspaceIntent::RemoveCatalogPlans {
             course_ids,
@@ -549,45 +623,30 @@ fn apply_intent(
         WorkspaceIntent::SaveEvent {
             draft,
             term_id,
-            existing_id,
-        } => save_event(write, current, &draft, &term_id, existing_id).map(|_| ()),
-        WorkspaceIntent::DeleteEvent { event_id } => delete_event(write, current, &event_id),
+            editing,
+        } => save_event(write, current, &draft, &term_id, editing).map(|_| ()),
+        WorkspaceIntent::DeleteEvent { event } => {
+            edited_row(current, "events", &event)?;
+            delete_event(write, current, &event.id)
+        }
         WorkspaceIntent::CopyEvents {
             from_term_id,
             term_id,
         } => copy_events(write, current, &from_term_id, &term_id),
-        WorkspaceIntent::SaveCalendarException { draft, existing_id } => {
-            save_calendar_exception(write, current, draft, existing_id)
+        WorkspaceIntent::SaveCalendarException { draft, editing } => {
+            save_calendar_exception(write, current, draft, editing)
         }
-        WorkspaceIntent::DeleteCalendarException { exception_id } => delete_visible(
-            write,
-            current,
-            "exceptions",
-            "calendar_exceptions",
-            &exception_id,
-        ),
-        WorkspaceIntent::SaveSubscription { draft, existing_id } => save_simple_record(
-            write,
-            current,
-            "subscriptions",
-            "subscriptions",
-            draft,
-            existing_id,
-            |_| Ok(()),
-        ),
+        WorkspaceIntent::DeleteCalendarException { exception } => {
+            edited_row(current, "exceptions", &exception)?;
+            write
+                .delete("calendar_exceptions", &exception.id, None)
+                .map(|_| ())
+        }
         WorkspaceIntent::SetSubscription {
             subscription_kind,
             enabled,
             url,
-            reset_remote,
-        } => set_subscription(
-            write,
-            current,
-            subscription_kind,
-            enabled,
-            url,
-            reset_remote,
-        ),
+        } => set_subscription(write, current, subscription_kind, enabled, url),
         WorkspaceIntent::DeleteSubscription { subscription_id } => delete_visible(
             write,
             current,
@@ -595,7 +654,7 @@ fn apply_intent(
             "subscriptions",
             &subscription_id,
         ),
-        WorkspaceIntent::SaveScheduleOverride { draft, existing_id } => {
+        WorkspaceIntent::SaveScheduleOverride { draft, editing } => {
             if draft["targetKind"] == "exam" {
                 return Err(DataError::InvalidInput(
                     "Use editExam or linkExam to change an exam.".into(),
@@ -607,9 +666,10 @@ fn apply_intent(
                 "scheduleOverrides",
                 "schedule_overrides",
                 draft,
-                existing_id,
+                editing,
                 |_| Ok(()),
             )
+            .map(|_| ())
         }
         WorkspaceIntent::EditExam {
             exam_key,
@@ -658,31 +718,20 @@ fn apply_intent(
             "schedule_overrides",
             &override_id,
         ),
-        WorkspaceIntent::SaveScheduledTask { draft, existing_id } => save_simple_record(
-            write,
-            current,
-            "scheduledTasks",
-            "scheduled_tasks",
-            draft,
-            existing_id,
-            |_| Ok(()),
-        ),
-        WorkspaceIntent::DeleteScheduledTask { task_id } => delete_visible(
-            write,
-            current,
-            "scheduledTasks",
-            "scheduled_tasks",
-            &task_id,
-        ),
+        WorkspaceIntent::SetScheduledTaskEnabled { task_id, enabled } => {
+            set_scheduled_task_enabled(write, current, &task_id, enabled)
+        }
         WorkspaceIntent::RecordScheduledTaskRun {
             task_id,
             occurrence_at,
             run_at,
             result,
         } => record_scheduled_task_run(write, current, &task_id, occurrence_at, run_at, result),
-        WorkspaceIntent::SaveIntensiveSchedule { course_id, draft } => {
-            save_intensive(write, current, &course_id, draft)
-        }
+        WorkspaceIntent::SaveIntensiveSchedule {
+            course_id,
+            draft,
+            editing,
+        } => save_intensive(write, current, &course_id, draft, editing),
         WorkspaceIntent::SetAssignmentMark {
             assignment_id,
             hidden,
@@ -739,14 +788,6 @@ fn apply_intent(
             }
             write.save_setting("classGroups", &groups)
         }
-        WorkspaceIntent::SetCloseWindow { action } => {
-            let mut settings = current
-                .get("settings")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            object_mut(&mut settings, "settings")?.insert("closeWindow".into(), action.into());
-            write.save_settings(&settings)
-        }
     }
 }
 
@@ -793,12 +834,10 @@ fn save_exam_override(
     key: &str,
     row: Option<Value>,
 ) -> Result<(), DataError> {
-    let existing = rows(current, "scheduleOverrides")?
-        .find(|row| {
-            row.get("deletedAt").is_none_or(Value::is_null)
-                && row.get("targetKey").and_then(Value::as_str) == Some(key)
-        })
-        .and_then(|row| object_string(row, "id"));
+    let existing = rows(current, "scheduleOverrides")?.find(|row| {
+        row.get("deletedAt").is_none_or(Value::is_null)
+            && row.get("targetKey").and_then(Value::as_str) == Some(key)
+    });
     // A correction the exam adopted from its renamed row moves to the
     // exam's own key.
     if existing.is_none() {
@@ -813,24 +852,25 @@ fn save_exam_override(
         }
     }
     match (row, existing) {
-        (Some(row), Some(id)) => save_simple_record(
+        (Some(row), Some(existing)) => save_simple_record(
             write,
             current,
             "scheduleOverrides",
             "schedule_overrides",
             row,
-            Some(id),
+            Some(EditedRow::current(existing)?),
             |_| Ok(()),
-        ),
+        )
+        .map(|_| ()),
         // Without an id the store reuses the key's deleted row, if any:
         // target keys are unique, tombstones included.
         (Some(row), None) => write.put("schedule_overrides", row, None).map(|_| ()),
-        (None, Some(id)) => delete_visible(
+        (None, Some(existing)) => delete_visible(
             write,
             current,
             "scheduleOverrides",
             "schedule_overrides",
-            &id,
+            string(existing, "id")?,
         ),
         (None, None) => Ok(()),
     }
@@ -845,6 +885,18 @@ fn rows<'a>(
         .and_then(Value::as_array)
         .map(|rows| rows.iter())
         .ok_or_else(|| format!("workspace {field} must be an array").into())
+}
+
+/// The row a form edits, still live. A target deleted since the form opened
+/// is a conflict, not a row to bring back.
+fn edited_row<'a>(
+    workspace: &'a Value,
+    field: &str,
+    editing: &EditedRow,
+) -> Result<&'a Value, DataError> {
+    visible_row(workspace, field, &editing.id)
+        .filter(|row| row["editVersion"].as_str() == Some(editing.version.as_str()))
+        .ok_or_else(|| DataError::conflict(format!("{field}/{} changed elsewhere", editing.id)))
 }
 
 fn visible_row<'a>(workspace: &'a Value, field: &str, id: &str) -> Option<&'a Value> {

@@ -20,6 +20,7 @@ import {
   type MountedApp,
   readRepoFile,
   schoolProfiles,
+  settingsAfter,
 } from "@tests/harness";
 import type {
   SchoolCredentialStatus,
@@ -1038,10 +1039,10 @@ const publishEdits: Apply = (intent, core) => {
   if (intent.kind === "setStudyProfile") {
     next.academicProfile.admissionYear = intent.admissionYear ?? undefined;
     next.academicProfile.studyEnrollments = intent.studyEnrollments;
-  } else if (intent.kind === "replaceSettings") {
-    next.settings = intent.settings as Workspace["settings"];
+  } else if (intent.kind === "updateSettings") {
+    next.settings = settingsAfter(next.settings, intent);
   } else return;
-  core.publish(next, `revision:${core.intents.length}`);
+  core.publish(next);
 };
 
 async function mountStudy(
@@ -1078,8 +1079,7 @@ const writes = (mounted: MountedApp) =>
     .commands("mutate_workspace")
     .filter(
       ({ args }) =>
-        (args.mutation as { intent: { kind: string } }).intent.kind ===
-        "setStudyProfile",
+        (args.intent as { kind: string }).kind === "setStudyProfile",
     ).length;
 
 /** Chooses once the editor is free again after the previous save. */
@@ -1099,7 +1099,7 @@ async function changeElsewhere(
 ): Promise<void> {
   const next = structuredClone(mounted.core.workspace);
   edit(next);
-  mounted.core.publish(next, `revision:elsewhere-${mounted.core.seq}`);
+  mounted.core.publish(next);
   const reads = () =>
     mounted.core
       .commands("schedule_query")
@@ -1387,15 +1387,8 @@ describe("Academic calendar profile", () => {
           return undefined;
         },
         apply: (intent, core) => {
-          if (intent.kind === "editAcademicCalendar") {
-            core.publish(
-              {
-                ...core.workspace,
-                academicProfile:
-                  intent.academicProfile as Workspace["academicProfile"],
-              },
-              `${core.revision}+saved`,
-            );
+          if (intent.kind === "editAcademicProfile") {
+            core.publish({ ...core.workspace, academicProfile: intent.edited });
           }
         },
       });
@@ -1494,17 +1487,14 @@ describe("Notification preferences", () => {
         if (command === "notify") return (sent.push(args), true);
       },
       apply: (intent, core) => {
-        if (intent.kind === "replaceSettings")
-          core.publish(
-            {
-              ...core.workspace,
-              settings: intent.settings as Workspace["settings"],
-            },
-            "revision:reminders",
-          );
+        if (intent.kind === "updateSettings")
+          core.publish({
+            ...core.workspace,
+            settings: settingsAfter(core.workspace.settings, intent),
+          });
       },
     });
-    const pane = settingsPane(app);
+    const pane = await wait(() => settingsPane(app!));
     // A persisted refusal must not disable reminders after the OS allows them.
     await wait(() =>
       expect(app!.core.workspace.settings.notifications.localPermission).toBe(

@@ -109,6 +109,7 @@ impl WorkspaceChange {
                 projected,
                 workspace,
                 records,
+                listed: &[],
             })
         }
         match self {
@@ -118,7 +119,14 @@ impl WorkspaceChange {
                 &["registrations"],
                 &["registrations", "registrationStates"],
             ),
-            Finder => fields(true, &["departments", "recommendedCourses"], &[]),
+            // No read model computes from the department and recommended
+            // lists; a `Records` query that names them loads them itself.
+            Finder => Some(Fields {
+                projected: true,
+                workspace: &[],
+                records: &[],
+                listed: &["departments", "recommendedCourses"],
+            }),
             // No calendar row feeds the course projection; quarter-start
             // days decide the current term.
             Calendar => fields(
@@ -163,8 +171,15 @@ pub(crate) fn loaded_fields(
 ) -> BTreeSet<&'static str> {
     let mut loaded = BTreeSet::new();
     for change in changes {
-        if change == Announcements {
-            loaded.insert("announcements");
+        // Read into `SchoolReads`, not a workspace field.
+        match change {
+            Announcements => {
+                loaded.insert("announcements");
+            }
+            Exams => {
+                loaded.insert("exams");
+            }
+            _ => {}
         }
         let Some(fields) = change.fields() else {
             continue;
@@ -183,6 +198,16 @@ pub(crate) fn loaded_fields(
     loaded
 }
 
+/// The field `name` names among those no query computes from
+/// (`Fields::listed`), for a `Records` query that loads it.
+pub(crate) fn listed(name: &str) -> Option<&'static str> {
+    WorkspaceChange::ALL
+        .into_iter()
+        .filter_map(WorkspaceChange::fields)
+        .flat_map(|fields| fields.listed.iter().copied())
+        .find(|field| *field == name)
+}
+
 /// The changes that feed any of `fields`; settings feed every field.
 pub(crate) fn feeding(fields: &[String]) -> Vec<WorkspaceChange> {
     WorkspaceChange::ALL
@@ -199,6 +224,7 @@ pub(crate) fn fed_fields(change: WorkspaceChange) -> Option<Vec<&'static str>> {
     change.fields().map(|fields| {
         let mut fed = fields.workspace.to_vec();
         fed.extend(fields.records);
+        fed.extend(fields.listed);
         if fields.projected {
             fed.extend(PROJECTED);
         }
@@ -213,6 +239,9 @@ struct Fields {
     projected: bool,
     workspace: &'static [&'static str],
     records: &'static [&'static str],
+    /// Fields the change alters that no query computes from: they are
+    /// fed (a `Records` query naming them reads again) but not loaded.
+    listed: &'static [&'static str],
 }
 
 const PROJECTED: &[&str] = &[
@@ -287,6 +316,12 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
 /// FTS5 keeps an index in shadow tables (`offerings_fts_data`, `_idx`,
 /// `_content`, `_docsize`, `_config`); the update hook reports those.
 fn entry(table: &str) -> Option<&'static (&'static str, &'static [WorkspaceChange], Owner)> {
+    // A written settings key (`settings/<key>`) is a change of `settings`.
+    let table = if table.starts_with("settings/") {
+        "settings"
+    } else {
+        table
+    };
     TABLES
         .iter()
         .find(|(name, _, _)| *name == table)

@@ -64,7 +64,6 @@ import app.isctcompanion.core.DeadlineGroups
 import app.isctcompanion.core.DeadlineItem
 import app.isctcompanion.design.DeadlineLink
 import app.isctcompanion.design.DeadlineRow
-import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
 import app.isctcompanion.design.PageSubtitle
 import app.isctcompanion.design.TabPage
@@ -75,7 +74,7 @@ import app.isctcompanion.shared.rememberNow
 import java.time.Instant
 import kotlinx.coroutines.launch
 
-/** 今日's 課題: what is left to do this quarter, in the groups of Core's task
+/** 今日's 課題: what is left to do across quarters, in the groups of Core's task
  * timeline (`AssignmentBoard.today`), as items of 今日's list. Swipe right
  * pins, swipe left hides; every assignment, submitted and hidden included,
  * sits behind すべて. */
@@ -92,9 +91,9 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
                 Text(t("common.assignments"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Theme.colors.ink)
             }
             Text(
-                t("assignments.quarterUnsubmittedOnly", "quarter" to Format.quarter(board.term)),
+                t("assignments.unsubmittedOnly"),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
-                modifier = Modifier.weight(1f).padding(bottom = 3.dp),
+                modifier = Modifier.weight(1f).padding(bottom = Theme.space2),
             )
             TextButton(onClick = openRecord) { Text(t("assignments.seeAll")) }
         }
@@ -254,7 +253,7 @@ fun AssignmentListScreen() {
     }
 }
 
-/** Every assignment of the quarter whatever its state (`AssignmentBoard.record`);
+/** Every assignment across quarters whatever its state (`AssignmentBoard.record`);
  * older past work stays folded, hidden work comes back from here. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -286,7 +285,7 @@ fun RecordScreen() {
                                 GroupCard {
                                     Text(
                                         t("assignments.showCountEarlier", "count" to record.pastEarlier.size), color = Theme.colors.accent,
-                                        modifier = Modifier.fillMaxWidth().clickable { unfolded = true }.padding(horizontal = Theme.rowX, vertical = 16.dp),
+                                        modifier = Modifier.fillMaxWidth().clickable { unfolded = true }.padding(horizontal = Theme.rowX, vertical = Theme.space8),
                                     )
                                 }
                             }

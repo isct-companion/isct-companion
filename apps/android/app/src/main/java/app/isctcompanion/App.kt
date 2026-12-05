@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
         app.scope.launch { model.start() }
         setContent {
             // The synced background theme; a change recomposes at once.
-            IsctTheme(model.records.settings.optString("theme").ifEmpty { "warm" }) {
+            IsctTheme(model.preferences?.theme ?: "warm") {
                 val reduced = remember { reducedMotion(this) }
                 CompositionLocalProvider(LocalModel provides model, LocalReducedMotion provides reduced) { RootView(widgetLink) { widgetLink = null } }
             }

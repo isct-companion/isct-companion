@@ -117,9 +117,9 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
             "locale": "en",
             "notifications": {
                 "classes": true,
-                "classLeadMinutes": 10,
+                "classLeadMinutes": crate::schedule::DEFAULT_CLASS_LEAD_MINUTES,
                 "exams": true,
-                "examLeadMinutes": 60,
+                "examLeadMinutes": crate::schedule::DEFAULT_EXAM_LEAD_MINUTES,
                 "quizzes": true,
                 "assignments": true,
                 "assignmentLeadMinutes": crate::schedule::DEFAULT_ASSIGNMENT_LEADS,
@@ -154,7 +154,6 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
         &mut workspace["settings"],
         json!({
             "restoreSchoolPage": false,
-            "schoolWebZoom": 1,
             "showGrades": false,
             "siteConsents": {"portal": false, "lms": false, "syllabus": false},
             "subscriptionRefresh": {"frequency": "daily", "allowCellular": false}

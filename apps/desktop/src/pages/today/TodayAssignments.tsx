@@ -2,7 +2,7 @@ import { DueChip } from "../../components/DueChip";
 import { assignmentRowStatus, submissionLabel } from "../../lib/academic";
 import { t } from "../../i18n";
 import { UiButton, Skeleton } from "../../components/ui";
-import { type Assignment, type TermId, type Workspace } from "../../lib/model";
+import { type Assignment, type Workspace } from "../../lib/model";
 import { AssignmentGroupList } from "../../components/assignments/AssignmentGroupList";
 import { type TaskView } from "../../platform/core-query";
 
@@ -10,7 +10,6 @@ const DUE_ROWS = 8;
 
 export function TodayAssignments({
   data,
-  term,
   taskView,
   tasksLoading,
   tasksReveal,
@@ -20,7 +19,6 @@ export function TodayAssignments({
   openAssignments,
 }: {
   data: Workspace;
-  term: TermId;
   taskView?: TaskView;
   tasksLoading: boolean;
   tasksReveal?: string;
@@ -29,9 +27,11 @@ export function TodayAssignments({
   hideAssignment: (assignmentId: string) => void;
   openAssignments?: () => void;
 }) {
-  const taskTerm = taskView?.byTerm[term];
+  const groups = taskView?.today;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
-  const pendingCount = taskTerm?.pendingIds.length ?? 0;
+  const assignmentCount = groups
+    ? Object.values(groups).reduce((count, ids) => count + ids.length, 0)
+    : 0;
   const row = (assignment: Assignment) => {
     const course = data.courses.find(
       (item) => item.id === assignment.courseId && !item.deletedAt,
@@ -79,11 +79,7 @@ export function TodayAssignments({
     >
       <header>
         <h2>{t("common.assignments")}</h2>
-        <span>
-          {pendingCount
-            ? t("today.countActive", { count: pendingCount })
-            : t("today.allClear")}
-        </span>
+        <span>{assignmentCount || t("today.allClear")}</span>
         {openAssignments && (
           <UiButton className="textButton" onClick={openAssignments}>
             {t("common.allAssignments")} →
@@ -95,7 +91,7 @@ export function TodayAssignments({
       ) : (
         <div className={`dueList${tasksReveal ? ` ${tasksReveal}` : ""}`}>
           <AssignmentGroupList
-            groups={taskTerm?.today}
+            groups={groups}
             assignments={byAssignment}
             row={row}
             thisWeekLimit={DUE_ROWS}

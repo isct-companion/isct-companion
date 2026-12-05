@@ -42,16 +42,16 @@ pub(super) fn save_course(
     current: &Value,
     draft: Value,
     term_id: String,
-    existing_id: Option<String>,
+    editing: Option<EditedRow>,
 ) -> Result<(), DataError> {
     validate_term(&term_id)?;
     let draft = require_object(&draft, "course draft")?;
-    let existing = existing_id
-        .as_deref()
-        .and_then(|id| visible_row(current, "courses", id));
-    let existing_rev = existing
-        .and_then(|row| row.get("rev"))
-        .and_then(Value::as_u64);
+    let existing = editing
+        .as_ref()
+        .map(|editing| edited_row(current, "courses", editing))
+        .transpose()?;
+    // A course from the catalog or the LMS is edited through its overlay
+    // row, whose edit version the course carries (`DataStore::view`).
     if let Some(existing) = existing
         .filter(|row| row.pointer("/source/provider").and_then(Value::as_str) != Some("manual"))
     {
@@ -98,7 +98,7 @@ pub(super) fn save_course(
         json!({"lecture":credits,"exercise":0,"lab":0}),
     );
     let course_id = string(&course, "id")?.to_string();
-    write.put("manual_courses", course, existing_rev)?;
+    write.put("manual_courses", course, None)?;
     let on_timetable = draft
         .get("onTimetable")
         .and_then(Value::as_bool)
@@ -119,15 +119,14 @@ pub(super) fn save_course(
 pub(super) fn delete_course_batch(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    course_ids: Vec<String>,
+    courses: Vec<EditedRow>,
 ) -> Result<(), DataError> {
-    let mut owned: Vec<_> = course_ids
-        .into_iter()
-        .filter(|id| {
-            visible_row(current, "courses", id)
-                .is_some_and(|course| course["source"]["provider"] == "manual")
-        })
-        .collect();
+    let mut owned = Vec::new();
+    for course in courses {
+        if edited_row(current, "courses", &course)?["source"]["provider"] == "manual" {
+            owned.push(course.id);
+        }
+    }
     owned.sort_unstable();
     owned.dedup();
     remove_course_plans(write, current, &owned)?;
@@ -262,7 +261,7 @@ pub(super) fn edit_course_batch(
 }
 
 /// One overlay row holds every personal change to a non-manual course. Each
-/// edit replaces only its own fields and keeps the others.
+/// edit replaces only its own fields after the caller checks the form baseline.
 pub(super) fn put_course_override<const N: usize>(
     write: &WorkspaceWrite<'_, '_>,
     course: &Value,
@@ -287,6 +286,8 @@ pub(super) fn put_course_override<const N: usize>(
         ),
     );
     overlay.insert("courseId".into(), Value::from(id));
+    let target = write.overlay_id("course_overrides", course)?;
+    overlay.insert("id".into(), target.into());
     write
         .put("course_overrides", Value::Object(overlay), None)
         .map(|_| ())

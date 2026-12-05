@@ -1,3 +1,4 @@
+import { editedRow } from "../../lib/workspace-intents";
 import { notify } from "../../components/notifications/notify";
 import { t } from "../../i18n";
 import { resolvedTeachingPeriods } from "../../lib/timetable-layout";
@@ -44,11 +45,12 @@ export function CourseEditors({
             (item) => item.courseId === intensiveCourse.id && !item.deletedAt,
           )}
           close={() => courseEditors.editIntensive(null)}
-          save={async (value) => {
+          save={async (value, editing) => {
             await academicIntentOrThrow({
               kind: "saveIntensiveSchedule",
               courseId: intensiveCourse.id,
               draft: value,
+              editing,
             });
             courseEditors.editIntensive(null);
             notify.info(t("app.intensiveDatesSaved"));
@@ -85,7 +87,7 @@ export function CourseEditors({
                 onTimetable: draft.onTimetable,
               },
               termId: editorCourse?.termId ?? courseEditor.term,
-              existingId: editorCourse?.id,
+              editing: editorCourse && editedRow(editorCourse),
             });
             courseEditors.editCourse(null);
             notify.info(
@@ -99,7 +101,7 @@ export function CourseEditors({
                     placement?.canDeleteCourse
                       ? {
                           kind: "deleteCourseBatch",
-                          courseIds: [editorCourse.id],
+                          courses: [editedRow(editorCourse)],
                         }
                       : {
                           kind: "removeCatalogPlans",
@@ -131,7 +133,7 @@ export function CourseEditors({
               kind: "saveEvent",
               draft,
               termId: eventEditor.term,
-              existingId: eventEditor.event?.id,
+              editing: eventEditor.event && editedRow(eventEditor.event),
             });
             courseEditors.editEvent(null);
             notify.info(t("app.eventSaved"));
@@ -141,7 +143,7 @@ export function CourseEditors({
               ? async () => {
                   await academicIntentOrThrow({
                     kind: "deleteEvent",
-                    eventId: eventEditor.event!.id,
+                    event: editedRow(eventEditor.event!),
                   });
                   courseEditors.editEvent(null);
                   notify.info(t("app.eventDeleted"));

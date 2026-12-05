@@ -53,7 +53,7 @@ UniFFI checks signatures when the library loads.
 | `core/DriveTokens.kt` | `NativeDriveTokens`: drive.appdata tokens from Google Identity's authorization API; Core owns every Drive request |
 | `CampusPrintService.kt` | The campus printer as a system print service: every app's print dialog lists it, the system renders the PDF, Core verifies the student ID and sends it over LPD |
 | `BackgroundWake.kt` | The WorkManager wake that runs Core's `backgroundWake` out of front |
-| `features/*` | 今日 (class stack, exams and the quarter's assignments) · 時間割 (week picker, session marks, quarter .ics) · 授業 (wide windows) · ウェブ · 設定 (school accounts with the OTP authenticator setup, notifications, study profile, data updates, backup, ウェブ, reset), course and assignment pages |
+| `features/*` | 今日 (class stack, exams and outstanding assignments) · 時間割 (week picker, session marks, quarter .ics) · 授業 (wide windows) · ウェブ · 設定 (school accounts with the OTP authenticator setup, notifications, study profile, data updates, backup, ウェブ, reset), course and assignment pages |
 | `features/map` | The campus map: a MapLibre `MapView` over OpenFreeMap's base map (OpenStreetMap data; no key, no Google Play services) drawing Core's map page. Core owns the page (`campusMapOpen`, `campusMapSend`, `campusMapSearch`, `campusMapClose`), as on iOS: what is selected (one way in by stable id for taps, marks, search and course rooms), which building and floor the visible part of the map brings into focus, the card and its maps links (always Google Maps on Android, which has no Apple Maps; Core ignores the `mapsApp` setting there) and where the camera goes. `FloorPainter.kt` paints each scene by role in theme colours (one GeoJSON source and style layer per role, line widths in metres, MapLibre's own symbol collision), reports the part of the map the controls leave visible and tells its own framings from the person's moves; `CampusMapScreen.kt` holds the one bottom panel that search, its results and the place card share, the level picker and the position button. `CampusMapSearch.kt`, `CampusMapCard.kt` and `CampusMapLevelPicker.kt` draw the controls, and `CampusMapLocation.kt` handles position permission and lookup. Opened full screen from a course's rooms, 今日's next class, or 今日's map button to browse; the blue dot is asked for when the person taps the position button. The browse button also opens the download screen on first use. The manual overview in `StackOverview.kt` draws the selected floor’s room plan at its height among the floor plates; the other floors fade, the picker switches floors in place, and tapping an exposed building footprint opens that building at street level. `yarn sdk:android` builds the SDK with the `campus-map` feature |
 | `res/drawable/campus_map_*.xml` | The map's 14 amenity and entrance icons, converted from the iOS SVGs and tinted where drawn; `amenityDrawable` names each by Core's amenity key |
 | `design/LmsContent.kt` | LMS text (`fromHtml`) and the material opener: Core downloads, a viewer app shows it through the `FileProvider` |
@@ -62,7 +62,7 @@ UniFFI checks signatures when the library loads.
 
 ## Differences from iOS
 
-- 今日's 課題 renders the quarter's one Core task timeline (`AssignmentBoard.today`),
+- 今日's 課題 renders the cross-quarter Core task timeline (`AssignmentBoard.today`),
   the same groups desktop shows; すべて opens the full record
   (`AssignmentBoard.record`) with submitted work and hidden rows to restore.
 - The campus printer is in every app's system print dialog

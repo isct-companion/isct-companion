@@ -13,6 +13,7 @@ import {
   offering,
   overviewFor,
   planItemFor,
+  emptyTaskView,
   planningWeekFor,
   lectureListFor,
   typeInto,
@@ -27,6 +28,7 @@ import {
   schoolProfiles,
   FINDER_READS,
   SCHEDULE_READS,
+  settingsAfter,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
 import { notify } from "@app/components/notifications/notify";
@@ -171,13 +173,7 @@ function shellQueries(): QueryTable {
       lectureListFor(core.workspace),
     planningWeek: (_query: unknown, core: FakeCore) =>
       planningWeekFor(core.workspace),
-    taskView: {
-      byTerm: {},
-      nearestByCourse: {},
-      deadlines: {},
-      states: {},
-      handInAvailability: {},
-    },
+    taskView: emptyTaskView(),
   };
 }
 
@@ -264,7 +260,7 @@ describe("shell navigation", () => {
       courses: [placedCourse],
       planItems: [planItemFor(placedCourse)],
     });
-    const options = shellOptions({ workspace, revision: "rev:redirect" });
+    const options = shellOptions({ workspace });
     app = await mountShell(options, { route: paths.timetable() });
     const { core, router } = app;
     await until(() =>
@@ -298,7 +294,6 @@ describe("shell navigation", () => {
         workspaceFixture({
           courses: [{ ...placedCourse, deletedAt: "2026-10-02T00:00:00Z" }],
         }),
-        "rev:redirect-2",
       );
       await storeModule.workspaceStore.reload();
     });
@@ -315,10 +310,9 @@ describe("shell navigation", () => {
     (
       window as unknown as Record<string, unknown>
     ).__ISCT_COMPANION_NATIVE_TARGET__ = "browser-preview";
-    app = await mountShell(
-      shellOptions({ workspace: workspaceFixture(), revision: "rev:platform" }),
-      { route: paths.settings("files") },
-    );
+    app = await mountShell(shellOptions({ workspace: workspaceFixture() }), {
+      route: paths.settings("files"),
+    });
     await until(() =>
       expect(window.location.hash).toBe(`#${paths.settings("accounts")}`),
     );
@@ -327,10 +321,9 @@ describe("shell navigation", () => {
 
   it("returns each page to where it was left when switching pages", async () => {
     const workspace = workspaceFixture({ courses: [placedCourse] });
-    app = await mountShell(
-      shellOptions({ workspace, revision: "rev:return" }),
-      { route: paths.lectures(placedCourse.id) },
-    );
+    app = await mountShell(shellOptions({ workspace }), {
+      route: paths.lectures(placedCourse.id),
+    });
     const { host } = app;
     await until(() =>
       expect(host.querySelector(".lecturesMain")).not.toBeNull(),
@@ -360,7 +353,6 @@ describe("shell navigation", () => {
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture(),
-        revision: "rev:retain-settings",
       }),
       { route: paths.settings("appearance") },
     );
@@ -394,7 +386,6 @@ describe("shell navigation", () => {
     app = await mountShell(
       shellOptions({
         workspace,
-        revision: "rev:retain-lectures",
         queries: {
           ...shellQueries(),
           lectureList: (_query: unknown, core: FakeCore) => ({
@@ -447,7 +438,6 @@ describe("shell navigation", () => {
           courses: [placedCourse],
           planItems: [planItemFor(placedCourse)],
         }),
-        revision: "rev:overlay",
       }),
       { route: paths.timetable() },
     );
@@ -511,7 +501,6 @@ describe("shell navigation", () => {
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
-        revision: "rev:blocker",
         handle: (command, args, core) => {
           if (command === "hide_school_web" && hide === "fail")
             throw new Error("Native hide failed");
@@ -584,7 +573,6 @@ describe("keyboard shortcuts", () => {
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
-        revision: "rev:keys",
       }),
       { route: paths.settings("appearance") },
     );
@@ -638,7 +626,6 @@ describe("native listener ordering", () => {
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
-        revision: "rev:ordering",
         handle: (command, args, core) => {
           if (
             command === "plugin:event|listen" &&
@@ -648,7 +635,7 @@ describe("native listener ordering", () => {
           return baseHandle(command, args, core);
         },
       }),
-      { route: paths.home() },
+      { route: paths.lectures(placedCourse.id) },
     );
     const { core } = app;
     await until(() =>
@@ -661,17 +648,17 @@ describe("native listener ordering", () => {
       ).toBe(true),
     );
 
+    expect(window.location.hash).toBe(`#${paths.lectures(placedCourse.id)}`);
+
     // Another writer commits before the subscription exists, so no event
     // will ever name it: only a read after registration can see it.
-    core.publish(core.workspace, "rev:ordering-2");
+    core.publish(workspaceFixture());
     await act(async () => {
       register();
       await registered;
     });
     await until(() =>
-      expect(storeModule.workspaceStore.getState().revision).toBe(
-        "rev:ordering-2",
-      ),
+      expect(window.location.hash).toBe(`#${paths.lectures()}`),
     );
   }, 20_000);
 
@@ -687,7 +674,6 @@ describe("native listener ordering", () => {
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture({ courses: [placedCourse] }),
-        revision: "rev:changed",
         finder: emptyFinder,
         queries: {
           ...shellQueries(),
@@ -730,7 +716,6 @@ describe("web-page residency", () => {
           courses: [course],
           planItems: [planItemFor(course)],
         }),
-        revision: "rev:resident",
         queries: { ...shellQueries(), courseDetail: { lmsUrl: url } },
       }),
       { route: paths.timetable() },
@@ -808,7 +793,6 @@ describe("store failures", () => {
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture(),
-        revision: "rev:error",
         handle: (command, args, core) => {
           if (command === "mutate_workspace") throw new Error("Disk is full");
           return baseHandle(command, args, core);
@@ -886,7 +870,6 @@ describe("store failures", () => {
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture(),
-        revision: "rev:announcements",
         queries: {
           ...shellQueries(),
           announcements: () => feed,
@@ -896,7 +879,7 @@ describe("store failures", () => {
     );
     const { core } = app;
     const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-    const answers = () => core.mutations.map((entry) => entry.intent);
+    const answers = () => core.intents;
     const publishFeed = async (next: typeof feed) => {
       feed = next;
       await act(async () => {
@@ -929,7 +912,7 @@ describe("store failures", () => {
       expect(dialog()).not.toBe(firstDialog);
       return dialog()!;
     });
-    expect(core.mutations).toEqual([]);
+    expect(core.intents).toEqual([]);
 
     await click(
       [...secondDialog.querySelectorAll("button")].find(
@@ -963,16 +946,12 @@ describe("Chinese UI", () => {
     app = await mountShell(
       shellOptions({
         workspace,
-        revision: "rev:zh",
         apply: (intent, core) => {
-          if (intent.kind === "replaceSettings")
-            core.publish(
-              {
-                ...core.workspace,
-                settings: intent.settings as Workspace["settings"],
-              },
-              `${core.revision}+`,
-            );
+          if (intent.kind === "updateSettings")
+            core.publish({
+              ...core.workspace,
+              settings: settingsAfter(core.workspace.settings, intent),
+            });
         },
       }),
       { route: paths.settings("appearance") },
@@ -1098,15 +1077,20 @@ function finderAnswer(request: Record<string, unknown>): FinderPage {
   return { ...emptyFinder(request), keys };
 }
 
-function scheduleAnswer(kind: string, value: unknown, revision: string) {
-  return { revision, values: [{ kind, value }], reads: SCHEDULE_READS, seq: 0 };
+function scheduleAnswer(kind: string, value: unknown) {
+  return {
+    values: [{ kind, value }],
+    reads: SCHEDULE_READS,
+    seq: 0,
+    // Core's digest of the value; the content itself stands in.
+    hashes: [JSON.stringify(value)],
+  };
 }
 
 describe("schedule query caches", () => {
   it("reads every view again when the store reloads", async () => {
     const core = installFakeCore({
       workspace: workspaceFixture({ courses: [placedCourse] }),
-      revision: "rev:content-1",
       queries: {
         workspaceOverview: (_q: unknown, live: FakeCore) =>
           overviewFor(live.workspace, { term: "cache-revision" }),
@@ -1121,10 +1105,7 @@ describe("schedule query caches", () => {
     );
 
     await act(async () => {
-      core.publish(
-        workspaceFixture({ courses: [clashingCourse] }),
-        "rev:content-2",
-      );
+      core.publish(workspaceFixture({ courses: [clashingCourse] }));
       await storeModule.workspaceStore.reload();
     });
     await until(() =>
@@ -1139,7 +1120,6 @@ describe("schedule query caches", () => {
     });
     installFakeCore({
       workspace: workspaceFixture({ courses: [placedCourse] }),
-      revision: "rev:switch-quarter",
       handle: (command, args, live) => {
         if (command !== "schedule_query") return undefined;
         const term = (args.queries as { term: string }[])[0].term;
@@ -1147,7 +1127,6 @@ describe("schedule query caches", () => {
           scheduleAnswer(
             "workspaceOverview",
             overviewFor(live.workspace, { term }),
-            "rev:switch-quarter",
           );
         return term === "slow-quarter" ? gate.then(answer) : answer();
       },
@@ -1184,7 +1163,6 @@ describe("schedule query caches", () => {
     let failed = false;
     installFakeCore({
       workspace: workspaceFixture({ courses: [placedCourse] }),
-      revision: "rev:retry-hook",
       handle: (command, args, live) => {
         if (command === "schedule_query") {
           const term = (args.queries as { term?: string }[])[0]?.term;
@@ -1196,7 +1174,6 @@ describe("schedule query caches", () => {
             return scheduleAnswer(
               "workspaceOverview",
               overviewFor(live.workspace, { term: "retry-quarter" }),
-              "rev:retry-hook",
             );
         }
         return undefined;
@@ -1221,7 +1198,6 @@ describe("the finder owner", () => {
     });
     installFakeCore({
       workspace: workspaceFixture(),
-      revision: "rev:finder-latest",
       handle: (command, args) => {
         if (command !== "finder_query") return undefined;
         const request = args.request as Record<string, unknown>;
@@ -1248,7 +1224,6 @@ describe("the finder owner", () => {
   it("feeds each action the keys Core returned for the previous one, starting from a replaced set", async () => {
     installFakeCore({
       workspace: workspaceFixture(),
-      revision: "rev:queue-rapid",
       handle: (command, args) => {
         if (command === "finder_query")
           return finderAnswer(args.request as Record<string, unknown>);
@@ -1276,7 +1251,6 @@ describe("the finder owner", () => {
     });
     const core = installFakeCore({
       workspace: workspaceFixture(),
-      revision: "rev:queue-term",
       handle: (command, args) => {
         if (command === "finder_query") {
           const incoming = args.request as Record<string, unknown>;
@@ -1333,14 +1307,11 @@ describe("First school connection", () => {
     const options = shellOptions({
       workspace,
       apply: (intent, core) => {
-        if (intent.kind === "replaceSettings")
-          core.publish(
-            {
-              ...core.workspace,
-              settings: intent.settings as Workspace["settings"],
-            },
-            "revision:welcome-language",
-          );
+        if (intent.kind === "updateSettings")
+          core.publish({
+            ...core.workspace,
+            settings: settingsAfter(core.workspace.settings, intent),
+          });
       },
     });
     app = await mountShell(options, { route: paths.home(), guide: true });

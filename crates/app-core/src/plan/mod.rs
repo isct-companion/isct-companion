@@ -27,6 +27,7 @@ mod planner;
 mod runner;
 mod school;
 mod snapshot;
+pub(crate) use snapshot::failure_reason;
 
 pub(crate) use duties::Duty;
 #[cfg(feature = "agent")]

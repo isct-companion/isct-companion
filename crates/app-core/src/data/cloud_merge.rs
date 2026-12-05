@@ -14,6 +14,12 @@ fn time(row: &Value) -> Option<chrono::DateTime<chrono::FixedOffset>> {
         .max()
 }
 
+fn canonical_payload(row: &Value) -> String {
+    let mut sorted = row.clone();
+    sorted.sort_all_objects();
+    sorted.to_string()
+}
+
 pub(crate) fn compare(a: &Value, b: &Value) -> Ordering {
     // Revisions advance from the imported record, so a subsequent edit still
     // wins if the device clock moved backwards. Concurrent equal revisions
@@ -31,7 +37,13 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Ordering {
         })
         // Malformed/legacy clocks can collide even on one device. A canonical
         // payload tie-break keeps the operation commutative in that case too.
-        .then_with(|| a.to_string().cmp(&b.to_string()))
+        .then_with(|| {
+            if a == b {
+                Ordering::Equal
+            } else {
+                canonical_payload(a).cmp(&canonical_payload(b))
+            }
+        })
 }
 
 pub(super) fn document_rows<'a>(doc: &'a Value, table: &str) -> &'a [Value] {
@@ -56,6 +68,11 @@ fn rows(a: &Value, b: &Value, table: &str, key: &str) -> Value {
     Value::Array(records.into_values().collect())
 }
 
+pub(super) fn same_content(left: &Value, right: &Value) -> bool {
+    super::records::content_value(left) == super::records::content_value(right)
+        && left.get("deletedAt") == right.get("deletedAt")
+}
+
 /// The content fingerprint of a document. Only records count: the export time
 /// of two otherwise equal snapshots must not make them different versions.
 pub(crate) fn version(document: &Value) -> Result<String, DataError> {
@@ -78,11 +95,8 @@ pub(crate) fn merge(a: &Value, b: &Value) -> Value {
         settings.retain(|row| {
             row["key"]
                 .as_str()
-                .is_some_and(|key| crate::data::USER_BACKUP_SETTINGS.contains(&key))
+                .is_some_and(crate::data::is_backup_setting)
         });
-        for setting in settings {
-            sanitize_setting(setting);
-        }
     }
     tables.insert("settings".into(), settings);
     let exported_at = [&a["exportedAt"], &b["exportedAt"]]
@@ -91,44 +105,6 @@ pub(crate) fn merge(a: &Value, b: &Value) -> Value {
         .cloned()
         .unwrap_or(Value::Null);
     crate::data::backup_document(exported_at, Value::Object(tables))
-}
-
-pub(crate) fn sanitize_setting(row: &mut Value) {
-    if row["key"] == "userPreferences" {
-        if let Some(value) = row["value"].as_object_mut() {
-            value.retain(|key, _| {
-                matches!(
-                    key.as_str(),
-                    "departmentId"
-                        | "notifications"
-                        | "customization"
-                        | "theme"
-                        | "campusMapRoomView"
-                )
-            });
-            if let Some(notifications) = value
-                .get_mut("notifications")
-                .and_then(Value::as_object_mut)
-            {
-                notifications.retain(|key, _| {
-                    matches!(
-                        key.as_str(),
-                        "classes"
-                            | "exams"
-                            | "quizzes"
-                            | "assignments"
-                            | "classLeadMinutes"
-                            | "examLeadMinutes"
-                            | "assignmentLeadMinutes"
-                    )
-                });
-            }
-        }
-        // Settings carry their content hash separately from their clocks.
-        if let Ok(hash) = crate::data::versioned::content_hash(&row["value"]) {
-            row["hash"] = Value::String(hash);
-        }
-    }
 }
 
 #[cfg(test)]

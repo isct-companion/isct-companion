@@ -83,7 +83,6 @@ fun GuideTip(id: String, title: String, text: String? = null, modifier: Modifier
                 .padding(start = Theme.space8),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The whole hint wraps, as iOS's and desktop's popovers show it.
             Text(
                 t(title), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink,
                 modifier = Modifier.weight(1f).padding(vertical = Theme.space6),

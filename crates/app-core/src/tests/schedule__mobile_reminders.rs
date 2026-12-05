@@ -88,9 +88,14 @@ fn pending(item: &NotificationItem) -> PendingReminder {
     }
 }
 
+/// A workspace with one assignment and only assignment reminders on; it has
+/// no term, so class and exam reminders have nothing to read.
 fn report(due: &str) -> Value {
     json!({
-        "settings": {"notifications": {"assignments": true, "assignmentLeadMinutes": [60]}},
+        "settings": {"notifications": {
+            "classes": false, "exams": false, "quizzes": false,
+            "assignments": true, "assignmentLeadMinutes": [60]
+        }},
         "assignments": [{"id": "report", "title": "Report", "dueAt": due}],
     })
 }

@@ -504,18 +504,10 @@ impl ReferenceReader {
         let Some((kind, scope)) = parse_key(&lease.key.key) else {
             return KeyEnd::failed("unsupported", index_url);
         };
-        let read = match scope {
-            FileScope::AcademicYear(year) | FileScope::AdmissionYear(year) => {
-                self.read_kind(lease, &kind, scope, year, &index_url, probes)
-                    .await
-            }
-            #[cfg(feature = "campus-map")]
-            FileScope::Campus => {
-                self.read_public(lease, &kind, scope, &index_url, probes)
-                    .await
-            }
-        };
-        match read {
+        match self
+            .read_scope(lease, &kind, scope, &index_url, probes)
+            .await
+        {
             Ok(Read::Current(value)) => KeyEnd::Done {
                 changed: value["changed"]
                     .as_u64()
@@ -531,90 +523,10 @@ impl ReferenceReader {
         }
     }
 
-    /// Reads the file, then records its metadata on the subscription row the
-    /// Settings view shows. A concurrent user edit of that row wins.
-    async fn read_kind(
-        &self,
-        lease: &Lease,
-        kind: &str,
-        scope: FileScope,
-        year: i32,
-        index_url: &str,
-        probes: &IndexProbes,
-    ) -> Result<Read, ReferenceError> {
-        let writer = lease.writer();
-        let store = writer.store().clone();
-        let workspace = store.load_fields(&["subscriptions"])?;
-        let existing = subscription_row(&workspace, kind);
-        let stored = store.write(None, |transaction| {
-            StoredFile::read(transaction, &lease.key, kind, scope)
-        })?;
-        let mut row = existing.cloned().unwrap_or_else(|| {
-            json!({
-                "id":format!("subscription:public:{kind}"),"kind":kind,"enabled":true
-            })
-        });
-        let revision = row["rev"].as_u64().unwrap_or(0);
-        row["url"] = json!(index_url);
-        // Validators live in `dataset_state`.
-        if let Some(object) = row.as_object_mut() {
-            object.remove("indexHash");
-            object.remove("remoteHash");
-        }
-        let result = self
-            .read_file(lease, kind, scope, index_url, probes, &stored)
-            .await;
-        if lease.is_cancelled() {
-            return Err(ReferenceError::Cancelled);
-        }
-        let result = match result {
-            // A held version changes nothing the Settings view shows.
-            Ok(Read::Held) => return Ok(Read::Held),
-            Err(ReferenceError::Superseded) => return Err(ReferenceError::Superseded),
-            Ok(Read::Current(value)) => {
-                row["year"] = json!(year);
-                for key in ["dataUrl", "sourceTs"] {
-                    if let Some(value) = value.get(key) {
-                        row[key] = value.clone();
-                    }
-                }
-                row["fetchedAt"] = json!((self.clock)().to_rfc3339());
-                row["lastError"] = Value::Null;
-                Ok(Read::Current(value))
-            }
-            Err(error) => {
-                row["lastError"] = json!(error.to_string());
-                Err(error)
-            }
-        };
-        let Some(_gate) = writer.enter() else {
-            return Err(ReferenceError::Superseded);
-        };
-        let latest = store
-            .user_rows("subscriptions")?
-            .into_iter()
-            .find(|current| current["id"] == row["id"]);
-        if latest
-            .as_ref()
-            .is_none_or(|current| current["rev"].as_u64().unwrap_or(0) == revision)
-        {
-            store.put_user_record_checked(
-                "subscriptions",
-                row,
-                WorkspaceChangeSource::ReferencePull,
-                Some(revision),
-            )?;
-        }
-        if result.is_ok() {
-            store.record_reference_poll()?;
-        }
-        result
-    }
-
-    /// Reads a file no subscription row describes (the campus map): only
-    /// the file and its freshness.
-    #[cfg(feature = "campus-map")]
-    async fn read_public(
+    /// Reads one key's file. Its freshness, validator and failures are the
+    /// sync engine's (`dataset_state`); the person's subscription row only
+    /// says whether the kind is on (slotledger xwza19).
+    async fn read_scope(
         &self,
         lease: &Lease,
         kind: &str,
@@ -712,6 +624,7 @@ impl ReferenceReader {
             index_hash,
             file_hash: fetched.remote_hash.clone(),
             rows: validator.as_ref().map_or(0, |validator| validator.rows),
+            data_url: fetched.data_url.clone(),
         };
         let Some(payload) = fetched.value.as_ref() else {
             // Only the index changed; the stored file is still current.
@@ -811,33 +724,45 @@ enum Read {
 
 /// What a stored reference file was checked against, kept as its
 /// `dataset_state.validator`: the index it came from, that index's hash,
-/// the file's own hash and how many rows the file had.
+/// the file's own hash, how many rows the file had and the file's URL.
 #[derive(Clone, Debug, PartialEq)]
 struct Validator {
     index_url: String,
     index_hash: String,
     file_hash: String,
     rows: usize,
+    data_url: String,
 }
 
 impl Validator {
     fn encode(&self) -> String {
         format!(
-            "{}:{}:{}@{}",
-            self.index_hash, self.file_hash, self.rows, self.index_url
+            "{}:{}:{}@{} {}",
+            self.index_hash, self.file_hash, self.rows, self.index_url, self.data_url
         )
     }
 
     fn parse(raw: &str) -> Option<Self> {
-        let (hashes, index_url) = raw.split_once('@')?;
+        let (hashes, urls) = raw.split_once('@')?;
+        let (index_url, data_url) = urls.split_once(' ')?;
         let mut parts = hashes.splitn(3, ':');
         Some(Self {
             index_hash: parts.next()?.into(),
             file_hash: parts.next()?.into(),
             rows: parts.next()?.parse().ok()?,
             index_url: index_url.into(),
+            data_url: data_url.into(),
         })
     }
+}
+
+/// The file a reference key was last read from, for the Settings view's
+/// link (`DataStore::freshness_from`).
+pub(crate) fn source_of(state: &KeyState) -> Option<String> {
+    (state.dataset == Dataset::Reference.name())
+        .then(|| state.validator.as_deref().and_then(Validator::parse))
+        .flatten()
+        .map(|validator| validator.data_url)
 }
 
 /// What is stored for one reference key when a read starts.
@@ -959,24 +884,28 @@ pub(crate) fn academic_year(workspace: &Value) -> Option<i32> {
 }
 
 /// The settings view uses the same year selection as every reference refresh.
+/// How the kind's file was last read is the sync engine's freshness of its
+/// key; the subscription row says only whether it is on and where from.
 pub(crate) fn subscription_views(workspace: &Value) -> Value {
     let mut views = serde_json::Map::new();
     for kind in REFERENCE_KINDS {
         let row = subscription_row(workspace, kind);
         let year = subscription_year(workspace, kind);
         let enabled = row.and_then(|row| row["enabled"].as_bool()).unwrap_or(true);
+        let fresh = year.and_then(|year| {
+            workspace["freshness"].get(format!("{}/{kind}/{year}", Dataset::Reference.name()))
+        });
         let state = if !enabled {
             json!({"state":"off"})
         } else if year.is_none() {
             json!({"state":"no-year"})
-        } else if let Some(error) = row
-            .and_then(|row| row["lastError"].as_str())
+        } else if let Some(error) = fresh
+            .and_then(|fresh| fresh["lastError"].as_str())
             .filter(|s| !s.is_empty())
         {
-            json!({"state":"error", "message":error})
-        } else if let Some(fetched) = row
-            .filter(|row| row["year"].as_i64() == year.map(i64::from))
-            .and_then(|row| row["fetchedAt"].as_str())
+            json!({"state":"error", "reason":crate::plan::failure_reason(error)})
+        } else if let Some(fetched) = fresh
+            .and_then(|fresh| fresh["fetchedAt"].as_str())
             .filter(|raw| timestamp(Some(raw)).is_some())
         {
             json!({"state":"current", "fetchedAt":fetched})
@@ -987,7 +916,8 @@ pub(crate) fn subscription_views(workspace: &Value) -> Value {
             .and_then(|row| row["url"].as_str())
             .filter(|url| url.starts_with("https://"))
             .unwrap_or(PUBLIC_INDEX);
-        views.insert(kind.into(), json!({"year":year,"enabled":enabled,"state":state,"url":url,"dataUrl":row.and_then(|row|row.get("dataUrl"))}));
+        let data_url = fresh.and_then(|fresh| fresh.get("source")).cloned();
+        views.insert(kind.into(), json!({"year":year,"enabled":enabled,"state":state,"url":url,"dataUrl":data_url}));
     }
     Value::Object(views)
 }

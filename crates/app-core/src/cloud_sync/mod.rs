@@ -48,6 +48,19 @@ pub struct ProviderState {
     pub error: Option<String>,
     #[serde(default)]
     pub synced_version: Option<String>,
+    /// Set while the provider's copy is in a newer build's backup format: it
+    /// neither reads nor uploads until this app is updated, and its next
+    /// successful sync clears it.
+    #[serde(default)]
+    pub blocked: Option<FormatMismatch>,
+}
+
+/// A cloud copy's backup format and the one this build reads and writes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatMismatch {
+    pub found: u64,
+    pub supported: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,6 +129,14 @@ pub enum CloudSyncError {
     Storage(String),
     #[error("{0}")]
     Compatibility(String),
+    /// A newer build wrote the cloud copy. Retrying cannot help, so the
+    /// provider waits until this app is updated (`ProviderState::blocked`).
+    #[error("The cloud copy was saved by a newer version of the app (backup format {}; this one uses {}). Update the app to sync.", .0.found, .0.supported)]
+    NewerFormat(FormatMismatch),
+    /// An older build wrote the cloud copy; the sync replaces it at once
+    /// (`CloudWorkspaceFile::outdated`). Never left as a result.
+    #[error("The cloud copy was written by an older version of the app.")]
+    OlderFormat,
     #[error("{0}")]
     Transport(String),
     #[error("{0}")]
@@ -729,7 +750,11 @@ impl CloudSync {
                     .state()?
                     .providers
                     .into_iter()
-                    .filter(|provider| provider.enabled && !cooling.contains(&provider.provider))
+                    .filter(|provider| {
+                        provider.enabled
+                            && (job.manual || provider.blocked.is_none())
+                            && !cooling.contains(&provider.provider)
+                    })
                     .collect::<Vec<_>>();
                 for provider in providers {
                     if let Ok(Some(remote)) = self
@@ -866,6 +891,11 @@ impl CloudSync {
             else {
                 return false;
             };
+            // A newer build's copy waits for an update; only a sync the
+            // person starts reads it again.
+            if provider.blocked.is_some() {
+                return job.manual;
+            }
             job.task.direction == Direction::Pull
                 || job.manual
                 || delivery.attempts > 0
@@ -906,6 +936,12 @@ impl CloudSync {
                     delivery.error = None;
                     delivery.retry_at = 0;
                 }
+                // Answered: a retry cannot help, so the provider waits for
+                // the app to be updated (`blocked`).
+                Err(error @ CloudSyncError::NewerFormat(_)) => {
+                    delivery.status = DeliveryStatus::Completed;
+                    delivery.error = Some(error.to_string());
+                }
                 Err(error) => {
                     delivery.status = DeliveryStatus::Pending;
                     delivery.error = Some(error.to_string());
@@ -928,6 +964,7 @@ impl CloudSync {
                         journal.uploaded_at.insert(provider, now.clone());
                     }
                     provider_state.error = None;
+                    provider_state.blocked = None;
                     provider_state.last_synced_at = Some(now);
                     provider_state.synced_version = Some(version(&document)?);
                     journal
@@ -937,7 +974,12 @@ impl CloudSync {
                     journal.state.versions.extend(versions);
                 }
                 Err(CloudSyncError::Stopped) => {}
-                Err(error) => provider_state.error = Some(error.to_string()),
+                Err(error) => {
+                    if let CloudSyncError::NewerFormat(mismatch) = error {
+                        provider_state.blocked = Some(mismatch);
+                    }
+                    provider_state.error = Some(error.to_string());
+                }
             }
             Ok(())
         })
@@ -949,14 +991,20 @@ impl CloudSync {
         job: &Job,
         provider: CloudProvider,
     ) -> Result<Option<(Value, Vec<CloudVersion>)>, CloudSyncError> {
-        let remote = self
+        // An older build's copy is replaced at once by this device's data,
+        // which counts as current, whichever way the job was going.
+        let (remote, outdated) = match self
             .remote(
                 services.transport.read_workspace(provider),
                 CloudSyncError::Interrupted,
             )
-            .await?;
+            .await
+        {
+            Err(CloudSyncError::OlderFormat) => (None, true),
+            read => (read?, false),
+        };
         // A pull that finds nothing names no workspace.
-        if job.task.direction == Direction::Pull && remote.is_none() {
+        if job.task.direction == Direction::Pull && remote.is_none() && !outdated {
             return if job.manual {
                 Err(CloudSyncError::Transport(
                     "No cloud copy exists yet.".into(),
@@ -965,13 +1013,18 @@ impl CloudSync {
                 Ok(None)
             };
         }
-        let document = if job.task.direction == Direction::Upload {
+        let document = if job.task.direction == Direction::Upload || outdated {
+            let source = if outdated {
+                snapshot(&services.backup).await?
+            } else {
+                job.document.clone()
+            };
             let backup = services.backup.clone();
             let device = blocking(move || backup.device_id().map_err(backup_storage)).await?;
             self.remote(
                 services
                     .transport
-                    .merge_and_push(provider, &job.document, &device),
+                    .merge_and_push(provider, &source, &device),
                 CloudSyncError::Interrupted,
             )
             .await?
@@ -1051,6 +1104,14 @@ impl CloudSync {
             .journal
             .read(|journal| journal.pending_apply.clone())?;
         if let Some(document) = pending {
+            // An older build queued it in its own format. This device's data
+            // counts as current, and the next upload replaces that copy.
+            if document["schemaVersion"].as_u64() != Some(crate::data::BACKUP_SCHEMA_VERSION) {
+                return self.0.journal.change(|journal| {
+                    journal.pending_apply = None;
+                    Ok(())
+                });
+            }
             let backup = services.backup.clone();
             blocking(move || backup.apply(&document, source).map_err(backup_storage)).await?;
             self.0.journal.change(|journal| {
@@ -1144,6 +1205,9 @@ fn queue_due(
             else {
                 continue;
             };
+            if provider.blocked.is_some() && !job.manual {
+                continue;
+            }
             if delivery.retry_at > now.timestamp() {
                 if let Some(at) = chrono::DateTime::from_timestamp(delivery.retry_at, 0) {
                     consider(at);

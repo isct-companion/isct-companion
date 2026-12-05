@@ -9,7 +9,6 @@ use std::sync::{Arc, PoisonError, RwLock};
 pub enum WorkspaceChangeSource {
     UserIntent,
     ReferencePull,
-    ReferencePoll,
     SchoolPull,
     Scheduler,
     Mcp,
@@ -24,7 +23,7 @@ impl WorkspaceChangeSource {
     pub(super) fn actor(self) -> &'static str {
         match self {
             Self::UserIntent => "workspace",
-            Self::ReferencePull | Self::ReferencePoll => "pull-coordinator",
+            Self::ReferencePull => "pull-coordinator",
             Self::SchoolPull => "school",
             Self::Scheduler => "scheduler",
             Self::Mcp => "mcp",
@@ -38,18 +37,11 @@ impl WorkspaceChangeSource {
 /// publish the change and schedule cloud capture, so no caller of the store
 /// has to remember either.
 pub(crate) trait CommitObserver: Send + Sync {
-    /// After the commit, outside the transaction. `revision` is the
-    /// user-intent revision when the write was a workspace intent. `tables`
+    /// After the commit, outside the transaction. `tables`
     /// are the tables the transaction inserted into, updated or deleted from
     /// (collected with SQLite's update hook on the write connection),
     /// unqualified names, sorted, never empty.
-    fn committed(
-        &self,
-        source: WorkspaceChangeSource,
-        revision: Option<String>,
-        seq: u64,
-        tables: &BTreeSet<String>,
-    );
+    fn committed(&self, source: WorkspaceChangeSource, seq: u64, tables: &BTreeSet<String>);
 
     /// After a commit that changed one year's catalog: its offerings or the
     /// official search form's choices. `version` is the store's catalog
@@ -72,7 +64,6 @@ impl Observer {
     pub(super) fn committed(
         &self,
         source: WorkspaceChangeSource,
-        revision: Option<String>,
         seq: u64,
         tables: &BTreeSet<String>,
     ) {
@@ -85,7 +76,7 @@ impl Observer {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         if let Some(observer) = observer {
-            observer.committed(source, revision, seq, tables);
+            observer.committed(source, seq, tables);
         }
     }
 

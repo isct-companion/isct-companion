@@ -3,7 +3,7 @@
 //! prompt, which can remember the answer as the `closeWindow` device
 //! preference.
 use crate::{core_ports, native_text};
-use app_core::workspace::{WorkspaceIntent, WorkspaceMutation};
+use app_core::workspace::WorkspaceIntent;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
@@ -55,13 +55,9 @@ pub(crate) fn answered(app: &AppHandle, action: Option<CloseAction>, remember: b
             CloseAction::Background => "background",
         };
         let workspace = &core_ports::core(app).workspace;
-        let saved = workspace.revision().and_then(|revision| {
-            workspace.mutate_commit(WorkspaceMutation {
-                expected_revision: revision,
-                intent: WorkspaceIntent::SetCloseWindow {
-                    action: stored.into(),
-                },
-            })
+        let saved = workspace.mutate_commit(WorkspaceIntent::UpdateSettings {
+            shown: None,
+            edited: serde_json::json!({ "closeWindow": stored }),
         });
         if let Err(error) = saved {
             log::warn!("[window] could not remember the close choice: {error}");

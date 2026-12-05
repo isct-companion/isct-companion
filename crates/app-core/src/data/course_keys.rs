@@ -191,7 +191,7 @@ fn described_offering(connection: &Connection, id: &str) -> Result<Option<String
 /// The key a synced copy names `course_id` by: its most authoritative
 /// external key, or the id itself when it has none (a course made on a
 /// device is known by its own id).
-fn external_of(connection: &Connection, course_id: &str) -> Result<String, DataError> {
+pub(super) fn external_of(connection: &Connection, course_id: &str) -> Result<String, DataError> {
     let key = keys_of(connection, course_id)?
         .into_iter()
         .find(|key| !key.starts_with("internal:"));

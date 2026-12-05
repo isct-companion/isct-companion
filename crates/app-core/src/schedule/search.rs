@@ -173,17 +173,28 @@ pub(super) fn lecture_search(
             }
         }
     }
+    let assignment_courses = match term {
+        Some(term) => super::term_courses(workspace, term),
+        None => array(workspace, "courses")
+            .iter()
+            .filter(|row| visible(row))
+            .collect(),
+    };
+    let assignment_courses: std::collections::HashMap<_, _> = assignment_courses
+        .into_iter()
+        .filter_map(|row| Some((text(row, "id")?, row)))
+        .collect();
     for assignment in array(workspace, "assignments")
         .iter()
         .filter(|row| visible(row))
     {
-        let Some(course) = courses
-            .iter()
-            .find(|course| text(course, "id") == text(assignment, "courseId"))
-        else {
+        let course = text(assignment, "courseId").and_then(|id| assignment_courses.get(id));
+        if term.is_some() && course.is_none() {
             continue;
-        };
-        let mut fields = course_fields(workspace, school, course);
+        }
+        let mut fields = course
+            .map(|course| course_fields(workspace, school, course))
+            .unwrap_or_default();
         fields.push(assignment["title"].clone());
         if matches(&fields, query) {
             if let Some(id) = text(assignment, "id") {

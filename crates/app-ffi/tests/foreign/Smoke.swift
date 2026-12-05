@@ -156,15 +156,14 @@ func require(_ condition: Bool, _ detail: String) throws {
         }
         try require(!status.tokyoTech.saved, "An offline connect must save nothing")
         let stream = try session.subscribe()
-        guard case let .text(first) = try await session.workspaceRevision().value() else { throw NSError(domain:"revision",code:1) }
-        let write = try session.mutateCommit(mutation: WorkspaceMutation(expectedRevision: first, intent: .setAdmissionYear(admissionYear: 2026)))
+        let write = try session.mutateCommit(intent: .setAdmissionYear(admissionYear: 2026))
         try require(try !write.cancel(), "Transactions must not be aborted")
         guard case let .committed(committed) = try await write.value() else { throw NSError(domain:"mutation",code:1) }
-        try require(committed.revision != first, "Mutation did not commit")
+        try require(!committed.changes.isEmpty, "Mutation did not commit")
         do {
-            _ = try await session.mutateCommit(mutation: WorkspaceMutation(expectedRevision:first,intent:.setAdmissionYear(admissionYear:2025))).value()
-            throw NSError(domain:"missing-conflict",code:1)
-        } catch SdkError.Conflict { }
+            _ = try await session.mutateCommit(intent: .setAdmissionYear(admissionYear: 1999)).value()
+            throw NSError(domain:"missing-rejection",code:1)
+        } catch SdkError.InvalidInput { }
         guard case .event = try await stream.next() else { throw NSError(domain:"missing-event",code:1) }
         let queries: [WorkspaceQuery] = [.glance(now:"2026-10-15T09:00:00+09:00"), .notificationPlan(now:"2026-10-15T09:00:00+09:00",horizon:"2026-10-16T09:00:00+09:00",locale:nil)]
         guard case let .schedule(result) = try await session.scheduleQuery(queries:queries).value() else { throw NSError(domain:"query",code:1) }
@@ -188,7 +187,7 @@ func require(_ condition: Bool, _ detail: String) throws {
         do { _ = try await stream.next(); throw NSError(domain:"expected-closed-stream",code:1) } catch SdkError.Closed { }
         try await session.shutdown()
         try await session.shutdown()
-        do { _ = try session.workspaceRevision(); throw NSError(domain:"expected-closed",code:1) } catch SdkError.Closed { }
+        do { _ = try session.mutateCommit(intent: .markTimetableReviewed); throw NSError(domain:"expected-closed",code:1) } catch SdkError.Closed { }
         try FileManager.default.removeItem(at:directory)
         print("SWIFT_CORE_SDK_SMOKE_PASSED")
     }
