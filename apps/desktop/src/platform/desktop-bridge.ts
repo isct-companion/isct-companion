@@ -218,6 +218,8 @@ export interface AppUpdateStatus {
   lastInstall?: AppLastInstall | null;
   /** Whether Core offers this version in the update prompt. */
   prompt?: boolean;
+  /** The changes the version's release notes list, for the prompt. */
+  notes?: string[];
 }
 export type AppLastInstall =
   | { outcome: "installed"; version: string }

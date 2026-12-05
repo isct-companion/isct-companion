@@ -156,11 +156,10 @@ export function WorkspaceApp() {
   const storeError = useWorkspace((state) => state.error);
   const data = useRecords(SHELL_RECORDS, storeReady);
   const sourceData = data;
-  const { value: announcements, pending: readingAnnouncements } =
-    useScheduleQuery<AnnouncementsView>(
-      { kind: "announcements" },
-      Boolean(desktopBridge && sourceData),
-    );
+  const { value: announcements } = useScheduleQuery<AnnouncementsView>(
+    { kind: "announcements" },
+    Boolean(desktopBridge && sourceData),
+  );
   const overview = useScheduleQuery<WorkspaceOverview>(
     { kind: "workspaceOverview", term: "" },
     Boolean(sourceData),
@@ -614,7 +613,7 @@ export function WorkspaceApp() {
             data={data}
             sidebar={todayFolded ? undefined : todayToggle}
             active={page === "home" && !todayFolded}
-            announcements={announcements?.active}
+            announcements={announcements?.items}
             openExam={openExam}
             open={(courseId, _tab, context) => openLecture(courseId, context)}
             openEvent={
@@ -769,8 +768,6 @@ export function WorkspaceApp() {
         }
         openAccounts={openAccounts}
         openAgents={() => void navigate(paths.settings("agent"))}
-        announcements={announcements ?? undefined}
-        readingAnnouncements={readingAnnouncements}
       />
       <CourseEditors
         data={data}

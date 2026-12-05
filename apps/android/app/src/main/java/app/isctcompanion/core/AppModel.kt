@@ -54,8 +54,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     val notices = app.isctcompanion.design.AppNotices()
     var announcements: AnnouncementsView? by mutableStateOf(null)
         private set
-    var announcementsReady by mutableStateOf(false)
-        private set
     var today: TodayView? by mutableStateOf(null)
         private set
     var board: AssignmentBoard? by mutableStateOf(null)
@@ -239,7 +237,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             scheduleRefresh(force = true)
             scope.launch { checkForUpdate() }
         } else {
-            announcementsReady = false
             deadlineJob?.cancel()
             deadlineJob = null
             hint(Hint.Background)
@@ -426,7 +423,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         val session = session ?: return null
         contentRevision += 1
         if (force) {
-            announcementsReady = false
             answers.clear()
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
@@ -470,7 +466,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             }
         }
         dashboardHashes = result.hashes.take(result.values.size)
-        announcementsReady = true
         (overview?.values?.firstOrNull() as? WorkspaceQueryResult.WorkspaceOverview)?.let { colors = it.v1.colors }
         scheduleBoundary()
     }
@@ -672,8 +667,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (result as? OperationResult.Schedule)?.snapshot
     }
 
-    suspend fun answerAnnouncement(id: String) {
-        commit(WorkspaceIntent.AnswerAnnouncement(id))
+    /** Closes a closable alert on this device; Core keeps it closed. */
+    suspend fun dismissAnnouncement(id: String) {
+        commit(WorkspaceIntent.DismissAnnouncement(id))
     }
 
     // Intents

@@ -102,6 +102,9 @@ struct AccountScreen: View {
         .themedList()
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        // The update prompt and other automatic messages never cover the form
+        // while the person signs in.
+        .appNoticeFlow()
         .onAppear { if username.isEmpty { username = summary?.username ?? "" } }
         .onChange(of: summary?.username) { _, owner in
             if username.isEmpty { username = owner ?? "" }

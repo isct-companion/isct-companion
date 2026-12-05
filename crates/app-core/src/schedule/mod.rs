@@ -727,7 +727,7 @@ pub fn query(
             crate::announcements::view(
                 &school.announcements,
                 workspace,
-                &school.answered_announcements,
+                &school.dismissed_announcements,
                 crate::clock::now(),
             ),
         )),
@@ -1170,7 +1170,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         today::RecentItem::decl(cfg),
         RecentKind::decl(cfg),
         TodayView::decl(cfg),
-        crate::announcements::AnnouncementLevel::decl(cfg),
+        crate::announcements::AnnouncementSeverity::decl(cfg),
         crate::announcements::AnnouncementLink::decl(cfg),
         crate::announcements::AnnouncementView::decl(cfg),
         crate::announcements::AnnouncementsView::decl(cfg),

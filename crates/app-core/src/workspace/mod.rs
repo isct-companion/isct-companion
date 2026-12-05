@@ -273,8 +273,8 @@ pub enum WorkspaceIntent {
         semester: String,
         group: Option<ClassGroup>,
     },
-    /// Records an explicit answer on this device.
-    AnswerAnnouncement {
+    /// Closes a closable alert on this device; it stays closed.
+    DismissAnnouncement {
         id: String,
     },
 }
@@ -355,7 +355,7 @@ impl WorkspaceIntent {
             | Self::RemoveTerm { .. }
             | Self::UndoCatalogCourses { .. }
             | Self::MarkTimetableReviewed
-            | Self::AnswerAnnouncement { .. }
+            | Self::DismissAnnouncement { .. }
             | Self::SetClassGroup { .. } => &[],
             Self::EditAcademicProfile { .. } => &[],
             Self::SaveCalendarException { .. }
@@ -766,7 +766,7 @@ fn apply_intent(
                 [(crate::schedule::recent_key(list, &id), version)],
             )
         }
-        WorkspaceIntent::AnswerAnnouncement { id } => write.answer_announcement(&id),
+        WorkspaceIntent::DismissAnnouncement { id } => write.dismiss_announcement(&id),
         WorkspaceIntent::MarkAllRecentSeen => {
             let now = crate::clock::now().fixed_offset();
             save_recent_seen(write, current, crate::schedule::unseen_recent(current, now))

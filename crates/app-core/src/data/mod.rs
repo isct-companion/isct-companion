@@ -450,13 +450,13 @@ impl WorkspaceWrite<'_, '_> {
         read_rows(self.transaction, table)
     }
 
-    pub(crate) fn answer_announcement(&self, id: &str) -> Result<(), DataError> {
-        let key = crate::announcements::ANSWERED;
+    pub(crate) fn dismiss_announcement(&self, id: &str) -> Result<(), DataError> {
+        let key = crate::announcements::DISMISSED;
         let current = read_setting(self.transaction, key)?.unwrap_or(Value::Null);
-        if let Some(answered) =
-            crate::announcements::answering(self.transaction, &current, id, crate::clock::now())?
+        if let Some(dismissed) =
+            crate::announcements::dismissing(self.transaction, &current, id, crate::clock::now())?
         {
-            self.save_setting(key, &answered)?;
+            self.save_setting(key, &dismissed)?;
         }
         Ok(())
     }
@@ -476,7 +476,7 @@ impl WorkspaceWrite<'_, '_> {
                 | "cloud"
                 | "importStatus"
                 | "recentSeen"
-                | crate::announcements::ANSWERED
+                | crate::announcements::DISMISSED
                 | "syncStatus"
                 | "logs"
         ) && settings::synced_preference(key).is_none()

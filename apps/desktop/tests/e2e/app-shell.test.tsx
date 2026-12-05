@@ -854,18 +854,21 @@ describe("store failures", () => {
     expect(restored).toEqual(["first", "second"]);
   }, 20_000);
 
-  it("keeps an open announcement intact when another arrives, records only explicit answers, and closes withdrawn ones", async () => {
-    const notice = (id: string, title: string) => ({
+  it("shows announcements as alerts on Today, never as a dialog, and closes only the closable ones", async () => {
+    const alert = (id: string, title: string, closable: boolean) => ({
       id,
-      level: "info" as const,
+      severity: "warning" as const,
       title,
       body: `${title} body`,
-      link: null,
+      closable,
+      action: null,
     });
-    const first = notice("a", "First announcement");
-    const second = notice("b", "Second announcement");
-    const third = notice("c", "Withdrawn announcement");
-    let feed = { active: [first], pending: [first] };
+    let feed = {
+      items: [
+        alert("a", "Closable alert", true),
+        alert("b", "Fixed alert", false),
+      ],
+    };
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture(),
@@ -877,58 +880,36 @@ describe("store failures", () => {
       { route: paths.home() },
     );
     const { core } = app;
-    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-    const answers = () => core.intents;
-    const publishFeed = async (next: typeof feed) => {
-      feed = next;
-      await act(async () => {
-        core.emit("workspace-changed", {
-          seq: core.commit().seq,
-          source: "reference-pull",
-          changes: ["announcements"],
-        });
-      });
-    };
-
-    const firstDialog = await until(() => {
-      expect(dialog()).not.toBeNull();
-      return dialog()!;
-    });
-
-    // A newer announcement arriving does not replace the open one: if it
-    // did, the answer recorded below would be A's, not B's.
-    await publishFeed({ active: [second, first], pending: [second, first] });
-    await advance(50);
-
-    // Closing without an explicit choice records no receipt, then opens B.
-    await act(async () => {
-      firstDialog.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    const banner = (title: string) =>
+      [...document.querySelectorAll<HTMLElement>(".uiAlert")].find((node) =>
+        node.textContent?.includes(title),
       );
+    const closable = await until(() => {
+      expect(banner("Closable alert")).toBeDefined();
+      return banner("Closable alert")!;
     });
-    const secondDialog = await until(() => {
-      expect(dialog()).not.toBeNull();
-      expect(dialog()).not.toBe(firstDialog);
-      return dialog()!;
-    });
-    expect(core.intents).toEqual([]);
-
+    // The person closes an alert where it is; nothing opens over the page.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(
+      banner("Fixed alert")?.querySelector('button[aria-label="Close"]'),
+    ).toBeNull();
     await click(
-      [...secondDialog.querySelectorAll("button")].find(
-        (button) => button.textContent === "Got it",
-      ),
+      closable.querySelector<HTMLButtonElement>('button[aria-label="Close"]'),
     );
     await until(() =>
-      expect(answers()).toContainEqual({ kind: "answerAnnouncement", id: "b" }),
+      expect(core.intents).toEqual([{ kind: "dismissAnnouncement", id: "a" }]),
     );
-    await until(() => expect(dialog()).toBeNull());
-
-    // A withdrawn announcement closes itself without recording an answer.
-    await publishFeed({ active: [third], pending: [third] });
-    await until(() => expect(dialog()).not.toBeNull());
-    await publishFeed({ active: [], pending: [] });
-    await until(() => expect(dialog()).toBeNull());
-    expect(answers()).toEqual([{ kind: "answerAnnouncement", id: "b" }]);
+    // Core's next view leaves the closed alert out.
+    feed = { items: [alert("b", "Fixed alert", false)] };
+    await act(async () => {
+      core.emit("workspace-changed", {
+        seq: core.commit().seq,
+        source: "reference-pull",
+        changes: ["announcements"],
+      });
+    });
+    await until(() => expect(banner("Closable alert")).toBeUndefined());
+    expect(banner("Fixed alert")).toBeDefined();
   }, 20_000);
 });
 
