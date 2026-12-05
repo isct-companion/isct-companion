@@ -144,7 +144,7 @@ fn history_restore_overrides_unseen_edits_to_the_same_class() {
     let session = |fixture: &Fixture| {
         let mut connection = fixture.store.test_connection();
         let tx = connection.transaction().unwrap();
-        let id = data::resolve_course_id(&tx, "lms", "42", 2026, Some("202602440")).unwrap();
+        let id = data::resolve_course_id(&tx, "lms", "42", 2026, Some("202602440"), None).unwrap();
         tx.commit().unwrap();
         format!("{id}-weekly-0-2026-10-05")
     };

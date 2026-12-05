@@ -2801,21 +2801,11 @@ export type Suggestion =
   | { kind: "course"; row: FinderRowView }
   | { kind: "text"; key: string; count: number };
 
-export type OfficialSelection = { id: string; value: string };
-
-export type OfficialFilterOption = {
-  id: string;
-  value: string;
-  label: string;
-  family: string;
-};
-
 export type FinderContext = {
   currentQuarter: number;
   recommended: { [key in string]: Recommendation };
   departments: Array<FinderDepartment>;
   busy: Array<BusySlot>;
-  officialOptions: Array<OfficialFilterOption>;
 };
 
 export type Recommendation = { group: string; mark?: string | null };

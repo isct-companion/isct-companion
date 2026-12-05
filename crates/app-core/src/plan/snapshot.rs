@@ -206,19 +206,10 @@ fn retry_scope(key: &Key, run_scope: Option<&str>) -> Option<Scope> {
         {
             Some(Scope::References)
         }
-        Dataset::CatalogOfficial => {
-            let (raw_year, prefix) = key.key.split_once('/')?;
-            let target_year = year(raw_year)?;
-            let prefix = prefix.strip_suffix("/en").unwrap_or(prefix);
-            if !super::planner::department_prefixes()
-                .iter()
-                .any(|known| known == prefix)
-                || run_scope.is_some_and(|scope| year(scope) != Some(target_year))
-            {
-                return None;
-            }
-            Some(Scope::Catalog { year: target_year })
-        }
+        // A finder's catalog run (`planner::catalog_keys`) retries as one.
+        Dataset::Reference => Some(Scope::Catalog {
+            year: year(run_scope?)?,
+        }),
         _ => None,
     }
 }
@@ -284,7 +275,7 @@ struct Source {
     profile: Option<SchoolAuthProfile>,
 }
 
-const SOURCES: [Source; 4] = [
+const SOURCES: [Source; 3] = [
     Source {
         name: "lms",
         datasets: &[
@@ -307,12 +298,6 @@ const SOURCES: [Source; 4] = [
         name: "references",
         datasets: &[Dataset::Reference],
         updated_by: &[Dataset::Reference],
-        profile: None,
-    },
-    Source {
-        name: "catalog",
-        datasets: &[Dataset::CatalogOfficial],
-        updated_by: &[Dataset::CatalogOfficial],
         profile: None,
     },
 ];

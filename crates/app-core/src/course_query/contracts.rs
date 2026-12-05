@@ -104,10 +104,3 @@ pub enum Suggestion {
         count: i64,
     },
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(deny_unknown_fields)]
-pub struct OfficialSelection {
-    pub id: String,
-    pub value: String,
-}

@@ -232,7 +232,6 @@
   "courses.showTheFirstConflict": "最初の重複を表示",
   "courses.showTheWeekend": "週末を表示",
   "courses.showUnavailableCourses": "履修できない科目も表示",
-  "courses.signInToSearchCourses": "教務Webにログインすると科目を検索できます",
   "courses.starts": "開始",
   "courses.theEventMustEndAfter": "終了時刻は開始時刻より後にしてください。",
   "courses.theValuesBelowWereRetained": "以下は前回正常に取得した値です。",

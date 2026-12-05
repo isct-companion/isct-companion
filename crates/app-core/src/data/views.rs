@@ -546,6 +546,18 @@ impl DataStore {
                         );
                     }
                 }
+                if course
+                    .pointer("/overrides/color")
+                    .and_then(Value::as_str)
+                    .is_none()
+                {
+                    if let Some(color) = overlays::subject_color(&overrides, course)? {
+                        if !course["overrides"].is_object() {
+                            course["overrides"] = json!({});
+                        }
+                        course["overrides"]["color"] = color.clone();
+                    }
+                }
                 if let Some(row) = overlay {
                     course["overlayId"] = row["id"].clone();
                 }

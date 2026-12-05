@@ -515,12 +515,8 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
         catalog_events(1),
         [json!({"year":2026,"version":first.catalog_version})]
     );
-    // The rest of the window arrives merged, one event per year; the
-    // search form's new choices count as a change of their year.
+    // The rest of the window arrives merged, one event per year.
     land(2026, &[offering("202600002", 2026, "CSC.T201")]);
-    store
-        .record_kyomu_search_options(2026, &json!([]), crate::clock::now())
-        .unwrap();
     land(2025, &[offering("202500001", 2025, "CSC.T101")]);
     let held = catalog_events(0).len();
     // A slow runner can spend the whole window on the writes, and the merged
@@ -543,9 +539,6 @@ fn finder_queries_follow_catalog_and_workspace_commits() {
     // A commit that changed no row of the catalog says nothing, even once
     // the window has passed.
     std::thread::sleep(Duration::from_millis(300));
-    store
-        .record_kyomu_search_options(2026, &json!([]), crate::clock::now())
-        .unwrap();
     land(2026, &[offering("202600002", 2026, "CSC.T201")]);
     assert_eq!(catalog_events(0).len(), 3);
 

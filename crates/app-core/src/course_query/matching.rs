@@ -1,8 +1,8 @@
 use super::{
     clashes, condition,
-    conditions::{lower, normalized, official_group, vocabulary, OFFICIAL_GROUPS},
+    conditions::{level_filter, lower, normalized, vocabulary},
     factors_of,
-    personal::{overlap, weekly},
+    personal::{mark_strength, overlap, recommendation, weekly},
     total_credits, Condition, Factor, FinderContext, FinderRowView, Suggestion,
 };
 use crate::{
@@ -92,22 +92,14 @@ fn searchable(course: &Value) -> String {
             .join(" "),
     )
 }
+fn course_level(course: &Value) -> Option<u64> {
+    let (_, code) = text(course, "code").split_once('.')?;
+    let digit = code.chars().nth(1)?.to_digit(10)?;
+    (digit != 0).then_some(u64::from(digit) * 100)
+}
+
 fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
     let course = &indexed.course;
-    // Official form choices are read from each stored row the way the form
-    // means them. A choice the captured form no longer lists, or whose
-    // meaning the row cannot show, keeps the row.
-    if c.r#type.starts_with("official-") {
-        return c.values.is_empty()
-            || c.values.iter().any(|value| {
-                ctx.official_options
-                    .iter()
-                    .find(|option| {
-                        value["id"] == option.id.as_str() && value["value"] == option.value.as_str()
-                    })
-                    .is_none_or(|option| crate::catalog::official_control_match(course, option))
-            });
-    }
     c.values.iter().any(|v| match c.r#type.as_str() {
         "teacher" => v
             .as_str()
@@ -129,27 +121,15 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
                 text(course, "code") == v
             }
         }),
-        "level" => {
-            Some(
-                u64::from(
-                    text(course, "code")
-                        .chars()
-                        .nth(5)
-                        .and_then(|c| c.to_digit(10))
-                        .unwrap_or(0),
-                ) * 100,
-            ) == v.as_u64()
-        }
-        "mark" => ctx.recommended.get(text(course, "code")).is_some_and(|r| {
+        "level" => course_level(course).is_some_and(|level| Some(level) == v.as_u64()),
+        "mark" => recommendation(&ctx.recommended, text(course, "code")).is_some_and(|r| {
             if v == "required" {
                 r.mark.as_deref() == Some("required")
             } else {
                 r.mark.as_ref().is_some_and(|s| !s.is_empty())
             }
         }),
-        "group" => ctx
-            .recommended
-            .get(text(course, "code"))
+        "group" => recommendation(&ctx.recommended, text(course, "code"))
             .is_some_and(|r| Some(r.group.as_str()) == v.as_str()),
         "dept" => course.get("unitCode") == Some(v),
         "lang" => {
@@ -217,16 +197,7 @@ pub(crate) fn run<'a>(
                 .collect::<Vec<_>>(),
         })
         .collect();
-    let weight = |c: &Value| {
-        ctx.recommended
-            .get(text(c, "code"))
-            .map(|r| match r.mark.as_deref() {
-                Some("required") => 2,
-                Some("") | None => 0,
-                Some(_) => 1,
-            })
-            .unwrap_or(0)
-    };
+    let weight = |c: &Value| mark_strength(recommendation(&ctx.recommended, text(c, "code")));
     rows.sort_by(|a, b| {
         weight(&b.course.course)
             .cmp(&weight(&a.course.course))
@@ -272,48 +243,41 @@ pub(crate) fn suggest(
             return;
         }
         let c = condition(&full, ctx);
-        // The official form only supports positive filters. Do not advertise
-        // an exclusion that the server cannot execute or the cache cannot prove.
-        if c.exclude && c.r#type.starts_with("official-") {
-            return;
-        }
-        let remote = !c.exclude
-            && (c.r#type.starts_with("official-")
-                || ["dept", "code", "level", "text", "mark", "group"].contains(&c.r#type.as_str()));
+        let without_count = !c.exclude
+            && ["dept", "code", "level", "text", "mark", "group"].contains(&c.r#type.as_str());
         out.push(Suggestion::Condition {
-            count: if remote { -1 } else { count(&full) as i64 },
+            count: if without_count {
+                -1
+            } else {
+                count(&full) as i64
+            },
             key: full,
             condition: c,
         });
     };
-    if let Some((family, value)) = official_group(typed) {
-        if !exclude {
-            for option in ctx.official_options.iter().filter(|option| {
-                option.family == family && lower(&option.label).contains(&lower(value))
-            }) {
-                add(&format!("kyomu:{}:{}", option.id, option.value), &mut out);
-            }
+    if let Some(prefix) = level_filter(typed) {
+        let levels = courses
+            .iter()
+            .filter_map(|course| course_level(&course.course))
+            .collect::<std::collections::BTreeSet<_>>();
+        for level in levels
+            .into_iter()
+            .filter(|level| level.to_string().starts_with(prefix))
+        {
+            add(&format!("{level}番台"), &mut out);
         }
         return out;
     }
-    if !exclude {
-        for (family, label, aliases) in OFFICIAL_GROUPS {
-            if ctx
-                .official_options
-                .iter()
-                .any(|option| option.family == family)
-                && (typed.is_empty()
-                    || aliases
-                        .iter()
-                        .chain(std::iter::once(&label))
-                        .any(|alias| lower(alias).contains(&lt)))
-            {
-                out.push(Suggestion::Category {
-                    key: format!("{family}:"),
-                    label: label.into(),
-                });
-            }
-        }
+    if !exclude
+        && !typed.is_empty()
+        && ["level", "番台", "课程番台"]
+            .iter()
+            .any(|alias| lower(alias).starts_with(&lt))
+    {
+        out.push(Suggestion::Category {
+            key: "level:".into(),
+            label: "Course level".into(),
+        });
     }
     if typed.is_empty() {
         for key in if exclude {
@@ -350,11 +314,7 @@ pub(crate) fn suggest(
     scored.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     let literal = condition(typed, ctx);
     if literal.r#type != "text"
-        && (literal.r#type != "level"
-            || ctx
-                .official_options
-                .iter()
-                .any(|o| o.family == "level" && o.label == literal.values[0]))
+        && literal.r#type != "level"
         && !scored
             .iter()
             .any(|(score, key)| *key == literal.key || *score == 3)

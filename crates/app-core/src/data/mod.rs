@@ -21,6 +21,8 @@ mod views;
 
 #[cfg(feature = "campus-map")]
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
+pub(crate) use catalog_store::known_course_files;
+pub(crate) use course_keys::settle as settle_courses;
 pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
@@ -121,9 +123,10 @@ pub(crate) fn is_backup_setting(key: &str) -> bool {
         || settings::synced_preference(key).is_some()
 }
 const BACKUP_KIND: &str = "IsctCompanion.local-backup";
-/// Version 8: subscription rows carry no reference-refresh bookkeeping
-/// (slotledger xwza19). Another version is refused.
-pub(crate) const BACKUP_SCHEMA_VERSION: u64 = 8;
+/// Schema 9 records a published course by its formal id; schemas 6 through
+/// 8 used external keys, which are resolved while importing.
+pub(crate) const BACKUP_SCHEMA_VERSION: u64 = 9;
+pub(crate) const MIN_BACKUP_SCHEMA_VERSION: u64 = 6;
 
 /// The one document shape for exports, cloud copies and restores.
 pub(crate) fn backup_document(exported_at: Value, tables: Value) -> Value {
@@ -185,10 +188,10 @@ pub fn parse_import(document: &str) -> Result<Value, DataError> {
         Some(version)
             if version
                 .as_u64()
-                .is_some_and(|version| version == BACKUP_SCHEMA_VERSION) => {}
+                .is_some_and(|version| (MIN_BACKUP_SCHEMA_VERSION..=BACKUP_SCHEMA_VERSION).contains(&version)) => {}
         Some(version) => {
             return Err(DataError::compatibility(format!(
-                "the backup uses schema version {version}; this app reads version {BACKUP_SCHEMA_VERSION}"
+                "the backup uses schema version {version}; this app reads versions {MIN_BACKUP_SCHEMA_VERSION} through {BACKUP_SCHEMA_VERSION}"
             )))
         }
         None => return Err("the backup has no schema version".into()),
@@ -720,6 +723,13 @@ impl DataStore {
             table_versions: TableVersions::default(),
         };
         store.write(None, ensure_defaults_in)?;
+        // Courses the registry named since the last start take their formal
+        // ids; the first start after an upgrade folds older ids too.
+        store.write(None, |transaction| {
+            // Rows a sync imported before every write kept these columns.
+            index_overlay_columns(transaction, None)?;
+            course_keys::settle(transaction)
+        })?;
         Ok((store, created))
     }
 
@@ -787,9 +797,8 @@ impl DataStore {
     }
 
     /// One commit to `year`'s catalog, which shells query on demand rather
-    /// than through the workspace. Once it changed the year's offerings or
-    /// its search form's choices (the only `settings` row a catalog commit
-    /// writes), the observer hears `catalog_changed`.
+    /// than through the workspace. Once it changed the year's offerings, the
+    /// observer hears `catalog_changed`.
     pub(crate) fn catalog_write<T, E: From<DataError>>(
         &self,
         year: u16,
@@ -799,7 +808,7 @@ impl DataStore {
         let (value, tables) = commit_on(&mut writer, operation)?;
         self.committed_tables(&tables);
         drop(writer);
-        if tables.contains("offerings") || tables.contains("settings") {
+        if tables.contains("offerings") {
             self.observer.catalog_changed(year, self.catalog_version());
         }
         Ok(value)

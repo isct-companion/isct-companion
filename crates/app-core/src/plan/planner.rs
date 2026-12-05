@@ -16,7 +16,6 @@ use chrono::{DateTime, Duration, Utc};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet},
-    sync::OnceLock,
 };
 
 /// Where a key is read: one lane per host, with that host's key budget.
@@ -38,7 +37,7 @@ impl Lane {
             | Dataset::LmsCourse
             | Dataset::LmsAssign
             | Dataset::LmsHistory => Self::Moodle,
-            Dataset::KyomuPage | Dataset::CatalogOfficial => Self::Kyomu,
+            Dataset::KyomuPage => Self::Kyomu,
             Dataset::Reference | Dataset::Announcements => Self::IsctData,
         }
     }
@@ -91,14 +90,7 @@ pub(crate) struct Inputs {
     pub(crate) science_configured: bool,
     pub(crate) tokyo_configured: bool,
     pub(crate) allow_cellular: bool,
-    /// The academic year the person is viewing.
-    pub(crate) year: Option<u16>,
-    /// Content is shown in English: the catalog reads 教務's English page
-    /// too.
-    pub(crate) english: bool,
     pub(crate) references: Vec<ReferenceWatch>,
-    /// The catalog code prefix of the person's own department.
-    pub(crate) own_prefix: Option<String>,
 }
 
 impl Inputs {
@@ -218,10 +210,6 @@ pub(crate) fn credential_path(key: &Key, depth: Depth) -> &'static [Credential] 
         | Dataset::LmsAssign
         | Dataset::LmsHistory => &[Credential::Token, LMS],
         Dataset::KyomuPage => &[Credential::Site(Site::Kyomu)],
-        Dataset::CatalogOfficial if japanese_key(key).is_some() => {
-            &[Credential::Site(Site::KyomuEnglish)]
-        }
-        Dataset::CatalogOfficial => &[Credential::Site(Site::Kyomu)],
         Dataset::Reference | Dataset::Announcements => &[],
     }
 }
@@ -359,13 +347,12 @@ pub(crate) struct Group {
 
 /// Why a key is wanted, leased in this order before priority
 /// (`d/cy7j2w`): a refresh press, then what a visible page shows, then
-/// what Core keeps current on its own, the catalog last (`d/8j3ytx`).
+/// what Core keeps current on its own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) enum Tier {
     Manual,
     Shown,
     Automatic,
-    Catalog,
 }
 
 /// One due key, ready to lease unless `held`.
@@ -423,62 +410,6 @@ pub(crate) fn kyomu_keys() -> Vec<Key> {
         .collect()
 }
 
-/// Courses no department owns: liberal arts (`LAS`, `LAH`, `LAE`, `LAW`…),
-/// entrepreneurship and cross-departmental courses (`XEG`, `XCO`…). The
-/// search matches code prefixes, so one chunk covers each family. `true`:
-/// every student searches the family, so the Finder reads it first beside
-/// the person's own department; cross-departmental courses wait in the
-/// background (`d/8j3ytx`).
-const SHARED_PREFIXES: [(&str, bool); 3] = [("LA", true), ("ENT", true), ("X", false)];
-
-/// The catalog code prefix of the department `id` names.
-pub(crate) fn department_prefix(id: &str) -> Option<&'static str> {
-    crate::course_query::SyllabusDepartment::by_id(id)
-        .map(|department| department.code_prefix.as_str())
-        .filter(|prefix| !prefix.is_empty())
-}
-
-/// Code prefixes of the official course search: every department's, plus
-/// the families no department owns. Search is local only, so a family left
-/// out here is missing from every search.
-pub(crate) fn department_prefixes() -> &'static [String] {
-    static PREFIXES: OnceLock<Vec<String>> = OnceLock::new();
-    PREFIXES.get_or_init(|| {
-        let mut prefixes: Vec<String> = crate::course_query::SyllabusDepartment::all()
-            .iter()
-            .map(|department| department.code_prefix.clone())
-            .filter(|prefix| !prefix.is_empty())
-            .chain(SHARED_PREFIXES.iter().map(|(prefix, _)| prefix.to_string()))
-            .collect();
-        prefixes.sort();
-        prefixes.dedup();
-        prefixes
-    })
-}
-
-/// The 教務 search of every department: `{year}/{prefix}` in Japanese, and
-/// with `english` also `{year}/{prefix}/en`, the English page that adds
-/// English titles and instructor names to the same rows.
-pub(crate) fn official_keys(year: u16, english: bool) -> Vec<Key> {
-    department_prefixes()
-        .iter()
-        .flat_map(|prefix| {
-            let japanese = Key::new(Dataset::CatalogOfficial, format!("{year}/{prefix}"));
-            let english =
-                english.then(|| Key::new(Dataset::CatalogOfficial, format!("{year}/{prefix}/en")));
-            std::iter::once(japanese).chain(english)
-        })
-        .collect()
-}
-
-/// The Japanese key an English catalog key adds names to.
-pub(crate) fn japanese_key(key: &Key) -> Option<Key> {
-    (key.dataset == Dataset::CatalogOfficial)
-        .then(|| key.key.strip_suffix("/en"))
-        .flatten()
-        .map(|japanese| Key::new(Dataset::CatalogOfficial, japanese))
-}
-
 /// The one table of read order: the key whose stored rows a read of `key`
 /// lands on. Until that key is read, `key` waits
 /// ([`Held::Prerequisite`]) and the plan wants the prerequisite at `key`'s
@@ -490,8 +421,6 @@ pub(crate) fn prerequisite(key: &Key) -> Option<Key> {
         Dataset::LmsCourse => Some(Key::lms_enrolment()),
         // A course's assignment states land on the rows its outline creates.
         Dataset::LmsAssign => Some(Key::new(Dataset::LmsCourse, key.key.clone())),
-        // English names merge into rows the Japanese page stored.
-        Dataset::CatalogOfficial => japanese_key(key),
         Dataset::LmsEnrolment
         | Dataset::LmsDeadlines
         | Dataset::LmsHistory
@@ -523,12 +452,18 @@ fn missing_prerequisite(key: &Key, inputs: &Inputs) -> Option<Key> {
     prerequisite(key).filter(|prerequisite| !read(prerequisite, inputs))
 }
 
-/// A year's whole catalog: its official departments.
-fn catalog_keys(year: u16, english: bool) -> Vec<(Key, Option<String>)> {
-    official_keys(year, english)
-        .into_iter()
-        .map(|key| (key, Some(year.to_string())))
-        .collect()
+/// A year's whole catalog: Isct-Data's course files of that year and the
+/// subject registry their marks are matched through, shown as one run of
+/// that year.
+fn catalog_keys(year: u16) -> Vec<(Key, Option<String>)> {
+    use crate::reference_refresh::{reference_key, FileScope, COURSES_KIND, SUBJECTS_KIND};
+    [
+        reference_key(COURSES_KIND, FileScope::AcademicYear(i32::from(year))),
+        reference_key(SUBJECTS_KIND, FileScope::Subjects),
+    ]
+    .into_iter()
+    .map(|key| (key, Some(year.to_string())))
+    .collect()
 }
 
 fn lms_all() -> [Key; 2] {
@@ -598,7 +533,7 @@ pub(crate) fn scope_keys(
                 .chain(std::iter::once(crate::announcements::key()))
                 .collect(),
         ),
-        Scope::Catalog { year } => catalog_keys(*year, inputs.english),
+        Scope::Catalog { year } => catalog_keys(*year),
         Scope::LmsHistory { year, month }
             if (1000..=9999).contains(year) && (1..=12).contains(month) =>
         {
@@ -646,16 +581,10 @@ fn view_keys(
             Priority::Interactive,
             Rule::Open,
         ),
-        // The catalog changes little in a year and may be slow
-        // (`d/8j3ytx`): opening the finder keeps its departments in the
-        // background, read once their week is up. The few departments never
-        // read that the person searches first are the ones the finder waits
-        // for (`first_read`).
-        View::Finder { year } => (
-            catalog_keys(*year, inputs.english),
-            Priority::Background,
-            Rule::Ttl,
-        ),
+        // The catalog changes little in a year (`d/8j3ytx`): opening the
+        // finder keeps its files in the background, read once their day is
+        // up. A year never read is what the finder waits for (`first_read`).
+        View::Finder { year } => (catalog_keys(*year), Priority::Background, Rule::Ttl),
         // Grades answer what is new; the GPA and requirements follow them
         // (`sync_state::dependents`).
         View::Grades => (
@@ -672,29 +601,16 @@ fn view_keys(
 }
 
 /// A finder shows only what is stored: on a year with nothing stored it is
-/// empty until its departments land. The person's own department and the
-/// shared liberal-arts and entrepreneurship families, never read, are read
-/// as if the person asked for them, on any network, though still after
-/// what other visible pages need (`Tier::Catalog`); every other department
-/// waits in the background. A stored department, however old, keeps the
-/// view's own priority.
+/// empty until its catalog lands, so a catalog key never read is read as if
+/// the person asked for it. A stored catalog, however old, keeps the view's
+/// own priority.
 fn first_read(view: &View, key: &Key, inputs: &Inputs) -> bool {
     matches!(view, View::Finder { .. })
-        && searched_first(key, inputs)
+        && key.dataset == Dataset::Reference
         && inputs
             .states
             .get(key)
             .is_none_or(|state| state.fetched_at.is_none())
-}
-
-/// Whether a catalog key reads the person's own department or a family
-/// every student searches.
-fn searched_first(key: &Key, inputs: &Inputs) -> bool {
-    key.dataset == Dataset::CatalogOfficial
-        && key.key.split('/').nth(1).is_some_and(|prefix| {
-            SHARED_PREFIXES.contains(&(prefix, true))
-                || inputs.own_prefix.as_deref() == Some(prefix)
-        })
 }
 
 /// The base attributes of `key`, or `None` when nothing can read it (a
@@ -709,18 +625,11 @@ fn watch_for(key: &Key, inputs: &Inputs, now: DateTime<Utc>) -> Option<Watch> {
     let mut watch = Watch {
         priority: Priority::Background,
         rule: Rule::Ttl,
-        tier: if key.dataset == Dataset::CatalogOfficial {
-            Tier::Catalog
-        } else {
-            Tier::Automatic
-        },
+        tier: Tier::Automatic,
         order: usize::MAX,
         open: None,
         term: Term::Current,
-        scope: match key.dataset {
-            Dataset::CatalogOfficial => key.key.split('/').next().map(str::to_owned),
-            _ => None,
-        },
+        scope: None,
         title: None,
         locator: None,
         due: None,
@@ -739,11 +648,23 @@ fn watch_for(key: &Key, inputs: &Inputs, now: DateTime<Utc>) -> Option<Watch> {
         }
         Dataset::LmsHistory => {}
         Dataset::KyomuPage => watch.title = Some(key.key.clone()),
-        Dataset::CatalogOfficial => watch.title = key.key.split('/').nth(1).map(str::to_owned),
         Dataset::Reference => {
-            let reference = inputs.references.iter().find(|watch| watch.key == *key)?;
-            watch.locator = Some(reference.index_url.clone());
-            watch.due = Some(reference.due);
+            match inputs.references.iter().find(|watch| watch.key == *key) {
+                Some(reference) => {
+                    watch.locator = Some(reference.index_url.clone());
+                    watch.due = Some(reference.due);
+                }
+                // A finder's catalog of a year other than the one viewed
+                // (`catalog_keys`): read from the public index, due by its
+                // dataset's TTL.
+                None => {
+                    let (kind, _) = crate::reference_refresh::parse_key(&key.key)?;
+                    if kind != crate::reference_refresh::COURSES_KIND {
+                        return None;
+                    }
+                    watch.locator = Some(crate::reference_refresh::PUBLIC_INDEX.into());
+                }
+            }
             watch.title = Some(key.key.clone());
         }
         Dataset::LmsEnrolment | Dataset::LmsDeadlines | Dataset::Announcements => {}
@@ -788,13 +709,6 @@ fn automatic_keys(inputs: &Inputs, foreground: bool, now: DateTime<Utc>) -> Vec<
     }
     if inputs.configured(SchoolAuthProfile::TokyoTech) {
         keys.extend(kyomu_keys().into_iter().map(|key| (key, Priority::Visible)));
-        if let Some(year) = inputs.year {
-            keys.extend(
-                official_keys(year, inputs.english)
-                    .into_iter()
-                    .map(|key| (key, Priority::Background)),
-            );
-        }
     }
     // The campus map is read ahead of the other files: the map buttons
     // appear only once it is stored.
@@ -813,7 +727,7 @@ fn automatic_keys(inputs: &Inputs, foreground: bool, now: DateTime<Utc>) -> Vec<
 struct Wanted {
     priority: Priority,
     rule: Rule,
-    /// `None` keeps the key's own tier (automatic, or the catalog).
+    /// `None` keeps the key's own tier.
     tier: Option<Tier>,
     order: usize,
     open: Option<Duration>,
@@ -845,11 +759,8 @@ fn want(
     let merge = |watch: &mut Watch, wanted: Wanted| {
         watch.priority = watch.priority.max(wanted.priority);
         watch.rule = watch.rule.max(wanted.rule);
-        // The catalog stays last however it is wanted, but for a press.
         if let Some(tier) = wanted.tier {
-            if watch.tier != Tier::Catalog || tier == Tier::Manual {
-                watch.tier = watch.tier.min(tier);
-            }
+            watch.tier = watch.tier.min(tier);
         }
         watch.order = watch.order.min(wanted.order);
         watch.open = match (watch.open, wanted.open) {

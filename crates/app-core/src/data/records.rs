@@ -221,14 +221,17 @@ pub(super) fn read_json_rows(
 }
 
 /// The internal course id of a school-facing source (`course_keys`): the
-/// course its offering id names when there is one, else the one its own key
-/// names, else a new one. Every key it names is kept for that course.
+/// formal course of its offering when the registry names the subject of the
+/// code it prints (`printed`) or the catalog lists, else the course its keys
+/// name, else a new temporary one. Every key it names is kept for that
+/// course.
 pub(crate) fn resolve_course_id(
     transaction: &Transaction<'_>,
     provider: &str,
     external_id: &str,
     academic_year: i32,
     offering_id: Option<&str>,
+    printed: Option<&str>,
 ) -> Result<String, DataError> {
     if !matches!(provider, "lms" | "kyomu" | "manual") || external_id.trim().is_empty() {
         return Err("invalid course identity source".into());
@@ -245,7 +248,7 @@ pub(crate) fn resolve_course_id(
     if keys.is_empty() {
         return Err("course identity requires an academic year and 9-digit offering id".into());
     }
-    course_keys::resolve(transaction, &keys)
+    course_keys::resolve_printed(transaction, &keys, printed)
 }
 
 /// The internal course id of a catalog offering of `academic_year`.
@@ -342,6 +345,7 @@ pub(super) fn upsert_row(
             ],
         )
         .map_err(DataError::from)?;
+    index_overlay_columns(transaction, Some((table, id)))?;
     if table == "schedule_overrides" {
         let target = schedule_overrides::target_key(value)?;
         if let Some(previous) = previous_target
@@ -353,6 +357,50 @@ pub(super) fn upsert_row(
         schedule_overrides::update_lookup(transaction, target)?;
     }
     Ok(true)
+}
+
+/// Keeps the columns an overlay is found by (its source key, and the rest the
+/// table indexes) in step with its JSON (a schedule override's target key has
+/// its own winner rule, `schedule_overrides::update_lookup`), for one row or, with
+/// `None`, every row. Whatever wrote the row (an edit, a cloud merge, a
+/// restore, a course merge), the next edit then finds it. A row whose key
+/// another row already holds keeps its columns.
+pub(super) fn index_overlay_columns(
+    transaction: &Transaction<'_>,
+    row: Option<(&str, &str)>,
+) -> Result<(), DataError> {
+    const COLUMNS: &[(&str, &str)] = &[
+        (
+            "course_overrides",
+            "source_key=json_extract(value,'$.sourceKey'),
+             course_id=json_extract(value,'$.courseId'),
+             title=json_extract(value,'$.title'),
+             instructor=json_extract(value,'$.instructor'),
+             color=json_extract(value,'$.color')",
+        ),
+        (
+            "assignment_marks",
+            "source_key=json_extract(value,'$.sourceKey'),
+             assignment_id=json_extract(value,'$.assignmentId'),
+             hidden=COALESCE(json_extract(value,'$.hidden'),0),
+             completed_at=json_extract(value,'$.completedAt')",
+        ),
+    ];
+    for (table, columns) in COLUMNS {
+        match row {
+            Some((written, id)) if written == *table => {
+                transaction.execute(
+                    &format!("UPDATE OR IGNORE {table} SET {columns} WHERE id=?1"),
+                    [id],
+                )?;
+            }
+            Some(_) => {}
+            None => {
+                transaction.execute(&format!("UPDATE OR IGNORE {table} SET {columns}"), [])?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<Value>, DataError> {

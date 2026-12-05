@@ -54,7 +54,7 @@ fn fixture(name: &str) -> Fixture {
 const KEYS: [(Dataset, &str); 4] = [
     (Dataset::LmsCourse, "7"),
     (Dataset::KyomuPage, "grades"),
-    (Dataset::CatalogOfficial, "2026/LAS"),
+    (Dataset::Reference, "courses/2026"),
     (Dataset::Reference, "calendar/2026"),
 ];
 
