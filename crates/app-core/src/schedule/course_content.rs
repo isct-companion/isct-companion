@@ -6,7 +6,7 @@ use super::SchoolReads;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -27,12 +27,12 @@ pub struct CourseContent {
     pub lessons: Vec<LessonContent>,
     pub material_reader_html: BTreeMap<String, LmsTextVariants>,
     /// Plain text indexed by section, activity, post or unsectioned assignment for the desktop outline.
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(
         feature = "ts",
-        ts(optional, as = "Option<HashMap<String, LmsTextVariants>>")
+        ts(optional, as = "Option<BTreeMap<String, LmsTextVariants>>")
     )]
-    pub search_text: HashMap<String, LmsTextVariants>,
+    pub search_text: BTreeMap<String, LmsTextVariants>,
     /// The course's assignments set outside any section (their LMS activity
     /// is not among the materials).
     pub other_assignment_ids: Vec<String>,
@@ -321,7 +321,7 @@ pub(crate) fn course_content(
         })
         .collect();
     let language = preferred_language(workspace);
-    let mut material_reader_html = std::collections::BTreeMap::new();
+    let mut material_reader_html = BTreeMap::new();
     // Sections from the LMS record, which also carries each section's text;
     // a course without one keeps the sections its materials name.
     let mut lessons: Vec<(Option<u64>, LessonContent)> = Vec::new();
@@ -416,7 +416,7 @@ pub(crate) fn course_content(
     // Each assignment sits where its LMS activity does.
     let mut other_assignment_ids = Vec::new();
     #[cfg(feature = "desktop-workspaces")]
-    let mut search_text = HashMap::new();
+    let mut search_text = BTreeMap::new();
     for assignment in array(workspace, "assignments").iter().filter(|row| {
         visible(row)
             && text(row, "courseId") == Some(course_id)
@@ -575,7 +575,7 @@ pub(crate) fn course_content(
         }
     }
     #[cfg(not(feature = "desktop-workspaces"))]
-    let search_text = HashMap::new();
+    let search_text = BTreeMap::new();
     Ok(Some(CourseContent {
         search_text,
         course_id: course_id.into(),
@@ -589,7 +589,7 @@ pub(crate) fn course_content(
 
 #[cfg(feature = "desktop-workspaces")]
 fn index_text(
-    index: &mut HashMap<String, LmsTextVariants>,
+    index: &mut BTreeMap<String, LmsTextVariants>,
     id: &str,
     html: &str,
     original: Option<&str>,
