@@ -49,7 +49,7 @@ export function GeneralSettings({
         <Row
           id="content-language"
           group
-          title="settings.main.schoolContentLanguage"
+          title="common.courseAndSyllabusLanguage"
         >
           <Choice
             value={data.settings.contentLanguage ?? "auto"}

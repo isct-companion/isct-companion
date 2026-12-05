@@ -363,7 +363,7 @@ impl<'a> CourseSessions<'a> {
             .collect();
         let mut moved: HashMap<_, Vec<_>> = HashMap::new();
         for (&key, &row) in &changes {
-            if let Some(date) = text(row, "date").filter(|date| Some(*date) != key_date(key)) {
+            if let Some(date) = session_date(row).filter(|date| Some(*date) != key_date(key)) {
                 moved.entry(date).or_default().push((key, row));
             }
         }
@@ -405,6 +405,17 @@ impl<'a> CourseSessions<'a> {
                 block.cancelled = None;
             }
             apply_mark(&mut block, change);
+            // A marked exam's own date, time and room, over the class's.
+            if block.kind == OccurrenceKind::Exam {
+                if let Some(exam) = change.get("exam").filter(|exam| exam.is_object()) {
+                    let class_date = block.date.clone();
+                    if apply_override(&mut block, exam, &self.periods).is_ok()
+                        && block.date != class_date
+                    {
+                        block.cancelled = None;
+                    }
+                }
+            }
         }
         Some(block)
     }
@@ -931,6 +942,16 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
 
 /// The user's mark on a class session: an exam or quiz takes the class's
 /// place, a cancelled class stays visible to undo, and `class` runs anyway.
+/// The day a session's record puts it on: a marked exam's own date, else the
+/// class's corrected one.
+pub(crate) fn session_date(row: &Value) -> Option<&str> {
+    let marked = matches!(text(row, "mark"), Some("exam" | "quiz"));
+    marked
+        .then(|| row.get("exam").and_then(|exam| text(exam, "date")))
+        .flatten()
+        .or_else(|| text(row, "date"))
+}
+
 fn apply_mark(block: &mut Occurrence, row: &Value) {
     match text(row, "mark") {
         Some("cancelled") => block.cancelled = Some(true),

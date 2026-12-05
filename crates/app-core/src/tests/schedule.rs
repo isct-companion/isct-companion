@@ -245,7 +245,7 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     assert_eq!(view.term_course_ids, vec!["course"]);
     assert_eq!(
         view.default_finder_keys,
-        vec!["curr".to_string(), "情報工学系".to_string()]
+        vec!["curr".to_string(), "cs".to_string()]
     );
     let WorkspaceQueryResult::WorkspaceOverview(future) = query(
         &data,
@@ -257,7 +257,7 @@ fn overview_uses_live_terms_quarter_roster_and_static_department_name() {
     .unwrap() else {
         panic!("expected explicit quarter overview")
     };
-    assert_eq!(future.default_finder_keys, vec!["1Q", "情報工学系"]);
+    assert_eq!(future.default_finder_keys, vec!["1Q", "cs"]);
     assert_eq!(future.courses_term, "2026-1Q");
     assert_eq!(future.term, "2027-1Q");
     assert_eq!(future.term_course_ids, vec!["future-course"]);
@@ -299,8 +299,19 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
         .unwrap()
         .push(json!({
             "id":"replacement","date":"2026-04-14","type":"replacement",
-            "replacementDay":1,"label":{"en":"Monday classes"}
+            "replacementDay":1,"label":{"ja":"月曜日の授業"}
         }));
+    // Isct-Data words a replacement day in Japanese only; the label is made
+    // from `replacementDay`, in the content language.
+    assert_eq!(
+        calendar::calendar_state(&data, "2026-04-14").unwrap()["label"],
+        "Monday timetable"
+    );
+    data["settings"]["contentLanguage"] = json!("ja");
+    assert_eq!(
+        calendar::calendar_state(&data, "2026-04-14").unwrap()["label"],
+        "月曜日の授業"
+    );
     // A weekly event keeps its own weekday; only classes follow the
     // replacement day.
     data["events"] = json!([{"id":"event","termId":"2026-1Q","days":[1],"title":"Personal","room":"","startTime":"09:00","endTime":"10:00"}]);
@@ -312,6 +323,11 @@ fn advanced_calendar_and_course_rules_match_desktop_cases() {
     );
     data["exceptions"] =
         json!([{"id":"manual","date":"2026-04-14","type":"no-class","label":"Override"}]);
+    // A personal exception keeps the label the person typed.
+    assert_eq!(
+        calendar::calendar_state(&data, "2026-04-14").unwrap()["label"],
+        "Override"
+    );
     assert!(
         occurrences_on_date(&data, "2026-1Q", "2026-04-14", Default::default())
             .unwrap()
@@ -2814,6 +2830,66 @@ fn a_user_mark_decides_what_a_session_is() {
     .is_err());
     mark_session(&mut data, "course-weekly-0-2026-04-20", "exam");
     assert_eq!(agenda(&data, "2026-04-21"), [(OccurrenceKind::Exam, None)]);
+    // The exam's own room and time stay with the exam: the class keeps its
+    // room once the mark goes, and an exam form saved before exams kept
+    // their own fields is read the same way.
+    let room = |data: &Value| {
+        calendar_between(data, &SchoolReads::fixture(data), "2026-04-21", "2026-04-21")
+            .unwrap()[0]
+            .occurrences[0]
+            .room
+            .clone()
+    };
+    let class_room = room(&data);
+    let key = "course-weekly-0-2026-04-20";
+    let corrected = super::exams::corrected_exam_override(
+        &data,
+        &SchoolReads::fixture(&data),
+        key,
+        super::exams::ExamCorrection {
+            date: None,
+            start_time: None,
+            end_time: None,
+            room: Some("EXAM-HALL".into()),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(corrected["exam"]["room"], "EXAM-HALL");
+    assert_eq!(corrected["date"], "2026-04-21");
+    assert!(corrected.get("room").is_none());
+    let replace = |data: &mut Value, row: Option<Value>| {
+        let rows = data["scheduleOverrides"].as_array_mut().unwrap();
+        rows.retain(|existing| existing["targetKey"] != key);
+        rows.extend(row.map(|mut row| {
+            row["id"] = json!(key);
+            row
+        }));
+    };
+    replace(&mut data, Some(corrected));
+    assert_eq!(room(&data), "EXAM-HALL");
+    let mut legacy = data.clone();
+    for (data, room_field) in [(&mut data, None), (&mut legacy, Some("EXAM-HALL"))] {
+        if let Some(value) = room_field {
+            let row = data["scheduleOverrides"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|row| row["targetKey"] == key)
+                .unwrap();
+            row.as_object_mut().unwrap().remove("exam");
+            row["room"] = json!(value);
+            row["date"] = json!("2026-04-20");
+        }
+        let removed =
+            super::exams::removed_exam_override(data, &SchoolReads::fixture(data), key).unwrap();
+        replace(data, removed);
+        let date = if room_field.is_some() { "2026-04-20" } else { "2026-04-21" };
+        let block = &calendar_between(data, &SchoolReads::fixture(data), date, date).unwrap()[0]
+            .occurrences[0];
+        assert_eq!((block.kind, block.room.as_str()), (OccurrenceKind::Course, class_room.as_str()));
+    }
+    mark_session(&mut data, key, "exam");
     // The session gives way to the published exam of its course that day;
     // the mark stays and counts again once that exam leaves the timetable.
     data["exams"].as_array_mut().unwrap().push(json!({"id":"monday","kind":"exam","sourceKey":"reference:monday","academicYear":2026,"quarter":"1Q","courseCode":"CSC.T241","date":"2026-05-11","periods":[1,2],"room":{"ja":"W8E-E207"},"label":{"ja":"中間"},"status":"scheduled"}));
@@ -3154,8 +3230,9 @@ fn timetable_year_labels_every_week_with_its_quarter() {
     assert_eq!(week("2026-04-06"), (Some("2026-1Q"), Some(1), false));
     assert_eq!(week("2026-04-13"), (Some("2026-1Q"), Some(2), false));
     assert_eq!(week("2026-06-01"), (Some("2026-1Q"), Some(9), true));
-    // A week shared by two quarters belongs to the earlier one.
-    assert_eq!(week("2026-06-08"), (Some("2026-1Q"), Some(10), true));
+    // A week shared by two quarters is the later one's week 1 (Today says
+    // 1Q week 10 until the Tuesday), and the earlier one's exams still mark it.
+    assert_eq!(week("2026-06-08"), (Some("2026-2Q"), Some(1), true));
     assert_eq!(week("2026-06-15"), (Some("2026-2Q"), Some(2), false));
     assert_eq!(week("2026-08-10"), (None, None, false));
     // Jumping to a quarter lands on its first teaching week; quarters without

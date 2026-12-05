@@ -647,6 +647,10 @@ struct MaterialRow: View {
 }
 
 /// Exams in the next two weeks, as Core lists them; a row opens its course.
+/// Today shows the first three exams and folds the rest, on every platform
+/// (desktop TodayPage, Android TodayScreen).
+private let foldedExams = 3
+
 private struct UpcomingExams: View {
     let exams: [ExamView]
 
@@ -654,9 +658,19 @@ private struct UpcomingExams: View {
         if !exams.isEmpty {
             SectionLabel(t("common.exam"))
             Card {
-                ForEach(Array(exams.enumerated()), id: \.element.key) { index, exam in
+                ForEach(Array(exams.prefix(foldedExams).enumerated()), id: \.element.key) { index, exam in
                     if index > 0 { RowDivider() }
                     row(exam)
+                }
+            }
+            if exams.count > foldedExams {
+                DisclosureGroup(t("common.countMore", ["count": exams.count - foldedExams])) {
+                    Card {
+                        ForEach(Array(exams.dropFirst(foldedExams).enumerated()), id: \.element.key) { index, exam in
+                            if index > 0 { RowDivider() }
+                            row(exam)
+                        }
+                    }
                 }
             }
         }

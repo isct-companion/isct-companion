@@ -140,9 +140,10 @@ pub(super) fn read(
             })
         })
         .collect::<Result<_, ScheduleError>>()?;
+    // Every exam of the next two weeks: how many to show at first is the
+    // shells' call (Today shows three and folds the rest, on every platform).
     let exams: Vec<_> = super::exams::today_exams(workspace, school, now, date.max(&today))?
         .into_iter()
-        .take(3)
         .map(|(exam, end)| {
             boundary = boundary.min(end);
             exam

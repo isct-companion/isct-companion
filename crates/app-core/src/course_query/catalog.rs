@@ -68,8 +68,11 @@ impl SyllabusDepartment {
     }
 }
 
-pub(crate) fn department_name_ja(id: &str) -> Option<String> {
-    SyllabusDepartment::by_id(id).and_then(|department| department.name.ja.clone())
+/// The finder key for the department `id`: the id itself, the same in
+/// every language, so a key never shows one language's name in another
+/// (`conditions::word`).
+pub(crate) fn department_key(id: &str) -> Option<String> {
+    SyllabusDepartment::by_id(id).map(|department| department.id.clone())
 }
 
 /// Isct-Data's subject registry as the finder matches with it: which

@@ -60,7 +60,7 @@ fun WelcomeSheet(onClosed: () -> Unit, connect: () -> Unit) {
                 listOf("en" to "English", "ja" to "日本語", "zh" to "中文"),
                 preferences?.locale ?: "en",
             ) { set(Preference.Locale(it)) }
-            SectionLabel(t("guide.courseAndSyllabusLanguage"))
+            SectionLabel(t("common.courseAndSyllabusLanguage"))
             Choices(
                 listOf("auto" to t("common.automatic"), "en" to "English", "ja" to "日本語"),
                 preferences?.contentLanguage ?: "auto",

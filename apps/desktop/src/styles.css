@@ -15,6 +15,8 @@
   /* The window's top row: traffic lights on macOS, then each column's
      header (lib.rs centres the lights in it). */
   --titlebar: 46px;
+  /* Windows' caption button width (app/WindowControls.tsx). */
+  --caption-button: 46px;
   --text: 1;
 }
 :root[data-text-size="small"] {
@@ -25,6 +27,12 @@
 }
 * {
   box-sizing: border-box;
+  /* One quiet scrollbar for every pane, thin even where Windows always
+     shows scrollbars; a strip that hides its own says so locally. */
+  scrollbar-width: thin;
+}
+:root {
+  scrollbar-color: var(--line-strong) transparent;
 }
 html,
 body {
@@ -108,8 +116,8 @@ summary,
   padding: var(--titlebar) var(--space-4) var(--space-5);
   background: transparent;
 }
-/* Without a title bar of our own (Windows draws its own above the page)
-   the rail needs no room for traffic lights. */
+/* Without traffic lights (Windows keeps its caption buttons at the right)
+   the rail needs no room above its pages. */
 :root:not([data-os="macos"]) .rail {
   padding-top: var(--space-5);
 }
@@ -219,30 +227,6 @@ summary,
     opacity: 0;
     transform: translate3d(14px, 0, 0);
   }
-}
-.pageBar {
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-6);
-}
-.pageBar h1 {
-  font-size: calc(var(--type-title-size) * var(--text));
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-.pageBar h1 + span {
-  display: block;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  margin-top: var(--space-1);
-}
-.pageBarRight {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
 }
 /* ---------- controls ---------- */
 .search {
@@ -1763,7 +1747,8 @@ summary,
   width: 30px !important;
   height: 30px !important;
 }
-.webWorkspace > .webNotice {
+.webWorkspace > .webNotice,
+.webWorkspace > .uiBanner {
   margin: var(--space-3) var(--space-3) 0;
 }
 .webWorkspace {
@@ -2046,6 +2031,11 @@ summary,
 }
 .finderSuggestion small.zero {
   color: var(--danger);
+}
+/* A course the chosen filters leave out (Core's `outside`): still offered
+   by name, below the ones that fit and quieter. */
+.finderSuggestion.outside > span {
+  color: var(--muted);
 }
 .finderSuggestion mark,
 .finderRow mark {
@@ -2560,14 +2550,6 @@ summary,
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  margin-left: auto;
-  min-width: 0;
-}
-/* The timetable's title row: its actions to the right. */
-.timetableTitle .pageBarRight {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
   margin-left: auto;
   min-width: 0;
 }
@@ -3254,6 +3236,43 @@ textarea.codeArea {
 .titlebarNav svg {
   width: 17px;
   height: 17px;
+}
+/* ---------- Windows caption buttons (app/WindowControls.tsx) ----------
+   Windows' own geometry: 46px-wide buttons the height of the title row,
+   10px glyphs; above every overlay, as the system's buttons are. */
+.windowControls {
+  position: fixed;
+  z-index: 1000;
+  top: 0;
+  right: 0;
+  display: flex;
+  height: var(--titlebar);
+}
+.windowControls button {
+  width: var(--caption-button);
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-size: 10px;
+  transition: background-color var(--motion-duration-fast);
+}
+.windowControls button:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.windowControls button:active {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+/* Close turns the danger colour with light ink, as Windows' does. */
+.windowControls .windowClose:hover,
+.windowControls .windowClose:active {
+  background: var(--danger);
+  color: var(--accent-ink);
+}
+/* A title row under the buttons (WindowControls marks it) ends before them. */
+.titleRow[data-under-caption] {
+  padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
 }
 /* A column below its title row: the part that scrolls. */
 .pageBody {

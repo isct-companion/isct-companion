@@ -1006,11 +1006,8 @@ fn workspace_overview(
     let department_id = workspace
         .pointer("/settings/departmentId")
         .and_then(Value::as_str);
-    let department_name = department_id.and_then(crate::course_query::department_name_ja);
-    if let Some(name) = department_name {
-        if !name.is_empty() {
-            default_finder_keys.push(name);
-        }
+    if let Some(key) = department_id.and_then(crate::course_query::department_key) {
+        default_finder_keys.push(key);
     }
     Ok(WorkspaceOverview {
         term: term.clone(),

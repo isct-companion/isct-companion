@@ -1,8 +1,8 @@
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
-import { ErrorBanner, useReveal } from "../../components/ui";
+import { ErrorBanner, UiButton, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
@@ -22,6 +22,10 @@ const teachingLabel = {
   examPeriod: "today.examPeriod",
   noClasses: "today.noClasses",
 } as const satisfies Record<AgendaDayKind, Parameters<typeof t>[0]>;
+
+/** Today shows the first three exams and folds the rest, on every platform
+ * (iOS and Android TodayScreen). */
+const FOLDED_EXAMS = 3;
 
 export function Today({
   data,
@@ -65,6 +69,7 @@ export function Today({
         ?.scrollIntoView?.({ block: "start" });
   }, [focusSection]);
   const dashboard = useTodayAgenda(null, active);
+  const [examsExpanded, setExamsExpanded] = useState(false);
   const todayIso = tokyoDate(new Date(wallNow()));
   const agenda =
     dashboard.value?.today === todayIso ? dashboard.value : undefined;
@@ -126,10 +131,26 @@ export function Today({
               <h2>{t("today.upcomingExams")}</h2>
             </header>
             <ExamCards
-              exams={agenda.exams}
+              exams={
+                examsExpanded
+                  ? agenda.exams
+                  : agenda.exams.slice(0, FOLDED_EXAMS)
+              }
               open={(id) => open(id)}
               openExam={openExam}
             />
+            {agenda.exams.length > FOLDED_EXAMS && (
+              <UiButton
+                className="textButton moreToggle"
+                onClick={() => setExamsExpanded((value) => !value)}
+              >
+                {examsExpanded
+                  ? t("common.showLess")
+                  : t("common.countMore", {
+                      count: agenda.exams.length - FOLDED_EXAMS,
+                    })}
+              </UiButton>
+            )}
           </section>
         )}
         {failed ? (

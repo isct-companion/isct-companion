@@ -12,7 +12,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Tooltip, UiButton, UiInput } from "../../components/ui";
+import { ErrorBanner, Tooltip, UiButton, UiInput } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { t } from "../../i18n";
 import type { SchoolWebEntry } from "../../platform/desktop-bridge";
@@ -91,7 +91,11 @@ function WebBody({
       : "science-portal";
   });
   const initialUrl = requestedUrl ?? official[site].url;
+  /** Progress while the page opens; a failure shows above the page. */
   const [status, setStatus] = useState("");
+  const [failure, setFailure] = useState<{ text: string; retry: boolean }>();
+  /** Bumped by Retry: opens the site again. */
+  const [attempt, setAttempt] = useState(0);
   /** The address outside the embedded view (preview, separate window). */
   const [currentUrl, setCurrentUrl] = useState(initialUrl);
   const [address, setAddress] = useState(initialUrl);
@@ -122,7 +126,7 @@ function WebBody({
   const page = useSchoolWebPage(embedded ? site : undefined);
   const shownUrl = page?.url;
   const failed = (error: unknown) =>
-    setStatus(errorText(error) ?? t("web.unavailable"));
+    setFailure({ text: errorText(error) ?? t("web.unavailable"), retry: true });
   /** The page customization the person allowed for `destination`. */
   const customization = (destination: SchoolSite) => {
     const customizationSite = official[destination].customization;
@@ -175,6 +179,7 @@ function WebBody({
     let ready = false;
     const { css, js } = customization(site);
     setStatus(t("web.opening"));
+    setFailure(undefined);
     void schoolWebExit
       .settled()
       .then(() => {
@@ -216,7 +221,9 @@ function WebBody({
         await desktopBridge?.setSchoolWebZoom?.(site, resolvedZoom);
       })
       .catch((error) => {
-        if (!cancelled) setStatus(errorText(error) ?? t("web.unavailable"));
+        if (cancelled) return;
+        setStatus("");
+        failed(error);
       });
     const stop = followBounds(
       () => host.current,
@@ -228,7 +235,7 @@ function WebBody({
     };
     // Site changes intentionally reuse the resident view and its shared session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site, embedded, active, requestKey, modalOpen]);
+  }, [site, embedded, active, requestKey, modalOpen, attempt]);
 
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
@@ -252,7 +259,11 @@ function WebBody({
       const resolved = await desktopBridge.resolveSchoolUrl(target, site);
       await openTarget(resolved.url, resolved.site);
     } catch (error) {
-      setStatus(errorText(error) ?? t("web.invalidAddress"));
+      setStatus("");
+      setFailure({
+        text: errorText(error) ?? t("web.invalidAddress"),
+        retry: false,
+      });
     }
   };
 
@@ -260,6 +271,7 @@ function WebBody({
   const openTarget = async (target: string, destination: SchoolSite) => {
     setAddress(target);
     setStatus(t("web.opening"));
+    setFailure(undefined);
     if (embedded && desktopBridge?.navigateSchoolWeb) {
       const navigated = await desktopBridge.navigateSchoolWeb(
         destination,
@@ -449,6 +461,16 @@ function WebBody({
             </UiButton>
           </Tooltip>
         </form>
+        {failure && (
+          <ErrorBanner
+            title={failure.text}
+            onRetry={
+              failure.retry ? () => setAttempt((count) => count + 1) : undefined
+            }
+          >
+            {failure.text}
+          </ErrorBanner>
+        )}
         {embedded && (
           <SchoolWebNotices
             site={site}

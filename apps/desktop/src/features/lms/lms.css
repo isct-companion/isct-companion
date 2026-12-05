@@ -350,9 +350,6 @@
 .lmsFolderList { display: grid; gap: var(--space-4); }
 .lmsFolderList a.lmsItemRow { color: inherit; text-decoration: none; }
 
-/* Quiet overlay-width scrollbars, even where the system always shows them. */
-.lmsWorkspace *, .lectureList { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-
 /* ---------- Outline items: typed rows, not one card for everything ----------
    Files are list rows marked by their type's icon and colour; tasks carry a
    state bar, announcements read as quotes, tables are hairline grids. */

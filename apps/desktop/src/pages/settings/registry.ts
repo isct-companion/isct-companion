@@ -228,7 +228,7 @@ export const SETTING_ENTRIES: SettingEntry[] = [
   {
     section: "general",
     id: "content-language",
-    title: "settings.main.schoolContentLanguage",
+    title: "common.courseAndSyllabusLanguage",
     terms: "course name syllabus lms 授業名 シラバス 言語",
   },
   {

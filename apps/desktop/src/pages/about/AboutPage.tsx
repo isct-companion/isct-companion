@@ -17,7 +17,7 @@ import {
 } from "../../components/ui";
 import { ExternalCue } from "../../components/ExternalLink";
 import { openExternalUrl } from "../../platform/external-url";
-import { GuideTip, useResetGuide } from "../../components/guide";
+import { useResetGuide } from "../../components/guide";
 import { desktopBridge } from "../../platform/native";
 import { lastInstallText } from "../../lib/app-update-text";
 import { useAppUpdate } from "../../store/app-update";
@@ -192,10 +192,7 @@ export function About({
                 </span>
               )}
               {desktopBridge?.checkAppUpdate && (
-                <span
-                  className="aboutPref"
-                  data-setting="automatic-updates"
-                >
+                <span className="aboutPref" data-setting="automatic-updates">
                   <Switch
                     className="settingSwitch"
                     label={t("settings.about.automaticUpdates")}
@@ -266,14 +263,12 @@ export function About({
                 external
                 onClick={browse(SPONSOR)}
               />
-              <GuideTip id="feedback" text="guide.feedbackHint" position="top">
-                <LinkChip
-                  id="feedback"
-                  label={t("about.feedback")}
-                  icon={MessageSquareText}
-                  onClick={() => void desktopBridge?.openFeedbackForm()}
-                />
-              </GuideTip>
+              <LinkChip
+                id="feedback"
+                label={t("about.feedback")}
+                icon={MessageSquareText}
+                onClick={() => void desktopBridge?.openFeedbackForm()}
+              />
             </nav>
           </section>
           <IconToy className="aboutToy" />

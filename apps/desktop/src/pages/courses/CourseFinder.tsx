@@ -450,8 +450,10 @@ export function CourseFinder({
             title={t("courses.finder.pasteCodesHint")}
             autoComplete="off"
             spellCheck={false}
+            // The pills on screen, not the keys: before the first search
+            // the default keys have no pills yet and the box would be blank.
             placeholder={
-              finder.keys.length || pendingPills.length
+              factors.length || pendingPills.length
                 ? ""
                 : t("courses.titleCode34Teacher")
             }
@@ -505,7 +507,11 @@ export function CourseFinder({
                     id={`course-finder-s${i}`}
                     role="option"
                     aria-selected={i === active}
-                    className="finderSuggestion"
+                    className={
+                      s.kind === "course" && s.outside
+                        ? "finderSuggestion outside"
+                        : "finderSuggestion"
+                    }
                     onMouseEnter={() => setActive(i)}
                     onClick={() => apply(s)}
                   >
@@ -562,7 +568,9 @@ export function CourseFinder({
                             ? t("courses.onTimetable")
                             : selected.has(s.row.course.id)
                               ? t("courses.selected")
-                              : t("courses.enterToSelect")}
+                              : s.outside
+                                ? t("courses.finder.outsideFilters")
+                                : t("courses.enterToSelect")}
                         </small>
                       </>
                     )}
@@ -603,10 +611,14 @@ export function CourseFinder({
       </div>
 
       <div className="finderStatus">
-        <span>
-          {total} {t("courses.finder.countCourses")} {filteredByText}
-          {duplicates > 0 && ` · ${t("courses.finder.duplicatesMerged")}`}
-        </span>
+        {/* No count until Core has searched: "0 courses" would read as an
+            empty catalog. */}
+        {view && (
+          <span>
+            {total} {t("courses.finder.countCourses")} {filteredByText}
+            {duplicates > 0 && ` · ${t("courses.finder.duplicatesMerged")}`}
+          </span>
+        )}
         {(error || finder.error) && (
           <span className="finderError">{error || finder.error}</span>
         )}

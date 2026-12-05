@@ -270,7 +270,6 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
                 val url = feedbackFormUrl(appVersion(context), device())
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             }
-            GuideTip("feedback", "guide.feedbackHint")
             RowDivider(inset = ICON_ROW_INSET)
             LogsRow()
         }

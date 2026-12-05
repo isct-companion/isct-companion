@@ -593,8 +593,22 @@ private fun ThisClassCard(materials: List<MaterialItem>, assignments: List<Deadl
 @Composable
 private fun UpcomingExams(exams: List<ExamView>) {
     if (exams.isEmpty()) return
-    val navigator = LocalNavigator.current
     SectionLabel(t("common.exam"))
+    ExamCard(exams.take(FOLDED_EXAMS))
+    if (exams.size > FOLDED_EXAMS) {
+        InlineDisclosure(t("common.countMore", "count" to exams.size - FOLDED_EXAMS)) {
+            ExamCard(exams.drop(FOLDED_EXAMS))
+        }
+    }
+}
+
+/** Today shows the first three exams and folds the rest, on every platform
+ * (desktop TodayPage, iOS TodayScreen). */
+private const val FOLDED_EXAMS = 3
+
+@Composable
+private fun ExamCard(exams: List<ExamView>) {
+    val navigator = LocalNavigator.current
     Card {
         exams.forEachIndexed { index, exam ->
             if (index > 0) RowDivider()

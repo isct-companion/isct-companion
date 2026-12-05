@@ -445,6 +445,12 @@ export type ScheduleOverride = {
    */
   base?: ExamBase;
   /**
+   * On a session marked as an exam or quiz: where and when the exam
+   * takes place, kept apart from the class's own corrections above so
+   * removing the mark leaves the class as it was.
+   */
+  exam?: SessionExam;
+  /**
    * Core's opaque form baseline, present on editable views only.
    */
   editVersion?: string;
@@ -2798,7 +2804,16 @@ export type FinderRowView = {
 export type Suggestion =
   | { kind: "category"; key: string; label: string }
   | { kind: "condition"; key: string; condition: Condition; count: number }
-  | { kind: "course"; row: FinderRowView }
+  | {
+      kind: "course";
+      row: FinderRowView;
+      /**
+       * The course misses a condition already chosen: a typed name finds
+       * a course in any quarter or department, listed after the ones that
+       * fit and shown as outside the filters.
+       */
+      outside: boolean;
+    }
   | { kind: "text"; key: string; count: number };
 
 export type FinderContext = {

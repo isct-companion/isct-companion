@@ -356,6 +356,16 @@ contract!(ScheduleOverride {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\""))] pub mark: Option<String>,
     /// On an exam correction: the published facts it was made against.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub base: Option<ExamBase>,
+    /// On a session marked as an exam or quiz: where and when the exam
+    /// takes place, kept apart from the class's own corrections above so
+    /// removing the mark leaves the class as it was.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub exam: Option<SessionExam>,
+});
+contract!(SessionExam {
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub date: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub start_time: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub end_time: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub room: Option<String>,
 });
 // The published exam a correction was made against: its schedule then, to
 // tell a later timetable change apart, and who the exam is, to follow it

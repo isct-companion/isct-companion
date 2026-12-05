@@ -301,7 +301,7 @@ function LectureDeskBody({
             sidebar={!collapsed || floating ? sidebarToggle : undefined}
             className="lectureListHeader"
           >
-            <h1>{t("lectures.lectureDesk")}</h1>
+            <h1>{t("common.lectures")}</h1>
           </TitleRow>
           <UiSelect
             className="lectureTerm"

@@ -19,12 +19,16 @@ if (!import.meta.env.DEV)
       event.preventDefault();
   });
 const root = createRoot(document.getElementById("root")!);
-void import("./app/App").then(({ default: App }) =>
-  root.render(
-    <React.StrictMode>
-      <PageErrorBoundary name="app">
-        <App />
-      </PageErrorBoundary>
-    </React.StrictMode>,
-  ),
+void Promise.all([import("./app/App"), import("./app/WindowControls")]).then(
+  ([{ default: App }, { WindowControls }]) =>
+    root.render(
+      <React.StrictMode>
+        <PageErrorBoundary name="app">
+          <App />
+        </PageErrorBoundary>
+        {/* Outside the boundary: a crashed page still leaves a window that
+            can be closed. */}
+        <WindowControls />
+      </React.StrictMode>,
+    ),
 );

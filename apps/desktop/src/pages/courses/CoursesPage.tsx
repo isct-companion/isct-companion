@@ -170,7 +170,7 @@ function CoursesBody({
   };
   return (
     <div className="page unifiedSchedule">
-      <TitleRow nav className="pageBar timetableTitle">
+      <TitleRow nav>
         <h1 title={t("courses.planCoursesForThisQuarter")}>
           {t("common.timetable")}
         </h1>

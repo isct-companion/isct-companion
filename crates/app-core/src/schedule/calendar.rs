@@ -171,13 +171,19 @@ pub(crate) fn timetable_year(workspace: &Value, year: i32) -> Result<TimetableYe
         let weekdays: Vec<_> = (0..5)
             .map(|offset| monday + Duration::days(offset))
             .collect();
-        let found = ranges.iter().find_map(|(term, range)| {
-            weekdays
-                .iter()
-                .find_map(|day| teaching_week(range, *day))
-                .map(|week| (term, range, week))
+        // A week the next quarter starts in (often a Thursday or a
+        // Saturday) is that quarter's week 1, even when the previous
+        // quarter's last days fall in it: the latest day decides, the same
+        // count Today shows from the start day on.
+        let found = (0..7).rev().find_map(|offset| {
+            let day = monday + Duration::days(offset);
+            ranges.iter().find_map(|(term, range)| {
+                teaching_week(range, day).map(|week| (term, week))
+            })
         });
-        let exams = found.is_some_and(|(_, range, _)| {
+        // The previous quarter's exams can fall in the week the next one
+        // starts in, so every quarter's exam days count.
+        let exams = ranges.iter().any(|(_, range)| {
             range.exam_ranges.iter().flatten().any(|exam| {
                 let (Ok(start), Ok(end)) =
                     (parse_civil_date(&exam.start), parse_civil_date(&exam.end))
@@ -189,8 +195,8 @@ pub(crate) fn timetable_year(workspace: &Value, year: i32) -> Result<TimetableYe
         });
         weeks.push(TimetableWeek {
             monday: monday.to_string(),
-            term: found.map(|(term, _, _)| term.clone()),
-            week: found.map(|(_, _, week)| week),
+            term: found.map(|(term, _)| term.clone()),
+            week: found.map(|(_, week)| week),
             exams,
         });
         monday += Duration::days(7);
@@ -205,17 +211,49 @@ pub(crate) fn timetable_year(workspace: &Value, year: i32) -> Result<TimetableYe
 /// The exception or official calendar row for `date`, its label in the
 /// content language.
 pub(crate) fn calendar_state(workspace: &Value, date: &str) -> Option<Value> {
-    let row = array(workspace, "exceptions")
+    let language = ContentLanguage::of(workspace);
+    if let Some(exception) = array(workspace, "exceptions")
         .iter()
         .find(|row| visible(row) && text(row, "date") == Some(date))
-        .or_else(|| {
-            array(workspace, "academicCalendar").iter().find(|row| {
-                visible(row)
-                    && text(row, "date") == Some(date)
-                    && text(row, "type").is_some_and(|kind| DAY_TYPES.contains(&kind))
-            })
-        })?;
-    Some(shown_label(row, ContentLanguage::of(workspace)))
+    {
+        return Some(shown_label(exception, language));
+    }
+    let mut row = array(workspace, "academicCalendar")
+        .iter()
+        .find(|row| {
+            visible(row)
+                && text(row, "date") == Some(date)
+                && text(row, "type").is_some_and(|kind| DAY_TYPES.contains(&kind))
+        })?
+        .clone();
+    row["label"] = official_label(&row, language).unwrap_or_default().into();
+    Some(row)
+}
+
+/// The label an official calendar row shows. A replacement day's is made
+/// from its structured `replacementDay`, so it reads in the content language
+/// although Isct-Data words it in Japanese only; any other row keeps its
+/// published label, in the other language when this one is missing. A
+/// personal exception keeps the label the person typed (`shown_label`).
+fn official_label(row: &Value, language: ContentLanguage) -> Option<String> {
+    let weekday = (text(row, "type") == Some("replacement"))
+        .then(|| row.get("replacementDay").and_then(Value::as_u64))
+        .flatten()
+        .and_then(|day| usize::try_from(day).ok())
+        .filter(|day| (1..=7).contains(day));
+    if let Some(day) = weekday {
+        return Some(match language {
+            ContentLanguage::Ja => {
+                format!("{}曜日の授業", ["月", "火", "水", "木", "金", "土", "日"][day - 1])
+            }
+            ContentLanguage::En => format!(
+                "{} timetable",
+                ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+                    [day - 1]
+            ),
+        });
+    }
+    pick(row.get("label"), language).map(str::to_owned)
 }
 
 /// A calendar row as a read model shows it: `label` in `language`, empty
@@ -364,7 +402,7 @@ pub(crate) fn academic_year_calendar(
                 json!({
                     "type": text(row, "type")?,
                     "replacementDay": row.get("replacementDay").cloned().unwrap_or(Value::Null),
-                    "label": pick(row.get("label"), language).unwrap_or(date),
+                    "label": official_label(row, language).unwrap_or_else(|| date.to_owned()),
                 }),
             ))
         })

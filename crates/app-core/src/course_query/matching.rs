@@ -326,6 +326,7 @@ pub(crate) fn suggest(
     }
     if !exclude {
         let upper = typed.to_uppercase();
+        let chosen = factors_of(keys, ctx).factors;
         let mut seen = HashSet::new();
         let mut matching: Vec<_> = courses
             .iter()
@@ -333,10 +334,14 @@ pub(crate) fn suggest(
                 (text(&c.course, "code").starts_with(&upper) || c.haystack.contains(&lt))
                     && seen.insert(text(&c.course, "code"))
             })
+            .map(|c| (c, !matches(c, &chosen, ctx, "")))
             .collect();
-        matching.sort_by_key(|c| !text(&c.course, "code").starts_with(&upper));
-        for c in matching.into_iter().take(6) {
-            out.push(Suggestion::Course { row: row(c) });
+        // Courses that fit the chosen conditions first, then code matches.
+        matching.sort_by_key(|(c, outside)| {
+            (*outside, !text(&c.course, "code").starts_with(&upper))
+        });
+        for (c, outside) in matching.into_iter().take(6) {
+            out.push(Suggestion::Course { row: row(c), outside });
         }
     }
     let key = if exclude {

@@ -539,6 +539,12 @@ pub fn run() {
                 let window = window
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true);
+                // Windows has no overlay title bar in Tauri, so the window
+                // drops its frame and the page draws the same top row with
+                // its own caption buttons (app/WindowControls.tsx). The
+                // frameless window keeps its resize edges and shadow.
+                #[cfg(target_os = "windows")]
+                let window = window.decorations(false).shadow(true);
                 window
                     .title("IsctCompanion")
                     .inner_size(1280.0, 820.0)

@@ -11,7 +11,7 @@ pub(crate) use matching::run;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
 pub(crate) use personal::replaceable_drafts;
-pub(crate) use {catalog::department_name_ja, catalog::FinderCatalog, catalog::FinderDepartment};
+pub(crate) use {catalog::department_key, catalog::FinderCatalog, catalog::FinderDepartment};
 pub(crate) use {matching::suggest, matching::IndexedCourse};
 pub(crate) use {
     personal::clashes, personal::clashing_courses, personal::total_credits, personal::BusySlot,
