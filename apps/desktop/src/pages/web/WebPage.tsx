@@ -230,19 +230,8 @@ function WebBody({
 
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
-    // Choosing the site already shown returns its view to the start page, as
-    // an app link: Core closes the popups over it first. The open effect only
-    // runs when `site` changes, so this opens it itself.
-    if (next === site && embedded && desktopBridge) {
-      const { css, js } = customization(next);
-      const start = official[next].url;
-      setAddress(start);
-      void desktopBridge
-        .openSchoolSite(next, css, js, boundsOf(host.current), surface, {
-          kind: "go",
-          url: start,
-        })
-        .catch(failed);
+    if (next === site && embedded) {
+      void desktopBridge?.reloadSchoolWeb?.(site).catch(failed);
       return;
     }
     localStorage.setItem(ACTIVE_SITE, next);

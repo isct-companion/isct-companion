@@ -1876,10 +1876,10 @@ A Signed in account; at least one course with downloadable material.
      the adapter sites. A link that does nothing, or a site opening in
      another site's view, means the rule table or the site mapping is
      wrong.
-2. On Science Tokyo Portal, open Password Change, then click Science
-   Tokyo Portal in the site list again. Repeat on 教務Web and LMS.
-   - *Why:* Choosing the site already shown must load its start page, not only
-     rewrite the address bar while the view stays on the old page.
+2. Open an LMS course page. Click LMS in the site list again and
+   watch the page reload. Follow a link and use Back to return.
+   - *Why:* The selected site acts as a browser tab. Re-selecting it uses
+     Reload, and Back follows the history of that tab.
 3. Go Back and Forward with the app's buttons across a page reached by
    a 教務Web postback (a 学期 or page switch on the 成績 list).
    - *Why:* Back and Forward are WebKit's own history now. A page served from
@@ -1946,8 +1946,8 @@ sheet on the app window, and the draft area's file list.
 
 **Expected**
 
-Every link opens in the site's own view, choosing the shown site again
-loads its start page, Back and Forward move through
+Each site opens in its own view. Re-selecting LMS reloads the course
+page. Back and Forward move through
 the pages without the 教務Web error page or a resent form, and the OS
 reveals the saved file. On macOS the LMS draft area accepts Finder
 files, in the main view and in a popup, before and after switching
@@ -7753,9 +7753,8 @@ needed, the SSO login page is enough.
 4. Follow a link inside the page, then pick the shown site again from
    the title; follow another link and tap the ウェブ tab in the bottom
    bar.
-   - *Why:* Re-picking the shown site or the tab returns it to Core's start page
-     (schoolStartUrl), as on iOS. Staying on the inner page means the tap
-     only restores the last page.
+   - *Why:* Re-selecting the site in the title menu uses Reload. Tapping the
+     bottom Web tab again opens the site's start page, as on iOS.
 5. At the top of a page, pull down; then scroll down a long page and
    pull again.
    - *Why:* A pull at the top shows the spinner and reloads through Core; mid
@@ -7774,8 +7773,8 @@ The ウェブ tab, a pushed school page and 設定 › ウェブ on the device.
 **Expected**
 
 The bars match the iOS layout, the size and first site survive a
-relaunch and match in both places, a re-pick goes to the site's start
-page, and a pull at the top reloads.
+relaunch and match in both places. Re-selecting the site and pulling
+at the top both use Reload. Re-selecting the bottom Web tab goes home.
 
 **Why this is manual**
 
