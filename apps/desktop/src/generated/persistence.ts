@@ -461,6 +461,13 @@ export type ScheduleOverride = {
   deletedAt?: string;
 };
 
+export type SessionExam = {
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  room?: string;
+};
+
 export type ExamBase = {
   date: string;
   startTime?: string;
