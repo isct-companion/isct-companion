@@ -29,7 +29,8 @@ import kotlin.math.pow
  * rewritten only when the ids of Core's layers in it change, so unchanged
  * geometry stays as it is when another part of the scene changes. The
  * features carry only Core's coordinates and ids. */
-internal class SceneStyle(val style: Style, icons: FloorMapIcons) {
+internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
+    private val registeredAmenities = mutableSetOf<String>()
     /** Per role, the ids of Core's layers its source holds now. */
     private val drawn = HashMap<CampusMapLayerRole, List<String>>()
 
@@ -38,14 +39,13 @@ internal class SceneStyle(val style: Style, icons: FloorMapIcons) {
         private set
 
     init {
-        prepare(icons)
+        prepare()
     }
 
     /** Footprints go under the base map's labels, the floor above them, as
      * on iOS; the marks are last, and of them the ones MapLibre must keep. */
-    private fun prepare(icons: FloorMapIcons) {
+    private fun prepare() {
         val palette = icons.palette
-        for ((key, bitmap) in icons.amenities) style.addImage(amenityImage(key), bitmap)
         style.addImage(ENTRANCE_IMAGE, icons.entrance)
         style.addImage(ENTRANCE_SELECTED_IMAGE, icons.selectedEntrance)
         for (role in CampusMapLayerRole.entries) style.addSource(GeoJsonSource(source(role)))
@@ -213,6 +213,7 @@ internal class SceneStyle(val style: Style, icons: FloorMapIcons) {
                     addBooleanProperty("lit", kind.highlighted)
                 }
                 is CampusMapMarkKind.Amenity -> {
+                    if (registeredAmenities.add(kind.key)) style.addImage(amenityImage(kind.key), icons.amenity(kind))
                     addStringProperty("kind", "amenity")
                     addStringProperty("icon", amenityImage(kind.key))
                 }

@@ -94,7 +94,7 @@ final class FloorMarkView: MKAnnotationView {
     var activate: () -> Bool = { false }
     override func accessibilityActivate() -> Bool { activate() }
 
-    func show(_ mark: FloorMark, traits: UITraitCollection) {
+    func show(_ mark: FloorMark, traits: UITraitCollection, icons: FloorMapIcons) {
         annotation = mark
         let color = { (role: Color) in UIColor(role).resolvedColor(with: traits) }
         switch mark.record.kind {
@@ -135,13 +135,13 @@ final class FloorMarkView: MKAnnotationView {
             // A white glyph on a badge of its class's colour; stairs and
             // elevators are smaller and give way first, under room labels.
             let passage = tone == .passage
-            showIcon(FloorMapIcon.amenity(key, tone: tone, traits: traits))
+            showIcon(icons.amenity(key, tone: tone, traits: traits))
             displayPriority = Self.priority(for: tone)
             zPriority = passage ? .min : .defaultUnselected
             accessibilityLabel = t("campusMap.amenity.\(key)")
             accessibilityTraits = .image
         case let .entrance(_, name, selected):
-            showIcon(FloorMapIcon.entrance(selected: selected, traits: traits), touchSide: Self.touchSide)
+            showIcon(icons.entrance(selected: selected, traits: traits), touchSide: Self.touchSide)
             displayPriority = .required
             zPriority = selected ? .max : .defaultSelected
             accessibilityLabel = name ?? t("campusMap.entrance")

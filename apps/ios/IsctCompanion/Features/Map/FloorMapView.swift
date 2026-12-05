@@ -259,6 +259,7 @@ struct FloorMapView: UIViewRepresentable {
         private var activeFraming: UInt64?
         private var announced = false
         private var appearance: String?
+        private var icons = FloorMapIcons()
         private var overlays: [String: MKOverlay] = [:]
         private var marks: [String: FloorMark] = [:]
 
@@ -461,7 +462,7 @@ struct FloorMapView: UIViewRepresentable {
 
         /// Draws the stack for the camera as it is now, or takes it away.
         func raise(_ map: MKMapView) {
-            stackView?.show(stackScene, on: map, visible: visible(in: map))
+            stackView?.show(stackScene, on: map, visible: visible(in: map), icons: icons)
         }
 
         // MARK: Camera and taps
@@ -654,6 +655,7 @@ struct FloorMapView: UIViewRepresentable {
         func prepareAppearance(_ value: String, on map: MKMapView) {
             guard value != appearance else { return }
             appearance = value
+            icons = FloorMapIcons()
             for overlay in overlays.values {
                 if let group = overlay as? PolygonGroup,
                     let renderer = map.renderer(for: group) as? MKMultiPolygonRenderer {
@@ -666,7 +668,7 @@ struct FloorMapView: UIViewRepresentable {
                 }
             }
             for mark in marks.values {
-                (map.view(for: mark) as? FloorMarkView)?.show(mark, traits: map.traitCollection)
+                (map.view(for: mark) as? FloorMarkView)?.show(mark, traits: map.traitCollection, icons: icons)
             }
             stackView?.invalidatePlanAppearance()
             stackView?.setNeedsDisplay()
@@ -689,7 +691,7 @@ struct FloorMapView: UIViewRepresentable {
             guard let mark = annotation as? FloorMark else { return nil }
             let view = map.dequeueReusableAnnotationView(withIdentifier: FloorMarkView.reuse, for: mark)
             if let view = view as? FloorMarkView {
-                view.show(mark, traits: map.traitCollection)
+                view.show(mark, traits: map.traitCollection, icons: icons)
                 view.activate = { [weak self, weak mark] in
                     guard let self, let mark, self.marks[mark.id] === mark, let place = mark.place else { return false }
                     self.onSelect(place, self.levelId)

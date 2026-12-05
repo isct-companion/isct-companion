@@ -6,31 +6,43 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.ui.graphics.toArgb
 import app.isctcompanion.R
+import app.isctcompanion.core.CampusMapAmenityTone
+import app.isctcompanion.core.CampusMapMarkKind
 import app.isctcompanion.design.Palette
 import kotlin.math.roundToInt
 
 /** The flat style and raised floor canvas draw the same screen-sized icons. */
 internal class FloorMapIcons(private val context: Context, val palette: Palette, private val density: Float) {
-    val amenities = amenityDrawables.mapValues { (_, drawable) ->
-        round(drawable, palette.ink.toArgb(), palette.surface.toArgb())
-    }
-    val entrance = round(R.drawable.campus_map_entrance, palette.accent.toArgb(), palette.surface.toArgb())
-    val selectedEntrance = round(R.drawable.campus_map_entrance, palette.accentInk.toArgb(), palette.accent.toArgb())
+    private val amenities = mutableMapOf<String, Bitmap>()
 
-    /** An icon on a 28 dp disc with a hairline rim, as iOS draws them. */
-    private fun round(drawable: Int, tint: Int, fill: Int): Bitmap {
-        val side = (ICON_DP * density).roundToInt()
+    fun amenity(kind: CampusMapMarkKind.Amenity): Bitmap = amenities.getOrPut(kind.key) {
+        val fill = when (kind.tone) {
+            CampusMapAmenityTone.AED -> palette.danger
+            CampusMapAmenityTone.RESTROOM -> palette.accent
+            CampusMapAmenityTone.STAY -> palette.ok
+            CampusMapAmenityTone.PASSAGE -> palette.muted
+        }
+        badge(amenityDrawables.getValue(kind.key), android.graphics.Color.WHITE, fill.toArgb(), kind.tone)
+    }
+
+    val entrance = badge(R.drawable.campus_map_entrance, palette.accent.toArgb(), palette.surface.toArgb())
+    val selectedEntrance = badge(R.drawable.campus_map_entrance, palette.accentInk.toArgb(), palette.accent.toArgb())
+
+    private fun badge(drawable: Int, tint: Int, fill: Int, tone: CampusMapAmenityTone? = null): Bitmap {
+        val side = sidePx(tone, density)
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val center = side / 2f
+        val rim = if (tone == null) density else 1.5f * density
+        val edge = rim / 2
+        val radius = if (tone == null) side / 2f else side * 0.26f
         paint.color = fill
-        canvas.drawCircle(center, center, center - density / 2, paint)
+        canvas.drawRoundRect(edge, edge, side - edge, side - edge, radius, radius, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = density
-        paint.color = palette.line.toArgb()
-        canvas.drawCircle(center, center, center - density / 2, paint)
-        val inset = (5 * density).roundToInt()
+        paint.strokeWidth = rim
+        paint.color = (if (tone == null) palette.line else palette.surface).toArgb()
+        canvas.drawRoundRect(edge, edge, side - edge, side - edge, radius, radius, paint)
+        val inset = (side * 0.18f).roundToInt()
         context.getDrawable(drawable)?.mutate()?.apply {
             setTint(tint)
             setBounds(inset, inset, side - inset, side - inset)
@@ -40,7 +52,8 @@ internal class FloorMapIcons(private val context: Context, val palette: Palette,
     }
 
     companion object {
-        const val ICON_DP = 28
+        fun sidePx(tone: CampusMapAmenityTone?, density: Float): Int =
+            ((if (tone == CampusMapAmenityTone.PASSAGE) 24 else 28) * density).roundToInt()
     }
 }
 

@@ -130,6 +130,33 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         let flat_amenities = amenities(&found.marks);
         assert!(!flat_amenities.is_empty(), "W9-324's floor has facilities");
         assert_eq!(amenities(&plan.labels), flat_amenities);
+        // When marks overlap, the selected room wins and passage badges yield to room names.
+        assert!(matches!(
+            plan.labels.first().map(|mark| &mark.kind),
+            Some(CampusMapMarkKind::Room {
+                highlighted: true,
+                ..
+            })
+        ));
+        let last_room = plan
+            .labels
+            .iter()
+            .rposition(|mark| matches!(mark.kind, CampusMapMarkKind::Room { .. }))
+            .unwrap();
+        let first_passage = plan
+            .labels
+            .iter()
+            .position(|mark| {
+                matches!(
+                    mark.kind,
+                    CampusMapMarkKind::Amenity {
+                        tone: CampusMapAmenityTone::Passage,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        assert!(last_room < first_passage);
         assert!(overview.marks.is_empty());
         assert!(!overview.stack_ground.is_empty());
         assert!(overview

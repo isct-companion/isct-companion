@@ -21,7 +21,7 @@ final class StackFloorPlan {
         override func accessibilityActivate() -> Bool { pick() }
     }
 
-    init(_ plan: CampusMapFloorPlan, outline: [CampusMapPolygon], in view: UIView, activate: @escaping (String) -> Bool) {
+    init(_ plan: CampusMapFloorPlan, outline: [CampusMapPolygon], in view: UIView, icons: FloorMapIcons, activate: @escaping (String) -> Bool) {
         let traits = view.traitCollection
         bounds = plan.bounds
         let b = plan.bounds
@@ -36,7 +36,6 @@ final class StackFloorPlan {
         container.addSublayer(labelLayer)
         let font = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
         let ink = UIColor(Theme.ink).resolvedColor(with: traits)
-        var icons: [String: UIImage] = [:]
         for mark in plan.labels {
             let visual: CALayer
             let spoken: UIAccessibilityElement
@@ -57,8 +56,7 @@ final class StackFloorPlan {
                 visual = text
                 spoken = room
             case let .amenity(key, tone):
-                let icon = icons[key] ?? FloorMapIcon.amenity(key, tone: tone, traits: traits)
-                icons[key] = icon
+                let icon = icons.amenity(key, tone: tone, traits: traits)
                 visual = CALayer()
                 visual.contents = icon.cgImage
                 visual.contentsScale = icon.scale

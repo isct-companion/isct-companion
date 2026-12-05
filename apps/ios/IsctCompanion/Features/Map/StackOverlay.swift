@@ -52,7 +52,7 @@ final class StackOverlayView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ scene: CampusMapScene?, on map: MKMapView, visible: CGRect) {
+    func show(_ scene: CampusMapScene?, on map: MKMapView, visible: CGRect, icons: FloorMapIcons) {
         self.scene = scene
         self.map = map
         visibleMap = convert(visible, from: map)
@@ -76,7 +76,7 @@ final class StackOverlayView: UIView {
                 drawing?.container.removeFromSuperlayer()
                 let floorID = floor.id
                 let hash = scene.dataHash
-                let fresh = StackFloorPlan(plan, outline: floor.outline, in: self) { [weak self] unit in
+                let fresh = StackFloorPlan(plan, outline: floor.outline, in: self, icons: icons) { [weak self] unit in
                     guard let self, drawnFloor == floorID, drawnHash == hash else { return false }
                     activate(unit, floorID)
                     return true

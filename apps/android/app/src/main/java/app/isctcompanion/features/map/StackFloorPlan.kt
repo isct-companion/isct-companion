@@ -100,7 +100,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
                     RectF(x - half, baseline + metrics.ascent, x + half, baseline + metrics.descent)
                 }
                 is CampusMapMarkKind.Amenity -> {
-                    val half = FloorMapIcons.ICON_DP * density / 2
+                    val half = FloorMapIcons.sidePx(kind.tone, density) / 2f
                     RectF(x - half, y - half, x + half, y + half)
                 }
                 else -> continue
@@ -177,6 +177,7 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
             drawBorder()
 
             ink.style = Paint.Style.FILL
+            ink.isFilterBitmap = true
             ink.textSize = fontPx
             ink.textAlign = Paint.Align.CENTER
             for (label in labels) {
@@ -187,7 +188,10 @@ internal class StackFloorPlan(plan: CampusMapFloorPlan, outline: List<CampusMapP
                         ink.color = colors.ink.toArgb()
                         canvas.drawText(kind.label, label.box.centerX(), label.baseline, ink)
                     }
-                    is CampusMapMarkKind.Amenity -> canvas.drawBitmap(icons.amenities.getValue(kind.key), null, label.box, null)
+                    is CampusMapMarkKind.Amenity -> {
+                        ink.alpha = 255
+                        canvas.drawBitmap(icons.amenity(kind), null, label.box, ink)
+                    }
                     else -> Unit
                 }
             }
