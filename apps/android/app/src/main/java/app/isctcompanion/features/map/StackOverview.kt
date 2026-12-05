@@ -170,7 +170,7 @@ internal class StackLayout(
 }
 
 @Composable
-internal fun StackDrawing(picture: StackPicture?, onDrawn: (StackPicture) -> Unit) {
+internal fun StackDrawing(picture: StackPicture?, icons: FloorMapIcons, onDrawn: (StackPicture) -> Unit) {
     if (picture == null) return
     val colors = Theme.colors
     val fontSize = MaterialTheme.typography.labelSmall.fontSize
@@ -201,7 +201,7 @@ internal fun StackDrawing(picture: StackPicture?, onDrawn: (StackPicture) -> Uni
                 picture.captions.add(RectF(at.x, at.y + text.ascent(), at.x + text.measureText(title), at.y + text.descent()))
             }
         }
-        picture.plan?.draw(drawContext.canvas.nativeCanvas, colors, density, fontSize.toPx()) {
+        picture.plan?.draw(drawContext.canvas.nativeCanvas, icons, density, fontSize.toPx()) {
             border(picture.floors.first { it.selected }, colors.accent)
         }
         onDrawn(picture)

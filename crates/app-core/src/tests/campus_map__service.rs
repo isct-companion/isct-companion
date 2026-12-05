@@ -118,6 +118,18 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             assert_eq!(raised.polygons, flat.polygons);
             assert_eq!(raised.lines, flat.lines);
         }
+        let amenities = |marks: &[CampusMapMark]| {
+            let mut floor: Vec<_> = marks
+                .iter()
+                .filter(|mark| matches!(mark.kind, CampusMapMarkKind::Amenity { .. }))
+                .cloned()
+                .collect();
+            floor.sort_by(|a, b| a.id.cmp(&b.id));
+            floor
+        };
+        let flat_amenities = amenities(&found.marks);
+        assert!(!flat_amenities.is_empty(), "W9-324's floor has facilities");
+        assert_eq!(amenities(&plan.labels), flat_amenities);
         assert!(overview.marks.is_empty());
         assert!(!overview.stack_ground.is_empty());
         assert!(overview
@@ -145,6 +157,10 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             })
             .unwrap();
         for intent in [
+            CampusMapIntent::StackTap {
+                level_id: level_id.clone(),
+                hit: CampusMapStackHit::Amenity,
+            },
             CampusMapIntent::Level {
                 id: level_id.clone(),
             },

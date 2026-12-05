@@ -1,17 +1,11 @@
 package app.isctcompanion.features.map
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
 import androidx.compose.ui.graphics.toArgb
-import app.isctcompanion.R
 import app.isctcompanion.core.CampusMapLayer
 import app.isctcompanion.core.CampusMapLayerRole
 import app.isctcompanion.core.CampusMapMark
 import app.isctcompanion.core.CampusMapMarkKind
 import app.isctcompanion.core.CampusMapPoint
-import app.isctcompanion.design.Palette
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.FillLayer
@@ -28,7 +22,6 @@ import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
 import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.roundToInt
 
 /** Core's scene as the content of one loaded MapLibre style: every role has
  * one GeoJSON source and its style layers (line widths in metres), and the
@@ -36,8 +29,7 @@ import kotlin.math.roundToInt
  * rewritten only when the ids of Core's layers in it change, so unchanged
  * geometry stays as it is when another part of the scene changes. The
  * features carry only Core's coordinates and ids. */
-internal class SceneStyle(private val context: Context, val style: Style, palette: Palette) {
-    private val density = context.resources.displayMetrics.density
+internal class SceneStyle(val style: Style, icons: FloorMapIcons) {
     /** Per role, the ids of Core's layers its source holds now. */
     private val drawn = HashMap<CampusMapLayerRole, List<String>>()
 
@@ -46,22 +38,16 @@ internal class SceneStyle(private val context: Context, val style: Style, palett
         private set
 
     init {
-        prepare(palette)
+        prepare(icons)
     }
 
     /** Footprints go under the base map's labels, the floor above them, as
      * on iOS; the marks are last, and of them the ones MapLibre must keep. */
-    private fun prepare(palette: Palette) {
-        for ((key, drawable) in amenityDrawables) {
-            style.addImage(amenityImage(key), round(drawable, palette.ink.toArgb(), palette.surface.toArgb(), palette))
-        }
-        style.addImage(
-            ENTRANCE_IMAGE, round(R.drawable.campus_map_entrance, palette.accent.toArgb(), palette.surface.toArgb(), palette),
-        )
-        style.addImage(
-            ENTRANCE_SELECTED_IMAGE,
-            round(R.drawable.campus_map_entrance, palette.accentInk.toArgb(), palette.accent.toArgb(), palette),
-        )
+    private fun prepare(icons: FloorMapIcons) {
+        val palette = icons.palette
+        for ((key, bitmap) in icons.amenities) style.addImage(amenityImage(key), bitmap)
+        style.addImage(ENTRANCE_IMAGE, icons.entrance)
+        style.addImage(ENTRANCE_SELECTED_IMAGE, icons.selectedEntrance)
         for (role in CampusMapLayerRole.entries) style.addSource(GeoJsonSource(source(role)))
         style.addSource(GeoJsonSource(MARKS))
 
@@ -243,28 +229,6 @@ internal class SceneStyle(private val context: Context, val style: Style, palett
             }
         }
 
-    /** An icon on a 28 dp disc with a hairline rim, as iOS draws them. */
-    private fun round(drawable: Int, tint: Int, fill: Int, palette: Palette): Bitmap {
-        val side = (ICON_DP * density).roundToInt()
-        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val center = side / 2f
-        paint.color = fill
-        canvas.drawCircle(center, center, center - density / 2, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = density
-        paint.color = palette.line.toArgb()
-        canvas.drawCircle(center, center, center - density / 2, paint)
-        val inset = (5 * density).roundToInt()
-        context.getDrawable(drawable)?.mutate()?.apply {
-            setTint(tint)
-            setBounds(inset, inset, side - inset, side - inset)
-            draw(canvas)
-        }
-        return bitmap
-    }
-
     private fun amenityImage(key: String) = "campus-amenity-$key"
 
     companion object {
@@ -276,7 +240,6 @@ internal class SceneStyle(private val context: Context, val style: Style, palett
         private const val LABELS = "campus-labels"
         private const val BUILDINGS = "campus-buildings"
         private const val MARKS = "campus-marks"
-        private const val ICON_DP = 28
         /** The equator's length, which MapLibre's zoom-0 tile of 512 spans. */
         private const val EQUATOR_M = 40_075_016.686
         private const val HAIRLINE = 0.5
@@ -289,21 +252,3 @@ internal class SceneStyle(private val context: Context, val style: Style, palett
         private const val FONT_BOLD = "Noto Sans Bold"
     }
 }
-
-/** The drawable of each amenity, by Core's amenity key; the same pictures
- * iOS holds as `CampusMap/<key>`. */
-private val amenityDrawables = mapOf(
-    "aed" to R.drawable.campus_map_aed,
-    "calm-down" to R.drawable.campus_map_calm_down,
-    "elevator" to R.drawable.campus_map_elevator,
-    "lounge" to R.drawable.campus_map_lounge,
-    "lounge-international" to R.drawable.campus_map_lounge_international,
-    "lounge-women" to R.drawable.campus_map_lounge_women,
-    "rest-room" to R.drawable.campus_map_rest_room,
-    "restroom" to R.drawable.campus_map_restroom,
-    "restroom-accessible" to R.drawable.campus_map_restroom_accessible,
-    "restroom-female" to R.drawable.campus_map_restroom_female,
-    "restroom-male" to R.drawable.campus_map_restroom_male,
-    "stairs" to R.drawable.campus_map_stairs,
-    "study-room" to R.drawable.campus_map_study_room,
-)

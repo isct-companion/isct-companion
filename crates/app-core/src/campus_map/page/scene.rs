@@ -1,5 +1,6 @@
 //! Draw the floor and the current place from the page selection.
 use super::*;
+use crate::campus_map::CampusMapAmenityTone;
 
 impl Page {
     pub(in crate::campus_map) fn render(&self, page: u64) -> CampusMapScene {
@@ -24,15 +25,21 @@ impl Page {
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
                     // Native label collision gives the first label its space.
-                    let mut labels: Vec<_> = self.room_marks(&record.id).collect();
-                    labels.sort_by_key(|mark| {
-                        !matches!(
-                            mark.kind,
-                            CampusMapMarkKind::Room {
-                                highlighted: true,
-                                ..
-                            }
-                        )
+                    let mut labels: Vec<_> = self
+                        .room_marks(&record.id)
+                        .chain(self.amenity_marks(&record.id))
+                        .collect();
+                    labels.sort_by_key(|mark| match mark.kind {
+                        CampusMapMarkKind::Room {
+                            highlighted: true, ..
+                        } => 0,
+                        CampusMapMarkKind::Amenity { tone, .. } => match tone {
+                            CampusMapAmenityTone::Aed => 1,
+                            CampusMapAmenityTone::Restroom => 2,
+                            CampusMapAmenityTone::Stay => 3,
+                            CampusMapAmenityTone::Passage => 5,
+                        },
+                        _ => 4, // Ordinary room labels precede passage icons.
                     });
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
@@ -250,6 +257,25 @@ impl Page {
             })
     }
 
+    fn amenity_marks<'a>(&'a self, level_id: &str) -> impl Iterator<Item = CampusMapMark> + 'a {
+        self.map
+            .amenities_by_level
+            .get(level_id)
+            .into_iter()
+            .flatten()
+            .map(|index| {
+                let amenity = &self.map.export.amenities[*index];
+                CampusMapMark {
+                    id: format!("amenity/{}", amenity.id),
+                    point: point(amenity.point),
+                    kind: CampusMapMarkKind::Amenity {
+                        key: amenity.category.key().to_owned(),
+                        tone: amenity.category.tone(),
+                    },
+                }
+            })
+    }
+
     /// Building names under everything, then room labels and amenities on
     /// the floor shown, then the entrances: on the floor shown, or all of
     /// them for a building without plans.
@@ -292,17 +318,7 @@ impl Page {
                     plain.push(mark);
                 }
             }
-            for index in map.amenities_by_level.get(level_id).into_iter().flatten() {
-                let amenity = &map.export.amenities[*index];
-                amenities.push(CampusMapMark {
-                    id: format!("amenity/{}", amenity.id),
-                    point: point(amenity.point),
-                    kind: CampusMapMarkKind::Amenity {
-                        key: amenity.category.key().to_owned(),
-                        tone: amenity.category.tone(),
-                    },
-                });
-            }
+            amenities.extend(self.amenity_marks(level_id));
         }
         let mut entrances = Vec::new();
         if let Some(building) = self.entrance_building() {

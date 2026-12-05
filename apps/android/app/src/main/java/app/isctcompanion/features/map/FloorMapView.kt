@@ -84,6 +84,8 @@ fun FloorMapView(
 ) {
     val context = LocalContext.current
     val palette = Theme.colors
+    val density = LocalDensity.current.density
+    val icons = remember(context, palette, density) { FloorMapIcons(context, palette, density) }
     val dark = isSystemInDarkTheme()
     val animates = !LocalReducedMotion.current
     val view = remember {
@@ -132,11 +134,11 @@ fun FloorMapView(
         AndroidView(
             factory = { view },
             modifier = Modifier.fillMaxSize(),
-            update = { painter.show(scene, palette, dark, chrome, showsPosition, animates, fontPx) },
+            update = { painter.show(scene, icons, dark, chrome, showsPosition, animates, fontPx) },
         )
         val current = scene
         val picture = stack?.takeIf { current?.stacked == true && it.page == current.page && it.hash == current.dataHash }
-        StackDrawing(picture, painter::didDraw)
+        StackDrawing(picture, icons, painter::didDraw)
         if (current != null) {
             val spoken = if (current.stacked) {
                 painter.drawnStack?.takeIf { it.matches(current) }?.plan?.labels.orEmpty().map {

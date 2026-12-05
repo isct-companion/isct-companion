@@ -74,13 +74,9 @@ final class FloorMark: NSObject, MKAnnotation {
 /// is 44 pt to touch around its 28 pt badge.
 final class FloorMarkView: MKAnnotationView {
     static let reuse = "floor-mark"
-    private static let iconSide: CGFloat = 28
-    /// The smallest a map icon gets (slotledger `approach/campus-map-icons`).
-    private static let passageSide: CGFloat = 24
     private static let touchSide: CGFloat = 44
     private let label = UILabel()
-    private let badge = UIView()
-    private let icon = UIImageView()
+    private let badge = UIImageView()
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -89,9 +85,7 @@ final class FloorMarkView: MKAnnotationView {
         isAccessibilityElement = true
         addSubview(label)
         addSubview(badge)
-        badge.addSubview(icon)
-        badge.isUserInteractionEnabled = false
-        icon.contentMode = .scaleAspectFit
+        badge.contentMode = .center
     }
 
     @available(*, unavailable)
@@ -141,18 +135,13 @@ final class FloorMarkView: MKAnnotationView {
             // A white glyph on a badge of its class's colour; stairs and
             // elevators are smaller and give way first, under room labels.
             let passage = tone == .passage
-            showIcon(
-                key, side: passage ? Self.passageSide : Self.iconSide, tint: .white,
-                fill: Self.fill(for: tone).resolvedColor(with: traits), traits: traits, badge: true)
+            showIcon(FloorMapIcon.amenity(key, tone: tone, traits: traits))
             displayPriority = Self.priority(for: tone)
             zPriority = passage ? .min : .defaultUnselected
             accessibilityLabel = t("campusMap.amenity.\(key)")
             accessibilityTraits = .image
         case let .entrance(_, name, selected):
-            showIcon(
-                "entrance", side: Self.touchSide,
-                tint: color(selected ? Theme.accentInk : Theme.accent),
-                fill: color(selected ? Theme.accent : Theme.surface), traits: traits)
+            showIcon(FloorMapIcon.entrance(selected: selected, traits: traits), touchSide: Self.touchSide)
             displayPriority = .required
             zPriority = selected ? .max : .defaultSelected
             accessibilityLabel = name ?? t("campusMap.entrance")
@@ -160,38 +149,13 @@ final class FloorMarkView: MKAnnotationView {
         }
     }
 
-    /// A round mark (or, with `badge`, a rounded square) of at most
-    /// 28 pt centred in a frame of `side`, the area MapKit hit-tests.
-    private func showIcon(
-        _ name: String, side: CGFloat, tint: UIColor, fill: UIColor, traits: UITraitCollection, badge square: Bool = false
-    ) {
+    private func showIcon(_ image: UIImage, touchSide: CGFloat? = nil) {
         label.isHidden = true
         badge.isHidden = false
+        badge.image = image
+        let side = touchSide ?? image.size.width
         frame.size = CGSize(width: side, height: side)
-        let mark = min(side, Self.iconSide)
-        let inset = (side - mark) / 2
-        badge.frame = bounds.insetBy(dx: inset, dy: inset)
-        badge.backgroundColor = fill
-        badge.layer.cornerRadius = square ? mark * 0.26 : mark / 2
-        badge.layer.cornerCurve = .continuous
-        // A hairline in the surface colour keeps a coloured badge apart from
-        // the floor lines under it.
-        badge.layer.borderWidth = square ? 1.5 : 1
-        badge.layer.borderColor = UIColor(square ? Theme.surface : Theme.line).resolvedColor(with: traits).cgColor
-        icon.image = UIImage(named: "CampusMap/\(name)")?.withRenderingMode(.alwaysTemplate)
-        icon.tintColor = tint
-        icon.frame = badge.bounds.insetBy(dx: mark * 0.18, dy: mark * 0.18)
-    }
-
-    /// The class colours of slotledger `approach/campus-map-icons`, the
-    /// system's so they hold in dark mode and match Apple Maps' wayfinding.
-    private static func fill(for tone: CampusMapAmenityTone) -> UIColor {
-        switch tone {
-        case .aed: .systemRed
-        case .restroom: .systemBlue
-        case .stay: .systemGreen
-        case .passage: .systemGray
-        }
+        badge.frame = bounds
     }
 
     /// Core lists tones most important first; MapKit keeps the higher one.
