@@ -1,8 +1,5 @@
 use super::*;
 
-/// ScienceTokyoExam's resolve contract assigns class 202600010 to MTH.A202
-/// even when the timetable supplied PHY.A201. The same subject returned as
-/// a fuzzy hit must still be offered for confirmation.
 #[test]
 fn only_a_resolved_subject_opens_with_the_timetable_class() {
     let class = 202600010;

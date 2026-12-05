@@ -30,7 +30,6 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.delay
 
-/** This quarter's courses, or what a search finds; each opens its course. */
 @Composable
 internal fun BrowseList(calls: ExamCalls) {
     val navigator = LocalNavigator.current
@@ -59,7 +58,7 @@ internal fun BrowseList(calls: ExamCalls) {
         }
         if (query.isNotBlank()) {
             val found = hits?.takeIf { it.first == query }?.second
-            if (found != null) subjectResults(found) { navigator.openExamSubject(it) }
+            if (found != null) subjectResults(found)
         } else {
             currentCourses(courses) { navigator.openPastExams(it) }
         }
@@ -67,13 +66,13 @@ internal fun BrowseList(calls: ExamCalls) {
     }
 }
 
-/** A search hit and a course candidate both open by their official subject code. */
-internal fun LazyListScope.subjectResults(subjects: List<ExamSubject>, open: (String) -> Unit) {
+internal fun LazyListScope.subjectResults(subjects: List<ExamSubject>) {
     if (subjects.isEmpty()) {
         item { Text(t("examShare.noSubjects"), color = Theme.colors.muted) }
     } else {
         cardRows(subjects, { it.code }) { subject ->
-            ExamRow(subject.name, subject.code, onClick = { open(subject.code) })
+            val navigator = LocalNavigator.current
+            ExamRow(subject.name, subject.code, onClick = { navigator.openExamSubject(subject.code) })
         }
     }
 }

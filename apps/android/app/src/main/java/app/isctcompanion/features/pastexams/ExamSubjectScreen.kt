@@ -65,8 +65,6 @@ internal fun Loading() {
     Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
 }
 
-/** One course's sittings as the desktop's panel shows them: the person's own
- * teachers first, the others folded away, a button per document. */
 @Composable
 fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     val navigator = LocalNavigator.current
@@ -80,11 +78,9 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     var answer by remember(entry) { mutableStateOf<ExamAnswer?>(null) }
     var othersOpen by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    // An open form holds the choices read as it opened.
     var requesting by remember { mutableStateOf<ExamChoices?>(null) }
     var upload by remember { mutableStateOf<Pair<ExamUploadForm, ExamChoices>?>(null) }
 
-    /** The subject again once shown; a course entry resolves it the first time. */
     suspend fun load() {
         val page = (answer as? ExamAnswer.Subject)?.v1
         val action = page?.let { ExamAction.Subject(it.subject.code, it.classId) } ?: when (entry) {
@@ -129,7 +125,6 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
                         DropdownMenuItem({ Text(t("examShare.openOnWeb")) }, onClick = { menu = false; links.open(current.webUrl) })
                     }
                 } else site?.let { pages ->
-                    // Loading, or before connecting: the search.
                     ExamLinkButton(links) { pages.search }
                 }
             },
@@ -138,7 +133,6 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
                 account == null -> Loading()
                 !connected -> AccountGate(calls, site) { reload(it) }
                 current != null -> {
-                    // A class of one's own puts its teachers' sittings first.
                     val grouped = current.classId != null
                     val mine = current.sets.filter { !grouped || it.mine }
                     val others = if (grouped) current.sets.filter { !it.mine } else emptyList()
@@ -166,7 +160,7 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
                     }
                 }
                 candidates != null -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter)) {
-                    subjectResults(candidates) { navigator.openExamSubject(it) }
+                    subjectResults(candidates)
                 }
                 calls.busy -> Loading()
                 else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
