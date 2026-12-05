@@ -65,8 +65,8 @@ under any id not ending in `.demo`, and the other way round. Commands are in
 
 Open items are in the slotledger task `ios-open-items`.
 
-UI strings are keyed by namespaced message keys (`settings.reset.caches.title`)
-and read at runtime from the desktop's `resources/locales` catalogs
-(`Design/Localization.swift`), so the language follows `settings.locale` rather
-than the phone's. `en.json` holds every key with its English copy; a test in
-`apps/desktop/tests` checks that each key used here exists.
+UI text follows `settings.locale` and comes from `resources/locales`. Each
+language has an app catalog and three shared groups named `common`, `widget` and
+`share`. Add a translation to the same group in English, Japanese and Chinese.
+The app bundles all groups. The widget extension copies `*.widget.json`. The
+share extension copies `*.share.json` and `*.common.json`.

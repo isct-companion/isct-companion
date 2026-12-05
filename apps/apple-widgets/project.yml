@@ -13,6 +13,7 @@ targets:
       - path: Extension
       - path: ../../resources/locales
         buildPhase: resources
+        includes: ["*.widget.json"]
       - path: Privacy/PrivacyInfo.xcprivacy
         buildPhase: resources
     dependencies:

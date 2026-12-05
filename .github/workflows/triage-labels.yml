@@ -1,9 +1,8 @@
 name: Triage labels
 
 on:
-  # pull_request_target gives a fork's pull request a token that can write
-  # labels. The PR job reads rules from the trusted base and never checks out
-  # or runs the pull request's code.
+  # The repository event policy allows this workflow path to label fork PRs.
+  # Keep the write token with the base rules; never execute PR code here.
   pull_request_target:
     types: [opened, reopened, synchronize]
   issues:

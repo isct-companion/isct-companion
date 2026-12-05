@@ -345,6 +345,11 @@ jobs:
           ipa="$RUNNER_TEMP/IsctCompanion_${VERSION}_ios.ipa"
           cp "$RUNNER_TEMP"/ipa/*.ipa "$ipa"
           # Sideloading needs only Payload/, whose bundles carry their own code
-          # signatures; the symbols go beside it in the dSYMs zip.
-          zip -d "$ipa" 'Symbols/*'
+          # signatures; the symbols go beside it in the dSYMs zip. An export
+          # without Symbols/ has nothing to strip, but zip -d would fail on it;
+          # listing first still fails the step on an unreadable archive.
+          entries=$(zipinfo -1 "$ipa")
+          if grep -q '^Symbols/' <<< "$entries"; then
+            zip -d "$ipa" 'Symbols/*'
+          fi
           bash scripts/release/attach-mobile-assets.sh "$GITHUB_REF_NAME" "$ipa" "$RUNNER_TEMP"/dsyms/*.zip

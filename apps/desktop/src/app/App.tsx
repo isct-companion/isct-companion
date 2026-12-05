@@ -384,7 +384,7 @@ export function WorkspaceApp() {
   useCoreLifecycle();
   const { schedulerState, nativeCapabilities, nativeCapabilitiesReady } =
     useWorkspaceRuntime(sourceData);
-  useAppearance(data);
+  const languageReady = useAppearance(data);
   useEffect(() => {
     if (storeError && sourceData)
       notify.error(storeError, () => void workspaceStore.reload());
@@ -410,10 +410,12 @@ export function WorkspaceApp() {
   useOpenHint(page === "timetable" ? { kind: "timetable" } : null);
   useOpenHint(page === "timetable" ? { kind: "grades" } : null);
   const workspaceView = planningTerm.workspaceView;
-  if (!data || !overview.value || !workspaceView)
+  if (!data || !overview.value || !workspaceView || !languageReady)
     return (
-      <div className="loading">
-        {storeError ?? overview.error ?? t("app.openingYourWorkspace")}
+      // Wordless until the workspace and its language are in: the language
+      // is a workspace setting, so any text here could be the wrong one.
+      <div className="loading" aria-busy={!storeError && !overview.error}>
+        {storeError ?? overview.error}
         {(storeError || overview.error) && (
           <UiButton
             onClick={() =>
