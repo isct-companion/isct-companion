@@ -1541,17 +1541,11 @@ async fn a_form_the_engine_would_send_again_is_never_resubmitted() {
         browser: id,
         sequence: 0,
     };
-    let listener = browser.listener();
-    let NewWindowDecision::Popup(popup) = listener.new_window(window(opener, result)) else {
+    let NewWindowDecision::Popup(_) = browser.listener().new_window(window(opener, result)) else {
         panic!("no window");
     };
     assert!(engine.back(SchoolSite::Kyomu).unwrap());
     assert_eq!(browser.commands.lock().unwrap().last().unwrap().browser, id);
-    assert!(listener.can_present_ui(popup));
-    assert!(listener.can_present_ui(id));
-    engine.leave_screen().unwrap();
-    assert!(!listener.can_present_ui(popup));
-    assert!(!listener.can_present_ui(id));
     engine.shutdown().await;
 }
 

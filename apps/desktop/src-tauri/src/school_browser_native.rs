@@ -320,17 +320,8 @@ impl NativeBrowser {
             #[cfg(target_os = "macos")]
             self.end_file_panels(move |owner| owner == id);
             let _ = view.native.close();
-            #[cfg(windows)]
-            self.dismiss_hidden_dialogs();
         }
     }
-    #[cfg(windows)]
-    fn dismiss_hidden_dialogs(&self) {
-        if let Ok(app) = self.app() {
-            let _ = app.run_on_main_thread(crate::school_windows::dialogs::dismiss_hidden);
-        }
-    }
-
     /// Ends the file panels of the views and popups `owner` names, each
     /// answering Cancel.
     #[cfg(target_os = "macos")]
@@ -558,11 +549,10 @@ impl NativeBrowser {
         let view = create_webview(
             &app,
             id.site,
-            #[cfg(target_os = "macos")]
             url,
             callbacks,
             #[cfg(windows)]
-            interim.clone(),
+            interim,
         )
         .map_err(BrowserError::Dispatch)?;
         #[cfg(target_os = "macos")]
@@ -591,16 +581,6 @@ impl NativeBrowser {
             view.window().label()
         );
         place_view(&view, visible, bounds).map_err(BrowserError::Dispatch)?;
-        #[cfg(windows)]
-        {
-            interim
-                .install_dialogs(&view)
-                .map_err(BrowserError::Dispatch)?;
-            if url.as_str() != "about:blank" {
-                view.navigate(url)
-                    .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
-            }
-        }
         Ok(())
     }
 
@@ -684,8 +664,6 @@ impl NativeBrowser {
         }
         #[cfg(target_os = "macos")]
         self.arrange_popups();
-        #[cfg(windows)]
-        self.dismiss_hidden_dialogs();
         Ok(())
     }
 }
@@ -758,8 +736,6 @@ impl SchoolBrowser for NativeBrowser {
             }
             #[cfg(target_os = "macos")]
             self.end_file_panels(|_| true);
-            #[cfg(windows)]
-            self.dismiss_hidden_dialogs();
             tokio::task::spawn_blocking(move || {
                 for view in views {
                     let _ = view.close();

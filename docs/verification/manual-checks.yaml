@@ -1863,9 +1863,8 @@ checks:
           On any school page that raises an alert, read it and press OK;
           then leave the school view and let a background refresh run.
         reason: |
-          alert() goes through the same delegate and must show and return.
-          A view the person is not looking at raises no dialog and gets
-          Cancel, so background work must never put a sheet over the app.
+          The alert must show and return. A hidden school page must leave
+          the current app screen usable.
       - action: |
           On Windows, open a school popup in its own window. Trigger a page
           dialog there, then switch away from the school site and return.
@@ -1884,7 +1883,7 @@ checks:
       survives Cancel, any sheet during the background refresh, and the
       folder picker and save panel attached to the main window.
     expected: |
-      Both school pages show the native confirmation sheet and honour
+      Both school pages show the confirmation dialog and honour
       Cancel; the alert shows and closes on OK; no sheet appears while the
       school view is hidden; the
       folder picker titled "Course materials and notes" keeps the old folder
@@ -1899,7 +1898,6 @@ checks:
       - apps/desktop/src-tauri/src/native_dialog.rs
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src-tauri/src/school_webkit/**
-      - apps/desktop/src-tauri/src/school_windows/**
       - apps/desktop/src-tauri/src/school_windows.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/desktop/src-tauri/src/school_downloads.rs
@@ -7152,10 +7150,9 @@ checks:
           On the ポータル site, tap the logout link and press キャンセル in the
           dialog that appears.
         reason: |
-          The views run in a context wrapper, not an Activity, so WebView's
-          own dialogs never appeared and confirm() answered Cancel unseen.
-          The host now shows the app's dialog titled with the page's origin;
-          staying signed in after キャンセル means the answer reaches the page.
+          WebView uses the Activity attached to the resident view to display
+          its default confirmation. Staying signed in after キャンセル
+          verifies that the answer reaches the page.
       - action: |
           On TSUBAME, open the password change form and press its submit
           button; stop at the confirmation and press キャンセル without
@@ -7174,7 +7171,7 @@ checks:
       The dialogs over the web screen, the session after キャンセル, and the
       other screens during the background refresh.
     expected: |
-      Each dialog shows the page's origin as its title and the page's text;
+      The visible page shows its confirmation;
       キャンセル keeps the Portal session and the TSUBAME password unchanged;
       no dialog appears outside ウェブ.
     why_manual: |
