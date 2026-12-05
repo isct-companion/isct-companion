@@ -57,7 +57,7 @@ import { useTranslation } from "react-i18next";
 import { desktopBridge } from "../platform/native";
 import { nativeOs } from "../platform/desktop-bridge";
 import { railPageOrder, shortcutHint, shortcutPage } from "../lib/shortcuts";
-import { hideNativeSchoolWeb } from "../platform/school-web-owner";
+import { hideNativeSchoolWeb } from "../platform/school-web-exit";
 import { type Page, type Section } from "../lib/route-contract";
 import { Today } from "../pages/today/TodayPage";
 import type { CourseEntry } from "../features/lms";

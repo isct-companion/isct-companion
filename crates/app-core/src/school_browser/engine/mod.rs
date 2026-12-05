@@ -33,6 +33,7 @@ use url::Url;
 mod away;
 mod operation;
 mod otp;
+mod presentation;
 mod restore;
 
 use away::Clock;
@@ -89,8 +90,8 @@ type HandInLeft = Arc<dyn Fn(u64) + Send + Sync>;
 #[derive(Default)]
 struct State {
     views: HashMap<SchoolSite, ViewState>,
-    /// The site on screen; only its page is published.
-    browsing: Option<SchoolSite>,
+    /// The surface on screen; only its site's page is published.
+    foreground: Option<super::SchoolWebSurface>,
     /// The app is out of the person's sight (the shells' `Hint::Background`),
     /// so the site on screen is not seen either.
     app_away: bool,
@@ -424,57 +425,15 @@ impl SchoolBrowserEngine {
         self.0.hand_in_left.guard().replace(hook);
     }
 
-    /// Which site is on screen, the one whose page Core publishes. A page
-    /// that comes back after `REFRESH_AFTER_AWAY` is opened again
-    /// (`refresh_after_away`).
-    pub fn user_browsing(&self, site: Option<SchoolSite>) -> Result<(), SchoolBrowserError> {
-        if let Some(back) = self.browse(site) {
-            self.refresh_after_away(back);
-        }
-        Ok(())
-    }
-
-    /// Puts `site` on screen and returns it when its page came back into
-    /// the person's sight after `REFRESH_AFTER_AWAY`; the caller decides
-    /// whether a page it opens anyway makes that moot.
-    fn browse(&self, site: Option<SchoolSite>) -> Option<SchoolSite> {
-        let (left_kyomu, back) = {
-            let mut state = self.0.state.guard();
-            if state.browsing == site {
-                return None;
-            }
-            let before = state.seen();
-            let left_kyomu = state.browsing == Some(SchoolSite::Kyomu);
-            state.browsing = site;
-            if site != Some(SchoolSite::SciencePortal) {
-                if let Some(otp) = state.otp.as_mut() {
-                    otp.stop();
-                }
-            }
-            let back = state.sight_changed(before, (self.0.clock)());
-            (left_kyomu, back)
-        };
-        if left_kyomu {
-            let hook = self.0.kyomu_left.guard().clone();
-            if let Some(hook) = hook {
-                hook();
-            }
-        }
-        // Changes made while the site was off screen were not published.
-        if let Some(site) = site {
-            self.0.publish_page(site);
-        }
-        back
-    }
-
     /// Brings `site`'s view on screen for `surface`, an opaque id of the app
     /// page showing it, which becomes the site's presenter.
-    pub async fn open(
+    pub fn open(
         &self,
         site: SchoolSite,
         surface: &str,
         entry: SchoolWebEntry,
     ) -> Result<SchoolWebResult, SchoolBrowserError> {
+        let _entered = self.0.runtime.enter();
         let (view, current, presenter) = {
             let state = self.0.state.guard();
             let view = state.views.get(&site);
@@ -519,8 +478,6 @@ impl SchoolBrowserEngine {
         // the target (`operation`); an unsigned entry never does.
         let operation =
             site_profile(site).filter(|_| navigates && !unsigned && self.0.sessions.seeds_web());
-        // A page the entry opens anyway needs no reopening after time away.
-        let back = self.browse(Some(site));
         // A new view that gets the account's identity starts blank: its
         // store exists before the cookies are written, and its first page
         // loads after.
@@ -535,11 +492,8 @@ impl SchoolBrowserEngine {
         };
         let opened = (|| {
             let browser = created?;
-            self.0.state.with(|state| {
-                if let Some(view) = state.views.get_mut(&site) {
-                    view.presenter = Some(surface.to_owned());
-                }
-            });
+            // A page the entry opens anyway needs no reopening after time away.
+            let back = self.present(site, surface)?;
             if unsigned {
                 self.0.state.with(|state| {
                     if let Some(visit) = state.visit_mut(browser) {
@@ -580,7 +534,7 @@ impl SchoolBrowserEngine {
             Ok::<_, SchoolBrowserError>(())
         })();
         if let Err(error) = opened {
-            let _ = self.user_browsing(None);
+            let _ = self.leave(surface);
             return Err(error);
         }
         self.0.publish_page(site);
@@ -653,9 +607,8 @@ impl SchoolBrowserEngine {
             self.0.leave_otp();
         }
         let url = interactive_url(raw)?;
-        // The typed address opens anyway: nothing to reopen after time away.
-        self.browse(Some(site));
         self.ensure_browser(site, url.clone())?;
+        self.present(site, "web")?;
         let browser = self.front(site)?;
         self.dispatch(browser, BrowserAction::Navigate(url))?;
         Ok(true)
@@ -1150,7 +1103,7 @@ impl Inner {
         };
         let (guide, restore, foreground, left) = {
             let mut state = self.state.guard();
-            let foreground = state.browsing == Some(event.page.browser.site);
+            let foreground = state.browsing() == Some(event.page.browser.site);
             let Some(view) = state.views.get_mut(&event.page.browser.site) else {
                 return;
             };
@@ -1311,7 +1264,7 @@ impl Inner {
     /// Whether `browser` is what the person is looking at for its site.
     fn shown(&self, browser: BrowserId) -> bool {
         self.state.with(|state| {
-            state.browsing == Some(browser.site)
+            state.browsing() == Some(browser.site)
                 && state.front(browser.site, self.capabilities.inline_popups) == Some(browser)
         })
     }
@@ -1327,6 +1280,10 @@ impl Inner {
             return NavigationDecision::Deny(DenyReason::Closed);
         }
         match navigation_rule(&request) {
+            Verdict::External if self.state.guard().browsing() != Some(browser.site) => {
+                denied(browser.site, DenyReason::Background, &request.url);
+                NavigationDecision::Deny(DenyReason::Background)
+            }
             Verdict::Allow | Verdict::Popup => {
                 self.state.with(|state| {
                     if request.main_frame && browser.site == SchoolSite::SciencePortal {
@@ -1389,6 +1346,10 @@ impl Inner {
         if !self.alive(opener) {
             denied(opener.site, DenyReason::Closed, &request.url);
             return NewWindowDecision::Deny(DenyReason::Closed);
+        }
+        if self.state.guard().browsing() != Some(opener.site) {
+            denied(opener.site, DenyReason::Background, &request.url);
+            return NewWindowDecision::Deny(DenyReason::Background);
         }
         match new_window_rule(&request) {
             Verdict::Popup => {
@@ -1520,7 +1481,7 @@ impl Inner {
     /// site on screen is told; `open` and `page` stamp the others.
     fn publish_page(&self, site: SchoolSite) {
         let page = self.state.with(|state| {
-            if state.browsing != Some(site) {
+            if state.browsing() != Some(site) {
                 return None;
             }
             let (page, changed) = state.stamp_page(site, self.capabilities.inline_popups);

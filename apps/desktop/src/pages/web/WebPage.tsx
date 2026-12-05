@@ -28,11 +28,7 @@ import {
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
 import { official } from "../../lib/school-sites";
-import {
-  claimSchoolView,
-  releaseSchoolView,
-  schoolWebExit,
-} from "../../platform/school-web-owner";
+import { schoolWebExit } from "../../platform/school-web-exit";
 import { type Platform } from "../../platform/capabilities";
 import { errorText } from "../../lib/error-text";
 import { withRecords } from "../../platform/records";
@@ -109,8 +105,6 @@ function WebBody({
   };
   const resolvedZoom = clamp(zoom, 0.5, 2);
   const host = useRef<HTMLDivElement>(null);
-  /** The site list folds away to give the page the window's width. */
-  const owner = useRef(Symbol("web-page"));
   const addressInput = useRef<HTMLInputElement>(null);
   const editingAddress = useRef(false);
   const openedRequest = useRef<string | undefined>(undefined);
@@ -120,10 +114,6 @@ function WebBody({
   const embedded =
     Boolean(desktopBridge?.setSchoolWebBounds) && schoolWebAvailable;
   const modalOpen = useAppModalOpen();
-  useEffect(() => {
-    if (modalOpen && embedded && active)
-      void releaseSchoolView(owner.current).catch(failed);
-  }, [modalOpen, embedded, active]);
   const page = useSchoolWebPage(embedded ? site : undefined);
   const shownUrl = page?.url;
   const failed = (error: unknown) =>
@@ -172,7 +162,6 @@ function WebBody({
       .settled()
       .then(() => {
         if (cancelled) return undefined;
-        claimSchoolView(owner.current);
         return (
           target
             ? desktopBridge!.resolveSchoolUrl(target, site)
@@ -218,6 +207,7 @@ function WebBody({
     return () => {
       cancelled = true;
       stop();
+      void desktopBridge?.leaveSchoolWeb?.(surface).catch(failed);
     };
     // Site changes intentionally reuse the resident view and its shared session.
     // eslint-disable-next-line react-hooks/exhaustive-deps

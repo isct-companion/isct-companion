@@ -98,6 +98,7 @@ pub(crate) struct Presentation {
     bounds: WebBounds,
 }
 enum Operation {
+    Present,
     Ensure(BrowserId, Url),
     Dispatch(BrowserCommand),
     Dispose(BrowserId),
@@ -165,6 +166,12 @@ impl NativeBrowser {
     }
     fn perform(self: Arc<Self>, op: Operation) {
         let (id, cause, result) = match op {
+            Operation::Present => {
+                if let Err(error) = self.apply_visibility() {
+                    log::warn!("[school-web] presentation failed: {error}");
+                }
+                return;
+            }
             Operation::Ensure(id, url) => {
                 if let Err(error) = self.create(id, url) {
                     log::error!(
@@ -505,11 +512,19 @@ impl NativeBrowser {
                     });
                 }
             }),
+            // Only the site Core presents starts a download; one already
+            // running finishes wherever its site is.
             download: Arc::new(move |event| {
                 download_weak.upgrade().is_some_and(|native| {
-                    native
-                        .app()
-                        .is_ok_and(|app| native.downloads.download(&app, id.site, event))
+                    let starts = matches!(event, tauri::webview::DownloadEvent::Requested { .. });
+                    let presented = native
+                        .presentation
+                        .lock()
+                        .is_ok_and(|p| p.visible == Some(id.site));
+                    (presented || !starts)
+                        && native
+                            .app()
+                            .is_ok_and(|app| native.downloads.download(&app, id.site, event))
                 })
             }),
         };
@@ -603,6 +618,30 @@ impl NativeBrowser {
             .flatten()
     }
 
+    #[cfg(windows)]
+    pub(crate) fn show_popup_windows(&self) -> Result<(), String> {
+        let windows: Vec<_> = {
+            let p = self
+                .presentation
+                .lock()
+                .map_err(|_| "School presentation unavailable.")?;
+            p.popups
+                .iter()
+                .filter_map(|(id, popup)| {
+                    let shown = p.visible == Some(id.site)
+                        && !p.covered.iter().any(|view| view.site == id.site);
+                    Some((popup.window.clone()?, shown))
+                })
+                .collect()
+        };
+        for (window, shown) in windows {
+            if let Err(error) = if shown { window.show() } else { window.hide() } {
+                log::warn!("[school-web] popup visibility: {error}");
+            }
+        }
+        Ok(())
+    }
+
     fn apply_visibility(&self) -> Result<(), String> {
         let (views, visible, bounds) = {
             let p = self
@@ -636,8 +675,11 @@ impl NativeBrowser {
         // A file panel answers a page the person can see.
         #[cfg(target_os = "macos")]
         self.end_file_panels(move |owner| Some(owner.site) != visible);
+        #[cfg(windows)]
+        self.show_popup_windows()?;
         for (id, covered, view) in views {
-            if visible == Some(id.site) && !covered {
+            let shown = visible == Some(id.site) && !covered;
+            if shown {
                 apply_bounds(&view, bounds)?;
                 view.show().map_err(|e| e.to_string())?;
                 let _ = view.set_focus();
@@ -648,19 +690,6 @@ impl NativeBrowser {
         #[cfg(target_os = "macos")]
         self.arrange_popups();
         Ok(())
-    }
-    fn visible(&self, site: Option<SchoolSite>, bounds: Option<WebBounds>) -> Result<(), String> {
-        {
-            let mut p = self
-                .presentation
-                .lock()
-                .map_err(|_| "School presentation unavailable.")?;
-            p.visible = site;
-            if let Some(bounds) = bounds {
-                p.bounds = bounds.sanitized();
-            }
-        }
-        self.apply_visibility()
     }
 }
 impl SchoolBrowser for NativeBrowser {
@@ -674,6 +703,13 @@ impl SchoolBrowser for NativeBrowser {
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError> {
         *self.listener.lock().map_err(|_| BrowserError::Stopped)? = Some(listener);
         Ok(())
+    }
+    fn present(&self, front: Option<SchoolWebSurface>) -> Result<(), BrowserError> {
+        self.presentation
+            .lock()
+            .map_err(|_| BrowserError::Stopped)?
+            .visible = front.map(|front| front.site);
+        self.send(Operation::Present)
     }
     fn ensure(&self, id: BrowserId, url: Url) -> Result<(), BrowserError> {
         self.send(Operation::Ensure(id, url))
@@ -790,26 +826,34 @@ impl SchoolWebController {
         }
         Ok(true)
     }
+    /// The app leaves its web routes: no site stays on screen.
     pub(crate) fn hide_all(&self) -> Result<bool, String> {
-        self.native.visible(None, None)?;
-        self.engine.user_browsing(None).map_err(|e| e.to_string())?;
+        self.engine.leave_screen().map_err(|e| e.to_string())?;
+        self.native.apply_visibility()?;
         Ok(true)
     }
-    pub(crate) async fn open(
+    /// `surface` stops showing its site; Core ignores a surface that no
+    /// longer presents it.
+    pub(crate) fn leave(&self, surface: &str) -> Result<bool, String> {
+        self.engine.leave(surface).map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+    pub(crate) fn open(
         &self,
         site: SchoolSite,
         bounds: Option<WebBounds>,
         surface: &str,
         entry: SchoolWebEntry,
     ) -> Result<SchoolWebResult, crate::CommandError> {
-        self.native.visible(Some(site), bounds)?;
-        let result = self.engine.open(site, surface, entry).await;
-        if result.is_err() {
-            let _ = self.native.visible(None, None);
-            let _ = self.engine.user_browsing(None);
+        if let Some(bounds) = bounds {
+            self.native
+                .presentation
+                .lock()
+                .map_err(|_| "School presentation unavailable.")?
+                .bounds = bounds.sanitized();
         }
         // Coded, so the page shows why in the person's language.
-        result.map_err(crate::coded)
+        self.engine.open(site, surface, entry).map_err(crate::coded)
     }
     pub(crate) fn close_popup(&self, site: SchoolSite) -> Result<bool, String> {
         self.engine.close_popup(site).map_err(|e| e.to_string())

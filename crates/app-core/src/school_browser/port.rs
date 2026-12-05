@@ -237,6 +237,8 @@ pub type BrowserFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, BrowserErr
 pub trait SchoolBrowser: Send + Sync {
     fn capabilities(&self) -> HostCapabilities;
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError>;
+    /// Enqueue a presentation on the UI transport, without calling back into Core.
+    fn present(&self, front: Option<super::SchoolWebSurface>) -> Result<(), BrowserError>;
     fn ensure(&self, browser: BrowserId, initial: Url) -> Result<(), BrowserError>;
     fn dispatch(&self, command: BrowserCommand) -> Result<(), BrowserError>;
     fn dispose(&self, browser: BrowserId) -> Result<(), BrowserError>;

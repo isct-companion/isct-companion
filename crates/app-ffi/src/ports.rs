@@ -135,6 +135,7 @@ pub struct NewWindowRequest {
 #[derive(Clone, Copy, Debug, uniffi::Enum)]
 pub enum DenyReason {
     Closed,
+    Background,
     Cleartext,
     Credentials,
     Scheme,
@@ -146,6 +147,7 @@ impl From<browser::DenyReason> for DenyReason {
         use browser::DenyReason as R;
         match reason {
             R::Closed => Self::Closed,
+            R::Background => Self::Background,
             R::Cleartext => Self::Cleartext,
             R::Credentials => Self::Credentials,
             R::Scheme => Self::Scheme,
@@ -196,6 +198,7 @@ pub struct HostCapabilities {
 pub trait NativeBrowser: Send + Sync {
     fn capabilities(&self) -> HostCapabilities;
     fn attach(&self, events: Arc<BrowserEvents>) -> Result<(), SdkError>;
+    fn present(&self, front: Option<crate::types::SchoolWebSurface>) -> Result<(), SdkError>;
     fn ensure(&self, browser: BrowserId, initial_url: String) -> Result<(), SdkError>;
     fn dispatch(&self, command: BrowserCommand) -> Result<(), SdkError>;
     fn dispose(&self, browser: BrowserId) -> Result<(), SdkError>;
@@ -401,6 +404,14 @@ impl browser::SchoolBrowser for Browser {
             .map_err(|_| browser::BrowserError::Stopped)? = Some(listener);
         self.native
             .attach(self.events.clone())
+            .map_err(dispatch_error)
+    }
+    fn present(
+        &self,
+        front: Option<browser::SchoolWebSurface>,
+    ) -> Result<(), browser::BrowserError> {
+        self.native
+            .present(project(front).map_err(dispatch_error)?)
             .map_err(dispatch_error)
     }
     fn ensure(&self, id: browser::BrowserId, initial: Url) -> Result<(), browser::BrowserError> {
