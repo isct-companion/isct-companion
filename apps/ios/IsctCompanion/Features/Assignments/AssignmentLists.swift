@@ -43,6 +43,7 @@ struct TodayAssignmentSections: View {
             group(t("common.pinned"), board.today.pinned)
             group(t("common.thisWeek"), board.today.dueThisWeek)
             group(t("assignments.nextWeekAndLater"), board.today.later)
+            group(t("common.noDeadline"), board.today.undated)
             group(t("common.overdue"), board.today.pastRecent)
         }
     }
@@ -102,7 +103,18 @@ struct RecordScreen: View {
     var body: some View {
         List {
             if let record = model.board?.record {
-                RecordSections(record: record)
+                if record.isOpenEmpty && record.pastEarlier.isEmpty && record.hidden.isEmpty {
+                    Text(t("lectures.noAssignments"))
+                        .foregroundStyle(Theme.muted)
+                        .listRowBackground(Color.clear)
+                } else {
+                    RecordSections(record: record)
+                }
+            } else {
+                // Core has not answered yet: rows shaped like the ones coming.
+                SkeletonRows(rows: 4)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
             }
         }
         .listStyle(.insetGrouped)
@@ -121,6 +133,9 @@ struct RecordScreen: View {
 struct RecordSections: View {
     let record: DeadlineGroups
     var selectable = false
+    /// The selectable list's chosen row, drawn in the accent tint: a themed
+    /// row background hides the system's selection.
+    var selected: String? = nil
     @State private var unfolded = false
 
     var body: some View {
@@ -150,6 +165,7 @@ struct RecordSections: View {
                         DeadlineRow(item: item, now: AppClock.now)
                             .handInTarget(item)
                             .tag(item.assignmentId)
+                            .listRowBackground(selected == item.assignmentId ? Theme.accentSoft : Theme.surface)
                     } else {
                         AssignmentListRow(item: item, hidden: hidden) { DeadlineRow(item: item, now: AppClock.now) }
                     }
@@ -160,8 +176,9 @@ struct RecordSections: View {
 }
 
 /// One assignment in a 課題 list (今日 or the record). A plain button rather than a NavigationLink,
-/// so List draws no disclosure chevron, and with the system row highlight
-/// rather than `PressableStyle`, whose dip on touch-down fights the swipe.
+/// with the system row highlight rather than `PressableStyle`, whose dip on
+/// touch-down fights the swipe. It draws the same chevron as 今日's card rows
+/// (`CardLink`), so every assignment row that pushes looks the same.
 /// Swipe right pins (full swipe allowed); swipe left hides, never by a long
 /// pull alone. A hidden row offers only 戻す.
 struct AssignmentListRow<Content: View>: View {
@@ -177,7 +194,10 @@ struct AssignmentListRow<Content: View>: View {
         Button {
             push(AssignmentRoute(id: item.assignmentId))
         } label: {
-            label
+            HStack(spacing: 0) {
+                label
+                RowChevron().padding(.trailing, Theme.space9)
+            }
         }
         .listRowInsets(EdgeInsets())
         .contextMenu {

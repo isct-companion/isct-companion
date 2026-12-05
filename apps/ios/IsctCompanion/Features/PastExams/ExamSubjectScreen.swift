@@ -20,45 +20,54 @@ struct ExamSubjectScreen: View {
 
     var body: some View {
         List {
-            if let subject {
-                let sets = subject.sets
-                // Only a page ordered by a class splits its sittings.
-                let grouped = subject.classId != nil
-                let mine = grouped ? sets.filter(\.mine) : sets
-                let others = grouped ? sets.filter { !$0.mine } : []
-                if sets.isEmpty {
-                    Text(t("examShare.noDocuments")).foregroundStyle(Theme.muted)
-                } else {
-                    if !mine.isEmpty {
-                        Section {
-                            ForEach(mine, id: \.self) { row($0) }
+            Group {
+                if let subject {
+                    let sets = subject.sets
+                    // Only a page ordered by a class splits its sittings.
+                    let grouped = subject.classId != nil
+                    let mine = grouped ? sets.filter(\.mine) : sets
+                    let others = grouped ? sets.filter { !$0.mine } : []
+                    if sets.isEmpty {
+                        Text(t("examShare.noDocuments")).foregroundStyle(Theme.muted)
+                    } else {
+                        if !mine.isEmpty {
+                            Section {
+                                ForEach(mine, id: \.self) { row($0) }
+                            }
+                        } else if grouped {
+                            Section { Text(t("examShare.noOwnTeacher")).foregroundStyle(Theme.muted) }
                         }
-                    } else if grouped {
-                        Section { Text(t("examShare.noOwnTeacher")).foregroundStyle(Theme.muted) }
-                    }
-                    if !others.isEmpty {
-                        Section {
-                            DisclosureGroup(t("examShare.otherTeachers", ["count": others.count]), isExpanded: $othersOpen) {
-                                ForEach(others, id: \.self) { row($0) }
+                        if !others.isEmpty {
+                            Section {
+                                DisclosureGroup(t("examShare.otherTeachers", ["count": others.count]), isExpanded: $othersOpen) {
+                                    ForEach(others, id: \.self) { row($0) }
+                                }
                             }
                         }
                     }
+                    Section {} footer: { ExamCredit() }
+                } else if let candidates {
+                    ExamSubjectResults(subjects: candidates)
+                } else if failed {
+                    Button(t("common.retry")) { Task { await load() } }
                 }
-                Section {} footer: { ExamCredit() }
-            } else if let candidates {
-                ExamSubjectResults(subjects: candidates)
-            } else if failed {
-                Button(t("common.retry")) { Task { await load() } }
             }
+            .themedRows()
         }
-        .themedRows()
         .themedList()
         .overlay { if subject == nil && candidates == nil && !failed { ProgressView() } }
         .navigationTitle(subject?.subject.name ?? route.title ?? t("examShare.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let subject {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                // Opening the site is its own button (the subject's page, or
+                // the search while loading); + only adds: an upload or a
+                // request. Android's subject page has the same two actions.
+                if let web = URL(string: subject?.webUrl ?? page.site?.search ?? "") {
+                    ExamLinkButton(url: web) { Image(systemName: "safari") }
+                        .accessibilityLabel(t("examShare.openOnWeb"))
+                }
+                if let subject {
                     Menu {
                         Button(t("examShare.upload.title"), systemImage: "square.and.arrow.up") {
                             Task { if await page.loadChoices(model) { uploadEntry = .subject(subject.subject) } }
@@ -66,18 +75,9 @@ struct ExamSubjectScreen: View {
                         Button(t("examShare.newRequest"), systemImage: "text.bubble") {
                             Task { if await page.loadChoices(model) { showsRequest = true } }
                         }
-                        if let web = URL(string: subject.webUrl) {
-                            Link(destination: web) { Label(t("examShare.openOnWeb"), systemImage: "safari") }
-                        }
                     } label: {
                         Label(t("examShare.upload.title"), systemImage: "plus")
                     }
-                }
-            } else if let web = page.site.flatMap({ URL(string: $0.search) }) {
-                // Loading, or choosing among a course's subjects: the search.
-                ToolbarItem(placement: .topBarTrailing) {
-                    ExamLinkButton(url: web) { Image(systemName: "safari") }
-                        .accessibilityLabel(t("examShare.openOnWeb"))
                 }
             }
         }

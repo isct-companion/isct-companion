@@ -89,16 +89,13 @@ struct WelcomeSheet: View {
                                 .font(.body.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
+                        .buttonStyle(CapsuleButtonStyle())
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg)
+            .themedList()
             .navigationTitle(t("common.welcomeToIsctCompanion"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

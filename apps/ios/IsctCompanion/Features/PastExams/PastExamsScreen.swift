@@ -37,6 +37,14 @@ enum ExamRemoval: Hashable {
         }
     }
 
+    /// The confirm button's verb.
+    var verbKey: String {
+        switch self {
+        case .download: "common.remove"
+        case .submission: "common.delete"
+        }
+    }
+
     func action(_ id: String) -> ExamAction {
         switch self {
         case .download: .removeDownload(id: id)
@@ -116,8 +124,10 @@ final class ExamPage {
         return true
     }
 
-    func confirm(_ key: String, notices: AppNotices, work: @escaping @MainActor () async -> Void) {
-        notices.confirm(title: t(key), action: t("common.ok"), destructive: true) { Task { await work() } }
+    /// Asks before a destructive call; the button names what it does
+    /// (`verb`), never a bare OK.
+    func confirm(_ key: String, verb: String, notices: AppNotices, work: @escaping @MainActor () async -> Void) {
+        notices.confirm(title: t(key), action: t(verb), destructive: true) { Task { await work() } }
     }
 }
 
@@ -270,31 +280,39 @@ struct PastExamsScreen: View {
     private var browse: some View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return List {
-            Section {
-                HStack(spacing: Theme.space4) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-                    TextField(t("examShare.search"), text: $query)
-                        .submitLabel(.search)
-                        .autocorrectionDisabled()
-                    if !query.isEmpty {
-                        Button { query = "" } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
+            Group {
+                Section {
+                    HStack(spacing: Theme.space4) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
+                        TextField(t("examShare.search"), text: $query)
+                            .submitLabel(.search)
+                            .autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(t("common.clear"))
                         }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(t("common.clear"))
                     }
                 }
-            }
-            if !trimmed.isEmpty {
-                if let hits, hits.query == trimmed {
-                    ExamSubjectResults(subjects: hits.subjects)
+                if !trimmed.isEmpty {
+                    if let hits, hits.query == trimmed {
+                        ExamSubjectResults(subjects: hits.subjects)
+                    } else if page.problem == nil {
+                        // The search runs a moment after typing stops; until
+                        // it answers, say so rather than show nothing.
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
+                    }
+                } else {
+                    CurrentCoursesSection(list: courses, failed: coursesFailed) { coursesRetry += 1 }
                 }
-            } else {
-                CurrentCoursesSection(list: courses, failed: coursesFailed) { coursesRetry += 1 }
+                Section {} footer: { ExamCredit() }
             }
-            Section {} footer: { ExamCredit() }
+            .themedRows()
         }
-        .themedRows()
         .themedList()
         .pageListMargins()
         .refreshable { await refresh() }
@@ -314,32 +332,34 @@ struct PastExamsScreen: View {
     private var requestBoard: some View {
         let requests = requestPages[mine]
         return List {
-            Section {
-                // A menu row, not a second segmented control under the tabs.
-                Picker(t("examShare.requests"), selection: $mine) {
-                    Text(t("examShare.openRequests")).tag(false)
-                    Text(t("examShare.myRequests")).tag(true)
-                }
-                .pickerStyle(.menu)
-                .onChange(of: mine) { Task { await loadVisible(reload: false) } }
-            }
-            if let requests {
+            Group {
                 Section {
-                    ForEach(requests.items, id: \.id) { item in
-                        NavigationLink(value: ExamRequestRoute(request: item)) {
-                            ExamRequestRow(item: item)
+                    // A menu row, not a second segmented control under the tabs.
+                    Picker(t("examShare.requests"), selection: $mine) {
+                        Text(t("examShare.openRequests")).tag(false)
+                        Text(t("examShare.myRequests")).tag(true)
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: mine) { Task { await loadVisible(reload: false) } }
+                }
+                if let requests {
+                    Section {
+                        ForEach(requests.items, id: \.id) { item in
+                            NavigationLink(value: ExamRequestRoute(request: item)) {
+                                ExamRequestRow(item: item)
+                            }
+                        }
+                        if let cursor = requests.cursor {
+                            Button(t("examShare.more")) { Task { await loadRequests(cursor) } }
                         }
                     }
-                    if let cursor = requests.cursor {
-                        Button(t("examShare.more")) { Task { await loadRequests(cursor) } }
+                    if requests.items.isEmpty {
+                        Text(t("examShare.noItems")).foregroundStyle(Theme.muted)
                     }
                 }
-                if requests.items.isEmpty {
-                    Text(t("examShare.noItems")).foregroundStyle(Theme.muted)
-                }
             }
+            .themedRows()
         }
-        .themedRows()
         .themedList()
         .pageListMargins()
         .overlay { if requests == nil && page.busy { ProgressView() } }
@@ -350,54 +370,56 @@ struct PastExamsScreen: View {
 
     private var librarySections: some View {
         List {
-            if account?.upload.phase == .pending {
-                Section {
-                    Button(t("examShare.upload.recover"), systemImage: "arrow.clockwise") {
-                        // A recovery shows no form, so it needs no choices.
-                        uploadEntry = .recovery
+            Group {
+                if account?.upload.phase == .pending {
+                    Section {
+                        Button(t("examShare.upload.recover"), systemImage: "arrow.clockwise") {
+                            // A recovery shows no form, so it needs no choices.
+                            uploadEntry = .recovery
+                        }
+                    } footer: {
+                        Text(t("examShare.upload.pending"))
                     }
-                } footer: {
-                    Text(t("examShare.upload.pending"))
                 }
-            }
-            if let library {
-                if library.offline {
-                    Text(t("examShare.libraryUnavailable")).foregroundStyle(Theme.muted)
-                } else {
-                    documents("examShare.saved", library.saved)
+                if let library {
+                    if library.offline {
+                        Text(t("examShare.libraryUnavailable")).foregroundStyle(Theme.muted)
+                    } else {
+                        documents("examShare.saved", library.saved)
+                    }
+                    documents("examShare.downloaded", library.downloaded, removal: .download)
+                    if !library.offline {
+                        documents("examShare.submitted", library.submitted, removal: .submission)
+                    }
+                    if !library.offline && library.saved.isEmpty && library.downloaded.isEmpty && library.submitted.isEmpty {
+                        Text(t("examShare.noItems")).foregroundStyle(Theme.muted)
+                    }
                 }
-                documents("examShare.downloaded", library.downloaded, removal: .download)
-                if !library.offline {
-                    documents("examShare.submitted", library.submitted, removal: .submission)
-                }
-                if !library.offline && library.saved.isEmpty && library.downloaded.isEmpty && library.submitted.isEmpty {
-                    Text(t("examShare.noItems")).foregroundStyle(Theme.muted)
-                }
-            }
-            // The account sits with the person's own things, out of the way.
-            Section {
-                if let email = account?.email {
-                    LabeledContent(t("examShare.account"), value: email)
-                }
-                Button(t("examShare.disconnect"), role: .destructive) {
-                    page.confirm("examShare.disconnectHint", notices: model.notices) { await accountAction(.disconnect) }
-                }
-                Button(t("examShare.deleteAccount"), role: .destructive) {
-                    model.notices.confirm(title: t("examShare.deleteAccountTitle"),
-                                          message: t("examShare.deleteAccountBody"),
-                                          action: t("examShare.deleteAccount"), destructive: true) {
-                        Task {
-                            guard await page.call(model, .deleteAccount) != nil else { return }
-                            model.notices.show(t("examShare.accountDeleted"))
+                // The account sits with the person's own things, out of the way.
+                Section {
+                    if let email = account?.email {
+                        LabeledContent(t("examShare.account"), value: email)
+                    }
+                    Button(t("examShare.disconnect"), role: .destructive) {
+                        page.confirm("examShare.disconnectHint", verb: "examShare.disconnect", notices: model.notices) { await accountAction(.disconnect) }
+                    }
+                    Button(t("examShare.deleteAccount"), role: .destructive) {
+                        model.notices.confirm(title: t("examShare.deleteAccountTitle"),
+                                              message: t("examShare.deleteAccountBody"),
+                                              action: t("examShare.deleteAccount"), destructive: true) {
+                            Task {
+                                guard await page.call(model, .deleteAccount) != nil else { return }
+                                model.notices.show(t("examShare.accountDeleted"))
+                            }
                         }
                     }
+                        .disabled(uploadRunning)
+                } footer: {
+                    ExamCredit()
                 }
-                    .disabled(uploadRunning)
-            } footer: {
-                ExamCredit()
             }
+            .themedRows()
         }
-        .themedRows()
         .themedList()
         .pageListMargins()
         .overlay { if library == nil && page.busy { ProgressView() } }
@@ -428,7 +450,7 @@ struct PastExamsScreen: View {
                     .swipeActions {
                         if let removal {
                             Button(t(removal.key), role: .destructive) {
-                                page.confirm(removal.key, notices: model.notices) {
+                                page.confirm(removal.key, verb: removal.verbKey, notices: model.notices) {
                                     if case let .library(value)? = await page.call(model, removal.action(item.id)) {
                                         library = value
                                     }
@@ -509,7 +531,8 @@ private struct ExamAccountGate: View {
             switch status {
             case .needsConsent:
                 consentButton(.accept, t("examShare.accept"), .acceptTerms)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(CapsuleButtonStyle())
+                    .fontWeight(.semibold)
                 consentButton(.decline, t("examShare.decline"), .decline)
                 if let site {
                     HStack(spacing: Theme.space8) {
@@ -526,7 +549,8 @@ private struct ExamAccountGate: View {
                     Button(t("common.cancel")) { Task { _ = try? await model.examShare(.cancelConnect) } }
                 } else {
                     Button(t("examShare.connect")) { Task { await act(.connect) } }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(CapsuleButtonStyle())
+                        .fontWeight(.semibold)
                 }
             }
             ExamCredit().frame(width: 220)

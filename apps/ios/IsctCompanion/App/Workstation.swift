@@ -44,8 +44,8 @@ struct PageRail<Menu: View>: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.space4)
             .foregroundStyle(selected ? Theme.accent : Theme.muted)
-            .background(selected ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(selected ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous))
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)

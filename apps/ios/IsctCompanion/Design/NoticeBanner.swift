@@ -10,7 +10,7 @@ struct NoticeBanner<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.space7)
             .background(important ? Theme.dangerSoft : Theme.surface,
-                        in: RoundedRectangle(cornerRadius: Theme.radiusSurface))
+                        in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
     }
 }
 

@@ -19,45 +19,57 @@ struct LecturesScreen: View {
         VStack(spacing: 0) {
         PageHeader(t("common.courses"))
         List(selection: selection) {
-            Section {
-                TermPicker(term: term, terms: lectures?.allTerms ?? []) { navigator.lectureTerm = $0 }
-                Picker(t("lectures.show"), selection: $navigator.lectureMode) {
-                    Text(t("common.courses")).tag(LectureMode.courses)
-                    Text(t("common.assignments")).tag(LectureMode.assignments)
-                }
-                .pickerStyle(.segmented)
-            }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: Theme.space2, leading: 0, bottom: Theme.space2, trailing: 0))
-            .listRowSeparator(.hidden)
-            switch navigator.lectureMode {
-            case .courses:
+            // The picker section's own clear background still wins.
+            Group {
                 Section {
-                    ForEach(lectures?.courses ?? [], id: \.id) { course in
-                        let id = course.id
-                        if selects {
-                            row(course).tag(id)
-                        } else {
-                            NavigationLink(value: CourseRoute(id: id, zoom: "lecture-\(id)")) { row(course) }
-                                .courseZoomSource("lecture-\(id)")
+                    TermPicker(term: term, terms: lectures?.allTerms ?? []) { navigator.lectureTerm = $0 }
+                    Picker(t("lectures.show"), selection: $navigator.lectureMode) {
+                        Text(t("common.courses")).tag(LectureMode.courses)
+                        Text(t("common.assignments")).tag(LectureMode.assignments)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: Theme.space2, leading: 0, bottom: Theme.space2, trailing: 0))
+                .listRowSeparator(.hidden)
+                switch navigator.lectureMode {
+                case .courses:
+                    Section {
+                        ForEach(lectures?.courses ?? [], id: \.id) { course in
+                            let id = course.id
+                            if selects {
+                                // A themed row background hides the system's
+                                // selection, so the chosen row draws its own,
+                                // as the workstation sidebar does.
+                                row(course).tag(id)
+                                    .listRowBackground(navigator.lecture == id ? Theme.accentSoft : Theme.surface)
+                            } else {
+                                NavigationLink(value: CourseRoute(id: id, zoom: "lecture-\(id)")) { row(course) }
+                                    .courseZoomSource("lecture-\(id)")
+                            }
                         }
                     }
-                }
-            case .assignments:
-                if let record = board?.record {
-                    RecordSections(record: record, selectable: selects)
+                case .assignments:
+                    if let record = board?.record {
+                        RecordSections(record: record, selectable: selects, selected: navigator.lectureAssignment)
+                    }
                 }
             }
+            .themedRows()
         }
+        .themedList()
         .pageListMargins()
         .overlay {
             if isEmpty {
                 ContentUnavailableView(
                     navigator.lectureMode == .courses ? t("lectures.noCoursesThisTermYet") : t("lectures.noAssignments"),
                     systemImage: navigator.lectureMode == .courses ? "books.vertical" : "checklist")
+            } else if loading {
+                ProgressView()
             }
         }
         }
+        .background(Theme.bg)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(term ?? "")-\(model.contentRevision)") {
             guard let term else { return }
@@ -81,6 +93,15 @@ struct LecturesScreen: View {
         return navigator.lectureMode == .courses ? $navigator.lecture : $navigator.lectureAssignment
     }
 
+    /// The quarter is known but Core has not answered for it yet.
+    private var loading: Bool {
+        guard term != nil else { return false }
+        return switch navigator.lectureMode {
+        case .courses: lectures == nil
+        case .assignments: board == nil
+        }
+    }
+
     private var isEmpty: Bool {
         switch navigator.lectureMode {
         case .courses: lectures?.courses.isEmpty == true
@@ -100,7 +121,7 @@ struct LecturesScreen: View {
         }
         let detail = [course.code, timing, meeting?.room].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: Theme.rowGap) {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.radiusCourseMarker, style: .continuous)
                 .fill(Color(hex: course.color))
                 .frame(width: 6, height: 32)
             VStack(alignment: .leading, spacing: Theme.space1) {

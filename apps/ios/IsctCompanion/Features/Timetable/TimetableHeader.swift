@@ -75,8 +75,6 @@ struct TimetableHeader: View {
             Button(action: toToday) {
                 Text(t("common.today"))
                     .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, Theme.space8)
-                    .padding(.vertical, Theme.space5)
             }
             .buttonStyle(CapsuleButtonStyle(level: .secondary))
             .disabled(atThisWeek)

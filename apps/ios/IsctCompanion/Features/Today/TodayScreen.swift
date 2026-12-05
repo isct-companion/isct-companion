@@ -503,8 +503,6 @@ private struct TonightHero: View {
                 } label: {
                     Label(t("today.openSubmissionPage"), systemImage: "arrow.up.forward.square")
                         .font(.body.weight(.semibold))
-                        .padding(.horizontal, Theme.rowX)
-                        .padding(.vertical, Theme.rowY)
                 }
                 .buttonStyle(CapsuleButtonStyle(level: .danger))
             }
@@ -567,8 +565,9 @@ private extension View {
 struct DeadlineLink<Content: View>: View {
     let item: DeadlineItem
     @ViewBuilder var label: Content
-    @Environment(AppModel.self) private var model
     @Environment(\.push) private var push
+    /// Bumped by every pin or hide, so each one answers with a tap.
+    @State private var acted = 0
 
     var body: some View {
         CardLink(route: AssignmentRoute(id: item.assignmentId)) {
@@ -584,17 +583,10 @@ struct DeadlineLink<Content: View>: View {
                     push(WebRouter.PushedPage(site: .scienceLms, target: url, title: item.title))
                 }
             }
-            Button {
-                Task { await model.setPinned(item, !item.pinned) }
-            } label: {
-                Label(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin")
-            }
-            Button(role: .destructive) {
-                Task { await model.setHidden(item, true) }
-            } label: {
-                Label(t("common.hide"), systemImage: "eye.slash")
-            }
+            AssignmentMarkButtons(item: item, hidden: false) { acted += 1 }
         }
+        // The same tap the 課題 list's pin and hide answer with.
+        .sensoryFeedback(.impact(weight: .light), trigger: acted)
     }
 }
 
@@ -751,7 +743,6 @@ private struct ConnectCard: View {
                 Text(t("today.connectWithScienceTokyo"))
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, Theme.space6)
             }
             .buttonStyle(CapsuleButtonStyle())
         }

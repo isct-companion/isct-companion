@@ -52,6 +52,10 @@ struct SettingsScreen: View {
     @State private var logFile: ExportFile?
 
     var body: some View {
+        // The title at the content's gutter as the other tabs draw theirs,
+        // so it does not jump sideways when the iPad rail switches pages.
+        VStack(spacing: 0) {
+        PageHeader(t("common.settings"))
         List {
             Group {
                 Section(t("settings.main.schoolAccounts")) {
@@ -134,9 +138,9 @@ struct SettingsScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, Theme.space3)
                         .contentShape(.rect)
-                        .contentShape(.contextMenuPreview, .rect(cornerRadius: 10))
+                        .contentShape(.contextMenuPreview, .rect(cornerRadius: Theme.radiusSurface, style: .continuous))
                     }
-                    .padding(.vertical, -6)
+                    .padding(.vertical, -Theme.space3)
                 } header: {
                     Text(t("settings.main.about"))
                 } footer: {
@@ -157,7 +161,12 @@ struct SettingsScreen: View {
             .themedRows()
         }
         .themedList()
+        .pageListMargins()
+        }
+        .background(Theme.bg)
+        // Names the back button of the pages it pushes; the bar itself is hidden.
         .navigationTitle(t("common.settings"))
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: textScale) { _, percent in web.browser.setTextScale(percent) }
         .onChange(of: firstSite) { _, site in WebRouter.firstSite = site }
         .fileExporter(
@@ -182,8 +191,8 @@ struct SettingsScreen: View {
                 Spacer()
                 if let button = OpenReleaseButton(release: release, openURL: openURL) {
                     button
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(CapsuleButtonStyle())
                 }
             }
         } else {
@@ -326,13 +335,16 @@ struct SettingsScreen: View {
 struct SettingsIcon: View {
     let symbol: String
     let tint: Color
+    /// The system Settings icon's square, grown with Dynamic Type as the
+    /// symbol in it does.
+    @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 29
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 15, weight: .medium))
+            .font(.subheadline.weight(.medium))
             .symbolVariant(.fill)
             .foregroundStyle(tint)
-            .frame(width: 29, height: 29)
-            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(width: side, height: side)
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous))
     }
 }

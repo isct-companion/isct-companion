@@ -19,6 +19,8 @@ struct CourseDetailScreen: View {
     @State private var opened: Set<String> = []
     /// Bumped when a lesson mark is recorded, for its haptic.
     @State private var marks = 0
+    /// The title above has scrolled away; the bar shows it then.
+    @State private var titleAway = false
 
     var body: some View {
         let title = detail?.title ?? ""
@@ -28,6 +30,7 @@ struct CourseDetailScreen: View {
                     Text(title)
                         .font(.largeTitle.bold())
                         .foregroundStyle(Theme.ink)
+                        .titleScrolledAway($titleAway)
                     Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(Theme.muted)
@@ -57,6 +60,7 @@ struct CourseDetailScreen: View {
         .refreshable {
             if let id = lmsCourseId { model.syncHint(.refresh(scope: .course(lmsCourseId: id))) }
         }
+        .navigationTitle(titleAway ? title : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .sensoryFeedback(.success, trigger: marks)
@@ -305,7 +309,7 @@ private struct LessonChips: View {
 
     private func chip(_ lesson: LessonContent) -> some View {
         let selected = Int(lesson.section) == selection
-        return VStack(spacing: 3) {
+        return VStack(spacing: Theme.space2) {
             Button {
                 select(Int(lesson.section))
             } label: {
@@ -314,7 +318,7 @@ private struct LessonChips: View {
                     .lineLimit(1)
                     .frame(minWidth: 34, maxWidth: 160)
                     .padding(.horizontal, Theme.space5)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, Theme.space4)
                     .foregroundStyle(selected ? Theme.accentInk : Theme.ink)
                     .background(selected ? Theme.accent : Theme.surface, in: Capsule())
                     .contentShape(.contextMenuPreview, Capsule())
@@ -354,7 +358,7 @@ private struct LessonPage: View {
             }
             if let summary = lesson?.summaryHtml, !summary.isEmpty {
                 HTMLText(html: summary, courseId: courseId, originalHTML: lesson?.originalSummaryHtml)
-                    .padding(16)
+                    .padding(Theme.space8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
             }
@@ -424,7 +428,7 @@ private struct InlineItem: View {
             }
             if let html = item.bodyHtml { HTMLText(html: html, courseId: courseId, originalHTML: item.originalBodyHtml) }
         }
-        .padding(16)
+        .padding(Theme.space8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
     }

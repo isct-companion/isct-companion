@@ -269,11 +269,12 @@ struct SyncStatusSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(t("common.close")) { dismiss() }
+                    Button(t("common.done")) { dismiss() }
                 }
             }
         }
         .presentationDetents([.medium, .large])
+        .appNoticeFlow()
     }
 }
 
