@@ -1135,6 +1135,7 @@
   "settings.files.keptUntilYouDeleteThem": "自動では削除されません。古いものはここで削除できます。",
   "settings.files.removeMonthOldWorkspaces": "1か月以上前のものを削除",
   "settings.files.removedCountWorkspaces": "{{count}} 件のワークスペースを削除しました",
+  "settings.general.title": "一般",
   "settings.main.about": "このアプリについて",
   "settings.main.admissionYear": "入学年度",
   "settings.main.advanced": "詳細",

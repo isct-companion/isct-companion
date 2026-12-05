@@ -1135,6 +1135,7 @@
   "settings.files.keptUntilYouDeleteThem": "Never deleted automatically; remove old ones here.",
   "settings.files.removeMonthOldWorkspaces": "Remove month-old workspaces",
   "settings.files.removedCountWorkspaces": "Removed {{count}} workspaces",
+  "settings.general.title": "General",
   "settings.main.about": "About",
   "settings.main.admissionYear": "Admission year",
   "settings.main.advanced": "Advanced",

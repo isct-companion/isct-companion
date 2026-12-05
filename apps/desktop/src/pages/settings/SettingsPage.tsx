@@ -22,6 +22,7 @@ import { SettingsHeader } from "../../components/forms";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AgentSettings } from "./AgentSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { GeneralSettings } from "./GeneralSettings";
 import { AutomationSettings } from "./AutomationSettings";
 import { BackupSettings } from "./BackupSettings";
 import { DataUpdatesSettings } from "./DataUpdatesSettings";
@@ -200,7 +201,9 @@ function SettingsBody({
   };
 
   const page =
-    current === "accounts" ? (
+    current === "general" ? (
+      <GeneralSettings data={data} update={update} />
+    ) : current === "accounts" ? (
       <>
         <SettingsHeader title="settings.main.schoolAccounts" />
         <SchoolAccounts notify={notify} showLoginPage={showLoginPage} />

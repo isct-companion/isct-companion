@@ -3,12 +3,10 @@ import { MultiSelect } from "../../components/ui";
 import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
-import { nativeOs } from "../../platform/desktop-bridge";
 import { resolveCapabilities } from "../../platform/capabilities";
 import type { ShellRecords } from "../../platform/records";
 import { UiButton, UiSelect } from "../../components/ui";
 import {
-  Choice,
   Row,
   SettingsGroup,
   SettingsHeader,
@@ -79,12 +77,6 @@ export function NotificationSettings({
       fn(draft.settings.notifications);
       return draft;
     });
-  // Closing the window to the Dock or tray keeps reminders coming, so the
-  // choice sits with them. Only the macOS and Windows shells keep running
-  // after the window closes.
-  const os = nativeOs();
-  const closeOs = os === "macos" || os === "windows" ? os : undefined;
-  const closeWindow = data.settings.closeWindow ?? "ask";
 
   return (
     <>
@@ -220,40 +212,6 @@ export function NotificationSettings({
           </Row>
         )}
       </SettingsGroup>
-      {closeOs && (
-        <SettingsGroup>
-          <Row
-            id="close-window"
-            group
-            title="settings.appearance.closeWindow.title"
-          >
-            <Choice
-              value={closeWindow}
-              options={[
-                {
-                  value: "ask",
-                  label: t("settings.appearance.closeWindow.ask"),
-                },
-                { value: "quit", label: t("common.quit") },
-                {
-                  value: "background",
-                  label: t(
-                    closeOs === "macos"
-                      ? "window.close.keepInDock"
-                      : "window.close.minimizeToTray",
-                  ),
-                },
-              ]}
-              onChange={(next) =>
-                update((draft) => {
-                  draft.settings.closeWindow = next;
-                  return draft;
-                })
-              }
-            />
-          </Row>
-        </SettingsGroup>
-      )}
     </>
   );
 }

@@ -269,7 +269,7 @@ export function WorkspaceApp() {
       }),
     [],
   );
-  const section = (params.section ?? "accounts") as Section;
+  const section = (params.section ?? "general") as Section;
   const [mountedPages, setMountedPages] = useState<Page[]>([page]);
   if (!mountedPages.includes(page)) setMountedPages([...mountedPages, page]);
   const pageRef = useRef<Page>(page);

@@ -1905,7 +1905,7 @@ checks:
     persona: windows-snap-user
     preconditions: |
       macOS and Windows desktop builds of this commit with no close choice
-      remembered (Settings → Appearance → When closing the window: Ask every
+      remembered (Settings → General → When closing the window: Ask every
       time).
     steps:
       - action: |
@@ -1953,7 +1953,7 @@ checks:
       - apps/desktop/src-tauri/src/window_close_macos.rs
       - apps/desktop/src-tauri/src/window_close_windows.rs
       - apps/desktop/src-tauri/src/lib.rs
-      - apps/desktop/src/pages/settings/AppearanceSettings.tsx
+      - apps/desktop/src/pages/settings/GeneralSettings.tsx
     verified: null
 
   - id: DESKTOP-NARROW-WINDOW

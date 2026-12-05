@@ -8,7 +8,6 @@ import {
   Row,
   SettingsGroup,
   SettingsHeader,
-  Toggle,
 } from "../../components/forms";
 
 type Settings = Workspace["settings"];
@@ -77,32 +76,6 @@ export function AppearanceSettings({
     <>
       <SettingsHeader title="settings.appearance.appearance" />
       <SettingsGroup>
-        <Row id="language" group title="common.language">
-          <Choice
-            value={data.settings.locale}
-            options={[
-              { value: "en", label: "English" },
-              { value: "ja", label: "日本語" },
-              { value: "zh", label: "中文" },
-            ]}
-            onChange={(locale) => set("locale", locale)}
-          />
-        </Row>
-        <Row
-          id="content-language"
-          group
-          title="settings.main.schoolContentLanguage"
-        >
-          <Choice
-            value={data.settings.contentLanguage ?? "auto"}
-            options={[
-              { value: "auto", label: t("common.automatic") },
-              { value: "en", label: "English" },
-              { value: "ja", label: "日本語" },
-            ]}
-            onChange={(language) => set("contentLanguage", language)}
-          />
-        </Row>
         <Row
           id="appearance-mode"
           group
@@ -133,15 +106,6 @@ export function AppearanceSettings({
               { value: "large", label: t("settings.appearance.large") },
             ]}
             onChange={(textSize) => set("textSize", textSize)}
-          />
-        </Row>
-        <Row
-          id="bilingual"
-          title="settings.appearance.showOneLanguageInBilingual"
-        >
-          <Toggle
-            checked={data.settings.lmsBilingualFilter ?? false}
-            onChange={(checked) => set("lmsBilingualFilter", checked)}
           />
         </Row>
       </SettingsGroup>

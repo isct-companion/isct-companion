@@ -18,6 +18,7 @@ export type SectionDefinition = {
 };
 
 const SECTIONS: SectionDefinition[] = [
+  { id: "general", label: "settings.general.title", tier: "basic" },
   { id: "accounts", label: "settings.main.schoolAccounts", tier: "basic" },
   { id: "study", label: "settings.academicCalendar.study", tier: "basic" },
   { id: "notifications", label: "common.notifications", tier: "basic" },
@@ -186,7 +187,7 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "test send banner try テスト 通知 测试 通知",
   },
   {
-    section: "notifications",
+    section: "general",
     id: "close-window",
     title: "settings.appearance.closeWindow.title",
     terms:
@@ -219,13 +220,13 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "events festival 行事 重要",
   },
   {
-    section: "appearance",
+    section: "general",
     id: "language",
     title: "common.language",
     terms: "english japanese 日本語 英語 locale",
   },
   {
-    section: "appearance",
+    section: "general",
     id: "content-language",
     title: "settings.main.schoolContentLanguage",
     terms: "course name syllabus lms 授業名 シラバス 言語",
@@ -279,7 +280,7 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "workspace clean delete vscode submit 課題 作業 フォルダ 削除",
   },
   {
-    section: "appearance",
+    section: "general",
     id: "bilingual",
     title: "settings.appearance.showOneLanguageInBilingual",
     terms: "translation 二言語",

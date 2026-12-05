@@ -1135,6 +1135,7 @@
   "settings.files.keptUntilYouDeleteThem": "不会自动删除，可在此删除旧的工作区。",
   "settings.files.removeMonthOldWorkspaces": "清除一个月前的工作区",
   "settings.files.removedCountWorkspaces": "已删除 {{count}} 个工作区",
+  "settings.general.title": "通用",
   "settings.main.about": "关于",
   "settings.main.admissionYear": "入学年份",
   "settings.main.advanced": "高级",

@@ -282,9 +282,9 @@ describe("shell navigation", () => {
       paths.lectures(placedCourse.id),
       paths.lectures(placedCourse.id),
     );
-    await visit("/settings/not-a-section", paths.settings("accounts"));
+    await visit("/settings/not-a-section", paths.settings("general"));
     // A developer-tier page stays closed until Developer options are on.
-    await visit(paths.settings("diagnostics"), paths.settings("accounts"));
+    await visit(paths.settings("diagnostics"), paths.settings("general"));
     await visit("/decidedly-not-a-route", paths.home());
 
     // A lecture naming a deleted course falls back to the lecture list.
@@ -313,7 +313,7 @@ describe("shell navigation", () => {
       route: paths.settings("files"),
     });
     await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("accounts")}`),
+      expect(window.location.hash).toBe(`#${paths.settings("general")}`),
     );
     expect(app.router.state.historyAction).toBe("REPLACE");
   }, 20_000);
@@ -335,7 +335,7 @@ describe("shell navigation", () => {
 
     await click(rail("Settings"));
     await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("accounts")}`),
+      expect(window.location.hash).toBe(`#${paths.settings("general")}`),
     );
     await app.go(paths.settings("appearance"));
     await click(rail("Lectures"));
@@ -366,15 +366,15 @@ describe("shell navigation", () => {
       "the settings pane",
     );
     pane.scrollTop = 164;
-    const language = await required(
-      () => host.querySelector<HTMLInputElement>('button[data-value="zh"]'),
-      "the Chinese language choice",
+    const textSize = await required(
+      () => host.querySelector<HTMLInputElement>('button[data-value="large"]'),
+      "the large text size choice",
     );
 
     await app.go(paths.home());
     await app.go(paths.settings("appearance"));
 
-    expect(host.querySelector('button[data-value="zh"]')).toBe(language);
+    expect(host.querySelector('button[data-value="large"]')).toBe(textSize);
     expect(host.querySelector(".settingsPane details")).toBe(disclosure);
     expect(disclosure.open).toBe(true);
     expect(pane.scrollTop).toBe(164);
@@ -797,7 +797,7 @@ describe("store failures", () => {
           return baseHandle(command, args, core);
         },
       }),
-      { route: paths.settings("appearance") },
+      { route: paths.settings("general") },
     );
     const { host, core } = app;
 
