@@ -265,19 +265,28 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         if (saved || finishingSignOut) {
             // Core stops the account's reads and clears the web sign-in
             // before this returns, which can take a moment.
+            fun remove() {
+                scope.launch {
+                    removing = true
+                    error = null
+                    try {
+                        model.deleteCredentials(profile)
+                        done()
+                    } catch (failure: Exception) {
+                        error = AppModel.describe(failure)
+                    }
+                    removing = false
+                }
+            }
             TextButton(
                 onClick = {
-                    scope.launch {
-                        removing = true
-                        error = null
-                        try {
-                            model.deleteCredentials(profile)
-                            done()
-                        } catch (failure: Exception) {
-                            error = AppModel.describe(failure)
-                        }
-                        removing = false
-                    }
+                    // Finishing an unfinished sign-out asks nothing: the person already chose it.
+                    if (finishingSignOut) remove()
+                    else model.notices.confirm(
+                        t("settings.schoolAccounts.forgetSavedTitleCredentialsOn", "title" to accountName(profile)),
+                        t("settings.schoolAccounts.forget"),
+                        destructive = true,
+                    ) { remove() }
                 },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),

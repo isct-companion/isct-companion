@@ -2,6 +2,7 @@ package app.isctcompanion.features.settings
 
 import app.isctcompanion.core.Preference
 import app.isctcompanion.design.BackButton
+import app.isctcompanion.design.TabPage
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
@@ -59,8 +60,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.currentStateAsState
@@ -192,24 +191,13 @@ internal fun SettingsPageScreen(key: String) {
     }
 }
 
+/** A settings page in the same title bar as every other tab ([TabPage]);
+ * the content stays above the keyboard. */
 @Composable
 private fun SettingsFrame(title: String, back: (() -> Unit)?, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Theme.colors.bg).imePadding()) {
-        Bar(title, back)
-        content()
+    TabPage(title, navigationIcon = { if (back != null) BackButton(back) }) {
+        Box(Modifier.fillMaxSize().imePadding()) { content() }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Bar(title: String, back: (() -> Unit)? = null) {
-    TopAppBar(
-        title = { Text(title) },
-        navigationIcon = {
-            if (back != null) BackButton(back)
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.bg),
-    )
 }
 
 @Composable

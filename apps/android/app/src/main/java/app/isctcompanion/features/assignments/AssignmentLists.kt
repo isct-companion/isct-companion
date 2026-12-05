@@ -62,6 +62,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.DeadlineGroups
 import app.isctcompanion.core.DeadlineItem
+import app.isctcompanion.design.Card
 import app.isctcompanion.design.DeadlineLink
 import app.isctcompanion.design.DeadlineRow
 import app.isctcompanion.design.GuideTip
@@ -107,6 +108,7 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
     group(t("common.pinned"), today.pinned, now)
     group(t("common.thisWeek"), today.dueThisWeek, now)
     group(t("assignments.nextWeekAndLater"), today.later, now)
+    group(t("common.noDeadline"), today.undated, now)
     group(t("common.overdue"), today.pastRecent, now)
     if (today.isEmpty()) {
         item(key = "assignments-empty") {
@@ -141,11 +143,6 @@ private fun LazyListScope.group(
             }
         }
     }
-}
-
-@Composable
-private fun GroupCard(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Theme.radiusSurface)).background(Theme.colors.surface)) { content() }
 }
 
 /** Swipe right: pin (or unpin); swipe left: hide. The row always slides back;
@@ -270,7 +267,13 @@ fun RecordScreen() {
         onRefresh = { model.refreshFromSchool() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
-            if (record != null) {
+            if (record == null) {
+                item(key = "record-loading") {
+                    Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() }
+                }
+            } else if (record.isEmpty() && record.pastEarlier.isEmpty() && record.hidden.isEmpty()) {
+                item(key = "record-empty") { EmptyState(Icons.Rounded.CheckCircle, t("lectures.noAssignments")) }
+            } else {
                 group(t("common.pinned"), record.pinned, now)
                 group(t("common.thisWeek"), record.dueThisWeek, now)
                 group(t("assignments.nextWeekAndLater"), record.later, now)
@@ -282,7 +285,7 @@ fun RecordScreen() {
                     } else {
                         item {
                             Box(Modifier.padding(top = Theme.space6)) {
-                                GroupCard {
+                                Card {
                                     Text(
                                         t("assignments.showCountEarlier", "count" to record.pastEarlier.size), color = Theme.colors.accent,
                                         modifier = Modifier.fillMaxWidth().clickable { unfolded = true }.padding(horizontal = Theme.rowX, vertical = Theme.space8),

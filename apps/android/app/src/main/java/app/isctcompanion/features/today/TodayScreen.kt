@@ -521,12 +521,17 @@ private fun CurrentClassHero(item: TodayClass, now: Instant) {
     }
 }
 
-/** After classes: tonight's nearest deadline on the danger tint. */
+/** After classes: tonight's nearest deadline on the danger tint; the card
+ * opens the assignment, its button the LMS submission page. */
 @Composable
 private fun TonightHero(item: DeadlineItem, now: Instant) {
     val navigator = LocalNavigator.current
-    Hero(Modifier.background(Theme.colors.dangerSoft, RoundedCornerShape(Theme.radiusPanel))) {
-        HeroLine(t("today.dueTonight"), Theme.colors.danger) { DeadlineChip(item) }
+    Hero(
+        Modifier.background(Theme.colors.dangerSoft, RoundedCornerShape(Theme.radiusPanel)),
+        onClick = { navigator.openAssignment(item.assignmentId) },
+    ) {
+        // The chip's own danger-soft fill would vanish into the card.
+        HeroLine(t("today.dueTonight"), Theme.colors.danger) { DeadlineChip(item, fill = Theme.colors.surface) }
         Text(
             Format.date(item.dueAt)?.let(Format::time) ?: Format.due(item.dueAt, now), fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.displaySmall.tabular(), color = Theme.colors.ink,

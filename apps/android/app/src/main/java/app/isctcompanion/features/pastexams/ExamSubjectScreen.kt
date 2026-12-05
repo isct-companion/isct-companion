@@ -105,69 +105,70 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     }
 
     val current = page
-    ExamFrame(calls) {
-        TabPage(
-            current?.let { it.subject.name }.orEmpty(),
-            navigationIcon = { BackButton { navigator.back() } },
-            actions = {
-                if (current != null && connected) Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.Add, t("examShare.upload.title")) }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text(t("examShare.upload.title")) }, enabled = !calls.busy, onClick = {
-                            menu = false
-                            scope.launch {
-                                val choices = calls.choices() ?: return@launch
-                                val form = (calls.call(ExamAction.UploadForm(ExamUploadStart.Subject(current.subject.code))) as? ExamAnswer.UploadForm)?.v1
-                                upload = form?.let { it to choices }
-                            }
-                        })
-                        DropdownMenuItem({ Text(t("examShare.newRequest")) }, enabled = !calls.busy, onClick = {
-                            menu = false
-                            scope.launch { requesting = calls.choices() }
-                        })
-                        DropdownMenuItem({ Text(t("examShare.openOnWeb")) }, onClick = { menu = false; links.open(current.webUrl) })
-                    }
-                } else site?.let { pages ->
-                    // Loading, or before connecting: the search.
-                    ExamLinkButton(links) { pages.search }
-                }
-            },
-        ) {
-            when {
-                account == null -> Loading()
-                !connected -> AccountGate(calls, site) { reload(it) }
-                current != null -> {
-                    // A class of one's own puts its teachers' sittings first.
-                    val grouped = current.classId != null
-                    val mine = current.sets.filter { !grouped || it.mine }
-                    val others = if (grouped) current.sets.filter { !it.mine } else emptyList()
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                        if (current.sets.isEmpty()) {
-                            item { Text(t("examShare.noItems"), color = Theme.colors.muted) }
-                        } else {
-                            if (mine.isEmpty()) item { Text(t("examShare.noOwnTeacher"), color = Theme.colors.muted) }
-                            else cardRows(mine, { it.documents.firstOrNull()?.id.orEmpty() }) { SetRow(it) }
-                            if (others.isNotEmpty()) {
-                                item(key = "others") {
-                                    Row(
-                                        Modifier.fillMaxWidth().clickable { othersOpen = !othersOpen }.padding(vertical = Theme.space4),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(Theme.space2),
-                                    ) {
-                                        Icon(if (othersOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Theme.colors.muted)
-                                        Text(t("examShare.otherTeachers", "count" to others.size), color = Theme.colors.muted)
-                                    }
-                                }
-                                if (othersOpen) cardRows(others, { "other:" + it.documents.firstOrNull()?.id.orEmpty() }) { SetRow(it) }
-                            }
+    ExamPage(
+        calls,
+        current?.let { it.subject.name }.orEmpty(),
+        navigationIcon = { BackButton { navigator.back() } },
+        actions = {
+            // Opening the site is its own action; + only adds (an upload, a request).
+            if (current != null) ExamLinkButton(links) { current.webUrl }
+            else site?.let { pages ->
+                // Loading: the search.
+                ExamLinkButton(links) { pages.search }
+            }
+            if (current != null && connected) Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.Add, t("examShare.upload.title")) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text(t("examShare.upload.title")) }, enabled = !calls.busy, onClick = {
+                        menu = false
+                        scope.launch {
+                            val choices = calls.choices() ?: return@launch
+                            val form = (calls.call(ExamAction.UploadForm(ExamUploadStart.Subject(current.subject.code))) as? ExamAnswer.UploadForm)?.v1
+                            upload = form?.let { it to choices }
                         }
-                        item { ExamCredit() }
+                    })
+                    DropdownMenuItem({ Text(t("examShare.newRequest")) }, enabled = !calls.busy, onClick = {
+                        menu = false
+                        scope.launch { requesting = calls.choices() }
+                    })
+                }
+            }
+        },
+    ) {
+        when {
+            account == null -> Loading()
+            !connected -> AccountGate(calls, site) { reload(it) }
+            current != null -> {
+                // A class of one's own puts its teachers' sittings first.
+                val grouped = current.classId != null
+                val mine = current.sets.filter { !grouped || it.mine }
+                val others = if (grouped) current.sets.filter { !it.mine } else emptyList()
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+                    if (current.sets.isEmpty()) {
+                        item { Text(t("examShare.noItems"), color = Theme.colors.muted) }
+                    } else {
+                        if (mine.isEmpty()) item { Text(t("examShare.noOwnTeacher"), color = Theme.colors.muted) }
+                        else cardRows(mine, { it.documents.firstOrNull()?.id.orEmpty() }) { SetRow(it) }
+                        if (others.isNotEmpty()) {
+                            item(key = "others") {
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { othersOpen = !othersOpen }.padding(vertical = Theme.space4),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Theme.space2),
+                                ) {
+                                    Icon(if (othersOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Theme.colors.muted)
+                                    Text(t("examShare.otherTeachers", "count" to others.size), color = Theme.colors.muted)
+                                }
+                            }
+                            if (othersOpen) cardRows(others, { "other:" + it.documents.firstOrNull()?.id.orEmpty() }) { SetRow(it) }
+                        }
                     }
+                    item { ExamCredit() }
                 }
-                calls.busy -> Loading()
-                else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    TextButton(onClick = { scope.launch { load() } }) { Text(t("common.retry")) }
-                }
+            }
+            calls.busy -> Loading()
+            else -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                TextButton(onClick = { scope.launch { load() } }) { Text(t("common.retry")) }
             }
         }
     }

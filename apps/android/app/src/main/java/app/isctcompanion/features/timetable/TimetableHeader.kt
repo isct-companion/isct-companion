@@ -84,11 +84,12 @@ internal fun TimetableHeader(
 /** The way into the week picker, a secondary button. */
 @Composable
 private fun WeekChip(label: String, openPicker: () -> Unit) {
+    // The week stays the spoken name; choosing one is what a tap does.
     ActionButton(
         label, openPicker,
-        Modifier.semantics { contentDescription = t("timetable.chooseAWeek") },
         level = ButtonLevel.Secondary,
         icon = Icons.Rounded.CalendarMonth,
+        onClickLabel = t("timetable.chooseAWeek"),
     )
 }
 

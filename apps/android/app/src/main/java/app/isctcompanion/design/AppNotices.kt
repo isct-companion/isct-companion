@@ -175,7 +175,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
             confirmButton = {
                 Button(
                     onClick = { close(shown.primary.run) },
-                    colors = if (shown.destructive) ButtonDefaults.buttonColors(containerColor = Theme.colors.danger)
+                    colors = if (shown.destructive) ButtonDefaults.buttonColors(containerColor = Theme.colors.danger, contentColor = Theme.colors.surface)
                     else ButtonDefaults.buttonColors(),
                 ) { Text(shown.primary.label) }
             },

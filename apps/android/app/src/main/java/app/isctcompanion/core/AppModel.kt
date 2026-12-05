@@ -818,7 +818,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         /** An account's site paused for maintenance (LMS for Science Tokyo,
          * 教務Web for Tokyo Tech), until when, with the school's notice. */
         fun maintenanceText(profile: SchoolAuthProfile, maintenance: SchoolMaintenance): String {
-            val source = if (profile == SchoolAuthProfile.SCIENCE) "LMS" else "教務Web"
+            val source = t(if (profile == SchoolAuthProfile.SCIENCE) "syncStatus.source.lms" else "syncStatus.source.kyomu")
             val line = if (Format.date(maintenance.until) != null) {
                 t("schoolSession.maintenance.until", "site" to source, "time" to Format.due(maintenance.until))
             } else {

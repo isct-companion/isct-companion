@@ -180,7 +180,7 @@ private fun Lessons(
     }
     PageRelease.Ticks(pager)
     HorizontalPager(
-        pager, verticalAlignment = Alignment.Top, pageSpacing = 16.dp,
+        pager, verticalAlignment = Alignment.Top, pageSpacing = Theme.gutter,
         flingBehavior = PageRelease.flingBehavior(pager),
     ) { index ->
         val lesson = lessons[index]
@@ -209,7 +209,7 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
         itemsIndexed(lessons, key = { _, lesson -> lesson.section }) { index, lesson ->
             val selected = index == pager.currentPage
             var menu by remember { mutableStateOf(false) }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
                 Box {
                     Text(
                         lesson.label,
@@ -225,7 +225,7 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
                             )
                             .defaultMinSize(minWidth = 34.dp)
                             .widthIn(max = 160.dp)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = Theme.space5, vertical = Theme.space3),
                     )
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
@@ -321,12 +321,12 @@ private fun InlineItem(item: LessonItem, courseId: String) {
     }
 }
 
+/** Text shown in place: the shared [Card], padded as a block of prose. */
 @Composable
 private fun Surface(content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Theme.radiusSurface)).background(Theme.colors.surface).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(Theme.space4),
-    ) { content() }
+    Card {
+        Column(Modifier.fillMaxWidth().padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space4)) { content() }
+    }
 }
 
 /** `CSC.T273 · 月 3–4限 · W5-101`, `CSC.T273 · Mon Periods 3–4 · W5-101` */
