@@ -275,7 +275,6 @@ struct FloorMapView: UIViewRepresentable {
                 width: max(right - leading, 1), height: max(bottom - top, 1))
         }
 
-        /// The compass sits at the top of the same rail as the floor picker.
         func layOut(_ map: MKMapView) {
             guard map.bounds.width > 0, map.bounds.height > 0 else { return }
             let side = CampusMapChrome.controlSide
@@ -459,7 +458,6 @@ struct FloorMapView: UIViewRepresentable {
             }
         }
 
-        /// Projects the stack artwork and its native symbols for the current camera.
         func raise(_ map: MKMapView) {
             guard stacked, let scene = stackScene else { return }
             // Keep the screen-sized artwork in MapKit's annotation plane, even

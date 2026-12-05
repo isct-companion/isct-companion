@@ -8,10 +8,10 @@ import androidx.compose.ui.graphics.toArgb
 import app.isctcompanion.R
 import app.isctcompanion.core.CampusMapAmenityTone
 import app.isctcompanion.core.CampusMapMarkKind
+import app.isctcompanion.design.Theme
 import app.isctcompanion.design.Palette
 import kotlin.math.roundToInt
 
-/** The flat style and raised floor canvas draw the same screen-sized icons. */
 internal class FloorMapIcons(private val context: Context, val palette: Palette, private val density: Float) {
     private val amenities = mutableMapOf<String, Bitmap>()
 
@@ -22,7 +22,7 @@ internal class FloorMapIcons(private val context: Context, val palette: Palette,
             CampusMapAmenityTone.STAY -> palette.ok
             CampusMapAmenityTone.PASSAGE -> palette.muted
         }
-        badge(amenityDrawables.getValue(kind.key), android.graphics.Color.WHITE, fill.toArgb(), kind.tone)
+        badge(amenityDrawables.getValue(kind.key), Theme.onSolid.toArgb(), fill.toArgb(), kind.tone)
     }
 
     val entrance = badge(R.drawable.campus_map_entrance, palette.accent.toArgb(), palette.surface.toArgb())

@@ -1,9 +1,18 @@
-//! Real teacher HTML from the locally captured Moodle course outline.
 use super::*;
 
-/// Every section summary and activity description of a real course comes
-/// out inert, and marking where the course is in a lesson table only adds
-/// the row classes, whichever lesson it is at.
+#[test]
+fn language_filter_keeps_readable_text_and_only_inert_links_in_both_versions() {
+    let source = r#"<p lang="en">English <a href="https://example.org/">link</a></p><p lang="ja">日本語</p><form>hidden</form><a href="data:text/plain,hidden" onclick="unused">plain</a>"#;
+    let view = project_html(source, false, Some(ContentLanguage::En));
+    let original = view.original.unwrap();
+    assert!(original.contains("日本語") && !view.preferred.contains("日本語"));
+    for html in [&original, &view.preferred] {
+        assert!(html.contains("English") && html.contains(r#"href="https://example.org/""#));
+        assert!(html.contains("plain") && !html.contains("hidden") && !html.contains("onclick"));
+    }
+}
+
+#[cfg(moodle_ws_captures)]
 #[test]
 fn captured_teacher_html_stays_inert_and_schedule_marks_only_add_classes() {
     let path =
@@ -23,7 +32,7 @@ fn captured_teacher_html_stays_inert_and_schedule_marks_only_add_classes() {
     );
     let marks = Regex::new(r#" class="lmsRow[A-Za-z ]*""#).unwrap();
     for body in bodies {
-        let safe = safe_html(body, true);
+        let safe = project_html(body, true, None).preferred;
         let lower = safe.to_lowercase();
         for inert in [
             "<script",

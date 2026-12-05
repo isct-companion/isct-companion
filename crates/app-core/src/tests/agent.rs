@@ -655,7 +655,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         .unwrap();
     let assignment = json!({
         "id":"lms-assign:1", "kind":"assignment", "courseId":added["courseId"],
-        "title":"Report 1", "details":"",
+        "title":"Report 1", "details":"Write two pages.",
         "dueAt":"2026-10-20T14:59:00Z", "source":{"provider":"lms"}
     });
     fixture
@@ -696,7 +696,9 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     let path = PathBuf::from(created["path"].as_str().unwrap());
     assert!(path.starts_with(fixture.root.join("files").canonicalize().unwrap()));
     let brief = std::fs::read_to_string(path.join("ASSIGNMENT.md")).unwrap();
-    assert!(brief.starts_with("# Report 1\n\n"), "{brief}");
+    assert_eq!(read["notes"], assignment["details"]);
+    assert!(brief.contains(read["notes"].as_str().unwrap()), "{brief}");
+    assert!(brief.contains("# Report 1"), "{brief}");
     assert!(brief.contains("- Due: 2026-10-20 23:59 JST\n"), "{brief}");
     assert_eq!(call("workspace_create")["path"], created["path"]);
     assert_eq!(call("assignment")["workspace"]["path"], created["path"]);

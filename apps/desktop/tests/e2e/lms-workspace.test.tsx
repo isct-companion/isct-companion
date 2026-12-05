@@ -781,3 +781,20 @@ describe("a PDF in a retained reader", () => {
     expect(open).toBe(0);
   }, 30_000);
 });
+
+describe("course links", () => {
+  it("passes only HTTPS links to the desktop host", async () => {
+    await installComponentHost({ workspace: workspaceFixture() });
+    const { RichContent } = await import("@app/features/lms/RichContent");
+    const opened: string[] = [];
+    const { host } = await view(
+      <RichContent
+        html={'<a href="data:text/plain,x">plain</a><a href="https://example.org/">web</a>'}
+        files={{ courseId: COURSE_ID }}
+        openLink={(url) => opened.push(url)}
+      />,
+    );
+    for (const link of host.querySelectorAll("a")) await click(link);
+    expect(opened).toEqual(["https://example.org/"]);
+  });
+});

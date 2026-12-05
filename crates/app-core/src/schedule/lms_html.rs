@@ -90,11 +90,6 @@ pub(crate) fn preferred_language(workspace: &serde_json::Value) -> Option<Conten
     .then(|| ContentLanguage::of(workspace))
 }
 
-#[cfg(all(test, moodle_ws_captures))]
-pub(crate) fn safe_html(html: &str, without_activity_dates: bool) -> String {
-    project_html(html, without_activity_dates, None).preferred
-}
-
 pub(crate) fn project_html(
     html: &str,
     without_activity_dates: bool,
@@ -203,7 +198,6 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
         .collect()
 }
 
-/// An absolute https URL.
 /// Safe HTML with the rows of its lesson schedule tables marked against the
 /// lesson the course is at (`current`): earlier rows `lmsRowPast`, its row
 /// `lmsRowNow`, cancelled rows `lmsRowOff`. A table qualifies when at least
@@ -462,6 +456,6 @@ fn escape(raw: &str, attribute: bool, out: &mut String) {
     }
 }
 
-#[cfg(all(test, moodle_ws_captures))]
+#[cfg(test)]
 #[path = "../tests/lms_html.rs"]
 mod tests;

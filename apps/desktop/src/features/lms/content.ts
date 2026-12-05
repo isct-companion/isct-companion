@@ -87,7 +87,6 @@ export function safeContent(html: string): string {
       ? document.createElement(node.tagName.toLowerCase())
       : parent;
     if (el !== parent) {
-      if (node.tagName === "ARTICLE") el.className = "lmsAnnouncement";
       if (node.tagName === "A") {
         const url = safeUrl(node.getAttribute("href"));
         if (url) {

@@ -2,7 +2,6 @@ import IsctCore
 import SwiftUI
 import UIKit
 
-/// Screen-sized wayfinding badges shared by MapKit annotations and raised floor plates.
 final class FloorMapIcons {
     private var images: [String: UIImage] = [:]
     private var imageTraits: UITraitCollection?
@@ -22,14 +21,14 @@ final class FloorMapIcons {
 
     func amenity(_ key: String, tone: CampusMapAmenityTone, traits: UITraitCollection) -> UIImage {
         let fill: UIColor = switch tone {
-        case .aed: .systemRed
-        case .restroom: .systemBlue
-        case .stay: .systemGreen
-        case .passage: .systemGray
+        case .aed: UIColor(Theme.danger)
+        case .restroom: UIColor(Theme.accent)
+        case .stay: UIColor(Theme.ok)
+        case .passage: UIColor(Theme.muted)
         }
         let size: CGFloat = tone == .passage ? 24 : Self.side
         return cached(key, traits: traits) {
-            Self.image(key, size: size, radius: size * 0.26, tint: .white, fill: fill,
+            Self.image(key, size: size, radius: size * 0.26, tint: UIColor(Theme.onSolid), fill: fill,
                        rim: UIColor(Theme.surface), width: 1.5, traits: traits)
         }
     }
