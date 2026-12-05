@@ -77,7 +77,7 @@ function CurrentCode() {
         const now = Date.now();
         const seconds = Math.ceil((current.expiresAt * 1000 - now) / 1000);
         if (seconds > 0) setVisible({ snapshot: current, seconds });
-        stopTick = bridge?.screenWait?.("second", () => void tick());
+        stopTick = bridge?.subscribeDeadline?.("second", () => void tick());
       }
       void tick();
     }

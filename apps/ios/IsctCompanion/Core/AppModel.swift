@@ -53,14 +53,15 @@ final class AppModel {
         }
     )
     /// A newer release on the App Store, shown in Settings.
-    private(set) var availableUpdate: AppRelease?
+    private var update: AppUpdate?
+    var availableUpdate: AppRelease? { update?.release }
     /// A release a check of its own found, offered once over the page.
     var updateOffer: AppRelease?
     /// The ScienceTokyoExam account and its upload: an `Account` answer, then
     /// Core's `exam-account` events.
     private(set) var examAccount: ExamAccount?
     /// A check the person started found nothing newer.
-    private(set) var upToDate = false
+    var upToDate: Bool { update?.upToDate == true }
     private(set) var checkingUpdate = false
 
     let browser = SchoolBrowserHost()
@@ -179,10 +180,8 @@ final class AppModel {
             if let directive = try? session.wakeDirective() { apply(directive) }
             if foreground && !inFront { _ = try? session.resume() }
             if !foreground && inFront { _ = try? session.suspend() }
-            // Core checks for updates on its own schedule and says what it
-            // found in `app-update` events; this is what it knew at launch.
-            session.startAppUpdates(running: Self.running)
-            if let update = try? session.appUpdate() { apply(update) }
+            // The subscribed stream receives the cached release, then each check.
+            session.startAppUpdates()
         } catch {
             status = .failed(Self.describe(error))
         }
@@ -393,6 +392,7 @@ final class AppModel {
                     default:
                         break
                     }
+                case .due: break
                 case .snapshotRequired:
                     try? session?.refreshWidgets()
                     scheduleRefresh(force: true)
@@ -723,26 +723,16 @@ final class AppModel {
         guard let session, !checkingUpdate else { return }
         checkingUpdate = true
         defer { checkingUpdate = false }
-        guard case let .appUpdate(update) = try? await session.checkAppUpdate().value() else { return }
-        apply(update)
-        upToDate = update.release == nil
+        _ = try? await session.checkAppUpdate().value()
     }
 
     /// What Core's update checks know: the release for Settings, and the
     /// offer over the page when Core prompts it. An offer of a release Core
     /// no longer has, or has replaced, goes away.
     private func apply(_ update: AppUpdate) {
-        availableUpdate = update.release
-        upToDate = false
-        if update.prompt {
-            updateOffer = update.release
-        } else if updateOffer?.version != update.release?.version {
-            updateOffer = nil
-        }
+        self.update = update
+        updateOffer = update.prompt ? update.release : nil
     }
-
-    private static let running =
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
 
     /// This device stops offering `version`; Core skips it in later checks.
     func closeUpdate(_ version: String) {

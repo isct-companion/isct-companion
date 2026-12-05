@@ -9,7 +9,7 @@
 mod lease;
 mod waits;
 mod wake;
-pub use waits::{DeadlineWait, ScreenDeadline};
+pub use waits::DeadlineSubscription;
 
 use lease::{Gate, LeaseControl, LeaseWriter};
 pub(crate) use lease::{Gated, KeyEnd, Lease};
@@ -234,7 +234,7 @@ struct State {
     background_next: Option<DateTime<Utc>>,
     announcement_boundary: Option<DateTime<Utc>>,
     duties: Vec<Slot>,
-    screen: waits::Waits,
+    foreground_waits: waits::Waits,
     operations: waits::Waits,
     business_at: Option<DateTime<Utc>>,
     business_background: Vec<BackgroundRequest>,
@@ -407,7 +407,7 @@ impl PlanEngine {
                 background_next: None,
                 announcement_boundary: None,
                 duties: Vec::new(),
-                screen: Default::default(),
+                foreground_waits: Default::default(),
                 operations: Default::default(),
                 business_at: None,
                 business_background: Vec::new(),
@@ -979,7 +979,7 @@ impl PlanEngine {
         {
             let mut state = guard(&self.0.state);
             state.stopped = true;
-            state.screen.clear();
+            state.foreground_waits.clear();
             state.operations.clear();
             for lease in state.leases.values() {
                 lease.cancel.cancel();

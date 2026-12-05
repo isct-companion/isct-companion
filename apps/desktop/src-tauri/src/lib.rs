@@ -390,7 +390,7 @@ pub fn run() {
             commands::school::set_school_web_zoom,
             commands::school::set_kyomu_guide,
             commands::sync::sync_hint,
-            commands::sync::screen_wait,
+            commands::sync::subscribe_deadline,
             commands::sync::sync_snapshot,
             commands::school_auth::school_credential_status,
             commands::school_auth::connect_school,

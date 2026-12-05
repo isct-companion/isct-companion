@@ -91,7 +91,7 @@ private struct SchoolOtpCodeSheet: View {
                     current = next
                 }
                 seconds = current.map { Int(ceil(remaining($0))) } ?? 0
-                guard let session = model.session, await session.waitForScreen(.second) else { return }
+                guard let session = model.session, await session.awaitDeadline(.second) else { return }
             }
         } catch {
             if !Task.isCancelled { unavailable = true }

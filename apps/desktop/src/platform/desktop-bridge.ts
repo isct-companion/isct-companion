@@ -4,11 +4,12 @@ import type {
   WorkspaceMutation,
 } from "../lib/workspace-intents";
 import type { FinderRequest } from "./finder-contract";
-import type { FinderPage } from "../generated/persistence";
 import type { Localized } from "../lib/model";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
+  Deadline,
+  FinderPage,
   SchoolPageAvailability,
   SyncHint,
   SyncSnapshot,
@@ -256,10 +257,9 @@ export interface DesktopBridge
   copyApplicationLogs?(): Promise<boolean>;
   recordApplicationError?(message: string): Promise<void>;
   /** The person's check; Core checks on its own schedule otherwise. */
-  checkAppUpdate?(): Promise<AppUpdateStatus>;
+  checkAppUpdate?(): Promise<void>;
   /** Fetches and verifies the signed bundle of `version`, the release Core found. */
-  downloadAppUpdate?(version: string): Promise<AppUpdateStatus>;
-  appUpdateState?(): Promise<AppUpdateStatus>;
+  downloadAppUpdate?(version: string): Promise<boolean>;
   /** Every change of phase or download progress. */
   onAppUpdateStatus?(callback: (status: AppUpdateStatus) => void): () => void;
   installAppUpdate?(version?: string): Promise<void>;
@@ -295,24 +295,11 @@ export interface DesktopBridge
   onCatalogChanged?(
     callback: (event: { year: number; version: number }) => void,
   ): () => void;
-  /** A shell fact or intent for Core's sync planner; never waits for a read. */
-  screenWait?(
-    deadline:
-      | "minute"
-      | "second"
-      | "examSearch"
-      | { at: string }
-      | { after: number }
-      | {
-          retry: {
-            firstMs: number;
-            factor: number;
-            maxMs: number;
-            attempt: number;
-          };
-        },
+  subscribeDeadline?(
+    deadline: Deadline,
     due: () => void,
     failed?: () => void,
+    foregroundOnly?: boolean,
   ): () => void;
   syncHint?(hint: SyncHint): Promise<void>;
   /** Core's sync snapshot now. */
@@ -332,13 +319,19 @@ export function createTauriDesktopBridge(
 ): DesktopBridge {
   const commands = createBridgeCommands(invoke);
   const { invokeCommand, result, booleanCommand } = commands;
+  const syncSnapshot = async () => {
+    const snapshot = await invokeCommand("sync_snapshot");
+    if (!isSyncSnapshot(snapshot))
+      throw new Error("sync_snapshot returned an invalid result.");
+    return snapshot;
+  };
   return {
     runtime: "tauri",
-    screenWait: (deadline, due, failed) =>
+    subscribeDeadline: (deadline, due, failed, foregroundOnly = true) =>
       subscribeResource(
         invoke,
-        "screen_wait",
-        { deadline },
+        "subscribe_deadline",
+        { deadline, foregroundOnly },
         (_, close) => {
           close();
           due();
@@ -346,15 +339,16 @@ export function createTauriDesktopBridge(
         failed,
       ),
     os: nativeOs(),
-    checkAppUpdate: () => result<AppUpdateStatus>("check_app_update"),
+    checkAppUpdate: () => invokeCommand<void>("check_app_update"),
     downloadAppUpdate: (version) =>
-      result<AppUpdateStatus>("download_app_update", { version }),
+      booleanCommand("download_app_update", { version }),
     onAppUpdateStatus: (callback) =>
       subscribe<AppUpdateStatus>(
         listen,
         "app-update-status",
         (payload) => (typeof payload?.phase === "string" ? payload : undefined),
         callback,
+        () => result<AppUpdateStatus>("app_update_state"),
       ),
     watchApplicationLogs: (receive, failed) =>
       subscribeResource(invoke, "watch_application_logs", {}, receive, failed),
@@ -366,7 +360,6 @@ export function createTauriDesktopBridge(
     copyApplicationLogs: () => booleanCommand("copy_application_logs"),
     recordApplicationError: (message) =>
       result("application_error", { message }),
-    appUpdateState: () => result<AppUpdateStatus>("app_update_state"),
     installAppUpdate: (version) =>
       invokeCommand<void>("install_app_update", { version }),
     workspaceRevision: async () => {
@@ -447,41 +440,15 @@ export function createTauriDesktopBridge(
     syncHint: async (hint) => {
       await invokeCommand("sync_hint", { hint });
     },
-    syncSnapshot: async () => {
-      const value = await invokeCommand("sync_snapshot");
-      if (!isSyncSnapshot(value))
-        throw new Error("sync_snapshot returned an invalid result.");
-      return value;
-    },
-    onSyncSnapshot: (callback) => {
-      let disposed = false;
-      let unlisten: (() => void) | undefined;
-      let version = 0;
-      void listen<unknown>("sync-snapshot", (payload) => {
-        if (!disposed && isSyncSnapshot(payload)) {
-          version++;
-          callback(payload);
-        }
-      })
-        .then(async (fn) => {
-          if (disposed) {
-            quietly(fn);
-            return;
-          }
-          unlisten = fn;
-          // Listen first, then read: a run may finish before the shell mounts.
-          // A late read never replaces an event that arrived meanwhile.
-          const currentVersion = version;
-          const value = await invokeCommand("sync_snapshot");
-          if (!disposed && currentVersion === version && isSyncSnapshot(value))
-            callback(value);
-        })
-        .catch(() => undefined);
-      return () => {
-        disposed = true;
-        if (unlisten) quietly(unlisten);
-      };
-    },
+    syncSnapshot,
+    onSyncSnapshot: (callback) =>
+      subscribe<SyncSnapshot>(
+        listen,
+        "sync-snapshot",
+        (value) => (isSyncSnapshot(value) ? value : undefined),
+        callback,
+        syncSnapshot,
+      ),
 
     saveFile: (name, contents) =>
       booleanCommand("save_file", { name, contents }),

@@ -292,33 +292,12 @@ pub enum SchoolFile {
     External { url: String },
 }
 
-/// A newer release for this device: its version and where it comes from (the
-/// APK on Android, the App Store page on iOS and iPadOS).
-#[derive(Clone, Debug, serde::Deserialize, uniffi::Record)]
-pub struct AppRelease {
-    pub version: String,
-    pub url: String,
-}
-
-/// What Core's update checks know (`app_updates::AppUpdate`): the newer
-/// release the last check found, and whether the update prompt offers it.
-#[derive(Clone, Debug, serde::Deserialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct AppUpdate {
-    pub checked_at: Option<String>,
-    pub release: Option<AppRelease>,
-    pub prompt: bool,
-}
-
 #[uniffi::export]
 impl Session {
-    /// Starts Core's update checks for version `running`: a duty of Core
-    /// checks every 12 hours while this device's settings allow it and
-    /// publishes `app-update`. Android reads GitHub's release with its APK,
-    /// which the shell hands to the system installer; iOS and iPadOS read
-    /// the App Store listing, which the shell opens.
-    pub fn start_app_updates(&self, running: String) {
-        self.inner.core.start_app_updates(running);
+    pub fn start_app_updates(&self) {
+        self.inner
+            .core
+            .start_app_updates(self.inner.app_version.clone());
     }
 
     /// What the update checks know now; read on start, then follow
@@ -336,14 +315,12 @@ impl Session {
     /// release shows where they asked, not in the prompt.
     pub fn check_app_update(&self) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |inner, _| async move {
-            let update = inner
+            inner
                 .core
                 .check_app_update()
                 .await
                 .map_err(|error| crate::error::coded(&error))?;
-            Ok(OperationResult::AppUpdate {
-                update: crate::json::project_input(update)?,
-            })
+            Ok(OperationResult::Done)
         })
     }
 }

@@ -881,6 +881,20 @@ export type SyncHint =
   | { kind: "open"; view: SyncView }
   | { kind: "refresh"; scope: SyncScope };
 
+export type Deadline =
+  | "minute"
+  | "second"
+  | { at: string }
+  | { after: number }
+  | {
+      retry: {
+        firstMs: number;
+        factor: number;
+        maxMs: number;
+        attempt: number;
+      };
+    };
+
 export type SyncView =
   | { kind: "today" }
   | { kind: "assignments" }
@@ -1008,6 +1022,8 @@ export type SyncSnapshot = {
   runs: Array<RunView>;
   sources: Array<SourceView>;
 };
+
+export const EXAM_SEARCH_DELAY_MS = 300;
 
 export type ExamSubject = { code: string; name: string };
 

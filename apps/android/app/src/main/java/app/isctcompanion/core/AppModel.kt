@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.isctcompanion.design.Format
-import app.isctcompanion.shared.waitForScreen
 import app.isctcompanion.design.Localizer
 import java.io.File
 import java.time.Instant
@@ -163,9 +162,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             runCatching { session.wakeDirective() }.onSuccess(::applyDirective)
             if (foreground && !openedInFront) runCatching { session.resume() }
             if (!foreground && openedInFront) runCatching { session.suspend() }
-            // Core checks for updates on its own schedule and says what it
-            // found in `app-update` events; this is what it knew at launch.
-            updater.start(session)
+            // The subscribed stream receives the cached release, then each check.
+            session.startAppUpdates()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -402,6 +400,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                     "workspace-changed" -> scheduleRefresh()
                     else -> Unit
                 }
+                StreamUpdate.Due -> Unit
                 is StreamUpdate.SnapshotRequired -> {
                     runCatching { session?.refreshWidgets() }
                     scheduleRefresh(force = true)
@@ -476,9 +475,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * is in front. */
     private fun scheduleBoundary() {
         boundaryJob?.cancel()
-        val at = Format.date(today?.nextBoundary) ?: return
+        val at = today?.nextBoundary ?: return
         boundaryJob = scope.launch {
-            if (session?.waitForScreen(ScreenTime.At(at.toEpochMilli())) != true) return@launch
+            if (session?.awaitDeadline(Deadline.At(at)) != true) return@launch
             dashboardReads.invalidate()
             scheduleRefresh()?.join()
         }

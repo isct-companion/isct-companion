@@ -21,3 +21,14 @@ extension Operation {
         }
     }
 }
+
+extension Session {
+    /// The owning task unregisters its deadline immediately when cancelled.
+    public func awaitDeadline(_ deadline: Deadline, foregroundOnly: Bool = true) async -> Bool {
+        guard !Task.isCancelled, let subscription = try? subscribeDeadline(deadline: deadline, foregroundOnly: foregroundOnly) else { return false }
+        return await withTaskCancellationHandler {
+            guard case .due? = try? await subscription.next() else { return false }
+            return !Task.isCancelled
+        } onCancel: { try? subscription.unsubscribe() }
+    }
+}

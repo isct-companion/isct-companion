@@ -11,7 +11,6 @@ use crate::{
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +19,8 @@ pub enum AppUpdateError {
     Version(#[from] semver::Error),
     #[error("The release could not be read: {0}")]
     Network(String),
+    #[error(transparent)]
+    Storage(#[from] crate::data::DataError),
     #[error("The update checks have not started.")]
     NotStarted,
 }
@@ -47,29 +48,8 @@ const CHECK_RETRY: Duration = Duration::hours(1);
 /// Under `local/`: the last check and what it found, this device's own.
 const RECORD_FILE: &str = "app-update.json";
 
-/// A newer release for this device and where it comes from: its release page
-/// on the desktop (whose native updater fetches the signed bundle), the APK
-/// on Android, the App Store page on iOS and iPadOS.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppRelease {
-    pub version: String,
-    pub url: String,
-}
-
-/// What the update checks know. Shells read `Core::app_update` on start and
-/// follow `app-update` events; they show the prompt and install, nothing more.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppUpdate {
-    /// When a check last got an answer.
-    pub checked_at: Option<DateTime<Utc>>,
-    /// A release newer than the running version, as that check found it.
-    pub release: Option<AppRelease>,
-    /// Whether the update prompt offers `release` (`prompts`). A check the
-    /// person started shows its release where they started it instead.
-    pub prompt: bool,
-}
+mod model;
+pub use model::{AppRelease, AppUpdate};
 
 /// What is kept between launches.
 #[derive(Default, Serialize, Deserialize)]
@@ -91,9 +71,24 @@ struct Checks {
     retry_at: Option<DateTime<Utc>>,
     /// The last check was the person's.
     manual: bool,
+    manual_pending: bool,
+    answered: u64,
     /// A debug desktop build's loopback fixture instead of GitHub.
     #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
     fixture: Option<String>,
+}
+
+impl Checks {
+    fn view(&self, workspace: &Value) -> AppUpdate {
+        let release = self.record.release.clone();
+        AppUpdate {
+            up_to_date: self.manual && release.is_none(),
+            prompt: release
+                .as_ref()
+                .is_some_and(|release| prompts(workspace, &release.version, self.manual)),
+            release,
+        }
+    }
 }
 
 /// The update checks as a duty of the `PlanEngine`: one every 12 hours while
@@ -104,9 +99,6 @@ pub(crate) struct UpdateChecks {
     state: Mutex<Checks>,
     /// One check at a time: the person's and the duty's never ask together.
     flight: tokio::sync::Mutex<()>,
-    /// Checks that got an answer, so one that waited behind another takes
-    /// that answer instead of asking again.
-    answered: AtomicU64,
 }
 
 impl UpdateChecks {
@@ -116,7 +108,6 @@ impl UpdateChecks {
             events,
             state: Mutex::default(),
             flight: tokio::sync::Mutex::new(()),
-            answered: AtomicU64::new(0),
         }
     }
 
@@ -126,6 +117,11 @@ impl UpdateChecks {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    fn save(&self, record: &Record) -> std::io::Result<()> {
+        std::fs::create_dir_all(self.store.paths().local(""))?;
+        std::fs::write(self.record_path(), serde_json::to_vec(record)?)
+    }
+
     fn record_path(&self) -> std::path::PathBuf {
         self.store.paths().local(RECORD_FILE)
     }
@@ -133,13 +129,34 @@ impl UpdateChecks {
     /// The shell runs `running`: checks may start, from the record of the
     /// last launch. A record that cannot be read counts as no check yet.
     pub(crate) fn start(&self, running: String) {
-        let record = std::fs::read(self.record_path())
+        // All replies, including the cached launch reply, are published in order.
+        let Ok(_flight) = self.flight.try_lock() else {
+            return;
+        };
+        if self.state().running.is_some() {
+            return;
+        }
+        let mut record: Record = std::fs::read(self.record_path())
             .ok()
             .and_then(|raw| serde_json::from_slice(&raw).ok())
             .unwrap_or_default();
         let mut state = self.state();
+        record.release = record
+            .release
+            .filter(|release| newer_release(&running, &release.version).unwrap_or(false));
         state.running = Some(running);
         state.record = record;
+        drop(state);
+        match self.current() {
+            Ok(update) => self.publish(update),
+            Err(error) => crate::diagnostics::report("app-update", &error),
+        }
+    }
+
+    fn publish(&self, update: AppUpdate) {
+        if let Some(events) = &self.events {
+            let _ = events.emit(CoreEvent::AppUpdate(update));
+        }
     }
 
     #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
@@ -156,54 +173,39 @@ impl UpdateChecks {
     /// settings.
     pub(crate) fn current(&self) -> Result<AppUpdate, crate::data::DataError> {
         let workspace = self.store.load_fields(&[])?;
-        Ok(self.view(&workspace))
-    }
-
-    fn view(&self, workspace: &Value) -> AppUpdate {
-        let state = self.state();
-        let release = state.record.release.clone().filter(|release| {
-            state
-                .running
-                .as_deref()
-                .is_some_and(|running| newer_release(running, &release.version).unwrap_or(false))
-        });
-        AppUpdate {
-            checked_at: state.record.checked_at,
-            prompt: release
-                .as_ref()
-                .is_some_and(|release| prompts(workspace, &release.version, state.manual)),
-            release,
-        }
+        Ok(self.state().view(&workspace))
     }
 
     /// Asks this platform's source for a newer release now and publishes the
     /// answer. `manual`: the person asked, so the answer is not prompted.
-    /// A check that finds another under way waits for it and returns its
-    /// answer, published once with the prompt that check decided.
-    pub(crate) async fn check(&self, manual: bool) -> Result<AppUpdate, AppUpdateError> {
-        let seen = self.answered.load(Ordering::Acquire);
-        let _flight = self.flight.lock().await;
-        if self.answered.load(Ordering::Acquire) != seen {
-            return self
-                .current()
-                .map_err(|error| AppUpdateError::Network(error.to_string()));
-        }
-        let (running, source) = {
-            let state = self.state();
+    /// Concurrent callers share the publication. Their operation only acknowledges completion.
+    pub(crate) async fn check(&self, manual: bool) -> Result<(), AppUpdateError> {
+        let (running, source, seen) = {
+            let mut state = self.state();
             let running = state.running.clone().ok_or(AppUpdateError::NotStarted)?;
+            state.manual_pending |= manual;
             #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
             let source = state.fixture.clone();
             #[cfg(not(all(debug_assertions, not(any(target_os = "ios", target_os = "android")))))]
-            let source = None::<String>;
-            (running, source)
+            let source = None;
+            (running, source, state.answered)
         };
-        let found = fetch(&running, source).await;
+        let _flight = self.flight.lock().await;
+        if self.state().answered != seen {
+            return Ok(());
+        }
+        let found = fetch(&running, source).await.and_then(|release| {
+            let workspace = self.store.load_fields(&[])?;
+            Ok((release, workspace))
+        });
         let now = crate::clock::now();
-        let release = match found {
-            Ok(release) => release,
+        let (release, workspace) = match found {
+            Ok(answer) => answer,
             Err(error) => {
+                let mut state = self.state();
+                state.manual_pending = false;
                 if !manual {
-                    self.state().retry_at = Some(now + CHECK_RETRY);
+                    state.retry_at = Some(now + CHECK_RETRY);
                 }
                 return Err(error);
             }
@@ -212,34 +214,20 @@ impl UpdateChecks {
             checked_at: Some(now),
             release,
         };
-        let written = serde_json::to_vec(&record)
-            .map_err(|error| error.to_string())
-            .and_then(|json| {
-                let path = self.record_path();
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                }
-                std::fs::write(path, json).map_err(|error| error.to_string())
-            });
-        if let Err(error) = written {
+        if let Err(error) = self.save(&record) {
             crate::diagnostics::report("app-update", &error);
         }
-        {
+        let update = {
             let mut state = self.state();
+            let asked = std::mem::take(&mut state.manual_pending);
+            state.manual = manual || (asked && record.release.is_none());
             state.record = record;
             state.retry_at = None;
-            state.manual = manual;
-        }
-        self.answered.fetch_add(1, Ordering::Release);
-        let workspace = self
-            .store
-            .load_fields(&[])
-            .map_err(|error| AppUpdateError::Network(error.to_string()))?;
-        let update = self.view(&workspace);
-        if let Some(events) = &self.events {
-            let _ = events.emit(CoreEvent::AppUpdate(update.clone()));
-        }
-        Ok(update)
+            state.answered += 1;
+            state.view(&workspace)
+        };
+        self.publish(update);
+        Ok(())
     }
 }
 
@@ -297,41 +285,40 @@ async fn fetch(
     Ok(None)
 }
 
-#[cfg(all(not(feature = "demo"), target_os = "android"))]
+#[cfg(not(feature = "demo"))]
 async fn fetch(
     running: &str,
     _source: Option<String>,
 ) -> Result<Option<AppRelease>, AppUpdateError> {
-    match read_json(RELEASE_API, "application/vnd.github+json").await? {
-        Some(release) => android_release(&release, running),
+    #[cfg(target_os = "ios")]
+    let (url, accept, select) = (APP_STORE_LOOKUP, "application/json", app_store_release);
+    #[cfg(target_os = "android")]
+    let (url, accept, select) = (RELEASE_API, "application/vnd.github+json", android_release);
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let (url, accept, select) = (
+        _source.as_deref().unwrap_or(RELEASE_API),
+        "application/vnd.github+json",
+        desktop_release,
+    );
+    match read_json(url, accept).await? {
+        Some(record) => select(&record, running),
         None => Ok(None),
     }
 }
 
-#[cfg(all(not(feature = "demo"), target_os = "ios"))]
-async fn fetch(
+#[cfg(any(test, not(target_os = "ios")))]
+fn published_version<'a>(
+    release: &'a Value,
     running: &str,
-    _source: Option<String>,
-) -> Result<Option<AppRelease>, AppUpdateError> {
-    match read_json(APP_STORE_LOOKUP, "application/json").await? {
-        Some(lookup) => app_store_release(&lookup, running),
-        None => Ok(None),
+) -> Result<Option<&'a str>, AppUpdateError> {
+    let Some(version) = release.get("tag_name").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let flag = |key: &str| release.get(key).and_then(Value::as_bool) == Some(true);
+    if flag("draft") || flag("prerelease") || !newer_release(running, version)? {
+        return Ok(None);
     }
-}
-
-#[cfg(all(
-    not(feature = "demo"),
-    not(any(target_os = "ios", target_os = "android"))
-))]
-async fn fetch(
-    running: &str,
-    source: Option<String>,
-) -> Result<Option<AppRelease>, AppUpdateError> {
-    let api = source.as_deref().unwrap_or(RELEASE_API);
-    match read_json(api, "application/vnd.github+json").await? {
-        Some(release) => desktop_release(&release, running),
-        None => Ok(None),
-    }
+    Ok(Some(version))
 }
 
 /// GitHub's latest release for the desktop: a published release newer than
@@ -341,13 +328,9 @@ pub(crate) fn desktop_release(
     release: &Value,
     running: &str,
 ) -> Result<Option<AppRelease>, AppUpdateError> {
-    let Some(version) = release.get("tag_name").and_then(Value::as_str) else {
+    let Some(version) = published_version(release, running)? else {
         return Ok(None);
     };
-    let flag = |key: &str| release.get(key).and_then(Value::as_bool) == Some(true);
-    if flag("draft") || flag("prerelease") || !newer_release(running, version)? {
-        return Ok(None);
-    }
     Ok(Some(AppRelease {
         version: version.trim_start_matches('v').to_owned(),
         url: format!("{RELEASES_PAGE}tag/{version}"),
@@ -363,13 +346,9 @@ pub(crate) fn android_release(
     release: &Value,
     running: &str,
 ) -> Result<Option<AppRelease>, AppUpdateError> {
-    let Some(version) = release.get("tag_name").and_then(Value::as_str) else {
+    let Some(version) = published_version(release, running)? else {
         return Ok(None);
     };
-    let flag = |key: &str| release.get(key).and_then(Value::as_bool) == Some(true);
-    if flag("draft") || flag("prerelease") || !newer_release(running, version)? {
-        return Ok(None);
-    }
     let apk = release
         .get("assets")
         .and_then(Value::as_array)

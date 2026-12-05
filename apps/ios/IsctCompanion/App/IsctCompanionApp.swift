@@ -262,7 +262,7 @@ struct RootView: View {
         }
         // Core's Today view changes phase or hero at `nextBoundary`, for
         // every page that shows it (Today, the timetable's current class).
-        .onScreenClock(reaching: Format.date(model.today?.nextBoundary)) { await model.todayBoundaryReached() }
+        .onDeadline(model.today?.nextBoundary, session: model.session) { await model.todayBoundaryReached() }
         .task(id: widgetURL) {
             guard let url = widgetURL else { return }
             defer { if widgetURL == url { widgetURL = nil } }

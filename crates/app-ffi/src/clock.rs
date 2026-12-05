@@ -26,46 +26,20 @@ pub fn wake_delay_ms(at: String) -> Result<i64, SdkError> {
         .div_ceil(1_000_000) as i64)
 }
 
-#[derive(uniffi::Enum)]
-pub enum ScreenTime {
-    Minute,
-    Second,
-    ExamSearch,
-    At { millis: i64 },
-}
-
-#[derive(uniffi::Object)]
-pub struct ScreenWait(app_core::plan::DeadlineWait);
-
-#[uniffi::export]
-impl ScreenWait {
-    pub async fn reached(&self) -> bool {
-        self.0.reached().await
-    }
-    pub fn cancel(&self) {
-        self.0.cancel();
-    }
-}
-
 #[uniffi::export]
 impl Session {
-    pub fn screen_wait(&self, time: ScreenTime) -> Result<Arc<ScreenWait>, SdkError> {
-        use app_core::plan::ScreenDeadline;
+    pub fn subscribe_deadline(
+        &self,
+        deadline: crate::types::Deadline,
+        foreground_only: bool,
+    ) -> Result<Arc<crate::Subscription>, SdkError> {
         if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
             return Err(SdkError::Closed);
         }
-        let deadline = match time {
-            ScreenTime::Minute => ScreenDeadline::Minute,
-            ScreenTime::Second => ScreenDeadline::Second,
-            ScreenTime::ExamSearch => ScreenDeadline::ExamSearch,
-            ScreenTime::At { millis } => {
-                ScreenDeadline::At(chrono::DateTime::from_timestamp_millis(millis).ok_or_else(
-                    || SdkError::InvalidInput {
-                        detail: "Invalid screen deadline".into(),
-                    },
-                )?)
-            }
-        };
-        Ok(Arc::new(ScreenWait(self.inner.core.screen_wait(deadline))))
+        Ok(self.inner.events.subscribe_deadline(
+            &self.inner.core,
+            crate::json::project_input(deadline)?,
+            foreground_only,
+        ))
     }
 }

@@ -21,6 +21,11 @@ pub(crate) fn sign_in(
     })
 }
 
+#[uniffi::export]
+pub fn exam_search_delay_ms() -> u32 {
+    app_core::exam_share::SEARCH_DELAY_MS
+}
+
 /// The sign-in this build offers: the installed-app client, answered on
 /// Core's loopback once the browser opened Google's page.
 #[cfg(all(not(feature = "demo"), not(target_os = "ios")))]

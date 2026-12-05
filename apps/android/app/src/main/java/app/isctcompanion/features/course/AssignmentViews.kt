@@ -75,7 +75,7 @@ fun AssignmentScreen(assignmentId: String) {
         model.assignmentDetail(assignmentId)?.let { assignment = it }
     }
     val deadline = assignment?.deadline
-    LaunchedAt(Format.date(deadline?.takeIf { it.state == DeadlineState.REMAINING }?.at)) {
+    LaunchedAt(deadline?.takeIf { it.state == DeadlineState.REMAINING }?.at) {
         model.assignmentDetail(assignmentId)?.let { assignment = it }
     }
     TabPage(

@@ -182,11 +182,18 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     assert!(directive.at.unwrap() <= crate::clock::now() + chrono::Duration::minutes(2));
     // Multiple views share the shell deadline; unregistering the earliest
     // view restores the next one without asking the OS to run background work.
-    use crate::plan::ScreenDeadline;
+    let subscribe = |at| {
+        let (notify, due) = tokio::sync::oneshot::channel();
+        let subscription =
+            core.subscribe_deadline(crate::plan::Deadline::At(at), true, move || {
+                let _ = notify.send(());
+            });
+        (subscription, due)
+    };
     let at = crate::clock::now() + chrono::Duration::seconds(5);
     let later = at + chrono::Duration::seconds(1);
-    let second = core.screen_wait(ScreenDeadline::At(later));
-    let first = core.screen_wait(ScreenDeadline::At(at));
+    let (_second, second_due) = subscribe(later);
+    let (first, first_due) = subscribe(at);
     tokio::time::timeout(
         Duration::from_secs(3),
         directives.wait_for(|d| d.at == Some(at) && d.background == directive.background),
@@ -194,8 +201,8 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     .await
     .unwrap()
     .unwrap();
-    first.cancel();
-    assert!(!first.reached().await);
+    first.unsubscribe();
+    assert!(first_due.await.is_err());
     tokio::time::timeout(
         Duration::from_secs(3),
         directives.wait_for(|d| d.at == Some(later)),
@@ -204,7 +211,7 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     .unwrap()
     .unwrap();
     core.sync_hint(Hint::Background);
-    let overdue = core.screen_wait(ScreenDeadline::At(crate::clock::now()));
+    let (_overdue, mut overdue) = subscribe(crate::clock::now());
     core.deadline_reached(directive.revision);
     tokio::time::timeout(
         Duration::from_secs(3),
@@ -214,18 +221,17 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     .unwrap()
     .unwrap();
     assert!(
-        tokio::time::timeout(Duration::from_millis(20), overdue.reached())
+        tokio::time::timeout(Duration::from_millis(20), &mut overdue)
             .await
             .is_err()
     );
     core.sync_hint(Hint::Foreground);
-    assert!(
-        tokio::time::timeout(Duration::from_secs(3), overdue.reached())
-            .await
-            .unwrap()
-    );
+    assert!(tokio::time::timeout(Duration::from_secs(3), &mut overdue)
+        .await
+        .unwrap()
+        .is_ok());
     core.shutdown().await;
-    assert!(!second.reached().await);
+    assert!(second_due.await.is_err());
 }
 
 #[tokio::test]
@@ -256,6 +262,45 @@ impl EventSink for RecordedEvents {
             .push((event.name(), event.payload()));
         Ok(())
     }
+}
+
+// A foreground request joining an automatic check must receive manual feedback
+// from the same publication, including when the release source has no newer build.
+#[cfg(all(
+    debug_assertions,
+    not(any(feature = "demo", target_os = "ios", target_os = "android"))
+))]
+#[tokio::test]
+async fn joined_update_checks_publish_one_answer() {
+    use crate::app_updates::UpdateChecks;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let events = Arc::new(RecordedEvents::default());
+    let checks = UpdateChecks::new(store("shared-update"), Some(events.clone()));
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    checks.use_fixture(format!("http://{}/release", server.local_addr().unwrap()));
+    checks.start("1.0.0".into());
+    let launch = checks.current().unwrap();
+    let serve = async move {
+        let (mut socket, _) = server.accept().await.unwrap();
+        drop(server);
+        let mut request = [0; 2048];
+        assert!(socket.read(&mut request).await.unwrap() > 0);
+        socket
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+    };
+    let (automatic, manual, ()) =
+        tokio::join!(biased; checks.check(false), checks.check(true), serve);
+    automatic.unwrap();
+    manual.unwrap();
+    let answer = checks.current().unwrap();
+    assert!(answer.up_to_date);
+    assert_eq!(
+        *events.0.lock().unwrap(),
+        vec![("app-update", json!(launch)), ("app-update", json!(answer))]
+    );
 }
 
 type Published = (WorkspaceChangeSource, Option<String>, Vec<WorkspaceChange>);

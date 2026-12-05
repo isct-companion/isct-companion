@@ -62,10 +62,6 @@ pub enum OperationResult {
         url: String,
         receipt: std::sync::Arc<crate::hand_in::UploadReceipt>,
     },
-    /// What the person's update check found.
-    AppUpdate {
-        update: crate::services::AppUpdate,
-    },
     Material {
         material: Material,
     },

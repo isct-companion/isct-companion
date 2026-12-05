@@ -8,23 +8,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.ScreenTime
-import app.isctcompanion.core.Session
+import app.isctcompanion.core.Deadline
+import app.isctcompanion.core.awaitDeadline
 import app.isctcompanion.core.clockOffsetMs
 import java.time.Instant
 
 private val clockOffset = clockOffsetMs()
 internal fun screenNow(): Instant = Instant.now().plusMillis(clockOffset)
-
-internal suspend fun Session.waitForScreen(time: ScreenTime): Boolean {
-    val wait = screenWait(time)
-    try {
-        return wait.reached()
-    } finally {
-        wait.cancel()
-        wait.close()
-    }
-}
 
 @Composable
 fun rememberMinute(): Instant {
@@ -33,17 +23,17 @@ fun rememberMinute(): Instant {
     LaunchedEffect(session) {
         if (session != null) {
             now = screenNow()
-            while (session.waitForScreen(ScreenTime.Minute)) now = screenNow()
+            while (session.awaitDeadline(Deadline.Minute)) now = screenNow()
         }
     }
     return now
 }
 
 @Composable
-fun LaunchedAt(at: Instant?, block: suspend () -> Unit) {
+fun LaunchedAt(at: String?, block: suspend () -> Unit) {
     val session = LocalModel.current.session
     val action by rememberUpdatedState(block)
     LaunchedEffect(session, at) {
-        if (at != null && session?.waitForScreen(ScreenTime.At(at.toEpochMilli())) == true) action()
+        if (at != null && session?.awaitDeadline(Deadline.At(at)) == true) action()
     }
 }

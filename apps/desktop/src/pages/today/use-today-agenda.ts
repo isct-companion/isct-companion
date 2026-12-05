@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent } from "react";
 import type { TodayAgenda } from "../../generated/persistence";
 import { scheduleAnswers } from "../../platform/core-query";
-import { atScreenTime, wallNow } from "../../platform/use-clock";
+import { desktopBridge } from "../../platform/native";
+import { wallNow } from "../../platform/use-clock";
 import { useViewQuery } from "../../platform/view-query";
 
 export function useTodayAgenda(date: string | null, active: boolean) {
@@ -20,7 +21,7 @@ export function useTodayAgenda(date: string | null, active: boolean) {
   const refresh = useEffectEvent(() => retry?.());
   useEffect(() => {
     if (!active || pending || error || !nextBoundary) return;
-    return atScreenTime(nextBoundary, refresh);
+    return desktopBridge?.subscribeDeadline?.({ at: nextBoundary }, refresh);
   }, [active, error, nextBoundary, pending]);
   return state;
 }

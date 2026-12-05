@@ -92,7 +92,7 @@ fun AssignmentDeadlineTag(deadline: TaskDeadlineView?, submitted: Boolean, grade
     var visible by remember { mutableStateOf(false) }
     var current by remember(deadline) { mutableStateOf(deadline) }
     // Core words the label again when it says it changes.
-    LaunchedAt(Format.date(current?.nextChangeAt?.takeIf { visible && !submitted })) {
+    LaunchedAt(current?.nextChangeAt?.takeIf { visible && !submitted }) {
         current?.let { model.deadlineDisplay(it.at) }?.let { current = it }
     }
     val (ink, fill) = toneColors(if (submitted) "done" else current?.countdownTone ?: "normal")

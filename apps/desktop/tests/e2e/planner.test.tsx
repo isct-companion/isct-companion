@@ -1413,7 +1413,7 @@ describe("the year and quarter picker", () => {
         ?.getAttribute("aria-selected"),
     ).toBe("true");
     // The scripted host fires the outstanding trailing write.
-    const wait = core.commands("screen_wait").filter(({ args }) =>
+    const wait = core.commands("subscribe_deadline").filter(({ args }) =>
       typeof args.deadline === "object" && args.deadline !== null && "after" in args.deadline,
     ).at(-1)!;
     await act(async () => (wait.args.updates as { onmessage(): void }).onmessage());

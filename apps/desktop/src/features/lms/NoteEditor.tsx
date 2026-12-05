@@ -243,7 +243,7 @@ export function NoteEditor({
               setText(value);
               setStatus(t("lms.unsavedChanges"));
               cancelSave.current?.();
-              cancelSave.current = desktopBridge?.screenWait?.(
+              cancelSave.current = desktopBridge?.subscribeDeadline?.(
                 { after: 800 },
                 flush,
               );

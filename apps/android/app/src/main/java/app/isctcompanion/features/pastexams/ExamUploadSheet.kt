@@ -96,8 +96,9 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import app.isctcompanion.shared.waitForScreen
-import app.isctcompanion.core.ScreenTime
+import app.isctcompanion.core.awaitDeadline
+import app.isctcompanion.core.examSearchDelayMs
+import app.isctcompanion.core.Deadline
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -278,7 +279,7 @@ internal fun UploadSheet(
         val trimmed = query.trim()
         hits = null
         if (trimmed.isEmpty()) return@LaunchedEffect
-        if (searchSession?.waitForScreen(ScreenTime.ExamSearch) != true) return@LaunchedEffect
+        if (searchSession?.awaitDeadline(Deadline.After(examSearchDelayMs())) != true) return@LaunchedEffect
         hits = try {
             (model.examShare(ExamAction.Search(trimmed)) as ExamAnswer.Subjects).v1
                 .filterNot { it.code in current.draft.subjectCodes }

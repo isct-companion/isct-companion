@@ -29,7 +29,7 @@ function notify() {
 }
 
 function arm() {
-  stop = desktopBridge?.screenWait?.("minute", () => {
+  stop = desktopBridge?.subscribeDeadline?.("minute", () => {
     stop = undefined;
     notify();
     if (listeners.size && !stop) arm();
@@ -46,10 +46,6 @@ export function subscribeClock(listener: () => void) {
       stop = undefined;
     }
   };
-}
-
-export function atScreenTime(at: string, action: () => void) {
-  return desktopBridge?.screenWait?.({ at }, action);
 }
 
 const unsubscribed = () => () => {};

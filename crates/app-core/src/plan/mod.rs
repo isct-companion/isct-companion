@@ -25,9 +25,29 @@ mod duties;
 mod freshness;
 mod planner;
 mod runner;
-pub use runner::{DeadlineWait, ScreenDeadline};
 mod school;
 mod snapshot;
+
+pub use runner::DeadlineSubscription;
+
+/// A one-shot deadline resolved against Core's clock at subscription.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum Deadline {
+    Minute,
+    Second,
+    At(#[cfg_attr(feature = "ts", ts(type = "string"))] DateTime<Utc>),
+    After(u32),
+    Retry {
+        #[serde(rename = "firstMs")]
+        first_ms: u32,
+        factor: u32,
+        #[serde(rename = "maxMs")]
+        max_ms: u32,
+        attempt: u32,
+    },
+}
 
 pub(crate) use duties::Duty;
 #[cfg(feature = "agent")]
@@ -344,6 +364,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Priority::decl(cfg),
         Network::decl(cfg),
         Hint::decl(cfg),
+        Deadline::decl(cfg),
         View::decl(cfg),
         Scope::decl(cfg),
         Label::decl(cfg),

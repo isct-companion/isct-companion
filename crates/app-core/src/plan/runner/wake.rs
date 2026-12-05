@@ -160,7 +160,7 @@ impl PlanEngine {
             let mut state = guard(&self.0.state);
             let display = state.facts.foreground && !state.facts.suspended;
             let screen = display
-                .then(|| state.screen.collect_due(now, &mut due))
+                .then(|| state.foreground_waits.collect_due(now, &mut due))
                 .flatten();
             let operation = (!state.facts.suspended)
                 .then(|| state.operations.collect_due(now, &mut due))

@@ -19,6 +19,7 @@ import {
 import { notify } from "../../components/notifications/notify";
 import { useScheduleQuery } from "../../platform/core-query";
 import { t } from "../../i18n";
+import { EXAM_SEARCH_DELAY_MS } from "../../generated/persistence";
 import type {
   ExamAction,
   ExamChoices,
@@ -104,15 +105,18 @@ export function BrowseList({
   useEffect(() => {
     if (!active || !trimmed) return setHits(undefined);
     let current = true;
-    const stop = desktopBridge?.screenWait?.("examSearch", () => {
-      void call({ kind: "search", query: trimmed }).then((answer) => {
-        if (current)
-          setHits({
-            query: trimmed,
-            items: answer?.kind === "subjects" ? answer.value : [],
-          });
-      });
-    });
+    const stop = desktopBridge?.subscribeDeadline?.(
+      { after: EXAM_SEARCH_DELAY_MS },
+      () => {
+        void call({ kind: "search", query: trimmed }).then((answer) => {
+          if (current)
+            setHits({
+              query: trimmed,
+              items: answer?.kind === "subjects" ? answer.value : [],
+            });
+        });
+      },
+    );
     return () => {
       current = false;
       stop?.();

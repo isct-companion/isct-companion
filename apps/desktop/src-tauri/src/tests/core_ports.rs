@@ -281,7 +281,7 @@ fn every_core_event_reaches_the_ui_under_its_listened_name_and_payload() {
         ),
         (
             CoreEvent::AppUpdate(app_core::app_updates::AppUpdate {
-                checked_at: Some(retry_at),
+                up_to_date: false,
                 release: Some(app_core::app_updates::AppRelease {
                     version: "1.3.2".into(),
                     url: "https://apps.apple.com/jp/app/id1".into(),
@@ -289,7 +289,7 @@ fn every_core_event_reaches_the_ui_under_its_listened_name_and_payload() {
                 prompt: true,
             }),
             "app-update",
-            json!({"checkedAt":"2026-11-20T04:30:00Z","release":{"version":"1.3.2","url":"https://apps.apple.com/jp/app/id1"},"prompt":true}),
+            json!({"upToDate":false,"release":{"version":"1.3.2","url":"https://apps.apple.com/jp/app/id1"},"prompt":true}),
         ),
     ];
     let mut covered = std::collections::HashSet::new();

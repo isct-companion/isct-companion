@@ -9,13 +9,7 @@ use app_core::app_updates::{AppUpdate, InstallPhase, InstallRecord, LastInstall}
 use serde::Serialize;
 use std::sync::Mutex;
 #[cfg(not(feature = "demo"))]
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::Update;
 #[cfg(not(feature = "demo"))]
@@ -114,9 +108,6 @@ pub(crate) fn start(app: &AppHandle, core: &app_core::Core) {
         Err(error) => log::error!("[updater] {error}"),
     }
     core.start_app_updates(app.package_info().version.to_string());
-    if let Ok(update) = core.app_update() {
-        found(app, update);
-    }
 }
 
 fn public_key(app: &AppHandle) -> Option<String> {
@@ -180,17 +171,8 @@ struct NativeState {
 pub(crate) struct DesktopUpdates {
     state: Mutex<NativeState>,
     #[cfg(not(feature = "demo"))]
-    busy: AtomicBool,
+    download: tokio::sync::Mutex<()>,
 }
-#[cfg(not(feature = "demo"))]
-struct Busy<'a>(&'a AtomicBool);
-#[cfg(not(feature = "demo"))]
-impl Drop for Busy<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
-
 pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, String> {
     app.state::<DesktopUpdates>()
         .state
@@ -202,29 +184,31 @@ pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, String> {
         })
         .map_err(|_| "Update state is unavailable.".into())
 }
-fn phase(
-    app: &AppHandle,
-    phase: &'static str,
-    version: Option<String>,
-    message: Option<String>,
-) -> Result<UpdateStatus, String> {
+impl UpdateStatus {
+    fn set_phase(&mut self, phase: &'static str, version: Option<String>, message: Option<String>) {
+        self.phase = phase;
+        self.version = version;
+        self.message = message;
+        self.progress = None;
+        if phase == "error" {
+            self.prompt = false;
+        }
+    }
+}
+
+/// Publish the completed transition in the same order as the native state changes.
+fn change(app: &AppHandle, apply: impl FnOnce(&mut UpdateStatus) -> bool) -> Result<bool, String> {
     let updates = app.state::<DesktopUpdates>();
     let mut state = updates
         .state
         .lock()
         .map_err(|_| "Update state is unavailable.")?;
-    state.status.signed_updates = public_key(app).is_some();
-    state.status.phase = phase;
-    state.status.version = version;
-    state.status.message = message;
-    state.status.progress = None;
-    if !matches!(phase, "available" | "downloading" | "ready") {
-        state.status.prompt = false;
+    if !apply(&mut state.status) {
+        return Ok(false);
     }
-    let status = state.status.clone();
-    drop(state);
-    publish(app, &status);
-    Ok(status)
+    state.status.signed_updates = public_key(app).is_some();
+    publish(app, &state.status);
+    Ok(true)
 }
 
 /// The status as the webview hears it without asking.
@@ -237,80 +221,57 @@ fn publish(app: &AppHandle, status: &UpdateStatus) {
 #[cfg(not(feature = "demo"))]
 async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u8>, String> {
     update.timeout = None;
-    let started = Instant::now();
-    let last_chunk = Arc::new(Mutex::new(started));
-    let progress_app = app.clone();
-    let progress_chunk = last_chunk.clone();
-    let mut downloaded = 0u64;
+    let mut downloaded = 0;
     let mut told: Option<Instant> = None;
-    let transfer = update.download(
-        move |chunk, total| {
-            downloaded = downloaded.saturating_add(chunk as u64);
-            let now = Instant::now();
-            if let Ok(mut last) = progress_chunk.lock() {
-                *last = now;
-            }
-            let status = progress_app
-                .state::<DesktopUpdates>()
-                .state
-                .lock()
-                .ok()
-                .map(|mut state| {
-                    state.status.progress = Some(DownloadProgress { downloaded, total });
-                    state.status.clone()
-                });
-            let done = total.is_some_and(|total| downloaded >= total);
-            if let Some(status) = status
-                .filter(|_| done || told.is_none_or(|at| now.duration_since(at) >= PROGRESS_EVERY))
-            {
-                told = Some(now);
-                publish(&progress_app, &status);
-            }
-        },
-        || {},
-    );
-    let mut transfer = std::pin::pin!(transfer);
-    loop {
-        match tokio::time::timeout(Duration::from_secs(5), &mut transfer).await {
-            Ok(result) => return result.map_err(|e| e.to_string()),
-            Err(_) => {
-                let idle = last_chunk
-                    .lock()
-                    .map_or(started.elapsed(), |last| last.elapsed());
-                if idle >= DOWNLOAD_STALL {
-                    return Err(format!(
-                        "The update download stopped receiving data for {} seconds.",
-                        DOWNLOAD_STALL.as_secs()
-                    ));
+    update
+        .download(
+            |chunk, total| {
+                downloaded += chunk as u64;
+                let now = Instant::now();
+                let done = total.is_some_and(|total| downloaded >= total);
+                if done || told.is_none_or(|at| now.duration_since(at) >= PROGRESS_EVERY) {
+                    told = Some(now);
+                    let _ = change(app, |status| {
+                        status.progress = Some(DownloadProgress { downloaded, total });
+                        true
+                    });
                 }
-            }
-        }
-    }
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// What Core's checks found: a newer release is offered, none means this
 /// version is current. A download already under way or done is left as it
 /// is. With automatic updates on, an offered release is fetched at once.
 pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
-    let Ok(current) = snapshot(app) else {
-        return;
-    };
-    if matches!(current.phase, "downloading" | "ready") {
-        return;
-    }
-    let Some(release) = update.release else {
-        if current.phase != "idle" {
-            let _ = phase(app, "current", None, None);
+    let release = update.release;
+    let changed = change(app, |status| {
+        if matches!(status.phase, "downloading" | "ready") {
+            return false;
         }
+        if let Some(release) = &release {
+            status.set_phase("available", Some(release.version.clone()), None);
+        } else {
+            status.set_phase(
+                if update.up_to_date { "current" } else { "idle" },
+                None,
+                None,
+            );
+        }
+        status.prompt = update.prompt;
+        true
+    });
+    if changed != Ok(true) {
+        return;
+    }
+    #[cfg(not(feature = "demo"))]
+    let Some(release) = release
+    else {
         return;
     };
-    if phase(app, "available", Some(release.version.clone()), None).is_err() {
-        return;
-    }
-    if let Ok(mut state) = app.state::<DesktopUpdates>().state.lock() {
-        state.status.prompt = update.prompt;
-        publish(app, &state.status);
-    }
     #[cfg(not(feature = "demo"))]
     if core_ports::core(app)
         .store
@@ -326,46 +287,38 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     }
 }
 
-/// The person's check: Core asks GitHub now. Its answer reaches `found`
-/// through Core's `app-update` event; only a check that joined one already
-/// under way, whose answer was published before, is taken from the return.
-pub(crate) async fn check(app: AppHandle) -> Result<UpdateStatus, String> {
-    phase(&app, "checking", None, None)?;
-    match core_ports::core(&app).check_app_update().await {
-        Ok(update) => {
-            if snapshot(&app)?.phase == "checking" {
-                found(&app, update);
+/// The check command acknowledges completion; Core's event carries the release.
+pub(crate) async fn check(app: AppHandle) -> Result<(), String> {
+    if let Err(error) = core_ports::core(&app).check_app_update().await {
+        change(&app, |status| {
+            if matches!(status.phase, "downloading" | "ready") {
+                return false;
             }
-            snapshot(&app)
-        }
-        Err(error) => {
-            phase(&app, "error", None, Some(error.to_string()))?;
-            Err(error.to_string())
-        }
+            status.set_phase("error", None, Some(error.to_string()));
+            true
+        })?;
     }
+    Ok(())
 }
 
 #[cfg(feature = "demo")]
-pub(crate) async fn download(app: AppHandle, _version: String) -> Result<UpdateStatus, String> {
-    snapshot(&app)
+pub(crate) async fn download(_app: AppHandle, _version: String) -> Result<bool, String> {
+    Ok(false)
 }
 
 /// Fetches the signed manifest for `version`, the release Core found, and
 /// downloads and verifies its bundle, ready to install on exit.
 #[cfg(not(feature = "demo"))]
-pub(crate) async fn download(app: AppHandle, version: String) -> Result<UpdateStatus, String> {
+pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, String> {
     let updates = app.state::<DesktopUpdates>();
-    if updates
-        .busy
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return snapshot(&app);
+    let claim = updates.download.try_lock();
+    let current = snapshot(&app)?;
+    if current.phase == "ready" {
+        return Ok(current.version.as_ref() == Some(&version));
     }
-    let _busy = Busy(&updates.busy);
-    if snapshot(&app)?.phase == "ready" {
-        return snapshot(&app);
-    }
+    let Ok(_download) = claim else {
+        return Ok(false);
+    };
     let result = async {
         let source = UpdateSource::current(&app)?;
         let public_key = public_key(&app).ok_or("This build installs no signed updates.")?;
@@ -378,6 +331,11 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<UpdateSt
                 .map_err(|_| "Invalid update endpoint.")?])
             .map_err(|e| e.to_string())?
             .timeout(Duration::from_secs(30))
+            .configure_client(|client| {
+                client
+                    .connect_timeout(DOWNLOAD_STALL)
+                    .read_timeout(DOWNLOAD_STALL)
+            })
             .build()
             .map_err(|e| e.to_string())?
             .check()
@@ -390,20 +348,29 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<UpdateSt
         if !source.approves(&update.download_url) {
             return Err("The update download source is not approved.".into());
         }
-        phase(&app, "downloading", Some(version.clone()), None)?;
+        change(&app, |status| {
+            status.set_phase("downloading", Some(version.clone()), None);
+            true
+        })?;
         let bytes = download_verified(&app, &mut update).await?;
         updates
             .state
             .lock()
             .map_err(|_| "Update state is unavailable.")?
             .pending = Some((update, bytes));
-        phase(&app, "ready", Some(version.clone()), None)
+        change(&app, |status| {
+            status.set_phase("ready", Some(version.clone()), None);
+            true
+        })
     }
     .await;
     match result {
         Ok(status) => Ok(status),
         Err(error) => {
-            phase(&app, "error", Some(version), Some(error.clone()))?;
+            change(&app, |status| {
+                status.set_phase("error", Some(version), Some(error.clone()));
+                true
+            })?;
             Err(error)
         }
     }

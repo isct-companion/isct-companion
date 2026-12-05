@@ -6,7 +6,7 @@ import { getDesktopBridge } from "./desktop-bridge";
 function waitForRetry(attempt: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    const wait = getDesktopBridge()?.screenWait;
+    const wait = getDesktopBridge()?.subscribeDeadline;
     if (!wait) throw new Error("Core scheduler unavailable.");
     const cancel = wait(
       { retry: { firstMs: 50, factor: 2, maxMs: 250, attempt } },

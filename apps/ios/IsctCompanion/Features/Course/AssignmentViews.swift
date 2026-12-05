@@ -58,7 +58,7 @@ struct AssignmentScreen: View {
             assignment = loaded
         }
         // The page reads again once the deadline passes.
-        .onScreenClock(reaching: assignment?.deadline.flatMap { $0.state == .remaining ? Format.date($0.at) : nil }) {
+        .onDeadline(assignment?.deadline.flatMap { $0.state == .remaining ? $0.at : nil }, session: model.session) {
             guard let loaded = await model.assignmentDetail(assignmentId), !Task.isCancelled else { return }
             assignment = loaded
         }

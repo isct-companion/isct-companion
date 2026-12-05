@@ -5,7 +5,8 @@ import { countdownText } from "../lib/deadline-text";
 import { formatJst } from "../lib/civil-date";
 import { t } from "../i18n";
 import { scheduleQuery } from "../platform/core-query";
-import { atScreenTime, wallNow } from "../platform/use-clock";
+import { desktopBridge } from "../platform/native";
+import { wallNow } from "../platform/use-clock";
 import { Tag, type TagRole } from "./ui";
 
 /** Core supplies each display and its next refresh instant. */
@@ -27,7 +28,7 @@ export function DueChip({
   useEffect(() => {
     if (submitted || !isIntersecting || !view.nextChangeAt) return;
     let cancelled = false;
-    const stop = atScreenTime(view.nextChangeAt, () => {
+    const stop = desktopBridge?.subscribeDeadline?.({ at: view.nextChangeAt }, () => {
       void scheduleQuery<TaskDeadlineView>({
         kind: "deadlineDisplay",
         at: view.at,

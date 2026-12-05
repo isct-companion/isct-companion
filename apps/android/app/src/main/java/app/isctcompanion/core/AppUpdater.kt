@@ -26,49 +26,36 @@ import java.io.File
  */
 class AppUpdater(private val context: Context) {
     /** A newer release, shown in Settings until it is installed. */
-    var available: AppRelease? by mutableStateOf(null)
-        private set
+    private var update: AppUpdate? by mutableStateOf(null)
+    val available: AppRelease? get() = update?.release
     /** The release Core offers in the update prompt, until it is answered. */
     var offer: AppRelease? by mutableStateOf(null)
         private set
     /** A check the person started found nothing newer. */
-    var upToDate: Boolean by mutableStateOf(false)
-        private set
+    val upToDate: Boolean get() = update?.upToDate == true
     var checking: Boolean by mutableStateOf(false)
         private set
     var downloading: Boolean by mutableStateOf(false)
         private set
 
-    private val running: String =
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.0.0"
-
-    /** Starts Core's checks for this version and shows what it knew at launch. */
-    fun start(session: Session) {
-        session.startAppUpdates(running)
-        runCatching { session.appUpdate() }.onSuccess(::apply)
-    }
-
     /** What Core's checks know: the release for Settings, and the offer when
      * Core prompts it. An offer of a release Core no longer has, or has
      * replaced, goes away. */
     fun apply(update: AppUpdate) {
-        available = update.release
-        upToDate = false
-        if (update.prompt) {
-            offer = update.release
-        } else if (offer?.version != update.release?.version) {
-            offer = null
-        }
+        this.update = update
+        offer = update.release.takeIf { update.prompt }
     }
 
     /** The person's check, now. */
     suspend fun check(session: Session) {
         checking = true
-        val result = runCatching { session.checkAppUpdate().value() }.getOrNull() as? OperationResult.AppUpdate
-        checking = false
-        result ?: return
-        apply(result.update)
-        upToDate = result.update.release == null
+        try {
+            session.checkAppUpdate().value()
+        } catch (_: SdkException) {
+            // The check produced no new release information.
+        } finally {
+            checking = false
+        }
     }
 
     /** The prompt was answered (or closed): it is not shown again this time. */

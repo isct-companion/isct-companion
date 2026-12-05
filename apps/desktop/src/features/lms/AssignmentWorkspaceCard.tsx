@@ -5,7 +5,8 @@ import type { AssignmentState } from "../../generated/persistence";
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { UiInput } from "../../components/ui";
-import { atScreenTime, wallNow } from "../../platform/use-clock";
+import { desktopBridge } from "../../platform/native";
+import { wallNow } from "../../platform/use-clock";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
   createWorkspace,
@@ -67,7 +68,7 @@ export function AssignmentWorkspaceFooter({
     if (!dueAt) return;
     const due = Date.parse(dueAt);
     if (!(due > wallNow())) return;
-    return atScreenTime(dueAt, () => void load());
+    return desktopBridge?.subscribeDeadline?.({ at: dueAt }, () => void load());
   }, [dueAt, load]);
   // Folders are also edited in Finder and VS Code; look again on return.
   useEventListener("focus", () => void load());

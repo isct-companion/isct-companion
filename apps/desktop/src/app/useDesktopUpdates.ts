@@ -15,9 +15,11 @@ async function install(status: AppUpdateStatus, version: string) {
     await desktopBridge?.openExternal(status.releaseUrl);
     return;
   }
-  if (status.phase !== "ready") await useAppUpdate.getState().download(version);
-  const current = useAppUpdate.getState().status;
-  if (current?.version !== version || current.phase !== "ready") return;
+  if (
+    status.phase !== "ready" &&
+    !(await useAppUpdate.getState().download(version))
+  )
+    return;
   await workspaceStore.flush();
   await desktopBridge?.installAppUpdate?.(version);
 }

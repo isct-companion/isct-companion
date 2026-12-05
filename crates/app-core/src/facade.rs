@@ -630,15 +630,19 @@ impl Core {
 
     /// The person's update check: now, whatever the settings and the last
     /// check say; its answer is not offered in the prompt.
-    pub async fn check_app_update(
-        &self,
-    ) -> Result<crate::app_updates::AppUpdate, crate::app_updates::AppUpdateError> {
+    pub async fn check_app_update(&self) -> Result<(), crate::app_updates::AppUpdateError> {
         self.app_updates.check(true).await
     }
 
-    /// A one-shot subscription to a deadline while the screen is in front.
-    pub fn screen_wait(&self, deadline: crate::plan::ScreenDeadline) -> crate::plan::DeadlineWait {
-        self.sync.screen_wait(deadline)
+    /// Notify once when due. Foreground-only subscriptions pause when the app leaves the foreground.
+    pub fn subscribe_deadline(
+        &self,
+        deadline: crate::plan::Deadline,
+        foreground_only: bool,
+        notify: impl FnOnce() + Send + 'static,
+    ) -> crate::plan::DeadlineSubscription {
+        self.sync
+            .subscribe_deadline(deadline, foreground_only, notify)
     }
 
     /// An in-progress operation may keep going with the window out of focus.

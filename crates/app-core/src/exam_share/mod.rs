@@ -3,7 +3,7 @@
 // this client unused there.
 #![cfg_attr(feature = "demo", allow(dead_code))]
 /// A subject search starts after typing has been quiet on any shell.
-pub(crate) const SEARCH_DELAY: chrono::Duration = chrono::Duration::milliseconds(300);
+pub const SEARCH_DELAY_MS: u32 = 300;
 
 mod account;
 mod cache;
@@ -685,6 +685,7 @@ mod tests;
 pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     use ts_rs::TS;
     vec![
+        format!("const EXAM_SEARCH_DELAY_MS = {SEARCH_DELAY_MS};"),
         ExamSubject::decl(cfg),
         ExamTeacher::decl(cfg),
         ExamClass::decl(cfg),

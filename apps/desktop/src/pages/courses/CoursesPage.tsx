@@ -112,7 +112,7 @@ function CoursesBody({
     pendingTerm.current = termId;
     if (!stop.current) flush();
     else stop.current();
-    stop.current = desktopBridge?.screenWait?.({ after: 100 }, flush, flush);
+    stop.current = desktopBridge?.subscribeDeadline?.({ after: 100 }, flush, flush);
   };
   const canEdit = !readOnly;
   const terms = overview?.allTerms ?? [currentTerm];

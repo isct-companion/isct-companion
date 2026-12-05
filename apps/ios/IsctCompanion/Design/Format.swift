@@ -175,7 +175,7 @@ struct AssignmentDeadlineTag: View {
             ink: ink, fill: fill)
             .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
             .onChange(of: [deadline?.at, deadline?.nextChangeAt]) { display = nil }
-            .onScreenClock(reaching: submitted || !visible ? nil : Format.date(current?.nextChangeAt)) {
+            .onDeadline(submitted || !visible ? nil : current?.nextChangeAt, session: model.session) {
                 guard let at = current?.at, let updated = await model.deadlineDisplay(at: at), !Task.isCancelled else { return }
                 display = updated
             }

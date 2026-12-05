@@ -73,7 +73,8 @@ export function About({
     ready: "settings.about.updateReadyToInstall",
     error: "settings.about.updateCheckFailed",
   } satisfies Record<string, MessageKey>;
-  const phase = status?.phase ?? (pending ? "checking" : "idle");
+  const phase = pending && (!status || ["idle", "current", "error"].includes(status.phase))
+    ? "checking" : status?.phase ?? "idle";
   const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
   const progress =
     status?.phase === "downloading" && status.progress
