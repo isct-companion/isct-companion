@@ -7,7 +7,7 @@ description = "Shared IsctCompanion domain logic and state"
 
 [features]
 default = []
-campus-wifi = ["dep:hickory-resolver", "dep:if-addrs"]
+campus-wifi = ["adpt-isct/campus-wifi", "dep:hickory-resolver", "dep:if-addrs"]
 # Desktop assignment workspaces, including attachments and ZIP packing.
 desktop-workspaces = []
 # Phone notification scheduling through the native SDK.

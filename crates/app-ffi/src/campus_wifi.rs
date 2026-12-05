@@ -6,8 +6,10 @@ use crate::{Operation, SdkError, Session};
 use app_core::campus_wifi::{self, Network, Outcome, WifiError, WifiHttp};
 use std::sync::Arc;
 
-#[derive(uniffi::Record)]
-pub struct WifiReply {
+pub use app_core::campus_wifi::WifiReply;
+
+#[uniffi::remote(Record)]
+struct WifiReply {
     pub status: u16,
     pub location: Option<String>,
     pub body: String,
@@ -24,19 +26,11 @@ struct AndroidHttp(Arc<dyn NativeWifiHttp>);
 
 #[cfg(target_os = "android")]
 impl WifiHttp for AndroidHttp {
-    async fn request(
-        &self,
-        url: &url::Url,
-        form: Option<String>,
-    ) -> Result<campus_wifi::Response, WifiError> {
-        let reply = NativeWifiHttp::request(self.0.as_ref(), url.to_string(), form)
+    async fn request(&self, url: &url::Url, form: Option<String>) -> Result<WifiReply, WifiError> {
+        self.0
+            .request(url.to_string(), form)
             .await
-            .map_err(|_| WifiError::Network)?;
-        Ok(campus_wifi::Response {
-            status: reply.status,
-            location: reply.location,
-            body: reply.body,
-        })
+            .map_err(|_| WifiError::Network)
     }
 }
 
@@ -59,11 +53,19 @@ impl Session {
                     let _guard = SIGN_IN.try_lock().map_err(|_| SdkError::Busy {
                         detail: "busy".into(),
                     })?;
-                    let http = transport(address).map_err(|error| coded(&error))?;
-                    match campus_wifi::sign_in(&http, inner.core.auth.clone(), |_| {})
+                    let outcome = match campus_wifi::saved_account(inner.core.auth.clone())
                         .await
                         .map_err(|error| coded(&error))?
                     {
+                        Some(credentials) => {
+                            let http = transport(address).map_err(|error| coded(&error))?;
+                            campus_wifi::sign_in(&http, &credentials, |_| {})
+                                .await
+                                .map_err(|error| coded(&error))?
+                        }
+                        None => Outcome::NeedsAccount,
+                    };
+                    match outcome {
                         Outcome::SignedIn => "tools.campusWifi.signedInToScienceTokyo",
                         Outcome::AlreadyOnline => "tools.campusWifi.alreadyConnected",
                         Outcome::NeedsAccount => "tools.campusWifi.saveTheTokyoTechPortal",

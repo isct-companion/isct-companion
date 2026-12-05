@@ -42,6 +42,29 @@ impl Form {
     }
 }
 
+/// Read the campus portal with the same form controls as a school sign-in.
+/// The caller checks the resolved destination before supplying credentials.
+#[cfg(feature = "campus-wifi")]
+pub fn campus_wifi_form(html: &str, page: &url::Url, ssid: &str) -> Option<Form> {
+    let document = Html::parse_document(html);
+    let title = select_one(&document, "title")?.text().collect::<String>();
+    let form = select_one(&document, "form#sign_in_form[method=post]")?;
+    input(form, "email")?;
+    input(form, "password")?;
+    let action = page.join(form.attr("action")?).ok()?;
+    title.contains(ssid).then(|| Form {
+        action: action.to_string(),
+        fields: fields_of(select_in(form, "input[type=hidden][name]").into_iter()),
+    })
+}
+
+#[cfg(feature = "campus-wifi")]
+pub fn campus_wifi_rejected(html: &str) -> bool {
+    select(&Html::parse_document(html), ".login-error")
+        .into_iter()
+        .any(|node| !node.value().classes().any(|class| class == "hidden"))
+}
+
 /// What an Extic page asks for next.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SciencePage {
@@ -360,7 +383,7 @@ fn form_at(form: ElementRef<'_>, base: &str) -> Form {
     let action = form.attr("action").unwrap_or("").trim();
     Form {
         action: resolve(base, action),
-        fields: fields_of(form),
+        fields: fields_of(form.descendent_elements()),
     }
 }
 
@@ -377,9 +400,9 @@ fn resolve(base: &str, action: &str) -> String {
 /// The pairs a browser sends for this form: visible and hidden inputs,
 /// checked checkboxes, each select's selected option (or its first), and
 /// textareas. A submit control is included, as a click would include it.
-fn fields_of(form: ElementRef<'_>) -> Vec<(String, String)> {
+fn fields_of<'a>(controls: impl Iterator<Item = ElementRef<'a>>) -> Vec<(String, String)> {
     let mut fields = Vec::new();
-    for element in form.descendent_elements() {
+    for element in controls {
         if element.attr("disabled").is_some() {
             continue;
         }

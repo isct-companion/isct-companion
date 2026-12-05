@@ -1,6 +1,6 @@
 //! On Apple platforms an unvalidated Wi-Fi can be outside the default route.
 //! Bind HTTP to its interface and DNS to its leased IPv4 address.
-use super::{Network, Response, WifiError, WifiHttp};
+use super::{Network, WifiError, WifiHttp, WifiReply};
 use hickory_resolver::{
     config::{ConnectionConfig, LookupIpStrategy, NameServerConfig, ResolverConfig},
     net::runtime::TokioRuntimeProvider,
@@ -24,20 +24,17 @@ pub fn network(interface: &str) -> Network {
     )
 }
 
-pub struct WifiClient(Client);
-
-impl WifiHttp for WifiClient {
-    async fn request(&self, url: &Url, form: Option<String>) -> Result<Response, WifiError> {
+impl WifiHttp for Client {
+    async fn request(&self, url: &Url, form: Option<String>) -> Result<WifiReply, WifiError> {
         let request = match form {
             Some(body) => self
-                .0
                 .post(url.clone())
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .body(body),
-            None => self.0.get(url.clone()),
+            None => self.get(url.clone()),
         };
         let response = request.send().await.map_err(|_| WifiError::Network)?;
-        Ok(Response {
+        Ok(WifiReply {
             status: response.status().as_u16(),
             location: response
                 .headers()
@@ -54,7 +51,7 @@ pub fn client(
     interface: &str,
     address: Ipv4Addr,
     lease: Option<Ipv4Addr>,
-) -> Result<WifiClient, WifiError> {
+) -> Result<Client, WifiError> {
     let name_servers = lease
         .into_iter()
         .chain([Ipv4Addr::new(1, 1, 1, 1)])
@@ -82,7 +79,6 @@ pub fn client(
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(15))
         .build()
-        .map(WifiClient)
         .map_err(|_| WifiError::Network)
 }
 
