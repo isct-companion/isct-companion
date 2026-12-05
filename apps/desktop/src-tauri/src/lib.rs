@@ -344,6 +344,8 @@ pub fn run() {
             commands::platform::application_logs,
             commands::platform::export_application_logs,
             commands::platform::open_feedback_form,
+            commands::platform::open_project_link,
+            commands::platform::device_description,
             commands::platform::copy_application_logs,
             commands::platform::application_error,
             lms_files::course_storage_info,

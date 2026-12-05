@@ -11,6 +11,7 @@
     )
 )]
 
+pub mod about;
 #[cfg(feature = "agent")]
 pub mod agent;
 pub mod announcements;

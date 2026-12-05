@@ -100,6 +100,9 @@ export type WorkspaceChangedEvent = {
    * with an older `seq` is stale. */
   seq: number;
 };
+/** The project's pages (Core's `about::ProjectLink`). */
+export type ProjectLink =
+  "website" | "source" | "license" | "notice" | "privacy" | "data" | "sponsor";
 export const nativeOs = (): NativeOs | undefined =>
   typeof window === "undefined"
     ? undefined
@@ -275,6 +278,10 @@ export interface DesktopBridge
   openExternal(url: string): Promise<void>;
   /** Opens the feedback form in the system browser, this build filled in. */
   openFeedbackForm(): Promise<void>;
+  /** Opens one of the project's pages; Core keeps their addresses. */
+  openProjectLink(link: ProjectLink): Promise<void>;
+  /** The system this build runs on, as the log and the feedback form name it. */
+  deviceDescription(): Promise<string>;
   notify(title: string, body: string): Promise<boolean>;
   requestNotificationPermission(): Promise<NotificationPermission>;
   getNotificationPermission(): Promise<NotificationPermission>;
@@ -339,6 +346,10 @@ export function createTauriDesktopBridge(
     openFeedbackForm: async () => {
       await invokeCommand("open_feedback_form");
     },
+    openProjectLink: async (link) => {
+      await invokeCommand("open_project_link", { link });
+    },
+    deviceDescription: () => invokeCommand<string>("device_description"),
     notify: (title, body) => booleanCommand("notify", { title, body }),
     requestNotificationPermission: async () => {
       const value = await invokeCommand("request_notification_permission");

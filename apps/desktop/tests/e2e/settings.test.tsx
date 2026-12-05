@@ -1605,30 +1605,52 @@ describe("Notification preferences", () => {
 
 describe("About page", () => {
   it(
-    "opens each of its links in the browser",
+    "opens each of its links, on the page and in its dialogs, through Core",
     async () => {
       app = await mountSettings(paths.about());
       const opened = new Set<unknown>();
-      for (const row of ["website", "github", "license", "sponsor"]) {
-        const button = await wait(() => {
-          const found = app!.host.querySelector<HTMLButtonElement>(
-            `button[data-setting="${row}"]`,
-          );
-          expect(found).not.toBeNull();
-          return found!;
-        });
+      // Core keeps the addresses; the page names the link it wants.
+      const open = async (button: HTMLButtonElement) => {
         await click(button);
         await wait(() =>
-          expect(app!.core.commands("open_external")).toHaveLength(
+          expect(app!.core.commands("open_project_link")).toHaveLength(
             opened.size + 1,
           ),
         );
-        const { url } = app.core.commands("open_external").at(-1)!.args;
-        expect(url).toMatch(/^https:\/\//);
-        opened.add(url);
+        opened.add(app!.core.commands("open_project_link").at(-1)!.args.link);
+      };
+      const find = (scope: ParentNode, selector: string) =>
+        wait(() => {
+          const found = scope.querySelector<HTMLButtonElement>(selector);
+          expect(found).not.toBeNull();
+          return found!;
+        });
+      for (const row of ["website", "github", "sponsor"])
+        await open(await find(app.host, `button[data-setting="${row}"]`));
+      for (const [sheet, links] of [
+        ["sources", ["data"]],
+        ["privacy", ["privacy"]],
+        ["licenses", ["license", "notice"]],
+      ] as const) {
+        await click(await find(app.host, `button[data-setting="${sheet}"]`));
+        const dialog = await wait(() => openDialog());
+        for (const link of links)
+          await open(await find(dialog, `button[data-link="${link}"]`));
+        await click(await find(dialog, "button[aria-label]"));
+        await wait(() =>
+          expect(document.querySelector('[role="dialog"]')).toBeNull(),
+        );
       }
-      // Each row has its own destination.
-      expect(opened.size).toBe(4);
+      // Each link has its own destination.
+      expect([...opened].sort()).toEqual([
+        "data",
+        "license",
+        "notice",
+        "privacy",
+        "source",
+        "sponsor",
+        "website",
+      ]);
     },
     TIMEOUT,
   );
