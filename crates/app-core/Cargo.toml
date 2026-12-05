@@ -7,6 +7,7 @@ description = "Shared IsctCompanion domain logic and state"
 
 [features]
 default = []
+campus-wifi = ["dep:hickory-resolver", "dep:if-addrs"]
 # Desktop assignment workspaces, including attachments and ZIP packing.
 desktop-workspaces = []
 # Phone notification scheduling through the native SDK.
@@ -81,6 +82,10 @@ schemars = { version = "1.2", optional = true, features = ["chrono04"] }
 semver = "1"
 # Settings shows the OTP setup as a QR code for other authenticators.
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+hickory-resolver = { version = "0.26", default-features = false, features = ["tokio"], optional = true }
+if-addrs = { version = "0.15", optional = true }
 
 # The OAuth loopback listener; iOS returns through its URL scheme instead.
 [target.'cfg(not(target_os = "ios"))'.dependencies]

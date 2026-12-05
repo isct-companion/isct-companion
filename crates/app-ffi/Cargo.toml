@@ -20,7 +20,7 @@ demo = ["app-core/demo"]
 
 [dependencies]
 adpt-isct = { path = "../adpt-isct" }
-app-core = { path = "../app-core", features = ["mobile-reminders"] }
+app-core = { path = "../app-core", features = ["mobile-reminders", "campus-wifi"] }
 app-ocr = { path = "../app-ocr", optional = true }
 app-ocr-adapter = { path = "../app-ocr-adapter", optional = true }
 uniffi = { version = "=0.32.2" }

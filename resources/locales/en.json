@@ -1063,6 +1063,8 @@
   "tools.campusWifi.waitingForTheNetworkTo": "Waiting for the network to open…",
   "tools.campusWifi.scienceTokyoXNoSignIn": "On ScienceTokyoX, no sign-in needed",
   "tools.campusWifi.notOnCampusWifi": "Not on campus Wi-Fi",
+  "tools.campusWifi.signIn": "Sign in to campus Wi-Fi",
+  "tools.campusWifi.joinInSettings": "Join ScienceTokyo in Wi-Fi settings first.",
   "tools.campusWifi.signInRequired": "Not signed in",
   "tools.campusWifi.wifiRules": "Runs only when you click, never in the background.\nA sign-in lasts 12 hours; click again after it expires.\nScienceTokyoX needs no web sign-in; on it, a click first asks whether to switch.",
   "tools.campusWifi.wifiRulesLabel": "How campus Wi-Fi works",

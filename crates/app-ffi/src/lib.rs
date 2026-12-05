@@ -21,6 +21,8 @@ const _: () = assert!(
 #[cfg(target_os = "android")]
 mod android_tls;
 mod campus_print;
+mod campus_wifi;
+pub use campus_wifi::{NativeWifiHttp, WifiReply};
 mod clock;
 mod diagnostics;
 mod error;
