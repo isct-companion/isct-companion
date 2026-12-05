@@ -2,7 +2,7 @@ name: Clean up workflow runs
 
 on:
   schedule:
-    - cron: '17 18 * * *' # 03:17 in Japan.
+    - cron: '17 18 * * 0' # Monday at 03:17 in Japan.
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ jobs:
   prune:
     runs-on: ubuntu-latest
     steps:
-      - name: Keep the latest two pages of workflow runs
+      - name: Keep the latest page of workflow runs
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -27,7 +27,7 @@ jobs:
           # Collect every page before deleting anything so page boundaries stay stable.
           gh api --paginate "$endpoint?per_page=100" \
             --jq '.workflow_runs[] | {id, created_at, status}' |
-            jq -sr 'unique_by(.id) | sort_by(.created_at, .id) | reverse | .[50:][]
+            jq -sr 'unique_by(.id) | sort_by(.created_at, .id) | reverse | .[25:][]
               | select(.status == "completed") | .id' > "$RUNNER_TEMP/old-runs"
 
           while read -r id; do
