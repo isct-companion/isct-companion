@@ -335,18 +335,20 @@ Nothing is injected into a school page to show these.
 
 ## Page dialogs and printing
 
-`alert`, `confirm` and `prompt` are shown natively for the view or popup the
-person is looking at, titled with the initiating frame's origin, and answered
-Cancel for a hidden view without any UI. `window.print()` opens the system
-print panel for the foreground view only (WebKit: the private
-`_webView:printFrame:pdfFirstPageSize:completionHandler:`). Android WebView
-has no hook for a page's `window.print()`, so the page's button does
-nothing there and the app's page menu prints the page on screen through
-`PrintManager`. A `beforeunload` question is shown the same way, and a
-hidden view always leaves. The four hosts ask Core's `can_present_ui` about
-the requesting browser. Core checks the foreground site, its sign-in cover
-and the live page or popup. Inline hosts allow the top page. Windows checks
-the requesting window's visibility and shows the dialog on that window.
+Core chooses the foreground school page. Leaving its surface hides the view
+and its popups; returning reuses them. A page dialog must leave the current
+screen usable while its school page is hidden.
+
+Windows uses WebView2's default script dialogs. A pending confirmation can
+reappear with its page. On Android the default dialog belongs to the Activity,
+so the host lets WebView handle foreground requests and answers hidden ones
+immediately (Cancel, or Leave for `beforeunload`). On macOS and iOS the
+`WKUIDelegate` supplies the alert, confirmation and text input panels for
+the visible page.
+
+On macOS `window.print()` opens the system print panel for the foreground
+view. Android prints the visible page through the app's page menu and
+`PrintManager`; its WebView has no hook for `window.print()`.
 
 A file input (`<input type=file>`) chooses files only for the page in front of
 the view on screen, in a main view and a popup alike; anything else chooses
@@ -383,7 +385,7 @@ nothing:
 | Host                             | Facts                                                                                           | History  | Popups                                                    | Drag and drop              | Print, dialogs                                                                    |
 | -------------------------------- | ----------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------- |
 | macOS (`school_webkit/mod.rs`)       | Full                                                                                            | Reported | Inline, siblings of the view                              | Views and popups           | Done; file panel as above                                                         |
-| Windows (interim)                | URL only (`Unknown`, no gesture); no resubmission facts                                         | Unknown  | Separate windows (`NewWindowResponse::Create`)            | WebView2's own, per window | WebView2 printing; native script dialogs for visible windows                       |
+| Windows (interim)                | URL only (`Unknown`, no gesture); no resubmission facts                                         | Unknown  | Separate windows (`NewWindowResponse::Create`)            | WebView2's own, per window | WebView2's own                                                                    |
 | iOS (`SchoolBrowserHost.swift`)  | Full but gesture                                                                                | Reported | Inline, siblings of the view                              | Views and popups (iPad)    | Done                                                                              |
 | Android (`SchoolBrowserHost.kt`) | URL, frame, gesture, redirect; `onFormResubmission`; `ERR_CACHE_MISS` as a load failure         | Reported | `WebViewTransport`, inline, siblings in the `FrameLayout` | WebView's own              | Dialogs and file inputs done; print from the page menu (no `window.print()` hook) |
 
@@ -429,5 +431,5 @@ request body, so a file that answered a POST is fetched again with GET, and
 The iOS host reports `becameDownload` as `Saved`: it writes every file and
 previews it outside the web view. The Windows WebView2 host
 (`NavigationStarting`, `NewWindowRequested` with a deferral and the same
-environment, `ScriptDialogOpening`, `DownloadStarting`, its own record of
+environment, `DownloadStarting`, its own record of
 POST entries) replaces the interim later.

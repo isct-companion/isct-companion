@@ -227,6 +227,11 @@ impl State {
             .unwrap_or(site)
     }
 
+    fn shown(&self, browser: BrowserId, inline_popups: bool) -> bool {
+        self.browsing() == Some(browser.site)
+            && self.front(browser.site, inline_popups) == Some(browser)
+    }
+
     /// The page the person sees of `site`, with the revision left for the
     /// caller to stamp.
     fn page(&self, site: SchoolSite, inline_popups: bool) -> SchoolWebPage {
@@ -947,16 +952,11 @@ impl SchoolBrowserListener for Listener {
         self.0.upgrade().is_some_and(|inner| {
             !inner.tasks.is_closed()
                 && inner.state.with(|state| {
-                    state.browsing() == Some(browser.site)
+                    state.shown(browser, inner.capabilities.inline_popups)
                         && state
                             .views
                             .get(&browser.site)
                             .is_some_and(|view| !view.covered)
-                        && if inner.capabilities.inline_popups {
-                            state.front(browser.site, true) == Some(browser)
-                        } else {
-                            state.alive(browser)
-                        }
                 })
         })
     }
@@ -1279,14 +1279,6 @@ impl Inner {
         }
     }
 
-    /// Whether `browser` is what the person is looking at for its site.
-    fn shown(&self, browser: BrowserId) -> bool {
-        self.state.with(|state| {
-            state.browsing() == Some(browser.site)
-                && state.front(browser.site, self.capabilities.inline_popups) == Some(browser)
-        })
-    }
-
     fn alive(&self, browser: BrowserId) -> bool {
         !self.tasks.is_closed() && self.state.with(|state| state.alive(browser))
     }
@@ -1344,7 +1336,10 @@ impl Inner {
                 denied(browser.site, DenyReason::Resubmission, &request.url);
                 let mut url = request.url.clone();
                 url.set_fragment(None);
-                let shown = self.shown(browser);
+                let shown = self
+                    .state
+                    .guard()
+                    .shown(browser, self.capabilities.inline_popups);
                 if self
                     .dispatch(browser, BrowserAction::Navigate(url.clone()))
                     .is_ok()

@@ -115,16 +115,13 @@ pub(crate) fn go(webview: &NativeWebview, back: bool) -> Result<(), String> {
 pub(crate) fn create_webview(
     app: &AppHandle,
     site: SchoolSite,
-    #[cfg(target_os = "macos")] start: Url,
+    start: Url,
     callbacks: ViewCallbacks,
     #[cfg(windows)] interim: crate::school_windows::Interim,
 ) -> Result<NativeWebview, String> {
     let main = app
         .get_window("main")
         .ok_or("Main window is unavailable.")?;
-    // Install WebView2's dialog handler before the first school document.
-    #[cfg(windows)]
-    let start = Url::parse("about:blank").expect("valid blank URL");
     let builder = school_profile(
         app,
         WebviewBuilder::new(site.webview_label(), WebviewUrl::External(start)),

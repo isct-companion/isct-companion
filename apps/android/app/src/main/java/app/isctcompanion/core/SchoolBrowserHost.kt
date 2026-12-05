@@ -59,9 +59,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
      * Content-Disposition and MIME type. Core fetches and names it. */
     var onDownload: ((url: String, referer: String?, contentDisposition: String?, mimeType: String?) -> Unit)? = null
 
-    /** The page dialog waiting for the person, if the page on screen asked. */
-    var dialog by mutableStateOf<PageDialog?>(null)
-
     /** The sign-in a server of the page on screen asked for. */
     var signIn by mutableStateOf<SignInRequest?>(null)
         private set
@@ -288,7 +285,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         val root = tab.root
         val gone = root.popups.filter { it.descendsFrom(tab) } + listOfNotNull(root.takeIf { it === tab })
         for (each in gone) {
-            if (dialog?.browser == each.id) dialog?.answer(false, null)
             if (signIn?.browser == each.id) signIn?.answer(null, null)
             if (files?.browser == each.id) files?.answer(null)
             tabs.remove(each.id)
@@ -488,16 +484,16 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             }
 
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) =
-                ask(PageDialog.Kind.ALERT, url, message, null, result)
+                handleHiddenDialog(result)
 
             override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) =
-                ask(PageDialog.Kind.CONFIRM, url, message, null, result)
+                handleHiddenDialog(result)
 
             override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult) =
-                ask(PageDialog.Kind.PROMPT, url, message, defaultValue, result)
+                handleHiddenDialog(result)
 
             override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult) =
-                ask(PageDialog.Kind.LEAVE, url, message, null, result)
+                handleHiddenDialog(result, leaving = true)
 
             /** A file input opens the system picker for the page on screen,
              * as a dialog does; a page off screen chooses nothing. */
@@ -518,22 +514,10 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             }
         }
 
-        /** Shows a page dialog for the page on screen. A page off screen is
-         * answered at once without UI: Cancel, except that it may always
-         * leave, so it is never held on a page nobody sees. */
-        private fun ask(kind: PageDialog.Kind, url: String, message: String, value: String?, result: JsResult): Boolean {
-            if (!shown(this) || dialog != null) {
-                if (kind == PageDialog.Kind.LEAVE) result.confirm() else result.cancel()
-                return true
-            }
-            dialog = PageDialog(id, kind, origin(url), message, value) { ok, text ->
-                dialog = null
-                when {
-                    !ok -> result.cancel()
-                    result is JsPromptResult -> result.confirm(text.orEmpty())
-                    else -> result.confirm()
-                }
-            }
+        // The default WebView dialog opens on the Activity, even for a detached tab.
+        private fun handleHiddenDialog(result: JsResult, leaving: Boolean = false): Boolean {
+            if (shown(this)) return false
+            if (leaving) result.confirm() else result.cancel()
             return true
         }
     }
@@ -553,28 +537,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             val reply = reply ?: return
             this.reply = null
             reply(user, password)
-        }
-    }
-
-    /** A dialog a page asked for. [answer] runs once: OK with the prompt's
-     * text, or Cancel. */
-    class PageDialog(
-        val browser: BrowserId,
-        val kind: Kind,
-        /** The asking frame's origin, as browsers title these. */
-        val origin: String,
-        val message: String,
-        val value: String?,
-        answer: (Boolean, String?) -> Unit,
-    ) {
-        enum class Kind { ALERT, CONFIRM, PROMPT, LEAVE }
-
-        private var reply: ((Boolean, String?) -> Unit)? = answer
-
-        fun answer(ok: Boolean, text: String?) {
-            val reply = reply ?: return
-            this.reply = null
-            reply(ok, text)
         }
     }
 
@@ -624,12 +586,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             val clip = data.clipData
             val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data.data)
             return uris.toTypedArray().takeIf { it.isNotEmpty() }
-        }
-
-        private fun origin(url: String): String {
-            val uri = Uri.parse(url)
-            val host = uri.host ?: return url
-            return "${uri.scheme}://$host" + if (uri.port != -1) ":${uri.port}" else ""
         }
 
         /** WebView's main-frame error, in Core's terms. Chromium's net error

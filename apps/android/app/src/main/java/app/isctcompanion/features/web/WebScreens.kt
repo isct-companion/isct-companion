@@ -281,7 +281,6 @@ private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = M
             if (failure != null && failure.reason != LoadFailure.CLEARTEXT) FailedPage(site, failure)
         }
     }
-    PageDialog(web.browser)
     SignInDialog(web.browser)
     PageFiles(web.browser)
 }
@@ -341,37 +340,6 @@ private fun failureText(reason: LoadFailure): String = when (reason) {
     LoadFailure.INSECURE -> "web.thisPageCouldNotBeOpenedThe"
     LoadFailure.CLEARTEXT -> "web.thisPageUsesAnUnencrypted"
     else -> "web.thisPageCouldNotBeOpened2"
-}
-
-/** A page's alert, confirm, prompt or leave question, titled with the asking
- * frame's origin. The host asks only for the page on screen; leaving the
- * screen answers Cancel. */
-@Composable
-private fun PageDialog(host: SchoolBrowserHost) {
-    val dialog = host.dialog ?: return
-    key(dialog) {
-        var text by remember { mutableStateOf(dialog.value.orEmpty()) }
-        DisposableEffect(Unit) { onDispose { dialog.answer(false, null) } }
-        val leave = dialog.kind == SchoolBrowserHost.PageDialog.Kind.LEAVE
-        AlertDialog(
-            onDismissRequest = { dialog.answer(dialog.kind == SchoolBrowserHost.PageDialog.Kind.ALERT, null) },
-            title = { Text(if (leave) t("web.leaveThisPage") else dialog.origin) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
-                    if (dialog.message.isNotEmpty()) Text(dialog.message)
-                    if (dialog.kind == SchoolBrowserHost.PageDialog.Kind.PROMPT) {
-                        OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { dialog.answer(true, text) }) { Text(if (leave) t("web.leave") else t("common.ok")) }
-            },
-            dismissButton = if (dialog.kind == SchoolBrowserHost.PageDialog.Kind.ALERT) null else {
-                { TextButton(onClick = { dialog.answer(false, null) }) { Text(if (leave) t("web.stay") else t("common.cancel")) } }
-            },
-        )
-    }
 }
 
 /** The user name and password a server of the page on screen asks for, as

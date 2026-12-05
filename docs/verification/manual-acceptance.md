@@ -226,7 +226,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-SCHOOL-LOAD-FAILURE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-HTTP-EXTERNAL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-SCHOOL-PRINT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
-| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_windows/**<br>apps/desktop/src-tauri/src/school_windows.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
+| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_windows.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
 | `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/GeneralSettings.tsx |
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
@@ -2315,9 +2315,8 @@ and TSUBAME.
      confirmation sheet is the evidence.
 3. On any school page that raises an alert, read it and press OK;
    then leave the school view and let a background refresh run.
-   - *Why:* alert() goes through the same delegate and must show and return.
-     A view the person is not looking at raises no dialog and gets
-     Cancel, so background work must never put a sheet over the app.
+   - *Why:* The alert must show and return. A hidden school page must leave
+     the current app screen usable.
 4. On Windows, open a school popup in its own window. Trigger a page
    dialog there, then switch away from the school site and return.
    - *Why:* The dialog belongs to the requesting window. Switching sites hides
@@ -2336,7 +2335,7 @@ folder picker and save panel attached to the main window.
 
 **Expected**
 
-Both school pages show the native confirmation sheet and honour
+Both school pages show the confirmation dialog and honour
 Cancel; the alert shows and closes on OK; no sheet appears while the
 school view is hidden; the
 folder picker titled "Course materials and notes" keeps the old folder
@@ -2355,7 +2354,6 @@ headless suite runs.
 - `apps/desktop/src-tauri/src/native_dialog.rs`
 - `apps/desktop/src-tauri/src/school_web.rs`
 - `apps/desktop/src-tauri/src/school_webkit/**`
-- `apps/desktop/src-tauri/src/school_windows/**`
 - `apps/desktop/src-tauri/src/school_windows.rs`
 - `apps/desktop/src-tauri/src/school_browser_native.rs`
 - `apps/desktop/src-tauri/src/school_downloads.rs`
@@ -8190,10 +8188,9 @@ Tokyo Tech Portal and TSUBAME.
 
 1. On the ポータル site, tap the logout link and press キャンセル in the
    dialog that appears.
-   - *Why:* The views run in a context wrapper, not an Activity, so WebView's
-     own dialogs never appeared and confirm() answered Cancel unseen.
-     The host now shows the app's dialog titled with the page's origin;
-     staying signed in after キャンセル means the answer reaches the page.
+   - *Why:* WebView uses the Activity attached to the resident view to display
+     its default confirmation. Staying signed in after キャンセル
+     verifies that the answer reaches the page.
 2. On TSUBAME, open the password change form and press its submit
    button; stop at the confirmation and press キャンセル without
    changing the password.
@@ -8212,7 +8209,7 @@ other screens during the background refresh.
 
 **Expected**
 
-Each dialog shows the page's origin as its title and the page's text;
+The visible page shows its confirmation;
 キャンセル keeps the Portal session and the TSUBAME password unchanged;
 no dialog appears outside ウェブ.
 
