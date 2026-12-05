@@ -480,6 +480,7 @@ describe("the LMS view in the reader", () => {
               url: (args.entry as { url?: string }).url ?? forum,
               phase: "pageLoaded",
             };
+          case "leave_school_web":
           case "hide_school_web":
           case "set_school_web_bounds":
           case "school_web_back":

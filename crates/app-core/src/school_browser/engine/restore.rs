@@ -26,7 +26,7 @@ impl SchoolBrowserEngine {
             state.restore_epoch = state.restore_epoch.saturating_add(1);
             let epoch = state.restore_epoch;
             state.restore = enabled.then_some((path.clone(), epoch));
-            state.browsing.and_then(|site| {
+            state.browsing().and_then(|site| {
                 state
                     .views
                     .get(&site)

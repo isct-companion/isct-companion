@@ -876,6 +876,9 @@ impl crate::ports::NativeBrowser for BrowserFixture {
         *self.0.lock().unwrap() = Some(e);
         Ok(())
     }
+    fn present(&self, _: Option<crate::types::SchoolWebSurface>) -> Result<(), SdkError> {
+        Ok(())
+    }
     fn ensure(&self, _: BrowserId, _: String) -> Result<(), SdkError> {
         Ok(())
     }

@@ -90,7 +90,7 @@ row the shell showed carries that row's `rev`, which Core checks;
 | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Workspace/read models | `mutateCommit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                       |
 | Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpLink`, `deleteCredentials`                                        |
-| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `schoolBrowsing`, back/forward/reload         |
+| School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload         |
 | Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                    |
 | Files/notes           | `openMaterial`, `cleanMaterials`, `saveNote`, `readNote`, `listNotes`, `parseLmsResource`                        |
 | Hand-in               | `prepareHandIn`, `cancelHandIn` for the current mobile file selection and its LMS draft request                    |
@@ -119,7 +119,9 @@ typed. Arrays become foreign lists and Core's deserializer rechecks fixed length
 Business validation, timestamps, revision checking and commits remain in Core.
 Foreign callers supply complete records, including default field values; Core's
 custom serde defaults are not automatically foreign constructor defaults.
-`openSchool` returns `SchoolWeb { result: SchoolWebResult }` and
+`openSchool(site, surface, entry)` dispatches in UI call order and returns
+`SchoolWebResult` immediately. Navigation and sign-in complete through the existing events.
+
 `schoolWebPage` returns `SchoolWebPage { page }`, the page Core's
 `school-web-page` event carries; read it after subscribing and keep the
 higher `revision`. Dynamic document fields do not erase result discriminants.

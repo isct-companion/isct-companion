@@ -55,7 +55,7 @@ pub(crate) fn configure_school_web_policy(
 // Tauri supplies the first two parameters and the remaining fields preserve
 // the established IPC command shape.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn open_school_site(
+pub(crate) fn open_school_site(
     webview: tauri::Webview,
     controller: tauri::State<'_, SchoolWebController>,
     site: SchoolSite,
@@ -69,9 +69,7 @@ pub(crate) async fn open_school_site(
     if css.len() > 256 * 1024 || js.len() > 256 * 1024 {
         return Err("school customization exceeds the safe size".into());
     }
-    controller
-        .open(site, css, js, bounds, &surface, entry)
-        .await
+    controller.open(site, css, js, bounds, &surface, entry)
 }
 
 /// The page the person sees of `site`. A surface reads it once its
@@ -120,6 +118,17 @@ pub(crate) fn hide_school_web(
         return Err(error);
     }
     Ok(controller.hide_all()?)
+}
+
+/// The app page `surface` stops showing its site.
+#[tauri::command]
+pub(crate) fn leave_school_web(
+    webview: tauri::Webview,
+    controller: tauri::State<'_, SchoolWebController>,
+    surface: String,
+) -> Result<bool, CommandError> {
+    require_local_main(&webview)?;
+    Ok(controller.leave(&surface)?)
 }
 
 #[tauri::command]

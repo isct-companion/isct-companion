@@ -43,9 +43,6 @@ pub enum OperationResult {
     SchoolSession {
         snapshot: SchoolSessionSnapshot,
     },
-    SchoolWeb {
-        result: SchoolWebResult,
-    },
     SchoolWebPage {
         page: SchoolWebPage,
     },

@@ -233,6 +233,8 @@ pub(crate) fn is_login_step(url: &Url) -> bool {
 pub enum DenyReason {
     /// The view (or its opener) is gone or was replaced.
     Closed,
+    /// A hidden site tried to open another window or app.
+    Background,
     /// Plain HTTP the person did not ask for. Nothing relaxes ATS or
     /// cleartext rules; a link the person follows goes to the system browser.
     Cleartext,

@@ -124,6 +124,13 @@ pub struct SchoolWebFailure {
     pub reason: LoadFailure,
 }
 
+/// The app screen currently presenting a resident school view.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SchoolWebSurface {
+    pub site: SchoolSite,
+    pub id: String,
+}
+
 /// How a surface brings a site's view on screen. Every open records the
 /// surface as the site's presenter.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

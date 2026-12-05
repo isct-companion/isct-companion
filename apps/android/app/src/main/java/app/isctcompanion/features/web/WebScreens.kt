@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,27 +81,24 @@ import app.isctcompanion.core.LoadFailure
 import app.isctcompanion.core.SchoolBrowserHost
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SharedInbox
+import app.isctcompanion.core.SchoolWebEntry
 import app.isctcompanion.core.SchoolWebAccess
 import app.isctcompanion.core.SchoolWebFailure
 import app.isctcompanion.core.SchoolWebProblem
 import app.isctcompanion.core.SchoolWebStep
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Theme
+import java.util.UUID
 
-/** Hosts a site's frontmost WebView (its newest popup, else its resident
- * view) while on screen and parks it afterwards, so its page, scroll
- * position and session survive tab and route changes. A pull at the top of
- * the page reloads it through Core, as on iOS. */
+/** Holds the front page only while this screen owns its site. */
 @Composable
-private fun ResidentWebView(
+private fun SiteWebView(
     site: SchoolSite,
     host: SchoolBrowserHost,
-    revision: Int,
+    surface: String,
     modifier: Modifier = Modifier,
 ) {
     val web = LocalModel.current.web
-    // Read so a newly created view is attached.
-    val created = host.revision
     AndroidView(
         factory = { context ->
             val container = FrameLayout(context)
@@ -119,10 +117,9 @@ private fun ResidentWebView(
                 // The page shows its own progress; the spinner only answers the pull.
                 pull.postDelayed({ pull.isRefreshing = false }, 600)
             }
-            revision + created
-            val webView = host.front(site)
+            val webView = host.front(site).takeIf { host.presented?.id == surface && host.presented?.site == site }
             val shown = (0 until container.childCount).map { container.getChildAt(it) }
-            for (child in shown) if (child !== webView && child is WebView) host.park(child)
+            for (child in shown) if (child !== webView && child is WebView) container.removeView(child)
             if (webView != null && webView.parent !== container) {
                 (webView.parent as? ViewGroup)?.removeView(webView)
                 container.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -130,7 +127,7 @@ private fun ResidentWebView(
         },
         onRelease = { pull ->
             val container = pull.tag as FrameLayout
-            (0 until container.childCount).map { container.getChildAt(it) }.filterIsInstance<WebView>().forEach { host.park(it) }
+            (0 until container.childCount).map { container.getChildAt(it) }.filterIsInstance<WebView>().forEach(container::removeView)
         },
         modifier = modifier,
     )
@@ -217,7 +214,7 @@ private fun HistoryBack(site: SchoolSite, onExhausted: (() -> Unit)?) {
  * asks for. A page that did not load is covered by the notice, so WebView's
  * own error page never shows. */
 @Composable
-private fun SchoolPage(site: SchoolSite, modifier: Modifier = Modifier) {
+private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = Modifier) {
     val web = LocalModel.current.web
     val context = LocalContext.current
     val page = web.pages[site]
@@ -256,7 +253,7 @@ private fun SchoolPage(site: SchoolSite, modifier: Modifier = Modifier) {
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            ResidentWebView(site, web.browser, web.attachRevision, Modifier.fillMaxSize())
+            SiteWebView(site, web.browser, surface, Modifier.fillMaxSize())
             if (failure != null && failure.reason != LoadFailure.CLEARTEXT) FailedPage(site, failure)
         }
     }
@@ -402,10 +399,13 @@ private fun SignInDialog(host: SchoolBrowserHost) {
 @Composable
 fun WebTabScreen() {
     val web = LocalModel.current.web
+    // This instance's surface: a new tab screen may start before the old one
+    // is disposed.
+    val surface = remember { "web-tab-${java.util.UUID.randomUUID()}" }
     DisposableEffect(Unit) {
+        web.tabSurface = surface
         web.showTab(web.tabSite)
-        web.setVisible(web.tabSite)
-        onDispose { web.setVisible(null) }
+        onDispose { web.leave(surface) }
     }
     HistoryBack(web.tabSite, onExhausted = null)
     Column(Modifier.fillMaxSize().background(Theme.colors.bg).statusBarsPadding()) {
@@ -417,8 +417,8 @@ fun WebTabScreen() {
             windowInsets = WindowInsets(0, 0, 0, 0),
         )
         Box(Modifier.fillMaxSize()) {
-            SchoolPage(web.tabSite, Modifier.fillMaxSize())
-            if (web.loading == web.tabSite && web.browser.webView(web.tabSite) == null) {
+            SchoolPage(web.tabSite, surface, Modifier.fillMaxSize())
+            if (web.browser.webView(web.tabSite) == null && web.error == null) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
             web.error?.let { ProblemNote(it, Modifier.align(Alignment.TopCenter)) }
@@ -463,15 +463,16 @@ private fun SiteTitle() {
 fun WebPageScreen(page: WebRouter.PushedPage) {
     val web = LocalModel.current.web
     val navigator = LocalNavigator.current
+    // This screen's own surface for as long as its back-stack entry lives.
+    val surface = rememberSaveable { "web-page-${UUID.randomUUID()}" }
     DisposableEffect(page) {
-        web.open(page.site, page.target)
-        web.setVisible(page.site)
+        web.open(page.site, surface, page.target?.let { SchoolWebEntry.Return(it) } ?: SchoolWebEntry.Resume)
         onDispose {
             page.uploadId?.let { id ->
                 web.cancelHandIn(id)
                 SharedInbox.closeUpload(id)
             }
-            web.setVisible(null)
+            web.leave(surface)
         }
     }
     LaunchedEffect(page.uploadId) {
@@ -489,7 +490,7 @@ fun WebPageScreen(page: WebRouter.PushedPage) {
             windowInsets = WindowInsets(0, 0, 0, 0),
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            SchoolPage(page.site, Modifier.fillMaxSize())
+            SchoolPage(page.site, surface, Modifier.fillMaxSize())
             val id = page.uploadId
             if (id != null && SharedInbox.failedUpload == id) {
                 Column(

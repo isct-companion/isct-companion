@@ -27,9 +27,6 @@ use std::{
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::sync::CancellationToken;
 
-/// The mobile shells' one web screen, the presenter of every site it opens.
-const WEB_SURFACE: &str = "web";
-
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct SessionConfig {
     pub data_directory: String,
@@ -462,64 +459,32 @@ impl Session {
             })
         })
     }
-    /// Shows the site's view on the app's one web screen: at `target` as an
-    /// app link, or as the person left it.
+    /// Dispatch the UI intent in arrival order. Network and WebView work
+    /// continue on their existing transports after this returns.
     pub fn open_school(
         &self,
         site: SchoolSite,
-        target: Option<String>,
-    ) -> Result<Arc<Operation>, SdkError> {
-        let entry = match target {
-            Some(url) => app_core::school_browser::SchoolWebEntry::Go { url },
-            None => app_core::school_browser::SchoolWebEntry::Resume,
-        };
-        self.start(false, move |i, _| async move {
-            Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(project_input(site)?, WEB_SURFACE, entry)
-                        .await?,
-                )?,
-            })
-        })
+        surface: String,
+        entry: SchoolWebEntry,
+    ) -> Result<SchoolWebResult, SdkError> {
+        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
+            return Err(SdkError::Closed);
+        }
+        project(self.inner.core.school_browser()?.open(
+            project_input(site)?,
+            &surface,
+            project_input(entry)?,
+        )?)
     }
-    /// Opens `site`'s start page as it is, with no sign-in: Core writes no
-    /// identity, so the person signs in on the page by hand (the Connect
-    /// form's App OTP entry for the Science Tokyo portal).
-    pub fn open_school_unsigned(&self, site: SchoolSite) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(
-                            project_input(site)?,
-                            WEB_SURFACE,
-                            app_core::school_browser::SchoolWebEntry::Unsigned,
-                        )
-                        .await?,
-                )?,
-            })
-        })
+
+    pub fn leave_school(&self, surface: String) -> Result<(), SdkError> {
+        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
+            return Err(SdkError::Closed);
+        }
+        self.inner.core.school_browser()?.leave(&surface)?;
+        Ok(())
     }
-    /// Settings consent starts the shared visible OTP enrollment; sign-in stays manual.
-    pub fn open_school_otp_setup(&self, username: String) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(
-                            app_core::lifecycle::SchoolSite::SciencePortal,
-                            WEB_SURFACE,
-                            app_core::school_browser::SchoolWebEntry::OtpSetup { username },
-                        )
-                        .await?,
-                )?,
-            })
-        })
-    }
+
     pub fn school_otp_intent(
         &self,
         id: u64,

@@ -1,8 +1,9 @@
 import { t } from "../i18n";
 import type { DesktopBridge } from "./desktop-bridge";
+import { desktopBridge } from "./native";
 
 /** One authoritative native hide per route departure. */
-export function createSchoolWebExit(
+function createSchoolWebExit(
   bridge: Pick<DesktopBridge, "hideSchoolWeb"> | undefined,
 ) {
   let pending: Promise<void> | undefined;
@@ -31,3 +32,6 @@ export function createSchoolWebExit(
     },
   };
 }
+
+export const schoolWebExit = createSchoolWebExit(desktopBridge);
+export const hideNativeSchoolWeb = () => schoolWebExit.close();

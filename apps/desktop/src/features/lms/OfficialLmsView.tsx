@@ -1,12 +1,8 @@
 import { EmptyState } from "../../components/ui";
 import { Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { schoolWebExit } from "../../platform/school-web-exit";
 import { desktopBridge } from "../../platform/native";
-import {
-  claimSchoolView,
-  hideNativeSchoolWeb,
-  releaseSchoolView,
-} from "../../platform/school-web-owner";
 import { useAppModalOpen } from "../../components/ui/modal-state";
 import { ExternalLink } from "../../components/ExternalLink";
 import { t } from "../../i18n";
@@ -23,7 +19,7 @@ import { ReaderTools } from "../../components/files/ReaderPane";
 /** Each mounted reader presents the LMS view as a surface of its own. */
 let readers = 0;
 
-/** Same resident LMS WebView and login flow, bounded to this viewer only. */
+/** The LMS site's view, shown in this reader's pane while it is open. */
 export function OfficialLmsView({
   url,
   active: visible,
@@ -40,7 +36,6 @@ export function OfficialLmsView({
   const confirming = useAppModalOpen();
   const active = visible && !confirming;
   const host = useRef<HTMLDivElement>(null);
-  const owner = useRef(Symbol("today-lms"));
   const [surface] = useState(() => `reader-${++readers}`);
   /** The URL this reader has gone to; showing it again is a return. */
   const opened = useRef<string | undefined>(undefined);
@@ -55,10 +50,8 @@ export function OfficialLmsView({
     // Set once the native view is open; bounds follow it from then on.
     let ready = false;
     void (async () => {
-      // Await any previous owner hiding its native view before opening ours.
-      await hideNativeSchoolWeb();
+      await schoolWebExit.settled();
       if (disposed) return;
-      claimSchoolView(owner.current);
       // Coming back to the activity finds it as it was left, popups and a
       // form in progress included, unless another surface showed the view
       // meanwhile; Core decides.
@@ -73,7 +66,6 @@ export function OfficialLmsView({
       opened.current = url;
       ready = true;
       if (!disposed) setStatus("");
-      else await releaseSchoolView(owner.current);
     })().catch((error) => {
       if (!disposed) setStatus(String(error));
     });
@@ -84,7 +76,8 @@ export function OfficialLmsView({
     return () => {
       disposed = true;
       stop();
-      void releaseSchoolView(owner.current).catch(() => undefined);
+      // Core takes the view off screen only if this reader still shows it.
+      void desktopBridge?.leaveSchoolWeb?.(surface).catch(() => undefined);
     };
   }, [url, active, available, surface]);
   const shown = new URL(location);

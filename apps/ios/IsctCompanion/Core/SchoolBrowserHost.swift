@@ -5,13 +5,7 @@ import OSLog
 import UIKit
 import WebKit
 
-/// `NativeBrowser` over one resident WKWebView per school site and the popups
-/// its pages open (docs/core-school-browser.md). Core decides every
-/// navigation, window and extraction; this adapter reports what
-/// WebKit knows, carries out what Core decides, creates, shows and hides the
-/// views, and keeps no rules of its own. Port methods arrive on Core workers
-/// and only enqueue main-thread work.
-///
+/// Native storage and UI transport for Core's resident views and popup trees.
 /// - Navigation: `decidePolicyFor` reports URL, frame and navigation
 ///   type (`.formResubmitted` with whether it travels through history) and
 ///   applies Allow / External / Deny / SkipEntry.
@@ -27,7 +21,7 @@ import WebKit
 ///   changes in place, and when a popup is created. Core decides what Back
 ///   and Forward do, closing a popup at the start of its history included.
 /// - Page dialogs and `window.print()` appear only for a page on screen; a
-///   parked view gets Cancel and prints nothing.
+///   hidden view gets Cancel and prints nothing.
 /// - Load failures, cancellations included, go to Core, which decides what
 ///   the web screen shows (`school-web-page`).
 final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
@@ -50,12 +44,11 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
     /// Disposed views and popups whose files are still being written; each
     /// leaves once its last transfer ends.
     @MainActor private var finishing: Set<SchoolPage> = []
-    @MainActor private lazy var parking: UIView = {
-        let view = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        view.isUserInteractionEnabled = false
-        view.alpha = 0.01
-        return view
-    }()
+    /// The site on screen, as Core decided (`present`): the one answer to
+    /// whether a page may raise a dialog or save a file.
+    @MainActor private(set) var presented: SchoolWebSurface?
+    /// A view was created, so the screen holding its site attaches it.
+    @MainActor var onPresentationChanged: (() -> Void)?
     @MainActor var onOpenExternal: ((URL) -> Void)?
     @MainActor var onDownload: ((URL) -> Void)?
     @MainActor var onDownloadError: ((Error) -> Void)?
@@ -86,6 +79,10 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
             self.discard(browser)
             try? self.listener()?.closed(browser: browser)
         }
+    }
+
+    func present(front: SchoolWebSurface?) throws {
+        DispatchQueue.main.async { self.presented = front; self.onPresentationChanged?() }
     }
 
     /// While Core signs a view in, it and its popups are out of sight and
@@ -133,7 +130,7 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
 
     /// Puts `site`'s popups over its view again: in the view's superview,
     /// above the view in opening order, with its frame and resizing. A
-    /// container that takes or parks the view calls this right after.
+    /// container that takes the view calls this right after.
     @MainActor func arrangePopups(_ site: SchoolSite) {
         guard let view = views[site]?.webView, let container = view.superview else { return }
         var below: UIView = view
@@ -163,29 +160,22 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
         frontWebView(for: site)?.load(URLRequest(url: url))
     }
 
-    /// Returns a view to the off-screen parking host so WebKit keeps running
-    /// it, its popups with it. A popup itself only moves with its view.
-    @MainActor func park(_ webView: WKWebView) {
-        guard !popups.contains(where: { $0.webView === webView }), let window = Self.keyWindow() else { return }
-        if parking.superview !== window { window.insertSubview(parking, at: 0) }
-        webView.frame = parking.bounds
-        parking.addSubview(webView)
-        if let site = views.first(where: { $0.value.webView === webView })?.key { arrangePopups(site) }
-    }
-
-    @MainActor private static func keyWindow() -> UIWindow? {
-        UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-            .first
+    /// Takes a site's view, with its popups, out of the screen that held it,
+    /// so its page goes hidden. A popup alone only moves with its view.
+    @MainActor func detach(_ webView: WKWebView) {
+        guard let site = views.first(where: { $0.value.webView === webView })?.key else { return }
+        webView.removeFromSuperview()
+        for popup in popups where popup.id.site == site { popup.webView.removeFromSuperview() }
     }
 
     /// The controller to present a page's dialog or print panel from, when
-    /// the page is on screen: in a window, not parked, the app in front.
-    @MainActor fileprivate func presenter(for webView: WKWebView) -> UIViewController? {
-        guard UIApplication.shared.applicationState == .active, let window = webView.window,
-            !webView.isDescendant(of: parking), var top = window.rootViewController
+    /// the page is on screen: its site presented by Core, in a window, the
+    /// app in front.
+    @MainActor fileprivate func presenter(for page: SchoolPage) -> UIViewController? {
+        guard presented?.site == page.id.site, frontWebView(for: page.id.site) === page.webView, !page.webView.isHidden, UIApplication.shared.applicationState == .active,
+            let window = page.webView.window, var top = window.rootViewController
         else { return nil }
-        while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         return top.isBeingDismissed ? nil : top
     }
 
@@ -226,7 +216,7 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
             WKUserScript(source: Self.textScaleScript(textScale), injectionTime: .atDocumentEnd, forMainFrameOnly: false))
         let page = SchoolPage(id: id, parent: nil, webView: WKWebView(frame: .zero, configuration: configuration), host: self)
         views[id.site] = page
-        park(page.webView)
+        onPresentationChanged?()
         guard let url = URL(string: initialUrl) else {
             discard(id)
             try? listener()?.closed(browser: id)
@@ -261,10 +251,10 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
             webView.goForward()
         case let .evaluateOtp(expected, script):
             guard let listener = listener() else { return }
-            // Check the native surface at execution time, after queued navigation or parking.
+            // Check the native surface at execution time, after queued navigation or presentation.
             guard page.parent == nil, page.page == expected, !webView.isLoading,
                 !webView.isHidden, webView.isUserInteractionEnabled,
-                frontWebView(for: page.id.site) === webView, presenter(for: webView) != nil,
+                frontWebView(for: page.id.site) === webView, presenter(for: page) != nil,
                 let url = webView.url?.absoluteString,
                 (try? listener.otpScriptAllowed(page: expected, actionId: command.actionId, url: url)) == true
             else {
@@ -477,7 +467,7 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
 
     /// `window.print()`: the system print panel for a page on screen.
     @MainActor fileprivate func printPage(_ page: SchoolPage) {
-        guard let presenter = presenter(for: page.webView) else { return }
+        guard let presenter = presenter(for: page) else { return }
         let controller = UIPrintInteractionController.shared
         let info = UIPrintInfo.printInfo()
         info.outputType = .general
@@ -688,7 +678,7 @@ private final class SchoolPage: NSObject, WKNavigationDelegate, WKUIDelegate, WK
     /// A page that is not on screen raises no UI: dropping `reply` answers
     /// Cancel, as WebKit does without a delegate.
     private func present(_ message: String, frame: WKFrameInfo, cancel: Bool, field: String?, reply: Reply) {
-        guard let presenter = host?.presenter(for: webView) else { return }
+        guard let presenter = host?.presenter(for: self) else { return }
         let origin = frame.securityOrigin
         let title: String? =
             origin.host.isEmpty ? nil : origin.port == 0
@@ -717,7 +707,7 @@ private final class SchoolPage: NSObject, WKNavigationDelegate, WKUIDelegate, WK
         guard
             [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM]
                 .contains(space.authenticationMethod),
-            let presenter = host?.presenter(for: webView)
+            let presenter = host?.presenter(for: self)
         else {
             // Without a credential the server's own 401 page shows, as in a
             // browser after Cancel.
@@ -784,8 +774,14 @@ private final class SchoolPage: NSObject, WKNavigationDelegate, WKUIDelegate, WK
 
     /// Reported for this page, the one whose navigation it was, never
     /// `download.webView`: for a popup with nothing committed WebKit names
-    /// the opener there.
+    /// the opener there. Only a site the person is looking at saves or shows
+    /// files; any other transfer stops here.
     private func receive(_ download: WKDownload, shown: URLResponse?) {
+        guard host?.presented?.site == id.site else {
+            download.delegate = nil
+            download.cancel { _ in }
+            return
+        }
         downloads[ObjectIdentifier(download)] = (download, nil, shown)
         download.delegate = self
         host?.becameDownload(self, hadPage: committed != nil, shown: shown != nil)
