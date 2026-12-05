@@ -176,7 +176,8 @@ pub struct TodayView {
     pub class_assignments: Vec<DeadlineItem>,
     /// After classes: the nearest open deadline before midnight.
     pub deadline_hero: Option<DeadlineItem>,
-    /// No classes: grades and materials that changed recently.
+    /// Grades and materials that changed recently and are still unopened,
+    /// in every phase and even when `class_materials` shows them too.
     pub recent: Vec<RecentItem>,
     /// When the phase or hero changes next; shells re-query then.
     pub next_boundary: Option<String>,
@@ -529,6 +530,7 @@ pub(crate) fn today_view(
         recent: Vec::new(),
         next_boundary: None,
     };
+    view.recent = recent(workspace, now, &date);
     match phase {
         TodayPhase::BeforeClasses | TodayPhase::BetweenClasses => {}
         TodayPhase::InClass => {
@@ -578,7 +580,6 @@ pub(crate) fn today_view(
             next_boundary = Some(midnight);
         }
         TodayPhase::NoClasses => {
-            view.recent = recent(workspace, now, &date);
             next_boundary = Some(midnight);
         }
     }

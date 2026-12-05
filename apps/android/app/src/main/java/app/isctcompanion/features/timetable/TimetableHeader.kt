@@ -127,10 +127,12 @@ private fun rollingSize(style: TextStyle, width: Int, floor: TextUnit): TextUnit
     }
 }
 
-/** "2026年度 · 3Q 第 2 週", from Core's week list; between quarters, 休み. */
+/** "3Q 第 2 週", from Core's week list; between quarters, 休み. The year
+ * shows only for a week the calendar does not name, so the chip is never
+ * empty; the picker's title names the year. */
 private fun weekChip(year: TimetableYear?, week: TimetableWeek?): String {
     year ?: return t("common.timetable")
-    return listOfNotNull(t("timetable.academicYear", "year" to year.year), week?.let { weekLabel(it, year) }).joinToString(" · ")
+    return week?.let { weekLabel(it, year) } ?: t("timetable.academicYear", "year" to year.year)
 }
 
 internal fun weekDateRange(monday: LocalDate): String {
