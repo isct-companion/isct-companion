@@ -14,8 +14,7 @@ import { readRepoFile } from "@tests/harness";
  * These modules had no suite of their own: the finder constants, the department
  * table, the generated course-file limits and the assignment state label were
  * only exercised through the panels that render them. The expectations below
- * come from the modules' contracts and from the bundled 2026 subscription
- * fixture.
+ * come from the modules' contracts and the department table Core ships.
  *
  * `unit/` never mounts a component; everything here is plain node.
  */
@@ -45,24 +44,6 @@ function assignment(overrides: Partial<Assignment> = {}): Assignment {
 /** The real English catalogue: a key it lacks is a build error, not a label. */
 const label = english;
 
-const DEPARTMENTS_PATH =
-  "crates/app-core/tests/fixtures/subscriptions/data/2026/departments.json";
-const CS_RECOMMENDED_PATH =
-  "crates/app-core/tests/fixtures/subscriptions/data/2026/cs-recommended.json";
-
-type BundledDepartment = {
-  id: string;
-  name: { ja?: string; en?: string };
-  syllabusScope: string;
-  unitCode: string;
-  guidePdf: string;
-  recommended: unknown[];
-};
-
-const bundled2026 = repositoryJson<{ departments: BundledDepartment[] }>(
-  DEPARTMENTS_PATH,
-);
-
 /** The syllabus departments Core lists in the finder and study profile. */
 const SYLLABUS_DEPARTMENTS = repositoryJson<
   {
@@ -72,38 +53,6 @@ const SYLLABUS_DEPARTMENTS = repositoryJson<
     scope: string;
   }[]
 >("crates/app-core/src/course_query/departments.json");
-
-describe("the bundled undergraduate departments", () => {
-  it("matches the bundled 2026 departments and their official fields", () => {
-    const shipped = SYLLABUS_DEPARTMENTS.map((department) => department.id);
-    const bundled = bundled2026.departments.map((department) => department.id);
-    expect(shipped.length).toBeGreaterThan(0);
-    expect(new Set(shipped).size).toBe(shipped.length);
-    expect([...shipped].sort()).toEqual([...bundled].sort());
-    const scopes = SYLLABUS_DEPARTMENTS.map((department) => department.scope);
-    const unitCodes = SYLLABUS_DEPARTMENTS.map(
-      (department) => department.unitCode,
-    );
-    expect(new Set(scopes).size).toBe(scopes.length);
-    expect(new Set(unitCodes).size).toBe(unitCodes.length);
-    for (const department of SYLLABUS_DEPARTMENTS) {
-      expect(department.scope, department.id).toMatch(/^\d+\/[^/]+$/);
-      expect(department.unitCode, department.id).toMatch(/^\d+$/);
-      expect(department.name.ja, department.id).toBeTruthy();
-      expect(department.name.en, department.id).toBeTruthy();
-    }
-    const bundledById = new Map(
-      bundled2026.departments.map((department) => [department.id, department]),
-    );
-    for (const department of SYLLABUS_DEPARTMENTS) {
-      const source = bundledById.get(department.id);
-      expect(source, department.id).toBeDefined();
-      expect(department.name, department.id).toEqual(source!.name);
-      expect(department.unitCode, department.id).toBe(source!.unitCode);
-      expect(department.scope, department.id).toBe(source!.syllabusScope);
-    }
-  });
-});
 
 describe("resolving the department stored in settings", () => {
   const cs = SYLLABUS_DEPARTMENTS.find((department) => department.id === "cs")!;
@@ -133,26 +82,6 @@ describe("resolving the department stored in settings", () => {
         value,
       ).toBeUndefined();
   });
-
-  it("resolves the department a hand-transcribed guide table names", () => {
-    const transcript = repositoryJson<{
-      departmentId: string;
-      source: { title: string; url: string }[];
-    }>(CS_RECOMMENDED_PATH);
-    const resolved = departmentById(
-      SYLLABUS_DEPARTMENTS,
-      transcript.departmentId,
-    );
-    expect(resolved).toBe(cs);
-    expect(resolved!.scope).toBe(cs.scope);
-    const bundledCs = bundled2026.departments.find(
-      (department) => department.id === "cs",
-    )!;
-    expect(bundledCs.syllabusScope).toBe(resolved!.scope);
-    expect(transcript.source.map((source) => source.url)).toContain(
-      bundledCs.guidePdf,
-    );
-  });
 });
 
 describe("the course file limits the settings page edits", () => {
@@ -174,83 +103,5 @@ describe("the state label shown beside an assignment", () => {
     expect(submissionLabel(graded, label, "graded")).toBe("graded 秀");
     expect(submissionLabel(graded, label, "submitted")).toBe("submitted");
     expect(submissionLabel(assignment(), label, "graded")).toBe("graded");
-  });
-});
-
-describe("bundled public subscription data", () => {
-  type Source = { title: string; url: string };
-  type Department = {
-    id: string;
-    name: { ja: string; en: string };
-    syllabusScope: string;
-    guidePdf: string;
-    recommended: { code: string; group: string; mark?: string }[];
-  };
-  const readDepartments = (year: "2025" | "2026") =>
-    JSON.parse(
-      readRepoFile(
-        `crates/app-core/tests/fixtures/subscriptions/data/${year}/departments.json`,
-      ),
-    ) as {
-      admissionYear: number;
-      source: Source[];
-      departments: Department[];
-    };
-
-  it("ships the 17 documented department guides with names and cited sources", () => {
-    const data = readDepartments("2026");
-    expect(data.source.length).toBeGreaterThan(0);
-    for (const source of data.source) {
-      expect(source.title.trim()).not.toBe("");
-      const url = new URL(source.url);
-      expect(url.protocol).toBe("https:");
-      expect(url.hostname.endsWith("titech.ac.jp")).toBe(true);
-    }
-    expect(data.departments).toHaveLength(17);
-    expect(
-      new Set(data.departments.map((department) => department.id)).size,
-    ).toBe(17);
-    expect(
-      data.departments.every(
-        (department) =>
-          department.name.ja.trim() !== "" &&
-          department.name.en.trim() !== "" &&
-          /^\d\/[^/]+$/.test(department.syllabusScope) &&
-          department.guidePdf.startsWith("https://www.titech.ac.jp/"),
-      ),
-    ).toBe(true);
-    expect(
-      data.departments.find((department) => department.id === "cs")?.name.ja,
-    ).toBe("情報工学系");
-  });
-
-  it("cites an official source for the academic-calendar day list", () => {
-    const calendar = JSON.parse(
-      readRepoFile(
-        "crates/app-core/tests/fixtures/subscriptions/data/2026/academic-calendar.json",
-      ),
-    ) as { source: Source[]; days: unknown[] };
-    expect(calendar.days.length).toBeGreaterThan(0);
-    expect(calendar.source.length).toBeGreaterThan(0);
-    for (const source of calendar.source) {
-      expect(source.title.trim()).not.toBe("");
-      const url = new URL(source.url);
-      expect(url.protocol).toBe("https:");
-      expect(url.hostname.endsWith("titech.ac.jp")).toBe(true);
-    }
-  });
-
-  it("keeps the two admission cohorts distinct", () => {
-    const current = readDepartments("2026");
-    const previous = readDepartments("2025");
-    expect(current.admissionYear).toBe(2026);
-    expect(previous.admissionYear).toBe(2025);
-    expect(current.source[0].url).not.toBe(previous.source[0].url);
-    const previousPdfs = new Set(
-      previous.departments.map((department) => department.guidePdf),
-    );
-    for (const department of current.departments) {
-      expect(previousPdfs.has(department.guidePdf), department.id).toBe(false);
-    }
   });
 });

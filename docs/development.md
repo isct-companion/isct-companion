@@ -116,8 +116,8 @@ Platform manifests and build configuration stay beside the owning app. The
 root Yarn/Cargo workspaces retain one lockfile each and the Rust build output
 remains at root `target/`. Root commands delegate to the desktop workspace.
 Generate desktop TypeScript contracts with `yarn core:types`; the exporter
-belongs to Core and does not require compiling Tauri. Subscription test data
-remains in `crates/app-core/tests/fixtures/subscriptions/`.
+belongs to Core and does not require compiling Tauri. Tests that need
+Isct-Data read it from `ISCT_DATA_DIR` (`apps/desktop/tests/README.md`).
 
 Desktop releases build independently; platform checks continue to compile
 shared Core for iOS and Android.

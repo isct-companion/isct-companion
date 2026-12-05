@@ -1205,17 +1205,15 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
 }
 
 /// Publishes Isct-Data's subject registry and the 2026 course file of
-/// undergraduate-1 (real copies, `tests/fixtures/isct-data`) into `store`.
+/// undergraduate-1 (`ISCT_DATA_DIR`) into `store`.
 fn publish_registry_and_catalog(store: &DataStore) {
     use crate::subscriptions::{
-        apply_courses, apply_subjects,
-        tests::{FIXTURE_COURSES_2026_UNDERGRADUATE_1, FIXTURE_SUBJECTS},
-        validate_course_file, validate_subjects, CourseManifest, CourseManifestFile,
-        SubscriptionError,
+        apply_courses, apply_subjects, tests::isct_data, validate_course_file, validate_subjects,
+        CourseManifest, CourseManifestFile, SubscriptionError,
     };
-    let registry = validate_subjects(FIXTURE_SUBJECTS).unwrap();
+    let registry = validate_subjects(&isct_data("subjects/v1/subjects.json")).unwrap();
     let file = validate_course_file(
-        FIXTURE_COURSES_2026_UNDERGRADUATE_1,
+        &isct_data("courses/2026/undergraduate-1.json"),
         2026,
         "undergraduate-1",
     )
@@ -1252,7 +1250,8 @@ const PHY_M204_2026: &str = "8892d064.2026.202601691";
 /// another year's offering of the same subject: another course. A code alone
 /// names a subject, never a course, and two formal courses never merge.
 #[test]
-fn a_temporary_course_takes_its_formal_id_when_the_registry_names_its_subject() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_subject() {
     let store = store("formal-ids");
     let resolve = |provider: &str,
                    external: &str,
@@ -1325,7 +1324,7 @@ fn a_temporary_course_takes_its_formal_id_when_the_registry_names_its_subject() 
     // An LMS course already on PHY.M204 that now names another subject's
     // offering stays where it is: two subjects never merge.
     let file = crate::subscriptions::validate_course_file(
-        crate::subscriptions::tests::FIXTURE_COURSES_2026_UNDERGRADUATE_1,
+        &crate::subscriptions::tests::isct_data("courses/2026/undergraduate-1.json"),
         2026,
         "undergraduate-1",
     )
@@ -1362,7 +1361,8 @@ fn a_temporary_course_takes_its_formal_id_when_the_registry_names_its_subject() 
 /// - a course the person made (no offering) keeps its id; an id with no
 ///   offering key has nothing to fold into.
 #[test]
-fn older_course_ids_fold_into_formal_ids_once_at_start() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
     let directory = std::env::temp_dir().join(format!("isct-companion-fold-{}", Uuid::new_v4()));
     let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
     publish_registry_and_catalog(&store);
@@ -1577,7 +1577,8 @@ fn a_colour_carries_to_another_year_of_the_subject_but_offering_overrides_do_not
 /// device without the registry takes it as it is, and a copy of format 2
 /// that names the course by external key resolves to it here.
 #[test]
-fn synced_copies_name_registry_courses_by_formal_id() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_synced_copies_name_registry_courses_by_formal_id() {
     let sender = store("formal-sender");
     publish_registry_and_catalog(&sender);
     let course = sender
@@ -1636,7 +1637,8 @@ fn synced_copies_name_registry_courses_by_formal_id() {
 /// keeps that edit as the formal course's copy and drops the old id, and the
 /// copy it writes back says both, so the first device follows.
 #[test]
-fn an_edited_course_in_an_older_copy_joins_its_formal_course() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_an_edited_course_in_an_older_copy_joins_its_formal_course() {
     let upgraded = store("edited-upgraded");
     publish_registry_and_catalog(&upgraded);
     let mut older = upgraded.export_document().unwrap();
@@ -1656,133 +1658,4 @@ fn an_edited_course_in_an_older_copy_joins_its_formal_course() {
     assert_eq!(row(PHY_M204_2026)["color"], "#aa3355");
     assert!(row("2026-202601691")["deletedAt"].is_string());
     assert!(row("2026-202601691")["rev"].as_u64() > Some(4));
-}
-
-/// A store of an older school format of this build is upgraded in place
-/// (`migrations::upgrade_school`), from 1.4.0's format (no change times or
-/// due marks in `dataset_state`, no announcements) and from the one before
-/// this branch: the school rows the screens read stay, offerings 教務 stored
-/// stay until Isct-Data's course file of their year replaces them, the sync
-/// records of 教務's course search go, and every other key falls due so the
-/// first sync reads it again. The registry then gives the kept LMS course of
-/// 2025 its formal id from the code its row prints, with no school read.
-#[test]
-fn a_store_of_an_older_school_format_is_upgraded_in_place() {
-    let current = migrations::SCHOOL_SCHEMA_VERSION;
-    // 1.4.0 wrote 1 (2 with the campus map); the one before this branch is
-    // two less than this one.
-    for from in [2 - current % 2, current - 2] {
-        upgrade_from(from);
-    }
-}
-
-fn upgrade_from(from: i64) {
-    let directory =
-        std::env::temp_dir().join(format!("isct-companion-upgrade-{from}-{}", Uuid::new_v4()));
-    let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
-    store
-        .put_user_record(
-            "plan_items",
-            json!({"id":"plan","kind":"plan-item","courseId":"2025-202501234","termId":"2025-3Q","state":"planned"}),
-        )
-        .unwrap();
-    let path = store.paths().store_db();
-    drop(store);
-    // The tables and rows an app of that format kept.
-    let older = if from <= 2 {
-        "ALTER TABLE dataset_state DROP COLUMN changed_at;
-         ALTER TABLE dataset_state DROP COLUMN due_marks;
-         DROP TABLE announcements;"
-    } else {
-        ""
-    };
-    let lms = json!({"id":"lms-course:8001","lmsId":8001,"offeringId":"202501234",
-        "shortname":"PHY.M204-01[2025]","year":2025,"title":{"ja":"物理数学I"}});
-    let offering = json!({"id":"202501234","year":2025,"code":"PHY.M204",
-        "title":{"ja":"物理数学I"},"kyomu":{"group":"B","mark":"recommended"}});
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch(&format!(
-            "DROP TABLE subjects; DROP TABLE subject_codes; DROP TABLE catalog_files; {older}"
-        ))
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
-             VALUES('lms-course:8001',?1,'h','2025-10-01T00:00:00Z','school',1)",
-            [lms.to_string()],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO offerings(id,value,hash,updated_at,updated_by,rev)
-             VALUES('202501234',?1,'h','2025-10-01T00:00:00Z','catalog',1)",
-            [offering.to_string()],
-        )
-        .unwrap();
-    connection
-        .execute_batch(&format!(
-            "INSERT INTO course_keys(key,course_id,updated_at) VALUES
-               ('offering:2025:202501234','2025-202501234','2025-10-01T00:00:00Z'),
-               ('lms:8001','2025-202501234','2025-10-01T00:00:00Z');
-             INSERT INTO dataset_state(dataset,key,fetched_at) VALUES
-               ('catalog.official','2025/PHY','2025-10-01T00:00:00Z'),
-               ('lms.enrolment','all','2026-12-01T00:00:00Z');
-             INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome) VALUES
-               ('r','catalog.official','2025/PHY','2025-10-01T00:00:00Z','2025-10-01T00:00:01Z','complete');
-             PRAGMA user_version={};",
-            migrations::store_version(migrations::USER_SCHEMA_VERSION, from)
-        ))
-        .unwrap();
-    drop(connection);
-
-    let (store, emptied) = DataStore::initialize_dir(directory.clone()).unwrap();
-    assert!(!emptied, "format {from}");
-    assert_eq!(store.table_rows("lms_courses").unwrap().len(), 1);
-    assert!(store.catalog_offering("202501234").unwrap().is_some());
-    let states = store.freshness(None).unwrap();
-    assert_eq!(
-        states
-            .iter()
-            .map(|state| state.dataset.as_str())
-            .collect::<Vec<_>>(),
-        ["lms.enrolment"]
-    );
-    // Kept, and due for the first sync.
-    assert!(states[0].fetched_at.is_some());
-    assert!(!states[0].due_marks.is_empty());
-    let count = |sql: &str| -> i64 {
-        store
-            .write(None, |transaction| {
-                transaction
-                    .query_row(sql, [], |row| row.get(0))
-                    .map_err(DataError::from)
-            })
-            .unwrap()
-    };
-    assert_eq!(count("SELECT COUNT(*) FROM sync_runs"), 0);
-    assert_eq!(count("SELECT COUNT(*) FROM announcements"), 0);
-
-    publish_registry_and_catalog(&store);
-    let formal = "8892d064.2025.202501234";
-    assert_eq!(
-        store
-            .write(None, |transaction| course_keys::lookup(
-                transaction,
-                "lms:8001"
-            ))
-            .unwrap()
-            .as_deref(),
-        Some(formal)
-    );
-    assert_eq!(
-        store.user_rows("plan_items").unwrap()[0]["courseId"],
-        formal
-    );
-    // The past year's offering is no course file's: it stays.
-    assert!(store.catalog_offering("202501234").unwrap().is_some());
-    drop(store);
-    let (_, emptied) = DataStore::initialize_dir(directory.clone()).unwrap();
-    assert!(!emptied, "the format is current now");
-    let _ = fs::remove_dir_all(directory);
 }

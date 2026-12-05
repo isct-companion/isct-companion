@@ -679,7 +679,8 @@ async fn cancellation_before_applying_writes_no_data_or_metadata() {
 }
 
 #[tokio::test]
-async fn the_study_guide_follows_the_admission_year_and_stays_fresh_for_a_year() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_for_a_year() {
     let store = store("study-guide");
     store
         .put_workspace_setting("selectedTerm", json!("2026-3Q"))
@@ -700,9 +701,10 @@ async fn the_study_guide_follows_the_admission_year_and_stays_fresh_for_a_year()
         .unwrap();
     assert!(followed_kinds(&store).contains(&("departments".into(), 2025)));
 
-    let guide =
-        subscriptions::validate_departments(crate::subscriptions::tests::FIXTURE_DEPARTMENTS_2025)
-            .unwrap();
+    let guide = subscriptions::validate_departments(&crate::subscriptions::tests::isct_data(
+        "departments-v2/2025.json",
+    ))
+    .unwrap();
     let published = guide.departments.len()
         + guide
             .departments
@@ -803,21 +805,20 @@ fn data_errors_keep_their_reference_category() {
 /// while the files not downloaded keep theirs. Stored rows are the shape the
 /// finder and the planner read. The files are Isct-Data's.
 #[tokio::test]
-async fn the_course_catalog_reads_changed_files_and_marks_dropped_offerings() {
-    use crate::subscriptions::{
-        tests::{FIXTURE_COURSES_2026_LEGACY, FIXTURE_COURSES_2026_UNDERGRADUATE_1},
-        validate_course_file, CourseManifestFile,
-    };
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+async fn isct_data_the_course_catalog_reads_changed_files_and_marks_dropped_offerings() {
+    use crate::subscriptions::{tests::isct_data, validate_course_file, CourseManifestFile};
     const UNDERGRADUATE: &str = "courses/2026/undergraduate-1.json";
     const LEGACY: &str = "courses/2026/legacy.json";
     let store = store("courses");
     let science = validate_course_file(
-        FIXTURE_COURSES_2026_UNDERGRADUATE_1,
+        &isct_data("courses/2026/undergraduate-1.json"),
         2026,
         "undergraduate-1",
     )
     .unwrap();
-    let legacy = validate_course_file(FIXTURE_COURSES_2026_LEGACY, 2026, "legacy").unwrap();
+    let legacy =
+        validate_course_file(&isct_data("courses/2026/legacy.json"), 2026, "legacy").unwrap();
     let (science_rows, legacy_rows) = (science.offerings.len(), legacy.offerings.len());
     let listed =
         |source: &str, hash: &str, file: Option<CourseFile>, stored_rows| CourseManifestFile {

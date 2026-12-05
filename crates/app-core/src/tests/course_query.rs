@@ -489,11 +489,11 @@ fn official_filters_come_from_the_form_and_marks_need_a_chosen_department() {
 /// of EPS.P201 on PHY.M204, the code the course is taught under; a student of
 /// another department does not. Every file is Isct-Data's.
 #[test]
-fn study_guide_marks_reach_offerings_through_code_aliases_and_subjects() {
-    use crate::subscriptions::tests::{
-        FIXTURE_COURSES_2026_UNDERGRADUATE_1, FIXTURE_DEPARTMENTS_2025, FIXTURE_SUBJECTS,
-    };
-    let guide = crate::subscriptions::validate_departments(FIXTURE_DEPARTMENTS_2025).unwrap();
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_study_guide_marks_reach_offerings_through_code_aliases_and_subjects() {
+    use crate::subscriptions::tests::isct_data;
+    let guide =
+        crate::subscriptions::validate_departments(&isct_data("departments-v2/2025.json")).unwrap();
     // The rows as `apply_reference` stores them.
     let rows: Vec<Value> = guide
         .departments
@@ -507,7 +507,8 @@ fn study_guide_marks_reach_offerings_through_code_aliases_and_subjects() {
             })
         })
         .collect();
-    let registry = crate::subscriptions::validate_subjects(FIXTURE_SUBJECTS).unwrap();
+    let registry =
+        crate::subscriptions::validate_subjects(&isct_data("subjects/v1/subjects.json")).unwrap();
     let subjects = || {
         SubjectIndex::new(
             registry
@@ -528,7 +529,7 @@ fn study_guide_marks_reach_offerings_through_code_aliases_and_subjects() {
         )
     };
     let file = crate::subscriptions::validate_course_file(
-        FIXTURE_COURSES_2026_UNDERGRADUATE_1,
+        &isct_data("courses/2026/undergraduate-1.json"),
         2026,
         "undergraduate-1",
     )
@@ -572,4 +573,49 @@ fn study_guide_marks_reach_offerings_through_code_aliases_and_subjects() {
     assert_eq!(index.subject("ENT.G311"), index.subject("LAW.X301"));
     assert!(index.same_subject("LAW.X301").contains(&"ENT.G311"));
     assert_eq!(index.same_subject("NOT.A000"), ["NOT.A000"]);
+}
+
+/// The departments the finder and study profile list (`departments.json`)
+/// are the published study guide's: the same ids, names, units and syllabus
+/// scopes as Isct-Data's guide for 2026.
+#[test]
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_the_listed_departments_are_the_study_guides() {
+    let guide = crate::subscriptions::validate_departments(
+        &crate::subscriptions::tests::isct_data("departments-v2/2026.json"),
+    )
+    .unwrap();
+    let listed = SyllabusDepartment::all().unwrap();
+    let mut ids: Vec<_> = listed
+        .iter()
+        .map(|department| department.id.as_str())
+        .collect();
+    let mut published: Vec<_> = guide
+        .departments
+        .iter()
+        .map(|department| department.id.as_str())
+        .collect();
+    ids.sort_unstable();
+    published.sort_unstable();
+    assert_eq!(ids, published);
+    for department in &listed {
+        let source = guide
+            .departments
+            .iter()
+            .find(|source| source.id == department.id)
+            .unwrap();
+        assert_eq!(
+            (&department.name.ja, &department.name.en),
+            (&source.name.ja, &source.name.en),
+            "{}",
+            department.id
+        );
+        assert_eq!(department.unit_code, source.unit_code, "{}", department.id);
+        assert_eq!(
+            department.scope.as_deref(),
+            Some(source.syllabus_scope.as_str()),
+            "{}",
+            department.id
+        );
+    }
 }

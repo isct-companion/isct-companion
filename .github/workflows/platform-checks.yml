@@ -52,6 +52,7 @@ jobs:
       native-ios: ${{ steps.route.outputs.native-ios }}
       native-android: ${{ steps.route.outputs.native-android }}
       campus-map: ${{ steps.route.outputs.campus-map }}
+      isct-data: ${{ steps.route.outputs.isct-data }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -282,11 +283,16 @@ jobs:
     if: needs.route.outputs.campus-map == 'true'
     uses: ./.github/workflows/campus-map.yml
 
+  isct-data:
+    needs: route
+    if: needs.route.outputs.isct-data == 'true'
+    uses: ./.github/workflows/isct-data.yml
+
   # Match the branch ruleset's check name only for PRs.
   result:
     name: ${{ github.event_name == 'pull_request' && 'Platform checks' || 'Platform checks (branch)' }}
     if: always()
-    needs: [route, app-store-tools, frontend, windows, apple, rust, ios-syntax, android-config, native-sdk, campus-map]
+    needs: [route, app-store-tools, frontend, windows, apple, rust, ios-syntax, android-config, native-sdk, campus-map, isct-data]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,0 +1,50 @@
+name: Isct-Data contracts
+
+# Core's reads of Isct-Data (the subject registry, study guides of format 2,
+# the course catalog, the academic calendar) checked against the published
+# files. This repository does not hold them, so the tests that read them run
+# only here, with --ignored, against one pinned commit
+# (`apps/desktop/tests/README.md`).
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # The files at one commit: the bytes never change, and each hash proves it.
+  # Move the commit and every hash together, on purpose, and check that the
+  # values the tests name (PHY.M204's subject, EPS.P201's codeAlias…) hold.
+  ISCT_DATA_URL: https://raw.githubusercontent.com/isct-companion/Isct-Data/3b1d91234f7e86a91675fbc1acaa8b1e378e1842
+
+jobs:
+  contracts:
+    name: Core over the pinned Isct-Data files
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: ./.github/actions/rust-caches
+        with:
+          key: isct-data
+      - name: Download the pinned files
+        run: |
+          root="$RUNNER_TEMP/isct-data"
+          while read -r sha256 path; do
+            mkdir -p "$root/$(dirname "$path")"
+            curl -fsSL --retry 3 --retry-all-errors "$ISCT_DATA_URL/$path" -o "$root/$path"
+            echo "$sha256  $root/$path" | sha256sum -c -
+          done <<'FILES'
+          5e4989355afb5c3148351f321024b5381bc1659e595df2dc50e4d4e0526f5318 index.json
+          ddd0d3c562a08f0af3c2488359e1e795e3b35b803536d4d2ba318fc013aa4419 subjects/v1/subjects.json
+          555edc5cde945dde977abd1582511d0601ac054078b3dcebd6a67daf5e865b23 departments-v2/2025.json
+          43fadbac5df95f871a373d6835391b3fcc779722b92bcdaf7d5f273d9fac3e8f departments-v2/2026.json
+          c5ffe11309ada18b636a700524abbe62ecd1be6d4ce5f4b49c14d9dd3770f939 courses/2026/undergraduate-1.json
+          552920bebb9d8c47e2787641e4a1434ec7d6c37364a04d4c65705c9c82df712d courses/2026/legacy.json
+          2400e72a9bfe9053060590231364f2d06252a6106a95e8851829abe2e32a24b2 academic-calendar/2026.json
+          FILES
+      - name: Run the contracts
+        env:
+          ISCT_DATA_DIR: ${{ runner.temp }}/isct-data
+        run: cargo test -p app-core --locked isct_data -- --ignored

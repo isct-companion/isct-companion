@@ -1464,53 +1464,28 @@ describe("the year and quarter picker", () => {
 });
 
 /* ------------------------------------------------------------------ *
- * The committed school fixtures the planner reads.
+ * One offering as Core lists it, with its two weekly meetings.
  * ------------------------------------------------------------------ */
 
-type PublicCourse = {
-  externalId: string;
-  year: number;
-  quarter: "1Q" | "2Q" | "3Q" | "4Q";
-  code: string;
-  title: string;
-  instructor: string;
-  credits: number;
-  language: string;
-  meetings: Course["meetings"];
-  url: string;
-  fetchedAt: string;
+const PARALLEL_PROGRAMMING = {
+  externalId: "202602440",
+  year: 2026,
+  quarter: "2Q" as const,
+  code: "CSC.T354",
+  title: "Parallel Programming",
+  instructor: "Suguru Saito / Youmi Ma",
+  credits: 2,
+  language: "Japanese",
+  meetings: [2, 5].map((day) => ({
+    days: [day],
+    periods: [3, 4],
+    startTime: "10:45",
+    endTime: "12:25",
+    room: "W9-323",
+  })) as Course["meetings"],
+  url: "https://syllabus.s.isct.ac.jp/courses/2026/4/0-904-342300-0-0/202602440?hl=en",
+  fetchedAt: "2026-09-10T03:14:11Z",
 };
-type OfficialDepartments = {
-  admissionYear: number;
-  source: { url: string }[];
-  departments: Array<{
-    id: string;
-    name: { ja: string; en: string };
-    syllabusScope: string;
-    unitCode: string;
-    guidePdf: string;
-    recommended: Array<{
-      category: { ja: string; en?: string };
-      level: number;
-      code: string;
-      group: string;
-      mark?: "required" | "recommended";
-      title: { ja: string; en?: string };
-      credits: { lecture: number; exercise: number; lab: number };
-    }>;
-  }>;
-};
-
-const parsedCourses = () =>
-  JSON.parse(
-    readRepoFile("crates/app-core/tests/fixtures/catalog/course-examples.json"),
-  ) as PublicCourse[];
-const departments = (year: 2025 | 2026) =>
-  JSON.parse(
-    readRepoFile(
-      `crates/app-core/tests/fixtures/subscriptions/data/${year}/departments.json`,
-    ),
-  ) as OfficialDepartments;
 
 /** Core returns one block per meeting day; the harness fixture only uses day 2. */
 function planningWeekByDay(workspace: Workspace): Record<string, unknown> {
@@ -1541,14 +1516,15 @@ function planningWeekByDay(workspace: Workspace): Record<string, unknown> {
   };
 }
 
-describe("the committed school fixtures", () => {
-  it("renders the committed CSC.T354 offering with its real meetings and guide mark", async () => {
-    const source = parsedCourses().find(
-      (course) => course.code === "CSC.T354",
-    )!;
-    const recommendation = departments(2026)
-      .departments.find((item) => item.id === "cs")!
-      .recommended.find((item) => item.code === "CSC.T354")!;
+describe("an offering with a guide mark", () => {
+  it("renders an offering's meetings on the timetable and its guide mark in the finder", async () => {
+    const source = PARALLEL_PROGRAMMING;
+    // Core's mark for the row: B群, recommended.
+    const recommendation = {
+      code: source.code,
+      group: "B",
+      mark: "recommended",
+    };
 
     const workspace = workspaceFixture();
     workspace.terms = ["2026-2Q"] as TermId[];

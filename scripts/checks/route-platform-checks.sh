@@ -18,7 +18,7 @@ for arg; do
 done
 
 selected=' '
-areas=(frontend apple windows rust ios android campus-map app-store-tools)
+areas=(frontend apple windows rust ios android campus-map isct-data app-store-tools)
 select_jobs() {
   selected+="$* "
 }
@@ -46,6 +46,8 @@ else
         select_jobs apple ios ;;
       crates/app-core/src/campus_map/*|crates/app-core/src/tests/campus_map__*.rs|.github/workflows/campus-map.yml)
         select_jobs rust ios android campus-map ;;
+      .github/workflows/isct-data.yml)
+        select_jobs isct-data ;;
       *)
         select_jobs "${areas[@]}" ;;
     esac
@@ -75,4 +77,5 @@ printf '%s=%s\n' \
   native-sdk "$native_sdk" \
   native-ios "$(release ios)" \
   native-android "$(release android)" \
-  campus-map "$(release campus-map)"
+  campus-map "$(release campus-map)" \
+  isct-data "$(has isct-data)"
