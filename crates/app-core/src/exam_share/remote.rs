@@ -116,7 +116,7 @@ impl SubjectRecords {
         language: ContentLanguage,
         web_url: String,
     ) -> ExamSubjectPage {
-        let class_id = class_id.filter(|id| has_class(&self.rows, Some(*id)));
+        let class_id = class_id.filter(|id| self.rows.iter().any(|row| row.class_ids.contains(id)));
         let ours: HashSet<String> = self
             .rows
             .iter()
@@ -137,8 +137,4 @@ impl SubjectRecords {
             web_url,
         }
     }
-}
-
-pub(super) fn has_class(rows: &[ExamClass], id: Option<u32>) -> bool {
-    id.is_some_and(|id| rows.iter().any(|row| row.class_ids.contains(&id)))
 }
