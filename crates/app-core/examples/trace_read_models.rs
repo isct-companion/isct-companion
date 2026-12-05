@@ -100,6 +100,232 @@ fn page_queries(course: &str) -> Vec<(&'static str, WorkspaceQuery)> {
     ]
 }
 
+/// What the desktop asks Core again after a commit while the timetable page
+/// is open: the shell's records and overview, the courses page's records
+/// and the quarter views it keeps for every term, and Today's agenda and
+/// calendar. Each group is one `schedule_query` call, as the shell sends it.
+fn desktop_reads(
+    terms: &[String],
+    term: &str,
+    monday: &str,
+    now: &str,
+) -> Result<Vec<(&'static str, Vec<WorkspaceQuery>)>, serde_json::Error> {
+    use serde_json::json;
+    let query = |value: serde_json::Value| serde_json::from_value::<WorkspaceQuery>(value);
+    let records = |fields: &[&str]| {
+        let mut fields: Vec<_> = fields.iter().map(|field| field.to_string()).collect();
+        fields.sort();
+        query(json!({ "kind": "records", "fields": fields }))
+    };
+    Ok(vec![
+        (
+            "shell records",
+            vec![records(&[
+                "courses",
+                "memberships",
+                "events",
+                "intensiveSchedules",
+                "assignments",
+                "gpaSummary",
+                "importStatus",
+                "syncStatus",
+                "academicProfile",
+                "lmsCourses",
+                "freshness",
+                "pageAvailability",
+            ])?],
+        ),
+        (
+            "shell overview",
+            vec![query(json!({ "kind": "workspaceOverview", "term": "" }))?],
+        ),
+        (
+            "announcements",
+            vec![query(json!({ "kind": "announcements" }))?],
+        ),
+        ("scheduled tasks", vec![records(&["scheduledTasks"])?]),
+        (
+            "courses records",
+            vec![records(&[
+                "assignments",
+                "courses",
+                "events",
+                "memberships",
+                "planItems",
+                "intensiveSchedules",
+                "exceptions",
+                "academicProfile",
+            ])?],
+        ),
+        (
+            "quarter views",
+            terms
+                .iter()
+                .flat_map(|term| {
+                    [
+                        query(json!({ "kind": "workspaceOverview", "term": term })),
+                        query(json!({ "kind": "planningWeek", "term": term })),
+                    ]
+                })
+                .collect::<Result<_, _>>()?,
+        ),
+        (
+            "planning week",
+            vec![query(json!({ "kind": "planningWeek", "term": term }))?],
+        ),
+        (
+            "today agenda",
+            vec![query(
+                json!({ "kind": "todayAgenda", "date": null, "now": now }),
+            )?],
+        ),
+        (
+            "calendar",
+            vec![query(
+                json!({ "kind": "timetableWeeks", "monday": monday, "reach": 4, "mode": "classes" }),
+            )?],
+        ),
+    ])
+}
+
+/// Each desktop read once, in order; the milliseconds of each and in all.
+fn replay_desktop(
+    core: &app_core::Core,
+    reads: &[(&'static str, Vec<WorkspaceQuery>)],
+) -> Result<String, Box<dyn std::error::Error>> {
+    let mut parts = Vec::new();
+    let all = Instant::now();
+    for (name, queries) in reads {
+        let start = Instant::now();
+        let answer = core.schedule_query(queries.clone())?;
+        let _ = serde_json::to_vec(&answer.values)?;
+        parts.push(format!("{name}={}", start.elapsed().as_millis()));
+    }
+    Ok(format!(
+        "total_ms={} {}",
+        all.elapsed().as_millis(),
+        parts.join(" ")
+    ))
+}
+
+/// The id and edit version of the row of `field` titled `title`.
+fn edited_row(
+    store: &DataStore,
+    field: &'static str,
+    title: &str,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let records = store.load_fields(&[field])?;
+    let row = records[field]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| row["title"] == title && row["deletedAt"].is_null())
+        .ok_or("The probe's row was not saved")?;
+    Ok(serde_json::json!({ "id": row["id"], "version": row["editVersion"] }))
+}
+
+/// The desktop's add/remove course and event and its language switch: the
+/// commit, then every read the open timetable page sends again.
+fn desktop_mutations(
+    store: &DataStore,
+    service: &WorkspaceService,
+    core: &app_core::Core,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::json;
+    let overview = core.schedule_query(vec![serde_json::from_value(
+        json!({ "kind": "workspaceOverview", "term": "" }),
+    )?])?;
+    let overview = serde_json::to_value(&overview.values[0])?;
+    let term = overview
+        .pointer("/value/currentTerm")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("No current term")?
+        .to_owned();
+    let terms: Vec<String> = overview
+        .pointer("/value/allTerms")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|term| term.as_str().map(str::to_owned))
+        .collect();
+    let today = app_core::clock::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(9 * 3600).ok_or("offset")?);
+    let monday = today.date_naive()
+        - chrono::Duration::days(
+            chrono::Datelike::weekday(&today)
+                .num_days_from_monday()
+                .into(),
+        );
+    let now = today.to_rfc3339();
+    let reads = desktop_reads(&terms, &term, &monday.to_string(), &now)?;
+    println!("desktop: terms={} current={term}", terms.len());
+    println!("desktop warm-up: {}", replay_desktop(core, &reads)?);
+    println!("desktop unchanged: {}", replay_desktop(core, &reads)?);
+    let intent = |value: serde_json::Value| serde_json::from_value::<WorkspaceIntent>(value);
+    let run = |name: &str, intent: WorkspaceIntent| -> Result<(), Box<dyn std::error::Error>> {
+        let start = Instant::now();
+        let commit = service.mutate_commit(intent)?;
+        let mutation_ms = start.elapsed().as_millis();
+        println!(
+            "desktop {name}: mutation_ms={mutation_ms} changes={:?} {}",
+            commit.changes,
+            replay_desktop(core, &reads)?
+        );
+        Ok(())
+    };
+    run(
+        "add event",
+        intent(json!({
+            "kind": "saveEvent",
+            "termId": term,
+            "draft": { "title": "probe event", "room": "", "days": [2], "startTime": "18:00", "endTime": "19:00" }
+        }))?,
+    )?;
+    let event = edited_row(store, "events", "probe event")?;
+    run(
+        "remove event",
+        intent(json!({ "kind": "deleteEvent", "event": event }))?,
+    )?;
+    run(
+        "add course",
+        intent(json!({
+            "kind": "saveCourse",
+            "termId": term,
+            "draft": {
+                "title": "probe course", "code": "", "instructor": "", "credits": 1,
+                "instructionLanguage": "ja", "meetings": [], "onTimetable": true
+            }
+        }))?,
+    )?;
+    let course = edited_row(store, "courses", "probe course")?;
+    run(
+        "remove course",
+        intent(json!({ "kind": "deleteCourseBatch", "courses": [course] }))?,
+    )?;
+    for locale in ["en", "ja"] {
+        run(
+            &format!("language {locale}"),
+            intent(json!({ "kind": "updateSettings", "edited": { "locale": locale } }))?,
+        )?;
+    }
+    // The finder's first search builds the year's catalog; typing reuses it.
+    let year: u16 = term[..4].parse()?;
+    let request =
+        |input: &str| -> Result<app_core::course_query::FinderRequest, serde_json::Error> {
+            serde_json::from_value(json!({ "year": year, "term": term, "input": input }))
+        };
+    for input in ["", "情報", "math"] {
+        let start = Instant::now();
+        let page = core.finder_query(request(input)?)?;
+        println!(
+            "finder {input:?}: query_ms={} total={}",
+            start.elapsed().as_millis(),
+            page.total
+        );
+    }
+    Ok(())
+}
+
 /// A digest, never the contents, so two builds can be compared.
 fn digest(bytes: &[u8]) -> u64 {
     let mut digest = std::collections::hash_map::DefaultHasher::new();
@@ -132,6 +358,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::path::Path::new(&path).join("probe-credential-status.json"),
         )),
     );
+    // `--desktop` measures only the desktop's commits and what it reads after.
+    if args.next().as_deref() == Some("--desktop") {
+        return desktop_mutations(&store, &service, &core);
+    }
     let start = Instant::now();
     let (whole, school) = store.load_reads()?;
     println!(
