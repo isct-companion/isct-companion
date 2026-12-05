@@ -239,6 +239,8 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
                 SchoolAuthProfile.TOKYO_TECH, tokyoTech, model.credentials?.tokyoTech, model.sessions?.tokyoTech,
                 model.syncSource("kyomu")?.lastUpdated,
             ) { open(SettingsPage.Account(SchoolAuthProfile.TOKYO_TECH)) }
+            RowDivider(inset = ICON_ROW_INSET)
+            CampusWifiRow()
         }
         Card(Modifier.padding(top = Theme.space8)) {
             NavRow(
@@ -402,7 +404,7 @@ private fun UpdateRows() {
 
 /** An action row; with an icon it reads as a settings row, as on iOS. */
 @Composable
-private fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolean = true, detail: String? = null, onClick: () -> Unit) {
+internal fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolean = true, detail: String? = null, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),

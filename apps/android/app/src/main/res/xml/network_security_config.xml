@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- The unauthenticated GET lets the access point redirect to its portal. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>captive.apple.com</domain>
+    </domain-config>
+</network-security-config>

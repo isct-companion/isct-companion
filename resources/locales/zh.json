@@ -943,6 +943,8 @@
   "tools.campusWifi.waitingForTheNetworkTo": "正在等待网络放行…",
   "tools.campusWifi.scienceTokyoXNoSignIn": "已连接 ScienceTokyoX，无需认证",
   "tools.campusWifi.notOnCampusWifi": "未连接校园 Wi-Fi",
+  "tools.campusWifi.signIn": "登录校园 Wi-Fi",
+  "tools.campusWifi.joinInSettings": "请先在系统 Wi-Fi 设置中连接 ScienceTokyo。",
   "tools.campusWifi.signInRequired": "未认证",
   "tools.campusWifi.wifiRules": "只在你点击时执行，不会在后台运行。\n认证有效期 12 小时，过期后再点一次。\nScienceTokyoX 不需要网页认证；在 ScienceTokyoX 上点击时，会先问你要不要切换。",
   "tools.campusWifi.wifiRulesLabel": "校园 Wi-Fi 的规则",

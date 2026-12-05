@@ -13,43 +13,25 @@
 //! resolved by hickory against the lease's DNS server, from the Wi-Fi address.
 use crate::{coded, shell, CommandError};
 
-use app_core::school_auth::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials};
-use hickory_resolver::{
-    config::{ConnectionConfig, LookupIpStrategy, NameServerConfig, ResolverConfig},
-    net::runtime::TokioRuntimeProvider,
-    TokioResolver,
+use app_core::{
+    campus_wifi::{
+        self, apple, Network, Outcome as CampusWifiOutcome, Step as CampusWifiStep, SSID,
+    },
+    school_auth::SchoolAuthService,
 };
 use objc2_core_wlan::CWWiFiClient;
-use reqwest::Client;
-use scraper::{Html, Selector};
 use serde::Serialize;
 use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::Ipv4Addr,
     process::Command,
     sync::Arc,
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager};
-use url::Url;
 
 /// Published on https://www.noc.cii.isct.ac.jp/wireless/st-guide/, as is the
 /// client range below.
-const SSID: &str = "ScienceTokyo";
 const PASSPHRASE: &str = "STWireless";
-const PROBE_URL: &str = "http://captive.apple.com/hotspot-detect.html";
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum CampusWifiOutcome {
-    SignedIn,
-    /// The network was already open; nothing was submitted.
-    AlreadyOnline,
-    NeedsAccount,
-    Rejected,
-    /// On ScienceTokyoX and leaving it was not confirmed; nothing changed.
-    ScienceTokyoX,
-}
-
 /// What the Wi-Fi interface is on right now, checked when the page opens.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -60,17 +42,6 @@ pub(crate) enum CampusWifiStatus {
     SignInRequired,
     ScienceTokyoX,
     Other,
-}
-
-/// Sign-in stages, in order, reported as they start. A stage that is not
-/// needed (already on ScienceTokyo) is skipped.
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum CampusWifiStep {
-    Joining,
-    OpeningPortal,
-    SigningIn,
-    Verifying,
 }
 
 /// Serialises clicks: one sign-in at a time.
@@ -98,17 +69,21 @@ async fn status(webview: tauri::Webview) -> Result<CampusWifiStatus, CommandErro
 
 async fn read_status() -> Result<CampusWifiStatus, CommandError> {
     let interface = wifi_interface().ok_or("No Wi-Fi interface found.")?;
-    let Some(address) = campus_address(&interface) else {
-        return Ok(if on_science_tokyo_x(&interface) {
-            CampusWifiStatus::ScienceTokyoX
-        } else {
-            CampusWifiStatus::Other
-        });
+    let address = match apple::network(&interface) {
+        Network::Portal(address) => address,
+        Network::ScienceTokyoX => return Ok(CampusWifiStatus::ScienceTokyoX),
+        Network::Other => return Ok(CampusWifiStatus::Other),
     };
-    Ok(match probe(&client(&interface, address)?).await? {
-        None => CampusWifiStatus::SignedIn,
-        Some(_) => CampusWifiStatus::SignInRequired,
-    })
+    Ok(
+        if campus_wifi::online(&client(&interface, address)?)
+            .await
+            .map_err(coded)?
+        {
+            CampusWifiStatus::SignedIn
+        } else {
+            CampusWifiStatus::SignInRequired
+        },
+    )
 }
 
 /// Joins ScienceTokyo if needed, then signs in once. Leaving ScienceTokyoX
@@ -140,12 +115,12 @@ async fn sign_in(
     step: impl Fn(CampusWifiStep),
 ) -> Result<CampusWifiOutcome, CommandError> {
     let interface = wifi_interface().ok_or("No Wi-Fi interface found.")?;
-    let address = match campus_address(&interface) {
-        Some(address) => address,
-        None => {
-            if !leave_science_tokyo_x && on_science_tokyo_x(&interface) {
-                return Ok(CampusWifiOutcome::ScienceTokyoX);
-            }
+    let address = match apple::network(&interface) {
+        Network::Portal(address) => address,
+        Network::ScienceTokyoX if !leave_science_tokyo_x => {
+            return Ok(CampusWifiOutcome::ScienceTokyoX)
+        }
+        _ => {
             step(CampusWifiStep::Joining);
             let name = interface.clone();
             tauri::async_runtime::spawn_blocking(move || join(&name))
@@ -153,7 +128,7 @@ async fn sign_in(
                 .map_err(shell)??;
             let started = Instant::now();
             loop {
-                if let Some(address) = campus_address(&interface) {
+                if let Network::Portal(address) = apple::network(&interface) {
                     break address;
                 }
                 if started.elapsed() > Duration::from_secs(30) {
@@ -163,127 +138,13 @@ async fn sign_in(
             }
         }
     };
-    let client = client(&interface, address)?;
-    step(CampusWifiStep::OpeningPortal);
-    let Some((portal, html)) = probe(&client).await? else {
-        return Ok(CampusWifiOutcome::AlreadyOnline);
-    };
-    step(CampusWifiStep::SigningIn);
-    let handle = app.clone();
-    let credentials = tauri::async_runtime::spawn_blocking(move || {
-        handle
-            .state::<std::sync::Arc<SchoolAuthService>>()
-            .load(SchoolAuthProfile::TokyoTech)
-    })
+    campus_wifi::sign_in(
+        &client(&interface, address)?,
+        app.state::<Arc<SchoolAuthService>>().inner().clone(),
+        step,
+    )
     .await
-    .map_err(shell)?
-    .map_err(coded)?;
-    let Some(credentials) = credentials else {
-        return Ok(CampusWifiOutcome::NeedsAccount);
-    };
-    if submit(&client, &portal, &html, &credentials).await? {
-        return Ok(CampusWifiOutcome::Rejected);
-    }
-    // The access point applies the grant a moment after the portal answers;
-    // errors meanwhile are transient.
-    step(CampusWifiStep::Verifying);
-    for _ in 0..6 {
-        if let Ok(None) = probe(&client).await {
-            return Ok(CampusWifiOutcome::SignedIn);
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
-    Err("The portal answered but the network is still closed.".into())
-}
-
-/// `None` when online, otherwise the splash page the network redirects to,
-/// with its HTML.
-async fn probe(client: &Client) -> Result<Option<(Url, String)>, CommandError> {
-    let response = client
-        .get(PROBE_URL)
-        .send()
-        .await
-        .map_err(|error| format!("Wi-Fi check failed: {error}"))?;
-    let url = response.url().clone();
-    let body = response.text().await.unwrap_or_default();
-    if is_splash(&url) {
-        Ok(Some((url, body)))
-    } else if body.contains("<TITLE>Success</TITLE>") {
-        Ok(None)
-    } else {
-        Err("Redirected to an unknown sign-in page.".into())
-    }
-}
-
-/// Meraki's hosted splash pages.
-fn is_splash(url: &Url) -> bool {
-    url.scheme() == "https"
-        && url
-            .host_str()
-            .is_some_and(|host| host.ends_with(".network-auth.com"))
-        && url.path().starts_with("/splash/")
-}
-
-/// Submits the sign-on form; `true` when the portal refused the account.
-async fn submit(
-    client: &Client,
-    page: &Url,
-    html: &str,
-    credentials: &SchoolCredentials,
-) -> Result<bool, CommandError> {
-    let (action, mut fields) = {
-        let document = Html::parse_document(html);
-        let select = |css: &str| Selector::parse(css).expect("static selector");
-        // Meraki serves one template to every network; only the title names
-        // ScienceTokyo, and it gates where the portal password may go.
-        let title: String = document
-            .select(&select("title"))
-            .flat_map(|title| title.text())
-            .collect();
-        let form = document
-            .select(&select("form#sign_in_form[method=post]"))
-            .next()
-            .filter(|form| {
-                title.contains(SSID)
-                    && form.select(&select("input[name=email]")).next().is_some()
-                    && form
-                        .select(&select("input[name=password]"))
-                        .next()
-                        .is_some()
-            })
-            .ok_or("The ScienceTokyo sign-in page has changed.")?;
-        let action = form
-            .value()
-            .attr("action")
-            .and_then(|action| page.join(action).ok())
-            .filter(|action| is_splash(action) && action.host_str() == page.host_str())
-            .ok_or("The ScienceTokyo sign-in form points elsewhere.")?;
-        let hidden: Vec<(String, String)> = form
-            .select(&select("input[type=hidden][name]"))
-            .map(|input| {
-                let value = input.value();
-                let field = |name| value.attr(name).unwrap_or_default().to_string();
-                (field("name"), field("value"))
-            })
-            .collect();
-        (action, hidden)
-    };
-    fields.push(("email".into(), credentials.username.clone()));
-    fields.push(("password".into(), credentials.password.clone()));
-    // The redirect chain ends outside the splash once the grant is applied;
-    // a failure there is left to the follow-up probe.
-    let Ok(response) = client.post(action).form(&fields).send().await else {
-        return Ok(false);
-    };
-    if !is_splash(response.url()) {
-        return Ok(false);
-    }
-    // A refused login returns to the splash with its error box shown.
-    let html = response.text().await.unwrap_or_default();
-    let error = Selector::parse(".login-error").expect("static selector");
-    Ok(Html::parse_document(&html)
-        .select(&error)
-        .any(|node| !node.value().classes().any(|class| class == "hidden")))
+    .map_err(coded)
 }
 
 /// BSD name of the Wi-Fi interface, e.g. `en0`.
@@ -296,31 +157,6 @@ fn wifi_interface() -> Option<String> {
             .interfaceName()
             .map(|name| name.to_string())
     }
-}
-
-fn addresses(interface: &str) -> Vec<IpAddr> {
-    if_addrs::get_if_addrs()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|entry| entry.name == interface)
-        .map(|entry| entry.ip())
-        .collect()
-}
-
-/// The interface's IPv4 address when it is a ScienceTokyo client address.
-fn campus_address(interface: &str) -> Option<Ipv4Addr> {
-    addresses(interface).into_iter().find_map(|ip| match ip {
-        IpAddr::V4(v4) if app_core::campus_network::is_science_tokyo_address(ip) => Some(v4),
-        _ => None,
-    })
-}
-
-/// Told apart by address, like ScienceTokyo: reading the SSID would need
-/// location permission.
-fn on_science_tokyo_x(interface: &str) -> bool {
-    addresses(interface)
-        .into_iter()
-        .any(app_core::campus_network::is_science_tokyo_x_address)
 }
 
 fn join(interface: &str) -> Result<(), CommandError> {
@@ -339,7 +175,7 @@ fn join(interface: &str) -> Result<(), CommandError> {
 
 /// HTTP over the Wi-Fi interface with a cookie store (the splash keeps its
 /// session in cookies) and a resolver bound to the Wi-Fi address.
-fn client(interface: &str, address: Ipv4Addr) -> Result<Client, CommandError> {
+fn client(interface: &str, address: Ipv4Addr) -> Result<apple::WifiClient, CommandError> {
     // The lease's DNS server, then a public one (the campus allows public DNS
     // before sign-in).
     let lease = Command::new("/usr/sbin/ipconfig")
@@ -347,50 +183,5 @@ fn client(interface: &str, address: Ipv4Addr) -> Result<Client, CommandError> {
         .output()
         .ok()
         .and_then(|output| String::from_utf8_lossy(&output.stdout).trim().parse().ok());
-    let name_servers = lease
-        .into_iter()
-        .chain([Ipv4Addr::new(1, 1, 1, 1)])
-        .map(|server| {
-            let mut udp = ConnectionConfig::udp();
-            udp.bind_addr = Some(SocketAddr::new(address.into(), 0));
-            NameServerConfig::new(server.into(), true, vec![udp])
-        })
-        .collect();
-    let mut builder = TokioResolver::builder_with_config(
-        ResolverConfig::from_name_servers(name_servers),
-        TokioRuntimeProvider::default(),
-    );
-    // The Wi-Fi address is IPv4, so only A records are usable.
-    builder.options_mut().ip_strategy = LookupIpStrategy::Ipv4Only;
-    let resolver = builder.build().map_err(shell)?;
-    // Bound to the Wi-Fi interface: a system proxy would carry the splash
-    // requests off it.
-    app_core::net::client_builder()
-        .no_proxy()
-        .interface(interface)
-        .dns_resolver(Arc::new(WifiResolver(resolver)))
-        .cookie_store(true)
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(shell)
-}
-
-struct WifiResolver(TokioResolver);
-
-impl reqwest::dns::Resolve for WifiResolver {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let resolver = self.0.clone();
-        Box::pin(async move {
-            let found = resolver.lookup_ip(name.as_str()).await?;
-            let addrs: reqwest::dns::Addrs = Box::new(
-                found
-                    .into_iter()
-                    .map(|ip| SocketAddr::new(ip, 0))
-                    .collect::<Vec<_>>()
-                    .into_iter(),
-            );
-            Ok(addrs)
-        })
-    }
+    apple::client(interface, address, lease).map_err(coded)
 }
