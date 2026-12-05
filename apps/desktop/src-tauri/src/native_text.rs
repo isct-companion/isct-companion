@@ -33,7 +33,7 @@ pub(crate) struct NativeText {
     #[cfg(target_os = "macos")]
     pub sign_in: SignInText,
     #[cfg(target_os = "windows")]
-    campus_print: &'static [(&'static str, &'static str)],
+    windows_labels: &'static [(&'static str, &'static str)],
 }
 
 include!(concat!(env!("OUT_DIR"), "/native_text.rs"));
@@ -59,10 +59,10 @@ pub(crate) fn current(app: &AppHandle) -> &'static NativeText {
 
 #[cfg(target_os = "windows")]
 impl NativeText {
-    pub(crate) fn campus_print(&self, key: &'static str) -> &'static str {
-        self.campus_print
+    pub(crate) fn label(&self, key: &'static str) -> &'static str {
+        self.windows_labels
             .iter()
-            .chain(EN.campus_print)
+            .chain(EN.windows_labels)
             .find_map(|&(name, text)| (name == key).then_some(text))
             .unwrap_or(key)
     }

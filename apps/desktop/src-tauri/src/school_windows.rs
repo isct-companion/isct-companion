@@ -20,7 +20,10 @@ use tauri::{AppHandle, WebviewUrl, WebviewWindow, Wry};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-/// What a main view needs to put its requests to Core.
+pub(crate) mod dialogs;
+
+/// The Core identity of a native school view or popup.
+#[derive(Clone)]
 pub(crate) struct Interim {
     pub(crate) native: Weak<NativeBrowser>,
     pub(crate) view: BrowserId,
@@ -105,7 +108,7 @@ fn open(
                         id,
                         PopupRecord {
                             page: AtomicU64::new(0),
-                            window: Some(window.clone()),
+                            window: window.clone(),
                         },
                     );
                 }
@@ -142,17 +145,17 @@ fn popup_window(
     id: BrowserId,
     url: &Url,
     features: NewWindowFeatures,
-) -> tauri::Result<WebviewWindow> {
+) -> Result<WebviewWindow, String> {
     let loaded = weak.clone();
     let navigation = weak.clone();
     let nested = weak.clone();
     let nested_app = app.clone();
-    tauri::WebviewWindowBuilder::new(
+    let window = tauri::WebviewWindowBuilder::new(
         app,
         format!("school-popup-{}", id.generation),
         // As in Tauri's own example: WebView2 loads the request it already
         // started into this window, not this URL.
-        WebviewUrl::External(Url::parse("about:blank").map_err(tauri::Error::InvalidUrl)?),
+        WebviewUrl::External(Url::parse("about:blank").expect("valid blank URL")),
     )
     // The opener's environment and profile: one cookie store, and the
     // posted form and `window.opener` carry over.
@@ -169,6 +172,16 @@ fn popup_window(
     .on_navigation(move |url| allowed(&navigation, id, url))
     .on_new_window(move |url, features| open(&nested_app, &nested, id, url, features))
     .build()
+    .map_err(|e| e.to_string())?;
+    let host = Interim {
+        native: weak.clone(),
+        view: id,
+    };
+    if let Err(error) = host.install_dialogs(window.as_ref()) {
+        let _ = window.destroy();
+        return Err(error);
+    }
+    Ok(window)
 }
 
 pub(crate) fn popup_command(window: &WebviewWindow, command: BrowserAction) -> Result<(), String> {

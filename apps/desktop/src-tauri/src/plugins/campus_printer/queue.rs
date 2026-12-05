@@ -151,16 +151,14 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(120);
 /// A notification titled with the tool's name, in the UI language.
 async fn notify(app: &tauri::AppHandle, body: String) {
     let title = native_text::current(app)
-        .campus_print("tools.campusPrinter.campusPrinter")
+        .label("tools.campusPrinter.campusPrinter")
         .to_owned();
     crate::commands::notifications::show_text(app, title, body).await;
 }
 
 /// Core's message in the UI language, its placeholders filled.
 fn message_text(app: &tauri::AppHandle, message: &CampusPrintMessage) -> String {
-    let copy = native_text::current(app)
-        .campus_print(message.key)
-        .to_owned();
+    let copy = native_text::current(app).label(message.key).to_owned();
     message.args.iter().fold(copy, |copy, (name, value)| {
         copy.replace(&format!("{{{{{name}}}}}"), &value.to_string())
     })

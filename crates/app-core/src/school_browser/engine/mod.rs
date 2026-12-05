@@ -943,6 +943,24 @@ impl SchoolBrowserEngine {
 }
 
 impl SchoolBrowserListener for Listener {
+    fn can_present_ui(&self, browser: BrowserId) -> bool {
+        self.0.upgrade().is_some_and(|inner| {
+            !inner.tasks.is_closed()
+                && inner.state.with(|state| {
+                    state.browsing() == Some(browser.site)
+                        && state
+                            .views
+                            .get(&browser.site)
+                            .is_some_and(|view| !view.covered)
+                        && if inner.capabilities.inline_popups {
+                            state.front(browser.site, true) == Some(browser)
+                        } else {
+                            state.alive(browser)
+                        }
+                })
+        })
+    }
+
     fn page_loaded(&self, event: PageLoaded) {
         if let Some(inner) = self.0.upgrade() {
             let owner = inner.clone();

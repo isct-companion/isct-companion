@@ -1837,7 +1837,7 @@ checks:
     title: School pages get native confirm, alert and prompt, and file dialogs still open
     persona: undergraduate-senior
     preconditions: |
-      macOS desktop build of this commit, signed in to the Tokyo Tech Portal
+      macOS or Windows desktop build of this commit, signed in to the Tokyo Tech Portal
       and TSUBAME.
     steps:
       - action: |
@@ -1867,6 +1867,12 @@ checks:
           A view the person is not looking at raises no dialog and gets
           Cancel, so background work must never put a sheet over the app.
       - action: |
+          On Windows, open a school popup in its own window. Trigger a page
+          dialog there, then switch away from the school site and return.
+        reason: |
+          The dialog belongs to the requesting window. Switching sites hides
+          its popup and returning reuses its document and form.
+      - action: |
           In Settings, choose another course folder, then cancel the
           picker; export a backup and save it.
         reason: |
@@ -1893,6 +1899,8 @@ checks:
       - apps/desktop/src-tauri/src/native_dialog.rs
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src-tauri/src/school_webkit/**
+      - apps/desktop/src-tauri/src/school_windows/**
+      - apps/desktop/src-tauri/src/school_windows.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src-tauri/src/commands/backup.rs

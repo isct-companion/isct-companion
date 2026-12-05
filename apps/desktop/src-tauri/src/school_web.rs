@@ -115,16 +115,16 @@ pub(crate) fn go(webview: &NativeWebview, back: bool) -> Result<(), String> {
 pub(crate) fn create_webview(
     app: &AppHandle,
     site: SchoolSite,
-    target: &str,
-    bounds: WebBounds,
-    visible: bool,
+    #[cfg(target_os = "macos")] start: Url,
     callbacks: ViewCallbacks,
     #[cfg(windows)] interim: crate::school_windows::Interim,
 ) -> Result<NativeWebview, String> {
     let main = app
         .get_window("main")
         .ok_or("Main window is unavailable.")?;
-    let start = Url::parse(target).map_err(|_| "School URL is invalid.")?;
+    // Install WebView2's dialog handler before the first school document.
+    #[cfg(windows)]
+    let start = Url::parse("about:blank").expect("valid blank URL");
     let builder = school_profile(
         app,
         WebviewBuilder::new(site.webview_label(), WebviewUrl::External(start)),
@@ -137,15 +137,11 @@ pub(crate) fn create_webview(
     .on_download(move |_, event| (callbacks.download)(event));
     #[cfg(windows)]
     let builder = interim.attach(app, builder);
-    let bounds = if visible {
-        bounds.sanitized()
-    } else {
-        WebBounds {
-            x: 0.0,
-            y: 0.0,
-            width: 1.0,
-            height: 1.0,
-        }
+    let bounds = WebBounds {
+        x: 0.,
+        y: 0.,
+        width: 1.,
+        height: 1.,
     };
     let (position, size) = placement(&main, &bounds)?;
     main.add_child(builder, position, size)

@@ -1,0 +1,12 @@
+#include <windows.h>
+
+// The first visible tab stop receives focus (the input for a prompt, otherwise OK).
+201 DIALOGEX 0, 0, 260, 111
+STYLE DS_MODALFRAME | DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+FONT 9, "Segoe UI"
+BEGIN
+    EDITTEXT 101, 8, 8, 244, 51, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_TABSTOP
+    EDITTEXT 102, 8, 64, 244, 14, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "", IDOK, 108, 88, 70, 15
+    PUSHBUTTON "", IDCANCEL, 182, 88, 70, 15
+END
