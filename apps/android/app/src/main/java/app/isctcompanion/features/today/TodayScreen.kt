@@ -2,6 +2,7 @@ package app.isctcompanion.features.today
 
 import app.isctcompanion.shared.rememberNow
 import app.isctcompanion.design.AnnouncementBanners
+import app.isctcompanion.design.InlineDisclosure
 import app.isctcompanion.design.SkeletonRows
 import app.isctcompanion.design.Skeleton
 import app.isctcompanion.design.PageRelease
@@ -214,6 +215,11 @@ private fun TodayContent(today: TodayView, now: Instant) {
     if (today.recent.isNotEmpty()) {
         RecentLabel()
         RecentCard(today.recent)
+        if (today.moreRecent.isNotEmpty()) {
+            InlineDisclosure(t("common.countMore", "count" to today.moreRecent.size)) {
+                RecentCard(today.moreRecent)
+            }
+        }
     }
 }
 
@@ -616,7 +622,7 @@ private fun examDetail(exam: ExamView): String {
 }
 
 /**
- * Day off: grades and materials that changed recently. Opening one tells Core
+ * Grades and materials that changed recently. Opening one tells Core
  * it has been seen, so it leaves the list until it changes again.
  */
 @Composable

@@ -11,10 +11,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,13 +45,11 @@ fun NoticeBanner(text: String, color: Color, actions: @Composable () -> Unit = {
 @Composable
 fun AnnouncementBanners(items: List<AnnouncementView>) {
     val first = items.firstOrNull() ?: return
-    var expanded by remember { mutableStateOf(false) }
     AnnouncementBanner(first)
     if (items.size > 1) {
-        TextButton(onClick = { expanded = !expanded }) {
-            Text(t("announcements.more", "count" to items.size - 1))
+        InlineDisclosure(t("announcements.more", "count" to items.size - 1)) {
+            items.drop(1).forEach { AnnouncementBanner(it) }
         }
-        if (expanded) items.drop(1).forEach { AnnouncementBanner(it) }
     }
 }
 

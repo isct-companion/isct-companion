@@ -85,7 +85,7 @@ export function AssignmentGroupList({
           >
             {allThisWeek
               ? t("common.showLess")
-              : t("assignments.countMore", {
+              : t("common.countMore", {
                   count: thisWeek.length - limited.length,
                 })}
           </UiButton>

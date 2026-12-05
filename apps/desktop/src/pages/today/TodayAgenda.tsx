@@ -131,7 +131,7 @@ export function TodayAgenda({
       <UiButton className="textButton moreToggle" onClick={toggle}>
         {expanded
           ? t("common.showLess")
-          : t("assignments.countMore", { count: hidden })}
+          : t("common.countMore", { count: hidden })}
       </UiButton>
     ) : null;
   return (

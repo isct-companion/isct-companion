@@ -15,6 +15,7 @@
   "common.close": "Close",
   "common.connectSchoolAccounts": "Connect school accounts",
   "common.couldNotStart": "Could not start",
+  "common.countMore": "+{{count}} more",
   "common.courses": "Courses",
   "common.coursesOnly": "Courses only",
   "common.coursesWeeklyEvents": "Courses + weekly events",

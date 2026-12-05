@@ -49,7 +49,6 @@
   "appUpdate.checkAutomatically": "アップデートを自動で確認",
   "appUpdate.upToDate": "最新のバージョンです。",
   "appUpdater.isctcompanionVersion": "IsctCompanion {{version}}",
-  "assignments.countMore": "ほか{{count}}件",
   "assignments.hidden": "非表示",
   "assignments.hiddenAssignments": "非表示の課題",
   "assignments.nextWeekAndLater": "来週以降",
