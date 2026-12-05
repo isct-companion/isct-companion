@@ -46,7 +46,6 @@ import app.isctcompanion.core.ExamAction
 import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamChoices
 import app.isctcompanion.core.ExamSet
-import app.isctcompanion.core.ExamSubjectPage
 import app.isctcompanion.core.ExamUploadForm
 import app.isctcompanion.core.ExamUploadStart
 import app.isctcompanion.design.TabPage
@@ -78,7 +77,7 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     val site by rememberExamSite(calls)
     val account = model.examAccount
     val connected = account?.status == ExamAccountStatus.CONNECTED
-    var page by remember { mutableStateOf<ExamSubjectPage?>(null) }
+    var answer by remember(entry) { mutableStateOf<ExamAnswer?>(null) }
     var othersOpen by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     // An open form holds the choices read as it opened.
@@ -87,11 +86,12 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
 
     /** The subject again once shown; a course entry resolves it the first time. */
     suspend fun load() {
+        val page = (answer as? ExamAnswer.Subject)?.v1
         val action = page?.let { ExamAction.Subject(it.subject.code, it.classId) } ?: when (entry) {
             is ExamSubjectEntry.Course -> ExamAction.CourseSubject(entry.courseId)
             is ExamSubjectEntry.Code -> ExamAction.Subject(entry.code, entry.classId)
         }
-        (calls.call(action) as? ExamAnswer.Subject)?.v1?.let { page = it }
+        calls.call(action)?.let { answer = it }
     }
 
     suspend fun reload(action: ExamAction = ExamAction.Account) {
@@ -104,7 +104,8 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
         onPauseOrDispose { refresh.cancel() }
     }
 
-    val current = page
+    val current = (answer as? ExamAnswer.Subject)?.v1
+    val candidates = (answer as? ExamAnswer.Subjects)?.v1
     ExamFrame(calls) {
         TabPage(
             current?.let { it.subject.name }.orEmpty(),
@@ -163,6 +164,9 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
                         }
                         item { ExamCredit() }
                     }
+                }
+                candidates != null -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter)) {
+                    subjectResults(candidates) { navigator.openExamSubject(it) }
                 }
                 calls.busy -> Loading()
                 else -> Box(Modifier.fillMaxSize(), Alignment.Center) {

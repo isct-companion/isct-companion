@@ -44,8 +44,7 @@ fn course_code_parts(code: &str) -> Option<regex::Captures<'_>> {
 /// brackets, and the site files the subject under that code, so the alias is
 /// never looked up: it may be another, older subject's own code. A lone code
 /// that another source of this course names as its alias is dropped for the
-/// same reason. A lone code of unknown standing stays; the site answers an
-/// alias with `course.not_found` and the lookup falls back to search.
+/// same reason. A lone code of unknown standing stays for the service to resolve.
 pub(crate) fn subject_codes(
     workspace: &Value,
     school: &SchoolReads,
