@@ -62,7 +62,7 @@ else
         select_jobs android ;;
       scripts/release/attach-mobile-assets.sh)
         select_jobs ios android-config ;;
-      apps/apple-widgets/*)
+      apps/apple-widgets/*|apps/apple-shared/*)
         select_jobs apple ios ;;
       crates/app-core/src/campus_map/*|crates/app-core/src/tests/campus_map__*.rs|.github/workflows/campus-map.yml)
         select_jobs rust core-contracts ios android-config campus-map ;;

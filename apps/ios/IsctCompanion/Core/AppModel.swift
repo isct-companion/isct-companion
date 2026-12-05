@@ -322,7 +322,7 @@ final class AppModel {
     }
 
     private func watchNetwork() {
-        network.pathUpdateHandler = { [weak self] path in
+        network.observeChanges { [weak self] path in
             let state: SyncNetwork =
                 path.status != .satisfied ? .offline
                 : path.usesInterfaceType(.wifi) ? .wifi
@@ -333,7 +333,6 @@ final class AppModel {
                 self.syncHint(.network(network: state))
             }
         }
-        network.start(queue: .global(qos: .utility))
     }
 
     /// Low Power Mode, which Core's planner reads as a reason to hold

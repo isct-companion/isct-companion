@@ -45,6 +45,7 @@ targets:
     platform: iOS
     sources:
       - path: IsctCompanion
+      - path: ../apple-shared/NetworkPath.swift
       - path: Privacy/App/PrivacyInfo.xcprivacy
         buildPhase: resources
       # The desktop's UI catalogs, read by `Localizer` (ja.json, zh.json).

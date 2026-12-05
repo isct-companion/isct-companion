@@ -3,43 +3,50 @@
 //! into these calls; nothing here polls (`approach/core-deadline-plan`).
 use crate::core_ports;
 use app_core::plan::{Hint, Network};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Manager};
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::online;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
 use windows as platform;
 
-/// Starts listening, once, for the life of the app.
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static LAST: Mutex<Option<Network>> = Mutex::new(None);
+
 pub(crate) fn start(app: &AppHandle) {
-    platform::watch(app.clone());
+    if APP.set(app.clone()).is_ok() {
+        platform::watch();
+    }
 }
 
-/// The system is going to sleep: Core holds its work.
-fn sleeping(app: &AppHandle) {
-    core_ports::core(app).sync_hint(Hint::Suspend);
+extern "C" fn power_changed(asleep: bool) {
+    let Some(app) = APP.get() else { return };
+    if asleep {
+        core_ports::core(app).sync_hint(Hint::Suspend);
+    } else {
+        core_ports::core(app).sync_hint(Hint::Resume);
+        app.state::<core_ports::DesktopRuntime>().rearm();
+    }
 }
 
-/// The system woke: Core runs what came due while it slept, and the
-/// deadline timer, whose sleep stood still meanwhile, sets itself again.
-fn woke(app: &AppHandle) {
-    core_ports::core(app).sync_hint(Hint::Resume);
-    app.state::<core_ports::DesktopRuntime>().rearm();
+// The macOS school web view also uses the last path to classify load failures.
+#[cfg(target_os = "macos")]
+pub(crate) fn online() -> bool {
+    LAST.lock()
+        .is_ok_and(|last| matches!(*last, Some(Network::Wifi | Network::Cellular)))
 }
 
 /// The network path changed: Core hears the new kind when the kind changed,
 /// and otherwise that the way changed within it (home Wi-Fi to campus
 /// Wi-Fi), so a paused school host is probed again. The campus VPN looks
 /// again at the tunnel and at whether it is on campus.
-fn network_changed(app: &AppHandle, network: Network) {
-    static LAST: Mutex<Option<Network>> = Mutex::new(None);
+fn network_changed(network: Network) {
+    let Some(app) = APP.get() else { return };
     let kind_changed = LAST
         .lock()
         .map(|mut last| last.replace(network) != Some(network))

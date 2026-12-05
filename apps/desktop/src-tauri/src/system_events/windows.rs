@@ -3,8 +3,6 @@
 //! changing), each read with the system's connectivity hint.
 use app_core::plan::Network;
 use std::ffi::c_void;
-use std::sync::OnceLock;
-use tauri::AppHandle;
 use windows::Win32::Foundation::{HANDLE, NO_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetNetworkConnectivityHint, NotifyIpInterfaceChange, MIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE,
@@ -20,13 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DEVICE_NOTIFY_CALLBACK, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND,
 };
 
-/// The app the callbacks report to; the registrations last as long as it.
-static APP: OnceLock<AppHandle> = OnceLock::new();
-
-pub(super) fn watch(app: AppHandle) {
-    if APP.set(app).is_err() {
-        return;
-    }
+pub(super) fn watch() {
     // Both registrations live for the life of the process and are never
     // released, so their parameters and handles may leak.
     let parameters = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
@@ -60,13 +52,10 @@ unsafe extern "system" fn power(
     kind: u32,
     _setting: *const c_void,
 ) -> u32 {
-    if let Some(app) = APP.get() {
-        match kind {
-            PBT_APMSUSPEND => super::sleeping(app),
-            // Sent on every resume, whether or not a person is present.
-            PBT_APMRESUMEAUTOMATIC => super::woke(app),
-            _ => {}
-        }
+    match kind {
+        PBT_APMSUSPEND => super::power_changed(true),
+        PBT_APMRESUMEAUTOMATIC => super::power_changed(false),
+        _ => {}
     }
     NO_ERROR.0
 }
@@ -76,9 +65,7 @@ unsafe extern "system" fn interfaces(
     _row: *const MIB_IPINTERFACE_ROW,
     _kind: MIB_NOTIFICATION_TYPE,
 ) {
-    if let Some(app) = APP.get() {
-        super::network_changed(app, connectivity());
-    }
+    super::network_changed(connectivity());
 }
 
 /// The system's own reading of the network: offline without internet
