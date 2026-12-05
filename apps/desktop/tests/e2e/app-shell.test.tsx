@@ -800,8 +800,34 @@ describe("web-page residency", () => {
 });
 
 /* ------------------------------------------------------------------ *
- * Store failures.
+ * Page and store failures.
  * ------------------------------------------------------------------ */
+
+it("forwards a caught render error with its page and both stacks to native diagnostics", async () => {
+  const core = installFakeCore({ workspace: workspaceFixture() });
+  const { PageErrorBoundary } = await import("@app/app/PageErrorBoundary");
+  consoleWatch = watchConsoleErrors();
+  function readTodayValue(): never {
+    throw new Error(`missing course ${"x".repeat(2048)}`);
+  }
+  function TodayView() {
+    return readTodayValue();
+  }
+  function TodayPage() {
+    return <TodayView />;
+  }
+  probe = await mount(
+    <PageErrorBoundary name="home">
+      <TodayPage />
+    </PageErrorBoundary>,
+  );
+  const message = core.commands("application_error")[0]?.args.message;
+  expect(message).toContain("home");
+  expect(message).toContain("missing course");
+  expect(message).toContain("readTodayValue"); // JavaScript frame
+  expect(message).toContain("TodayPage"); // React ancestor outside that call stack
+  expect(String(message).length).toBeLessThanOrEqual(2048);
+});
 
 describe("store failures", () => {
   it("keeps the page after a failed write and ties Retry and Undo to their own operations", async () => {
