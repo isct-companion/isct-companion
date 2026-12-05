@@ -60,6 +60,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         private set
     var board: AssignmentBoard? by mutableStateOf(null)
         private set
+    var currentTerm: String? by mutableStateOf(null)
+        private set
+    var allTerms: List<String> by mutableStateOf(emptyList())
+        private set
     var periods: List<TeachingPeriod> by mutableStateOf(emptyList())
         private set
     /** Course id → Core's display colour, identical on every surface. */
@@ -471,7 +475,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         }
         dashboardHashes = result.hashes.take(result.values.size)
         announcementsReady = true
-        (overview?.values?.firstOrNull() as? WorkspaceQueryResult.WorkspaceOverview)?.let { colors = it.v1.colors }
+        (overview?.values?.firstOrNull() as? WorkspaceQueryResult.WorkspaceOverview)?.v1?.let { view ->
+            colors = view.colors
+            currentTerm = view.currentTerm
+            allTerms = view.allTerms
+        }
         scheduleBoundary()
     }
 
@@ -564,6 +572,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     suspend fun deadlineDisplay(at: String): TaskDeadlineView? =
         (query(WorkspaceQuery.DeadlineDisplay(at, Instant.now().toString())) as? WorkspaceQueryResult.DeadlineDisplay)?.v1
+
+    suspend fun board(term: String): AssignmentBoard? =
+        (answer(WorkspaceQuery.AssignmentBoard(Instant.now().toString(), term), "board/$term") as? WorkspaceQueryResult.AssignmentBoard)?.v1
 
     /** The quarter's courses as Core lists them for the course list. */
     suspend fun lectureList(term: String): LectureList? =

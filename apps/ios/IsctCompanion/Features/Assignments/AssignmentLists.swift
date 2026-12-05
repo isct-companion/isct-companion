@@ -94,27 +94,6 @@ extension DeadlineGroups {
     }
 }
 
-/// Every assignment across quarters whatever its state (`AssignmentBoard.record`);
-/// older past work stays folded, hidden work comes back from here.
-struct RecordScreen: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        List {
-            if let record = model.board?.record {
-                RecordSections(record: record)
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle(t("common.allAssignments"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .onAppear { model.syncHint(.open(view: .assignments)) }
-    }
-}
-
 /// An assignment archive as list sections, for すべての課題 and 授業's 課題. With
 /// `selectable`, rows are tags of the list's selection, which opens them
 /// beside it, instead of buttons that push.
