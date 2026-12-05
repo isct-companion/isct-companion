@@ -134,7 +134,6 @@ export function OtpSetupInput({
   // A newly saved setup closes the chooser again.
   useEffect(() => setChanging(false), [saved]);
   const generation = useRef(0);
-  const resetImage = useRef<(() => void) | null>(null);
   useEffect(
     () => () => {
       generation.current += 1;
@@ -294,7 +293,7 @@ export function OtpSetupInput({
                 void confirmAction(
                   t("otpEnrollment.confirm"),
                   t("otpEnrollment.start"),
-                  { title: t("otpEnrollment.help") },
+                  { title: t("otpEnrollment.help"), danger: false },
                 ).then((confirmed) => {
                   if (confirmed) openSetup();
                 })

@@ -126,6 +126,11 @@
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-9);
 }
+.aboutPref {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 .aboutPrefs .uiCheckField {
   align-items: center;
 }

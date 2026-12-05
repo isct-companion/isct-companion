@@ -3,7 +3,7 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktopBridge } from "../platform/native";
 import { t } from "../i18n";
-import { Button, Modal, Stack, Text } from "./ui";
+import { Button, Modal, Stack, Text, Tooltip } from "./ui";
 
 export function SchoolOtpCodeButton({ disabled }: { disabled: boolean }) {
   const [opened, setOpened] = useState(false);
@@ -134,17 +134,18 @@ function CurrentCode() {
   return (
     <Stack gap="space-7">
       <div className="schoolOtpCode">
-        <button
-          type="button"
-          className="schoolOtpCodeDigits"
-          aria-label={`${otp}, ${t("settings.otp.copyCode")}`}
-          title={t("settings.otp.copyCode")}
-          data-trace-sensitive
-          onClick={() => void copy(visible.snapshot)}
-        >
-          <span>{otp.slice(0, half)}</span>
-          <span>{otp.slice(half)}</span>
-        </button>
+        <Tooltip label={t("settings.otp.copyCode")}>
+          <button
+            type="button"
+            className="schoolOtpCodeDigits"
+            aria-label={`${otp}, ${t("settings.otp.copyCode")}`}
+            data-trace-sensitive
+            onClick={() => void copy(visible.snapshot)}
+          >
+            <span>{otp.slice(0, half)}</span>
+            <span>{otp.slice(half)}</span>
+          </button>
+        </Tooltip>
         <OtpCountdown
           key={expiresAt}
           expiresAt={expiresAt}

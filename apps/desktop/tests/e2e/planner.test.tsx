@@ -911,7 +911,7 @@ describe("course eligibility", () => {
     await typeInto(input, "graph");
 
     const selected = await required(
-      () => host.querySelector<HTMLInputElement>(`#finder-${eligible.id}`),
+      () => host.querySelector<HTMLButtonElement>(`#finder-${eligible.id}`),
       "the row checkbox",
     );
     await click(selected);
@@ -930,7 +930,7 @@ describe("course eligibility", () => {
     expect(host.querySelector(".finderRow .finderAdd")?.textContent).toBe(
       "Add",
     );
-    expect(selected.checked).toBe(true);
+    expect(selected.getAttribute("aria-checked")).toBe("true");
     expect(host.querySelector(".finderFoot")?.textContent).toContain(
       "1 selected",
     );
@@ -965,7 +965,7 @@ describe("course eligibility", () => {
     await typeInto(input, "graph");
 
     const checkbox = await required(
-      () => host.querySelector<HTMLInputElement>(`#finder-${eligible.id}`),
+      () => host.querySelector<HTMLButtonElement>(`#finder-${eligible.id}`),
       "the row checkbox",
     );
     const add = await required(
@@ -1368,11 +1368,17 @@ describe("the year and quarter picker", () => {
     );
     expect(expanded.textContent).toBe("2026");
 
-    // Hovering a year opens it but must not select a quarter.
+    // Hovering a year leaves the toolbar as it is; clicking opens the year
+    // but must not select a quarter.
     const past = host.querySelectorAll<HTMLElement>(".yearQuarterGroup")[0];
     const hover = new Event("pointerover", { bubbles: true });
     Object.defineProperty(hover, "pointerType", { value: "mouse" });
     await act(async () => past.dispatchEvent(hover));
+    expect(
+      host.querySelector(".yearQuarterGroup.expanded .yearQuarterYear")
+        ?.textContent,
+    ).toBe("2026");
+    await click(past.querySelector<HTMLButtonElement>(".yearQuarterYear")!);
 
     expect(host.querySelectorAll(".yearQuarterGroup.expanded")).toHaveLength(1);
     expect(

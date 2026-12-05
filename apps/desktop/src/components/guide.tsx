@@ -221,7 +221,7 @@ export function WelcomeSheet({
           }}
         >
           <b>{t("guide.useWithClaudeCodexOr")}</b>
-          <span>{t("guide.connectAnAIAssistantOver")} →</span>
+          <span>{t("guide.connectAnAIAssistantOver")} ›</span>
         </button>
         {noticeNeeded && <DataNoticeLine />}
         <Group justify="flex-end" gap="space-4">

@@ -157,6 +157,18 @@ export const SETTING_ENTRIES: SettingEntry[] = [
   },
   {
     section: "notifications",
+    id: "exams",
+    title: "settings.notification.examReminders",
+    terms: "exam test 試験 考试 提醒 リマインダー",
+  },
+  {
+    section: "notifications",
+    id: "exam-lead",
+    title: "settings.main.remindMe",
+    terms: "exam minutes hours days before lead time 試験 分前 考试 提前",
+  },
+  {
+    section: "notifications",
     id: "assignments",
     title: "settings.notification.assignmentReminders",
     terms: "deadline due 課題 締切",
@@ -166,6 +178,27 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     id: "assignment-lead",
     title: "settings.notification.assignmentReminderTimes",
     terms: "deadline minutes hours days before 提前 作业 提醒 締切",
+  },
+  {
+    section: "notifications",
+    id: "test-notification",
+    title: "settings.main.testNotification",
+    terms: "test send banner try テスト 通知 测试 通知",
+  },
+  {
+    section: "notifications",
+    id: "close-window",
+    title: "settings.appearance.closeWindow.title",
+    terms:
+      "close quit tray dock background keep running 关闭 退出 托盘 後台 閉じる 終了 トレイ",
+    // Only the macOS and Windows shells keep running after the window closes.
+    available: () => nativeOs() === "macos" || nativeOs() === "windows",
+  },
+  {
+    section: "study",
+    id: "quizzes",
+    title: "settings.main.countQuizzesAsExams",
+    terms: "quiz quizzes exams upcoming 小テスト 試験 小测验 考试",
   },
   {
     section: "calendar",
@@ -214,14 +247,6 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     id: "text-size",
     title: "common.textSize",
     terms: "font zoom 文字",
-  },
-  {
-    section: "appearance",
-    id: "close-window",
-    title: "settings.appearance.closeWindow.title",
-    terms: "close quit tray dock background 关闭 退出 托盘 閉じる 終了 トレイ",
-    // Only the macOS and Windows shells keep running after the window closes.
-    available: () => nativeOs() === "macos" || nativeOs() === "windows",
   },
   {
     section: "appearance",

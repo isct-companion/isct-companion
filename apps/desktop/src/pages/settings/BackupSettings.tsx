@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ErrorBanner,
+  FileButton,
   Pagination,
   UiButton,
   UiInput,
@@ -378,19 +379,18 @@ export function BackupSettings({
             >
               {t("settings.backup.export")}
             </UiButton>
-            <label className="button small">
-              {t("settings.backup.import")}
-              <input
-                hidden
-                type="file"
-                accept="application/json,.json"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) void importFile(file);
-                }}
-              />
-            </label>
+            <FileButton
+              accept="application/json,.json"
+              onChange={(file) => {
+                if (file) void importFile(file);
+              }}
+            >
+              {(props) => (
+                <UiButton {...props} className="button small">
+                  {t("settings.backup.import")}
+                </UiButton>
+              )}
+            </FileButton>
           </div>
         </Row>
       </SettingsGroup>
@@ -470,6 +470,13 @@ function DriveCredentialSync({
     });
   const turnOff = () =>
     run("settings.backup.couldNotDisableCredentialSync", async () => {
+      if (
+        !(await confirmAction(
+          t("settings.backup.turnOffCredentialSyncConfirm"),
+          t("settings.backup.turnOff"),
+        ))
+      )
+        return;
       await desktopBridge!.clearCloudCredentialSyncPassword();
       reset();
       setConfigured(false);
@@ -554,6 +561,16 @@ function DriveCredentialSync({
                   }
                 />
               )}
+              {/* Cancel left, the primary action right. */}
+              {editing && (
+                <UiButton
+                  className="textButton"
+                  disabled={busy}
+                  onClick={reset}
+                >
+                  {t("common.cancel")}
+                </UiButton>
+              )}
               <UiButton
                 type="submit"
                 className="button small primary"
@@ -567,15 +584,6 @@ function DriveCredentialSync({
                       : "settings.backup.turnOn",
                 )}
               </UiButton>
-              {editing && (
-                <UiButton
-                  className="textButton"
-                  disabled={busy}
-                  onClick={reset}
-                >
-                  {t("common.cancel")}
-                </UiButton>
-              )}
             </>
           )}
           {!showFields && backupExists !== null && !configured && (

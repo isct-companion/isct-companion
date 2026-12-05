@@ -8,7 +8,15 @@ import {
 } from "lucide-react";
 import type { ComponentProps } from "react";
 import { TitleRow } from "../../components/TitleRow";
-import { ErrorBanner, Switch, UiButton } from "../../components/ui";
+import {
+  ErrorBanner,
+  InfoTip,
+  Switch,
+  Tooltip,
+  UiButton,
+} from "../../components/ui";
+import { ExternalCue } from "../../components/ExternalLink";
+import { openExternalUrl } from "../../platform/external-url";
 import { GuideTip, useResetGuide } from "../../components/guide";
 import { desktopBridge } from "../../platform/native";
 import { lastInstallText } from "../../lib/app-update-text";
@@ -25,23 +33,29 @@ const LICENSE = `${REPOSITORY}/blob/main/LICENSE`;
 const SPONSOR = "https://isctcomp.app/sponsor/";
 
 /** Opens `url` in the system browser. */
-const browse = (url: string) => () => void desktopBridge?.openExternal(url);
+const browse = (url: string) => () =>
+  void openExternalUrl(url).catch(() => undefined);
 
-/** A chip that opens a page in the system browser. */
+/** A chip that opens a page, marked when that page is in the system browser. */
 function LinkChip({
   id,
   label,
   icon: Icon,
+  external,
   ...props
 }: ComponentProps<typeof UiButton> & {
   id: string;
   label: string;
   icon: LucideIcon;
+  external?: boolean;
 }) {
   return (
     <UiButton {...props} className="aboutLink" data-setting={id}>
       <Icon aria-hidden strokeWidth={1.9} />
-      <span>{label}</span>
+      <span>
+        {label}
+        {external && <ExternalCue />}
+      </span>
     </UiButton>
   );
 }
@@ -109,7 +123,9 @@ export function About({
                       onClick={() => {
                         if (status.signedUpdates) void check(true, true);
                         else
-                          void desktopBridge?.openExternal(status.releaseUrl);
+                          void openExternalUrl(status.releaseUrl).catch(
+                            () => undefined,
+                          );
                       }}
                     >
                       {t(
@@ -117,6 +133,7 @@ export function About({
                           ? "settings.about.downloadUpdate"
                           : "settings.about.downloadFromReleases",
                       )}
+                      {!status.signedUpdates && <ExternalCue />}
                     </UiButton>
                   ) : status?.phase === "ready" ? (
                     <UiButton
@@ -176,8 +193,8 @@ export function About({
               )}
               {desktopBridge?.checkAppUpdate && (
                 <span
+                  className="aboutPref"
                   data-setting="automatic-updates"
-                  title={t("settings.about.downloadInTheBackgroundAnd")}
                 >
                   <Switch
                     className="settingSwitch"
@@ -191,6 +208,9 @@ export function About({
                       })
                     }
                   />
+                  <InfoTip label={t("settings.about.automaticUpdates")}>
+                    {t("settings.about.downloadInTheBackgroundAnd")}
+                  </InfoTip>
                 </span>
               )}
               <UiButton
@@ -220,25 +240,30 @@ export function About({
                 id="website"
                 label={t("about.website")}
                 icon={Globe}
+                external
                 onClick={browse(WEBSITE)}
               />
               <LinkChip
                 id="github"
                 label="GitHub"
                 icon={GitBranch}
+                external
                 onClick={browse(REPOSITORY)}
               />
-              <LinkChip
-                id="license"
-                label="GPL-3.0"
-                title={t("about.license")}
-                icon={Scale}
-                onClick={browse(LICENSE)}
-              />
+              <Tooltip label={t("about.license")} side="top">
+                <LinkChip
+                  id="license"
+                  label="GPL-3.0"
+                  icon={Scale}
+                  external
+                  onClick={browse(LICENSE)}
+                />
+              </Tooltip>
               <LinkChip
                 id="sponsor"
                 label={t("about.sponsor")}
                 icon={Heart}
+                external
                 onClick={browse(SPONSOR)}
               />
               <GuideTip id="feedback" text="guide.feedbackHint" position="top">

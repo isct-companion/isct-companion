@@ -11,6 +11,7 @@ import { useSync } from "../../store/sync";
 import { runsFor } from "../../platform/sync";
 import { labelText } from "../../lib/sync-text";
 import { notify as appNotify } from "../../components/notifications/notify";
+import { confirmAction } from "../../components/confirm";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { t, type MessageKey } from "../../i18n";
 import type { CalendarException, Workspace } from "../../lib/model";
@@ -183,8 +184,18 @@ export function AcademicCalendarSettings({
       appNotify.error(error);
     }
   };
-  const remove = async (exception: EditedRow) => {
-    if (readOnly) return;
+  const remove = async (exception: EditedRow, revertsChange: boolean) => {
+    if (readOnly || !editing) return;
+    const { date, label } = editing.draft;
+    const confirmed = await confirmAction(
+      revertsChange
+        ? t("settings.academicCalendar.useOfficialConfirm", { date })
+        : t("settings.academicCalendar.deleteDayConfirm", { date, label }),
+      revertsChange
+        ? t("settings.academicCalendar.useOfficial")
+        : t("common.delete"),
+    );
+    if (!confirmed) return;
     try {
       await mutate({ kind: "deleteCalendarException", exception });
       setEditing(null);
@@ -307,7 +318,9 @@ export function AcademicCalendarSettings({
           <UiButton
             className="textButton"
             type="button"
-            onClick={() => remove(editing.row!)}
+            onClick={() =>
+              void remove(editing.row!, editingException.origin === "changed")
+            }
           >
             {editingException.origin === "changed"
               ? t("settings.academicCalendar.useOfficial")

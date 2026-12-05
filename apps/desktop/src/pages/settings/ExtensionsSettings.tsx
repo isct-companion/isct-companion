@@ -1,6 +1,5 @@
-import { Badge } from "../../components/ui";
 import { t } from "../../i18n";
-import { UiButton, UiTextarea } from "../../components/ui";
+import { Switch, UiTextarea } from "../../components/ui";
 import { desktopBridge } from "../../platform/native";
 import { customizationNames, type CustomizationSite } from "../../lib/school-sites";
 import type { Workspace } from "../../lib/model";
@@ -28,31 +27,25 @@ export function ExtensionsSettings({
             <details className="siteEditor" key={site}>
               <summary>
                 <b>{t(customizationNames[site])}</b>
-                <Badge variant="light" color={enabled ? "green" : "gray"}>
-                  {t(enabled ? "settings.extensions.on" : "settings.main.off")}
-                </Badge>
-                <UiButton
-                  className="button small"
+                {/* An interactive control inside <summary> does not fold the
+                    row, so the switch needs no preventDefault (which would
+                    also cancel Radix's own toggle). */}
+                <Switch
+                  aria-label={t(customizationNames[site])}
                   disabled={!desktopBridge}
-                  onClick={(event) => {
-                    event.preventDefault();
+                  checked={enabled}
+                  onCheckedChange={(next) =>
                     update((draft) => {
                       draft.settings.siteConsents ??= {
                         portal: false,
                         lms: false,
                         syllabus: false,
                       };
-                      draft.settings.siteConsents[site] = !enabled;
+                      draft.settings.siteConsents[site] = next;
                       return draft;
-                    });
-                  }}
-                >
-                  {t(
-                    enabled
-                      ? "settings.extensions.disable"
-                      : "settings.extensions.enable",
-                  )}
-                </UiButton>
+                    })
+                  }
+                />
               </summary>
               <div className="siteEditorBody">
                 <label>

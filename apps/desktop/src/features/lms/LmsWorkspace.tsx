@@ -53,6 +53,7 @@ import {
 } from "./useOutlineReading";
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
+import { Tooltip } from "../../components/ui";
 
 const FilePopover = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePopover })),
@@ -597,16 +598,17 @@ export function LmsWorkspaceBody({
               {items.length > 0 && <small>{items.length}</small>}
             </button>
           </h3>
-          <button
-            type="button"
-            className="lmsAddNote"
-            disabled={creatingNote}
-            aria-label={`${t("lms.newNote")} · ${section.title}`}
-            title={t("lms.newNote")}
-            onClick={() => void newNote(section)}
-          >
-            <LmsIcon name="plus" />
-          </button>
+          <Tooltip label={t("lms.newNote")}>
+            <button
+              type="button"
+              className="lmsAddNote"
+              disabled={creatingNote}
+              aria-label={`${t("lms.newNote")} · ${section.title}`}
+              onClick={() => void newNote(section)}
+            >
+              <LmsIcon name="plus" />
+            </button>
+          </Tooltip>
         </div>
         {isOpen && (
           <div id={`lms-panel-${section.id}`} className="lmsSectionBody">
@@ -827,23 +829,27 @@ export function LmsWorkspaceBody({
                   ref={rail}
                 >
                   {lessons.map((l, index) => {
+                    // The one-time tip fades; the tooltip keeps saying it.
                     const tick = (
-                      <button
-                        type="button"
+                      <Tooltip
                         key={l.id}
-                        className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === lessonId && paged ? " current" : ""}${pendingIn(l) ? " due" : ""}`}
-                        aria-current={
-                          l.id === lessonId && paged ? "step" : undefined
-                        }
-                        // The one-time tip fades; the tooltip keeps saying it.
-                        title={`${l.title}\n${t("lms.doubleClickALessonNumber")}`}
-                        onClick={() => goLesson(l.id)}
-                        onDoubleClick={() => markThisClass(l.id)}
+                        label={`${l.title}\n${t("lms.doubleClickALessonNumber")}`}
+                        side="right"
                       >
-                        <span className="lmsRailLabel" data-label={l.label}>
-                          <span>{l.label}</span>
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === lessonId && paged ? " current" : ""}${pendingIn(l) ? " due" : ""}`}
+                          aria-current={
+                            l.id === lessonId && paged ? "step" : undefined
+                          }
+                          onClick={() => goLesson(l.id)}
+                          onDoubleClick={() => markThisClass(l.id)}
+                        >
+                          <span className="lmsRailLabel" data-label={l.label}>
+                            <span>{l.label}</span>
+                          </span>
+                        </button>
+                      </Tooltip>
                     );
                     // The tip points at the lesson the course is at, the
                     // tick most worth double-clicking.

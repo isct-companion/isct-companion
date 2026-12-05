@@ -2,7 +2,7 @@ import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { useEffect, useRef, type ReactNode } from "react";
 import { t } from "../../i18n";
-import { useReveal } from "../../components/ui";
+import { ErrorBanner, useReveal } from "../../components/ui";
 import { type PersonalEvent, type Workspace } from "../../lib/model";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
@@ -45,7 +45,8 @@ export function Today({
     context?: { date: string; startTime: string; endTime: string },
   ) => void;
   openExam?: (key: string, term: string) => void;
-  openEvent: (event: PersonalEvent) => void;
+  /** Absent when the workspace is read-only. */
+  openEvent?: (event: PersonalEvent) => void;
   openTask: (assignmentId: string) => void;
   /** Lecture Desk's full assignment archive. */
   openAssignments?: () => void;
@@ -70,6 +71,9 @@ export function Today({
   const viewDate = new Date(`${todayIso}T12:00:00+09:00`);
   const importantDates = (agenda?.importantDates ?? []) as ImportantDateView[];
   const scheduleLoading = dashboard.pending && !agenda;
+  // A failed read with nothing cached is not an empty day: say so and offer
+  // a retry instead of "nothing today".
+  const failed = !agenda && !dashboard.pending && dashboard.error;
   const reveal = useReveal(scheduleLoading);
   const tasks = agenda?.tasks;
   const tasksLoading = dashboard.pending && !tasks;
@@ -128,28 +132,36 @@ export function Today({
             />
           </section>
         )}
-        <TodayAgenda
-          data={data}
-          rows={agenda?.rows}
-          nextClass={agenda?.nextClass}
-          todayIso={todayIso}
-          scheduleLoading={scheduleLoading}
-          scheduleReveal={reveal}
-          selection={selection}
-          open={open}
-          openExam={openExam}
-          openEvent={openEvent}
-        />
-        <TodayAssignments
-          data={data}
-          taskView={tasks}
-          tasksLoading={tasksLoading}
-          tasksReveal={tasksReveal}
-          selection={selection}
-          openTask={openTask}
-          hideAssignment={hideAssignment}
-          openAssignments={openAssignments}
-        />
+        {failed ? (
+          <ErrorBanner onRetry={dashboard.retry} title={failed}>
+            {t("today.scheduleLoadFailed")}
+          </ErrorBanner>
+        ) : (
+          <>
+            <TodayAgenda
+              data={data}
+              rows={agenda?.rows}
+              nextClass={agenda?.nextClass}
+              todayIso={todayIso}
+              scheduleLoading={scheduleLoading}
+              scheduleReveal={reveal}
+              selection={selection}
+              open={open}
+              openExam={openExam}
+              openEvent={openEvent}
+            />
+            <TodayAssignments
+              data={data}
+              taskView={tasks}
+              tasksLoading={tasksLoading}
+              tasksReveal={tasksReveal}
+              selection={selection}
+              openTask={openTask}
+              hideAssignment={hideAssignment}
+              openAssignments={openAssignments}
+            />
+          </>
+        )}
       </div>
     </div>
   );

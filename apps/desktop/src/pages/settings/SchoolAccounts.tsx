@@ -529,6 +529,7 @@ function Account({
       !(await confirmAction(
         t("settings.schoolAccounts.copyTheSavedMatrixAs"),
         t("settings.schoolAccounts.copy"),
+        { danger: false },
       ))
     )
       return;

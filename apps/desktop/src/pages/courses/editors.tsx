@@ -123,6 +123,7 @@ function EditorDrawer({
   onClose,
   onSubmit,
   narrow = false,
+  danger,
   children,
 }: {
   title: string;
@@ -132,6 +133,8 @@ function EditorDrawer({
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
   narrow?: boolean;
+  /** Deleting, kept apart under the form's own actions. */
+  danger?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -158,6 +161,9 @@ function EditorDrawer({
         onSubmit={onSubmit}
         aria-busy={busy}
       >
+        {children}
+        {/* Cancel and Save close the form at its bottom right, as in every
+            other dialog; the form scrolls above them. */}
         <Group className="sheetActions" justify="flex-end" py="space-5">
           <UiButton
             type="button"
@@ -175,7 +181,7 @@ function EditorDrawer({
             {t("common.save")}
           </UiButton>
         </Group>
-        {children}
+        {danger}
       </form>
     </Drawer>
   );
@@ -252,6 +258,47 @@ export function CourseEditor({
       busy={submission.busy}
       onClose={onClose}
       onSubmit={submit}
+      danger={
+        course && onDelete && (
+          <footer className="sheetDangerZone">
+            <div>
+              <b>
+                {t(
+                  deletingPlan
+                    ? "courses.removeCoursePlan"
+                    : "courses.deleteCourse",
+                )}
+              </b>
+              {!deletingPlan && (
+                <span>{t("courses.removeThisLocalCourseAnd")}</span>
+              )}
+            </div>
+            <UiButton
+              type="button"
+              className="button danger"
+              disabled={submission.busy}
+              onClick={async () => {
+                if (
+                  await confirmAction(
+                    t(
+                      deletingPlan
+                        ? "courses.removeCoursePlanTitle"
+                        : "courses.deleteTitleThisCannotBe",
+                      {
+                        title: course.title,
+                      },
+                    ),
+                    t(deletingPlan ? "common.remove" : "common.delete"),
+                  )
+                )
+                  void submission.run(onDelete);
+              }}
+            >
+              {t(deletingPlan ? "common.remove" : "common.delete")}
+            </UiButton>
+          </footer>
+        )
+      }
     >
       <div className="sheetBody courseEditBody">
         <section className="sheetCol">
@@ -458,45 +505,6 @@ export function CourseEditor({
           )}
         </section>
       </div>
-      {course && onDelete && (
-        <footer className="sheetDangerZone">
-          <div>
-            <b>
-              {t(
-                deletingPlan
-                  ? "courses.removeCoursePlan"
-                  : "courses.deleteCourse",
-              )}
-            </b>
-            {!deletingPlan && (
-              <span>{t("courses.removeThisLocalCourseAnd")}</span>
-            )}
-          </div>
-          <UiButton
-            type="button"
-            className="button danger"
-            disabled={submission.busy}
-            onClick={async () => {
-              if (
-                await confirmAction(
-                  t(
-                    deletingPlan
-                      ? "courses.removeCoursePlanTitle"
-                      : "courses.deleteTitleThisCannotBe",
-                    {
-                      title: course.title,
-                    },
-                  ),
-                  t(deletingPlan ? "common.remove" : "common.delete"),
-                )
-              )
-                void submission.run(onDelete);
-            }}
-          >
-            {t(deletingPlan ? "common.remove" : "common.delete")}
-          </UiButton>
-        </footer>
-      )}
     </EditorDrawer>
   );
 }
@@ -547,6 +555,32 @@ export function EventEditor({
       onClose={onClose}
       onSubmit={submit}
       narrow
+      danger={
+        event && onDelete && (
+          <footer className="sheetDangerZone">
+            <div>
+              <b>{t("courses.deleteEvent")}</b>
+              <span>{t("courses.removeThisEventFromYour")}</span>
+            </div>
+            <UiButton
+              type="button"
+              className="button danger"
+              disabled={submission.busy}
+              onClick={async () => {
+                if (
+                  await confirmAction(
+                    t("courses.deleteTitle", { title: event.title }),
+                    t("common.delete"),
+                  )
+                )
+                  void submission.run(onDelete);
+              }}
+            >
+              {t("common.delete")}
+            </UiButton>
+          </footer>
+        )
+      }
     >
       <div className="sheetBody single">
         <label className="field wide">
@@ -627,30 +661,6 @@ export function EventEditor({
           </p>
         )}
       </div>
-      {event && onDelete && (
-        <footer className="sheetDangerZone">
-          <div>
-            <b>{t("courses.deleteEvent")}</b>
-            <span>{t("courses.removeThisEventFromYour")}</span>
-          </div>
-          <UiButton
-            type="button"
-            className="button danger"
-            disabled={submission.busy}
-            onClick={async () => {
-              if (
-                await confirmAction(
-                  t("courses.deleteTitle", { title: event.title }),
-                  t("common.delete"),
-                )
-              )
-                void submission.run(onDelete);
-            }}
-          >
-            {t("common.delete")}
-          </UiButton>
-        </footer>
-      )}
     </EditorDrawer>
   );
 }

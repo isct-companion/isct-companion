@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import { useSurfaceBlocked } from "./ui/modal-state";
 import { useUndoAvailable } from "./notifications/notifications";
 
-/** One button of a dialog; the last one is the primary action unless styled. */
+/** One button of a dialog; the last one is the primary action unless styled.
+ * A subtle choice before it is a quiet way out, in gray. */
 export type Choice<T extends string> = {
   id: T;
   label: string;
@@ -26,6 +27,7 @@ export type NoticeDialog = {
   choices: Choice<string>[];
   announcementId?: string;
   closeOnClickOutside?: boolean;
+  closeOnEscape?: boolean;
   onChoice: (choice: string | null) => void;
 };
 const useConfirmations = create<{ queue: Confirmation[] }>(() => ({
@@ -44,7 +46,7 @@ export function confirmAction(
   return chooseAction(
     message,
     [
-      { id: "cancel", label: t("common.cancel") },
+      { id: "cancel", label: t("common.cancel"), variant: "subtle" },
       { id: "confirm", label: confirmLabel, danger },
     ],
     { title },
@@ -129,6 +131,7 @@ export function ConfirmDialogs({
       opened
       onClose={() => finish(null)}
       closeOnClickOutside={open?.closeOnClickOutside}
+      closeOnEscape={open?.closeOnEscape}
       title={shown.title}
       withCloseButton={false}
       centered
@@ -148,7 +151,13 @@ export function ConfirmDialogs({
               variant={
                 choice.variant ?? (index === last ? undefined : "default")
               }
-              color={choice.danger ? "red" : undefined}
+              color={
+                choice.danger
+                  ? "red"
+                  : index < last && choice.variant === "subtle"
+                    ? "gray"
+                    : undefined
+              }
               onClick={() => finish(choice.id)}
             >
               {choice.label}

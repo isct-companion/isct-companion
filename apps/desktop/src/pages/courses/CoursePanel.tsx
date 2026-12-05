@@ -1,4 +1,4 @@
-import { Button, Paper } from "../../components/ui";
+import { Button, Paper, Tooltip } from "../../components/ui";
 import type { ReactNode } from "react";
 import { useEventListener } from "usehooks-ts";
 import { openExternalUrl } from "../../platform/external-url";
@@ -91,15 +91,16 @@ function OfficialLink({
       <button type="button" onClick={() => openWeb(url)}>
         {label}
       </button>
-      <button
-        type="button"
-        className="officialOutside"
-        title={t("common.openInBrowser")}
-        aria-label={t("common.openInBrowser")}
-        onClick={() => void openExternalUrl(url).catch(() => undefined)}
-      >
-        ↗
-      </button>
+      <Tooltip label={t("common.openInBrowser")}>
+        <button
+          type="button"
+          className="officialOutside"
+          aria-label={t("common.openInBrowser")}
+          onClick={() => void openExternalUrl(url).catch(() => undefined)}
+        >
+          ↗
+        </button>
+      </Tooltip>
     </span>
   );
 }

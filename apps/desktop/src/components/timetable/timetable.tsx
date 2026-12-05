@@ -305,6 +305,8 @@ export function WeekTimetable({
                 snapped ? times : (periodsLabel(block.periods) ?? times),
                 block.room,
                 roomNotice,
+                block.sourceChanged &&
+                  t("exam.thePublishedTimetableChangedAfter"),
               ]
                 .filter(Boolean)
                 .join(" · ");
@@ -365,12 +367,9 @@ export function WeekTimetable({
                         {t(block.quiz ? "common.quiz" : "common.exam")}
                       </span>
                       {block.sourceChanged && (
-                        <span
-                          className="ttSourceChanged"
-                          title={t("exam.thePublishedTimetableChangedAfter")}
-                        >
-                          !
-                        </span>
+                        // The block's own title explains the mark: one hint
+                        // per block, none nested inside it.
+                        <span className="ttSourceChanged">!</span>
                       )}
                       {compactNotice && (
                         <MapPin className="ttRoomNotice" aria-hidden />
@@ -390,11 +389,7 @@ export function WeekTimetable({
                     block.room && <small className="ttRoom">{block.room}</small>
                   )}
                   {roomNotice && !compactNotice && (
-                    <Tag
-                      tone="warn"
-                      className="ttRoom ttRoomElsewhere"
-                      title={roomNotice}
-                    >
+                    <Tag tone="warn" className="ttRoom ttRoomElsewhere">
                       {block.room}
                     </Tag>
                   )}

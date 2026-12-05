@@ -32,6 +32,7 @@ import {
   type WorkspaceOverview,
 } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
+import { confirmAction } from "../../components/confirm";
 import { withRecords } from "../../platform/records";
 
 /**
@@ -243,12 +244,19 @@ function CoursesBody({
           {academic}
           {removable && canEdit && (
             <UiButton
-              className="button"
-              onClick={() =>
-                void mutate({ kind: "removeTerm", termId: term }).catch(
-                  () => undefined,
-                )
-              }
+              className="button danger"
+              onClick={async () => {
+                const confirmed = await confirmAction(
+                  t("courses.removeEmptyQuarterConfirm", {
+                    term: term.replace("-", " "),
+                  }),
+                  t("common.remove"),
+                );
+                if (confirmed)
+                  await mutate({ kind: "removeTerm", termId: term }).catch(
+                    () => undefined,
+                  );
+              }}
             >
               {t("courses.removeEmptyQuarter")}
             </UiButton>

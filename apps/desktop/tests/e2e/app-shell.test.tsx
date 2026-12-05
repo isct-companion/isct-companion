@@ -1515,8 +1515,9 @@ describe("workspace column sizing", () => {
           expect(toggle().getAttribute("aria-expanded")).toBe("false"),
         );
         expect(list.hasAttribute("inert")).toBe(true);
-        const rail = app.host.querySelector<HTMLButtonElement>(
-          '.rail button[title^="Lectures"]',
+        const rail = buttonByText(
+          app.host.querySelector(".rail")!,
+          "Lectures",
         )!;
         // Hovering Lectures in the rail floats the folded list out, usable.
         await act(async () =>

@@ -103,13 +103,15 @@
 .moreOptions > summary::-webkit-details-marker {
   display: none;
 }
-.moreOptions > summary::before {
+.moreOptions > summary::before,
+.siteEditor > summary::before {
   content: "›";
   display: inline-block;
   width: 14px;
   transition: transform var(--motion-duration-fast) var(--motion-easing-standard);
 }
-.moreOptions[open] > summary::before {
+.moreOptions[open] > summary::before,
+.siteEditor[open] > summary::before {
   transform: rotate(90deg);
 }
 .settingFlash {

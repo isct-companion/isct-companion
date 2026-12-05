@@ -1,5 +1,5 @@
 import { Button, Select, TextInput } from "../ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSubmissionGuard } from "../use-submission-guard";
 import type { ExamAssociation, ExamView } from "../../generated/persistence";
 import { useScheduleQuery } from "../../platform/core-query";
@@ -12,9 +12,10 @@ import "./exams.css";
 const timeRange = (start: string | null, end: string | null) =>
   start && end ? `${start}–${end}` : t("exam.timeNotAnnounced");
 
-/** All exam surfaces use the same editor. The course link applies at once;
- * the schedule form saves only what differs from the published exam, so later
- * source corrections still reach every field the user left alone. */
+/** All exam surfaces use the same editor. One Save applies the course link
+ * and the schedule form together; the form saves only what differs from the
+ * published exam, so later source corrections still reach every field the
+ * user left alone. */
 export function ExamEditor({
   exam,
   onSaved,
@@ -26,13 +27,21 @@ export function ExamEditor({
 }) {
   const { busy: saving, error, run: submit } = useSubmissionGuard();
   const [saved, setSaved] = useState(false);
+  // The course chosen but not saved yet; undefined keeps the saved link.
+  const [pendingCourse, setPendingCourse] = useState<string>();
+  useEffect(() => {
+    setPendingCourse(undefined);
+    setSaved(false);
+  }, [exam.key]);
   // A session marked on the calendar is its own course's; it has no link.
   const published = exam.origin === "published";
+  const courseId = pendingCourse ?? exam.courseId ?? "";
+  const linkChanged = published && courseId !== (exam.courseId ?? "");
   const association = useScheduleQuery<ExamAssociation>(
     {
       kind: "examAssociation",
       examKey: exam.key,
-      courseId: exam.courseId,
+      courseId: courseId || null,
     },
     published,
   );
@@ -61,6 +70,42 @@ export function ExamEditor({
       },
       onSaved,
     );
+  };
+  /** The one Save: the course link first, then the schedule fields when they
+   * differ from what is shown (an unchanged form would otherwise settle a
+   * published-timetable conflict as "keep mine"). */
+  const save = (values: FormData) => {
+    const field = (name: string) =>
+      String(values.get(name) ?? "").trim() || undefined;
+    const schedule = {
+      date: field("date"),
+      startTime: field("startTime"),
+      endTime: field("endTime"),
+      room: field("room"),
+    };
+    const fieldsChanged =
+      schedule.date !== (exam.date || undefined) ||
+      schedule.startTime !== (exam.startTime || undefined) ||
+      schedule.endTime !== (exam.endTime || undefined) ||
+      schedule.room !== (exam.room || undefined);
+    if (!linkChanged) return edit(values);
+    setSaved(false);
+    void submit(async () => {
+      await workspaceActions.mutate({
+        kind: "linkExam",
+        examKey: exam.key,
+        courseId: courseId || undefined,
+      });
+      setPendingCourse(undefined);
+      if (fieldsChanged)
+        await workspaceActions.mutate({
+          kind: "editExam",
+          examKey: exam.key,
+          ...schedule,
+        });
+      setSaved(true);
+      onSaved?.();
+    });
   };
   /** Saves these values; Core records today's published facts beside them. */
   const settle = (values: {
@@ -99,7 +144,7 @@ export function ExamEditor({
   const sourceHint = (changed: boolean, value: string) =>
     changed ? t("exam.sourceValue", { value: value || "—" }) : undefined;
   const conflicts =
-    published && exam.courseId ? (association.value?.conflicts ?? []) : [];
+    published && courseId ? (association.value?.conflicts ?? []) : [];
   const facts = (value: {
     date: string;
     startTime: string | null;
@@ -153,14 +198,11 @@ export function ExamEditor({
       {published && (
         <Select
           label={t("exam.linkedCourse")}
-          value={exam.courseId ?? ""}
-          onChange={(value) =>
-            void run({
-              kind: "linkExam",
-              examKey: exam.key,
-              courseId: value || undefined,
-            })
-          }
+          value={courseId}
+          onChange={(value) => {
+            setSaved(false);
+            setPendingCourse(value);
+          }}
           description={
             exam.autoLinked ? t("exam.matchedByCourseCode") : undefined
           }
@@ -193,9 +235,10 @@ export function ExamEditor({
           exam.endTime,
           exam.room,
         ].join("|")}
+        onChange={() => setSaved(false)}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!saving) edit(new FormData(event.currentTarget));
+          if (!saving) save(new FormData(event.currentTarget));
         }}
       >
         <p>{t("exam.fieldsYouChangeStayYours")}</p>

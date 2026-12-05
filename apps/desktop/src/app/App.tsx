@@ -46,7 +46,12 @@ import {
   workspaceRoutes,
 } from "./routes";
 import { notify } from "../components/notifications/notify";
-import { UiButton } from "../components/ui";
+import {
+  ErrorBanner,
+  Tooltip,
+  TooltipProvider,
+  UiButton,
+} from "../components/ui";
 import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { desktopBridge } from "../platform/native";
@@ -415,15 +420,14 @@ export function WorkspaceApp() {
       // Wordless until the workspace and its language are in: the language
       // is a workspace setting, so any text here could be the wrong one.
       <div className="loading" aria-busy={!storeError && !overview.error}>
-        {storeError ?? overview.error}
         {(storeError || overview.error) && (
-          <UiButton
-            onClick={() =>
+          <ErrorBanner
+            onRetry={() =>
               storeError ? void workspaceStore.initialize() : overview.retry?.()
             }
           >
-            {t("common.retry")}
-          </UiButton>
+            {storeError ?? overview.error}
+          </ErrorBanner>
         )}
       </div>
     );
@@ -613,9 +617,11 @@ export function WorkspaceApp() {
             announcements={announcements?.active}
             openExam={openExam}
             open={(courseId, _tab, context) => openLecture(courseId, context)}
-            openEvent={(event) =>
-              !readOnly &&
-              courseEditors.editEvent({ event, term: event.termId })
+            openEvent={
+              readOnly
+                ? undefined
+                : (event) =>
+                    courseEditors.editEvent({ event, term: event.termId })
             }
             openTask={(assignmentId) => {
               const assignment = data.assignments.find(
@@ -779,48 +785,60 @@ export function WorkspaceApp() {
       <aside className="rail">
         <nav aria-label={t("app.pages")}>
           {railPages.map((p) => (
-            <UiButton
-              className={page === p ? "active" : ""}
-              onClick={() => navigatePage(p)}
+            <Tooltip
               key={p}
-              onPointerEnter={
-                p === "lectures" ? () => setLectureRailHovered(true) : undefined
-              }
-              onPointerLeave={
-                p === "lectures"
-                  ? () => setLectureRailHovered(false)
-                  : undefined
-              }
-              onFocus={
-                p === "lectures" ? () => setLectureRailHovered(true) : undefined
-              }
-              onBlur={
-                p === "lectures"
-                  ? () => setLectureRailHovered(false)
-                  : undefined
-              }
-              title={`${navigation[p]} (${shortcutHint(p, nativeOs())})`}
+              side="right"
+              label={`${navigation[p]} (${shortcutHint(p, nativeOs())})`}
             >
-              {icons[p]}
-              <span>{navigation[p]}</span>
-            </UiButton>
+              <UiButton
+                className={page === p ? "active" : ""}
+                onClick={() => navigatePage(p)}
+                onPointerEnter={
+                  p === "lectures"
+                    ? () => setLectureRailHovered(true)
+                    : undefined
+                }
+                onPointerLeave={
+                  p === "lectures"
+                    ? () => setLectureRailHovered(false)
+                    : undefined
+                }
+                onFocus={
+                  p === "lectures"
+                    ? () => setLectureRailHovered(true)
+                    : undefined
+                }
+                onBlur={
+                  p === "lectures"
+                    ? () => setLectureRailHovered(false)
+                    : undefined
+                }
+              >
+                {icons[p]}
+                <span>{navigation[p]}</span>
+              </UiButton>
+            </Tooltip>
           ))}
         </nav>
         <div className="railUtilities">
           {(["settings", "about"] as const).map((p) => (
-            <UiButton
+            <Tooltip
               key={p}
-              className={`railUtility${page === p ? " active" : ""}`}
-              onClick={() => void navigate(pagePath(p))}
-              title={
+              side="right"
+              label={
                 shortcutHint(p, nativeOs())
                   ? `${navigation[p]} (${shortcutHint(p, nativeOs())})`
                   : navigation[p]
               }
             >
-              {icons[p]}
-              <span>{navigation[p]}</span>
-            </UiButton>
+              <UiButton
+                className={`railUtility${page === p ? " active" : ""}`}
+                onClick={() => void navigate(pagePath(p))}
+              >
+                {icons[p]}
+                <span>{navigation[p]}</span>
+              </UiButton>
+            </Tooltip>
           ))}
           <SchoolStatusDot
             scienceSession={scienceSession}
@@ -878,9 +896,9 @@ export default function App({
   // Router construction installs history listeners; reuse it through StrictMode renders.
   const [router] = useState(() => providedRouter ?? getDefaultRouter());
   return (
-    <>
+    <TooltipProvider>
       <Notifications />
       <RouterProvider router={router} />
-    </>
+    </TooltipProvider>
   );
 }

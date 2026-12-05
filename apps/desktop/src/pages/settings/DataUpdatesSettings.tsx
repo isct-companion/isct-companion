@@ -1,7 +1,7 @@
 import { formatDay } from "../../lib/civil-date";
 import { workspaceActions } from "../../store/workspace";
 import { notify as appNotify } from "../../components/notifications/notify";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
 import { runsFor } from "../../platform/sync";
@@ -21,6 +21,7 @@ import {
 } from "../../generated/persistence";
 import type { Platform } from "../../platform/capabilities";
 import { subscriptionRow, useSubscriptionViews } from "./subscription-status";
+import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
 
@@ -102,13 +103,10 @@ export function DataUpdatesSettings({
                 })
               : t("settings.dataUpdates.notCheckedYet")}
             {" · "}
-            <a
-              href="https://github.com/isct-companion/Isct-Data"
-              target="_blank"
-              rel="noreferrer"
-            >
+            <ExternalLink href="https://github.com/isct-companion/Isct-Data">
               isct-companion/Isct-Data
-            </a>
+              <ExternalCue />
+            </ExternalLink>
           </>
         }
       >
@@ -181,16 +179,47 @@ export function DataUpdatesSettings({
 /** Developer option: where each dataset reads its index from. */
 export function DataSourceUrls({ data }: { data: Workspace }) {
   const [urls, setUrls] = useState<Record<string, string>>({});
+  // Fields whose last Save was refused, so the reason shows beside them.
+  const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState(false);
   // Where each file was last read from is Core's freshness of its key.
   const views = useSubscriptionViews().value;
+  const current = (kind: Subscription["kind"]) => {
+    const row = subscriptionRow(data, kind);
+    return row?.url.startsWith("https://") ? row.url : PUBLIC_DATA_INDEX;
+  };
+  const changed = REFERENCE_KINDS.filter(
+    (kind) => urls[kind] !== undefined && urls[kind] !== current(kind),
+  );
+  // One explicit Save, as the academic profile above it: an address that
+  // is not https stays in its field with the reason instead of rolling back.
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    const refused = changed.filter(
+      (kind) => !urls[kind]!.startsWith("https://"),
+    );
+    setInvalid(new Set(refused));
+    if (refused.length || saving) return;
+    setSaving(true);
+    try {
+      for (const kind of changed)
+        await workspaceActions.mutate({
+          kind: "setSubscription",
+          subscriptionKind: kind,
+          url: urls[kind]!,
+        });
+      setUrls({});
+    } catch (error) {
+      appNotify.error(error);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
-    <>
+    <form onSubmit={(event) => void save(event)}>
       {REFERENCE_KINDS.map((kind) => {
-        const row = subscriptionRow(data, kind);
-        const current = row?.url.startsWith("https://")
-          ? row.url
-          : PUBLIC_DATA_INDEX;
-        const url = urls[kind] ?? current;
+        const url = urls[kind] ?? current(kind);
+        const refused = invalid.has(kind);
         return (
           <Fragment key={kind}>
             <label className="configField">
@@ -199,31 +228,53 @@ export function DataSourceUrls({ data }: { data: Workspace }) {
                 value={url}
                 type="url"
                 spellCheck={false}
-                onChange={(event) =>
-                  setUrls((prior) => ({ ...prior, [kind]: event.target.value }))
-                }
-                onBlur={() => {
-                  if (urls[kind] === undefined || url === row?.url) return;
-                  if (!url.startsWith("https://"))
-                    return setUrls((prior) => ({ ...prior, [kind]: current }));
-                  void workspaceActions
-                    .mutate({
-                      kind: "setSubscription",
-                      subscriptionKind: kind,
-                      url,
-                    })
-                    .catch(appNotify.error);
+                disabled={saving}
+                aria-invalid={refused || undefined}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setUrls((prior) => ({ ...prior, [kind]: next }));
+                  if (refused)
+                    setInvalid((prior) => {
+                      const rest = new Set(prior);
+                      rest.delete(kind);
+                      return rest;
+                    });
                 }}
               />
+              {refused && (
+                <small className="formError" role="alert">
+                  {t("settings.developer.useAnHttpsAddress")}
+                </small>
+              )}
               {views?.[kind]?.dataUrl && (
-                <a href={views[kind].dataUrl} target="_blank" rel="noreferrer">
+                <ExternalLink href={views[kind].dataUrl}>
                   {views[kind].dataUrl}
-                </a>
+                  <ExternalCue />
+                </ExternalLink>
               )}
             </label>
           </Fragment>
         );
       })}
-    </>
+      <div className="actions end">
+        <UiButton
+          className="textButton"
+          disabled={saving || !Object.keys(urls).length}
+          onClick={() => {
+            setUrls({});
+            setInvalid(new Set());
+          }}
+        >
+          {t("common.cancel")}
+        </UiButton>
+        <UiButton
+          type="submit"
+          className="button primary"
+          disabled={saving || !changed.length}
+        >
+          {t("common.save")}
+        </UiButton>
+      </div>
+    </form>
   );
 }

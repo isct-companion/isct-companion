@@ -1,8 +1,7 @@
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
-import { UiInput } from "../../components/ui";
+import { Tooltip, UiInput } from "../../components/ui";
 import { themePreviews } from "../../generated/design/theme-previews";
-import { nativeOs } from "../../platform/desktop-bridge";
 import {
   Choice,
   MoreOptions,
@@ -38,25 +37,25 @@ function ThemeSwatches({
       aria-label={t("settings.main.theme")}
     >
       {themes.map((theme) => (
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === theme.id}
-          aria-label={t(theme.title)}
-          title={t(theme.title)}
-          className="themeSwatch"
-          data-theme-value={theme.id}
-          key={theme.id}
-          style={
-            {
-              "--swatch-bg-light": themePreviews[theme.id].light.bg,
-              "--swatch-surface-light": themePreviews[theme.id].light.surface,
-              "--swatch-bg-dark": themePreviews[theme.id].dark.bg,
-              "--swatch-surface-dark": themePreviews[theme.id].dark.surface,
-            } as React.CSSProperties
-          }
-          onClick={() => onChange(theme.id)}
-        />
+        <Tooltip key={theme.id} label={t(theme.title)}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value === theme.id}
+            aria-label={t(theme.title)}
+            className="themeSwatch"
+            data-theme-value={theme.id}
+            style={
+              {
+                "--swatch-bg-light": themePreviews[theme.id].light.bg,
+                "--swatch-surface-light": themePreviews[theme.id].light.surface,
+                "--swatch-bg-dark": themePreviews[theme.id].dark.bg,
+                "--swatch-surface-dark": themePreviews[theme.id].dark.surface,
+              } as React.CSSProperties
+            }
+            onClick={() => onChange(theme.id)}
+          />
+        </Tooltip>
       ))}
     </div>
   );
@@ -74,9 +73,6 @@ export function AppearanceSettings({
       draft.settings[key] = value;
       return draft;
     });
-  // Only the macOS and Windows shells keep running after the window closes.
-  const os = nativeOs();
-  const closeOs = os === "macos" || os === "windows" ? os : undefined;
   return (
     <>
       <SettingsHeader title="settings.appearance.appearance" />
@@ -139,33 +135,6 @@ export function AppearanceSettings({
             onChange={(textSize) => set("textSize", textSize)}
           />
         </Row>
-        {closeOs && (
-          <Row
-            id="close-window"
-            group
-            title="settings.appearance.closeWindow.title"
-          >
-            <Choice
-              value={data.settings.closeWindow ?? "ask"}
-              options={[
-                {
-                  value: "ask",
-                  label: t("settings.appearance.closeWindow.ask"),
-                },
-                { value: "quit", label: t("common.quit") },
-                {
-                  value: "background",
-                  label: t(
-                    closeOs === "macos"
-                      ? "window.close.keepInDock"
-                      : "window.close.minimizeToTray",
-                  ),
-                },
-              ]}
-              onChange={(closeWindow) => set("closeWindow", closeWindow)}
-            />
-          </Row>
-        )}
         <Row
           id="bilingual"
           title="settings.appearance.showOneLanguageInBilingual"

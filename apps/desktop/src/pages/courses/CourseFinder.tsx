@@ -1,7 +1,7 @@
 import { errorText } from "../../lib/error-text";
 import { SearchX, Check, ChevronRight, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Paper, EmptyState, Skeleton } from "../../components/ui";
+import { Checkbox, Paper, EmptyState, Skeleton } from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { UiButton } from "../../components/ui";
@@ -659,14 +659,13 @@ export function CourseFinder({
                 }}
                 className={`finderRow${isPlaced ? " placed" : ""}${activeId === course.id ? " active" : ""}`}
               >
-                <input
-                  type="checkbox"
+                <Checkbox
                   id={`finder-${course.id}`}
                   aria-label={t("courses.select")}
                   checked={selected.has(course.id)}
                   disabled={isPlaced || blocked || readOnly}
                   title={blocked ? unavailableLabel(row) : undefined}
-                  onChange={() => toggle(row)}
+                  onCheckedChange={() => toggle(row)}
                 />
                 <button
                   type="button"
@@ -690,7 +689,7 @@ export function CourseFinder({
                           ? " ◎"
                           : rec.mark
                             ? " ○"
-                            : " 教務"}
+                            : ` ${t("syncStatus.source.kyomu")}`}
                       </i>
                     )}
                     {clash && <i className="clash">{t("courses.conflict")}</i>}

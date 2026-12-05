@@ -6,6 +6,7 @@ import {
   ErrorBanner,
   Skeleton,
   Tag,
+  Tooltip,
 } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { t } from "../../i18n";
@@ -45,24 +46,25 @@ export function LibraryList({
         : "examShare.removeDownload",
     );
     return (
-      <Button
-        variant="subtle"
-        color="gray"
-        size="compact-sm"
-        className="examRowTool"
-        aria-label={label}
-        title={label}
-        onClick={async () => {
-          if (!(await confirmAction(label, t("common.delete")))) return;
-          const answer = await call({ kind, id });
-          if (answer?.kind === "library") {
-            closeReader(id);
-            replace(answer.value);
-          }
-        }}
-      >
-        <Trash2 size={15} strokeWidth={1.75} aria-hidden />
-      </Button>
+      <Tooltip label={label}>
+        <Button
+          variant="subtle"
+          color="gray"
+          size="compact-sm"
+          className="examRowTool"
+          aria-label={label}
+          onClick={async () => {
+            if (!(await confirmAction(label, t("common.delete")))) return;
+            const answer = await call({ kind, id });
+            if (answer?.kind === "library") {
+              closeReader(id);
+              replace(answer.value);
+            }
+          }}
+        >
+          <Trash2 size={15} strokeWidth={1.75} aria-hidden />
+        </Button>
+      </Tooltip>
     );
   };
   const section = (

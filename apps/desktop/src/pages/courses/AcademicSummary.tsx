@@ -1,4 +1,10 @@
-import { Button, Paper, Popover, Text } from "../../components/ui";
+import {
+  Button,
+  DisclosureChevron,
+  Paper,
+  Popover,
+  Text,
+} from "../../components/ui";
 import { useState } from "react";
 import { SyncRing, progressLabel } from "../../components/PullRing";
 import type { PageProgress } from "../../platform/sync";
@@ -49,6 +55,7 @@ export function AcademicSummary({
         width={300}
         opened={opened}
         onChange={setOpened}
+        focusOnOpen
       >
         <Popover.Target>
           <Button
@@ -58,6 +65,7 @@ export function AcademicSummary({
             onClick={() => setOpened((value) => !value)}
           >
             {t("courses.details")}
+            <DisclosureChevron />
           </Button>
         </Popover.Target>
         <Popover.Dropdown style={{ padding: 0 }}>
@@ -92,7 +100,7 @@ export function AcademicSummary({
                 )}
                 {(!unavailable || all) && (
                   <table>
-                    <caption className="srOnly">
+                    <caption className="uiVisuallyHidden">
                       {t("courses.gradesFromWeb")}
                     </caption>
                     <thead>
@@ -141,7 +149,7 @@ export function AcademicSummary({
                   variant="subtle"
                   onClick={openOfficial}
                 >
-                  教務Web ↗
+                  {t("syncStatus.source.kyomu")} ›
                 </Button>
                 {refresh && (
                   <Button

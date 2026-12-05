@@ -1,6 +1,7 @@
 import type { SchoolSite } from "../../generated/persistence";
 import { openExternalUrl } from "../../platform/external-url";
 import {
+  AppWindow,
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -11,7 +12,8 @@ import {
   RotateCw,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { UiButton, UiInput } from "../../components/ui";
+import { Tooltip, UiButton, UiInput } from "../../components/ui";
+import { ExternalCue } from "../../components/ExternalLink";
 import { t } from "../../i18n";
 import type { SchoolWebEntry } from "../../platform/desktop-bridge";
 import { serviceTiers } from "./services";
@@ -292,8 +294,16 @@ function WebBody({
   };
 
   const targetUrl = shownUrl || currentUrl || official[site].url;
+  // Without the embedded view a school page opens in a school window of the
+  // app; otherwise "outside" is the system browser. The label says which.
+  const opensSchoolWindow = Boolean(
+    desktopBridge && schoolWebAvailable && !embedded,
+  );
+  const outsideLabel = t(
+    opensSchoolWindow ? "web.openInSchoolWindow" : "common.openInBrowser",
+  );
   const openOutside = () => {
-    if (desktopBridge && schoolWebAvailable && !embedded) {
+    if (opensSchoolWindow && desktopBridge) {
       const { css, js } = customization(site);
       void desktopBridge
         .openSchoolSite(site, css, js, undefined, surface, {
@@ -341,15 +351,16 @@ function WebBody({
         <form className="webToolbar" onSubmit={(event) => void navigate(event)}>
           <div className="webPill webNav">
             {onReturn && (
-              <UiButton
-                type="button"
-                className="iconButton"
-                title={t("web.backToPage", { page: returnLabel })}
-                aria-label={t("web.backToPage", { page: returnLabel })}
-                onClick={onReturn}
-              >
-                <ArrowLeft />
-              </UiButton>
+              <Tooltip label={t("web.backToPage", { page: returnLabel })}>
+                <UiButton
+                  type="button"
+                  className="iconButton"
+                  aria-label={t("web.backToPage", { page: returnLabel })}
+                  onClick={onReturn}
+                >
+                  <ArrowLeft />
+                </UiButton>
+              </Tooltip>
             )}
             {embedded && (
               <SchoolWebNavigation
@@ -370,7 +381,10 @@ function WebBody({
             )}
           </div>
           <div className="webPill webAddress">
-            <Lock className="webSecure" aria-hidden="true" />
+            {/* The lock means an encrypted page, so plain http shows none. */}
+            {targetUrl.startsWith("https:") && (
+              <Lock className="webSecure" aria-hidden="true" />
+            )}
             <UiInput
               ref={addressInput}
               className="webAddressInput"
@@ -392,44 +406,48 @@ function WebBody({
             </span>
           </div>
           <div className="webPill webZoom" aria-label={t("web.pageZoom")}>
-            <UiButton
-              type="button"
-              className="iconButton"
-              aria-label={t("common.zoomOut")}
-              title={t("common.zoomOut")}
-              disabled={resolvedZoom <= 0.5}
-              onClick={() => setPageZoom(resolvedZoom - 0.1)}
-            >
-              <Minus />
-            </UiButton>
-            <UiButton
-              type="button"
-              className="zoomValue"
-              title={t("web.resetZoom")}
-              onClick={() => setPageZoom(1)}
-            >
-              {Math.round(resolvedZoom * 100)}%
-            </UiButton>
-            <UiButton
-              type="button"
-              className="iconButton"
-              aria-label={t("common.zoomIn")}
-              title={t("common.zoomIn")}
-              disabled={resolvedZoom >= 2}
-              onClick={() => setPageZoom(resolvedZoom + 0.1)}
-            >
-              <Plus />
-            </UiButton>
+            <Tooltip label={t("common.zoomOut")}>
+              <UiButton
+                type="button"
+                className="iconButton"
+                aria-label={t("common.zoomOut")}
+                disabled={resolvedZoom <= 0.5}
+                onClick={() => setPageZoom(resolvedZoom - 0.1)}
+              >
+                <Minus />
+              </UiButton>
+            </Tooltip>
+            <Tooltip label={t("web.resetZoom")}>
+              <UiButton
+                type="button"
+                className="zoomValue"
+                onClick={() => setPageZoom(1)}
+              >
+                {Math.round(resolvedZoom * 100)}%
+              </UiButton>
+            </Tooltip>
+            <Tooltip label={t("common.zoomIn")}>
+              <UiButton
+                type="button"
+                className="iconButton"
+                aria-label={t("common.zoomIn")}
+                disabled={resolvedZoom >= 2}
+                onClick={() => setPageZoom(resolvedZoom + 0.1)}
+              >
+                <Plus />
+              </UiButton>
+            </Tooltip>
           </div>
-          <UiButton
-            type="button"
-            className="iconButton webPill webOpenOutside"
-            title={t("common.openInBrowser")}
-            aria-label={t("common.openInBrowser")}
-            onClick={openOutside}
-          >
-            <ExternalLink />
-          </UiButton>
+          <Tooltip label={outsideLabel}>
+            <UiButton
+              type="button"
+              className="iconButton webPill webOpenOutside"
+              aria-label={outsideLabel}
+              onClick={openOutside}
+            >
+              {opensSchoolWindow ? <AppWindow /> : <ExternalLink />}
+            </UiButton>
+          </Tooltip>
         </form>
         {embedded && (
           <SchoolWebNotices
@@ -465,7 +483,8 @@ function WebBody({
                 )}
               </p>
               <UiButton className="button primary" onClick={openOutside}>
-                {t("web.openSite", { site: t(official[site].name) })} ↗
+                {t("web.openSite", { site: t(official[site].name) })}
+                {!opensSchoolWindow && <ExternalCue />}
               </UiButton>
             </div>
           )}

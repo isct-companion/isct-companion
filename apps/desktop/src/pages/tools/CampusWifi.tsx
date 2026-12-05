@@ -117,6 +117,15 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
               : undefined))
   );
 
+  // Colour follows the state shown, never an outcome line still on screen.
+  const tone =
+    connecting || checking || result
+      ? undefined
+      : connected
+        ? "ok"
+        : status === "sign-in-required"
+          ? "warn"
+          : undefined;
   return (
     <ToolCard
       icon={<Wifi aria-hidden strokeWidth={1.75} />}
@@ -127,6 +136,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
         </InfoTip>
       }
       status={hint}
+      tone={tone}
       note="tools.campusWifi.wifiHint"
       actions={
         <>
@@ -145,7 +155,7 @@ export function CampusWifi({ notify }: { notify: (message: string) => void }) {
           {/* Signed in, there is nothing to press until the sign-in expires. */}
           {!connected && (
             <UiButton
-              className="button small"
+              className="button small primary"
               disabled={checking || connecting}
               onClick={() => void start()}
             >

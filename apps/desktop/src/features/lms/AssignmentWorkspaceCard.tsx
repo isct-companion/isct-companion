@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import type { AssignmentState } from "../../generated/persistence";
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
-import { UiInput } from "../../components/ui";
+import { Tooltip, UiInput } from "../../components/ui";
 import { wallNow } from "../../platform/use-clock";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
@@ -125,31 +125,32 @@ export function AssignmentWorkspaceFooter({
                   : t("lms.submitIsEmpty")}
               </small>
             </div>
-            <button
-              type="button"
-              className="lmsIconButton"
-              aria-label={t("lms.deleteWorkspace")}
-              title={t("lms.deleteWorkspace")}
-              disabled={busy}
-              onClick={async () => {
-                if (
-                  !(await confirmAction(
-                    t("lms.deleteTheWorkspaceNameAnd", {
-                      name: workspace.name,
-                    }),
-                    t("common.delete"),
-                  ))
-                )
-                  return;
-                void run(async () => {
-                  await deleteWorkspace(workspace.path);
-                  shown.current = null;
-                  await load();
-                });
-              }}
-            >
-              <LmsIcon name="trash" size={15} />
-            </button>
+            <Tooltip label={t("lms.deleteWorkspace")}>
+              <button
+                type="button"
+                className="lmsIconButton"
+                aria-label={t("lms.deleteWorkspace")}
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    !(await confirmAction(
+                      t("lms.deleteTheWorkspaceNameAnd", {
+                        name: workspace.name,
+                      }),
+                      t("common.delete"),
+                    ))
+                  )
+                    return;
+                  void run(async () => {
+                    await deleteWorkspace(workspace.path);
+                    shown.current = null;
+                    await load();
+                  });
+                }}
+              >
+                <LmsIcon name="trash" size={15} />
+              </button>
+            </Tooltip>
           </header>
           <div className="lmsWorkspaceActions">
             <button
