@@ -32,7 +32,11 @@ impl DataStore {
         source: WorkspaceChangeSource,
     ) -> Result<(), DataError> {
         self.write(Some(source), |transaction| {
-            merge_cloud_records(transaction, remote)
+            merge_cloud_records(transaction, remote)?;
+            // Copies that name a course by external key, or an edited
+            // course under an id its course has left, join the formal course.
+            course_keys::settle(transaction)?;
+            Ok(())
         })
     }
 
@@ -69,7 +73,6 @@ impl DataStore {
                 row["updatedBy"] = Value::String(device.clone());
             };
             for table in USER_BACKUP_TABLES {
-                let local = read_rows(transaction, table)?;
                 let mut restored = Vec::new();
                 for incoming in cloud_merge::document_rows(old, table) {
                     validate_user_record(table, incoming)?;
@@ -77,6 +80,8 @@ impl DataStore {
                     course_keys::from_synced(transaction, table, &mut row)?;
                     restored.push(row);
                 }
+                // Resolving an incoming offering can upgrade local aliases.
+                let local = read_rows(transaction, table)?;
                 for incoming in &restored {
                     let current = local.iter().find(|row| row["id"] == incoming["id"]);
                     if current.is_some_and(|current| cloud_merge::same_content(current, incoming)) {
@@ -139,6 +144,7 @@ impl DataStore {
                 stamp(&mut incoming, rev);
                 import_setting(transaction, &incoming)?;
             }
+            course_keys::settle(transaction)?;
             Ok(())
         })
     }

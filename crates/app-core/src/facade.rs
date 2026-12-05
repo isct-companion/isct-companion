@@ -779,17 +779,9 @@ impl Core {
         let fields =
             workspace_changes::loaded_fields(crate::course_query::FINDER_READS.iter().copied());
         let (workspace, _, content_revision) = self.store.view(&fields)?;
-        let options = self
-            .store
-            .kyomu_search_options(request.year)
-            .map_err(crate::catalog::CatalogError::from)?;
-        let mut page = self.finder.page(
-            &self.store,
-            &workspace,
-            &content_revision,
-            &options,
-            request,
-        )?;
+        let mut page = self
+            .finder
+            .page(&self.store, &workspace, &content_revision, request)?;
         page.seq = seq;
         Ok(page)
     }

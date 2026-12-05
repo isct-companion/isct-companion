@@ -1,4 +1,4 @@
-//! DOM helpers shared by the 教務Web page and course-search readers.
+//! DOM helpers of the 教務Web page readers.
 //!
 //! They reproduce the browser semantics the former injected readers relied on
 //! (`textContent`, `HTMLTableElement.rows`, rowspan/colspan, form controls)

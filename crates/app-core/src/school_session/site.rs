@@ -321,10 +321,6 @@ impl Attempt {
         }))
     }
 
-    pub(crate) fn site(&self) -> Site {
-        self.0.call.site
-    }
-
     /// The account generation it runs in; a cache of an account (the LMS
     /// token) is kept per generation.
     pub(crate) fn account_generation(&self) -> u64 {
@@ -849,7 +845,7 @@ async fn to_english(walk: &Walk<'_>, page: &Page) -> Result<Option<String>, SsoE
     }
     let (url, html) = (page.url, page.html);
     let fields =
-        adpt_isct::kyomu::search::language_postback(&html, adpt_isct::kyomu::search::TO_ENGLISH)
+        adpt_isct::kyomu::form::language_postback(&html, adpt_isct::kyomu::form::TO_ENGLISH)
             .ok_or(WalkError::Off("the 教務Web language links changed"))?;
     log::info!(target: "app_core::school_session", "step: 教務Web in English");
     match walk.post(&url, &fields, &url, false).await? {

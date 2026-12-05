@@ -128,25 +128,6 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
     let normalized = normalized(word);
     let w = normalized.trim();
     let lw = w.to_lowercase();
-    if let Some(option) = ctx.official_options.iter().find(|option| {
-        w == format!("kyomu:{}:{}", option.id, option.value)
-            || (option.family != "quarter" && w == option.label)
-            || (option.family == "level"
-                && [
-                    format!("{}番台", option.label),
-                    format!("{}-level", option.label),
-                    format!("{}xx", option.label.trim_end_matches('0')),
-                ]
-                .iter()
-                .any(|alias| lw == alias.to_lowercase()))
-    }) {
-        return make(
-            &format!("official-{}", option.family),
-            format!("kyomu:{}:{}", option.id, option.value),
-            &option.label,
-            json!({"id":option.id,"value":option.value}),
-        );
-    }
     if let Some((prefix, value)) = w.split_once(':').filter(|(_, v)| !v.trim().is_empty()) {
         let kind = match prefix.to_ascii_lowercase().as_str() {
             "teacher" | "instructor" | "教員" | "教师" => Some("teacher"),
@@ -433,54 +414,14 @@ pub(crate) fn factors_of(keys: &[String], ctx: &FinderContext) -> Factors {
     result
 }
 
-// Stable keyboard categories; the authenticated form supplies their choices.
-pub(super) const OFFICIAL_GROUPS: [(&str, &str, &[&str]); 9] = [
-    ("level", "Course level", &["level", "番台", "课程番台"]),
-    ("quarter", "Quarter", &["quarter", "学季", "クォーター"]),
-    (
-        "delivery",
-        "Day / delivery",
-        &["day", "weekday", "星期", "授课形式", "曜日"],
-    ),
-    ("start", "Starting period", &["period", "时限", "開始時限"]),
-    (
-        "category",
-        "Course category",
-        &["category", "科目分类", "科目区分"],
-    ),
-    (
-        "requirement",
-        "Requirement category",
-        &["requirement", "必修分类", "必修"],
-    ),
-    (
-        "language",
-        "Teaching language",
-        &["language", "开讲语言", "開講言語"],
-    ),
-    (
-        "recommended",
-        "Official recommendations",
-        &["recommended", "教务推荐", "推奨"],
-    ),
-    (
-        "other",
-        "Other official filters",
-        &["other", "其他教务筛选", "その他"],
-    ),
-];
-pub(super) fn official_group(input: &str) -> Option<(&'static str, &str)> {
+pub(super) fn level_filter(input: &str) -> Option<&str> {
     let (prefix, value) = input.split_once(':')?;
-    OFFICIAL_GROUPS
+    ["level", "番台", "课程番台"]
         .iter()
-        .find(|(family, _, aliases)| {
-            prefix.eq_ignore_ascii_case(family)
-                || aliases
-                    .iter()
-                    .any(|alias| prefix.eq_ignore_ascii_case(alias))
-        })
-        .map(|(family, _, _)| (*family, value.trim()))
+        .any(|alias| prefix.eq_ignore_ascii_case(alias))
+        .then(|| value.trim())
 }
+
 pub(super) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
     let mut out = vec![(
         "curr".into(),
@@ -560,20 +501,6 @@ pub(super) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
                 .collect(),
         ));
     }
-    for option in &ctx.official_options {
-        out.push((
-            format!("kyomu:{}:{}", option.id, option.value),
-            if option.family == "level" {
-                vec![
-                    option.label.clone(),
-                    format!("{}番台", option.label),
-                    format!("{}xx", option.label.chars().next().unwrap_or('0')),
-                ]
-            } else {
-                vec![option.label.clone()]
-            },
-        ));
-    }
     for (key, aliases) in [
         ("講義", vec!["講義", "lecture"]),
         ("演習", vec!["演習", "exercise"]),
@@ -591,12 +518,12 @@ pub(super) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
 /// The typed text that narrows the rows as it is typed, also while the
 /// suggestions offer a condition it names (物理 narrows by text while 物理学系
 /// is offered). None where text matching means nothing: an empty input, an
-/// official category such as `level:`, an exclusion, or the syntax of a
+/// filter such as `level:`, an exclusion, or the syntax of a
 /// condition itself (`4Q`, `火3-4`).
 pub(crate) fn live_text(input: &str, ctx: &FinderContext) -> String {
     let value = input.trim();
     if value.is_empty()
-        || official_group(value).is_some()
+        || level_filter(value).is_some()
         || value.starts_with('!')
         || condition(value, ctx).r#type != "text"
     {

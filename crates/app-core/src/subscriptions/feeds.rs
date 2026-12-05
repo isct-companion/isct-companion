@@ -81,7 +81,12 @@ pub(crate) enum RecommendationMark {
 pub(crate) struct RecommendedCourse {
     pub(crate) category: Localized,
     pub level: u16,
+    /// The code the department's table prints.
     pub code: String,
+    /// Other codes the same subject is printed under, never `code` itself:
+    /// the code a 他系開講科目 is taught under.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code_alias: Vec<String>,
     #[serde(default)]
     pub group: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -390,14 +395,16 @@ pub(crate) fn validate_academic_calendar(raw: &str) -> Result<AcademicCalendar, 
     Ok(value)
 }
 
+/// A study guide of format 2 (`departments-v2/{year}.json`), whose rows
+/// may carry `codeAlias`; format 1 is for apps that predate it.
 pub(crate) fn validate_departments(raw: &str) -> Result<Departments, SubscriptionError> {
     if raw.len() > MAX_DATA_BYTES {
         return Err("departments data exceeds the size limit".into());
     }
     let value: Departments =
         serde_json::from_str(raw).map_err(|e| format!("invalid departments: {e}"))?;
-    if value.schema_version != 1 {
-        return Err("departments schemaVersion must be 1".into());
+    if value.schema_version != 2 {
+        return Err("departments schemaVersion must be 2".into());
     }
     if !(2000..=2200).contains(&value.admission_year) {
         return Err("admissionYear is out of range".into());
@@ -454,6 +461,14 @@ pub(crate) fn validate_departments(raw: &str) -> Result<Departments, Subscriptio
             }
             if !courses.insert((course.code.as_str(), course.group.as_str())) {
                 return Err("recommended course is duplicated".into());
+            }
+            let mut aliases = HashSet::new();
+            if course.code_alias.iter().any(|alias| {
+                !super::courses::subject_code(alias)
+                    || *alias == course.code
+                    || !aliases.insert(alias)
+            }) {
+                return Err("recommended course codeAlias is invalid".into());
             }
             if let Some(credits) = &course.credits {
                 if !credits.lecture.is_finite()
@@ -513,6 +528,77 @@ fn date_in_academic_year(value: NaiveDate, year: i32) -> bool {
     NaiveDate::from_ymd_opt(year, 4, 1)
         .zip(NaiveDate::from_ymd_opt(year + 1, 3, 31))
         .is_some_and(|(start, end)| value >= start && value <= end)
+}
+
+/// Isct-Data's subject registry (`subjects/v1/subjects.json`): one id of
+/// its own per subject, with every code the subject is printed under, or
+/// the subject it was merged into (`d/ty6xqz`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SubjectRegistry {
+    pub format_version: u32,
+    pub subjects: Vec<SubjectEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SubjectEntry {
+    pub id: String,
+    #[serde(default)]
+    pub codes: Vec<String>,
+    #[serde(default)]
+    pub merged_into: Option<String>,
+}
+
+pub(crate) fn validate_subjects(raw: &str) -> Result<SubjectRegistry, SubscriptionError> {
+    if raw.len() > MAX_DATA_BYTES {
+        return Err("subject registry exceeds the size limit".into());
+    }
+    let value: SubjectRegistry =
+        serde_json::from_str(raw).map_err(|e| format!("invalid subject registry: {e}"))?;
+    if value.format_version != 1 {
+        return Err("subject registry formatVersion must be 1".into());
+    }
+    let subject_id = |id: &str| {
+        id.len() == 8
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    };
+    let mut ids = HashSet::new();
+    let mut codes = HashSet::new();
+    for subject in &value.subjects {
+        if !subject_id(&subject.id) || !ids.insert(subject.id.as_str()) {
+            return Err("subject id is invalid or duplicated".into());
+        }
+        if subject.codes.is_empty() == subject.merged_into.is_none() {
+            return Err("a subject has either codes or mergedInto".into());
+        }
+        if subject
+            .codes
+            .iter()
+            .any(|code| !super::courses::subject_code(code) || !codes.insert(code.as_str()))
+        {
+            return Err("subject code is invalid or belongs to two subjects".into());
+        }
+    }
+    let merged: BTreeMap<&str, &str> = value
+        .subjects
+        .iter()
+        .filter_map(|subject| Some((subject.id.as_str(), subject.merged_into.as_deref()?)))
+        .collect();
+    for start in merged.keys() {
+        // A merge points at a subject that exists, and never back in a loop.
+        let mut seen = HashSet::new();
+        let mut id = *start;
+        while let Some(next) = merged.get(id) {
+            if !ids.contains(next) || !seen.insert(id) {
+                return Err("subject mergedInto is dangling or circular".into());
+            }
+            id = next;
+        }
+    }
+    Ok(value)
 }
 
 pub(super) fn object_mut<'a>(

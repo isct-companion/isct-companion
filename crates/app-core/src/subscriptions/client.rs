@@ -1,7 +1,9 @@
 use super::{
-    validate_academic_calendar, validate_class_schedules, validate_departments, validate_exam_feed,
-    validate_important_dates, AcademicCalendar, ClassSchedules, Departments, ExamFeedKind,
-    ImportantDates, PublishedExamFeed, SubscriptionError,
+    courses::course_path_group, validate_academic_calendar, validate_class_schedules,
+    validate_course_file, validate_departments, validate_exam_feed, validate_important_dates,
+    validate_subjects, AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile,
+    Departments, ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry,
+    SubscriptionError,
 };
 use crate::data::versioned::content_hash;
 use reqwest::{Client, Url};
@@ -27,11 +29,18 @@ struct AcademicYearEntry {
     important_dates: Option<IndexedSource>,
     #[serde(default)]
     class_schedules: Option<IndexedSource>,
+    /// The year's course catalog, one file per group of offering units.
+    #[serde(default)]
+    courses: Vec<IndexedSource>,
 }
 
+/// One admission year. Its `departments` entry (format 1) is for apps that
+/// predate format 2; this app reads only `departmentsV2` (`d/vx44pa`).
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AdmissionYearEntry {
-    departments: IndexedSource,
+    #[serde(default)]
+    departments_v2: Option<IndexedSource>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -49,6 +58,9 @@ struct SubscriptionIndex {
     academic_years: BTreeMap<String, AcademicYearEntry>,
     #[serde(default)]
     admission_years: BTreeMap<String, AdmissionYearEntry>,
+    /// The subject registry by format version; this app reads only `"1"`.
+    #[serde(default)]
+    subjects: BTreeMap<String, IndexedSource>,
     /// The campus map by format version; this app reads only `"1"`.
     #[cfg(feature = "campus-map")]
     #[serde(default)]
@@ -104,7 +116,9 @@ fn source_url(base: &Url, source: &IndexedSource) -> Result<Url, SubscriptionErr
     )
 }
 
-fn exam_manifest_hash(sources: &[IndexedSource]) -> Result<String, SubscriptionError> {
+/// One hash for a list of files (a year's exams, its course files): it
+/// changes when a file is added, removed or changed.
+fn manifest_hash(sources: &[IndexedSource]) -> Result<String, SubscriptionError> {
     content_hash(&Value::Array(
         sources
             .iter()
@@ -135,6 +149,10 @@ pub(super) fn https_url(raw: &str) -> Result<Url, SubscriptionError> {
     }
     Ok(url)
 }
+
+/// The stored copy of each course file of a year: its index path, the hash
+/// it was read at and how many offerings it had.
+pub(crate) type KnownCourseFiles = BTreeMap<String, (String, usize)>;
 
 fn exam_scope(path: &str, year: i32, kind: ExamFeedKind) -> Option<(String, String)> {
     let parts: Vec<_> = path.split('/').collect();
@@ -291,11 +309,11 @@ impl SubscriptionClient {
         known_hash: Option<&str>,
     ) -> Result<ReferenceFetch<Departments>, SubscriptionError> {
         let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let source = &index
+        let source = index
             .admission_years
             .get(&year.to_string())
-            .ok_or("admission year is not published in this index")?
-            .departments;
+            .and_then(|entry| entry.departments_v2.as_ref())
+            .ok_or("the study guide of this admission year is not published in this index")?;
         self.fetch_indexed_text(&base, source, known_hash)
             .await?
             .validate(|raw| {
@@ -396,6 +414,105 @@ impl SubscriptionClient {
         Ok(ReferenceFetch::from_source(url, source, Some(file)))
     }
 
+    /// The subject registry of format 1.
+    pub(crate) async fn fetch_subjects(
+        &self,
+        index_url: &str,
+        expected_index_hash: Option<&str>,
+        known_hash: Option<&str>,
+    ) -> Result<ReferenceFetch<SubjectRegistry>, SubscriptionError> {
+        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
+        let source = index
+            .subjects
+            .get("1")
+            .ok_or("the subject registry of format 1 is not published in this index")?;
+        self.fetch_indexed_text(&base, source, known_hash)
+            .await?
+            .validate(|raw| validate_subjects(raw))
+    }
+
+    /// The year's course catalog. Its hash covers the list of files and
+    /// their hashes; when that changed, only files whose hash differs from
+    /// the stored copy (`known_files`) are downloaded. A year without
+    /// courses in the index has none to read.
+    pub(crate) async fn fetch_courses(
+        &self,
+        index_url: &str,
+        year: i32,
+        expected_index_hash: Option<&str>,
+        known_hash: Option<&str>,
+        known_files: &KnownCourseFiles,
+    ) -> Result<ReferenceFetch<CourseManifest>, SubscriptionError> {
+        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
+        let sources = &index
+            .academic_years
+            .get(&year.to_string())
+            .ok_or("academic year is not published in this index")?
+            .courses;
+        if sources.is_empty() {
+            return Err("the course catalog is not published for this year".into());
+        }
+        for source in sources {
+            validate_indexed_source(source)?;
+        }
+        let remote_hash = manifest_hash(sources)?;
+        let source_ts = sources
+            .iter()
+            .map(|source| source.ts.as_str())
+            .max()
+            .unwrap_or_default()
+            .to_string();
+        let fetch = |value| ReferenceFetch {
+            value,
+            data_url: index_url.to_string(),
+            remote_hash: remote_hash.clone(),
+            source_ts: source_ts.clone(),
+        };
+        if known_hash == Some(remote_hash.as_str()) {
+            return Ok(fetch(None));
+        }
+        let mut files = Vec::new();
+        let mut ids = std::collections::HashSet::new();
+        for source in sources {
+            let group = course_path_group(&source.source, year).ok_or_else(|| {
+                format!(
+                    "invalid course path in subscription index: {}",
+                    source.source
+                )
+            })?;
+            let stored = known_files
+                .get(&source.source)
+                .filter(|(hash, _)| *hash == source.hash);
+            let file = match stored {
+                Some(_) => None,
+                None => {
+                    let url = source_url(&base, source)?;
+                    let raw = self.download_indexed_text(url, source).await?;
+                    let file = validate_course_file(&raw, year, group)?;
+                    // An offering is listed once per year.
+                    if file
+                        .offerings
+                        .iter()
+                        .any(|offering| !ids.insert(offering.id.clone()))
+                    {
+                        return Err("a course offering is listed in two files".into());
+                    }
+                    Some(file)
+                }
+            };
+            files.push(CourseManifestFile {
+                source: source.source.clone(),
+                hash: source.hash.clone(),
+                stored_rows: stored.map_or(0, |(_, rows)| *rows),
+                file,
+            });
+        }
+        Ok(fetch(Some(CourseManifest {
+            academic_year: year,
+            files,
+        })))
+    }
+
     pub(crate) async fn fetch_exams(
         &self,
         index_url: &str,
@@ -428,7 +545,7 @@ impl SubscriptionClient {
         for source in &sources {
             validate_indexed_source(source)?;
         }
-        let remote_hash = exam_manifest_hash(&sources)?;
+        let remote_hash = manifest_hash(&sources)?;
         let source_ts = sources
             .iter()
             .map(|source| source.ts.as_str())

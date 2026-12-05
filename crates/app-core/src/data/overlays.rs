@@ -19,6 +19,38 @@ pub(super) fn effective_overlay<'a>(
         .max_by(|a, b| compare_rows(a, b))
 }
 
+/// A course can inherit the newest live colour from another offering of its
+/// subject. Choose each offering's effective row before looking at its colour.
+pub(super) fn subject_color<'a>(
+    rows: &'a [Value],
+    course: &Value,
+) -> Result<Option<&'a Value>, DataError> {
+    let id = string_field(course, "id")?;
+    let Some(subject) = course_keys::subject_of(id) else {
+        return Ok(None);
+    };
+    let same_subject = |row: &&Value| {
+        row["courseId"]
+            .as_str()
+            .is_some_and(|other| other != id && course_keys::subject_of(other) == Some(subject))
+    };
+    let mut winners = std::collections::BTreeMap::<&str, &Value>::new();
+    for row in rows.iter().filter(same_subject) {
+        let other = string_field(row, "courseId")?;
+        if winners
+            .get(other)
+            .is_none_or(|old| compare_rows(row, old).is_gt())
+        {
+            winners.insert(other, row);
+        }
+    }
+    Ok(winners
+        .into_values()
+        .filter(|row| row["deletedAt"].is_null() && row["color"].is_string())
+        .max_by(|a, b| compare_rows(a, b))
+        .and_then(|row| row.get("color")))
+}
+
 /// Revisions belong to a single ID. Among independent IDs that already name
 /// one target, keep the most recently edited live row, or the last deletion
 /// when all are deleted. This also preserves what existing stores displayed.

@@ -1,17 +1,20 @@
 mod apply;
 mod client;
+mod courses;
 pub(crate) mod feeds;
 
-pub(crate) use {
-    apply::apply_class_schedules, apply::apply_exam_feed, apply::apply_important_dates,
-    apply::apply_reference,
+pub(crate) use apply::{
+    apply_class_schedules, apply_courses, apply_exam_feed, apply_important_dates, apply_reference,
+    apply_subjects,
 };
-pub(crate) use {client::ReferenceFetch, client::SubscriptionClient};
-pub(crate) use {
-    feeds::validate_academic_calendar, feeds::validate_class_schedules,
-    feeds::validate_departments, feeds::validate_exam_feed, feeds::validate_important_dates,
-    feeds::AcademicCalendar, feeds::ClassSchedules, feeds::Departments, feeds::ExamFeedKind,
-    feeds::ImportantDates, feeds::PublishedExamFeed,
+pub(crate) use client::{KnownCourseFiles, ReferenceFetch, SubscriptionClient};
+#[cfg(test)]
+pub(crate) use courses::CourseFile;
+pub(crate) use courses::{printed_codes, validate_course_file, CourseManifest, CourseManifestFile};
+pub(crate) use feeds::{
+    validate_academic_calendar, validate_class_schedules, validate_departments, validate_exam_feed,
+    validate_important_dates, validate_subjects, AcademicCalendar, ClassSchedules, Departments,
+    ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry,
 };
 
 use crate::data::DataError;
@@ -64,4 +67,4 @@ impl From<reqwest::Error> for SubscriptionError {
 
 #[cfg(test)]
 #[path = "../tests/subscriptions.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -1013,8 +1013,16 @@ impl CloudSync {
                 Ok(None)
             };
         }
-        let document = if job.task.direction == Direction::Upload || outdated {
-            let source = if outdated {
+        let migrate = remote
+            .as_ref()
+            .and_then(|document| document["schemaVersion"].as_u64())
+            .is_some_and(|schema| schema < crate::data::BACKUP_SCHEMA_VERSION);
+        if let Some(document) = remote.as_ref().filter(|_| migrate) {
+            self.apply_document(services, document, WorkspaceChangeSource::CloudSync)
+                .await?;
+        }
+        let document = if job.task.direction == Direction::Upload || outdated || migrate {
+            let source = if outdated || migrate {
                 snapshot(&services.backup).await?
             } else {
                 job.document.clone()
@@ -1104,9 +1112,11 @@ impl CloudSync {
             .journal
             .read(|journal| journal.pending_apply.clone())?;
         if let Some(document) = pending {
-            // An older build queued it in its own format. This device's data
-            // counts as current, and the next upload replaces that copy.
-            if document["schemaVersion"].as_u64() != Some(crate::data::BACKUP_SCHEMA_VERSION) {
+            // Pending commits from a readable older build still need applying.
+            if document["schemaVersion"]
+                .as_u64()
+                .is_some_and(|schema| schema < crate::data::MIN_BACKUP_SCHEMA_VERSION)
+            {
                 return self.0.journal.change(|journal| {
                     journal.pending_apply = None;
                     Ok(())

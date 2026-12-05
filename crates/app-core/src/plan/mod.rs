@@ -37,7 +37,7 @@ pub(crate) use runner::{ReadRefused, ReadRequest};
 
 pub(crate) use planner::Depth;
 pub(crate) use runner::{Gated, KeyEnd, Lease};
-pub(crate) use school::{denied_read, net_end, session_end, SchoolReaders};
+pub(crate) use school::SchoolReaders;
 
 use crate::school_session::SignInPresentation;
 use crate::{

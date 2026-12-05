@@ -988,7 +988,67 @@ async fn pending_apply_survives_journal_failure_and_replays() {
         .unwrap());
 }
 
-/// The person's choice for an older build's backup format (v7): this
+/// A pull upgrades a readable envelope once, preserving remote-only data
+/// and giving Restore the exact prior document on either provider.
+#[tokio::test]
+async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
+    for provider in [CloudProvider::GoogleDrive, CloudProvider::Icloud] {
+        let clouds = Arc::new(MemoryClouds::default());
+        let source = Fixture::on("migration-source", &[provider], &clouds);
+        source.add_event("remote only");
+        source
+            .sync
+            .sync(source.services(), Direction::Upload)
+            .await
+            .unwrap();
+        let old = {
+            let mut storage = clouds.0.lock().unwrap();
+            let file = storage.get_mut(&provider).unwrap();
+            file.format_version = 2;
+            file.document["schemaVersion"] = json!(8);
+            file.clone()
+        };
+
+        let device = Fixture::on("migration-target", &[provider], &clouds);
+        device.add_event("local only");
+        let state = device
+            .sync
+            .sync(device.services(), Direction::Pull)
+            .await
+            .unwrap();
+        assert_eq!(device.titles(), ["local only", "remote only"]);
+        assert_eq!(clouds.titles(provider), ["local only", "remote only"]);
+        let upgraded = clouds.0.lock().unwrap()[&provider].clone();
+        assert_eq!(upgraded.format_version, 3);
+        assert_eq!(upgraded.revision, old.revision + 1);
+        assert_eq!(upgraded.previous[0].document, old.document);
+        let old_version = state
+            .versions
+            .iter()
+            .find(|version| version.provider == provider)
+            .expect("the previous copy has a restorable version");
+
+        device
+            .sync
+            .sync(device.services(), Direction::Pull)
+            .await
+            .unwrap();
+        assert_eq!(
+            clouds.0.lock().unwrap()[&provider].revision,
+            upgraded.revision
+        );
+
+        device
+            .sync
+            .restore(device.services(), old_version.id.clone())
+            .await
+            .unwrap();
+        assert_eq!(device.titles(), ["remote only"]);
+        assert_eq!(clouds.titles(provider), ["remote only"]);
+    }
+}
+
+/// For backup formats before the readable range, this
 /// device's data counts as current. Its copy is replaced at once, unmerged
 /// and without history, and an apply queued in it is dropped. A newer
 /// build's copy is never overwritten: the provider waits for an update.
@@ -1008,7 +1068,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         file.document["schemaVersion"] = json!(format);
         file.document.clone()
     };
-    let queued = at_format(7);
+    let queued = at_format(5);
 
     let device = Fixture::on("format-new", &[Drive], &clouds);
     device.add_event("on this device");
@@ -1034,13 +1094,13 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.pending_apply.is_none())
         .unwrap());
     assert_eq!(device.titles(), ["on this device"]);
-    assert_eq!(clouds.document(Drive)["schemaVersion"], 8);
+    assert_eq!(clouds.document(Drive)["schemaVersion"], 9);
     assert_eq!(clouds.titles(Drive), ["on this device"]);
     assert!(clouds.0.lock().unwrap()[&Drive].previous.is_empty());
     assert_eq!(state.providers[0].error, None);
     assert_eq!(state.providers[0].blocked, None);
 
-    at_format(9);
+    at_format(10);
     device.add_event("edited here");
     let state = device
         .sync
@@ -1050,8 +1110,8 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
     assert_eq!(
         state.providers[0].blocked,
         Some(FormatMismatch {
-            found: 9,
-            supported: 8
+            found: 10,
+            supported: 9
         })
     );
     // Answered, not cooling down: nothing is due until an update, and the
@@ -1071,7 +1131,7 @@ async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update
         .read(|journal| journal.clone())
         .unwrap();
     assert_eq!(queue_due(&journal, crate::clock::now()), None);
-    assert_eq!(clouds.document(Drive)["schemaVersion"], 9);
+    assert_eq!(clouds.document(Drive)["schemaVersion"], 10);
 }
 
 #[tokio::test]

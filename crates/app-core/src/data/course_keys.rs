@@ -1,18 +1,36 @@
-//! Course identity (`approach/course-internal-id`, `approach/course-id-merge`).
+//! Course identity (`approach/course-internal-id` v2, `approach/course-id-merge`
+//! v2).
 //!
-//! Every course has one internal id, minted on this device and never
-//! rewritten. Adapters know a course only by external keys: the 9-digit
-//! offering id (the same number LMS keeps as `idnumber`, 教務 as jwc and the
-//! syllabus as its course id), the LMS course id, a 教務 key. `course_keys`
-//! maps each key to the internal id; ids that existed before this table
-//! (`2026-202602431`, `2026-lms-42`) stay as they were.
+//! A course on the timetable is one offering of a subject. Its id is formal
+//! when Isct-Data's subject registry names its subject: `{subject}.{year}.
+//! {offering}` ([`formal_id`]), the same on every device, so subject-level
+//! data (colours) finds the subject in it and offering-level data stays with
+//! that year's class (`d/3b715b`). Otherwise the course gets a temporary id,
+//! `u` and hex ([`temporary_id`]), which no formal id can be; ids minted
+//! before (UUIDv7, `2026-202602431`, `2026-lms-42`) are temporary alike.
 //!
-//! A write resolves the keys of the record it stores by exact match only.
-//! When a record links keys that so far named two internal ids, the course
-//! of the offering key absorbs the other in the same transaction: every key
-//! and every local record that named the other id moves to it, and the other
-//! id stays reachable as the key `internal:<id>`.
+//! Adapters know a course only by external keys: the 9-digit offering id (the
+//! same number LMS keeps as `idnumber`, 教務 as jwc and the syllabus as its
+//! course id), the LMS course id, a 教務 key. `course_keys` maps each key to
+//! the internal id. A write resolves the keys of the record it stores by exact
+//! match only: an offering's subject comes from its code (the catalog's, or
+//! the one the source prints), and a code never names more than a subject.
+//! When a record links keys that so far named two internal ids, or a
+//! temporary course turns out to have a formal id ([`settle`]), the formal (or
+//! offering) course absorbs the other in the same transaction: every key and
+//! every local record that named the other id moves to it, and the other id
+//! stays reachable as the key `internal:<id>`. Two formal courses never merge,
+//! and a course the person made keeps its own id.
 mod references;
+mod registry;
+mod settlement;
+mod synced;
+
+use registry::formal_of_keys;
+use settlement::move_edited_course;
+pub(crate) use settlement::settle;
+pub(super) use synced::external_of;
+pub(crate) use synced::{from_synced, to_synced};
 
 use super::*;
 use std::collections::HashMap;
@@ -36,6 +54,60 @@ pub(crate) fn lms_key(lms_id: impl std::fmt::Display) -> String {
 
 pub(crate) fn kyomu_key(year: i32, external: &str) -> String {
     format!("kyomu:{year}:{external}")
+}
+
+/// The id of an offering whose subject the registry names.
+pub(crate) fn formal_id(subject: &str, year: i32, offering: &str) -> String {
+    format!("{subject}.{year}.{offering}")
+}
+
+/// Whether `id` is a formal course id: an 8-hex subject, a year and a
+/// 9-digit offering.
+pub(crate) fn is_formal(id: &str) -> bool {
+    let mut parts = id.split('.');
+    let (Some(subject), Some(year), Some(offering), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    subject.len() == 8
+        && subject
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        && year.len() == 4
+        && year.bytes().all(|byte| byte.is_ascii_digit())
+        && crate::catalog::valid_offering(offering)
+}
+
+/// The subject a formal course id names; `None` for any other id.
+pub(crate) fn subject_of(id: &str) -> Option<&str> {
+    is_formal(id).then(|| &id[..8])
+}
+
+/// A new temporary id: `u` marks it, so no formal id is ever one.
+fn temporary_id() -> String {
+    format!("u{}", Uuid::now_v7().simple())
+}
+
+/// The year and offering of an `offering:` key.
+fn offering_of_key(key: &str) -> Option<(i32, &str)> {
+    let (year, offering) = key.strip_prefix("offering:")?.split_once(':')?;
+    Some((year.parse().ok()?, offering))
+}
+
+/// Whether `id` is a course the person made: a course of their own, with no
+/// offering of the school, whose row keeps its id. The person's copy of a
+/// school course they edited (it has the offering) moves with that course.
+fn is_manual_course(connection: &Connection, id: &str) -> Result<bool, DataError> {
+    Ok(connection
+        .query_row(
+            "SELECT 1 FROM manual_courses
+             WHERE id=?1 AND COALESCE(json_extract(value,'$.offeringId'),'')=''",
+            [id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// The key a course made on a device keeps everywhere: its own id.
@@ -112,12 +184,32 @@ pub(crate) fn resolve(transaction: &Transaction<'_>, keys: &[String]) -> Result<
     resolve_or(transaction, keys, None)
 }
 
+/// As `resolve`, with a code the source prints for the course (an LMS
+/// shortname, a 教務 code), so a course the catalog does not list yet still
+/// finds its subject.
+pub(crate) fn resolve_printed(
+    transaction: &Transaction<'_>,
+    keys: &[String],
+    printed: Option<&str>,
+) -> Result<String, DataError> {
+    resolve_with(transaction, keys, None, printed)
+}
+
 /// As `resolve`, but a course no key names yet takes `new_id` (a record's
 /// own id, minted where it was made) instead of a new one.
 pub(crate) fn resolve_or(
     transaction: &Transaction<'_>,
     keys: &[String],
     new_id: Option<&str>,
+) -> Result<String, DataError> {
+    resolve_with(transaction, keys, new_id, None)
+}
+
+fn resolve_with(
+    transaction: &Transaction<'_>,
+    keys: &[String],
+    new_id: Option<&str>,
+    printed: Option<&str>,
 ) -> Result<String, DataError> {
     if keys.is_empty() {
         return Err("a course needs at least one external key".into());
@@ -126,17 +218,62 @@ pub(crate) fn resolve_or(
     for key in keys {
         found.push(lookup(transaction, key)?);
     }
-    let Some(course_id) = found.iter().flatten().next().cloned() else {
-        let course_id = new_id.map_or_else(|| Uuid::now_v7().to_string(), str::to_owned);
+    let mut manual = None;
+    for id in found.iter().flatten() {
+        if is_manual_course(transaction, id)? {
+            manual = Some(id.clone());
+            break;
+        }
+    }
+    // A course the person made keeps its id; any other course of an
+    // offering the registry knows is that offering's formal course.
+    let formal = match manual {
+        Some(_) => None,
+        None => formal_of_keys(transaction, keys, printed)?,
+    };
+    if let Some(formal) = formal {
+        let mut absorbed = BTreeSet::new();
+        for (key, known) in keys.iter().zip(&found) {
+            match known {
+                None => insert(transaction, key, &formal)?,
+                // Two subjects of the registry are never merged.
+                Some(other) if *other != formal && is_formal(other) => {
+                    log::warn!(target: "app_core::data", "A key names two formal courses");
+                }
+                Some(other) if *other != formal => {
+                    if absorbed.insert(other.clone()) {
+                        absorb(transaction, other, &formal)?;
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        return Ok(formal);
+    }
+    // The person's course, else a formal one, else the first a key names.
+    let survivor = manual.or_else(|| found.iter().flatten().find(|id| is_formal(id)).cloned());
+    let Some(course_id) = survivor.or_else(|| found.iter().flatten().next().cloned()) else {
+        let course_id = new_id.map_or_else(temporary_id, str::to_owned);
         for key in keys {
             insert(transaction, key, &course_id)?;
         }
         return Ok(course_id);
     };
+    let mut absorbed = BTreeSet::new();
     for (key, known) in keys.iter().zip(&found) {
         match known {
             None => insert(transaction, key, &course_id)?,
-            Some(other) if *other != course_id => absorb(transaction, other, &course_id)?,
+            Some(other)
+                if *other != course_id
+                    && (is_formal(other) || is_manual_course(transaction, other)?) =>
+            {
+                log::warn!(target: "app_core::data", "A key names two courses that keep their ids");
+            }
+            Some(other) if *other != course_id => {
+                if absorbed.insert(other.clone()) {
+                    absorb(transaction, other, &course_id)?;
+                }
+            }
             Some(_) => {}
         }
     }
@@ -168,100 +305,9 @@ fn absorb(transaction: &Transaction<'_>, from: &str, into: &str) -> Result<(), D
         )
         .map_err(DataError::from)?;
     references::move_local(transaction, from, into)?;
+    move_edited_course(transaction, from, into)?;
+    // References moved by their JSON; the columns overlays are found by follow.
+    index_overlay_columns(transaction, None)?;
     log::info!(target: "app_core::data", "Merged two ids of one course");
     Ok(())
-}
-
-/// A personal record may refer to a saved catalog description by its own
-/// record ID. Its offering still identifies the course after a device change.
-fn described_offering(connection: &Connection, id: &str) -> Result<Option<String>, DataError> {
-    let raw: Option<String> = connection
-        .query_row(
-            "SELECT value FROM manual_courses WHERE id=?1 AND source='kyomu'",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match raw {
-        Some(raw) => Ok(catalog_drafts::offering_key(&serde_json::from_str(&raw)?)),
-        None => Ok(None),
-    }
-}
-
-/// The key a synced copy names `course_id` by: its most authoritative
-/// external key, or the id itself when it has none (a course made on a
-/// device is known by its own id).
-pub(super) fn external_of(connection: &Connection, course_id: &str) -> Result<String, DataError> {
-    let key = keys_of(connection, course_id)?
-        .into_iter()
-        .find(|key| !key.starts_with("internal:"));
-    if key.as_deref().is_none_or(|key| key.starts_with("manual:")) {
-        if let Some(offering) = described_offering(connection, course_id)? {
-            return Ok(offering);
-        }
-    }
-    Ok(key.unwrap_or_else(|| course_id.to_owned()))
-}
-
-/// The internal id a synced reference names on this device. A key not seen
-/// yet gets a course of its own that school data joins once it names the same
-/// key; an id from before course keys reads as the key it was made from
-/// (`2026-202602431` the offering, `2026-lms-42` the LMS course); anything
-/// else names a course made on a device by its own id.
-fn internal_of(transaction: &Transaction<'_>, reference: &str) -> Result<String, DataError> {
-    let (kind, rest) = reference.split_once(':').unwrap_or_default();
-    if matches!(kind, "offering" | "lms" | "kyomu" | "catalog") && !rest.is_empty() {
-        return resolve(transaction, &[reference.to_owned()]);
-    }
-    let record_id = reference.strip_prefix("manual:").unwrap_or(reference);
-    if let Some(offering) = described_offering(transaction, record_id)? {
-        return resolve(transaction, &[offering]);
-    }
-    if matches!(kind, "manual" | "internal") && !rest.is_empty() {
-        return resolve_or(transaction, &[reference.to_owned()], Some(rest));
-    }
-    if let Some((year, tail)) = reference.split_once('-') {
-        if let Ok(year) = year.parse::<i32>() {
-            if let Some(key) = offering_key(year, tail) {
-                return resolve(transaction, &[key]);
-            }
-            if let Some(lms_id) = tail
-                .strip_prefix("lms-")
-                .filter(|id| id.parse::<u64>().is_ok())
-            {
-                return resolve(transaction, &[lms_key(lms_id)]);
-            }
-        }
-    }
-    resolve_or(transaction, &[manual_key(reference)], Some(reference))
-}
-
-/// `row` as a synced copy carries it: course references by external key
-/// (`approach/synced-records-use-course-keys`).
-pub(crate) fn to_synced(
-    connection: &Connection,
-    table: &str,
-    row: &mut Value,
-) -> Result<(), DataError> {
-    references::map_synced(table, row, |id| external_of(connection, id))
-}
-
-/// A synced copy of `row` as this device stores it: course references by
-/// internal id.
-pub(crate) fn from_synced(
-    transaction: &Transaction<'_>,
-    table: &str,
-    row: &mut Value,
-) -> Result<(), DataError> {
-    if table == "manual_courses" {
-        if catalog_drafts::is_description(row) {
-            if let Some(key) = catalog_drafts::offering_key(row) {
-                resolve(transaction, &[key])?;
-            }
-        } else {
-            let id = string_field(row, "id")?;
-            resolve_or(transaction, &[manual_key(id)], Some(id))?;
-        }
-    }
-    references::map_synced(table, row, |reference| internal_of(transaction, reference))
 }

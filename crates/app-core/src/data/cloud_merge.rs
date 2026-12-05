@@ -35,6 +35,10 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Ordering {
                 .unwrap_or("")
                 .cmp(b["updatedBy"].as_str().unwrap_or(""))
         })
+        // One edit read by a device of cloud format 2 names its course by
+        // external key, one written since by a formal id: the formal copy
+        // wins, so the first upgraded device converts the cloud copy.
+        .then_with(|| formal_reference(a).cmp(&formal_reference(b)))
         // Malformed/legacy clocks can collide even on one device. A canonical
         // payload tie-break keeps the operation commutative in that case too.
         .then_with(|| {
@@ -44,6 +48,13 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Ordering {
                 canonical_payload(a).cmp(&canonical_payload(b))
             }
         })
+}
+
+/// Whether a record names its course by a formal id (`course_keys`).
+fn formal_reference(row: &Value) -> bool {
+    row.get("courseId")
+        .and_then(Value::as_str)
+        .is_some_and(crate::data::course_keys::is_formal)
 }
 
 pub(super) fn document_rows<'a>(doc: &'a Value, table: &str) -> &'a [Value] {

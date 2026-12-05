@@ -297,14 +297,6 @@ fn charset(content_type: &str) -> Option<String> {
     })
 }
 
-/// What a transport managed to read for one dataset key.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum KeyOutcome<T> {
-    Complete(T),
-    /// The school does not offer this data now.
-    Unavailable(&'static str),
-}
-
 #[cfg(test)]
 #[path = "../tests/net__one_answer.rs"]
 pub(crate) mod one_answer;

@@ -235,6 +235,7 @@ fn linked_course(
         &lms_course.to_string(),
         year,
         offering,
+        stored.get("shortname").and_then(Value::as_str),
     )?)
 }
 
@@ -394,7 +395,14 @@ pub fn apply_lms_enrolment(
         changed += usize::from(upsert_versioned(tx, "lms_courses", &lms_course_id, &value)?);
         let lms_id = course.id.to_string();
         let academic_year = year.unwrap_or_else(|| crate::clock::now().year() as u32) as i32;
-        resolve_course_id(tx, "lms", &lms_id, academic_year, offering.as_deref())?;
+        resolve_course_id(
+            tx,
+            "lms",
+            &lms_id,
+            academic_year,
+            offering.as_deref(),
+            Some(&course.shortname),
+        )?;
     }
     changed += mark_missing(
         tx,

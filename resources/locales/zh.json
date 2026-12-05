@@ -232,7 +232,6 @@
   "courses.showTheFirstConflict": "查看第一个冲突",
   "courses.showTheWeekend": "显示周末",
   "courses.showUnavailableCourses": "显示不可修读的课程",
-  "courses.signInToSearchCourses": "登录教務Web后即可搜索课程",
   "courses.starts": "开始",
   "courses.theEventMustEndAfter": "结束时间必须晚于开始时间。",
   "courses.theValuesBelowWereRetained": "以下数据保留自上次成功获取的结果。",

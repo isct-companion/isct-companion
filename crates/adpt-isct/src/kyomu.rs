@@ -1,4 +1,4 @@
-//! 教務Web: the Rust readers for its pages and course search, and the trust
+//! 教務Web: the Rust readers for its pages, and the trust
 //! boundary every read passes before persistence sees it.
 use super::SchoolParseError;
 use serde::{Deserialize, Serialize};
@@ -15,9 +15,9 @@ macro_rules! regex {
     }};
 }
 
+pub mod form;
 mod html;
 mod pages;
-pub mod search;
 
 pub use pages::{extract_page, is_login_page};
 
