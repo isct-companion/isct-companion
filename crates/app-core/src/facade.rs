@@ -402,6 +402,12 @@ impl Core {
             #[cfg(feature = "mobile-reminders")]
             self.refresh_reminder_port();
         }
+        // The same fact tells the school web whether its page is seen.
+        if let Hint::Foreground | Hint::Background = hint {
+            if let Ok(browser) = self.school_browser() {
+                browser.app_focus(hint == Hint::Foreground);
+            }
+        }
         self.sync.hint(hint);
     }
 

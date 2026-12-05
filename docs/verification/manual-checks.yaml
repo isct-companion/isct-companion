@@ -4842,6 +4842,69 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt
     verified: null
 
+  - id: SCHOOL-WEB-RETURN-REOPENS
+    area: school
+    title: A school page back in sight after five minutes away is opened again, and an ended session recovers there
+    persona: undergraduate-senior
+    preconditions: |
+      A macOS desktop build from this source, an iPhone and an Android build
+      from this source, each with the Science Tokyo account connected and the
+      LMS open in the Web page on a course page.
+    steps:
+      - action: |
+          Clear the log. Switch to another app for about one minute, then come
+          back to the app's window.
+        reason: |
+          A glance away reloads nothing: the course page keeps its scroll
+          position. A reload here means the threshold or the focus fact is
+          wrong.
+      - action: |
+          Switch to another app for more than five minutes, then come back.
+        reason: |
+          The main window's focus is the lifecycle fact the planner already
+          gets; Core opens the same course page again with a GET, as Reload
+          does. No reload means the fact does not reach the school web.
+      - action: |
+          Open Today, delete the LMS session cookie (or wait for the session to
+          expire), wait more than five minutes, and open the Web page again.
+        reason: |
+          The site's own time off screen counts too. The reopened page lands on
+          the sign-in page, the view hides behind "Signing in to this page…",
+          and the course page comes back signed in without the person typing
+          anything. Extic's form left on screen means the recovery did not run.
+      - action: |
+          On the iPhone and on Android, leave the app for the home screen for
+          more than five minutes with the LMS on screen, then come back.
+        reason: |
+          The phones report the same fact from the scene phase and the process
+          lifecycle; the page must reopen the same way.
+      - action: |
+          Copy the log.
+        reason: |
+          One `reopening after time away` line per return longer than five
+          minutes, none for the short one, tells the rule ran on the real
+          lifecycle facts.
+    observe: |
+      The LMS view and its scroll position, the sign-in panel, and the copied
+      log.
+    expected: |
+      The one-minute absence leaves the page as it was. Each absence over five
+      minutes, with the app or with the Web page, reopens the same course page;
+      an ended session shows the sign-in panel and returns to the course page
+      signed in, on the desktop and on both phones.
+    why_manual: |
+      Needs real window focus, scene phase and process lifecycle events and a
+      real LMS session that ended; the threshold and the skip rules are in the
+      Core school browser suite.
+    covers:
+      - crates/app-core/src/school_browser/engine/mod.rs
+      - crates/app-core/src/facade.rs
+      - apps/desktop/src-tauri/src/lib.rs
+      - apps/ios/IsctCompanion/Core/AppModel.swift
+      - apps/android/app/src/main/java/app/isctcompanion/App.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt
+    verified: null
+
   - id: SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT
     area: school
     title: Signing one account out clears every school web sign-in, and the other account signs in again

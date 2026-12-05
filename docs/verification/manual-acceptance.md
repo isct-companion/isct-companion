@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 172 checks must be re-run before the next release.**
+**5 of 173 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**167 checks have never been run or could not be run:**
+**168 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -100,6 +100,7 @@ an unverified area becomes an assumed-good one.
 - `SCHOOL-SESSION-RESTART` — never verified
 - `SCHOOL-WEB-RESTORED-IDENTITY` — never verified
 - `SCHOOL-WEB-RELOAD-SIGN-IN` — never verified
+- `SCHOOL-WEB-RETURN-REOPENS` — never verified
 - `SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT` — never verified
 - `DESKTOP-SCHOOL-COOKIES-WINDOWS` — never verified
 - `IOS-CREDENTIAL-SOURCE-TILES` — never verified
@@ -277,6 +278,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-SESSION-RESTART` | school | Two devices, interrupted work | —<br>not run | crates/app-core/src/school_session/store.rs<br>crates/app-core/src/school_session/mod.rs<br>crates/app-core/src/school_session/presentation.rs<br>crates/app-core/src/school_auth/mod.rs<br>crates/app-core/src/school_auth/matrix.rs<br>crates/app-core/src/school_auth/otp_setup.rs |
 | `SCHOOL-WEB-RESTORED-IDENTITY` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_session/identity.rs<br>crates/app-core/src/school_session/mod.rs<br>crates/app-core/src/school_session/presentation.rs<br>crates/app-core/src/school_session/store.rs<br>crates/app-core/src/school_browser/engine/operation.rs<br>apps/desktop/src-tauri/src/school_cookies.rs |
 | `SCHOOL-WEB-RELOAD-SIGN-IN` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/operation.rs<br>crates/app-core/src/school_browser/engine/mod.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src/features/school-web/SchoolWebControls.tsx<br>apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
+| `SCHOOL-WEB-RETURN-REOPENS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/mod.rs<br>crates/app-core/src/facade.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt |
 | `SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT` | school | Two devices, interrupted work | —<br>not run | crates/app-core/src/school_session/web.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift |
 | `DESKTOP-SCHOOL-COOKIES-WINDOWS` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_windows.rs |
 | `IOS-CREDENTIAL-SOURCE-TILES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift |
@@ -5563,6 +5565,73 @@ page Reload reopens are in the Core web operation suite.
 - `apps/desktop/src/features/school-web/SchoolWebControls.tsx`
 - `apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift`
 - `apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt`
+
+**Last recorded** never run
+
+### A school page back in sight after five minutes away is opened again, and an ended session recovers there (`SCHOOL-WEB-RETURN-REOPENS`)
+
+**Area** school · **Persona** 理工学系 3年生・履修計画期 · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A macOS desktop build from this source, an iPhone and an Android build
+from this source, each with the Science Tokyo account connected and the
+LMS open in the Web page on a course page.
+
+**Steps**
+
+1. Clear the log. Switch to another app for about one minute, then come
+   back to the app's window.
+   - *Why:* A glance away reloads nothing: the course page keeps its scroll
+     position. A reload here means the threshold or the focus fact is
+     wrong.
+2. Switch to another app for more than five minutes, then come back.
+   - *Why:* The main window's focus is the lifecycle fact the planner already
+     gets; Core opens the same course page again with a GET, as Reload
+     does. No reload means the fact does not reach the school web.
+3. Open Today, delete the LMS session cookie (or wait for the session to
+   expire), wait more than five minutes, and open the Web page again.
+   - *Why:* The site's own time off screen counts too. The reopened page lands on
+     the sign-in page, the view hides behind "Signing in to this page…",
+     and the course page comes back signed in without the person typing
+     anything. Extic's form left on screen means the recovery did not run.
+4. On the iPhone and on Android, leave the app for the home screen for
+   more than five minutes with the LMS on screen, then come back.
+   - *Why:* The phones report the same fact from the scene phase and the process
+     lifecycle; the page must reopen the same way.
+5. Copy the log.
+   - *Why:* One `reopening after time away` line per return longer than five
+     minutes, none for the short one, tells the rule ran on the real
+     lifecycle facts.
+
+**Where to look**
+
+The LMS view and its scroll position, the sign-in panel, and the copied
+log.
+
+**Expected**
+
+The one-minute absence leaves the page as it was. Each absence over five
+minutes, with the app or with the Web page, reopens the same course page;
+an ended session shows the sign-in panel and returns to the course page
+signed in, on the desktop and on both phones.
+
+**Why this is manual**
+
+Needs real window focus, scene phase and process lifecycle events and a
+real LMS session that ended; the threshold and the skip rules are in the
+Core school browser suite.
+
+**Covers**
+
+- `crates/app-core/src/school_browser/engine/mod.rs`
+- `crates/app-core/src/facade.rs`
+- `apps/desktop/src-tauri/src/lib.rs`
+- `apps/ios/IsctCompanion/Core/AppModel.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/App.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt`
 
 **Last recorded** never run
 
