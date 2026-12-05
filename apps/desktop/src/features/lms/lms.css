@@ -176,8 +176,6 @@
   -webkit-mask: var(--lms-icon-image) center / contain no-repeat; mask: var(--lms-icon-image) center / contain no-repeat;
 }
 .lmsInlineThumbnail { display: block; width: 100%; max-height: 130px; object-fit: contain; background: white; animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
-.lmsAnnouncement { padding: var(--space-8) 0; border-bottom: 1px solid var(--line); }
-.lmsAnnouncement h5 { margin: 0 0 var(--space-4); font-size: 1em; }
 
 /* ---------- Course content in the reader ---------- */
 .lmsDocument { min-height: 100%; padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) 28px; }

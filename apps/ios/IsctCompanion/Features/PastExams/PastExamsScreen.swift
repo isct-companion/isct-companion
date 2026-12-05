@@ -573,7 +573,7 @@ struct ExamSubjectResults: View {
                 }
             }
         }
-        if subjects.isEmpty { Text(t("examShare.noItems")).foregroundStyle(Theme.muted) }
+        if subjects.isEmpty { Text(t("examShare.noSubjects")).foregroundStyle(Theme.muted) }
     }
 }
 

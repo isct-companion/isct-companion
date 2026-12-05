@@ -53,8 +53,6 @@ pub use colors::COURSE_PALETTE;
 pub(crate) use course_content::course_content;
 pub use course_content::CourseContent;
 pub(crate) use course_detail::files_of;
-#[cfg(all(test, feature = "desktop-workspaces"))]
-pub(crate) use course_detail::AssignmentAttachment;
 pub use course_detail::CourseDetail;
 pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
@@ -763,7 +761,7 @@ pub fn query(
                 school,
                 &course_id,
                 parse_timestamp(&now)?,
-            )))
+            )?))
         }
         WorkspaceQuery::AssignmentDetail { assignment_id } => {
             Ok(WorkspaceQueryResult::AssignmentDetail(assignment_detail(
@@ -1150,7 +1148,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         course_content::LessonContent::decl(cfg),
         course_content::LessonItem::decl(cfg),
         course_content::LessonItemKind::decl(cfg),
-        lms_html::LocalizedLmsHtml::decl(cfg),
+        course_content::CoursePost::decl(cfg),
+        lms_html::LmsTextVariants::decl(cfg),
         course_detail::AssignmentAttachment::decl(cfg),
         course_detail::CourseMeeting::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),

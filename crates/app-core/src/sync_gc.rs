@@ -147,7 +147,10 @@ fn strip_course(connection: &Connection, lms_id: i64, now: DateTime<Utc>) -> Res
         "SELECT id,value FROM lms_items WHERE lms_course_id=?1",
         lms_id,
     )? {
-        let mut stripped = false;
+        let mut stripped = value
+            .as_object_mut()
+            .and_then(|item| item.remove("forumPosts"))
+            .is_some();
         for field in ["bodyHtml", "resourceUrl", "folderFiles"] {
             if let Some(slot) = value.get_mut(field).filter(|slot| !slot.is_null()) {
                 *slot = Value::Null;
