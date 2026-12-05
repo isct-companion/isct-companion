@@ -40,6 +40,7 @@ mod presentation;
 mod site;
 mod snapshot;
 mod store;
+#[cfg(feature = "campus-vpn")]
 mod vpn;
 mod walk;
 mod web;
@@ -55,6 +56,7 @@ pub(crate) use site::{Attempt, Blocked, OpError, Operation, RunError, Site};
 pub use snapshot::{
     SchoolMaintenance, SchoolProfileSession, SchoolSessionProfiles, SchoolSessionSnapshot,
 };
+#[cfg(feature = "campus-vpn")]
 pub use vpn::{CampusVpnError, CampusVpnLogin, APM_ENTRY};
 pub use web::{is_school_domain, WebCookie, WebCookieSeed};
 
@@ -73,10 +75,12 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+#[cfg(not(feature = "demo"))]
+use std::sync::atomic::AtomicBool;
 use std::{
     collections::HashSet,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
         Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak,
     },
     time::Duration,
@@ -338,6 +342,7 @@ struct Inner {
     /// one lock, so a revision always carries the view it was taken with.
     published: Mutex<Option<SchoolSessionSnapshot>>,
     /// The shell reports no network: a sign-in sends nothing.
+    #[cfg(not(feature = "demo"))]
     offline: AtomicBool,
     credentials: Arc<CredentialSignal>,
 }
@@ -490,6 +495,7 @@ impl SchoolSessions {
             views: Mutex::new(None),
             tasks: RuntimeTasks::default(),
             published: Mutex::new(None),
+            #[cfg(not(feature = "demo"))]
             offline: AtomicBool::new(false),
             credentials: Arc::new(CredentialSignal::default()),
         }))
@@ -897,7 +903,7 @@ impl SchoolSessions {
             .filter_map(|account| account.identity.pause_end())
             .min()
             .map(|until| {
-                chrono::Utc::now()
+                crate::clock::now()
                     + chrono::Duration::from_std(until.saturating_duration_since(now))
                         .unwrap_or_default()
             })
@@ -917,6 +923,7 @@ impl SchoolSessions {
 
     /// The network the shell reports (`Hint::Network`). While it is
     /// offline a sign-in ends without sending anything.
+    #[cfg(not(feature = "demo"))]
     pub(crate) fn network(&self, network: crate::plan::Network) {
         self.0
             .offline
@@ -1118,6 +1125,17 @@ fn slot(profile: SchoolAuthProfile) -> usize {
 }
 
 impl Inner {
+    #[cfg(not(feature = "demo"))]
+    fn is_offline(&self) -> bool {
+        self.offline.load(Ordering::SeqCst)
+    }
+
+    // The demo scene stays offline whatever the shell reports.
+    #[cfg(feature = "demo")]
+    fn is_offline(&self) -> bool {
+        true
+    }
+
     fn account(&self, profile: SchoolAuthProfile) -> &Account {
         match profile {
             SchoolAuthProfile::Science => &self.accounts[0],

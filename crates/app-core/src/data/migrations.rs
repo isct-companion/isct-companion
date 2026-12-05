@@ -28,17 +28,18 @@ pub(super) const READABLE_USER_VERSIONS: std::ops::RangeInclusive<i64> =
 /// The school tables' format. A build with the campus map (iOS, Android) has one
 /// table more, `campus_map`, so its format is one more; every other build
 /// never creates that table. A store belongs to one build, and a store of
-/// another format has its cache rebuilt like any format change. A change to
-/// the school tables raises both.
-// 3/4: `dataset_state` holds when a key changed and when it falls due by
-// another key's change (`d/azfvr2`).
-// 4/5: the catalog is Isct-Data's (`catalog_files`), with the subject
-// registry (`subjects`, `subject_codes`); offerings 教務's search stored
-// are not carried over.
+/// another format has its cache rebuilt like any format change, except an
+/// older format of the same build, which `upgrade_school` brings forward in
+/// place. A change to the school tables raises both by two, so one build's
+/// format is never one the other build used.
+/// Versions 5/6 include announcements and the change timestamps and due marks
+/// in `dataset_state`. Versions 3/4 were used by both sets of changes.
+/// Versions 7/8: the catalog is Isct-Data's (`catalog_files`), with the
+/// subject registry (`subjects`, `subject_codes`).
 #[cfg(not(feature = "campus-map"))]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 4;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 7;
 #[cfg(feature = "campus-map")]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 5;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 8;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);
 
 /// `PRAGMA user_version` of a store: its user and school formats, which change
@@ -101,6 +102,7 @@ pub(crate) const CACHE_TABLES: &[&str] = &[
     "merge_state",
     #[cfg(feature = "campus-map")]
     "campus_map",
+    "announcements",
 ];
 
 /// Cache tables derived from the others (`data::course_merge`): a reset
@@ -307,13 +309,21 @@ CREATE TABLE class_schedules (
   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
   source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT
 );
--- Isct-Data's subject registry (`d/ty6xqz`): every subject id with the
--- subject it was merged into, and the subject each printed code belongs to.
-CREATE TABLE subjects (id TEXT PRIMARY KEY, merged_into TEXT);
-CREATE TABLE subject_codes (code TEXT PRIMARY KEY, subject_id TEXT NOT NULL);
--- The stored copy of each course file of a year: the hash it was read at
--- and how many offerings it had.
-CREATE TABLE catalog_files (
+"#;
+
+/// The tables school formats after 1/2 added, which `upgrade_school` adds to
+/// an older store: the in-app announcements file (5/6); Isct-Data's subject
+/// registry (`d/ty6xqz`), every subject id with the subject it was merged into
+/// and the subject each printed code belongs to, and the stored copy of each
+/// course file of a year, the hash it was read at and how many offerings it
+/// had (7/8).
+const ADDED_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS announcements (
+  format INTEGER PRIMARY KEY, data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subjects (id TEXT PRIMARY KEY, merged_into TEXT);
+CREATE TABLE IF NOT EXISTS subject_codes (code TEXT PRIMARY KEY, subject_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS catalog_files (
   year INTEGER NOT NULL, source TEXT NOT NULL, hash TEXT NOT NULL, rows INTEGER NOT NULL,
   PRIMARY KEY (year, source)
 );
@@ -323,7 +333,7 @@ CREATE TABLE catalog_files (
 /// have the map.
 #[cfg(feature = "campus-map")]
 const CAMPUS_MAP_SCHEMA: &str = r#"
-CREATE TABLE campus_map (
+CREATE TABLE IF NOT EXISTS campus_map (
   format INTEGER PRIMARY KEY, hash TEXT NOT NULL, data BLOB NOT NULL, units INTEGER NOT NULL
 );
 "#;
@@ -444,11 +454,75 @@ fn shared_columns(connection: &Connection, table: &str) -> Result<String, DataEr
 
 fn create_school(connection: &Connection) -> Result<(), DataError> {
     connection.execute_batch(CACHE_SCHEMA)?;
+    connection.execute_batch(ADDED_SCHEMA)?;
     #[cfg(feature = "campus-map")]
     connection.execute_batch(CAMPUS_MAP_SCHEMA)?;
     connection.execute_batch(MERGED_SCHEMA)?;
     connection.execute_batch(SYNC_SCHEMA)?;
     Ok(())
+}
+
+/// Brings school tables of an older format of this build (1/2 of 1.4.0, 3/4,
+/// 5/6) forward in place, inside the caller's transaction: every school row
+/// stays, so an upgrade is not seen even offline or signed out. Returns
+/// `false` for any other format (a newer one, or the other build's).
+///
+/// Each later format only added tables and columns: `dataset_state`'s change
+/// time and due marks (3/4; a store of 3/4 may have either), the tables of
+/// [`ADDED_SCHEMA`], and the campus map's in builds that have it. The sync
+/// records of 教務's course search (`catalog.official`, which no longer
+/// exists) go. Every other key falls due now, so the first sync reads again
+/// what an older version stored while its rows stay on screen.
+///
+/// The offerings 教務 stored stay: they name the courses on the timetable
+/// until Isct-Data's course file of their year replaces them (`apply_courses`
+/// marks the ones it does not list missing), and a past year has no other
+/// catalog. The merged courses stay too; the next course-id settling or write
+/// merges again what it touches.
+pub(super) fn upgrade_school(transaction: &Transaction<'_>, from: i64) -> Result<bool, DataError> {
+    if !(1..SCHOOL_SCHEMA_VERSION).contains(&from) || from % 2 != SCHOOL_SCHEMA_VERSION % 2 {
+        return Ok(false);
+    }
+    let columns: Vec<String> = {
+        let mut statement = transaction.prepare("PRAGMA table_info(dataset_state)")?;
+        let columns = statement
+            .query_map([], |row| row.get(1))?
+            .collect::<Result<_, _>>()?;
+        columns
+    };
+    for column in ["changed_at", "due_marks"] {
+        if !columns.iter().any(|known| known == column) {
+            transaction.execute_batch(&format!(
+                "ALTER TABLE dataset_state ADD COLUMN {column} TEXT;"
+            ))?;
+        }
+    }
+    transaction.execute_batch(ADDED_SCHEMA)?;
+    #[cfg(feature = "campus-map")]
+    transaction.execute_batch(CAMPUS_MAP_SCHEMA)?;
+    transaction.execute_batch(
+        "DELETE FROM dataset_state WHERE dataset='catalog.official';
+         DELETE FROM sync_runs WHERE dataset='catalog.official';",
+    )?;
+    let keys: Vec<(String, String)> = {
+        let mut statement = transaction.prepare("SELECT dataset, key FROM dataset_state")?;
+        let keys = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        keys
+    };
+    let now = crate::clock::now();
+    for (dataset, key) in keys {
+        if let Some(dataset) = crate::sync_state::Dataset::parse(&dataset) {
+            crate::sync_state::mark_due(
+                transaction,
+                &crate::sync_state::Key::new(dataset, key),
+                now,
+            )?;
+        }
+    }
+    transaction.pragma_update(None, "user_version", STORE_VERSION)?;
+    Ok(true)
 }
 
 /// Drops every table that is not a user table, of whatever school format, and

@@ -1,7 +1,7 @@
 {
  "version": 1,
- "compiledAt": "01M818SAQJE6276MYEXDPQYAYB",
- "compiledTime": "2026-11-22T09:19:22.983Z",
+ "compiledAt": "01M8B61Y5XS147YG45TPJPQFR1",
+ "compiledTime": "2026-11-27T05:21:07.536Z",
  "tables": [
   {
    "id": "t1",
@@ -1450,7 +1450,11 @@
     "approach/sync-parks-while-session-pending",
     "approach/sync-account-hold",
     "approach/lms-token-function-fallback-evidence",
-    "approach/syllabus-school-page"
+    "approach/syllabus-school-page",
+    "d/jsc8fm",
+    "d/qrj1bk",
+    "d/wm1bwz",
+    "d/3mjnxv"
    ],
    "names": [
     {
@@ -2413,7 +2417,8 @@
     "approach/exam-unified-read-model",
     "approach/exam-correction-conflicts",
     "approach/exam-delete-not-hide",
-    "approach/exam-course-matching"
+    "approach/exam-course-matching",
+    "d/k0t4js"
    ],
    "names": [
     {
@@ -3668,7 +3673,8 @@
     "constraint/school-failure-keeps-data",
     "approach/school-unavailable-outcome",
     "approach/school-parser-boundary",
-    "constraint/lms-generic-structure"
+    "constraint/lms-generic-structure",
+    "d/sgfx8a"
    ],
    "names": [
     {
@@ -4891,6 +4897,16 @@
      "kind": "cond",
      "name": "时机",
      "def": "发生的时刻"
+    },
+    {
+     "kind": "object",
+     "name": "反馈引导",
+     "def": "意见反馈入口旁的一次性情境提示"
+    },
+    {
+     "kind": "object",
+     "name": "欢迎弹窗",
+     "def": "首次启动的欢迎弹窗"
     }
    ],
    "title": "设置与页面结构",
@@ -5092,7 +5108,9 @@
     "approach/course-internal-id",
     "approach/synced-records-use-course-keys",
     "approach/derived-rows-in-write-transaction",
-    "approach/course-id-merge"
+    "approach/course-id-merge",
+    "d/86vp5q",
+    "d/merae1"
    ],
    "names": [
     {
@@ -6047,7 +6065,8 @@
     "assum/campus-printer-billing-on-release",
     "d/402cn8",
     "d/a6r1vm",
-    "d/zwre8n"
+    "d/zwre8n",
+    "d/72cfcr"
    ],
    "names": [
     {
@@ -7573,7 +7592,10 @@
     "d/aa17ta",
     "d/kt8ts2",
     "d/p26m6s",
-    "d/wdhvm1"
+    "d/wdhvm1",
+    "d/azfvr2",
+    "d/aevz1j",
+    "d/wtgqyz"
    ],
    "names": [
     {

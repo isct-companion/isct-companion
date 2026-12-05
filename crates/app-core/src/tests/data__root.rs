@@ -99,7 +99,7 @@ fn a_flat_folder_moves_into_a_store_and_keeps_user_data() {
         fs::read(store.paths().local(crate::schedule::REMINDER_LOG)).unwrap(),
         b"{\"a\":1}"
     );
-    let now = chrono::Utc::now();
+    let now = crate::clock::now();
     assert_eq!(store.root().collect_retired(now).unwrap(), 0);
     assert!(flat.join(LEGACY_USER_FILE).is_file());
     assert_eq!(
@@ -159,7 +159,7 @@ fn generations_of_the_build_before_become_one_store() {
     assert_eq!(
         store
             .root()
-            .collect_retired(chrono::Utc::now() + RETIRED_GRACE + chrono::Duration::days(1))
+            .collect_retired(crate::clock::now() + RETIRED_GRACE + chrono::Duration::days(1))
             .unwrap(),
         2
     );
@@ -338,11 +338,14 @@ fn an_unreadable_user_db_is_refused_and_left_intact() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-/// School tables of another format are not read: they are emptied in one
-/// transaction (with no freshness, which would call the lost rows fresh), every
-/// user row stays, and the file stays where it is. Another user format, or a
-/// file that is not a database, is refused with the file as it was: nothing in
-/// it may be fetched again.
+/// School tables of an older format of this build are upgraded in place
+/// (`migrations::upgrade_school`), even main's 3/4, whose `dataset_state`
+/// lacked both newer columns: the rows stay and their keys fall due. Those of
+/// a newer format are not read: they are emptied in one transaction (with no
+/// freshness, which would call the lost rows fresh), every user row stays,
+/// and the file stays where it is. Another user format, or a file that is not
+/// a database, is refused with the file as it was: nothing in it may be
+/// fetched again.
 #[test]
 fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
     let directory = scratch("school-format");
@@ -367,7 +370,26 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         migrations::SCHOOL_SCHEMA_VERSION,
     );
 
-    set_version(user, school + 1);
+    // Main's announcement schema used the same version as the branch's
+    // freshness schema, but its dataset_state lacked both new columns.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE dataset_state DROP COLUMN changed_at;
+             ALTER TABLE dataset_state DROP COLUMN due_marks;",
+        )
+        .unwrap();
+    let announcements_schema = if cfg!(feature = "campus-map") { 4 } else { 3 };
+    set_version(user, announcements_schema);
+    let (store, changed) = DataStore::initialize_dir(directory.clone()).unwrap();
+    assert!(!changed);
+    assert_eq!(store.table_rows("lms_courses").unwrap().len(), 1);
+    let states = store.freshness(None).unwrap();
+    assert_eq!(states.len(), 1);
+    assert!(!states[0].due_marks.is_empty());
+    drop(store);
+
+    set_version(user, school + 2);
     let (store, changed) = DataStore::initialize_dir(directory.clone()).unwrap();
     assert!(changed);
     assert_eq!(store.paths().store_db(), path);

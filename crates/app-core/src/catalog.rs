@@ -13,11 +13,13 @@ pub enum CatalogError {
     InvalidInput(String),
 }
 
+#[cfg(not(feature = "demo"))]
 use adpt_isct::urls::SYLLABUS_ORIGIN;
 pub use adpt_isct::urls::{syllabus_url, KYOMU_SEARCH_PATH};
 
 /// The offering a シラバス link names, by its `jwc` query value or its last
-/// path segment; `None` for any other link.
+/// path segment. Offering IDs contain nine digits.
+#[cfg(not(feature = "demo"))]
 pub(crate) fn syllabus_offering(url: &str) -> Option<String> {
     let url = url::Url::parse(url)
         .ok()

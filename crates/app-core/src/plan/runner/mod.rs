@@ -216,6 +216,10 @@ struct State {
     published: Option<SyncSnapshot>,
     /// When the plan next changes by time alone (`planner::next_due`).
     plan_next: Option<DateTime<Utc>>,
+    /// When an OS background opportunity would next find a key due: the
+    /// plan out of front, without the keys only the foreground reads.
+    background_next: Option<DateTime<Utc>>,
+    announcement_boundary: Option<DateTime<Utc>>,
     duties: Vec<Slot>,
     /// One-off reads waiting for a slot of their lane.
     reads: VecDeque<Pending>,
@@ -285,6 +289,12 @@ impl PlanHints {
             guard(&engine.0.state)
                 .requests
                 .push((ManualTarget::KyomuConfirmation(keys), Instant::now()));
+            engine.reevaluate();
+        }
+    }
+
+    pub(crate) fn announcements_changed(&self) {
+        if let Some(engine) = self.engine() {
             engine.reevaluate();
         }
     }
@@ -379,6 +389,8 @@ impl PlanEngine {
                 last_evaluated: None,
                 published: None,
                 plan_next: None,
+                background_next: None,
+                announcement_boundary: None,
                 duties: Vec::new(),
                 reads: VecDeque::new(),
                 answers: HashMap::new(),
@@ -416,7 +428,9 @@ impl PlanEngine {
             let mut state = guard(&self.0.state);
             if state
                 .plan_next
-                .is_some_and(|at| at <= Utc::now() + chrono::Duration::seconds(1))
+                .into_iter()
+                .chain(state.announcement_boundary)
+                .any(|at| at <= crate::clock::now())
             {
                 state.evaluate = true;
             }
@@ -465,7 +479,7 @@ impl PlanEngine {
                 account,
                 &state.facts,
                 Some(&credentials),
-                Utc::now(),
+                crate::clock::now(),
             ) {
                 return Err(ReadRefused::Held(held));
             }
@@ -515,7 +529,7 @@ impl PlanEngine {
                 account,
                 &state.facts,
                 credentials.as_ref(),
-                Utc::now(),
+                crate::clock::now(),
             ) {
                 return Err(ReadRefused::Held(held));
             }
@@ -736,6 +750,11 @@ impl PlanEngine {
                 }
                 Hint::Background => {
                     state.facts.foreground = false;
+                    for (key, lease) in &state.leases {
+                        if !planner::can_run_in_background(key.dataset) {
+                            lease.cancel.cancel();
+                        }
+                    }
                     true
                 }
                 Hint::Suspend => {
@@ -842,7 +861,7 @@ impl PlanEngine {
             plan: &state.plan,
             sessions: &state.sessions,
             inputs: &state.inputs,
-            now: Utc::now(),
+            now: crate::clock::now(),
         })
     }
 
@@ -912,7 +931,7 @@ impl PlanEngine {
         let credentials = self.credentials();
         let duties = {
             let state = guard(&self.0.state);
-            let now = Utc::now();
+            let now = crate::clock::now();
             let reads_quiet = !state.evaluate
                 && state.last_evaluated.is_some_and(|at| at >= since)
                 && state.leases.is_empty()
@@ -944,7 +963,7 @@ impl PlanEngine {
         };
         !duties
             .iter()
-            .any(|duty| duty.next_due().is_some_and(|at| at <= Utc::now()))
+            .any(|duty| duty.next_due().is_some_and(|at| at <= crate::clock::now()))
     }
 
     /// Waits until no commit is in progress, at most `limit`.
@@ -1019,7 +1038,7 @@ impl PlanEngine {
                 .collect::<Vec<_>>()
         };
         for (index, duty) in idle {
-            if !duty.next_due().is_some_and(|at| at <= Utc::now()) {
+            if !duty.next_due().is_some_and(|at| at <= crate::clock::now()) {
                 continue;
             }
             {
@@ -1057,27 +1076,47 @@ impl PlanEngine {
             if !shown.is_empty() {
                 // Only gc reads `last_used`; a lost touch costs nothing now.
                 if let Err(error) = store.write(None, |transaction| {
-                    sync_state::touch(transaction, &shown, Utc::now())
+                    sync_state::touch(transaction, &shown, crate::clock::now())
                 }) {
                     crate::diagnostics::report("sync", &error);
                 }
             }
-            load_inputs(&store, &auth, Utc::now())
+            let now = crate::clock::now();
+            let boundary = store.next_announcement_boundary(now);
+            (load_inputs(&store, &auth, now), boundary, now)
         })
         .await;
-        let inputs = match loaded {
-            Ok(Ok(inputs)) => inputs,
-            Ok(Err(error)) => {
+        let (inputs, boundary, read_at) = match loaded {
+            Ok(result) => result,
+            Err(error) => {
                 crate::diagnostics::report("sync", &error);
                 return;
             }
+        };
+        let boundary = boundary.unwrap_or_else(|error| {
+            crate::diagnostics::report("announcements", &error);
+            None
+        });
+        {
+            let crossed = {
+                let mut state = guard(&self.0.state);
+                let crossed = state.announcement_boundary.is_some_and(|at| at <= read_at);
+                state.announcement_boundary = boundary;
+                crossed
+            };
+            if crossed {
+                self.0.store.announcement_boundary_reached();
+            }
+        }
+        let inputs = match inputs {
+            Ok(inputs) => inputs,
             Err(error) => {
                 crate::diagnostics::report("sync", &error);
                 return;
             }
         };
         let credentials = self.credentials();
-        let now = Utc::now();
+        let now = crate::clock::now();
         let instant = Instant::now();
         let mut state = guard(&self.0.state);
         state.last_evaluated = Some(instant);
@@ -1143,7 +1182,21 @@ impl PlanEngine {
             &leased,
             now,
         );
-        state.plan_next = planner::next_due(&inputs, &state.plan, &opens, &manual, now);
+        state.plan_next = planner::next_due(
+            &inputs,
+            state.facts.foreground,
+            &state.plan,
+            &opens,
+            &manual,
+            now,
+        );
+        // The shell hands the OS the directive it holds when it leaves the
+        // front, before Core hears of it.
+        state.background_next = if state.facts.foreground {
+            planner::next_due(&inputs, false, &state.plan, &opens, &manual, now)
+        } else {
+            state.plan_next
+        };
         state.inputs = inputs;
         update_batches(&mut state, instant, now);
     }
@@ -1172,7 +1225,7 @@ impl PlanEngine {
                     // The facts may have moved while it queued (the app
                     // went out of front, the network dropped).
                     if let Some(held) =
-                        planner::request_hold(lane, None, &state.facts, None, Utc::now())
+                        planner::request_hold(lane, None, &state.facts, None, crate::clock::now())
                     {
                         if let Some(sender) = state.answers.remove(&request.key) {
                             sender.send_replace(Some(Err(ReadRefused::Held(held))));
@@ -1224,7 +1277,7 @@ impl PlanEngine {
     /// of its reads asks that read to give way at its next safe point
     /// (`d/3mjnxv`). Returns the new leases, to be run.
     fn fill_lane(&self, state: &mut State, lane: Lane, credentials: &Credentials) -> Vec<Lease> {
-        let now = Utc::now();
+        let now = crate::clock::now();
         let mut leased = Vec::new();
         while state.busy.get(&lane).copied().unwrap_or(0) < lane.capacity() {
             let waiting =
@@ -1263,7 +1316,7 @@ impl PlanEngine {
         if state.closed > 0 || state.stopped {
             return None;
         }
-        let now = Utc::now();
+        let now = crate::clock::now();
         let index = ready_index(state, lane, credentials, now)?;
         let candidate = state.plan.remove(index);
         let batch = state
@@ -1414,6 +1467,7 @@ impl PlanEngine {
             Dataset::Reference => {
                 crate::reference_refresh::read_reference(lease, &self.0.probes).await
             }
+            Dataset::Announcements => crate::announcements::read(lease).await,
             _ => KeyEnd::failed("unsupported", ""),
         }
     }
@@ -1481,8 +1535,8 @@ impl PlanEngine {
     /// The earliest deadline of the plan and every duty, and what an OS
     /// background opportunity would find due, sent when it changed.
     fn publish_directive(&self) {
-        let now = Utc::now();
-        let (plan, waiting, duties, failures) = {
+        let now = crate::clock::now();
+        let (plan, background_plan, waiting, duties, failures, announcement) = {
             let state = guard(&self.0.state);
             let instant = Instant::now();
             // A failed run without a retry time leaves the snapshot then.
@@ -1490,7 +1544,8 @@ impl PlanEngine {
                 .batches
                 .iter()
                 .filter(|batch| {
-                    batch.idle()
+                    snapshot::shows_run(batch.group.dataset)
+                        && batch.idle()
                         && batch.failed.values().all(|failed| failed.retry.is_none())
                         && !batch.failed.is_empty()
                 })
@@ -1502,28 +1557,45 @@ impl PlanEngine {
                     .unwrap_or_default()
                 })
                 .min();
-            let waiting = state.plan.iter().any(|candidate| candidate.held.is_none())
-                || !state.reads.is_empty();
+            let waiting = state.plan.iter().any(|candidate| {
+                candidate.held.is_none() && planner::can_run_in_background(candidate.key.dataset)
+            }) || !state.reads.is_empty();
             let duties = state
                 .duties
                 .iter()
                 .map(|slot| (slot.duty.clone(), slot.running))
                 .collect::<Vec<_>>();
-            (state.plan_next, waiting, duties, failures)
+            let announcement = state
+                .announcement_boundary
+                .filter(|_| state.facts.foreground);
+            (
+                state.plan_next,
+                state.background_next,
+                waiting,
+                duties,
+                failures,
+                announcement,
+            )
         };
         // Work waiting only for a lane slot needs no timer (a read ending
         // wakes the engine), but an OS opportunity would find it due.
         let mut network = plan;
+        let mut background_network = background_plan;
         let mut local: Option<DateTime<Utc>> = None;
+        let earliest = |slot: &mut Option<DateTime<Utc>>, at: DateTime<Utc>| {
+            *slot = Some(slot.map_or(at, |current| current.min(at)));
+        };
         for (duty, running) in duties {
             let Some(at) = (!running).then(|| duty.next_due()).flatten() else {
                 continue;
             };
-            let slot = match duty.work() {
-                BackgroundWork::Network => &mut network,
-                BackgroundWork::Local => &mut local,
-            };
-            *slot = Some(slot.map_or(at, |current| current.min(at)));
+            match duty.work() {
+                BackgroundWork::Network => {
+                    earliest(&mut network, at);
+                    earliest(&mut background_network, at);
+                }
+                BackgroundWork::Local => earliest(&mut local, at),
+            }
         }
         // Whole seconds, rounded up: every shell parses them, and a timer
         // never fires before the work is due.
@@ -1535,15 +1607,21 @@ impl PlanEngine {
             .unwrap_or(at)
         };
         let network = network.map(second);
+        let background_network = background_network.map(second);
         let local = local.map(second);
-        let at = [network, local, failures.map(second)]
-            .into_iter()
-            .flatten()
-            .min();
+        let at = [
+            network,
+            local,
+            failures.map(second),
+            announcement.map(second),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         let background = [
             (
                 BackgroundWork::Network,
-                network
+                background_network
                     .into_iter()
                     .chain(waiting.then(|| second(now)))
                     .min(),

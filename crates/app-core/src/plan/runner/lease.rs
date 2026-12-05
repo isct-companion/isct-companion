@@ -313,7 +313,7 @@ impl Lease {
             run: uuid::Uuid::new_v4().to_string(),
             locator: None,
             depth: Depth::Full,
-            started: Utc::now(),
+            started: crate::clock::now(),
             cancel: CancellationToken::new(),
             control: Arc::new(LeaseControl::new(
                 tokio::time::Instant::now() + KEY_DEADLINE,
@@ -432,7 +432,7 @@ impl Ending {
     /// Blocking: writes the record and returns the key's state after it.
     pub(crate) fn write(self) -> Option<KeyState> {
         if let Some((outcome, kind, backoff)) = &self.record {
-            let now = Utc::now();
+            let now = crate::clock::now();
             let written = self.writer.write(None, |transaction| {
                 if *backoff {
                     sync_state::fail(transaction, &self.key, kind, now)?;
@@ -524,6 +524,7 @@ fn default_source(key: &Key, locator: Option<&str>) -> String {
             .map(|url| sync_state::source_of_url(&url))
             .unwrap_or_default(),
         Dataset::Reference => locator.unwrap_or_default().into(),
+        Dataset::Announcements => crate::announcements::URL.into(),
     }
 }
 

@@ -435,7 +435,7 @@ fn insert_school_assignment(store: &DataStore) {
 fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() {
     let store = store("recent-seen");
     insert_school_assignment(&store);
-    let fresh = chrono::Utc::now().to_rfc3339();
+    let fresh = crate::clock::now().to_rfc3339();
     let mut connection = store.test_connection();
     let transaction = connection.transaction().unwrap();
     upsert_row(
@@ -512,12 +512,12 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
     record(
         "plan_items",
         "plan",
-        json!({"termId": "2026-3Q", "courseId": early}),
+        json!({"kind": "plan-item", "termId": "2026-3Q", "state": "planned", "courseId": early}),
     );
     record(
         "schedule_overrides",
         "mark",
-        json!({"targetKey": format!("{early}-weekly-0-2026-10-05"), "courseId": early, "hidden": false}),
+        json!({"targetKey": format!("{early}-weekly-0-2026-10-05"), "targetKind": "course", "mark": "exam", "hidden": false}),
     );
     record(
         "assignments",
@@ -534,6 +534,18 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
     )
     .unwrap();
     assert_ne!(official, early);
+    let session = format!("{official}-weekly-0-2026-10-05");
+    record(
+        "schedule_overrides",
+        "deleted-mark",
+        json!({"targetKey": session, "targetKind": "course", "mark": "quiz", "hidden": false,
+               "deletedAt": "2026-10-02T00:00:00Z", "updatedAt": "2026-10-02T00:00:00Z"}),
+    );
+    record(
+        "schedule_overrides",
+        "another-mark",
+        json!({"targetKey": format!("{official}-weekly-0-2026-10-12"), "targetKind": "course", "mark": "quiz", "hidden": false}),
+    );
 
     // The LMS course's idnumber now names the offering 教務 already holds.
     let merged =
@@ -564,22 +576,22 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
             )
             .unwrap()
     };
-    assert_eq!(
-        value("plan_items", "plan"),
-        (value("plan_items", "plan").0, 3)
-    );
-    assert_eq!(value("plan_items", "plan").0["courseId"], official);
-    let (mark, _) = value("schedule_overrides", "mark");
-    assert_eq!(mark["courseId"], official);
-    assert_eq!(mark["targetKey"], format!("{official}-weekly-0-2026-10-05"));
-    let target: String = transaction
-        .query_row(
-            "SELECT target_key FROM schedule_overrides WHERE id='mark'",
-            [],
-            |row| row.get(0),
-        )
+    let (plan, revision) = value("plan_items", "plan");
+    assert_eq!(revision, 3);
+    assert_eq!(plan["courseId"], official);
+    let (mark, revision) = value("schedule_overrides", "mark");
+    assert_eq!(mark["targetKey"], session);
+    assert_eq!(mark["mark"], "exam");
+    assert_eq!(revision, 3);
+    let projected = read_visible_rows(&transaction, "schedule_overrides").unwrap();
+    assert_eq!(projected.len(), 2);
+    let effective = projected
+        .iter()
+        .find(|row| row["targetKey"] == session)
         .unwrap();
-    assert_eq!(target, format!("{official}-weekly-0-2026-10-05"));
+    assert_eq!(effective["id"], "deleted-mark");
+    assert_eq!(effective["deletedAt"], "2026-10-02T00:00:00Z");
+    assert!(projected.iter().any(|row| row["id"] == "another-mark"));
     assert_eq!(value("assignments", "work").0["courseId"], official);
 
     // Resolving known keys again changes nothing and keeps the id.
@@ -596,6 +608,52 @@ fn course_identity_is_shared_by_every_provider_and_merges_by_offering() {
         official
     );
     transaction.commit().unwrap();
+    drop(connection);
+
+    // Restoring a version with the old mark must make it effective again,
+    // even though the competing id's newer tombstone must still be retained.
+    let mut snapshot = store.export_document().unwrap();
+    snapshot["tables"]["schedule_overrides"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["id"] != "deleted-mark");
+    store
+        .restore_records(&snapshot, crate::data::WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    let connection = store.test_connection();
+    let projected = read_visible_rows(&connection, "schedule_overrides").unwrap();
+    let restored = projected
+        .iter()
+        .find(|row| row["targetKey"] == session)
+        .unwrap();
+    assert_eq!(restored["id"], "mark");
+    assert!(restored["deletedAt"].is_null());
+    assert_eq!(store.user_rows("schedule_overrides").unwrap().len(), 3);
+
+    snapshot["tables"]["schedule_overrides"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["id"] != "mark");
+    store
+        .restore_records(&snapshot, crate::data::WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    let projected = read_visible_rows(&connection, "schedule_overrides").unwrap();
+    let removed = projected
+        .iter()
+        .find(|row| row["targetKey"] == session)
+        .unwrap();
+    assert!(removed["deletedAt"].is_string());
+    assert!(projected
+        .iter()
+        .any(|row| row["id"] == "another-mark" && row["deletedAt"].is_null()));
+    drop(connection);
+    let marked = store
+        .put_user_record(
+            "schedule_overrides",
+            json!({"targetKey": session, "targetKind": "course", "mark": "class", "hidden": false}),
+        )
+        .unwrap();
+    assert_eq!(marked["id"], "mark");
     let _ = fs::remove_dir_all(store.directory());
 }
 
@@ -619,9 +677,16 @@ fn synced_copies_name_courses_by_external_key() {
         json!({"kind":"plan-item","courseId":course,"termId":"2026-3Q","state":"planned"}),
     )
     .unwrap();
-    a.put_user_record(
+    let mark = a.put_user_record(
         "schedule_overrides",
-        json!({"targetKey":format!("{course}-weekly-0-2026-10-05"),"courseId":course,"hidden":true}),
+        json!({"targetKey":format!("{course}-weekly-0-2026-10-05"),"targetKind":"course","mark":"quiz","hidden":false}),
+    )
+    .unwrap();
+    let exam = a.put_user_record(
+        "schedule_overrides",
+        json!({"targetKey":"published-exam-2026-11-12","targetKind":"exam","room":"W9-101","hidden":false,
+               "base":{"date":"2026-11-12","room":"W9-102","term":"2026-3Q","code":"CSC.T101","kind":"exam",
+                       "title":"Computing","courseId":course}}),
     )
     .unwrap();
     a.put_user_record(
@@ -634,12 +699,17 @@ fn synced_copies_name_courses_by_external_key() {
     assert!(plans
         .iter()
         .any(|row| row["courseId"] == "offering:2026:202602440"));
-    let mark = &sent["tables"]["schedule_overrides"][0];
-    assert_eq!(mark["courseId"], "offering:2026:202602440");
+    let override_for =
+        |rows: &[Value], id: &Value| rows.iter().find(|row| &row["id"] == id).unwrap().clone();
+    let sent_overrides = sent["tables"]["schedule_overrides"].as_array().unwrap();
+    let synced_mark = override_for(sent_overrides, &mark["id"]);
     assert_eq!(
-        mark["targetKey"],
+        synced_mark["targetKey"],
         "offering:2026:202602440-weekly-0-2026-10-05"
     );
+    let synced_exam = override_for(sent_overrides, &exam["id"]);
+    assert_eq!(synced_exam["targetKey"], exam["targetKey"]);
+    assert_eq!(synced_exam["base"]["courseId"], "offering:2026:202602440");
 
     b.merge_cloud_data(&sent, crate::data::WorkspaceChangeSource::CloudSync)
         .unwrap();
@@ -660,11 +730,13 @@ fn synced_copies_name_courses_by_external_key() {
     transaction.commit().unwrap();
     drop(connection);
     let stored = b.user_rows("schedule_overrides").unwrap();
-    assert_eq!(stored[0]["courseId"], placeholder);
+    let stored_mark = override_for(&stored, &mark["id"]);
     assert_eq!(
-        stored[0]["targetKey"],
+        stored_mark["targetKey"],
         format!("{placeholder}-weekly-0-2026-10-05")
     );
+    let stored_exam = override_for(&stored, &exam["id"]);
+    assert_eq!(stored_exam["base"]["courseId"], placeholder);
     assert!(b
         .user_rows("plan_items")
         .unwrap()
@@ -709,7 +781,7 @@ fn courses_merge_when_any_of_their_sources_is_written() {
     let ingest = || {
         store
             .write(Some(WorkspaceChangeSource::SchoolPull), |transaction| {
-                crate::lms_ingest::apply_lms_enrolment(transaction, &enrolment, Utc::now())
+                crate::lms_ingest::apply_lms_enrolment(transaction, &enrolment, crate::clock::now())
                     .map_err(|error| DataError::from(error.to_string()))
             })
             .unwrap()
@@ -1040,7 +1112,7 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
                 transaction,
                 &Key::new(Dataset::KyomuPage, "grades"),
                 commit,
-                Utc::now(),
+                crate::clock::now(),
             )
         })
         .unwrap();
@@ -1281,8 +1353,9 @@ fn a_temporary_course_takes_its_formal_id_when_the_registry_names_its_subject() 
 ///   `manual_courses` (offering, LMS source, colour) moves to the formal id,
 ///   its old copy becomes a tombstone, and its overrides follow, including
 ///   one a sync imported without the columns an edit fills;
-/// - an edited course whose id no offering key names (`catalog-description:…`
-///   with no key at all): the offering its own row names finds it;
+/// - a saved catalog description no key names (`catalog-description:…`):
+///   its offering now names the formal course, and the description keeps
+///   its own id;
 /// - a 2025 course, whose year has no catalog: the code its own LMS course
 ///   prints finds the subject, even printed as `ENT.B101(LAS.F101)-02`
 ///   when the registry lists only one of the two codes;
@@ -1451,12 +1524,9 @@ fn older_course_ids_fold_into_formal_ids_once_at_start() {
     );
     let described = lookup("offering:2026:202600572").unwrap();
     assert!(course_keys::is_formal(&described), "{described}");
-    assert!(copy("catalog-description:2026:202600572")["deletedAt"].is_string());
-    assert_eq!(copy(&described)["code"], "MTH.Z381");
-    assert_eq!(
-        lookup("internal:catalog-description:2026:202600572").as_deref(),
-        Some(described.as_str())
-    );
+    // A saved catalog description keeps its own record id
+    // (`catalog_drafts`): only the course its offering names moves.
+    assert!(copy("catalog-description:2026:202600572")["deletedAt"].is_null());
     assert_eq!(lookup("lms:11"), Some(minted.clone()));
     assert_eq!(store.write(None, course_keys::settle).unwrap(), 0);
     drop(store);
@@ -1575,7 +1645,7 @@ fn an_edited_course_in_an_older_copy_joins_its_formal_course() {
         "updatedAt":"2026-05-01T00:00:00Z","updatedBy":"device-a","kind":"course",
         "termId":"2026-1Q","offeringId":"202601691","code":"PHY.M204","title":"物理数学I",
         "instructor":"","credits":2,"creditSplit":{"lecture":2,"exercise":0,"lab":0},
-        "instructionLanguage":"ja","color":"#aa3355","source":{"provider":"kyomu","externalId":"202601691"},
+        "instructionLanguage":"ja","color":"#aa3355","source":{"provider":"lms","externalId":"8433"},
         "meetings":[]}]);
     upgraded
         .merge_cloud_data(&older, WorkspaceChangeSource::CloudSync)
@@ -1586,4 +1656,133 @@ fn an_edited_course_in_an_older_copy_joins_its_formal_course() {
     assert_eq!(row(PHY_M204_2026)["color"], "#aa3355");
     assert!(row("2026-202601691")["deletedAt"].is_string());
     assert!(row("2026-202601691")["rev"].as_u64() > Some(4));
+}
+
+/// A store of an older school format of this build is upgraded in place
+/// (`migrations::upgrade_school`), from 1.4.0's format (no change times or
+/// due marks in `dataset_state`, no announcements) and from the one before
+/// this branch: the school rows the screens read stay, offerings 教務 stored
+/// stay until Isct-Data's course file of their year replaces them, the sync
+/// records of 教務's course search go, and every other key falls due so the
+/// first sync reads it again. The registry then gives the kept LMS course of
+/// 2025 its formal id from the code its row prints, with no school read.
+#[test]
+fn a_store_of_an_older_school_format_is_upgraded_in_place() {
+    let current = migrations::SCHOOL_SCHEMA_VERSION;
+    // 1.4.0 wrote 1 (2 with the campus map); the one before this branch is
+    // two less than this one.
+    for from in [2 - current % 2, current - 2] {
+        upgrade_from(from);
+    }
+}
+
+fn upgrade_from(from: i64) {
+    let directory =
+        std::env::temp_dir().join(format!("isct-companion-upgrade-{from}-{}", Uuid::new_v4()));
+    let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
+    store
+        .put_user_record(
+            "plan_items",
+            json!({"id":"plan","kind":"plan-item","courseId":"2025-202501234","termId":"2025-3Q","state":"planned"}),
+        )
+        .unwrap();
+    let path = store.paths().store_db();
+    drop(store);
+    // The tables and rows an app of that format kept.
+    let older = if from <= 2 {
+        "ALTER TABLE dataset_state DROP COLUMN changed_at;
+         ALTER TABLE dataset_state DROP COLUMN due_marks;
+         DROP TABLE announcements;"
+    } else {
+        ""
+    };
+    let lms = json!({"id":"lms-course:8001","lmsId":8001,"offeringId":"202501234",
+        "shortname":"PHY.M204-01[2025]","year":2025,"title":{"ja":"物理数学I"}});
+    let offering = json!({"id":"202501234","year":2025,"code":"PHY.M204",
+        "title":{"ja":"物理数学I"},"kyomu":{"group":"B","mark":"recommended"}});
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch(&format!(
+            "DROP TABLE subjects; DROP TABLE subject_codes; DROP TABLE catalog_files; {older}"
+        ))
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
+             VALUES('lms-course:8001',?1,'h','2025-10-01T00:00:00Z','school',1)",
+            [lms.to_string()],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO offerings(id,value,hash,updated_at,updated_by,rev)
+             VALUES('202501234',?1,'h','2025-10-01T00:00:00Z','catalog',1)",
+            [offering.to_string()],
+        )
+        .unwrap();
+    connection
+        .execute_batch(&format!(
+            "INSERT INTO course_keys(key,course_id,updated_at) VALUES
+               ('offering:2025:202501234','2025-202501234','2025-10-01T00:00:00Z'),
+               ('lms:8001','2025-202501234','2025-10-01T00:00:00Z');
+             INSERT INTO dataset_state(dataset,key,fetched_at) VALUES
+               ('catalog.official','2025/PHY','2025-10-01T00:00:00Z'),
+               ('lms.enrolment','all','2026-12-01T00:00:00Z');
+             INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome) VALUES
+               ('r','catalog.official','2025/PHY','2025-10-01T00:00:00Z','2025-10-01T00:00:01Z','complete');
+             PRAGMA user_version={};",
+            migrations::store_version(migrations::USER_SCHEMA_VERSION, from)
+        ))
+        .unwrap();
+    drop(connection);
+
+    let (store, emptied) = DataStore::initialize_dir(directory.clone()).unwrap();
+    assert!(!emptied, "format {from}");
+    assert_eq!(store.table_rows("lms_courses").unwrap().len(), 1);
+    assert!(store.catalog_offering("202501234").unwrap().is_some());
+    let states = store.freshness(None).unwrap();
+    assert_eq!(
+        states
+            .iter()
+            .map(|state| state.dataset.as_str())
+            .collect::<Vec<_>>(),
+        ["lms.enrolment"]
+    );
+    // Kept, and due for the first sync.
+    assert!(states[0].fetched_at.is_some());
+    assert!(!states[0].due_marks.is_empty());
+    let count = |sql: &str| -> i64 {
+        store
+            .write(None, |transaction| {
+                transaction
+                    .query_row(sql, [], |row| row.get(0))
+                    .map_err(DataError::from)
+            })
+            .unwrap()
+    };
+    assert_eq!(count("SELECT COUNT(*) FROM sync_runs"), 0);
+    assert_eq!(count("SELECT COUNT(*) FROM announcements"), 0);
+
+    publish_registry_and_catalog(&store);
+    let formal = "8892d064.2025.202501234";
+    assert_eq!(
+        store
+            .write(None, |transaction| course_keys::lookup(
+                transaction,
+                "lms:8001"
+            ))
+            .unwrap()
+            .as_deref(),
+        Some(formal)
+    );
+    assert_eq!(
+        store.user_rows("plan_items").unwrap()[0]["courseId"],
+        formal
+    );
+    // The past year's offering is no course file's: it stays.
+    assert!(store.catalog_offering("202501234").unwrap().is_some());
+    drop(store);
+    let (_, emptied) = DataStore::initialize_dir(directory.clone()).unwrap();
+    assert!(!emptied, "the format is current now");
+    let _ = fs::remove_dir_all(directory);
 }

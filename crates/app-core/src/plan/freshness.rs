@@ -50,9 +50,11 @@ pub(crate) fn term(
                 Term::Current
             })
         }
-        Dataset::LmsEnrolment | Dataset::LmsDeadlines | Dataset::KyomuPage | Dataset::Reference => {
-            Some(Term::Current)
-        }
+        Dataset::LmsEnrolment
+        | Dataset::LmsDeadlines
+        | Dataset::KyomuPage
+        | Dataset::Reference
+        | Dataset::Announcements => Some(Term::Current),
     }
 }
 
@@ -73,7 +75,7 @@ pub(crate) fn ttl(key: &Key, term: Term, busy: bool) -> Option<Duration> {
 pub(crate) fn open_threshold(view: &View, key: &Key, busy: bool) -> Option<Duration> {
     let minutes = Duration::minutes;
     match (view, key.dataset, key.key.as_str()) {
-        (View::Finder { .. }, _, _) => None,
+        (View::Finder { .. }, _, _) | (_, Dataset::Announcements, _) => None,
         // The registered list confirms what LMS already shows: a day,
         // fifteen minutes while it is changing.
         (View::Timetable, Dataset::KyomuPage, "registrations") if busy => Some(minutes(15)),

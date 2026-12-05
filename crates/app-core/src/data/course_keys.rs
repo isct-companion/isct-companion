@@ -21,6 +21,8 @@
 //! every local record that named the other id moves to it, and the other id
 //! stays reachable as the key `internal:<id>`. Two formal courses never merge,
 //! and a course the person made keeps its own id.
+mod references;
+
 use super::*;
 use std::collections::HashMap;
 
@@ -30,6 +32,11 @@ pub(crate) fn offering_key(year: i32, offering: &str) -> Option<String> {
         && offering.len() == 9
         && offering.bytes().all(|byte| byte.is_ascii_digit()))
     .then(|| format!("offering:{year}:{offering}"))
+}
+
+/// The key used by the catalog, including offerings without a school-wide ID.
+pub(super) fn catalog_key(year: i32, offering: &str) -> String {
+    offering_key(year, offering).unwrap_or_else(|| format!("catalog:{year}:{offering}"))
 }
 
 pub(crate) fn lms_key(lms_id: impl std::fmt::Display) -> String {
@@ -256,13 +263,32 @@ pub(crate) fn settle(transaction: &Transaction<'_>) -> Result<usize, DataError> 
             .collect::<Result<Vec<_>, _>>()?;
         ids
     };
+    // A saved catalog description keeps its own record id; its offering is
+    // what names the course, so that key resolves (`catalog_drafts`).
+    let described: Vec<String> = {
+        let mut statement = transaction.prepare(
+            "SELECT value FROM manual_courses
+             WHERE deleted_at IS NULL AND json_extract(value,'$.source.provider')='kyomu'",
+        )?;
+        let rows = statement
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows
+    };
+    for raw in described {
+        let row: Value = serde_json::from_str(&raw)?;
+        if let Some(key) = catalog_drafts::offering_key(&row) {
+            resolve(transaction, &[key])?;
+        }
+    }
     // An edited school course whose id no key names (or no offering key
     // does) still names its offering in its own row.
     let edited: Vec<(String, Option<String>)> = {
         let mut statement = transaction.prepare(
             "SELECT id, json_extract(value,'$.termId') || ':' || json_extract(value,'$.offeringId')
              FROM manual_courses
-             WHERE deleted_at IS NULL AND COALESCE(json_extract(value,'$.offeringId'),'')<>''",
+             WHERE deleted_at IS NULL AND COALESCE(json_extract(value,'$.offeringId'),'')<>''
+               AND COALESCE(json_extract(value,'$.source.provider'),'')<>'kyomu'",
         )?;
         let rows = statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -309,7 +335,8 @@ pub(crate) fn settle(transaction: &Transaction<'_>) -> Result<usize, DataError> 
     let edited: Vec<String> = {
         let mut statement = transaction.prepare(
             "SELECT id FROM manual_courses
-             WHERE deleted_at IS NULL AND COALESCE(json_extract(value,'$.offeringId'),'')<>''",
+             WHERE deleted_at IS NULL AND COALESCE(json_extract(value,'$.offeringId'),'')<>''
+               AND COALESCE(json_extract(value,'$.source.provider'),'')<>'kyomu'",
         )?;
         let ids = statement
             .query_map([], |row| row.get(0))?
@@ -507,23 +534,7 @@ fn insert(transaction: &Transaction<'_>, key: &str, course_id: &str) -> Result<(
     Ok(())
 }
 
-/// Local records that name a course, with the field that names it.
-const COURSE_REFERENCES: &[(&str, &str)] = &[
-    ("manual_memberships", "courseId"),
-    ("plan_items", "courseId"),
-    ("intensive_schedules", "courseId"),
-    ("schedule_overrides", "courseId"),
-    ("course_overrides", "courseId"),
-    ("memberships", "courseId"),
-    ("assignments", "courseId"),
-    ("lms_items", "courseId"),
-    ("exams", "courseId"),
-];
-
-/// Moves everything that named `from` to `into`: its keys, and the local
-/// records above. A schedule override's target key starts with the course
-/// id. Records keep their revision: what they mean did not change, and
-/// synced copies name the course by external key.
+/// Moves the course's keys and local references to the id that absorbs it.
 fn absorb(transaction: &Transaction<'_>, from: &str, into: &str) -> Result<(), DataError> {
     transaction
         .execute(
@@ -537,53 +548,10 @@ fn absorb(transaction: &Transaction<'_>, from: &str, into: &str) -> Result<(), D
             params![internal_key(from), into, now()],
         )
         .map_err(DataError::from)?;
-    let prefix = format!("{from}-");
-    for (table, field) in COURSE_REFERENCES {
-        let rows: Vec<(String, String)> = {
-            let mut statement = transaction
-                .prepare(&format!(
-                    "SELECT id, value FROM {table}
-                     WHERE json_extract(value, '$.{field}')=?1
-                        OR json_extract(value, '$.targetKey') LIKE ?2 || '%'"
-                ))
-                .map_err(DataError::from)?;
-            let rows = statement
-                .query_map(params![from, prefix], |row| Ok((row.get(0)?, row.get(1)?)))
-                .map_err(DataError::from)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(DataError::from)?;
-            rows
-        };
-        for (id, raw) in rows {
-            let mut value: Value = serde_json::from_str(&raw)
-                .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))?;
-            if value.get(*field).and_then(Value::as_str) == Some(from) {
-                value[*field] = into.into();
-            }
-            if let Some(rest) = value
-                .get("targetKey")
-                .and_then(Value::as_str)
-                .and_then(|key| key.strip_prefix(&prefix))
-            {
-                value["targetKey"] = format!("{into}-{rest}").into();
-            }
-            let hash = content_hash(&content_value(&value))?;
-            transaction
-                .execute(
-                    &format!("UPDATE {table} SET value=?2, hash=?3 WHERE id=?1"),
-                    params![id, serde_json::to_string(&value)?, hash],
-                )
-                .map_err(DataError::from)?;
-            index_overlay_columns(transaction, Some((table, &id)))?;
-        }
-    }
-    transaction
-        .execute(
-            "UPDATE plan_items SET course_id=?2 WHERE course_id=?1",
-            params![from, into],
-        )
-        .map_err(DataError::from)?;
+    references::move_local(transaction, from, into)?;
     move_edited_course(transaction, from, into)?;
+    // References moved by their JSON; the columns overlays are found by follow.
+    index_overlay_columns(transaction, None)?;
     log::info!(target: "app_core::data", "Merged two ids of one course");
     Ok(())
 }
@@ -600,7 +568,8 @@ fn move_edited_course(
     let stored: Option<String> = transaction
         .query_row(
             "SELECT value FROM manual_courses WHERE id=?1 AND deleted_at IS NULL
-             AND COALESCE(json_extract(value,'$.offeringId'),'')<>''",
+             AND COALESCE(json_extract(value,'$.offeringId'),'')<>''
+             AND COALESCE(json_extract(value,'$.source.provider'),'')<>'kyomu'",
             [from],
             |row| row.get(0),
         )
@@ -727,15 +696,19 @@ pub(super) fn key_manual_courses(transaction: &Transaction<'_>) -> Result<(), Da
     Ok(())
 }
 
-/// The fields of a synced user record that name a course.
-fn course_fields(table: &str) -> &'static [&'static str] {
-    match table {
-        "manual_memberships"
-        | "plan_items"
-        | "intensive_schedules"
-        | "schedule_overrides"
-        | "course_overrides" => &["courseId"],
-        _ => &[],
+/// A personal record may refer to a saved catalog description by its own
+/// record ID. Its offering still identifies the course after a device change.
+fn described_offering(connection: &Connection, id: &str) -> Result<Option<String>, DataError> {
+    let raw: Option<String> = connection
+        .query_row(
+            "SELECT value FROM manual_courses WHERE id=?1 AND source='kyomu'",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match raw {
+        Some(raw) => Ok(catalog_drafts::offering_key(&serde_json::from_str(&raw)?)),
+        None => Ok(None),
     }
 }
 
@@ -747,10 +720,15 @@ fn external_of(connection: &Connection, course_id: &str) -> Result<String, DataE
     if is_formal(course_id) {
         return Ok(course_id.to_owned());
     }
-    Ok(keys_of(connection, course_id)?
+    let key = keys_of(connection, course_id)?
         .into_iter()
-        .find(|key| !key.starts_with("internal:"))
-        .unwrap_or_else(|| course_id.to_owned()))
+        .find(|key| !key.starts_with("internal:"));
+    if key.as_deref().is_none_or(|key| key.starts_with("manual:")) {
+        if let Some(offering) = described_offering(connection, course_id)? {
+            return Ok(offering);
+        }
+    }
+    Ok(key.unwrap_or_else(|| course_id.to_owned()))
 }
 
 /// The internal id a synced reference names on this device. A key not seen
@@ -771,6 +749,10 @@ fn internal_of(transaction: &Transaction<'_>, reference: &str) -> Result<String,
     let (kind, rest) = reference.split_once(':').unwrap_or_default();
     if matches!(kind, "offering" | "lms" | "kyomu" | "catalog") && !rest.is_empty() {
         return resolve(transaction, &[reference.to_owned()]);
+    }
+    let record_id = reference.strip_prefix("manual:").unwrap_or(reference);
+    if let Some(offering) = described_offering(transaction, record_id)? {
+        return resolve(transaction, &[offering]);
     }
     if matches!(kind, "manual" | "internal") && !rest.is_empty() {
         return resolve_or(transaction, &[reference.to_owned()], Some(rest));
@@ -798,25 +780,23 @@ pub(crate) fn to_synced(
     table: &str,
     row: &mut Value,
 ) -> Result<(), DataError> {
-    for field in course_fields(table) {
-        let Some(id) = row.get(*field).and_then(Value::as_str).map(str::to_owned) else {
-            continue;
-        };
-        let external = external_of(connection, &id)?;
-        replace_reference(row, field, &id, &external);
-    }
-    Ok(())
+    references::map_synced(table, row, |id| external_of(connection, id))
 }
 
 /// A synced copy of `row` as this device stores it: course references by
-/// internal id. A course made on another device also gets its own key.
+/// internal id.
 pub(crate) fn from_synced(
     transaction: &Transaction<'_>,
     table: &str,
     row: &mut Value,
 ) -> Result<(), DataError> {
     if table == "manual_courses" {
-        if let Some(id) = row.get("id").and_then(Value::as_str) {
+        if catalog_drafts::is_description(row) {
+            if let Some(key) = catalog_drafts::offering_key(row) {
+                resolve(transaction, &[key])?;
+            }
+        } else {
+            let id = string_field(row, "id")?;
             // An edited school course names its offering, which finds the
             // course it is a copy of.
             let offering = row
@@ -829,29 +809,5 @@ pub(crate) fn from_synced(
             resolve_or(transaction, &keys, Some(id))?;
         }
     }
-    for field in course_fields(table) {
-        let Some(reference) = row.get(*field).and_then(Value::as_str).map(str::to_owned) else {
-            continue;
-        };
-        let internal = internal_of(transaction, &reference)?;
-        replace_reference(row, field, &reference, &internal);
-    }
-    Ok(())
-}
-
-/// Writes `to` into `field`, and into a schedule override's target key,
-/// which starts with the course it marks.
-fn replace_reference(row: &mut Value, field: &str, from: &str, to: &str) {
-    if from == to {
-        return;
-    }
-    row[field] = to.into();
-    let prefix = format!("{from}-");
-    if let Some(rest) = row
-        .get("targetKey")
-        .and_then(Value::as_str)
-        .and_then(|key| key.strip_prefix(&prefix))
-    {
-        row["targetKey"] = format!("{to}-{rest}").into();
-    }
+    references::map_synced(table, row, |reference| internal_of(transaction, reference))
 }

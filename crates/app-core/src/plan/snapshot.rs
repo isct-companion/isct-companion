@@ -488,8 +488,19 @@ fn attention(parts: &Parts<'_>, runs: &[RunView], sources: &[SourceView]) -> Syn
     }
 }
 
+/// Announcement reads have per-key diagnostics and retry state, but their
+/// progress does not belong in the school sync snapshot.
+pub(super) fn shows_run(dataset: Dataset) -> bool {
+    dataset != Dataset::Announcements
+}
+
 pub(super) fn build(parts: Parts<'_>) -> SyncSnapshot {
-    let runs: Vec<_> = parts.batches.iter().map(run_view).collect();
+    let runs: Vec<_> = parts
+        .batches
+        .iter()
+        .filter(|batch| shows_run(batch.group.dataset))
+        .map(run_view)
+        .collect();
     let sources: Vec<_> = SOURCES
         .iter()
         .map(|source| source_view(source, &parts))

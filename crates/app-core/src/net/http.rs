@@ -55,19 +55,19 @@ struct Inner {
 pub struct Http(Arc<Inner>);
 
 fn now_unix() -> i64 {
-    chrono::Utc::now().timestamp()
+    crate::clock::now().timestamp()
 }
 
 impl Http {
     pub fn new() -> Result<Self, NetError> {
         let mut lanes = HashMap::new();
-        for host in Host::ALL {
+        for &host in Host::ALL {
             let builder = super::client_builder()
                 .user_agent(USER_AGENT)
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(CONNECT)
                 .pool_idle_timeout(Duration::from_secs(90));
-            #[cfg(target_os = "macos")]
+            #[cfg(all(target_os = "macos", feature = "campus-vpn"))]
             let builder = if host == Host::CampusVpn {
                 // The macOS helper reaches the APM over IPv4. On IPv6-only
                 // Wi-Fi the default path leaves through NAT64 from another
@@ -268,7 +268,7 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
 }
 
 /// A typed error without the request URL (it may carry a sesskey or token).
-fn classify(error: reqwest::Error) -> NetError {
+pub(crate) fn classify(error: reqwest::Error) -> NetError {
     let error = error.without_url();
     if error.is_timeout() {
         return NetError::Stalled;

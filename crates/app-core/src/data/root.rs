@@ -289,7 +289,7 @@ impl StoreRoot {
         candidates: &[Candidate],
         legacy: bool,
     ) -> Result<(), StoreOpenError> {
-        let now = chrono::Utc::now().timestamp();
+        let now = crate::clock::now().timestamp();
         let mut index = self.index();
         let transaction =
             index.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -595,9 +595,10 @@ fn check_user(path: &Path) -> Result<(), StoreOpenError> {
     Ok(())
 }
 
-/// Refuses a store of another user format, and empties school tables of another
-/// format in one transaction (with no freshness, which would call the lost rows
-/// fresh). Returns whether it emptied them.
+/// Refuses a store of another user format; brings school tables of the format
+/// before this one forward in place (`migrations::upgrade_school`), and empties
+/// those of any other format in one transaction (with no freshness, which
+/// would call the lost rows fresh). Returns whether it emptied them.
 fn make_school_current(path: &Path) -> Result<bool, StoreOpenError> {
     let mut connection = Connection::open(path)?;
     connection.busy_timeout(Duration::from_secs(5))?;
@@ -614,6 +615,11 @@ fn make_school_current(path: &Path) -> Result<bool, StoreOpenError> {
         return Ok(false);
     }
     let transaction = connection.transaction()?;
+    if migrations::upgrade_school(&transaction, school)? {
+        transaction.commit()?;
+        log::info!(target: "app_core::data", "School tables of format {school} were upgraded in place");
+        return Ok(false);
+    }
     migrations::recreate_cache(&transaction)?;
     transaction.commit()?;
     log::info!(target: "app_core::data", "School tables of format {school} were emptied");
