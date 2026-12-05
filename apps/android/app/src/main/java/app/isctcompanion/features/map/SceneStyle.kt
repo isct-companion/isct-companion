@@ -74,6 +74,16 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
         val kind = Expression.get("kind")
         val lit = Expression.get("lit")
         style.addLayer(
+            symbols(AMENITIES)
+                .withFilter(Expression.eq(kind, Expression.literal("amenity")))
+                .withProperties(PropertyFactory.iconImage(Expression.get("icon"))),
+        )
+        style.addLayer(
+            symbols(ENTRANCES)
+                .withFilter(Expression.eq(kind, Expression.literal("entrance")))
+                .withProperties(PropertyFactory.iconImage(Expression.get("icon"))),
+        )
+        style.addLayer(
             symbols(BUILDINGS)
                 .withFilter(Expression.eq(kind, Expression.literal("building")))
                 .withProperties(
@@ -94,16 +104,6 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
                     PropertyFactory.textSize(10f),
                     PropertyFactory.textColor(palette.muted.toArgb()),
                 ),
-        )
-        style.addLayer(
-            symbols(AMENITIES)
-                .withFilter(Expression.eq(kind, Expression.literal("amenity")))
-                .withProperties(PropertyFactory.iconImage(Expression.get("icon"))),
-        )
-        style.addLayer(
-            symbols(ENTRANCES)
-                .withFilter(Expression.eq(kind, Expression.literal("entrance")))
-                .withProperties(PropertyFactory.iconImage(Expression.get("icon"))),
         )
         style.addLayer(
             symbols(LIT_LABELS)
@@ -230,7 +230,7 @@ internal class SceneStyle(val style: Style, private val icons: FloorMapIcons) {
 
     companion object {
         /** The mark layers a tap looks in, topmost first, as drawn. */
-        val TAPPABLE = arrayOf(LIT_LABELS, ENTRANCES, AMENITIES, LABELS, BUILDINGS)
+        val TAPPABLE = arrayOf(LIT_LABELS, LABELS, BUILDINGS, ENTRANCES, AMENITIES)
         private const val LIT_LABELS = "campus-labels-lit"
         private const val ENTRANCES = "campus-entrances"
         private const val AMENITIES = "campus-amenities"

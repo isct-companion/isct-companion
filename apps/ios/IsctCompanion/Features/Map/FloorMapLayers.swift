@@ -106,7 +106,7 @@ final class FloorMarkView: MKAnnotationView {
             label.sizeToFit()
             frame.size = label.bounds.size
             label.frame.origin = .zero
-            zPriority = highlighted ? .max : .defaultUnselected
+            zPriority = highlighted ? .max : .defaultSelected
             accessibilityLabel = name
             accessibilityTraits = highlighted ? [.button, .selected] : .button
         case let .building(_, name):
@@ -129,15 +129,16 @@ final class FloorMarkView: MKAnnotationView {
             accessibilityTraits = .button
         case let .amenity(key, tone):
             showIcon(icons.amenity(key, tone: tone, traits: traits))
-            zPriority = .defaultUnselected
+            zPriority = .min
             accessibilityLabel = t("campusMap.amenity.\(key)")
             accessibilityTraits = .image
         case let .entrance(_, name, selected):
             showIcon(icons.entrance(selected: selected, traits: traits), touchSide: Self.touchSide)
-            zPriority = selected ? .max : .defaultSelected
+            zPriority = .min
             accessibilityLabel = name ?? t("campusMap.entrance")
             accessibilityTraits = selected ? [.button, .selected] : .button
         }
+        selectedZPriority = zPriority
     }
 
     private func showIcon(_ image: UIImage, touchSide: CGFloat? = nil) {
