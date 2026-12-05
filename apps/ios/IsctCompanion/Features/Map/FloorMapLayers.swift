@@ -106,7 +106,8 @@ final class FloorMarkView: MKAnnotationView {
             label.sizeToFit()
             frame.size = label.bounds.size
             label.frame.origin = .zero
-            zPriority = highlighted ? .max : .defaultSelected
+            // Building names use 500; selected rooms use 1000.
+            zPriority = highlighted ? .max : MKAnnotationViewZPriority(rawValue: 750)
             accessibilityLabel = name
             accessibilityTraits = highlighted ? [.button, .selected] : .button
         case let .building(_, name):
