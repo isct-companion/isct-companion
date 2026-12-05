@@ -498,15 +498,7 @@ impl CloudSync {
             *services = None;
         }
         let _ = self.0.journal.change(|journal| {
-            journal.state.syncing = false;
-            for job in &mut journal.jobs {
-                for delivery in &mut job.task.deliveries {
-                    if delivery.status == DeliveryStatus::Running {
-                        delivery.status = DeliveryStatus::Pending;
-                        delivery.retry_at = 0;
-                    }
-                }
-            }
+            journal.recover();
             Ok(())
         });
     }
@@ -665,15 +657,7 @@ impl CloudSync {
                 Err(error) => Err(CloudSyncError::Task(error.into())),
             };
         let settled = self.0.journal.change(|journal| {
-            journal.state.syncing = false;
-            for job in &mut journal.jobs {
-                for delivery in &mut job.task.deliveries {
-                    if delivery.status == DeliveryStatus::Running {
-                        delivery.status = DeliveryStatus::Pending;
-                        delivery.retry_at = 0;
-                    }
-                }
-            }
+            journal.recover();
             Ok(())
         });
         // An idle pass writes nothing (no-op journal changes are skipped) and

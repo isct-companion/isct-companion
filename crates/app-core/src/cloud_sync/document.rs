@@ -108,10 +108,12 @@ impl CloudWorkspaceFile {
         Some(copies.fold(first, |a, b| cloud_merge::merge(&a, b)))
     }
 
+    fn history(&self) -> impl Iterator<Item = &Self> {
+        self.previous.iter().chain(&self.checkpoints)
+    }
+
     pub(crate) fn version_document(&self, revision: u64) -> Option<&Value> {
-        self.previous
-            .iter()
-            .chain(self.checkpoints.iter())
+        self.history()
             .find(|old| old.revision == revision)
             .map(|old| &old.document)
     }
@@ -406,9 +408,7 @@ pub(crate) fn parse_cloud_workspace(bytes: &[u8]) -> Result<CloudWorkspaceFile, 
 
 pub fn versions(provider: CloudProvider, file: &CloudWorkspaceFile) -> Vec<CloudVersion> {
     let mut seen = std::collections::BTreeSet::new();
-    file.previous
-        .iter()
-        .chain(file.checkpoints.iter())
+    file.history()
         .filter(|old| seen.insert(old.revision))
         .map(|old| CloudVersion {
             id: format!("{}:{}", provider_key(provider), old.revision),
@@ -521,8 +521,7 @@ fn rotate_versions(current: Option<&CloudWorkspaceFile>) -> Vec<CloudWorkspaceFi
     };
     let mut seen = std::collections::HashSet::new();
     let history = std::iter::once(current)
-        .chain(current.previous.iter())
-        .chain(current.checkpoints.iter())
+        .chain(current.history())
         .filter(|old| seen.insert(old.revision))
         .map(flatten_history)
         .collect::<Vec<_>>();

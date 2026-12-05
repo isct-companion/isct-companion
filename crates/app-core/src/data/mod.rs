@@ -606,6 +606,7 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
         save_setting(transaction, "devicePreferences", &device, device_id)?;
         save_setting(transaction, "cloud", &cloud, device_id)?;
     }
+    settings::migrate_legacy_preferences(transaction)?;
     upsert_row(
         transaction,
         "scheduled_tasks",
