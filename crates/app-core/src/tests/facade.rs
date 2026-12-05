@@ -886,6 +886,13 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         json!({"kind":"glance","now":now}),
         json!({"kind":"notificationPlan","now":now,"horizon":"2026-10-12T09:00:00+09:00"}),
         json!({"kind":"classGroups","today":"2026-10-05"}),
+        // A `Records` answer loads only the fields it names: the settings
+        // alone, one list, or the desktop shell's records together.
+        json!({"kind":"records","fields":[]}),
+        json!({"kind":"records","fields":["scheduledTasks"]}),
+        json!({"kind":"records","fields":["assignments","materials","planItems"]}),
+        json!({"kind":"records","fields":["academicProfile","assignments","courses","events",
+            "gpaSummary","importStatus","intensiveSchedules","lmsCourses","memberships","syncStatus"]}),
     ];
     for raw in queries {
         let request: crate::schedule::WorkspaceQuery = serde_json::from_value(raw).unwrap();
@@ -915,6 +922,41 @@ fn every_query_answers_from_its_view_as_from_the_whole_workspace() {
         serde_json::to_value(crate::schedule::widgets::project(&workspace, &school, at).unwrap())
             .unwrap(),
     );
+    let _ = std::fs::remove_dir_all(store.directory());
+}
+
+/// The desktop builds the finder before the first search: the catalog of the
+/// quarter the planner opens on, which that search then reuses instead of
+/// building its own.
+#[test]
+fn preparing_the_finder_builds_the_catalog_the_planners_first_search_reuses() {
+    let store = seeded_store("prepare-finder");
+    let core = Core::new(
+        store.clone(),
+        Arc::new(SchoolAuthService::new(MemoryVault::default())),
+    );
+    assert!(core.finder.built().is_none());
+    core.prepare_finder().unwrap();
+    let prepared = core.finder.built().expect("prepared catalog");
+    let overview = core
+        .schedule_query(vec![crate::schedule::WorkspaceQuery::WorkspaceOverview {
+            term: String::new(),
+        }])
+        .unwrap();
+    let Some(crate::schedule::WorkspaceQueryResult::WorkspaceOverview(overview)) =
+        overview.values.into_iter().next()
+    else {
+        panic!("no overview");
+    };
+    let term = overview.courses_term;
+    let page = core
+        .finder_query(
+            serde_json::from_value(json!({"year":term[..4].parse::<u16>().unwrap(),"term":term}))
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(page.stored > 0);
+    assert!(Arc::ptr_eq(&prepared, &core.finder.built().unwrap()));
     let _ = std::fs::remove_dir_all(store.directory());
 }
 

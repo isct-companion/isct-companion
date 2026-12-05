@@ -22,7 +22,7 @@ import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
 import { useOpenHint } from "../../app/useOpenHint";
 import type { useCoursePlanningTerm } from "./useCoursePlanningTerm";
-import type { ShellRecords } from "../../platform/records";
+import { useRecords, type ShellRecords } from "../../platform/records";
 import type { SyncSnapshot, SyncView } from "../../generated/persistence";
 
 const KYOMU_REGISTRATION =
@@ -102,7 +102,9 @@ export function CoursePlanningPage({
     active && finderActive ? { kind: "finder", year: finderYear } : null;
   useOpenHint(finderView);
 
-  const schoolRecords = data;
+  // Read apart from the shell's records: a sync marks a page read every
+  // few seconds, which must not read every course again.
+  const pageAvailability = useRecords(["pageAvailability"])?.pageAvailability;
   // Pages only render Core's runs; the planner decides what is read.
   const kyomuProgress = pageProgress(runsFor(sync, ["kyomu"]));
   // 教務 pages share one run, so a registrations read shows with the others.
@@ -376,7 +378,7 @@ export function CoursePlanningPage({
           <AcademicSummary
             summaries={data.gpaSummary}
             termCredits={termCredits}
-            availability={schoolRecords?.pageAvailability?.["kyomu:gpa"]}
+            availability={pageAvailability?.["kyomu:gpa"]}
             progress={kyomuProgress}
             refresh={canSync ? refreshKyomu : undefined}
             openOfficial={() => openWeb(KYOMU_GPA)}

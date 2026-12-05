@@ -123,9 +123,11 @@ pub(super) fn formal_of_keys(
         let Ok(lms_id) = lms_id.parse::<i64>() else {
             continue;
         };
+        // `lms_id` is the row's `$.lmsId`, indexed: a merge asks this for
+        // every LMS course, and reading every row's JSON each time made one
+        // course's edit wait on all of them.
         let mut statement = connection.prepare_cached(
-            "SELECT json_extract(value,'$.shortname') FROM lms_courses
-             WHERE json_extract(value,'$.lmsId')=?1",
+            "SELECT json_extract(value,'$.shortname') FROM lms_courses WHERE lms_id=?1",
         )?;
         let shortnames = statement
             .query_map([lms_id], |row| row.get::<_, Option<String>>(0))?

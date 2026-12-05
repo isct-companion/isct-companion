@@ -35,21 +35,20 @@ const SOURCES: &[&str] = &[
 const PROJECTION_VERSION: i64 = 4;
 
 /// What every merged course is computed with from the settings rows: the
-/// stored content language and UI language it falls back to
-/// (`locale::ContentLanguage::of`), and the teaching periods. Read before and
-/// after a write that touched settings; only a change of these merges every
-/// course again.
+/// teaching periods. Read before and after a write that touched settings;
+/// only a change of these merges every course again.
+///
+/// The content language is not one. A merged course keeps its titles,
+/// instructors and rooms in both languages (`names`, `roomNames`) and every
+/// view picks them in the language it reads with (`DataStore::view_from`),
+/// so switching it merges nothing: the text a merge picked is never shown.
 #[derive(PartialEq)]
 pub(super) struct Inputs(Vec<Value>);
 
 impl Inputs {
     pub(super) fn read(connection: &Connection) -> Result<Self, DataError> {
         let mut inputs = Vec::new();
-        for (key, pointers) in [
-            ("settings", &["/contentLanguage", "/locale"][..]),
-            ("devicePreferences", &["/contentLanguage", "/locale"]),
-            ("academicProfile", &["/teachingPeriods"]),
-        ] {
+        for (key, pointers) in [("academicProfile", &["/teachingPeriods"][..])] {
             let value = read_setting(connection, key)?;
             for pointer in pointers {
                 inputs.push(

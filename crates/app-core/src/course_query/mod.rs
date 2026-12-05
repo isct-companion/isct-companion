@@ -245,6 +245,16 @@ impl FinderCache {
         Ok(personal)
     }
 }
+#[cfg(test)]
+impl FinderCache {
+    /// The catalog a search would reuse now, if one is built.
+    pub(crate) fn built(&self) -> Option<Arc<FinderCatalog>> {
+        lock(&self.catalog)
+            .as_ref()
+            .map(|(_, catalog)| catalog.clone())
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

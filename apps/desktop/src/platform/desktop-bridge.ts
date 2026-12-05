@@ -259,6 +259,8 @@ export interface DesktopBridge
   /** Commits one intent; answers what it changed and its commit sequence. */
   mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
   finderQuery(request: FinderRequest): Promise<FinderPage>;
+  /** Builds the finder's catalog ahead of the first search. */
+  prepareFinder(): Promise<void>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
     values: { kind: string; value: unknown }[];
     /** The changes the values read (`WorkspaceQuery::reads`). */
@@ -330,6 +332,7 @@ export function createTauriDesktopBridge(
       invokeCommand<void>("install_app_update", { version }),
     mutateWorkspace: (intent) => result("mutate_workspace", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
+    prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),
     getRuntimeCapabilities: () => result("runtime_capabilities"),

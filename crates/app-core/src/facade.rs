@@ -752,9 +752,8 @@ impl Core {
         // Read before the data, so it is never newer than what was read.
         let seq = self.store.commit_seq();
         let reads = crate::schedule::reads_of(&queries);
-        // Only the tables the queries read (`WorkspaceQuery::reads`).
-        let mut fields = workspace_changes::loaded_fields(reads.iter().copied());
-        fields.extend(crate::schedule::listed_records(&queries));
+        // Only the tables the queries are computed from.
+        let fields = crate::schedule::loaded_fields(&queries);
         let (workspace, school, _) = self.store.view(&fields)?;
         let values = queries
             .into_iter()
@@ -790,6 +789,38 @@ impl Core {
             .page(&self.store, &workspace, &content_revision, request)?;
         page.seq = seq;
         Ok(page)
+    }
+
+    /// Builds the course finder for the quarter the planner opens on (the
+    /// overview's `courses_term`): the year's catalog and the person's
+    /// context, which the first search would otherwise wait for. A shell
+    /// that shows the finder calls it once its first page has rendered; a
+    /// search that comes in while it runs waits for this build, not its own.
+    pub fn prepare_finder(&self) -> Result<(), ReadModelError> {
+        let overview =
+            self.schedule_query(vec![crate::schedule::WorkspaceQuery::WorkspaceOverview {
+                term: String::new(),
+            }])?;
+        let Some(crate::schedule::WorkspaceQueryResult::WorkspaceOverview(overview)) =
+            overview.values.into_iter().next()
+        else {
+            return Ok(());
+        };
+        let term = overview.courses_term;
+        let year = u16::try_from(crate::schedule::Term::parse(&term)?.year).map_err(|_| {
+            ReadModelError::InvalidInput("The planner's quarter has no year.".into())
+        })?;
+        self.finder_query(crate::course_query::FinderRequest {
+            year,
+            term,
+            include_ineligible: false,
+            keys: overview.default_finder_keys,
+            input: String::new(),
+            action: None,
+            offset: 0,
+            limit: 0,
+        })?;
+        Ok(())
     }
 
     pub async fn shutdown(&self) {

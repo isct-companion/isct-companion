@@ -139,8 +139,6 @@ const SHELL_RECORDS = [
   "syncStatus",
   "academicProfile",
   "lmsCourses",
-  "freshness",
-  "pageAvailability",
 ] as const;
 
 export function WorkspaceApp() {
