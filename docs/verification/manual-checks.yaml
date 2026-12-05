@@ -21,12 +21,10 @@
 # 2. Every check names a `persona` and says where to `observe` the result.
 #    Behaviour is only meaningful relative to who is using the app, and a
 #    result nobody can point at is not evidence.
-# 3. Every check justifies itself in `why_manual`. If the flow could be driven
-#    from `tests/`, it belongs there instead: a check whose `covers` paths are
-#    all already exercised by automated suites is rejected. The exception is a
-#    result a person sees at a glance in the real app (a layout, a label, where
-#    a click lands): a short check here beats an e2e script that rebuilds the
-#    screen over a fake host, and its `why_manual` says so.
+# 3. Use `why_manual` to name the serious consequence, why ordinary use can
+#    miss it, and why automated tests cannot reliably expose it. A real device,
+#    account or campus connection is a test condition. Try visible, low-impact
+#    behaviour once during development and leave it out of this checklist.
 # 4. `result` is `pass`, `fail` or `unreached`. `unreached` is for a flow that
 #    could not be attempted at all (no account, no device); it is recorded with
 #    `blocked_by` rather than left blank, because a silently missing row is how
@@ -2088,75 +2086,6 @@ checks:
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src-tauri/src/lib.rs
-    verified: null
-
-  - id: DESKTOP-CAMPUS-WIFI
-    area: desktop
-    title: Campus Wi-Fi join from the app
-    persona: undergraduate-first-term
-    preconditions: |
-      A desktop build on campus with the campus network in range.
-    steps:
-      - action: |
-          Open Tools → Campus Wi-Fi and connect.
-        reason: |
-          The join goes through OS-level WPA configuration, which has no
-          in-process substitute.
-      - action: |
-          Compare the reported state and address ranges with the NOC guide.
-        reason: |
-          The ranges are hard-coded; a mismatch means the app would offer the
-          connection on a network it cannot reach.
-    observe: |
-      The Tools → Campus Wi-Fi state, the OS network list, and the NOC
-      guide's published ranges.
-    expected: |
-      The join succeeds, the state reflects the connection, and the ranges
-      match the NOC guide.
-    why_manual: |
-      Requires the campus network and OS-level wireless configuration.
-    covers:
-      - apps/desktop/src-tauri/src/plugins/campus_wifi.rs
-      - crates/app-core/src/campus_wifi.rs
-      - crates/app-core/src/campus_wifi/apple.rs
-    verified: null
-
-  - id: MOBILE-CAMPUS-WIFI-ROUTING
-    area: native
-    title: Campus portal signs in over an unvalidated Wi-Fi connection
-    persona: undergraduate-first-term
-    preconditions: |
-      An iPhone and an Android phone on campus with cellular data enabled,
-      a saved Tokyo Tech account and an expired ScienceTokyo portal session.
-    steps:
-      - action: |
-          On each phone join ScienceTokyo in system settings. Leave its portal
-          unsigned, keep cellular data on and tap Sign in to campus Wi-Fi on
-          the app’s main Settings screen.
-        reason: |
-          The default internet route may stay on cellular until the campus
-          network grants access. Both the DNS lookup and login must use Wi-Fi.
-      - action: |
-          After the app reports success, disable cellular data, load a fresh
-          external web page and tap the same action again.
-        reason: |
-          A fresh page on Wi-Fi alone confirms the grant independently of the
-          app's probe. A second tap should recognize the existing grant.
-    observe: |
-      The result notice on each phone, its selected Wi-Fi in system settings
-      and the browser with cellular data off.
-    expected: |
-      Both phones remain on ScienceTokyo, reach the internet over Wi-Fi
-      and report that they are already online on the second tap.
-    why_manual: |
-      The campus access point grants access per device, and its interaction
-      with the cellular route requires physical phones and real credentials.
-    covers:
-      - crates/app-core/src/campus_wifi.rs
-      - crates/app-core/src/campus_wifi/apple.rs
-      - crates/app-ffi/src/campus_wifi.rs
-      - apps/ios/IsctCompanion/Core/CampusWifi.swift
-      - apps/android/app/src/main/java/app/isctcompanion/core/CampusWifi.kt
     verified: null
 
   - id: DESKTOP-CAMPUS-PRINTER-QUEUE

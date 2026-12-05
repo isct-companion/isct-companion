@@ -93,7 +93,7 @@ For work spread over several branches:
 - When B builds on A, branch B from A and rebase it onto `main` once A has landed.
 
 All frontend tests live under `apps/desktop/tests/`; extend the existing behaviour suite.
-Native checks requiring real credentials or signed packages belong in [`docs/verification/manual-checks.yaml`](docs/verification/manual-checks.yaml); the [manual verification record](docs/verification/manual-acceptance.md) is rendered from it.
+Record persistent risks with serious consequences that ordinary use can miss and CI cannot reliably exercise in [`docs/verification/manual-checks.yaml`](docs/verification/manual-checks.yaml); the [manual verification record](docs/verification/manual-acceptance.md) is rendered from it.
 Run `yarn core:types` after changing exported Rust contracts. Generate design outputs with `yarn design:tokens`.
 
 ## Documentation

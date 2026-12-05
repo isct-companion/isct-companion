@@ -310,8 +310,8 @@ export function render(doc, options = {}) {
 
   const lines = [GENERATED_BANNER, "", "# Manual acceptance", ""];
   lines.push(
-    "Behaviour that CI cannot reach, written to be executed by a person or by an",
-    "agent driving the real GUI. The source of truth is",
+    "Persistent risks with serious consequences that ordinary use can miss and",
+    "automated tests cannot reliably expose. The source of truth is",
     "[`manual-checks.yaml`](manual-checks.yaml); this file is rendered from it.",
     "",
     "```sh",
