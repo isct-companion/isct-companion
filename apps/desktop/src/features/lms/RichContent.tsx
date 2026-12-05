@@ -118,24 +118,21 @@ function opener(context: Context, url: string, title: string) {
   };
 }
 
-/** A picture or picture file: its thumbnail and caption. A click opens
- * `target`, the link around the picture, or else the picture. */
+/** A picture or picture file: its thumbnail and caption. */
 function ImageCard({
   url,
-  target = url,
   caption,
   context,
 }: {
   url: string;
-  target?: string;
   caption: string;
   context: Context;
 }) {
   return (
     <a
-      href={target}
+      href={url}
       className="lmsAttachmentCard lmsImageCard"
-      onClick={opener(context, target, caption)}
+      onClick={opener(context, url, caption)}
     >
       <ImageThumbnail url={url} files={context.files} />
       <span className="lmsImageCaption">{caption}</span>
@@ -191,17 +188,16 @@ function styled(span: RichSpan, text: ReactNode) {
 function Spans({ spans, context }: { spans: RichSpan[]; context: Context }) {
   return spans.map((span, index) => {
     const link = span.link;
-    if (span.image)
+    if (!link) return <span key={index}>{styled(span, span.text)}</span>;
+    if (link.kind === "image")
       return (
         <ImageCard
           key={index}
-          url={span.image}
-          target={link?.url}
+          url={link.url}
           caption={span.text || t("lms.image")}
           context={context}
         />
       );
-    if (!link) return <span key={index}>{styled(span, span.text)}</span>;
     if (link.kind === "file")
       return (
         <FileCard
@@ -235,8 +231,8 @@ function Spans({ spans, context }: { spans: RichSpan[]; context: Context }) {
 function holdsBlock(spans: RichSpan[], context: Context) {
   return spans.some(
     (span) =>
-      !span.image &&
       span.link &&
+      span.link.kind !== "image" &&
       context.folders?.of(span.link.url) !== undefined,
   );
 }
@@ -329,11 +325,7 @@ function Block({ block, context }: { block: DisplayBlock; context: Context }) {
                 {row.cells.map((cell, index) => {
                   const Cell = cell.header ? "th" : "td";
                   return (
-                    <Cell
-                      key={index}
-                      colSpan={cell.colspan}
-                      rowSpan={cell.rowspan}
-                    >
+                    <Cell key={index} colSpan={cell.colspan}>
                       <Spans spans={cell.spans} context={context} />
                     </Cell>
                   );
