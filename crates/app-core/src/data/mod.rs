@@ -23,6 +23,7 @@ mod views;
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
 pub(crate) use catalog_store::known_course_files;
 pub(crate) use course_keys::settle as settle_courses;
+pub(crate) use defaults::current_term_for;
 pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;

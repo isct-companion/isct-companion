@@ -276,12 +276,19 @@ pub(super) fn kind_of(module: Option<&str>) -> LessonItemKind {
     }
 }
 
-pub(crate) fn course_content(
-    workspace: &Value,
-    school: &SchoolReads,
-    course_id: &str,
-    now: DateTime<FixedOffset>,
-) -> Option<CourseContent> {
+/// A course's sections with their items and assignments placed, labelled
+/// and numbered: what every reading of the content starts from, before the
+/// lesson the course is at gets marked.
+pub(super) struct CourseLayout<'a> {
+    course: &'a Value,
+    pub(super) lessons: Vec<LessonContent>,
+    pub(super) material_reader_html: std::collections::BTreeMap<String, LocalizedLmsHtml>,
+    pub(super) other_assignment_ids: Vec<String>,
+    /// At least two sections are titled as lessons (第1回, 演習 2, …).
+    lesson_course: bool,
+}
+
+pub(super) fn course_layout<'a>(workspace: &'a Value, course_id: &str) -> Option<CourseLayout<'a>> {
     let course = array(workspace, "courses")
         .iter()
         .find(|row| visible(row) && text(row, "id") == Some(course_id))?;
@@ -429,6 +436,28 @@ pub(crate) fn course_content(
             || !lesson.items.is_empty()
             || !lesson.assignment_ids.is_empty()
     });
+    Some(CourseLayout {
+        course,
+        lessons,
+        material_reader_html,
+        other_assignment_ids,
+        lesson_course,
+    })
+}
+
+pub(crate) fn course_content(
+    workspace: &Value,
+    school: &SchoolReads,
+    course_id: &str,
+    now: DateTime<FixedOffset>,
+) -> Option<CourseContent> {
+    let CourseLayout {
+        course,
+        mut lessons,
+        material_reader_html,
+        other_assignment_ids,
+        lesson_course,
+    } = course_layout(workspace, course_id)?;
     // The rail: numbered lessons in a lesson course, else every section.
     let rail: Vec<&LessonContent> = lessons
         .iter()

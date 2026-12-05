@@ -654,6 +654,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ClassSession::decl(cfg),
         ClassSchedule::decl(cfg),
         ScheduleOverride::decl(cfg),
+        SessionExam::decl(cfg),
         ExamBase::decl(cfg),
         Subscription::decl(cfg),
         ScheduledTask::decl(cfg),

@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** The shell's one owner of the Core session. It renders Core read models,
@@ -729,6 +730,37 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * `false` when Core did not take it. */
     suspend fun recordLesson(courseId: String, occurrence: String, sectionId: ULong): Boolean =
         commit(WorkspaceIntent.RecordLesson(courseId, occurrence, sectionId))
+
+    /** What a search inside the course finds (Core's `CourseSearch`). Asked
+     * fresh each time: an answer held under the course alone would be
+     * another query's. */
+    suspend fun courseSearch(id: String, query: String): CourseSearch? {
+        val session = session ?: return null
+        val value = scheduleSnapshot(session, WorkspaceQuery.CourseSearch(id, query))?.values?.firstOrNull()
+        return (value as? WorkspaceQueryResult.CourseSearch)?.v1
+    }
+
+    /** What a new weekly event starts as (Core's `NewEventDraft`): the
+     * weekday and quarter of [day], at [periods] when a cell chose them,
+     * else 5–6限. */
+    suspend fun newEventDraft(day: LocalDate, periods: ByteArray? = null): NewEventDraft? {
+        val session = session ?: return null
+        val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)
+        return (scheduleSnapshot(session, query)?.values?.firstOrNull() as? WorkspaceQueryResult.NewEventDraft)?.v1
+    }
+
+    /** Adds a weekly event to [termId] (`WorkspaceIntent.SaveEvent`), as the
+     * desktop's event editor does; Core gives it a colour. `false` when Core
+     * did not take it. */
+    suspend fun addEvent(termId: String, title: String, room: String, days: List<Int>, startTime: String, endTime: String): Boolean {
+        val draft = JSONObject()
+            .put("title", title)
+            .put("room", room)
+            .put("days", JSONArray(days))
+            .put("startTime", startTime)
+            .put("endTime", endTime)
+        return commit(WorkspaceIntent.SaveEvent(draft.toString(), termId, null))
+    }
 
     /** Commits one intent, then re-reads. A conflict (another device changed
      * the row the form showed) only re-reads, so the person can retry. */

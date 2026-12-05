@@ -17,6 +17,7 @@ import {
 } from "../../components/timetable/timetable";
 
 import type { PersonalEvent, TermId, Workspace } from "../../lib/model";
+import type { EventSlot } from "../../store/course-editors";
 
 import { planningColumns } from "../../components/timetable/workspace";
 import { tokyoDate } from "../../lib/civil-date";
@@ -75,7 +76,11 @@ function CoursesBody({
   mutate: (intent: WorkspaceIntent) => Promise<unknown>;
   /** Shows a course's details over the search panel. */
   open: (courseId: string) => void;
-  openEvent: (event: PersonalEvent | undefined, term: TermId) => void;
+  openEvent: (
+    event: PersonalEvent | undefined,
+    term: TermId,
+    slot?: EventSlot,
+  ) => void;
   /** Copies an earlier quarter's weekly events into this one; absent when read-only. */
   copyEvents?: (from: TermId, term: TermId) => Promise<unknown>;
   addTerm: () => void;
@@ -352,6 +357,12 @@ function CoursesBody({
                 onSelect={select}
                 now={now}
                 onSlot={canEdit ? onSlot : undefined}
+                onAddEvent={
+                  canEdit
+                    ? (day, periods) =>
+                        openEvent(undefined, term, { day, periods })
+                    : undefined
+                }
                 activeSlots={activeSlots}
               />
             </Paper>

@@ -11,6 +11,7 @@ mod course_detail;
 mod course_scope;
 pub(crate) use course_scope::planned_courses;
 mod credits;
+mod event_draft;
 mod exam_courses;
 mod exams;
 mod ics;
@@ -59,6 +60,7 @@ pub use course_detail::CourseDetail;
 pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
 pub(crate) use credits::declared_term_credits;
+pub use event_draft::NewEventDraft;
 pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, exam_association, exam_views,
@@ -82,7 +84,7 @@ pub(crate) use requests::ColorCourse;
 pub(crate) use school::SchoolReads;
 pub(crate) use school::{CatalogEntry, ExamTimetable};
 pub(crate) use search::subject_codes;
-pub use search::LectureSearch;
+pub use search::{CourseSearch, LectureSearch};
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub(crate) use tasks::assignment_state;
 pub(crate) use tasks::assignment_submitted;
@@ -229,6 +231,11 @@ pub enum WorkspaceQuery {
         course_id: String,
         now: String,
     },
+    /// What a search inside one course's content finds.
+    CourseSearch {
+        course_id: String,
+        query: String,
+    },
     DeadlineDisplay {
         at: String,
         now: String,
@@ -297,6 +304,16 @@ pub enum WorkspaceQuery {
     AcademicTermForDate {
         date: String,
         profile: crate::contracts::AcademicProfile,
+    },
+    /// A new weekly event added for the civil `date` (today, or a dated
+    /// timetable cell); `weekday` (1 = Monday) for a column without dates,
+    /// `periods` for a cell.
+    NewEventDraft {
+        date: String,
+        #[serde(default)]
+        weekday: Option<u8>,
+        #[serde(default)]
+        periods: Option<[u8; 2]>,
     },
     Glance {
         now: String,
@@ -384,6 +401,7 @@ impl WorkspaceQuery {
             | Self::ValidateAcademicProfile { .. }
             | Self::AcademicTermForDate { .. } => &[],
             Self::TeachingPeriods
+            | Self::NewEventDraft { .. }
             | Self::IntensiveDays { .. }
             | Self::AcademicYears { .. }
             | Self::CalendarState { .. }
@@ -465,6 +483,7 @@ impl WorkspaceQuery {
             Self::Today { .. }
             | Self::TodayAgenda { .. }
             | Self::CourseContent { .. }
+            | Self::CourseSearch { .. }
             | Self::Glance { .. } => &[
                 Courses,
                 Registrations,
@@ -602,6 +621,8 @@ pub enum WorkspaceQueryResult {
     CourseDetail(CourseDetail),
     AssignmentDetail(Option<AssignmentDetail>),
     CourseContent(Option<CourseContent>),
+    CourseSearch(Option<CourseSearch>),
+    NewEventDraft(NewEventDraft),
     ExamAssociation(ExamAssociation),
     LectureSearch(LectureSearch),
     LectureList(LectureList),
@@ -765,6 +786,18 @@ pub fn query(
                 parse_timestamp(&now)?,
             )))
         }
+        WorkspaceQuery::CourseSearch { course_id, query } => {
+            Ok(WorkspaceQueryResult::CourseSearch(search::course_search(
+                workspace, &course_id, &query,
+            )))
+        }
+        WorkspaceQuery::NewEventDraft {
+            date,
+            weekday,
+            periods,
+        } => Ok(WorkspaceQueryResult::NewEventDraft(
+            event_draft::new_event_draft(workspace, &date, weekday, periods)?,
+        )),
         WorkspaceQuery::AssignmentDetail { assignment_id } => {
             Ok(WorkspaceQueryResult::AssignmentDetail(assignment_detail(
                 workspace,
@@ -1157,6 +1190,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         exams::ExamLinkCourse::decl(cfg),
         ExamAssociation::decl(cfg),
         LectureSearch::decl(cfg),
+        CourseSearch::decl(cfg),
+        NewEventDraft::decl(cfg),
         TaskDeadlineView::decl(cfg),
         tasks::DeadlineState::decl(cfg),
         tasks::CountdownUnit::decl(cfg),

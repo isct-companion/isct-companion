@@ -346,8 +346,8 @@ export function CoursePlanningPage({
           setOfferingPanel(null);
           setPanelCourseId(courseId);
         }}
-        openEvent={(event, term) =>
-          !readOnly && courseEditors.editEvent({ event, term })
+        openEvent={(event, term, slot) =>
+          !readOnly && courseEditors.editEvent({ event, term, slot })
         }
         copyEvents={
           readOnly

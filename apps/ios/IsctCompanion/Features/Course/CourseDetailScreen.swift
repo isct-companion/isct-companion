@@ -6,7 +6,8 @@ import TipKit
 /// its lessons (一般, 1, 2, 演習 1, …) one at a time, each with its own text (授業
 /// 計画), its files, the pages, labels and announcements shown in place, and
 /// the assignments set in it, which open in place. Content comes from Core's
-/// `CourseContent`; links and the files folder from `CourseDetail`.
+/// `CourseContent`; links and the files folder from `CourseDetail`. A search
+/// lists what Core's `CourseSearch` finds, lesson by lesson.
 struct CourseDetailScreen: View {
     let courseId: String
     @Environment(AppModel.self) private var model
@@ -21,6 +22,10 @@ struct CourseDetailScreen: View {
     @State private var marks = 0
     /// The title above has scrolled away; the bar shows it then.
     @State private var titleAway = false
+    @State private var query = ""
+    /// Core's answer for `searched`; nil until it comes.
+    @State private var found: CourseSearch?
+    @State private var searched = ""
 
     var body: some View {
         let title = detail?.title ?? ""
@@ -38,7 +43,9 @@ struct CourseDetailScreen: View {
                     links(title: title)
                     roomLinks
                 }
-                if !lessons.isEmpty {
+                if !lessons.isEmpty, !searching.isEmpty {
+                    results
+                } else if !lessons.isEmpty {
                     LessonChips(
                         lessons: lessons,
                         selection: lesson,
@@ -62,6 +69,18 @@ struct CourseDetailScreen: View {
         }
         .navigationTitle(titleAway ? title : "")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: t("lms.searchThisCourse"))
+        // Asked once typing pauses, and again when the course's content changes.
+        .task(id: "\(searching)-\(model.contentRevision)") {
+            let asked = searching
+            guard !asked.isEmpty else { found = nil; return }
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            let answer = await model.courseSearch(courseId, query: asked)
+            guard !Task.isCancelled else { return }
+            found = answer
+            searched = asked
+        }
         .toolbar(.visible, for: .navigationBar)
         .sensoryFeedback(.success, trigger: marks)
         .task(id: "\(courseId)-\(model.contentRevision)") {
@@ -94,6 +113,53 @@ struct CourseDetailScreen: View {
     }
 
     private var lmsCourseId: UInt64? { detail?.lmsCourseId }
+
+    // MARK: Search
+
+    private var searching: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The lessons with something found, each with only what was found (all
+    /// of it when the lesson's own text matched); assignments outside any
+    /// lesson last. Nothing found says so.
+    @ViewBuilder
+    private var results: some View {
+        if let found {
+            let items = Set(found.materialIds)
+            let work = Set(found.assignmentIds)
+            let shown = lessons.filter { found.sections.contains($0.section) }
+            let loose = assignments.filter {
+                work.contains($0.assignmentId) && content?.otherAssignmentIds.contains($0.assignmentId) == true
+            }
+            if shown.isEmpty && loose.isEmpty {
+                ContentUnavailableView(
+                    t("lms.nothingInThisCourseMatches", ["query": searched]), systemImage: "magnifyingglass")
+            } else {
+                VStack(alignment: .leading, spacing: Theme.space10) {
+                    ForEach(shown, id: \.section) { lesson in
+                        LessonPage(
+                            lesson: lesson,
+                            work: assignments.filter {
+                                lesson.assignmentIds.contains($0.assignmentId) && work.contains($0.assignmentId)
+                            },
+                            courseId: courseId,
+                            opened: $opened,
+                            caption: Self.caption(lesson),
+                            only: items)
+                    }
+                    if !loose.isEmpty {
+                        LessonPage(lesson: nil, work: loose, courseId: courseId, opened: $opened)
+                    }
+                }
+            }
+        } else {
+            SkeletonRows(rows: 3)
+        }
+    }
+
+    /// The lesson's rail label: `第3回` for a number, else as Core labels it.
+    private static func caption(_ lesson: LessonContent) -> String {
+        !lesson.label.isEmpty && lesson.label.allSatisfy(\.isNumber) ? t("lms.lessonNumber", ["number": lesson.label]) : lesson.label
+    }
 
     // MARK: Lessons
 
@@ -346,9 +412,22 @@ private struct LessonPage: View {
     let work: [AssignmentDetail]
     let courseId: String
     @Binding var opened: Set<String>
+    /// Above the heading: which lesson this is, for a search's list.
+    var caption: String?
+    /// The items to show, by material id; all when nil.
+    var only: Set<String>?
+
+    private var items: [LessonItem] {
+        (lesson?.items ?? []).filter { only?.contains($0.materialId) ?? true }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space7) {
+            if let caption {
+                Text(caption)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+            }
             // Headed by the plan's first line, as a desktop lesson is, else
             // by its title.
             if let heading = lesson.flatMap({ $0.summary.isEmpty ? $0.title : .some($0.summary) }), !heading.isEmpty {
@@ -362,7 +441,7 @@ private struct LessonPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
             }
-            ForEach(CourseDetailScreen.groups(lesson?.items ?? []), id: \.first?.materialId) { group in
+            ForEach(CourseDetailScreen.groups(items), id: \.first?.materialId) { group in
                 if let item = group.first, group.count == 1, item.bodyHtml != nil {
                     InlineItem(item: item, courseId: courseId)
                 } else {
@@ -389,7 +468,7 @@ private struct LessonPage: View {
                             set: { if $0 { opened.insert(assignment.assignmentId) } else { opened.remove(assignment.assignmentId) } }))
                 }
             }
-            if lesson?.items.isEmpty != false && lesson?.summaryHtml.isEmpty != false && work.isEmpty {
+            if items.isEmpty && lesson?.summaryHtml.isEmpty != false && work.isEmpty {
                 ContentUnavailableView(t("course.noMaterialsForThisLesson"), systemImage: "doc.text")
             }
         }

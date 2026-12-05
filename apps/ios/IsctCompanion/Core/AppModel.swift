@@ -949,6 +949,47 @@ extension AppModel {
     func recordLesson(courseId: String, occurrence: String, sectionId: UInt64) async -> Bool {
         await editWorkspace(.recordLesson(courseId: courseId, occurrence: occurrence, sectionId: sectionId))
     }
+
+    /// What a search inside the course finds (Core's `CourseSearch`). Asked
+    /// fresh each time: an answer held under the course alone would be
+    /// another query's.
+    func courseSearch(_ id: String, query: String) async -> CourseSearch? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(
+                queries: [.courseSearch(courseId: id, query: query)]).value(),
+            case let .courseSearch(found)? = result.values.first
+        else { return nil }
+        return found
+    }
+}
+
+// MARK: Timetable: weekly events
+
+extension AppModel {
+    /// What a new weekly event starts as (Core's `NewEventDraft`): the
+    /// weekday and quarter of `day`, at `periods` when a cell chose them,
+    /// else 5–6限.
+    func newEventDraft(on day: Date, periods: Data? = nil) async -> NewEventDraft? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(
+                queries: [.newEventDraft(date: Self.civil(day), weekday: nil, periods: periods)]).value(),
+            case let .newEventDraft(draft)? = result.values.first
+        else { return nil }
+        return draft
+    }
+
+    /// Adds a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
+    /// desktop's event editor does; Core gives it a colour. `false` when Core
+    /// did not take it.
+    func addEvent(termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String) async -> Bool {
+        let draft: [String: Any] = [
+            "title": title, "room": room, "days": days.map(Int.init), "startTime": startTime, "endTime": endTime,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: draft),
+            let json = String(data: data, encoding: .utf8)
+        else { return false }
+        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: nil))
+    }
 }
 
 // MARK: Settings pages (学習プロフィール, データ更新)

@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { CalendarPlus } from "lucide-react";
-import { COURSE_PALETTE } from "../../generated/persistence";
+import {
+  COURSE_PALETTE,
+  type NewEventDraft,
+} from "../../generated/persistence";
 import { t } from "../../i18n";
 import { UiButton, UiInput, UiSelect, EmptyState } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
@@ -173,11 +176,7 @@ function EditorDrawer({
           >
             {t("common.cancel")}
           </UiButton>
-          <UiButton
-            type="submit"
-            className="button primary"
-            disabled={busy}
-          >
+          <UiButton type="submit" className="button primary" disabled={busy}>
             {t("common.save")}
           </UiButton>
         </Group>
@@ -259,7 +258,8 @@ export function CourseEditor({
       onClose={onClose}
       onSubmit={submit}
       danger={
-        course && onDelete && (
+        course &&
+        onDelete && (
           <footer className="sheetDangerZone">
             <div>
               <b>
@@ -308,9 +308,7 @@ export function CourseEditor({
               autoFocus
               required
               value={values.title}
-              onChange={(e) =>
-                setValues({ ...values, title: e.target.value })
-              }
+              onChange={(e) => setValues({ ...values, title: e.target.value })}
               placeholder="並列プログラミング"
             />
           </label>
@@ -516,12 +514,15 @@ export type EventDraft = Pick<
 
 export function EventEditor({
   event,
+  defaults,
   term,
   onClose,
   onSave,
   onDelete,
 }: {
   event?: PersonalEvent;
+  /** A new event's day and times (Core's `NewEventDraft`). */
+  defaults?: Pick<NewEventDraft, "days" | "startTime" | "endTime">;
   term: TermId;
   onClose: () => void;
   onSave: (draft: EventDraft) => Promise<unknown> | void;
@@ -531,9 +532,9 @@ export function EventEditor({
   const [draft, setDraft] = useState<EventDraft>({
     title: event?.title ?? "",
     room: event?.room ?? "",
-    days: event?.days ?? [3],
-    startTime: event?.startTime ?? "13:30",
-    endTime: event?.endTime ?? "15:10",
+    days: event?.days ?? defaults?.days ?? [],
+    startTime: event?.startTime ?? defaults?.startTime ?? "",
+    endTime: event?.endTime ?? defaults?.endTime ?? "",
     color: event?.color,
   });
   const [error, setError] = useState("");
@@ -556,7 +557,8 @@ export function EventEditor({
       onSubmit={submit}
       narrow
       danger={
-        event && onDelete && (
+        event &&
+        onDelete && (
           <footer className="sheetDangerZone">
             <div>
               <b>{t("courses.deleteEvent")}</b>
@@ -636,9 +638,7 @@ export function EventEditor({
             type="time"
             required
             value={draft.startTime}
-            onChange={(e) =>
-              setDraft({ ...draft, startTime: e.target.value })
-            }
+            onChange={(e) => setDraft({ ...draft, startTime: e.target.value })}
           />
         </label>
         <label className="field">

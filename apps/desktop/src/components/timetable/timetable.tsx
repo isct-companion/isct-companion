@@ -119,6 +119,7 @@ export function WeekTimetable({
   selectedId,
   now,
   onSlot,
+  onAddEvent,
   activeSlots,
   actionsFor,
   zoom,
@@ -132,6 +133,8 @@ export function WeekTimetable({
   now?: string;
   /** Clicking the free area of a teaching slot (day is 1 = Monday); `append` with ⌘/Ctrl. */
   onSlot?: (day: number, from: number, to: number, append: boolean) => void;
+  /** Right-clicking a teaching slot offers a weekly event there. */
+  onAddEvent?: (day: number, periods: [number, number]) => void;
   /** Slots to highlight, as `${day}:${from}-${to}`. */
   activeSlots?: ReadonlySet<string>;
   /** Right-click entries for a block; none leaves the native menu alone. */
@@ -174,7 +177,9 @@ export function WeekTimetable({
             >
               <b>{t(dayShort[dayNames.indexOf(column.label)])}</b>
               {column.date && (
-                <small title={column.date}>{Number(column.date.slice(-2))}</small>
+                <small title={column.date}>
+                  {Number(column.date.slice(-2))}
+                </small>
               )}
               {column.calendarNotice && (
                 <span
@@ -231,29 +236,42 @@ export function WeekTimetable({
                     `${dayIndex + 1}:${from}-${to}`,
                   );
                   return (
-                    <button
-                      type="button"
-                      className={`ttSlot${active ? " active" : ""}`}
+                    <ContextMenu
                       key={`slot-${period.label}`}
-                      aria-pressed={Boolean(active)}
-                      aria-label={`${t(column.label)} ${period.label}`}
-                      title={`${t("timetable.findCoursesAtThisTime")} · ${t(
-                        "timetable.slotAppendHint",
-                        { modifier: primaryModifierName(nativeOs()) },
-                      )}`}
-                      style={{
-                        top: `${position.topPercent}%`,
-                        height: `${position.heightPercent}%`,
-                      }}
-                      onClick={(event) =>
-                        onSlot(
-                          dayIndex + 1,
-                          from,
-                          to,
-                          event.metaKey || event.ctrlKey,
-                        )
+                      actions={
+                        onAddEvent
+                          ? [
+                              {
+                                label: t("timetable.addWeeklyEventHere"),
+                                run: () => onAddEvent(dayIndex + 1, [from, to]),
+                              },
+                            ]
+                          : []
                       }
-                    />
+                    >
+                      <button
+                        type="button"
+                        className={`ttSlot${active ? " active" : ""}`}
+                        aria-pressed={Boolean(active)}
+                        aria-label={`${t(column.label)} ${period.label}`}
+                        title={`${t("timetable.findCoursesAtThisTime")} · ${t(
+                          "timetable.slotAppendHint",
+                          { modifier: primaryModifierName(nativeOs()) },
+                        )}`}
+                        style={{
+                          top: `${position.topPercent}%`,
+                          height: `${position.heightPercent}%`,
+                        }}
+                        onClick={(event) =>
+                          onSlot(
+                            dayIndex + 1,
+                            from,
+                            to,
+                            event.metaKey || event.ctrlKey,
+                          )
+                        }
+                      />
+                    </ContextMenu>
                   );
                 })}
             {rows.map((period) => {
