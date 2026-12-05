@@ -1974,15 +1974,12 @@ export type AssignmentDetail = {
    * The description as LMS shows it, without Moodle's own date lines,
    * which the page states already.
    */
-  body: LocalizedReaderDoc;
+  bodyHtml: string;
+  originalBodyHtml: string | null;
   /**
    * Notes the assignment row carries besides the LMS text.
    */
   details: string;
-  /**
-   * The LMS files the description links (`pluginfile.php`), once each,
-   * named by their file name.
-   */
   attachments: Array<AssignmentAttachment>;
 };
 
@@ -1998,11 +1995,11 @@ export type CourseContent = {
    * numbers its lessons, in section order.
    */
   lessons: Array<LessonContent>;
+  materialReaderHtml: { [key in string]: LmsTextVariants };
   /**
-   * The text of items that open in the reader (files, links, folders)
-   * rather than in place, by material id.
+   * Plain text indexed by section, activity, post or unsectioned assignment for the desktop outline.
    */
-  materialBodies: { [key in string]: LocalizedReaderDoc };
+  searchText?: { [key in string]: LmsTextVariants };
   /**
    * The course's assignments set outside any section (their LMS activity
    * is not among the materials).
@@ -2050,10 +2047,13 @@ export type LessonContent = {
    */
   label: string;
   /**
-   * The section's own text (授業計画 and the like), with its lesson
-   * schedule tables marked against the current lesson.
+   * The section's own text (授業計画 and the like), made safe to render,
+   * with its lesson schedule tables marked against the current lesson:
+   * earlier rows `lmsRowPast`, its row `lmsRowNow`, cancelled rows
+   * `lmsRowOff`.
    */
-  body: LocalizedReaderDoc;
+  summaryHtml: string;
+  originalSummaryHtml: string | null;
   /**
    * The first line of that text without a short leading label
    * (授業計画：, Course schedule:), which heads a folded lesson.
@@ -2078,9 +2078,11 @@ export type LessonItem = {
   title: string;
   /**
    * The text shown in place, for pages, labels and announcements, with
-   * schedule tables marked as in `LessonContent.body`.
+   * schedule tables marked as in `LessonContent.summary_html`.
    */
-  body: LocalizedReaderDoc | null;
+  bodyHtml: string | null;
+  originalBodyHtml: string | null;
+  posts?: Array<CoursePost>;
   /**
    * The LMS page or file Core resolves and downloads.
    */
@@ -2095,92 +2097,20 @@ export type LessonItem = {
 export type LessonItemKind =
   "file" | "link" | "folder" | "page" | "label" | "forum" | "other";
 
-export type LocalizedReaderDoc = {
-  preferred: ReaderDoc;
-  original: ReaderDoc | null;
-};
-
-export type ReaderDoc = {
-  blocks: Array<ReaderBlock>;
-  posts: Array<ReaderPost>;
-  /**
-   * Plain text for desktop outline search, MCP and assignment briefs.
-   */
-  text?: string;
-};
-
-export type ReaderPost = {
+export type CoursePost = {
   id: string;
   title: string;
-  sourceUrl: string;
   postedAt: string | null;
-  excerpt: string;
-  blocks: Array<ReaderBlock>;
+  sourceUrl: string;
+  body: LmsTextVariants;
 };
 
-export type ReaderBlock =
-  | { kind: "text"; lines: Array<TextLine> }
-  | { kind: "rule" }
-  | { kind: "table"; rows: Array<RichTableRow> }
-  | { kind: "files"; files: Array<RichFile> };
-
-export type TextLine = {
-  style: LineStyle;
+export type LmsTextVariants = {
+  preferred: string;
   /**
-   * Separator and optional list marker when drawing one continuous native string.
+   * Present when filtering changed what the reader sees.
    */
-  prefix: string;
-  spans: Array<RichSpan>;
-};
-
-export type LineStyle =
-  | { kind: "paragraph" }
-  | { kind: "heading"; level: number }
-  | { kind: "listItem"; depth: number; number: number | null }
-  | { kind: "quote" }
-  | { kind: "code" };
-
-export type RichSpan = {
-  /**
-   * For a picture, its description, possibly empty: shells label it.
-   */
-  text: string;
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  strike?: boolean;
-  code?: boolean;
-  link?: RichLink;
-};
-
-export type RichLink = { url: string; kind: RichLinkKind };
-
-export type RichLinkKind = "page" | "file" | "image";
-
-export type RichTableRow = {
-  /**
-   * Where the row is against the lesson the course is at, in a lesson
-   * schedule table.
-   */
-  mark: RichRowMark | null;
-  cells: Array<RichTableCell>;
-};
-
-export type RichRowMark = "now" | "past" | "off";
-
-export type RichTableCell = {
-  header: boolean;
-  colspan: number;
-  spans: Array<RichSpan>;
-};
-
-export type RichFile = {
-  name: string;
-  url: string;
-  /**
-   * The list item's other text, such as its upload time.
-   */
-  note: string | null;
+  original: string | null;
 };
 
 export type AssignmentAttachment = { name: string; url: string };

@@ -1,5 +1,5 @@
 import { downloadLimit } from "../../lib/course-file-policy";
-import { shownDate } from "../../lib/civil-date";
+import { shownDate, formatTimestamp } from "../../lib/civil-date";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { GuideTip } from "../../components/guide";
@@ -25,13 +25,13 @@ import {
   type ReactNode,
 } from "react";
 import type { Assignment, Course, Material, Workspace } from "../../lib/model";
+import type { LessonItem } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { detectPlatform } from "../../platform/capabilities";
 import { useClock } from "../../platform/use-clock";
 import type { PageProgress } from "../../platform/sync";
 import { ageText } from "../../lib/sync-text";
 import { safeUrl } from "./content";
-import { formatTimestamp } from "../../lib/civil-date";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import {
   useScheduleQueries,
@@ -50,9 +50,7 @@ import {
   useOutlineReading,
   useOutlineEntrance,
   type Section,
-  type ShownItem,
 } from "./useOutlineReading";
-import type { ReaderDoc } from "../../generated/persistence";
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
 
@@ -72,8 +70,8 @@ export type CourseEntry = {
 };
 
 /** Consecutive image-only labels share one grid instead of a block each. */
-function groupImageLabels(items: ShownItem[]): (ShownItem | ShownItem[])[] {
-  const grouped: (ShownItem | ShownItem[])[] = [];
+function groupImageLabels(items: LessonItem[]): (LessonItem | LessonItem[])[] {
+  const grouped: (LessonItem | LessonItem[])[] = [];
   for (const item of items) {
     const last = grouped.at(-1);
     if (item.imageOnly && Array.isArray(last)) last.push(item);
@@ -233,17 +231,15 @@ export function LmsWorkspaceBody({
         ...lesson,
         id: lesson.sectionId ?? lesson.section,
         title: lesson.title || lesson.label,
-        doc: original
-          ? (lesson.body.original ?? lesson.body.preferred)
-          : lesson.body.preferred,
-        items: lesson.items.map((item) => ({
-          ...item,
-          doc: item.body
-            ? original
-              ? (item.body.original ?? item.body.preferred)
-              : item.body.preferred
-            : undefined,
-        })),
+        summaryHtml: original
+          ? (lesson.originalSummaryHtml ?? lesson.summaryHtml)
+          : lesson.summaryHtml,
+        items: original
+          ? lesson.items.map((item) => ({
+              ...item,
+              bodyHtml: item.originalBodyHtml ?? item.bodyHtml,
+            }))
+          : lesson.items,
       })),
     [content, original],
   );
@@ -251,21 +247,32 @@ export function LmsWorkspaceBody({
     () => sections.filter((section) => section.number != null),
     [sections],
   );
+  const searchText = (id: string) => {
+    const text = content?.searchText?.[id];
+    return (
+      (original ? (text?.original ?? text?.preferred) : text?.preferred) ?? ""
+    );
+  };
   const announcementCards = useMemo(
     () =>
       sections.flatMap((section) =>
         section.items.flatMap((item) => {
           const m = materials.get(item.materialId);
           return item.kind === "forum" && m
-            ? (item.doc?.posts ?? []).map((post) => ({
-                ...post,
+            ? (item.posts ?? []).map((post) => ({
+                title: post.title || t("lms.announcement"),
+                html:
+                  (original ? post.body.original : null) ?? post.body.preferred,
+                url: post.sourceUrl,
+                postedAt: post.postedAt,
+                postId: post.id,
                 id: `announcement:${m.id}:${post.id}`,
                 section: section.title,
               }))
             : [];
         }),
       ),
-    [sections, materials],
+    [sections, materials, original],
   );
   const announcement = announcementCards.find((post) => post.id === selected);
   const taskView = useScheduleQuery<TaskView>({
@@ -318,12 +325,13 @@ export function LmsWorkspaceBody({
   // Assignments outside any section get one rail entry of their own.
   const otherAssignments = assignmentsIn(content?.otherAssignmentIds ?? []);
   const hasActivities = otherAssignments.length > 0;
-  const matches = (title: string, doc?: ReaderDoc) =>
-    !query.trim() ||
-    `${title} ${doc?.text ?? ""}`
-      .replace(/\s+/g, " ")
-      .toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase());
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = (title: string, id: string) =>
+    !needle ||
+    `${title} ${searchText(id)}`.toLocaleLowerCase().includes(needle);
+  const itemMatches = (item: LessonItem) =>
+    matches(item.title, item.materialId) ||
+    (item.posts ?? []).some((post) => matches(post.title, post.id));
   const reader = useLmsReader({
     data,
     query,
@@ -441,41 +449,46 @@ export function LmsWorkspaceBody({
       />
     );
   };
-  const forumCards = (m: Material) => {
-    const forumPosts = announcementCards.filter((post) =>
+  const forumCards = (m: Material, intro: string | null) => {
+    const posts = announcementCards.filter((post) =>
       post.id.startsWith(`announcement:${m.id}:`),
     );
     return (
       <article className="lmsInlineActivity" key={m.id}>
         <h4>{m.title}</h4>
-        {forumPosts.length ? (
-          forumPosts.map((post) => (
-            <button
-              type="button"
-              className={`lmsAnnouncementCard${selected === post.id ? " selected" : ""}`}
-              key={post.id}
-              onClick={() =>
-                open({
-                  id: post.id,
-                  title: post.title || t("lms.announcement"),
-                  kind: "announcement",
-                  url: post.sourceUrl ?? undefined,
-                })
-              }
-            >
-              <span className="lmsCardType">
-                {post.postedAt &&
-                  formatTimestamp(
-                    new Date(post.postedAt),
-                    data.settings.locale,
-                  )}
-              </span>
-              <strong>{post.title || t("lms.announcement")}</strong>
-              <span className="lmsCardExcerpt">{post.excerpt}</span>
-              <LmsIcon name="chevron" className="lmsCardArrow" />
-            </button>
-          ))
-        ) : (
+        {intro && (
+          <RichContent
+            html={intro}
+            files={files}
+            openLink={openLink}
+            folders={linkedFolders}
+          />
+        )}
+        {posts.map((post) => (
+          <button
+            type="button"
+            className={`lmsAnnouncementCard${selected === post.id ? " selected" : ""}`}
+            key={post.id}
+            onClick={() =>
+              open({
+                id: post.id,
+                title: post.title,
+                kind: "announcement",
+                url: post.url,
+              })
+            }
+          >
+            <span className="lmsCardType">
+              {formatTimestamp(post.postedAt, data.settings.locale)}
+            </span>
+            <strong>{post.title}</strong>
+            <span className="lmsCardExcerpt">
+              {searchText(post.postId).slice(0, 140)}
+            </span>
+            <LmsIcon name="chevron" className="lmsCardArrow" />
+          </button>
+        ))}
+        {!posts.length && !intro && (
           <p className="lmsQuiet">
             {t("lms.noAnnouncementsYet")}{" "}
             {safeUrl(m.url) && (
@@ -551,8 +564,8 @@ export function LmsWorkspaceBody({
     const id = `section:${section.id}`;
     const items = section.items;
     if (
-      !matches(section.title, section.doc) &&
-      !items.some((item) => matches(item.title, item.doc))
+      !matches(section.title, `section:${section.section}`) &&
+      !items.some(itemMatches)
     )
       return null;
     const lesson = section.number != null ? section : undefined;
@@ -600,10 +613,10 @@ export function LmsWorkspaceBody({
         </div>
         {isOpen && (
           <div id={`lms-panel-${section.id}`} className="lmsSectionBody">
-            {section.doc.blocks.length > 0 && (
+            {section.summaryHtml && (
               <RichContent
                 files={files}
-                doc={section.doc}
+                html={section.summaryHtml}
                 openLink={openLink}
                 folders={linkedFolders}
               />
@@ -612,8 +625,8 @@ export function LmsWorkspaceBody({
               items.filter(
                 (item) =>
                   !query ||
-                  matches(item.title, item.doc) ||
-                  matches(section.title, section.doc),
+                  itemMatches(item) ||
+                  matches(section.title, `section:${section.section}`),
               ),
             ).map((item) => {
               if (Array.isArray(item))
@@ -623,7 +636,7 @@ export function LmsWorkspaceBody({
                       <RichContent
                         key={label.materialId}
                         files={files}
-                        doc={label.doc ?? { blocks: [] }}
+                        html={label.bodyHtml ?? ""}
                         openLink={openLink}
                         folders={linkedFolders}
                       />
@@ -631,15 +644,19 @@ export function LmsWorkspaceBody({
                   </div>
                 );
               const m = materials.get(item.materialId);
-              if (item.kind === "forum") return m ? forumCards(m) : null;
-              if (item.doc && (item.kind === "page" || item.kind === "label"))
+              if (item.kind === "forum")
+                return m ? forumCards(m, item.bodyHtml) : null;
+              if (
+                item.bodyHtml &&
+                (item.kind === "page" || item.kind === "label")
+              )
                 return (
                   <article className="lmsInlineActivity" key={item.materialId}>
                     {/* Moodle names a label after its own text, so only pages get a heading. */}
                     {item.kind === "page" && <h4>{item.title}</h4>}
                     <RichContent
                       files={files}
-                      doc={item.doc}
+                      html={item.bodyHtml}
                       openLink={openLink}
                       folders={linkedFolders}
                     />
@@ -694,7 +711,7 @@ export function LmsWorkspaceBody({
                 </>
               );
             })()}
-            {!section.doc.blocks.length && !items.length && (
+            {!section.summaryHtml && !items.length && (
               <p className="lmsQuiet">{t("lms.noContentInThisSection")}</p>
             )}
           </div>
@@ -981,7 +998,7 @@ export function LmsWorkspaceBody({
                     {/* Only assignments outside any section; the rest sit in their lesson. */}
                     {(() => {
                       const loose = otherAssignments.filter((a) =>
-                        matches(`${a.title} ${a.details}`),
+                        matches(a.title, a.id),
                       );
                       return loose.length ? (
                         <section

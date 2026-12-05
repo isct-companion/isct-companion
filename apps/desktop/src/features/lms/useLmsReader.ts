@@ -144,16 +144,16 @@ export function useLmsReader({
 
   const material =
     opened?.kind === "material" ? materials.get(opened.id) : undefined;
-  const readerBody = material
-    ? content?.materialBodies?.[material.id]
+  const readerHtml = material
+    ? content?.materialReaderHtml?.[material.id]
     : undefined;
-  const materialBody = readerBody
+  const materialBody = readerHtml
     ? original
-      ? (readerBody.original ?? readerBody.preferred)
-      : readerBody.preferred
+      ? (readerHtml.original ?? readerHtml.preferred)
+      : readerHtml.preferred
     : sections
         .flatMap((section) => section.items)
-        .find((item) => item.materialId === material?.id)?.doc;
+        .find((item) => item.materialId === material?.id)?.bodyHtml;
   return {
     material,
     materialBody,

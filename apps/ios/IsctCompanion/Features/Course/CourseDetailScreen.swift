@@ -70,6 +70,7 @@ struct CourseDetailScreen: View {
             let opening = lesson.flatMap { number in
                 lessonsRead?.lessons.contains { Int($0.section) == number } == true ? number : nil
             } ?? lessonsRead?.currentSection.map(Int.init)
+            warm(lessonsRead?.lessons ?? [], around: opening)
             content = lessonsRead
             lesson = opening
             var found: [AssignmentDetail] = []
@@ -79,6 +80,8 @@ struct CourseDetailScreen: View {
             guard !Task.isCancelled else { return }
             assignments = found
         }
+        // After a turn, the pages either side of the new one.
+        .task(id: lesson) { warm(lessons, around: lesson) }
         // Runs on appear and once the LMS id is known: Core's planner moves
         // this course's reads ahead while it is on screen.
         .task(id: lmsCourseId) {
@@ -135,10 +138,14 @@ struct CourseDetailScreen: View {
         guard target != lesson else { return }
         let from = index ?? 0
         let to = lessons.firstIndex { Int($0.section) == target } ?? 0
+        let html = Self.html(of: lessons[to])
         step = to < from ? .previous : .next
         // The leaving page takes its removal from `step`: let it render with
-        // the new step once before it is removed.
+        // the new step once before it is removed. The page's text renders
+        // there too, not here: a swipe calls this from the pager's gesture
+        // update, and WebKit's HTML import spins the run loop (`HTMLText`).
         DispatchQueue.main.async {
+            HTMLCache.warm(html)
             withAnimation(PageRelease.turn) { lesson = target }
         }
     }
@@ -154,12 +161,25 @@ struct CourseDetailScreen: View {
         }
     }
 
+    /// Renders the text of a lesson and its neighbours ahead of display, so a
+    /// page has its height before it moves in.
+    private func warm(_ lessons: [LessonContent], around number: Int?) {
+        guard let center = lessons.firstIndex(where: { Int($0.section) == number }) else { return }
+        for index in max(center - 1, 0)...min(center + 1, lessons.count - 1) {
+            HTMLCache.warm(Self.html(of: lessons[index]))
+        }
+    }
+
+    private static func html(of lesson: LessonContent) -> [String] {
+        [lesson.summaryHtml] + lesson.items.compactMap(\.bodyHtml) + lesson.items.flatMap { $0.posts.map { $0.body.preferred } }
+    }
+
     /// Items in LMS order: text shown in place stands on its own; runs of
     /// files and links share one card.
     static func groups(_ items: [LessonItem]) -> [[LessonItem]] {
         var groups: [[LessonItem]] = []
         for item in items {
-            if item.body != nil || groups.last?.last?.body != nil || groups.isEmpty {
+            if item.hasInlineContent || groups.last?.last?.hasInlineContent == true || groups.isEmpty {
                 groups.append([item])
             } else {
                 groups[groups.count - 1].append(item)
@@ -332,14 +352,14 @@ private struct LessonPage: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.ink)
             }
-            if let summary = lesson?.body, !summary.preferred.blocks.isEmpty {
-                RichText(text: summary, courseId: courseId)
+            if let summary = lesson?.summaryHtml, !summary.isEmpty {
+                HTMLText(html: summary, courseId: courseId, originalHTML: lesson?.originalSummaryHtml)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
             }
             ForEach(CourseDetailScreen.groups(lesson?.items ?? []), id: \.first?.materialId) { group in
-                if let item = group.first, group.count == 1, item.body != nil {
+                if let item = group.first, group.count == 1, item.hasInlineContent {
                     InlineItem(item: item, courseId: courseId)
                 } else {
                     Card {
@@ -365,7 +385,7 @@ private struct LessonPage: View {
                             set: { if $0 { opened.insert(assignment.assignmentId) } else { opened.remove(assignment.assignmentId) } }))
                 }
             }
-            if lesson?.items.isEmpty != false && lesson?.body.preferred.blocks.isEmpty != false && work.isEmpty {
+            if lesson?.items.isEmpty != false && lesson?.summaryHtml.isEmpty != false && work.isEmpty {
                 ContentUnavailableView(t("course.noMaterialsForThisLesson"), systemImage: "doc.text")
             }
         }
@@ -387,6 +407,10 @@ private struct LinkChip: View {
     }
 }
 
+private extension LessonItem {
+    var hasInlineContent: Bool { bodyHtml != nil || !posts.isEmpty }
+}
+
 /// A page, label or announcement shown in place, as on the desktop.
 private struct InlineItem: View {
     let item: LessonItem
@@ -402,7 +426,15 @@ private struct InlineItem: View {
             default:
                 EmptyView()
             }
-            if let body = item.body { RichText(text: body, courseId: courseId) }
+            if let html = item.bodyHtml { HTMLText(html: html, courseId: courseId, originalHTML: item.originalBodyHtml) }
+            ForEach(item.posts, id: \.id) { post in
+                Text(post.title.isEmpty ? t("lms.announcement") : post.title).font(.headline)
+                if let date = Format.date(post.postedAt) {
+                    Text("\(Format.shownDate(date)) \(Format.time(date))")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                }
+                HTMLText(html: post.body.preferred, courseId: courseId, originalHTML: post.body.original)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

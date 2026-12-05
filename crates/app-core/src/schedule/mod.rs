@@ -15,7 +15,6 @@ mod exam_courses;
 mod exams;
 mod ics;
 pub(crate) mod lms_html;
-pub(crate) mod lms_reader;
 mod occurrence;
 mod preferences;
 mod profile_validation;
@@ -54,6 +53,8 @@ pub use colors::COURSE_PALETTE;
 pub(crate) use course_content::course_content;
 pub use course_content::CourseContent;
 pub(crate) use course_detail::files_of;
+#[cfg(all(test, feature = "desktop-workspaces"))]
+pub(crate) use course_detail::AssignmentAttachment;
 pub use course_detail::CourseDetail;
 pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
@@ -1149,19 +1150,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         course_content::LessonContent::decl(cfg),
         course_content::LessonItem::decl(cfg),
         course_content::LessonItemKind::decl(cfg),
-        lms_reader::LocalizedReaderDoc::decl(cfg),
-        lms_reader::ReaderDoc::decl(cfg),
-        lms_reader::ReaderPost::decl(cfg),
-        lms_reader::ReaderBlock::decl(cfg),
-        lms_reader::TextLine::decl(cfg),
-        lms_html::LineStyle::decl(cfg),
-        lms_html::RichSpan::decl(cfg),
-        lms_html::RichLink::decl(cfg),
-        lms_html::RichLinkKind::decl(cfg),
-        lms_html::RichTableRow::decl(cfg),
-        lms_html::RichRowMark::decl(cfg),
-        lms_html::RichTableCell::decl(cfg),
-        lms_html::RichFile::decl(cfg),
+        course_content::CoursePost::decl(cfg),
+        lms_html::LmsTextVariants::decl(cfg),
         course_detail::AssignmentAttachment::decl(cfg),
         course_detail::CourseMeeting::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),

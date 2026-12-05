@@ -58,12 +58,11 @@ export function LmsAssignmentCard({
       submitted: "done",
       graded: "graded",
     }[assignmentState];
-  const body = detail
-    ? original
-      ? (detail.body.original ?? detail.body.preferred)
-      : detail.body.preferred
-    : undefined;
-  const hasBody = Boolean(body?.blocks.length || a.details?.trim());
+  const body =
+    (original
+      ? (detail?.originalBodyHtml ?? detail?.bodyHtml)
+      : detail?.bodyHtml) ?? "";
+  const hasBody = Boolean(body || a.details?.trim());
   const submit = (preparedUrl?: string) =>
     open({
       id: `official:${a.id}`,
@@ -140,10 +139,10 @@ export function LmsAssignmentCard({
       </header>
       {showBody && hasBody && (
         <div className="lmsAssignmentBody">
-          {body?.blocks.length ? (
+          {body ? (
             <RichContent
               files={files}
-              doc={body}
+              html={body}
               openLink={openLink}
               folders={linkedFolders}
             />

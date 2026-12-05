@@ -1,13 +1,18 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.openInAnotherApp
+import app.isctcompanion.core.showsInApp
+import androidx.compose.material3.TextButton
 import android.content.Intent
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Description
@@ -16,18 +21,24 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -38,10 +49,54 @@ import app.isctcompanion.core.Material
 import app.isctcompanion.core.MaterialFailure
 import app.isctcompanion.core.SchoolWebTarget
 import app.isctcompanion.core.WebRouter
-import app.isctcompanion.core.openInAnotherApp
-import app.isctcompanion.core.showsInApp
 import java.io.File
 import kotlinx.coroutines.launch
+
+/** LMS text (Core's sanitized `bodyHtml`) as native text: paragraphs, lists,
+ * emphasis and links keep their shape; colours follow the app. A web link
+ * opens as Core decides for the course `courseId` (`rememberMaterialOpening`);
+ * other links (mail, phone) go to the system. */
+@Composable
+fun HtmlText(html: String, courseId: String, modifier: Modifier = Modifier, originalHtml: String? = null) {
+    var original by remember(originalHtml) { mutableStateOf(false) }
+    val shown = if (original) originalHtml ?: html else html
+    val context = LocalContext.current
+    val opening by rememberUpdatedState(rememberMaterialOpening())
+    val accent = Theme.colors.accent
+    val text = remember(shown, accent) {
+        AnnotatedString.fromHtml(
+            shown.trim(),
+            linkStyles = TextLinkStyles(SpanStyle(color = accent)),
+            linkInteractionListener = { link ->
+                val url = (link as? LinkAnnotation.Url)?.url ?: return@fromHtml
+                if (url.toUri().scheme?.lowercase() in setOf("http", "https")) {
+                    opening.open(courseId, url, "")
+                } else {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+                }
+            },
+        ).trimmed()
+    }
+    Column(modifier) {
+        if (originalHtml != null) {
+            TextButton(onClick = { original = !original }) {
+                Text(t(if (original) "lms.usePreferredLanguage" else "lms.showOriginal"))
+            }
+        }
+        SelectionContainer {
+            Text(text, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.ink)
+        }
+        opening.Banner()
+    }
+}
+
+/** HTML ends with a paragraph break the text does not need, and empty leading
+ * blocks (`<p><br></p>`) would pad the card's top. */
+private fun AnnotatedString.trimmed(): AnnotatedString {
+    val start = text.indexOfFirst { !it.isWhitespace() }.takeIf { it >= 0 } ?: return AnnotatedString("")
+    val end = text.indexOfLast { !it.isWhitespace() } + 1
+    return subSequence(start, end)
+}
 
 /** A course file or page row with its icon; see `rememberMaterialOpening`. */
 @Composable

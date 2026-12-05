@@ -6,12 +6,14 @@ use super::SchoolReads;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
 use super::course_detail::lms_record;
-use super::lms_html::{preferred_language, project};
-use super::lms_reader::LocalizedReaderDoc;
+use super::lms_html::{
+    image_only, lesson_summary, mark_schedule, preferred_language, project_html, LmsTextVariants,
+};
 use super::occurrence::course_timeline;
 use super::{array, text};
 
@@ -23,9 +25,14 @@ pub struct CourseContent {
     /// Sections with anything in them, and every lesson of a course that
     /// numbers its lessons, in section order.
     pub lessons: Vec<LessonContent>,
-    /// The text of items that open in the reader (files, links, folders)
-    /// rather than in place, by material id.
-    pub material_bodies: std::collections::BTreeMap<String, LocalizedReaderDoc>,
+    pub material_reader_html: BTreeMap<String, LmsTextVariants>,
+    /// Plain text indexed by section, activity, post or unsectioned assignment for the desktop outline.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(optional, as = "Option<HashMap<String, LmsTextVariants>>")
+    )]
+    pub search_text: HashMap<String, LmsTextVariants>,
     /// The course's assignments set outside any section (their LMS activity
     /// is not among the materials).
     pub other_assignment_ids: Vec<String>,
@@ -62,9 +69,12 @@ pub struct LessonContent {
     /// whose numbers skip or repeat by its order; any other section by its
     /// own title.
     pub label: String,
-    /// The section's own text (授業計画 and the like), with its lesson
-    /// schedule tables marked against the current lesson.
-    pub body: LocalizedReaderDoc,
+    /// The section's own text (授業計画 and the like), made safe to render,
+    /// with its lesson schedule tables marked against the current lesson:
+    /// earlier rows `lmsRowPast`, its row `lmsRowNow`, cancelled rows
+    /// `lmsRowOff`.
+    pub summary_html: String,
+    pub original_summary_html: Option<String>,
     /// The first line of that text without a short leading label
     /// (授業計画：, Course schedule:), which heads a folded lesson.
     pub summary: String,
@@ -85,13 +95,29 @@ pub struct LessonItem {
     pub kind: LessonItemKind,
     pub title: String,
     /// The text shown in place, for pages, labels and announcements, with
-    /// schedule tables marked as in `LessonContent.body`.
-    pub body: Option<LocalizedReaderDoc>,
+    /// schedule tables marked as in `LessonContent.summary_html`.
+    pub body_html: Option<String>,
+    pub original_body_html: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<CoursePost>>"))]
+    pub posts: Vec<CoursePost>,
     /// The LMS page or file Core resolves and downloads.
     pub source: Option<String>,
     /// A label of LMS pictures only, which shells lay side by side with the
     /// labels like it next to it rather than one block each.
     pub image_only: bool,
+}
+
+/// A discussion in a course outline. Only its teacher-written body is HTML.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CoursePost {
+    pub id: String,
+    pub title: String,
+    pub posted_at: Option<String>,
+    pub source_url: String,
+    pub body: LmsTextVariants,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -249,7 +275,8 @@ fn place(lessons: &mut Vec<(Option<u64>, LessonContent)>, row: &Value) -> usize 
             title: text(row, "sectionTitle").map(str::to_owned),
             number: None,
             label: String::new(),
-            body: LocalizedReaderDoc::default(),
+            summary_html: String::new(),
+            original_summary_html: None,
             summary: String::new(),
             items: Vec::new(),
             assignment_ids: Vec::new(),
@@ -294,7 +321,7 @@ pub(crate) fn course_content(
         })
         .collect();
     let language = preferred_language(workspace);
-    let mut material_bodies = std::collections::BTreeMap::new();
+    let mut material_reader_html = std::collections::BTreeMap::new();
     // Sections from the LMS record, which also carries each section's text;
     // a course without one keeps the sections its materials name.
     let mut lessons: Vec<(Option<u64>, LessonContent)> = Vec::new();
@@ -312,8 +339,8 @@ pub(crate) fn course_content(
         let id = section
             .get("id")
             .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()));
-        let body = text(section, "bodyHtml")
-            .map(|html| project(html, false, language))
+        let html = text(section, "bodyHtml")
+            .map(|html| project_html(html, false, language))
             .unwrap_or_default();
         lessons.push((
             id,
@@ -323,8 +350,9 @@ pub(crate) fn course_content(
                 title: text(section, "title").map(str::to_owned),
                 number: None,
                 label: String::new(),
-                summary: body.preferred.summary(),
-                body: body.into(),
+                summary: lesson_summary(&html.preferred),
+                summary_html: html.preferred,
+                original_summary_html: html.original,
                 items: Vec::new(),
                 assignment_ids: Vec::new(),
                 posted: false,
@@ -345,38 +373,50 @@ pub(crate) fn course_content(
             kind,
             LessonItemKind::Page | LessonItemKind::Label | LessonItemKind::Forum
         );
+        let body = text(row, "bodyHtml");
         let id = text(row, "id").unwrap_or_default();
-        let parsed = text(row, "bodyHtml")
-            .map(|html| project(html, true, language))
-            .unwrap_or_default();
-        let image_only = kind == LessonItemKind::Label && parsed.preferred.image_only();
-        let mut body = LocalizedReaderDoc::from(parsed);
-        if let Some(posts) = row.get("forumPosts") {
-            let posts = Vec::deserialize(posts).map_err(|e| {
-                super::ScheduleError::InvalidInput(format!("forum posts in {id}: {e}"))
-            })?;
-            body.add_posts(posts, language);
-        }
-        let body = (!body.preferred.is_empty()).then_some(body);
-        let body = if inline {
-            body
+        let html = body
+            .map(|html| project_html(html, true, language))
+            .filter(|html| !html.preferred.is_empty());
+        let inline_html = if inline {
+            html
         } else {
-            if let Some(body) = body {
-                material_bodies.insert(id.to_owned(), body);
+            if let Some(html) = html {
+                material_reader_html.insert(id.to_owned(), html);
             }
             None
         };
+        let (body_html, original_body_html) = inline_html
+            .map(|html| (Some(html.preferred), html.original))
+            .unwrap_or_default();
+        let mut posts = Vec::new();
+        if let Some(value) = row.get("forumPosts") {
+            let records = Vec::<adpt_isct::lms::ForumPost>::deserialize(value).map_err(|e| {
+                super::ScheduleError::InvalidInput(format!("forum posts in {id}: {e}"))
+            })?;
+            posts.extend(records.into_iter().map(|post| CoursePost {
+                id: post.id,
+                title: post.title,
+                source_url: post.source_url,
+                posted_at: post.posted_at,
+                body: project_html(&post.body_html, true, language),
+            }));
+        }
         lesson.items.push(LessonItem {
+            posts,
             material_id: id.into(),
             kind,
             title: text(row, "title").unwrap_or_default().into(),
-            body,
+            body_html,
+            original_body_html,
             source: item_source(row).map(str::to_owned),
-            image_only,
+            image_only: kind == LessonItemKind::Label && body.is_some_and(image_only),
         });
     }
     // Each assignment sits where its LMS activity does.
     let mut other_assignment_ids = Vec::new();
+    #[cfg(feature = "desktop-workspaces")]
+    let mut search_text = HashMap::new();
     for assignment in array(workspace, "assignments").iter().filter(|row| {
         visible(row)
             && text(row, "courseId") == Some(course_id)
@@ -397,7 +437,13 @@ pub(crate) fn course_content(
                 let index = place(&mut lessons, row);
                 lessons[index].1.assignment_ids.push(id.into());
             }
-            None => other_assignment_ids.push(id.into()),
+            None => {
+                other_assignment_ids.push(id.into());
+                #[cfg(feature = "desktop-workspaces")]
+                if let Some(details) = text(assignment, "details") {
+                    index_text(&mut search_text, id, details, None);
+                }
+            }
         }
     }
     let mut lessons: Vec<LessonContent> = lessons.into_iter().map(|(_, lesson)| lesson).collect();
@@ -427,7 +473,7 @@ pub(crate) fn course_content(
     }
     lessons.retain(|lesson| {
         lesson.number.is_some()
-            || !lesson.body.preferred.is_empty()
+            || !lesson.summary_html.is_empty()
             || !lesson.items.is_empty()
             || !lesson.assignment_ids.is_empty()
     });
@@ -482,19 +528,87 @@ pub(crate) fn course_content(
     // Schedule tables are marked against the lesson the course is at.
     let current_number = current.and_then(|lesson| lesson.number);
     for lesson in &mut lessons {
-        lesson.body.mark_schedule(current_number);
-        for body in lesson.items.iter_mut().filter_map(|item| item.body.as_mut()) {
-            body.mark_schedule(current_number);
+        lesson.summary_html = mark_schedule(&lesson.summary_html, current_number);
+        if let Some(html) = &mut lesson.original_summary_html {
+            *html = mark_schedule(html, current_number);
+        }
+        for item in &mut lesson.items {
+            for post in &mut item.posts {
+                post.body.preferred = mark_schedule(&post.body.preferred, current_number);
+                if let Some(html) = &mut post.body.original {
+                    *html = mark_schedule(html, current_number);
+                }
+            }
+            for html in [&mut item.body_html, &mut item.original_body_html]
+                .into_iter()
+                .flatten()
+            {
+                *html = mark_schedule(html, current_number);
+            }
         }
     }
+    #[cfg(feature = "desktop-workspaces")]
+    for lesson in &lessons {
+        index_text(
+            &mut search_text,
+            &format!("section:{}", lesson.section),
+            &lesson.summary_html,
+            lesson.original_summary_html.as_deref(),
+        );
+        for item in &lesson.items {
+            if let Some(html) = &item.body_html {
+                index_text(
+                    &mut search_text,
+                    &item.material_id,
+                    html,
+                    item.original_body_html.as_deref(),
+                );
+            }
+            for post in &item.posts {
+                index_text(
+                    &mut search_text,
+                    &post.id,
+                    &post.body.preferred,
+                    post.body.original.as_deref(),
+                );
+            }
+        }
+    }
+    #[cfg(not(feature = "desktop-workspaces"))]
+    let search_text = HashMap::new();
     Ok(Some(CourseContent {
+        search_text,
         course_id: course_id.into(),
         current_section,
         class_at: timeline.and_then(|timeline| timeline.class_at),
         lessons,
-        material_bodies,
+        material_reader_html,
         other_assignment_ids,
     }))
+}
+
+#[cfg(feature = "desktop-workspaces")]
+fn index_text(
+    index: &mut HashMap<String, LmsTextVariants>,
+    id: &str,
+    html: &str,
+    original: Option<&str>,
+) {
+    if !html.is_empty() || original.is_some() {
+        let words = |s: &str| {
+            crate::html_text::plain_text(s)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        index.insert(
+            id.to_owned(),
+            LmsTextVariants {
+                preferred: words(html),
+                original: original.map(words),
+            },
+        );
+    }
 }
 
 use super::not_deleted as visible;

@@ -106,7 +106,7 @@ fn capture(function: &str) -> Value {
 /// module once and keeps no web-service file path or credential. A month
 /// lists only assignment and quiz deadlines, each keyed by its activity. An
 /// assignment status reads as one of the page's states, and announcements
-/// become articles with no credential.
+/// retain their IDs and credential-free source links.
 #[test]
 #[cfg(moodle_ws_captures)]
 fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
@@ -175,16 +175,11 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
             !record.body_html.contains("/webservice/pluginfile.php/")
                 && !record.body_html.contains("token=")
         );
-        // A real discussion reaches the reader as its own post with its original identity.
-        let mut doc = crate::schedule::lms_reader::LocalizedReaderDoc::default();
-        doc.add_posts(vec![record], None);
-        let shown = &doc.preferred.posts[0];
         assert_eq!(
-            shown.id,
+            record.id,
             format!("announcement-p{}", id_of(post.get("id")).unwrap())
         );
-        assert!(doc.preferred.text.contains(&shown.title));
-        assert!(shown
+        assert!(record
             .source_url
             .ends_with(&format!("?d={}", id_of(post.get("discussion")).unwrap())));
     }

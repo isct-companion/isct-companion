@@ -5,9 +5,11 @@
   --lms-hover-line: color-mix(in srgb, var(--accent) 35%, var(--line));
   --lms-active-line: color-mix(in srgb, var(--accent) 55%, var(--line));
   --lms-icon-file: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5'/%3E%3C/svg%3E");
+  --lms-icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M3.5 17l5-5 4 4 2.5-2.5 5 5'/%3E%3C/svg%3E");
 }
 @keyframes lmsFadeIn { from { opacity: 0; } }
 @keyframes lmsPopIn { from { opacity: 0; scale: .97; } }
+@keyframes lmsShimmer { to { background-position: -200% 0; } }
 
 /* ---------- Workspace shell ---------- */
 .lmsWorkspace { display: flex; flex-direction: column; width: 100%; min-width: 0; height: 100%; }
@@ -124,8 +126,6 @@
 /* ---------- Teacher HTML ---------- */
 .lmsRichContent { font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.7; overflow-wrap: anywhere; }
 .lmsRichContent p, .lmsRichContent div { margin-bottom: var(--space-5); }
-/* Core keeps line breaks inside a block as newlines. */
-.lmsRichContent :is(p, li, th, td, blockquote, h2, h3, h4, h5) { white-space: pre-line; }
 .lmsRichContent table { display: block; max-width: 100%; margin: var(--space-6) 0; overflow: auto; border-collapse: collapse; }
 .lmsRichContent th, .lmsRichContent td { min-width: 75px; padding: 7px; border: 1px solid var(--line); }
 .lmsRichContent pre { overflow: auto; }
@@ -157,18 +157,27 @@
 .lmsAttachmentCard[data-family="sheet"] { --tint: #1f8a4c; }
 .lmsAttachmentCard[data-family="video"], .lmsAttachmentCard[data-family="audio"] { --tint: #8b5cf6; }
 .lmsAttachmentCard[data-family="archive"], .lmsAttachmentCard[data-family="text"], .lmsAttachmentCard[data-family="file"] { --tint: #5b6b82; }
-.lmsRichContent a.lmsImageCard { display: inline-flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: 200px; max-width: 100%; padding: var(--space-3) var(--space-3) var(--space-4); font-size: calc(var(--type-note-size) * var(--text)); white-space: normal; }
-.lmsImageCard .lmsThumbnail { flex: none; width: 100%; height: 110px; }
-.lmsImageCard .lmsThumbnail img { object-fit: contain; }
+.lmsRichContent a.lmsImageCard { display: inline-flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: 200px; max-width: 100%; padding: var(--space-3) var(--space-3) var(--space-4); font-size: calc(var(--type-note-size) * var(--text)); }
 /* Image-only labels: thumbnail tiles in a grid, caption = file name. */
 .lmsImageGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-5); padding: var(--space-7) 0; border-top: 1px solid var(--line); }
 .lmsImageGrid .lmsRichContent > *, .lmsImageGrid .lmsRichContent p { margin: 0; }
 .lmsImageGrid a.lmsImageCard { display: flex; width: 100%; margin: 0; }
-.lmsImageGrid .lmsThumbnail { height: 100px; }
-.lmsImageGrid .lmsThumbnail img { object-fit: cover; object-position: top; }
+.lmsImageGrid .lmsInlineThumbnail { height: 100px; object-fit: cover; object-position: top; }
 .lmsImageCard { overflow: hidden; }
 .lmsImageCaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lmsRichContent a.lmsImageCard::before, .lmsRichContent a.lmsImageCard::after { content: none; }
+.lmsImageCard [data-image-src] { display: block; border-radius: 6px; overflow: hidden; }
+.lmsImageCard [data-image-src][data-state="loading"] {
+  height: 100px; background: linear-gradient(90deg, var(--surface-2) 30%, color-mix(in srgb, var(--surface-2) 60%, var(--surface)) 50%, var(--surface-2) 70%) 0 0 / 200% 100%;
+  animation: lmsShimmer 1.2s linear infinite;
+}
+.lmsImageCard [data-image-src][data-state="unavailable"] {
+  width: 20px; height: 20px; background: var(--muted);
+  -webkit-mask: var(--lms-icon-image) center / contain no-repeat; mask: var(--lms-icon-image) center / contain no-repeat;
+}
+.lmsInlineThumbnail { display: block; width: 100%; max-height: 130px; object-fit: contain; background: white; animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
+.lmsAnnouncement { padding: var(--space-8) 0; border-bottom: 1px solid var(--line); }
+.lmsAnnouncement h5 { margin: 0 0 var(--space-4); font-size: 1em; }
 
 /* ---------- Course content in the reader ---------- */
 .lmsDocument { min-height: 100%; padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) 28px; }
@@ -422,7 +431,7 @@
 /* Tables: hairline rows; a schedule marks where the course is. */
 .lmsRichContent th, .lmsRichContent td { padding: var(--space-3) var(--space-5); border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .lmsRichContent tr:first-child > th, .lmsRichContent tr:first-child > td:only-child,
-.lmsRichContent table:not(:has(th)) tr:first-child > td {
+.lmsRichContent thead td, .lmsRichContent table:not(:has(th)) tr:first-child > td {
   color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-weight: 600; border-bottom-color: var(--line-strong);
 }
 .lmsRichContent tr.lmsRowPast > td { color: var(--muted); }
@@ -439,6 +448,7 @@
 /* Here, not in styles.css: a keyframe defined later wins over an override
    defined earlier, and this file loads after styles.css. */
 @media (prefers-reduced-motion: reduce) {
+  .lmsImageCard [data-image-src][data-state="loading"] { animation: none; }
   @keyframes lmsPopIn { from { opacity: 0; } }
 }
 

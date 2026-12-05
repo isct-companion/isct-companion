@@ -76,7 +76,7 @@ import app.isctcompanion.design.Card
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
-import app.isctcompanion.design.RichText
+import app.isctcompanion.design.HtmlText
 import app.isctcompanion.design.MaterialButton
 import app.isctcompanion.design.PageRelease
 import app.isctcompanion.design.PageSubtitle
@@ -262,10 +262,10 @@ private fun LessonPage(
         (lesson.summary.ifEmpty { null } ?: lesson.title)?.takeIf { it.isNotEmpty() }?.let {
             Text(it, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
         }
-        if (lesson.body.preferred.blocks.isNotEmpty()) Surface { RichText(lesson.body, courseId) }
+        if (lesson.summaryHtml.isNotEmpty()) Surface { HtmlText(lesson.summaryHtml, courseId, originalHtml = lesson.originalSummaryHtml) }
         for (group in groups(lesson.items)) {
             val item = group.first()
-            if (group.size == 1 && item.body != null) {
+            if (group.size == 1 && item.hasInlineContent) {
                 InlineItem(item, courseId)
             } else {
                 Card {
@@ -285,18 +285,20 @@ private fun LessonPage(
                 AssignmentCard(assignment, assignment.assignmentId in expanded) { expand(assignment.assignmentId, it) }
             }
         }
-        if (lesson.items.isEmpty() && lesson.body.preferred.blocks.isEmpty() && work.isEmpty()) {
+        if (lesson.items.isEmpty() && lesson.summaryHtml.isEmpty() && work.isEmpty()) {
             EmptyState(Icons.Rounded.Description, t("course.noMaterialsForThisLesson"))
         }
     }
 }
+
+private val LessonItem.hasInlineContent get() = bodyHtml != null || posts.isNotEmpty()
 
 /** Items in LMS order: text shown in place stands on its own; runs of files
  * and links share one card. */
 private fun groups(items: List<LessonItem>): List<List<LessonItem>> {
     val groups = mutableListOf<MutableList<LessonItem>>()
     for (item in items) {
-        if (groups.isEmpty() || item.body != null || groups.last().last().body != null) {
+        if (groups.isEmpty() || item.hasInlineContent || groups.last().last().hasInlineContent) {
             groups.add(mutableListOf(item))
         } else {
             groups.last().add(item)
@@ -317,7 +319,16 @@ private fun InlineItem(item: LessonItem, courseId: String) {
             }
             else -> Unit
         }
-        item.body?.let { RichText(it, courseId) }
+        item.bodyHtml?.let { HtmlText(it, courseId, originalHtml = item.originalBodyHtml) }
+        for (post in item.posts) {
+            Text(post.title.ifEmpty { t("lms.announcement") }, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
+            Format.date(post.postedAt)?.let { date ->
+                Text("${Format.shownDate(Format.tokyo(date).toLocalDate())} ${Format.time(date)}",
+                    style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+            }
+            HtmlText(post.body.preferred, courseId, originalHtml = post.body.original)
+        }
     }
 }
 

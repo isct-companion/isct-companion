@@ -3,7 +3,7 @@
 //! later, never reaches a client unless it is named here. School HTML
 //! arrives as plain text.
 use super::AgentError;
-use crate::schedule::lms_html::plain_text;
+use crate::html_text::plain_text;
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -152,17 +152,21 @@ impl LmsItem {
             .as_deref()
             .map(plain_text)
             .filter(|body| !body.is_empty());
-        if let Some(posts) = row.get("forumPosts") {
-            let posts: Vec<adpt_isct::lms::ForumPost> = pick(posts)?;
-            let mut text = item.body.take().unwrap_or_default();
+        if let Some(value) = row.get("forumPosts") {
+            let posts: Vec<adpt_isct::lms::ForumPost> = pick(value)?;
+            let mut parts: Vec<String> = item.body.take().into_iter().collect();
             for post in posts {
-                crate::schedule::lms_reader::append_post_text(
-                    &mut text,
-                    &post.title,
-                    &plain_text(&post.body_html),
+                parts.extend(
+                    [
+                        post.title,
+                        post.posted_at.unwrap_or_default(),
+                        plain_text(&post.body_html),
+                    ]
+                    .into_iter()
+                    .filter(|s| !s.is_empty()),
                 );
             }
-            item.body = (!text.is_empty()).then_some(text);
+            item.body = (!parts.is_empty()).then(|| parts.join("\n\n"));
         }
         item.folder_files = item.folder_files.filter(|files| !files.is_empty());
         Ok(item)
