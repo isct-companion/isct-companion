@@ -16,7 +16,6 @@ import app.isctcompanion.core.CampusMapFraming
 import app.isctcompanion.core.CampusMapPlace
 import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapScene
-import app.isctcompanion.design.Palette
 import app.isctcompanion.design.Theme
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -51,7 +50,7 @@ internal class FloorPainter(private val view: MapView) {
     /** The view's size, which a framing needs. */
     private var size by mutableStateOf(IntSize.Zero)
     private var scene: CampusMapScene? = null
-    private var palette: Palette? = null
+    private var icons: FloorMapIcons? = null
     private var dark = false
     private var showsPosition = false
     private var chrome = MapInsets(0, 0, 0, 0)
@@ -63,7 +62,7 @@ internal class FloorPainter(private val view: MapView) {
     private var framed = false
     /** The theme the style was asked for, and the scene's content in the
      * style once it is loaded. */
-    private var appearance: Pair<Palette, Boolean>? = null
+    private var appearance: Pair<FloorMapIcons, Boolean>? = null
     private var scenery: SceneStyle? = null
     /** The style the blue dot was last attached to. */
     private var positionStyle: Style? = null
@@ -177,7 +176,7 @@ internal class FloorPainter(private val view: MapView) {
 
     fun show(
         scene: CampusMapScene?,
-        palette: Palette,
+        icons: FloorMapIcons,
         dark: Boolean,
         chrome: MapInsets,
         showsPosition: Boolean,
@@ -188,7 +187,7 @@ internal class FloorPainter(private val view: MapView) {
         labelSize = fontPx
         this.animates = animates
         this.scene = scene
-        this.palette = palette
+        this.icons = icons
         this.dark = dark
         this.showsPosition = showsPosition
         this.chrome = chrome
@@ -224,7 +223,8 @@ internal class FloorPainter(private val view: MapView) {
         if (scene !== source || item.hash != source.dataHash || item.level != source.levelId) return false
         if (!source.stacked) return true
         val drawn = drawnStack ?: return false
-        return drawn.matches(source) && drawn.plan?.labels.orEmpty().any { it.mark == item.mark }
+        val plan = drawn.plan ?: return false
+        return drawn.matches(source) && plan.labels.any { plan.mark(it) == item.mark }
     }
 
     /** MapLibre's compass and attribution button sit clear of the page's
@@ -238,10 +238,10 @@ internal class FloorPainter(private val view: MapView) {
 
     private fun render() {
         val map = map ?: return
-        val palette = palette ?: return
+        val icons = icons ?: return
         layOut(map)
         tilt(map, scene?.stacked == true)
-        val next = palette to dark
+        val next = icons to dark
         if (next != appearance) {
             // Theme colours are layer content too; a rare theme change loads
             // the matching base map and draws everything again.
@@ -249,7 +249,7 @@ internal class FloorPainter(private val view: MapView) {
             scenery = null
             map.setStyle(Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)) { loaded ->
                 if (appearance == next && this.map != null) {
-                    scenery = SceneStyle(context, loaded, palette)
+                    scenery = SceneStyle(loaded, icons)
                     render()
                 }
             }

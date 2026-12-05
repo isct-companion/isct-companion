@@ -23,21 +23,13 @@ impl Page {
             let interior = self.interior_layers(&record.id);
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
-                    // Native label collision gives the first label its space.
-                    let mut labels: Vec<_> = self.room_marks(&record.id).collect();
-                    labels.sort_by_key(|mark| {
-                        !matches!(
-                            mark.kind,
-                            CampusMapMarkKind::Room {
-                                highlighted: true,
-                                ..
-                            }
-                        )
-                    });
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
                         layers: interior,
-                        labels,
+                        labels: self
+                            .amenity_marks(&record.id)
+                            .chain(self.room_marks(&record.id))
+                            .collect(),
                     });
                 }
             } else {
@@ -250,9 +242,27 @@ impl Page {
             })
     }
 
-    /// Building names under everything, then room labels and amenities on
-    /// the floor shown, then the entrances: on the floor shown, or all of
-    /// them for a building without plans.
+    fn amenity_marks<'a>(&'a self, level_id: &str) -> impl Iterator<Item = CampusMapMark> + 'a {
+        self.map
+            .amenities_by_level
+            .get(level_id)
+            .into_iter()
+            .flatten()
+            .map(|index| {
+                let amenity = &self.map.export.amenities[*index];
+                CampusMapMark {
+                    id: format!("amenity/{}", amenity.id),
+                    point: point(amenity.point),
+                    kind: CampusMapMarkKind::Amenity {
+                        key: amenity.category.key().to_owned(),
+                        tone: amenity.category.tone(),
+                    },
+                }
+            })
+    }
+
+    /// Icons below names. Entrances belong to the shown floor, or to the
+    /// selected building as a whole when it has no floor plan.
     fn marks(&self) -> Vec<CampusMapMark> {
         let map = &self.map;
         let named_elsewhere = [
@@ -272,38 +282,7 @@ impl Page {
                     },
                 }
             });
-        let mut plain = Vec::new();
-        let mut amenities = Vec::new();
-        let mut highlighted = Vec::new();
-        let level_id = self
-            .floor
-            .map(|(building, level)| map.export.buildings[building].levels[level].id.as_str());
-        if let Some(level_id) = level_id {
-            for mark in self.room_marks(level_id) {
-                if matches!(
-                    mark.kind,
-                    CampusMapMarkKind::Room {
-                        highlighted: true,
-                        ..
-                    }
-                ) {
-                    highlighted.push(mark);
-                } else {
-                    plain.push(mark);
-                }
-            }
-            for index in map.amenities_by_level.get(level_id).into_iter().flatten() {
-                let amenity = &map.export.amenities[*index];
-                amenities.push(CampusMapMark {
-                    id: format!("amenity/{}", amenity.id),
-                    point: point(amenity.point),
-                    kind: CampusMapMarkKind::Amenity {
-                        key: amenity.category.key().to_owned(),
-                        tone: amenity.category.tone(),
-                    },
-                });
-            }
-        }
+        let level_id = self.level_id();
         let mut entrances = Vec::new();
         if let Some(building) = self.entrance_building() {
             for (index, entrance) in map.export.buildings[building].entrances.iter().enumerate() {
@@ -329,11 +308,12 @@ impl Page {
                 });
             }
         }
-        buildings
-            .chain(plain)
-            .chain(amenities)
-            .chain(highlighted)
+        level_id
+            .into_iter()
+            .flat_map(|id| self.amenity_marks(id))
             .chain(entrances)
+            .chain(buildings)
+            .chain(level_id.into_iter().flat_map(|id| self.room_marks(id)))
             .collect()
     }
 

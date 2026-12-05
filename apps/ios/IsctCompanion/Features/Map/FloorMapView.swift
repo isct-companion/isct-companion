@@ -145,13 +145,6 @@ struct FloorMapView: UIViewRepresentable {
         contact.delegate = coordinator
         map.addGestureRecognizer(contact)
         coordinator.contact = contact
-        // Over the map's own content, under the compass.
-        let stack = StackOverlayView(frame: map.bounds)
-        stack.activate = { [weak coordinator] unit, floor in
-            coordinator?.onSelect(.unit(id: unit), floor)
-        }
-        map.addSubview(stack)
-        coordinator.stackView = stack
         coordinator.ticker.tick = { [weak coordinator, weak map] in
             guard let coordinator, let map else { return }
             coordinator.raise(map)
@@ -185,7 +178,7 @@ struct FloorMapView: UIViewRepresentable {
             coordinator.locating = true
             coordinator.deliverPosition(map)
         }
-        let appearance = "\(context.environment.colorScheme)|\(context.environment.isctTheme)"
+        let appearance = "\(context.environment.colorScheme)|\(context.environment.isctTheme)|\(context.environment.dynamicTypeSize)"
         coordinator.prepareAppearance(appearance, on: map)
         if coordinator.stackScene?.dataHash != scene?.dataHash {
             coordinator.draw([CampusMapMark](), on: map)
@@ -201,7 +194,7 @@ struct FloorMapView: UIViewRepresentable {
                 if scene?.levelId != coordinator.levelId { coordinator.crossFade(map) }
             }
             coordinator.draw(scene?.layers ?? [], on: map)
-            coordinator.draw(scene?.marks ?? [], on: map)
+            if scene?.stacked != true { coordinator.draw(scene?.marks ?? [], on: map) }
             coordinator.drawnPage = scene?.page
             coordinator.drawnRevision = scene?.revision
         }
@@ -238,7 +231,8 @@ struct FloorMapView: UIViewRepresentable {
         var pendingFraming: CampusMapFraming?
         weak var compass: MKCompassButton?
         weak var contact: MapContactRecognizer?
-        weak var stackView: StackOverlayView?
+        private let stackAnchor = MKPointAnnotation()
+        private weak var stackView: StackOverlayView?
         /// The scene drawn, for the stack, which follows the camera.
         var stackScene: CampusMapScene?
         let ticker = StackTicker()
@@ -259,6 +253,7 @@ struct FloorMapView: UIViewRepresentable {
         private var activeFraming: UInt64?
         private var announced = false
         private var appearance: String?
+        private var icons = FloorMapIcons()
         private var overlays: [String: MKOverlay] = [:]
         private var marks: [String: FloorMark] = [:]
 
@@ -280,8 +275,7 @@ struct FloorMapView: UIViewRepresentable {
                 width: max(right - leading, 1), height: max(bottom - top, 1))
         }
 
-        /// The compass sits at the top of the same rail as the floor picker;
-        /// the stack covers the map.
+        /// The compass sits at the top of the same rail as the floor picker.
         func layOut(_ map: MKMapView) {
             guard map.bounds.width > 0, map.bounds.height > 0 else { return }
             let side = CampusMapChrome.controlSide
@@ -290,7 +284,6 @@ struct FloorMapView: UIViewRepresentable {
             let open = map.window == nil ? chrome.top : map.convert(CGPoint(x: 0, y: chrome.top), from: nil).y
             let compassY = max(open, map.bounds.minY + map.safeAreaInsets.top)
             compass?.frame = CGRect(x: x, y: compassY, width: side, height: side)
-            if stackView?.frame != map.bounds { stackView?.frame = map.bounds }
         }
 
         // MARK: Framing
@@ -442,6 +435,13 @@ struct FloorMapView: UIViewRepresentable {
         func tilt(_ map: MKMapView, stacked: Bool) {
             guard stacked != self.stacked else { return }
             self.stacked = stacked
+            if stacked {
+                stackAnchor.coordinate = map.centerCoordinate
+                map.addAnnotation(stackAnchor)
+            } else {
+                map.removeAnnotation(stackAnchor)
+                stackView = nil
+            }
             map.isPitchEnabled = stacked
             // Apple's own buildings would rise through the floors.
             map.showsBuildings = !stacked
@@ -459,9 +459,24 @@ struct FloorMapView: UIViewRepresentable {
             }
         }
 
-        /// Draws the stack for the camera as it is now, or takes it away.
+        /// Projects the stack artwork and its native symbols for the current camera.
         func raise(_ map: MKMapView) {
-            stackView?.show(stackScene, on: map, visible: visible(in: map))
+            guard stacked, let scene = stackScene else { return }
+            // Keep the screen-sized artwork in MapKit's annotation plane, even
+            // when the camera pans beyond the building's geographic centre.
+            let center = map.centerCoordinate
+            if stackAnchor.coordinate.latitude != center.latitude || stackAnchor.coordinate.longitude != center.longitude {
+                stackAnchor.coordinate = center
+            }
+            stackView?.show(scene, on: map)
+            let floor = scene.levels.first { $0.plan != nil }
+            let sight = StackSight(map: map, in: map)
+            let visible = visible(in: map)
+            draw(floor?.plan?.labels ?? [], on: map) { mark in
+                guard let floor, let ground = sight?.ground(mark.point, height: floor.baseM),
+                    visible.contains(map.convert(ground, toPointTo: map)) else { return nil }
+                return ground
+            }
         }
 
         // MARK: Camera and taps
@@ -561,7 +576,7 @@ struct FloorMapView: UIViewRepresentable {
             }
             if (gestureRecognizer as? UITapGestureRecognizer)?.numberOfTapsRequired == 1 {
                 tapRevision = drawnRevision
-                touchedPlan = stacked ? stackView.flatMap { $0.hit(touch.location(in: $0)) } : nil
+                touchedPlan = stacked && mark == nil ? stackView.flatMap { $0.hit(touch.location(in: $0)) } : nil
                 touchedMark = mark
             }
             return true
@@ -586,7 +601,14 @@ struct FloorMapView: UIViewRepresentable {
             guard tapRevision == drawnRevision, recognizer.state == .ended,
                 let map = recognizer.view as? MKMapView else { return }
             if stacked {
-                if let touchedPlan { onTap(touchedPlan) }
+                if let mark = touchedMark, let levelId {
+                    guard marks[mark.id] === mark else { return }
+                    switch mark.record.kind {
+                    case let .room(id, _, _): onTap(.stackTap(levelId: levelId, hit: .label(unitId: id)))
+                    case .amenity: onTap(.stackTap(levelId: levelId, hit: .amenity))
+                    default: break
+                    }
+                } else if let touchedPlan { onTap(touchedPlan) }
                 return
             }
             if let mark = touchedMark, mark.place == nil || marks[mark.id] !== mark { return }
@@ -633,20 +655,29 @@ struct FloorMapView: UIViewRepresentable {
             }
         }
 
-        func draw(_ records: [CampusMapMark], on map: MKMapView) {
-            let wanted = Set(records.map(\.id))
-            let removed = marks.filter { !wanted.contains($0.key) }.map(\.value)
-            if !removed.isEmpty { map.removeAnnotations(removed) }
-            removed.forEach { marks.removeValue(forKey: $0.id) }
+        func draw(_ records: [CampusMapMark], on map: MKMapView,
+                  coordinateFor: (CampusMapMark) -> CLLocationCoordinate2D? = { $0.point.coordinate }) {
+            var removed = marks
             var added: [FloorMark] = []
             for record in records {
-                let mark = FloorMark(record)
-                if let old = marks[mark.id], old.record == record { continue }
-                if let old = marks[mark.id] { map.removeAnnotation(old) }
-                marks[mark.id] = mark
-                added.append(mark)
+                guard let coordinate = coordinateFor(record) else { continue }
+                if let old = marks[record.id], old.record == record {
+                    removed.removeValue(forKey: record.id)
+                    if old.coordinate.latitude != coordinate.latitude || old.coordinate.longitude != coordinate.longitude {
+                        old.coordinate = coordinate
+                    }
+                } else {
+                    added.append(FloorMark(record, coordinate: coordinate))
+                }
             }
-            if !added.isEmpty { map.addAnnotations(added) }
+            if !removed.isEmpty {
+                map.removeAnnotations(Array(removed.values))
+                for id in removed.keys { marks.removeValue(forKey: id) }
+            }
+            if !added.isEmpty {
+                for mark in added { marks[mark.id] = mark }
+                map.addAnnotations(added)
+            }
         }
 
         /// Theme changes repaint existing native objects; they do not rebuild
@@ -654,6 +685,7 @@ struct FloorMapView: UIViewRepresentable {
         func prepareAppearance(_ value: String, on map: MKMapView) {
             guard value != appearance else { return }
             appearance = value
+            icons = FloorMapIcons()
             for overlay in overlays.values {
                 if let group = overlay as? PolygonGroup,
                     let renderer = map.renderer(for: group) as? MKMultiPolygonRenderer {
@@ -666,7 +698,7 @@ struct FloorMapView: UIViewRepresentable {
                 }
             }
             for mark in marks.values {
-                (map.view(for: mark) as? FloorMarkView)?.show(mark, traits: map.traitCollection)
+                (map.view(for: mark) as? FloorMarkView)?.show(mark, traits: map.traitCollection, icons: icons)
             }
             stackView?.invalidatePlanAppearance()
             stackView?.setNeedsDisplay()
@@ -686,10 +718,16 @@ struct FloorMapView: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if annotation === stackAnchor {
+                let view = StackOverlayView(annotation: annotation, reuseIdentifier: nil)
+                stackView = view
+                if let scene = stackScene { view.show(scene, on: map) }
+                return view
+            }
             guard let mark = annotation as? FloorMark else { return nil }
             let view = map.dequeueReusableAnnotationView(withIdentifier: FloorMarkView.reuse, for: mark)
             if let view = view as? FloorMarkView {
-                view.show(mark, traits: map.traitCollection)
+                view.show(mark, traits: map.traitCollection, icons: icons)
                 view.activate = { [weak self, weak mark] in
                     guard let self, let mark, self.marks[mark.id] === mark, let place = mark.place else { return false }
                     self.onSelect(place, self.levelId)
