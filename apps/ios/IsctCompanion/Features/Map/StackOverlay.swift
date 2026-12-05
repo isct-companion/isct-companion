@@ -4,14 +4,13 @@ import MapKit
 import SwiftUI
 
 /// The floor plates and the selected indoor plan. The native picker handles selection.
-final class StackOverlayView: UIView {
+final class StackOverlayView: MKAnnotationView {
     private weak var map: MKMapView?
     private var scene: CampusMapScene?
     private var drawing: StackFloorPlan?
     private var drawnFloor: String?
     private var drawnHash: String?
     private var drawnHighlight: String?
-    var activate: (String, String) -> Void = { _, _ in }
 
     // The same even-odd paths that UIKit last painted, including courtyard holes.
     private var activePaths: [UIBezierPath] = []
@@ -22,8 +21,8 @@ final class StackOverlayView: UIView {
         guard let map, let scene, let drawnFloor, !isHidden, paintedRevision == scene.revision else { return nil }
         let onFloor = activePaths.contains { $0.contains(at) }
         let hit: CampusMapStackHit
-        if let room = drawing?.hit(at, in: layer, onFloor: onFloor) {
-            hit = room
+        if onFloor, let floor = drawing?.hit(at, in: layer) {
+            hit = floor
         } else if onFloor || coveredPaths.contains(where: { $0.contains(at) }) {
             hit = .covered
         } else {
@@ -34,39 +33,32 @@ final class StackOverlayView: UIView {
         }
         return .stackTap(levelId: drawnFloor, hit: hit)
     }
-    private var visibleMap = CGRect.zero
     private var drawnTraits: UITraitCollection?
 
     func invalidatePlanAppearance() { drawnTraits = nil }
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        // The floor artwork is underneath all symbols and occupies no collision space.
+        collisionMode = .none
+        displayPriority = .required
+        zPriority = .min
+        selectedZPriority = .min
+        isEnabled = false
         isOpaque = false
         backgroundColor = .clear
         isUserInteractionEnabled = false
         isAccessibilityElement = false
-        autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        isHidden = true
+        contentMode = .redraw
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ scene: CampusMapScene?, on map: MKMapView, visible: CGRect, icons: FloorMapIcons) {
+    func show(_ scene: CampusMapScene, on map: MKMapView) {
         self.scene = scene
         self.map = map
-        visibleMap = convert(visible, from: map)
-        isHidden = scene?.stacked != true
-        guard !isHidden, let scene else {
-            drawing?.container.removeFromSuperlayer()
-            drawing = nil
-            accessibilityElements = nil
-            paintedRevision = nil
-            activePaths.removeAll()
-            coveredPaths.removeAll()
-            drawnFloor = nil
-            return
-        }
+        if bounds.size != map.bounds.size { bounds.size = map.bounds.size }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -74,20 +66,14 @@ final class StackOverlayView: UIView {
             let highlight = plan.layers.first { $0.role == .highlight }?.id
             if drawnFloor != floor.id || drawnHash != scene.dataHash || drawnHighlight != highlight || drawnTraits != traitCollection {
                 drawing?.container.removeFromSuperlayer()
-                let floorID = floor.id
-                let hash = scene.dataHash
-                let fresh = StackFloorPlan(plan, outline: floor.outline, in: self, icons: icons) { [weak self] unit in
-                    guard let self, drawnFloor == floorID, drawnHash == hash else { return false }
-                    activate(unit, floorID)
-                    return true
-                }
+                let fresh = StackFloorPlan(plan, outline: floor.outline, traits: traitCollection)
                 drawnHighlight = highlight
                 // Placed for the camera now, before it replaces the last
                 // plan: added unplaced, it showed flat at the corner until
                 // the next draw, and the floor flickered on a new room.
                 if let sight = StackSight(map: map, in: self) {
                     fresh.container.frame = bounds
-                    fresh.place(using: sight, height: floor.baseM, in: visibleMap)
+                    fresh.place(using: sight, height: floor.baseM)
                 }
                 layer.addSublayer(fresh.container)
                 drawing = fresh
@@ -109,8 +95,7 @@ final class StackOverlayView: UIView {
         defer { CATransaction.commit() }
         if let level = scene.levels.first(where: { $0.id == drawnFloor }), let drawing {
             drawing.container.frame = bounds
-            drawing.place(using: sight, height: level.baseM, in: visibleMap)
-            accessibilityElements = drawing.visibleElements
+            drawing.place(using: sight, height: level.baseM)
         }
         let color = { (role: Color) in UIColor(role).resolvedColor(with: self.traitCollection) }
         let entrance = t("campusMap.entrance")

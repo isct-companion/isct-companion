@@ -11,18 +11,9 @@ final class StackFloorPlan {
     private let size: CGSize
     let border = CAShapeLayer()
     private var pens: [(CAShapeLayer, CGFloat, CGFloat)] = []
-    private let labelLayer = CALayer()
     private let bounds: CampusMapBounds
-    private var labels: [(mark: CampusMapMark, layer: CALayer, spoken: UIAccessibilityElement)] = []
-    var visibleElements: [UIAccessibilityElement] { labels.filter { !$0.layer.isHidden && !labelLayer.isHidden }.map(\.spoken) }
 
-    private final class RoomElement: UIAccessibilityElement {
-        var pick: () -> Bool = { false }
-        override func accessibilityActivate() -> Bool { pick() }
-    }
-
-    init(_ plan: CampusMapFloorPlan, outline: [CampusMapPolygon], in view: UIView, icons: FloorMapIcons, activate: @escaping (String) -> Bool) {
-        let traits = view.traitCollection
+    init(_ plan: CampusMapFloorPlan, outline: [CampusMapPolygon], traits: UITraitCollection) {
         bounds = plan.bounds
         let b = plan.bounds
         let longitudeScale = CampusMapStack.metresPerDegreeLongitude * cos((b.north + b.south) * .pi / 360)
@@ -33,42 +24,6 @@ final class StackFloorPlan {
         }
         container.addSublayer(layer)
         container.addSublayer(border)
-        container.addSublayer(labelLayer)
-        let font = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
-        let ink = UIColor(Theme.ink).resolvedColor(with: traits)
-        for mark in plan.labels {
-            let visual: CALayer
-            let spoken: UIAccessibilityElement
-            switch mark.kind {
-            case let .room(id, name, selected):
-                let text = CATextLayer()
-                let title = NSAttributedString(string: name, attributes: [.font: font, .foregroundColor: ink])
-                let extent = title.size()
-                text.string = title
-                text.alignmentMode = .center
-                text.contentsScale = traits.displayScale
-                text.bounds = CGRect(x: 0, y: 0, width: ceil(extent.width) + 2, height: ceil(extent.height))
-                text.backgroundColor = UIColor(Theme.surface).resolvedColor(with: traits).withAlphaComponent(0.85).cgColor
-                let room = RoomElement(accessibilityContainer: view)
-                room.accessibilityLabel = name
-                room.accessibilityTraits = selected ? [.button, .selected] : .button
-                room.pick = { activate(id) }
-                visual = text
-                spoken = room
-            case let .amenity(key, tone):
-                let icon = icons.amenity(key, tone: tone, traits: traits)
-                visual = CALayer()
-                visual.contents = icon.cgImage
-                visual.contentsScale = icon.scale
-                visual.bounds = CGRect(origin: .zero, size: icon.size)
-                spoken = UIAccessibilityElement(accessibilityContainer: view)
-                spoken.accessibilityLabel = t("campusMap.amenity.\(key)")
-                spoken.accessibilityTraits = .image
-            case .entrance, .building: continue
-            }
-            labelLayer.addSublayer(visual)
-            labels.append((mark, visual, spoken))
-        }
         layer.anchorPoint = .zero
         layer.bounds = CGRect(origin: .zero, size: size)
         func point(_ p: CampusMapPoint) -> CGPoint {
@@ -116,15 +71,8 @@ final class StackFloorPlan {
     }
 
     /// Invert the displayed floor plane, including its height and perspective.
-    func hit(_ at: CGPoint, in parent: CALayer, onFloor: Bool) -> CampusMapStackHit? {
+    func hit(_ at: CGPoint, in parent: CALayer) -> CampusMapStackHit? {
         guard !layer.isHidden else { return nil }
-        for (mark, visual, _) in labels.reversed() where !visual.isHidden && visual.frame.contains(at) {
-            if case let .room(id, _, _) = mark.kind {
-                return .label(unitId: id)
-            }
-            return .amenity
-        }
-        guard onFloor else { return nil }
         let local = layer.convert(at, from: parent)
         guard local.x.isFinite, local.y.isFinite else { return nil }
         let point = CampusMapPoint(
@@ -135,9 +83,8 @@ final class StackFloorPlan {
 
     /// Core Animation accepts a projective matrix, but has no four-point
     /// constructor. Map our local rectangle exactly onto its projected quadrilateral.
-    func place(using sight: StackSight, height: Double, in visible: CGRect) {
+    func place(using sight: StackSight, height: Double) {
         layer.isHidden = true
-        labelLayer.isHidden = true
         let q = corners.compactMap { sight.at($0, height: height) }
         guard q.count == 4, size.width > 0, size.height > 0 else { return }
         let (a, b, c, d) = (q[0], q[1], q[2], q[3])
@@ -158,14 +105,6 @@ final class StackFloorPlan {
         m.m42 = a.y
         layer.transform = m
         layer.isHidden = false
-        labelLayer.isHidden = false
-        for (mark, visual, spoken) in labels {
-            visual.isHidden = true
-            guard let center = sight.at(mark.point, height: height), visible.contains(center) else { continue }
-            visual.position = center
-            spoken.accessibilityFrameInContainerSpace = visual.frame
-            visual.isHidden = false
-        }
         let scale = hypot(b.x - a.x, b.y - a.y) / size.width
         for (pen, width, minimum) in pens { pen.lineWidth = max(width, minimum / scale) }
     }
