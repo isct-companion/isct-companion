@@ -25,6 +25,9 @@ pub use preferences::{NotificationChoices, Preference, Preferences, StudyProfile
 pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
 mod lecture_list;
+mod lesson_plan;
+pub use lesson_plan::{ClassLesson, LessonAnchor, LessonSource};
+pub(crate) use lesson_plan::{same_class as same_lesson_class, stored_marks as stored_lesson_marks};
 mod requests;
 mod school;
 mod search;
@@ -1145,6 +1148,9 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         HandInAvailability::decl(cfg),
         CourseContent::decl(cfg),
         course_content::LessonContent::decl(cfg),
+        ClassLesson::decl(cfg),
+        LessonAnchor::decl(cfg),
+        LessonSource::decl(cfg),
         course_content::LessonItem::decl(cfg),
         course_content::LessonItemKind::decl(cfg),
         lms_html::LocalizedLmsHtml::decl(cfg),

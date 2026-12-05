@@ -236,6 +236,10 @@ pub(crate) fn set_assignment_mark(
     }), None).map(|_| ())
 }
 
+/// The most lesson marks a course keeps: two quarters of classes twice a
+/// week, with room to spare; the oldest go first.
+const LESSON_MARKS: usize = 60;
+
 pub(super) fn record_lesson(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -243,19 +247,49 @@ pub(super) fn record_lesson(
     occurrence: String,
     section_id: u64,
 ) -> Result<(), DataError> {
-    chrono::DateTime::parse_from_rfc3339(&occurrence)
-        .map_err(|_| DataError::from("lesson occurrence must be RFC 3339"))?;
+    let mut marks = lesson_marks(current, course_id)?;
+    marks.retain(|mark| !crate::schedule::same_lesson_class(&mark.occurrence, &occurrence));
+    marks.push(LessonAnchor {
+        occurrence,
+        section_id,
+    });
+    set_lesson_marks(write, current, course_id, marks)
+}
+
+pub(super) fn remove_lesson_mark(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    occurrence: &str,
+) -> Result<(), DataError> {
+    let mut marks = lesson_marks(current, course_id)?;
+    marks.retain(|mark| !crate::schedule::same_lesson_class(&mark.occurrence, occurrence));
+    set_lesson_marks(write, current, course_id, marks)
+}
+
+pub(super) fn set_lesson_marks(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    mut marks: Vec<LessonAnchor>,
+) -> Result<(), DataError> {
+    if marks
+        .iter()
+        .any(|mark| chrono::DateTime::parse_from_rfc3339(&mark.occurrence).is_err())
+    {
+        return Err("lesson occurrence must be RFC 3339".into());
+    }
     let course = visible_row(current, "courses", course_id)
         .ok_or_else(|| "course was not found".to_string())?;
-    let mut log = course
-        .pointer("/overrides/lessonLog")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    log.retain(|mark| mark.get("occurrence").and_then(Value::as_str) != Some(&occurrence));
-    log.push(json!({"occurrence":occurrence,"sectionId":section_id}));
-    if log.len() > 60 {
-        log.drain(..log.len() - 60);
+    if marks.len() > LESSON_MARKS {
+        marks.drain(..marks.len() - LESSON_MARKS);
     }
-    put_course_override(write, course, [("lessonLog", Value::Array(log))])
+    let log = serde_json::to_value(marks).map_err(|error| DataError::from(error.to_string()))?;
+    put_course_override(write, course, [("lessonLog", log)])
+}
+
+fn lesson_marks(current: &Value, course_id: &str) -> Result<Vec<LessonAnchor>, DataError> {
+    let course = visible_row(current, "courses", course_id)
+        .ok_or_else(|| "course was not found".to_string())?;
+    Ok(crate::schedule::stored_lesson_marks(course))
 }

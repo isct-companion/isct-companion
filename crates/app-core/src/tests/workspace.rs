@@ -1076,6 +1076,56 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     assert_eq!(overrides["title"], "Renamed");
     assert_eq!(overrides["color"], "#123456");
     assert_eq!(overrides["lessonLog"][0]["sectionId"], 3);
+    // Any class takes a lesson; the same class written in another offset
+    // replaces its mark; taking one back leaves the others; and the list read
+    // before a change (`CourseContent.marks`) is what Undo puts back.
+    let lesson_log =
+        |snapshot: &ReadBack| course(snapshot, &catalog_id)["overrides"]["lessonLog"].clone();
+    let marks_of = |snapshot: &ReadBack| -> Vec<crate::schedule::LessonAnchor> {
+        serde_json::from_value(lesson_log(snapshot)).unwrap()
+    };
+    let original = marks_of(&marked);
+    let set = |occurrence: &str, section_id| WorkspaceIntent::RecordLesson {
+        course_id: catalog_id.clone(),
+        occurrence: occurrence.into(),
+        section_id,
+    };
+    mutate(&service, set("2026-10-12T08:50:00+09:00", 4));
+    let replaced = mutate(&service, set("2026-10-04T23:50:00Z", 5));
+    assert_eq!(
+        lesson_log(&replaced),
+        json!([
+            {"occurrence":"2026-10-12T08:50:00+09:00","sectionId":4},
+            {"occurrence":"2026-10-04T23:50:00Z","sectionId":5}
+        ])
+    );
+    let before = marks_of(&replaced);
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveLessonMark {
+            course_id: catalog_id.clone(),
+            occurrence: "2026-10-12T08:50:00+09:00".into(),
+        },
+    );
+    assert_eq!(
+        lesson_log(&removed),
+        json!([{"occurrence":"2026-10-04T23:50:00Z","sectionId":5}])
+    );
+    let set_all = |marks| WorkspaceIntent::SetLessonMarks {
+        course_id: catalog_id.clone(),
+        marks,
+    };
+    assert_eq!(
+        lesson_log(&mutate(&service, set_all(Vec::new()))),
+        json!([])
+    );
+    assert_eq!(marks_of(&mutate(&service, set_all(before))).len(), 2);
+    let bad = crate::schedule::LessonAnchor {
+        occurrence: "2026-10-12".into(),
+        section_id: 1,
+    };
+    assert!(service.apply(set_all(vec![bad])).is_err());
+    assert_eq!(marks_of(&mutate(&service, set_all(original))).len(), 1);
 
     let edited = mutate(
         &service,

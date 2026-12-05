@@ -90,7 +90,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** One source in Core's sync snapshot (`lms`, `kyomu`, `references`, `catalog`). */
     fun syncSource(source: String): SourceView? = syncSnapshot?.sources?.firstOrNull { it.source == source }
 
-    /** Undo for the last hide, built from the intent Core committed. */
+    /** Undo for the last change that offers one (a hide, a lesson change). */
     var undo: UndoAction? by mutableStateOf(null)
         private set
     /** One "needs you" banner (sync feedback level 3). */
@@ -680,7 +680,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     suspend fun setHidden(item: DeadlineItem, hidden: Boolean) {
         if (mark(item.assignmentId, hidden = hidden, pinned = null) && hidden) {
-            undo = UndoAction(item.title, item.assignmentId)
+            undo = UndoAction(
+                t("app.hidTitle", "title" to item.title),
+                WorkspaceIntent.SetAssignmentMark(item.assignmentId, false, null, null),
+            )
         }
     }
 
@@ -688,10 +691,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         mark(item.assignmentId, hidden = null, pinned = pinned)
     }
 
-    suspend fun undoHide(operation: UndoAction) {
+    /** Undo: commits the intent that puts back what the change replaced. */
+    suspend fun applyUndo(operation: UndoAction) {
         if (undo != operation) return
         undo = null
-        mark(operation.assignmentId, hidden = false, pinned = null)
+        commit(operation.intent)
     }
 
     fun dismissUndo(operation: UndoAction) {
@@ -724,11 +728,15 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         sessionMarks.withLock { commit(WorkspaceIntent.MarkSession(key, mark)) }
     }
 
-    /** Records `sectionId` as the lesson of the class at `occurrence` (Core's
-     * `CourseContent.classAt`), as a double click on the desktop rail does.
-     * `false` when Core did not take it. */
-    suspend fun recordLesson(courseId: String, occurrence: String, sectionId: ULong): Boolean =
-        commit(WorkspaceIntent.RecordLesson(courseId, occurrence, sectionId))
+    /** Commits a change to which lesson a course's classes are
+     * (`RecordLesson`, `RemoveLessonMark`, `SetLessonMarks`) and offers Undo
+     * with `text`, which commits `undoIntent`. `false` when Core did not
+     * take it. */
+    suspend fun editLessons(intent: WorkspaceIntent, text: String, undoIntent: WorkspaceIntent): Boolean {
+        if (!commit(intent)) return false
+        undo = UndoAction(text, undoIntent)
+        return true
+    }
 
     /** Commits one intent, then re-reads. A conflict (another device changed
      * the row the form showed) only re-reads, so the person can retry. */
@@ -865,7 +873,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 }
 
-data class UndoAction(val title: String, val assignmentId: String, val id: java.util.UUID = java.util.UUID.randomUUID())
+/** A change the snackbar offers to undo: what it says, and the intent that
+ * puts back what the change replaced. */
+data class UndoAction(val text: String, val intent: WorkspaceIntent, val id: java.util.UUID = java.util.UUID.randomUUID())
 
 /** What opening Core's campus map page answered. */
 sealed interface CampusMapOpening {
