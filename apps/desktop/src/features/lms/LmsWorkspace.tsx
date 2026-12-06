@@ -1,5 +1,5 @@
 import { downloadLimit } from "../../lib/course-file-policy";
-import { shownDate } from "../../lib/civil-date";
+import { formatJst, shownDate } from "../../lib/civil-date";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
 import { GuideTip } from "../../components/guide";
@@ -53,7 +53,14 @@ import {
 } from "./useOutlineReading";
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
-import { Tooltip } from "../../components/ui";
+import { ContextMenu, Tooltip } from "../../components/ui";
+import { CalendarDays } from "lucide-react";
+import {
+  ClassDatePicker,
+  LessonDatesDialog,
+  lessonEdits,
+  type EditLessons,
+} from "./LessonDates";
 
 const FilePopover = lazy(() =>
   import("./FilePreview").then((m) => ({ default: m.FilePopover })),
@@ -90,7 +97,7 @@ export function LmsWorkspaceBody({
   refresh,
   progress,
   updatedAt,
-  markLesson,
+  editLessons,
   headerStart,
   openPastExams,
   restoreTimetable,
@@ -114,8 +121,8 @@ export function LmsWorkspaceBody({
   progress?: PageProgress;
   /** When this course's content was last read completely. */
   updatedAt?: string | null;
-  /** Records that the class starting at `occurrence` covers this lesson. */
-  markLesson?: (sectionId: number, occurrence: string, label: string) => void;
+  /** Sends a change to which lesson each class is, confirmed with Undo. */
+  editLessons?: EditLessons;
 }) {
   const key = `${data.deviceId}:${course.id}`;
   const outlineState = useOutlineReadingState(key);
@@ -296,20 +303,40 @@ export function LmsWorkspaceBody({
     followScroll,
     restAfterScroll,
   } = reading;
+  const locale = data.settings.locale;
+  const edits =
+    editLessons && content
+      ? lessonEdits(course.id, content, locale, editLessons)
+      : undefined;
+  const [aligning, setAligning] = useState(false);
+  const [picking, setPicking] = useState<Section | null>(null);
+  /** The shortcut: this lesson is the class `classAt` names. */
   const markThisClass = (sectionId: number) => {
-    if (!markLesson || !classAt) return;
-    // Named by its rail label, not by the teacher's title: a bare number in
-    // the UI language, another series (演習 3) as Core labels it.
     const lesson = lessons.find((l) => l.id === sectionId);
-    if (!lesson) return;
-    markLesson(
-      sectionId,
-      classAt,
-      /^\d+$/.test(lesson.label)
-        ? t("lms.lessonNumber", { number: lesson.label })
-        : lesson.label,
-    );
+    if (edits && classAt && lesson) edits.set(classAt, sectionId, lesson.label);
   };
+  const lessonActions = (lesson: Section) =>
+    edits
+      ? [
+          ...(classAt
+            ? [
+                {
+                  label: t("course.makeThisTheDayClass", {
+                    day: formatJst(classAt, locale, {
+                      date: true,
+                      weekday: "short",
+                    }),
+                  }),
+                  run: () => markThisClass(lesson.id),
+                },
+              ]
+            : []),
+          {
+            label: t("lessonDates.chooseClassDate"),
+            run: () => setPicking(lesson),
+          },
+        ]
+      : [];
   const pendingIn = (section: Section) =>
     section.assignmentIds.some((id) => pendingAssignmentIds.has(id));
   // Assignments outside any section get one rail entry of their own.
@@ -834,19 +861,21 @@ export function LmsWorkspaceBody({
                         label={`${l.title}\n${t("lms.doubleClickALessonNumber")}`}
                         side="right"
                       >
-                        <button
-                          type="button"
-                          className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === lessonId && paged ? " current" : ""}${pendingIn(l) ? " due" : ""}`}
-                          aria-current={
-                            l.id === lessonId && paged ? "step" : undefined
-                          }
-                          onClick={() => goLesson(l.id)}
-                          onDoubleClick={() => markThisClass(l.id)}
-                        >
-                          <span className="lmsRailLabel" data-label={l.label}>
-                            <span>{l.label}</span>
-                          </span>
-                        </button>
+                        <ContextMenu actions={lessonActions(l)}>
+                          <button
+                            type="button"
+                            className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === lessonId && paged ? " current" : ""}${pendingIn(l) ? " due" : ""}`}
+                            aria-current={
+                              l.id === lessonId && paged ? "step" : undefined
+                            }
+                            onClick={() => goLesson(l.id)}
+                            onDoubleClick={() => markThisClass(l.id)}
+                          >
+                            <span className="lmsRailLabel" data-label={l.label}>
+                              <span>{l.label}</span>
+                            </span>
+                          </button>
+                        </ContextMenu>
                       </Tooltip>
                     );
                     // The tip points at the lesson the course is at, the
@@ -874,6 +903,12 @@ export function LmsWorkspaceBody({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
+                  {lessons.length > 0 && edits && (
+                    <button type="button" onClick={() => setAligning(true)}>
+                      <CalendarDays size={14} strokeWidth={1.75} aria-hidden />
+                      {t("lessonDates.title")}
+                    </button>
+                  )}
                   {lessons.length ? null : (
                     <button
                       type="button"
@@ -1056,6 +1091,25 @@ export function LmsWorkspaceBody({
           )}
         </ResizableWorkspace>
       </div>
+      {edits && content && (
+        <>
+          <LessonDatesDialog
+            opened={aligning}
+            onClose={() => setAligning(false)}
+            content={content}
+            lessons={lessons}
+            edits={edits}
+            locale={locale}
+          />
+          <ClassDatePicker
+            lesson={picking}
+            onClose={() => setPicking(null)}
+            classes={content.classes}
+            edits={edits}
+            locale={locale}
+          />
+        </>
+      )}
     </div>
   );
 }

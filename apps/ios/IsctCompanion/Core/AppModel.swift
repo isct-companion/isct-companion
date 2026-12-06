@@ -37,7 +37,7 @@ final class AppModel {
     /// Core's sync planner: what runs, waits or failed, and when each source
     /// was last read. Rendered as is; Core decides what is due and when.
     private(set) var syncSnapshot: SyncSnapshot?
-    /// Undo for the last hide, built from the intent Core committed.
+    /// Undo for the last change that offers one (a hide, a lesson change).
     private(set) var undo: UndoAction?
     /// One "needs you" banner (sync feedback level 3).
     private(set) var problem: String?
@@ -700,7 +700,9 @@ final class AppModel {
 
     func setHidden(_ item: DeadlineItem, _ hidden: Bool) async {
         if await mark(item.assignmentId, hidden: hidden, pinned: nil), hidden {
-            undo = UndoAction(title: item.title, assignmentId: item.assignmentId)
+            undo = UndoAction(
+                text: t("app.hidTitle", ["title": item.title]),
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: false, pinned: nil, completedAt: nil))
         }
     }
 
@@ -708,10 +710,11 @@ final class AppModel {
         await mark(item.assignmentId, hidden: nil, pinned: pinned)
     }
 
-    func undoHide(_ operation: UndoAction) async {
+    /// Undo: commits the intent that puts back what the change replaced.
+    func applyUndo(_ operation: UndoAction) async {
         guard undo == operation else { return }
         undo = nil
-        await mark(operation.assignmentId, hidden: false, pinned: nil)
+        _ = await editWorkspace(operation.intent)
     }
 
     func dismissUndo(_ operation: UndoAction) {
@@ -859,10 +862,14 @@ final class AppModel {
     }
 }
 
+/// A change the feedback capsule offers to undo: what it says, and the intent
+/// that puts back what the change replaced.
 struct UndoAction: Equatable {
     let id = UUID()
-    let title: String
-    let assignmentId: String
+    let text: String
+    let intent: WorkspaceIntent
+
+    static func == (a: UndoAction, b: UndoAction) -> Bool { a.id == b.id }
 }
 
 extension TimeZone {
@@ -941,14 +948,16 @@ extension AppModel {
     }
 }
 
-// MARK: Course page: lesson marks
+// MARK: Course page: which lesson each class is
 
 extension AppModel {
-    /// Records `sectionId` as the lesson of the class at `occurrence` (Core's
-    /// `CourseContent.classAt`), as a double click on the desktop rail does.
-    /// `false` when Core did not take it.
-    func recordLesson(courseId: String, occurrence: String, sectionId: UInt64) async -> Bool {
-        await editWorkspace(.recordLesson(courseId: courseId, occurrence: occurrence, sectionId: sectionId))
+    /// Commits a change to which lesson a course's classes are
+    /// (`recordLesson`, `removeLessonMark`, `setLessonMarks`) and offers Undo
+    /// with `text`, which commits `undo`. `false` when Core did not take it.
+    func editLessons(_ intent: WorkspaceIntent, text: String, undo: WorkspaceIntent) async -> Bool {
+        guard await editWorkspace(intent) else { return false }
+        self.undo = UndoAction(text: text, intent: undo)
+        return true
     }
 
     /// What a search inside the course finds (Core's `CourseSearch`). Asked

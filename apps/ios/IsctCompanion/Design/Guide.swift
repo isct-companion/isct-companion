@@ -41,6 +41,8 @@ struct TimetableMarkTip: Tip {
 }
 
 struct LessonMarkTip: Tip {
+    /// The same guide id as the desktop and Android tips.
+    var id: String { "lesson-mark" }
     var title: Text { Text(t("guide.todaysLesson")) }
     var message: Text? { Text(t("guide.longPressALessonTo")) }
     var image: Image? { Image(systemName: "hand.tap") }

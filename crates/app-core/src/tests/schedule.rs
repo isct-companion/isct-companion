@@ -1,6 +1,6 @@
 use crate::schedule::course_detail::AssignmentAttachment;
 use crate::schedule::ics::export_calendar_ics;
-use crate::schedule::occurrence::course_timeline;
+use crate::schedule::lesson_plan::course_classes;
 use crate::schedule::occurrence::ScheduleProblemKind;
 use crate::schedule::reminders::NotificationPriority;
 use crate::schedule::tasks::{CountdownComponent, CountdownUnit, DeadlineState};
@@ -1165,20 +1165,13 @@ fn a_three_q_four_q_course_belongs_to_every_quarter_it_is_placed_in() {
     let tasks = task_view(&data, at("2026-12-07T07:00:00+09:00")).unwrap();
     assert_eq!(tasks.by_term["2026-4Q"].due_this_week_ids, vec!["report"]);
     assert_eq!(tasks.by_term["2026-3Q"].due_this_week_ids, vec!["report"]);
-    let timeline = course_timeline(
-        &data,
-        &SchoolReads::fixture(&data),
-        "multi",
-        at("2026-11-24T12:00:00+09:00"),
-        14,
-        14,
-    )
-    .unwrap();
-    assert_eq!(
-        timeline.last_started.as_deref(),
-        Some("2026-11-23T08:50:00+09:00")
-    );
-    assert_eq!(timeline.next.as_deref(), Some("2026-12-07T08:50:00+09:00"));
+    let classes = course_classes(&data, &SchoolReads::fixture(&data), "multi").unwrap();
+    let last_3q = classes
+        .iter()
+        .position(|class| class.date == "2026-11-23")
+        .unwrap();
+    assert_eq!(classes[last_3q + 1].date, "2026-12-07");
+    assert_eq!(classes[last_3q + 1].start_time, "08:50");
 
     // Off the 4Q timetable, the course stays in 3Q only.
     let mut off = data.clone();
@@ -3590,6 +3583,111 @@ fn a_new_event_starts_on_its_day_periods_and_quarter() {
     assert_eq!(column.days, [2]);
     assert!(draft(json!({"kind":"newEventDraft","date":"2026-10-15","weekday":8})).is_err());
     assert!(draft(json!({"kind":"newEventDraft","date":"2026-10-15","periods":[13,14]})).is_err());
+}
+
+/// Every class of the quarter that takes place is a lesson in order: a
+/// holiday and a cancelled session are skipped, a replacement day counts,
+/// and the classes after the teaching weeks are none. The 授業計画 table's
+/// dates and the person's marks are anchors; each takes over from its own
+/// class, a mark over the table on the same class.
+#[test]
+fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
+    let mut data = workspace();
+    data["courses"][0]["offeringId"] = json!("202610001");
+    let calendar = data["academicCalendar"].as_array_mut().unwrap();
+    calendar.push(json!({"id":"golden-week","academicYear":2026,"date":"2026-05-04","type":"holiday","label":{"en":"Holiday"}}));
+    calendar.push(json!({"id":"monday-on-thursday","academicYear":2026,"date":"2026-04-30","type":"replacement","replacementDay":1,"label":{"en":"Monday classes"}}));
+    mark_session(&mut data, "course-weekly-0-2026-05-18", "cancelled");
+    let mut sections = vec![
+        json!({"id":200,"number":0,"title":"General","bodyHtml":concat!(
+            "<table>",
+            "<tr><td>第1回</td><td>4/13</td><td>Intro</td></tr>",
+            "<tr><td>第2回</td><td>4月20日</td><td>Sets</td></tr>",
+            "<tr><td>第3回</td><td>4/27</td><td>休講</td></tr>",
+            "<tr><td>第4回</td><td>5/1</td><td>Not a class day</td></tr>",
+            "<tr><td>第6回</td><td>2026/5/11</td><td>Graphs</td></tr>",
+            "</table>"
+        )}),
+    ];
+    sections.extend(
+        (1..=8).map(|n| json!({"id":200 + n,"number":n,"title":format!("第{n}回"),"bodyHtml":""})),
+    );
+    data["lmsCourses"] = json!([{"lmsId":9,"offeringId":"202610001","sections":sections}]);
+    let now = DateTime::parse_from_rfc3339("2026-05-12T12:00:00+09:00").unwrap();
+    let read =
+        |data: &Value| course_content(data, &SchoolReads::fixture(data), "course", now).unwrap();
+    let lessons = |view: &CourseContent| -> Vec<(String, String, String)> {
+        view.classes
+            .iter()
+            .map(|class| {
+                (
+                    class.date.clone(),
+                    class.label.clone().unwrap_or_default(),
+                    class
+                        .source
+                        .map(|source| {
+                            serde_json::to_value(source)
+                                .unwrap()
+                                .as_str()
+                                .unwrap()
+                                .to_owned()
+                        })
+                        .unwrap_or_default(),
+                )
+            })
+            .collect()
+    };
+    let row = |date: &str, label: &str, source: &str| {
+        (date.to_owned(), label.to_owned(), source.to_owned())
+    };
+
+    let view = read(&data);
+    assert_eq!(
+        lessons(&view),
+        [
+            row("2026-04-13", "1", "plan"),
+            row("2026-04-20", "2", "plan"),
+            row("2026-04-27", "3", "counted"),
+            row("2026-04-30", "4", "counted"),
+            row("2026-05-11", "6", "plan"),
+            row("2026-05-25", "7", "counted"),
+        ]
+    );
+    assert_eq!(view.classes[0].occurrence, "2026-04-13T08:50:00+09:00");
+    assert!(view.classes[4].held && !view.classes[5].held);
+    assert_eq!(view.class_at.as_deref(), Some("2026-05-25T08:50:00+09:00"));
+    assert_eq!(view.current_section, Some(6));
+    assert!(view.marks.is_empty());
+
+    // A mark on 4/27 counts on to 4/30; the table's 5/11 takes over again.
+    // A mark on 5/11 itself wins over the table there.
+    data["courses"][0]["overrides"] = json!({"lessonLog":[
+        {"occurrence":"2026-04-27T08:50:00+09:00","sectionId":204},
+        {"occurrence":"2026-05-11T08:50:00+09:00","sectionId":205}
+    ]});
+    let view = read(&data);
+    assert_eq!(
+        lessons(&view)[2..],
+        [
+            row("2026-04-27", "4", "marked"),
+            row("2026-04-30", "5", "counted"),
+            row("2026-05-11", "5", "marked"),
+            row("2026-05-25", "6", "counted"),
+        ]
+    );
+    assert_eq!(view.current_section, Some(5));
+    assert_eq!(view.marks.len(), 2);
+
+    // Classes past the last lesson have none; where the course is stays at
+    // the last class that has one.
+    data["courses"][0]["overrides"] = json!({"lessonLog":[
+        {"occurrence":"2026-04-30T08:50:00+09:00","sectionId":208}
+    ]});
+    data["lmsCourses"][0]["sections"][0]["bodyHtml"] = json!("");
+    let view = read(&data);
+    assert_eq!(view.classes[3].label.as_deref(), Some("8"));
+    assert!(view.classes[4].section_id.is_none() && view.classes[4].source.is_none());
+    assert_eq!(view.current_section, Some(8));
 }
 
 /// A shell keeps a result until an event names a change in its `reads`, so

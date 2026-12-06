@@ -10,10 +10,14 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use super::course_detail::lms_record;
-use super::lms_html::{
-    image_only, lesson_summary, mark_schedule, preferred_language, project_html, LocalizedLmsHtml,
+use super::lesson_plan::{
+    align, class_at, course_classes, stored_marks, ClassLesson, LessonAnchor, LessonSource,
+    RailLesson,
 };
-use super::occurrence::course_timeline;
+use super::lms_html::{
+    image_only, lesson_summary, mark_schedule, preferred_language, project_html, schedule_dates,
+    LocalizedLmsHtml,
+};
 use super::{array, text};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -28,17 +32,24 @@ pub struct CourseContent {
     /// The course's assignments set outside any section (their LMS activity
     /// is not among the materials).
     pub other_assignment_ids: Vec<String>,
-    /// Where the course is, as the lesson rail marks it: the lesson the
-    /// person last marked for a class, or the one after it once a later
-    /// class has begun. Without a mark, the last numbered lesson with
-    /// material (teachers post around class, so a cancelled class does not
-    /// advance it); in a course without numbered lessons, the last section
+    /// Where the course is, as the lesson rail marks it: the lesson of the
+    /// last class that has begun (`classes`), or of the class `class_at`
+    /// names once the person set its lesson. When no class that has begun
+    /// has a lesson, the last numbered lesson with material (teachers post
+    /// around class); in a course without numbered lessons, the last section
     /// with any.
     pub current_section: Option<i32>,
     /// The class a "this class" mark is recorded against: the one in
     /// progress or held earlier today, else the next one. `None` when the
-    /// course has no meetings.
+    /// course has no classes.
     pub class_at: Option<String>,
+    /// Every class of the course's quarters in order, with the lesson each
+    /// is (slotledger `3eb157`): what the lesson dates list shows
+    /// and edits.
+    pub classes: Vec<ClassLesson>,
+    /// The lessons the person set, as stored: what `SetLessonMarks` puts
+    /// back to undo a change.
+    pub marks: Vec<LessonAnchor>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -463,32 +474,67 @@ pub(crate) fn course_content(
         .iter()
         .filter(|lesson| !lesson_course || lesson.number.is_some())
         .collect();
-    // The class times only place a mark; content reads without them, so a
-    // timetable Core cannot resolve leaves the page without marks.
-    let timeline = course_timeline(workspace, school, course_id, now, 14, 14).ok();
-    let last_started = timeline
-        .as_ref()
-        .and_then(|timeline| timeline.last_started.as_deref())
-        .and_then(|value| DateTime::parse_from_rfc3339(value).ok());
-    let marked = course
-        .pointer("/overrides/lessonLog")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|mark| {
-            let occurrence = DateTime::parse_from_rfc3339(text(mark, "occurrence")?).ok()?;
-            let section_id = mark.get("sectionId").and_then(Value::as_u64)?;
-            let index = rail
-                .iter()
-                .position(|lesson| lesson.section_id == Some(section_id))?;
-            Some((occurrence, index))
+    // Dates the course's 授業計画 tables give its numbered lessons.
+    let plan: Vec<(usize, u32, u32)> = if lesson_course {
+        lessons
+            .iter()
+            .flat_map(|lesson| {
+                std::iter::once(&lesson.summary_html).chain(
+                    lesson
+                        .items
+                        .iter()
+                        .filter_map(|item| item.body_html.as_ref()),
+                )
+            })
+            .flat_map(|html| schedule_dates(html))
+            .filter_map(|(number, month, day)| {
+                // A bare-number rail label is the course's own series.
+                let index = rail.iter().position(|lesson| {
+                    lesson.number == Some(number)
+                        && lesson.label.chars().all(|c| c.is_ascii_digit())
+                })?;
+                Some((index, month, day))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let marks = stored_marks(course);
+    // The class times only place lessons; content reads without them, so a
+    // timetable Core cannot resolve leaves the page without classes.
+    let class_times = course_classes(workspace, school, course_id).unwrap_or_default();
+    let rail_lessons: Vec<RailLesson> = rail
+        .iter()
+        .map(|lesson| RailLesson {
+            section_id: lesson.section_id,
+            label: &lesson.label,
         })
-        .max_by_key(|(occurrence, _)| *occurrence)
-        .and_then(|(occurrence, index)| {
-            let moved_on = last_started.is_some_and(|started| occurrence < started);
-            rail.get(index + usize::from(moved_on))
-                .or_else(|| rail.get(index))
-                .copied()
+        .collect();
+    let classes = align(
+        &class_times,
+        &rail_lessons,
+        &marks,
+        &plan,
+        lesson_course,
+        now,
+    );
+    let at = class_at(&classes, &super::tokyo_date(now));
+    let section_of = |class: &ClassLesson| {
+        rail.iter()
+            .find(|lesson| class.section_id.is_some() && lesson.section_id == class.section_id)
+            .copied()
+    };
+    // A class the person set from today's page counts as begun.
+    let marked = at
+        .map(|index| &classes[index])
+        .filter(|class| class.source == Some(LessonSource::Marked))
+        .and_then(section_of)
+        .or_else(|| {
+            classes
+                .iter()
+                .rev()
+                .filter(|class| class.held)
+                .find_map(section_of)
         });
     let current = marked.or_else(|| {
         if lesson_course {
@@ -525,7 +571,9 @@ pub(crate) fn course_content(
     Some(CourseContent {
         course_id: course_id.into(),
         current_section,
-        class_at: timeline.and_then(|timeline| timeline.class_at),
+        class_at: at.map(|index| classes[index].occurrence.clone()),
+        classes,
+        marks,
         lessons,
         material_reader_html,
         other_assignment_ids,

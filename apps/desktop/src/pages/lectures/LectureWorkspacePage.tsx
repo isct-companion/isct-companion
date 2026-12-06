@@ -1,4 +1,3 @@
-import { formatJst } from "../../lib/civil-date";
 import { refresh } from "../../platform/sync-intents";
 import { pageProgress, runsFor } from "../../platform/sync";
 import { notify } from "../../components/notifications/notify";
@@ -8,8 +7,6 @@ import { LectureDesk } from "./LectureDesk";
 import { lazy, Suspense } from "react";
 import type { workspaceActions } from "../../store/workspace";
 import type { Course, TermId } from "../../lib/model";
-import { tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../platform/use-clock";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { useRecords, type ShellRecords } from "../../platform/records";
 import type {
@@ -184,42 +181,18 @@ export function LectureWorkspacePage({
                   ? freshness?.[`lms.course/${record.lmsId}`]?.fetchedAt
                   : null
               }
-              markLesson={
+              editLessons={
                 readOnly
                   ? undefined
-                  : async (sectionId, occurrence, label) => {
-                      try {
-                        await academicIntentOrThrow({
-                          kind: "recordLesson",
-                          courseId: course.id,
-                          occurrence,
-                          sectionId,
-                        });
-                        // Say which class the mark is for: today's, or a later one.
-                        const when = new Date(occurrence);
-                        const format = (options: { date?: boolean; weekday?: "short" }) =>
-                          formatJst(when, data.settings.locale, {
-                            ...options,
-                            time: true,
-                          });
-                        notify.info(
-                          occurrence.startsWith(tokyoDate(new Date(wallNow())))
-                            ? t("app.todaysTimeClassIsRecorded", {
-                                time: format({}),
-                                lesson: label,
-                              })
-                            : t("app.yourNextClassDateIs", {
-                                date: format({
-                                  date: true,
-                                  weekday: "short",
-                                }),
-                                lesson: label,
-                              }),
-                        );
-                      } catch (error) {
-                        notify.error(error);
-                      }
-                    }
+                  : (intent, message, undo) =>
+                      void academicIntentOrThrow(intent).then(
+                        () =>
+                          notify.undoable(
+                            message,
+                            () => void academicIntent(undo),
+                          ),
+                        notify.error,
+                      )
               }
             />
           </Suspense>

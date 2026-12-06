@@ -18,8 +18,12 @@ struct CourseDetailScreen: View {
     /// The way the last page turn went, which sets the pages' transition.
     @State private var step: PageStep = .next
     @State private var opened: Set<String> = []
-    /// Bumped when a lesson mark is recorded, for its haptic.
+    /// Bumped when a lesson change is recorded, for its haptic.
     @State private var marks = 0
+    /// The list of the course's classes and their lessons is open.
+    @State private var aligning = false
+    /// The lesson whose class date is being chosen.
+    @State private var picking: LessonContent?
     /// The title above has scrolled away; the bar shows it then.
     @State private var titleAway = false
     @State private var query = ""
@@ -52,7 +56,17 @@ struct CourseDetailScreen: View {
                         current: content?.currentSection.map(Int.init),
                         classAt: content?.classAt.flatMap(AppModel.date),
                         select: select,
-                        mark: mark)
+                        mark: { lesson in
+                            if let classAt = content?.classAt { edit { await $0.set(classAt, lesson) } }
+                        },
+                        choose: { picking = $0 })
+                    if lessons.contains(where: { $0.number != nil }) {
+                        Button { aligning = true } label: {
+                            Label(t("lessonDates.title"), systemImage: "calendar")
+                                .font(.subheadline.weight(.medium))
+                        }
+                        .buttonStyle(.borderless)
+                    }
                     pages
                 } else if detail != nil {
                     ContentUnavailableView(t("course.noMaterialsYet"), systemImage: "doc.text")
@@ -83,6 +97,18 @@ struct CourseDetailScreen: View {
         }
         .toolbar(.visible, for: .navigationBar)
         .sensoryFeedback(.success, trigger: marks)
+        .sheet(isPresented: $aligning) {
+            if let content {
+                LessonDatesSheet(content: content, lessons: lessons, edit: edit)
+            }
+        }
+        .sheet(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })) {
+            if let picking, let content {
+                ClassDatePickerSheet(lesson: picking, classes: content.classes) { item in
+                    edit { await $0.set(item.occurrence, picking) }
+                }
+            }
+        }
         .task(id: "\(courseId)-\(model.contentRevision)") {
             guard let loaded = await model.courseDetail(courseId), !Task.isCancelled else { return }
             detail = loaded
@@ -220,14 +246,15 @@ struct CourseDetailScreen: View {
         }
     }
 
-    /// Records the lesson as the one for Core's `classAt`, as the desktop's
-    /// double click on the rail does, then re-reads where the course is.
-    private func mark(_ marked: LessonContent) {
-        guard let classAt = content?.classAt, let sectionId = marked.sectionId else { return }
+    /// Sends a lesson change (confirmed with Undo), then re-reads which
+    /// lesson each class is and where the course is.
+    private func edit(_ change: @escaping (LessonEdits) async -> Bool) {
+        guard let content else { return }
+        let edits = LessonEdits(model: model, courseId: courseId, content: content)
         Task {
-            guard await model.recordLesson(courseId: courseId, occurrence: classAt, sectionId: sectionId) else { return }
+            guard await change(edits) else { return }
             marks += 1
-            if let reread = await model.courseContent(courseId) { content = reread }
+            if let reread = await model.courseContent(courseId) { self.content = reread }
         }
     }
 
@@ -344,8 +371,8 @@ struct CourseDetailScreen: View {
 
 /// Core's rail labels (一般, 1, 2, 演習 1, …), as on the desktop lesson rail;
 /// the chosen one stays in view. A dot marks where the course is (Core's
-/// `currentSection`); a long press marks a lesson as the one for the coming
-/// (or today's) class.
+/// `currentSection`); a long press makes a lesson the one of the coming (or
+/// today's) class, or of a class date the person chooses.
 private struct LessonChips: View {
     let lessons: [LessonContent]
     let selection: Int?
@@ -353,6 +380,7 @@ private struct LessonChips: View {
     let classAt: Date?
     let select: (Int) -> Void
     let mark: (LessonContent) -> Void
+    let choose: (LessonContent) -> Void
 
     private var classDay: String? {
         classAt.map { Format.shownDate($0) }
@@ -391,8 +419,11 @@ private struct LessonChips: View {
             }
             .buttonStyle(PressableStyle())
             .contextMenu {
-                if let classDay, lesson.sectionId != nil {
-                    Button(t("course.makeThisTheDayClass", ["day": classDay]), systemImage: "checkmark.circle") { mark(lesson) }
+                if lesson.sectionId != nil {
+                    if let classDay {
+                        Button(t("course.makeThisTheDayClass", ["day": classDay]), systemImage: "checkmark.circle") { mark(lesson) }
+                    }
+                    Button(t("lessonDates.chooseClassDate"), systemImage: "calendar") { choose(lesson) }
                 }
             }
             Circle()

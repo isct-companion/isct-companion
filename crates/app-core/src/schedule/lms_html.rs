@@ -230,19 +230,18 @@ pub(crate) fn mark_schedule(html: &str, current: Option<u32>) -> String {
     out.trim().to_owned()
 }
 
-fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
+/// The lesson schedule tables of a page: each table with at least two rows
+/// that start a cell with a lesson number (1回目, 第2回, 3), as its rows and
+/// the number each row gives.
+fn schedule_tables(page: &Html) -> Vec<Vec<(ElementRef<'_>, Option<u32>)>> {
     static NUMBER: LazyLock<Result<Regex, regex::Error>> =
         LazyLock::new(|| Regex::new(r"^(?:第\s*)?(\d{1,2})\s*(?:回目?|$)"));
-    static CANCELLED: LazyLock<Result<Regex, regex::Error>> =
-        LazyLock::new(|| Regex::new(r"(?i)休講|cancell?ed|no class"));
-    let mut marks = HashMap::new();
-    let (Ok(number), Ok(cancelled), Ok(tables), Ok(row_selector)) = (
+    let (Ok(number), Ok(tables), Ok(row_selector)) = (
         NUMBER.as_ref(),
-        CANCELLED.as_ref(),
         Selector::parse("table"),
         Selector::parse("tr"),
     ) else {
-        return marks;
+        return Vec::new();
     };
     let row_number = |row: &ElementRef| {
         row.children()
@@ -258,15 +257,32 @@ fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
                     .ok()
             })
     };
-    for table in page.select(&tables) {
-        let rows: Vec<ElementRef> = table.select(&row_selector).collect();
-        let numbered: Vec<Option<u32>> = rows.iter().map(&row_number).collect();
-        if numbered.iter().flatten().count() < 2 {
-            continue;
-        }
-        let now = numbered.iter().position(|n| *n == Some(current));
-        for (index, (row, number)) in rows.iter().zip(&numbered).enumerate() {
-            let off = cancelled.is_match(&row.text().collect::<String>());
+    page.select(&tables)
+        .map(|table| {
+            table
+                .select(&row_selector)
+                .map(|row| (row, row_number(&row)))
+                .collect::<Vec<_>>()
+        })
+        .filter(|rows| rows.iter().filter(|(_, n)| n.is_some()).count() >= 2)
+        .collect()
+}
+
+/// Whether a schedule row says its class does not take place.
+fn cancelled_row(row: &ElementRef) -> bool {
+    static CANCELLED: LazyLock<Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"(?i)休講|cancell?ed|no class"));
+    CANCELLED
+        .as_ref()
+        .is_ok_and(|cancelled| cancelled.is_match(&row.text().collect::<String>()))
+}
+
+fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
+    let mut marks = HashMap::new();
+    for rows in schedule_tables(page) {
+        let now = rows.iter().position(|(_, n)| *n == Some(current));
+        for (index, (row, number)) in rows.iter().enumerate() {
+            let off = cancelled_row(row);
             let before = match now {
                 Some(now) => index < now,
                 None => number.is_some_and(|n| n < current),
@@ -286,6 +302,37 @@ fn schedule_marks(page: &Html, current: u32) -> HashMap<NodeId, String> {
         }
     }
     marks
+}
+
+/// The days a page's lesson schedule tables give their lessons, as
+/// (lesson number, month, day): the first date written in each numbered row
+/// (10/16, 10月16日, 2026/10/16), on best effort. A row that says its class
+/// is cancelled gives none.
+pub(crate) fn schedule_dates(html: &str) -> Vec<(u32, u32, u32)> {
+    static DATE: LazyLock<Result<Regex, regex::Error>> =
+        LazyLock::new(|| Regex::new(r"(?:\d{4}\s*[/年.\-]\s*)?(\d{1,2})\s*[/月]\s*(\d{1,2})"));
+    let Some(date) = DATE.as_ref().ok().filter(|_| html.contains("<table")) else {
+        return Vec::new();
+    };
+    let page = Html::parse_fragment(html);
+    let mut dates = Vec::new();
+    for rows in schedule_tables(&page) {
+        for (row, number) in rows {
+            let Some(number) = number.filter(|_| !cancelled_row(&row)) else {
+                continue;
+            };
+            let text: String = row.text().collect::<String>().nfkc().collect();
+            let day = date.captures_iter(&text).find_map(|found| {
+                let month: u32 = found.get(1)?.as_str().parse().ok()?;
+                let day: u32 = found.get(2)?.as_str().parse().ok()?;
+                ((1..=12).contains(&month) && (1..=31).contains(&day)).then_some((month, day))
+            });
+            if let Some((month, day)) = day {
+                dates.push((number, month, day));
+            }
+        }
+    }
+    dates
 }
 
 /// A folded lesson's one-line summary: the first line of the section text,

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import app.isctcompanion.design.EmptyState
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.Language
@@ -50,6 +51,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -199,15 +201,34 @@ private fun Lessons(
     val opening = lessons.indexOfFirst { it.section == content.currentSection }.coerceAtLeast(0)
     val pager = rememberPagerState(opening) { lessons.size }
     var expanded by remember { mutableStateOf(emptySet<String>()) }
-    GuideTip("lesson-marks", "guide.todaysLesson", "guide.longPressALessonTo")
-    LessonChips(lessons, pager, content) { marked ->
-        val classAt = content.classAt ?: return@LessonChips
-        val sectionId = marked.sectionId ?: return@LessonChips
+    var aligning by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<LessonContent?>(null) }
+    // Each change is confirmed with Undo; the page re-reads Core's answer.
+    val edit: (suspend (LessonEdits) -> Unit) -> Unit = { change ->
         scope.launch {
-            if (!model.recordLesson(courseId, classAt, sectionId)) return@launch
+            change(LessonEdits(model, courseId, content))
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             model.courseContent(courseId)?.let(reread)
         }
+    }
+    GuideTip("lesson-mark", "guide.todaysLesson", "guide.longPressALessonTo")
+    LessonChips(
+        lessons, pager, content,
+        mark = { lesson -> content.classAt?.let { at -> edit { it.set(at, lesson) } } },
+        choose = { picking = it },
+    )
+    if (lessons.any { it.number != null }) {
+        TextButton(onClick = { aligning = true }) {
+            Icon(Icons.Rounded.CalendarMonth, null)
+            Text(t("lessonDates.title"), Modifier.padding(start = Theme.space3))
+        }
+    }
+    if (aligning) LessonDatesSheet(content, lessons, edit) { aligning = false }
+    picking?.let { lesson ->
+        ClassDatePickerSheet(lesson, content.classes, pick = { item ->
+            picking = null
+            edit { it.set(item.occurrence, lesson) }
+        }) { picking = null }
     }
     PageRelease.Ticks(pager)
     HorizontalPager(
@@ -289,10 +310,16 @@ private fun caption(lesson: LessonContent): String =
 
 /** Core's rail labels (一般, 1, 2, 演習 1, …), as on the desktop lesson rail;
  * the chosen one stays in view. A dot marks where the course is (Core's
- * `currentSection`); a long press marks a lesson as the one for the coming
- * (or today's) class. */
+ * `currentSection`); a long press makes a lesson the one of the coming (or
+ * today's) class, or of a class date the person chooses. */
 @Composable
-private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content: CourseContent, mark: (LessonContent) -> Unit) {
+private fun LessonChips(
+    lessons: List<LessonContent>,
+    pager: PagerState,
+    content: CourseContent,
+    mark: (LessonContent) -> Unit,
+    choose: (LessonContent) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val row = rememberLazyListState()
     LaunchedEffect(pager.currentPage) { row.animateScrollToItem(maxOf(pager.currentPage - 2, 0)) }
@@ -313,19 +340,29 @@ private fun LessonChips(lessons: List<LessonContent>, pager: PagerState, content
                             .background(if (selected) Theme.colors.accent else Theme.colors.surface)
                             .combinedClickable(
                                 onClick = { scope.launch { pager.animateScrollToPage(index, animationSpec = PageRelease.spring()) } },
-                                onLongClick = { if (classDay != null && lesson.sectionId != null) menu = true },
+                                onLongClick = { if (lesson.sectionId != null) menu = true },
                             )
                             .defaultMinSize(minWidth = 34.dp)
                             .widthIn(max = 160.dp)
                             .padding(horizontal = Theme.space5, vertical = Theme.space3),
                     )
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (classDay != null) {
+                            DropdownMenuItem(
+                                text = { Text(t("course.makeThisTheDayClass", "day" to classDay)) },
+                                leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) },
+                                onClick = {
+                                    menu = false
+                                    mark(lesson)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
-                            text = { Text(t("course.makeThisTheDayClass", "day" to classDay.orEmpty())) },
-                            leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) },
+                            text = { Text(t("lessonDates.chooseClassDate")) },
+                            leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) },
                             onClick = {
                                 menu = false
-                                mark(lesson)
+                                choose(lesson)
                             },
                         )
                     }

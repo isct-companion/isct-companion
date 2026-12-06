@@ -128,8 +128,8 @@ struct AppNoticeLayer: ViewModifier {
                 if let undo = model.undo {
                     FeedbackCapsule(
                         interactive: showFeedback,
-                        text: t("app.hidTitle", ["title": undo.title]),
-                        undo: { Task { await model.undoHide(undo) } },
+                        text: undo.text,
+                        undo: { Task { await model.applyUndo(undo) } },
                         expire: { model.dismissUndo(undo) }
                     ).id(undo.id)
                 } else if let feedback = model.notices.feedback {

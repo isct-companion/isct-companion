@@ -20,7 +20,7 @@ pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
-use crate::schedule::{ClassGroup, Preference, RecentKind};
+use crate::schedule::{ClassGroup, LessonAnchor, Preference, RecentKind};
 use crate::study_profile::StudyEnrollment;
 use crate::workspace_changes::{self, WorkspaceChange};
 use serde::{Deserialize, Serialize};
@@ -251,11 +251,27 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(optional))]
         completed_at: Option<String>,
     },
+    /// Sets the lesson of one class (`ClassLesson.occurrence`, any class of
+    /// the course's quarters); later classes count on from it
+    /// (slotledger `3eb157`).
     RecordLesson {
         course_id: String,
         occurrence: String,
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         section_id: u64,
+    },
+    /// Takes back the lesson the person set for one class, which then counts
+    /// on like the others.
+    RemoveLessonMark {
+        course_id: String,
+        occurrence: String,
+    },
+    /// Replaces every lesson the person set for the course: an empty list
+    /// clears them, and Undo puts back `CourseContent.marks` as read before
+    /// a change.
+    SetLessonMarks {
+        course_id: String,
+        marks: Vec<LessonAnchor>,
     },
     MarkTimetableReviewed,
     /// Opening an item of Today's recent list: it stops being new until it
@@ -362,7 +378,10 @@ impl WorkspaceIntent {
             | Self::DeleteCalendarException { .. }
             | Self::SaveScheduleOverride { .. }
             | Self::DeleteScheduleOverride { .. } => &[Calendar],
-            Self::SetCourseOnTimetable { .. } | Self::RecordLesson { .. } => &[Courses],
+            Self::SetCourseOnTimetable { .. }
+            | Self::RecordLesson { .. }
+            | Self::RemoveLessonMark { .. }
+            | Self::SetLessonMarks { .. } => &[Courses],
             Self::SaveCourse { .. }
             | Self::DeleteCourseBatch { .. }
             | Self::RemoveCatalogPlans { .. }
@@ -743,6 +762,13 @@ fn apply_intent(
             occurrence,
             section_id,
         } => record_lesson(write, current, &course_id, occurrence, section_id),
+        WorkspaceIntent::RemoveLessonMark {
+            course_id,
+            occurrence,
+        } => remove_lesson_mark(write, current, &course_id, &occurrence),
+        WorkspaceIntent::SetLessonMarks { course_id, marks } => {
+            set_lesson_marks(write, current, &course_id, marks)
+        }
         WorkspaceIntent::MarkTimetableReviewed => {
             let mut status = current
                 .get("importStatus")

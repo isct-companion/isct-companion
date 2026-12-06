@@ -2059,20 +2059,31 @@ export type CourseContent = {
    */
   otherAssignmentIds: Array<string>;
   /**
-   * Where the course is, as the lesson rail marks it: the lesson the
-   * person last marked for a class, or the one after it once a later
-   * class has begun. Without a mark, the last numbered lesson with
-   * material (teachers post around class, so a cancelled class does not
-   * advance it); in a course without numbered lessons, the last section
+   * Where the course is, as the lesson rail marks it: the lesson of the
+   * last class that has begun (`classes`), or of the class `class_at`
+   * names once the person set its lesson. When no class that has begun
+   * has a lesson, the last numbered lesson with material (teachers post
+   * around class); in a course without numbered lessons, the last section
    * with any.
    */
   currentSection: number | null;
   /**
    * The class a "this class" mark is recorded against: the one in
    * progress or held earlier today, else the next one. `None` when the
-   * course has no meetings.
+   * course has no classes.
    */
   classAt: string | null;
+  /**
+   * Every class of the course's quarters in order, with the lesson each
+   * is (slotledger `3eb157`): what the lesson dates list shows
+   * and edits.
+   */
+  classes: Array<ClassLesson>;
+  /**
+   * The lessons the person set, as stored: what `SetLessonMarks` puts
+   * back to undo a change.
+   */
+  marks: Array<LessonAnchor>;
 };
 
 export type LessonContent = {
@@ -2124,6 +2135,42 @@ export type LessonContent = {
    */
   posted: boolean;
 };
+
+export type ClassLesson = {
+  /**
+   * The class's start (RFC 3339, JST): what `RecordLesson` and
+   * `RemoveLessonMark` name.
+   */
+  occurrence: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  /**
+   * The lesson's LMS section, when the class has one: a class past the
+   * course's last lesson, or before any anchor in a course that does not
+   * number its lessons, has none.
+   */
+  sectionId: number | null;
+  /**
+   * The lesson's rail label (`LessonContent.label`).
+   */
+  label: string | null;
+  source: LessonSource | null;
+  /**
+   * The class has begun.
+   */
+  held: boolean;
+};
+
+export type LessonAnchor = {
+  /**
+   * The class's start (RFC 3339), as `ClassLesson.occurrence` gives it.
+   */
+  occurrence: string;
+  sectionId: number;
+};
+
+export type LessonSource = "marked" | "plan" | "counted";
 
 export type LessonItem = {
   materialId: string;
@@ -2830,6 +2877,8 @@ export type WorkspaceIntent =
       occurrence: string;
       sectionId: number;
     }
+  | { kind: "removeLessonMark"; courseId: string; occurrence: string }
+  | { kind: "setLessonMarks"; courseId: string; marks: Array<LessonAnchor> }
   | { kind: "markTimetableReviewed" }
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }

@@ -141,7 +141,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
             val result = try {
                 withTimeoutOrNull(remaining) {
                     snackbar.showSnackbar(
-                        t("app.hidTitle", "title" to undo.title),
+                        undo.text,
                         actionLabel = t("common.undo"),
                         duration = SnackbarDuration.Indefinite,
                     )
@@ -149,7 +149,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
             } finally {
                 remaining = (remaining - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(0)
             }
-            if (result == SnackbarResult.ActionPerformed) scope.launch { model.undoHide(undo) }
+            if (result == SnackbarResult.ActionPerformed) scope.launch { model.applyUndo(undo) }
             else model.dismissUndo(undo)
         }
     } else if (feedback != null) {

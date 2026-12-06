@@ -8,7 +8,7 @@ use super::SchoolReads;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveTime};
+use chrono::{Duration, NaiveTime};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
@@ -19,7 +19,7 @@ use super::alternation::{self, Alternation, Resolution};
 use super::calendar::{calendar_state, quarter_range};
 use super::civil::weekday;
 use super::colors::display_color;
-use super::course_scope::{course_terms, placements};
+use super::course_scope::placements;
 use super::{
     add_days, array, parse_civil_date, text, visible, ScheduleError, ScheduleIntensiveDay,
 };
@@ -200,15 +200,6 @@ pub(crate) struct AgendaOptions {
 
 mod planning;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CourseTimeline {
-    pub last_started: Option<String>,
-    pub next: Option<String>,
-    pub class_at: Option<String>,
-}
-
 impl Default for AgendaOptions {
     fn default() -> Self {
         Self {
@@ -218,74 +209,6 @@ impl Default for AgendaOptions {
             events: None,
         }
     }
-}
-
-/// The course's meetings around `now` across every quarter it belongs to, so a
-/// 3Q–4Q course keeps its class times when the quarter changes.
-pub(crate) fn course_timeline(
-    workspace: &Value,
-    school: &SchoolReads,
-    course_id: &str,
-    now: DateTime<FixedOffset>,
-    before_days: u16,
-    after_days: u16,
-) -> Result<CourseTimeline, ScheduleError> {
-    if before_days > 366 || after_days > 366 {
-        return Err(ScheduleError::InvalidInput(
-            "course timeline range is too long".into(),
-        ));
-    }
-    let today = parse_civil_date(&super::tokyo_date(now))?;
-    let jst = FixedOffset::east_opt(9 * 3600)
-        .ok_or_else(|| ScheduleError::Compatibility("JST offset unavailable".into()))?;
-    let local_now = now.with_timezone(&jst).format("%Y-%m-%dT%H:%M").to_string();
-    let terms = array(workspace, "courses")
-        .iter()
-        .find(|row| visible(row) && text(row, "id") == Some(course_id))
-        .map(|course| course_terms(workspace, course))
-        .unwrap_or_default();
-    let mut starts = Vec::new();
-    for offset in -(i64::from(before_days))..=i64::from(after_days) {
-        let date = (today + Duration::days(offset)).to_string();
-        for term in &terms {
-            for row in resolve_day_agenda(
-                workspace,
-                school,
-                term,
-                &date,
-                AgendaOptions {
-                    include_personal: false,
-                    ..AgendaOptions::default()
-                },
-            )? {
-                if let Some(slot) = row.course_slots().find(|slot| slot.course_id == course_id) {
-                    starts.push(format!("{}T{}", row.date, slot.start_time));
-                }
-            }
-        }
-    }
-    starts.sort();
-    starts.dedup();
-    let last_started = starts
-        .iter()
-        .rev()
-        .find(|value| value.as_str() <= local_now.as_str())
-        .map(|value| format!("{value}:00+09:00"));
-    let next = starts
-        .iter()
-        .find(|value| value.as_str() > local_now.as_str())
-        .map(|value| format!("{value}:00+09:00"));
-    let class_at = last_started
-        .as_ref()
-        .filter(|value| value.starts_with(&today.to_string()))
-        .cloned()
-        .or_else(|| next.clone())
-        .or_else(|| last_started.clone());
-    Ok(CourseTimeline {
-        last_started,
-        next,
-        class_at,
-    })
 }
 
 /// Courses on the timetable of `term`: those with a live membership or plan
