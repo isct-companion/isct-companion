@@ -204,6 +204,10 @@ pub enum WorkspaceIntent {
         )]
         mark: String,
     },
+    /// Puts back the session's record exactly as the last `MarkSession` on
+    /// it found it, an exam's own date, time and room included. Like the
+    /// shells' Undo toast it lasts for this session only.
+    UndoMarkSession { key: String },
     /// Links an exam to a course of its quarter, or to none. Choosing the
     /// course matching would pick returns the exam to automatic matching.
     LinkExam {
@@ -402,6 +406,7 @@ impl WorkspaceIntent {
             // A session or exam is found on the dated agenda.
             Self::EditExam { .. }
             | Self::MarkSession { .. }
+            | Self::UndoMarkSession { .. }
             | Self::LinkExam { .. }
             | Self::RemoveExam { .. } => &[
                 Courses,
@@ -420,17 +425,33 @@ impl WorkspaceIntent {
 #[derive(Clone)]
 pub struct WorkspaceService {
     store: DataStore,
-    /// What the last `AddCatalogCourses` placed and replaced, so
-    /// `UndoCatalogCourses` reverses exactly that add.  Like the finder's undo
-    /// toast it lasts for this session only.
-    catalog_undo: Arc<Mutex<Option<CatalogAddReceipt>>>,
+    /// What the last undoable intents changed, so their Undo reverses
+    /// exactly that. Like the shells' undo toasts it lasts for this session
+    /// only.
+    undo: Arc<Mutex<UndoReceipts>>,
+}
+
+#[derive(Clone, Default)]
+struct UndoReceipts {
+    /// What the last `AddCatalogCourses` placed and replaced.
+    catalog: Option<CatalogAddReceipt>,
+    /// The session the last `MarkSession` changed and its record before.
+    session: Option<SessionMarkReceipt>,
+}
+
+#[derive(Clone)]
+struct SessionMarkReceipt {
+    key: String,
+    /// The record's own fields, without its storage identity; `None` when
+    /// the session had no record.
+    row: Option<Value>,
 }
 
 impl WorkspaceService {
     pub fn new(store: DataStore) -> Self {
         Self {
             store,
-            catalog_undo: Arc::default(),
+            undo: Arc::default(),
         }
     }
 
@@ -441,7 +462,7 @@ impl WorkspaceService {
         // can see the new database state before this call returns; keep it
         // from copying the preceding receipt or overwriting the new one.
         let mut receipt = self
-            .catalog_undo
+            .undo
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut undo = receipt.clone();
@@ -549,7 +570,7 @@ fn apply_intent(
     current: &Value,
     school: &crate::schedule::SchoolReads,
     intent: WorkspaceIntent,
-    catalog_undo: &mut Option<CatalogAddReceipt>,
+    undo: &mut UndoReceipts,
 ) -> Result<(), DataError> {
     match intent {
         WorkspaceIntent::SetPreferences { changes } => {
@@ -629,14 +650,14 @@ fn apply_intent(
             on_timetable,
         } => set_course_on_timetable(write, current, &course_id, on_timetable),
         WorkspaceIntent::AddCatalogCourses { term_id, offerings } => {
-            *catalog_undo = Some(add_catalog_courses(write, current, &term_id, offerings)?);
+            undo.catalog = Some(add_catalog_courses(write, current, &term_id, offerings)?);
             Ok(())
         }
         WorkspaceIntent::UndoCatalogCourses {
             term_id,
             offering_ids,
         } => {
-            let receipt = catalog_undo.take();
+            let receipt = undo.catalog.take();
             undo_catalog_courses(write, &term_id, offering_ids, receipt)
         }
         WorkspaceIntent::SaveEvent {
@@ -711,8 +732,18 @@ fn apply_intent(
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {
+            let before = session_record(current, &key)?;
             let row = crate::schedule::marked_session_override(current, school, &key, &mark)?;
-            save_exam_override(write, current, school, &key, row)
+            save_exam_override(write, current, school, &key, row)?;
+            undo.session = Some(SessionMarkReceipt { key, row: before });
+            Ok(())
+        }
+        WorkspaceIntent::UndoMarkSession { key } => {
+            let receipt = undo
+                .session
+                .take_if(|receipt| receipt.key == key)
+                .ok_or_else(|| DataError::InvalidInput("nothing to undo for this session".into()))?;
+            save_exam_override(write, current, school, &key, receipt.row)
         }
         WorkspaceIntent::LinkExam {
             exam_key,
@@ -853,6 +884,24 @@ fn save_recent_seen(
 
 /// One override per session key: write the new content, or remove the row
 /// once nothing personal remains.
+/// A session's visible record without its storage identity, as a draft
+/// `save_exam_override` writes back.
+fn session_record(current: &Value, key: &str) -> Result<Option<Value>, DataError> {
+    Ok(rows(current, "scheduleOverrides")?
+        .find(|row| {
+            row.get("deletedAt").is_none_or(Value::is_null)
+                && row.get("targetKey").and_then(Value::as_str) == Some(key)
+        })
+        .and_then(Value::as_object)
+        .map(|row| {
+            let mut draft = row.clone();
+            for field in ["id", "rev", "updatedAt", "updatedBy", "deletedAt"] {
+                draft.remove(field);
+            }
+            Value::Object(draft)
+        }))
+}
+
 fn save_exam_override(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,

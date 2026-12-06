@@ -196,6 +196,9 @@ export function WelcomeSheet({
       classNames={{ body: "welcomeSheet" }}
     >
       <Stack gap="space-7">
+        <Text size="sm" c="dimmed">
+          {t("common.welcomeIntro")}
+        </Text>
         <div className="welcomeRow">
           <Text fw={600} size="sm">
             {t("common.appLanguage")}

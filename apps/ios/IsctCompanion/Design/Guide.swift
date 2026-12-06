@@ -66,7 +66,13 @@ struct WelcomeSheet: View {
                     .pickerStyle(.segmented)
                     .listRowBackground(Theme.surface)
                 } header: {
-                    Text(t("common.appLanguage"))
+                    VStack(alignment: .leading, spacing: Theme.space4) {
+                        Text(t("common.welcomeIntro"))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.muted)
+                            .textCase(nil)
+                        Text(t("common.appLanguage"))
+                    }
                 }
                 Section {
                     CourseLanguagePicker {

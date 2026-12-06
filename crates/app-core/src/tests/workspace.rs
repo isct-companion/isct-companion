@@ -754,6 +754,32 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         },
     );
     assert_eq!(view(&edited, second).mark.as_deref(), Some("cancelled"));
+    // Undo puts the record back as the last mark found it: the source kind
+    // drops the mark, and undoing that brings back the mark and the room.
+    mutate(
+        &service,
+        WorkspaceIntent::MarkSession {
+            key: second.into(),
+            mark: "exam".into(),
+        },
+    );
+    let undone = mutate(
+        &service,
+        WorkspaceIntent::UndoMarkSession {
+            key: second.into(),
+        },
+    );
+    let exam = view(&undone, second);
+    assert_eq!(
+        (exam.status.as_str(), exam.room.as_str()),
+        ("cancelled", "Mark room")
+    );
+    // Only the last mark can be undone, and only once.
+    assert!(service
+        .mutate_commit(WorkspaceIntent::UndoMarkSession {
+            key: second.into()
+        })
+        .is_err());
     mutate(
         &service,
         WorkspaceIntent::EditExam {

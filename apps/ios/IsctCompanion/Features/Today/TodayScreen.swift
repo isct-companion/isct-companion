@@ -174,12 +174,29 @@ private struct TodayContent: View {
         }
         if !today.recent.isEmpty {
             RecentLabel()
-            RecentCard(items: today.recent)
-            if !today.moreRecent.isEmpty {
-                DisclosureGroup(t("common.countMore", ["count": today.moreRecent.count])) {
-                    RecentCard(items: today.moreRecent)
-                }
-            }
+            RecentFeed(first: today.recent, more: today.moreRecent)
+        }
+    }
+}
+
+/// Rows of 新着 added each time the list reaches its end.
+private let recentPage = 30
+
+/// Core's first recent items, then the rest a page at a time as the list
+/// scrolls to its end: hundreds of rows never lay out at once. The marker is
+/// a row of its own, so the list makes it appear only when it is reached.
+private struct RecentFeed: View {
+    let first: [RecentItem]
+    let more: [RecentItem]
+    @State private var shown = 0
+
+    var body: some View {
+        RecentCard(items: first + more.prefix(shown))
+        if shown < more.count {
+            Color.clear
+                .frame(height: 1)
+                .listRowBackground(Color.clear)
+                .onAppear { shown = min(shown + recentPage, more.count) }
         }
     }
 }

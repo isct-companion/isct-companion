@@ -695,16 +695,21 @@ final class AppModel {
 
     // MARK: Intents
 
+    // Every status change offers Undo, which commits the opposite change.
     func setHidden(_ item: DeadlineItem, _ hidden: Bool) async {
-        if await mark(item.assignmentId, hidden: hidden, pinned: nil), hidden {
+        if await mark(item.assignmentId, hidden: hidden, pinned: nil) {
             undo = UndoAction(
-                text: t("app.hidTitle", ["title": item.title]),
-                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: false, pinned: nil, completedAt: nil))
+                text: t(hidden ? "app.hidTitle" : "app.shownTitle", ["title": item.title]),
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: !hidden, pinned: nil, completedAt: nil))
         }
     }
 
     func setPinned(_ item: DeadlineItem, _ pinned: Bool) async {
-        await mark(item.assignmentId, hidden: nil, pinned: pinned)
+        if await mark(item.assignmentId, hidden: nil, pinned: pinned) {
+            undo = UndoAction(
+                text: t(pinned ? "app.pinnedTitle" : "app.unpinnedTitle", ["title": item.title]),
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: nil, pinned: !pinned, completedAt: nil))
+        }
     }
 
     /// Undo: commits the intent that puts back what the change replaced.
@@ -938,10 +943,22 @@ extension AppModel {
         let previous = pendingSessionMark
         let markTask = Task {
             await previous?.value
-            await editWorkspace(.markSession(key: key, mark: mark))
+            // Undo puts back the record exactly as Core found it.
+            if await editWorkspace(.markSession(key: key, mark: mark)) {
+                undo = UndoAction(text: t(Self.sessionMarkedText(mark)), intent: .undoMarkSession(key: key))
+            }
         }
         pendingSessionMark = markTask
         await markTask.value
+    }
+
+    private static func sessionMarkedText(_ mark: String) -> String {
+        switch mark {
+        case "exam": "app.markedExam"
+        case "quiz": "app.markedQuiz"
+        case "cancelled": "app.markedCancelled"
+        default: "app.markedClass"
+        }
     }
 }
 

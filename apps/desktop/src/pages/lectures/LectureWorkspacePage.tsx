@@ -122,12 +122,23 @@ export function LectureWorkspacePage({
       restoreAssignment={
         readOnly
           ? undefined
-          : (assignmentId) =>
-              void academicIntent({
+          : (assignmentId) => {
+              academicIntent({
                 kind: "setAssignmentMark",
                 assignmentId,
                 hidden: false,
-              })
+              });
+              const title =
+                data.assignments.find((row) => row.id === assignmentId)
+                  ?.title ?? "";
+              notify.undoable(t("app.shownTitle", { title }), () =>
+                academicIntent({
+                  kind: "setAssignmentMark",
+                  assignmentId,
+                  hidden: true,
+                }),
+              );
+            }
       }
       select={(courseId, assignmentId, term) =>
         openLecture(courseId, { assignmentId, term })

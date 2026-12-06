@@ -338,7 +338,7 @@ internal fun AccountGate(calls: ExamCalls, site: ExamSitePages?, reload: suspend
             }
             ExamAccountStatus.UNSUPPORTED -> Text(t("error.exam-share-unsupported"), color = Theme.colors.muted)
             else -> {
-                Text(t(if (calls.connecting) "common.signingIn" else "error.exam-share-signed-out"), color = Theme.colors.muted)
+                Text(t(if (calls.connecting) "common.signingIn" else "examShare.connectHint"), color = Theme.colors.muted)
                 Button(enabled = !calls.busy, onClick = { scope.launch { reload(ExamAction.Connect) } }) {
                     Text(t("examShare.connect"))
                 }

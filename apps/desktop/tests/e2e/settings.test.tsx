@@ -382,13 +382,13 @@ describe("School accounts", () => {
       const password = science.querySelector<HTMLInputElement>(
         'input[autocomplete="current-password"]',
       )!;
-      const connectAndSettle = async (calls: number) => {
+      const connectAndSettle = async (calls: number, enabled = true) => {
         await clickButton(science, "Connect");
         await wait(() =>
           expect(mounted.core.commands("connect_school")).toHaveLength(calls),
         );
         await wait(() =>
-          expect(buttonIn(science, "Connect").disabled).toBe(false),
+          expect(buttonIn(science, "Connect").disabled).toBe(!enabled),
         );
       };
       await typeInto(password, "new-secret");
@@ -405,8 +405,9 @@ describe("School accounts", () => {
       await connectAndSettle(2);
       expect(password.value).toBe("new-secret");
 
-      // Only a connection saves the draft, and the form empties.
-      await connectAndSettle(3);
+      // Only a connection saves the draft, and the form empties; with nothing
+      // changed since, Connect has nothing to do and is greyed out.
+      await connectAndSettle(3, false);
       expect(mounted.core.commands("connect_school")[2].args).toMatchObject({
         credentials: { password: "new-secret" },
       });

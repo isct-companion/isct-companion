@@ -2845,6 +2845,7 @@ export type WorkspaceIntent =
       key: string;
       mark: "exam" | "quiz" | "cancelled" | "class";
     }
+  | { kind: "undoMarkSession"; key: string }
   | { kind: "linkExam"; examKey: string; courseId?: string }
   | { kind: "removeExam"; examKey: string }
   | { kind: "deleteScheduleOverride"; overrideId: string }

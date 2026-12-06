@@ -678,17 +678,23 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     // Intents
 
+    // Every status change offers Undo, which commits the opposite change.
     suspend fun setHidden(item: DeadlineItem, hidden: Boolean) {
-        if (mark(item.assignmentId, hidden = hidden, pinned = null) && hidden) {
+        if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
             undo = UndoAction(
-                t("app.hidTitle", "title" to item.title),
-                WorkspaceIntent.SetAssignmentMark(item.assignmentId, false, null, null),
+                t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
+                WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
             )
         }
     }
 
     suspend fun setPinned(item: DeadlineItem, pinned: Boolean) {
-        mark(item.assignmentId, hidden = null, pinned = pinned)
+        if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
+            undo = UndoAction(
+                t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
+                WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
+            )
+        }
     }
 
     /** Undo: commits the intent that puts back what the change replaced. */
@@ -724,8 +730,20 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * `class` (a plain class; Core clears the mark when that is the default).
      * The commit names `calendar`, which re-queries the week. */
     fun markSession(key: String, mark: String): Job = scope.launch {
-        // Marks commit one at a time, in the order they were tapped.
-        sessionMarks.withLock { commit(WorkspaceIntent.MarkSession(key, mark)) }
+        // Marks commit one at a time, in the order they were tapped. Undo
+        // puts back the record exactly as Core found it.
+        sessionMarks.withLock {
+            if (commit(WorkspaceIntent.MarkSession(key, mark))) {
+                undo = UndoAction(t(sessionMarkedText(mark)), WorkspaceIntent.UndoMarkSession(key))
+            }
+        }
+    }
+
+    private fun sessionMarkedText(mark: String) = when (mark) {
+        "exam" -> "app.markedExam"
+        "quiz" -> "app.markedQuiz"
+        "cancelled" -> "app.markedCancelled"
+        else -> "app.markedClass"
     }
 
     /** Commits a change to which lesson a course's classes are

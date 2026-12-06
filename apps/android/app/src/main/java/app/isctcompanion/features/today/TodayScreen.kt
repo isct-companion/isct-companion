@@ -62,6 +62,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -215,12 +217,27 @@ private fun TodayContent(today: TodayView, now: Instant) {
     }
     if (today.recent.isNotEmpty()) {
         RecentLabel()
-        RecentCard(today.recent)
-        if (today.moreRecent.isNotEmpty()) {
-            InlineDisclosure(t("common.countMore", "count" to today.moreRecent.size)) {
-                RecentCard(today.moreRecent)
-            }
-        }
+        RecentFeed(today.recent, today.moreRecent)
+    }
+}
+
+/** Rows of 新着 added each time the list reaches its end. */
+private const val RECENT_PAGE = 30
+
+/** Core's first recent items, then the rest a page at a time as the list
+ * scrolls to its end: hundreds of rows never lay out at once. */
+@Composable
+private fun RecentFeed(first: List<RecentItem>, more: List<RecentItem>) {
+    var shown by rememberSaveable { mutableIntStateOf(0) }
+    RecentCard(first + more.take(shown))
+    if (shown < more.size) {
+        // On screen once the page scrolls to it; its clipped bounds are empty
+        // while it is below the fold.
+        Box(
+            Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { spot ->
+                if (spot.boundsInWindow().height > 0f) shown = (shown + RECENT_PAGE).coerceAtMost(more.size)
+            },
+        )
     }
 }
 

@@ -55,6 +55,7 @@ fun WelcomeSheet(onClosed: () -> Unit, connect: () -> Unit) {
                 )
                 TextButton(onClick = { close() }) { Text(t(if (model.needsAccount) "common.later" else "common.done")) }
             }
+            Text(t("common.welcomeIntro"), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
             SectionLabel(t("common.appLanguage"))
             Choices(
                 listOf("en" to "English", "ja" to "日本語", "zh" to "中文"),

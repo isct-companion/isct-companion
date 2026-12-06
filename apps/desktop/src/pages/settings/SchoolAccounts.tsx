@@ -444,6 +444,11 @@ function Account({
     setDraft(next);
   };
   const [matrixReplacing, setMatrixReplacing] = useState(false);
+  // Signed in, Connect only has something to do once an entry changed.
+  const changed =
+    Boolean(draft.password || draft.otpSecret) ||
+    draft.matrix.some(Boolean) ||
+    draft.username.trim() !== (summary.username ?? "");
   const [scanning, setScanning] = useState(false);
   // Core's session read model; nothing while the first snapshot is out.
   const session = useSchoolSession(desktopBridge, profile);
@@ -665,78 +670,87 @@ function Account({
           if (!busy && !scanning && !session?.signOutPending) void connect();
         }}
       >
-      <div className="credentialFields">
-        <TextInput
-          label={t("settings.schoolAccounts.id")}
-          value={draft.username}
-          autoCapitalize="none"
-          autoComplete="username"
-          onChange={(event) => edit({ ...draft, username: event.target.value })}
-        />
-        {/* A saved secret shows as fixed dots; typing replaces it, blank keeps it. */}
-        <TextInput
-          type="password"
-          label={t("settings.main.password")}
-          value={draft.password}
-          placeholder={summary.saved ? SAVED_SECRET : ""}
-          autoComplete="current-password"
-          onChange={(event) => edit({ ...draft, password: event.target.value })}
-        />
-        {profile === "science" && (
-          <OtpSetupInput
-            value={draft.otpSecret}
-            saved={summary.hasOtp}
-            otpOnly={!summary.saved}
-            canShowCode={!session?.signOutPending}
+        <div className="credentialFields">
+          <TextInput
+            label={t("settings.schoolAccounts.id")}
+            value={draft.username}
+            autoCapitalize="none"
+            autoComplete="username"
+            onChange={(event) =>
+              edit({ ...draft, username: event.target.value })
+            }
+          />
+          {/* A saved secret shows as fixed dots; typing replaces it, blank keeps it. */}
+          <TextInput
+            type="password"
+            label={t("settings.main.password")}
+            value={draft.password}
+            placeholder={summary.saved ? SAVED_SECRET : ""}
+            autoComplete="current-password"
+            onChange={(event) =>
+              edit({ ...draft, password: event.target.value })
+            }
+          />
+          {profile === "science" && (
+            <OtpSetupInput
+              value={draft.otpSecret}
+              saved={summary.hasOtp}
+              otpOnly={!summary.saved}
+              canShowCode={!session?.signOutPending}
+              disabled={busy}
+              onScanState={setScanning}
+              openSetup={() => {
+                edit({ ...draft, otpSecret: "" });
+                showLoginPage(profile, { otpUsername: draft.username });
+              }}
+              onChange={(otpSecret) => edit({ ...draft, otpSecret })}
+            />
+          )}
+        </div>
+        {profile === "tokyo-tech" && (
+          <MatrixEditor
             disabled={busy}
             onScanState={setScanning}
-            openSetup={() => {
-              edit({ ...draft, otpSecret: "" });
-              showLoginPage(profile, { otpUsername: draft.username });
-            }}
-            onChange={(otpSecret) => edit({ ...draft, otpSecret })}
+            value={draft.matrix}
+            masked={summary.hasMatrix && !matrixReplacing}
+            onBeginEdit={() => setMatrixReplacing(true)}
+            onChange={(matrix) => edit({ ...draft, matrix })}
+            notify={notify}
+            onCopy={() => void copyMatrix()}
+            onKeepSaved={
+              summary.hasMatrix && matrixReplacing
+                ? () => {
+                    setMatrixReplacing(false);
+                    edit({ ...draft, matrix: emptyDraft().matrix });
+                  }
+                : undefined
+            }
           />
         )}
-      </div>
-      {profile === "tokyo-tech" && (
-        <MatrixEditor
-          disabled={busy}
-          onScanState={setScanning}
-          value={draft.matrix}
-          masked={summary.hasMatrix && !matrixReplacing}
-          onBeginEdit={() => setMatrixReplacing(true)}
-          onChange={(matrix) => edit({ ...draft, matrix })}
-          notify={notify}
-          onCopy={() => void copyMatrix()}
-          onKeepSaved={
-            summary.hasMatrix && matrixReplacing
-              ? () => {
-                  setMatrixReplacing(false);
-                  edit({ ...draft, matrix: emptyDraft().matrix });
-                }
-              : undefined
-          }
-        />
-      )}
-      <div className="actions schoolAccountActions">
-        <Button
-          type="submit"
-          disabled={busy || scanning || session?.signOutPending}
-          loading={busy}
-        >
-          {t("tools.campusWifi.connect")}
-        </Button>
-        {(summary.saved || summary.hasOtp) && !session?.signOutPending && (
+        <div className="actions schoolAccountActions">
           <Button
-            variant="subtle"
-            color="red"
-            disabled={busy || scanning}
-            onClick={() => void forget()}
+            type="submit"
+            disabled={
+              busy ||
+              scanning ||
+              session?.signOutPending ||
+              (summary.saved && !changed)
+            }
+            loading={busy}
           >
-            {t("settings.schoolAccounts.forget")}
+            {t("tools.campusWifi.connect")}
           </Button>
-        )}
-      </div>
+          {(summary.saved || summary.hasOtp) && !session?.signOutPending && (
+            <Button
+              variant="subtle"
+              color="red"
+              disabled={busy || scanning}
+              onClick={() => void forget()}
+            >
+              {t("settings.schoolAccounts.forget")}
+            </Button>
+          )}
+        </div>
       </form>
       {outcome && (
         <div>

@@ -52,7 +52,7 @@ import {
   TooltipProvider,
   UiButton,
 } from "../components/ui";
-import { t } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { desktopBridge } from "../platform/native";
 import { nativeOs } from "../platform/desktop-bridge";
@@ -113,6 +113,16 @@ const connectedSession = (session: SchoolProfileSession | undefined) =>
   session.state !== "refused";
 
 const pages = railPageOrder;
+/** What the Undo toast says after a session's mark changed. */
+const SESSION_MARKED: Record<
+  "exam" | "quiz" | "cancelled" | "class",
+  MessageKey
+> = {
+  exam: "app.markedExam",
+  quiz: "app.markedQuiz",
+  cancelled: "app.markedCancelled",
+  class: "app.markedClass",
+};
 // Home orients (today and the week); Lectures is where a course is studied.
 const icons: Record<Page, React.ReactElement> = {
   timetable: <CalendarDays aria-hidden strokeWidth={1.75} />,
@@ -664,7 +674,20 @@ export function WorkspaceApp() {
                 : (block, as) =>
                     void workspaceActions
                       .mutate({ kind: "markSession", key: block.key, mark: as })
-                      .catch(notify.error)
+                      .then(
+                        () =>
+                          notify.undoable(
+                            t(SESSION_MARKED[as]),
+                            () =>
+                              void workspaceActions
+                                .mutate({
+                                  kind: "undoMarkSession",
+                                  key: block.key,
+                                })
+                                .catch(notify.error),
+                          ),
+                        notify.error,
+                      )
             }
             open={(block) => {
               if (block.kind === "exam" && block.termId)

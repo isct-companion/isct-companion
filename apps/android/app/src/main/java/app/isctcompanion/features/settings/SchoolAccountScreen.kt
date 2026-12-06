@@ -176,6 +176,9 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
     var entries by remember { mutableIntStateOf(0) }
     val busy = saving || retrying || removing
     val saved = summary?.saved == true
+    // Signed in, Connect only has something to do once an entry changed.
+    val changed = password.isNotEmpty() || otpSecret.isNotEmpty() || matrix.isNotEmpty() ||
+        username != summary?.username.orEmpty()
     val session = if (profile == SchoolAuthProfile.SCIENCE) model.sessions?.science else model.sessions?.tokyoTech
     // The portal's start page as it is, where the person signs in and sets up
     // school OTP by hand.
@@ -254,6 +257,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                             otpSecret = ""
                             matrix = ""
                             entries++
+                            // Signed in: back to Settings, where the account shows connected.
+                            done()
                         }
                     } catch (failure: Exception) {
                         error = AppModel.describe(failure)
@@ -261,7 +266,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                     saving = false
                 }
             },
-            enabled = !busy && session?.signOutPending != true && username.isNotEmpty() && (password.isNotEmpty() || saved),
+            enabled = !busy && session?.signOutPending != true && username.isNotEmpty() &&
+                (password.isNotEmpty() || (saved && changed)),
             modifier = Modifier.fillMaxWidth().padding(top = Theme.space4),
         ) {
             if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(t("settings.main.saveAndConnect"))
