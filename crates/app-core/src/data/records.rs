@@ -71,7 +71,11 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
             if event.title.trim().is_empty() {
                 return Err(invalid(&"title is required"));
             }
-            if event.days.is_empty() || event.days.iter().any(|day| !(1..=7).contains(day)) {
+            if let Some(date) = event.date.as_deref().filter(|d| !d.is_empty()) {
+                if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
+                    return Err(invalid(&"date must be YYYY-MM-DD"));
+                }
+            } else if event.days.is_empty() || event.days.iter().any(|day| !(1..=7).contains(day)) {
                 return Err(invalid(&"days must be weekdays 1 to 7"));
             }
             let clock = chrono::NaiveTime::parse_from_str;

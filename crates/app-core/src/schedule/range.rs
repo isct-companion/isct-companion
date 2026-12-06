@@ -173,13 +173,15 @@ pub(super) fn calendar_between_with_options(
                 .iter()
                 .filter(|event| {
                     visible(event)
-                        && sources.iter().any(|(sessions, _)| {
-                            text(event, "termId") == Some(sessions.term)
-                                && sessions
-                                    .range
-                                    .as_ref()
-                                    .is_some_and(|range| range.contains(&date))
-                        })
+                        && (text(event, "date").filter(|d| !d.is_empty()) == Some(date.as_str())
+                            || (text(event, "date").is_none_or(str::is_empty)
+                                && sources.iter().any(|(sessions, _)| {
+                                    text(event, "termId") == Some(sessions.term)
+                                        && sessions
+                                            .range
+                                            .as_ref()
+                                            .is_some_and(|range| range.contains(&date))
+                                })))
                 })
                 .cloned()
                 .collect();

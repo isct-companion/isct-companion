@@ -13,6 +13,7 @@ struct TimetableHeader: View {
     let atThisWeek: Bool
     let openPicker: () -> Void
     let toToday: () -> Void
+    let addEvent: () -> Void
     @Environment(\.exportCalendar) private var exportCalendar
 
     var body: some View {
@@ -62,12 +63,11 @@ struct TimetableHeader: View {
             .background(Theme.accentSoft, in: Capsule())
     }
 
-    /// "3Q 第 2 週", from Core's week list; between quarters, 休み. The year
-    /// shows only for a week the calendar does not name, so the chip is never
-    /// empty; the picker's title names the year.
+    /// "2026年度 · 3Q 第 2 週", from Core's week list; between quarters, 休み.
     private func chipTitle(_ week: TimetableWeek?) -> String {
         guard let year else { return t("common.timetable") }
-        return week.flatMap { WeekPicker.label($0, in: year) } ?? t("timetable.academicYear", ["year": String(year.year)])
+        let label = week.flatMap { WeekPicker.label($0, in: year) }
+        return [t("timetable.academicYear", ["year": String(year.year)]), label].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var actions: some View {
@@ -82,6 +82,14 @@ struct TimetableHeader: View {
             .disabled(atThisWeek)
             .opacity(atThisWeek ? 0.35 : 1)
             .accessibilityLabel(t("timetable.backToThisWeek"))
+            Button(action: addEvent) {
+                Image(systemName: "plus")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(t("courses.newWeeklyEvent"))
             // Shown but disabled for a week outside a quarter, so its place
             // stays and 今日 never moves.
             Menu {

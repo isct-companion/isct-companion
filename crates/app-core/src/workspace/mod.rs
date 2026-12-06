@@ -455,8 +455,17 @@ pub(crate) fn save_event(
 ) -> Result<String, DataError> {
     validate_term(term_id)?;
     let mut row = Map::new();
-    for key in ["title", "room", "days", "startTime", "endTime", "color"] {
+    for key in ["title", "room", "days", "date", "startTime", "endTime", "color"] {
         row.insert(key.into(), draft.get(key).cloned().unwrap_or(Value::Null));
+    }
+    match row.get("date").and_then(Value::as_str).map(str::trim) {
+        Some(date) if !date.is_empty() => {
+            row.insert("date".into(), Value::String(date.to_string()));
+            row.insert("days".into(), Value::Array(Vec::new()));
+        }
+        _ => {
+            row.remove("date");
+        }
     }
     if let Some(Value::String(title)) = row.get_mut("title") {
         *title = title.trim().to_string();
@@ -513,6 +522,7 @@ fn copy_events(
         .filter(|row| {
             row.get("deletedAt").is_none()
                 && object_string(row, "termId").as_deref() == Some(from_term_id)
+                && object_string(row, "date").is_none()
         })
         .cloned()
         .collect();

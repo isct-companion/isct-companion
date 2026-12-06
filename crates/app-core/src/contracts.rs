@@ -173,9 +173,11 @@ contract!(PersonalEvent {
     #[cfg_attr(feature = "ts", ts(type = "`${number}-${Quarter}`"))] pub term_id: String,
     pub title: String, pub room: String,
     /// 1 = Monday … 7 = Sunday; the event repeats on these days every week
-    /// of its quarter. A copy synced from an older app may hold a one-date
-    /// event without days, which then never occurs.
+    /// of its quarter unless `date` is set for a one-time event.
     #[serde(default)] pub days: Vec<u8>,
+    /// `YYYY-MM-DD` for a one-time personal event; when present, the event
+    /// occurs only on this date rather than repeating weekly.
+    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub date: Option<String>,
     pub(crate) start_time: String, pub end_time: String,
     /// `#rrggbb`; Core gives a new event a palette colour when none is chosen.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,

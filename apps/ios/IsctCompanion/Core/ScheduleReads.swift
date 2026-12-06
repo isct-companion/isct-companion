@@ -76,7 +76,7 @@ final class TimetableWeeks {
         let generation = reads.generation
         // A cold read fills the swipe window. Refreshes cover the pages visible while swiping.
         let reach: UInt8 = shown[key] == nil ? 4 : 1
-        let query = WorkspaceQuery.timetableWeeks(monday: key, reach: reach, mode: .classes)
+        let query = WorkspaceQuery.timetableWeeks(monday: key, reach: reach, mode: .calendar)
 
         while !Task.isCancelled, generation == reads.generation {
             guard case let .schedule(snapshot)? = try? await session.scheduleQuery(queries: [query]).value(),

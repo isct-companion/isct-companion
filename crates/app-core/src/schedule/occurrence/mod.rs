@@ -667,7 +667,8 @@ pub(crate) fn occurrences_on_date(
     sessions.agenda_on(date, &[], options)
 }
 
-/// The weekly personal events, of the term the caller picked, that fall on `date`.
+/// The personal events (one-time on `date`, or weekly for the caller's term)
+/// that fall on `date`.
 pub(crate) fn personal_occurrences(
     date: &str,
     events: &[Value],
@@ -675,9 +676,16 @@ pub(crate) fn personal_occurrences(
     let day = weekday(date)?;
     Ok(events
         .iter()
-        .filter(|event| visible(event) && occurs_on_weekday(event, day))
+        .filter(|event| visible(event) && occurs_on_date(event, date, day))
         .filter_map(|event| personal_occurrence(event, date, date))
         .collect())
+}
+
+fn occurs_on_date(row: &Value, date: &str, day: u8) -> bool {
+    if let Some(one_time) = text(row, "date").filter(|d| !d.is_empty()) {
+        return one_time == date;
+    }
+    occurs_on_weekday(row, day)
 }
 
 fn occurs_on_weekday(row: &Value, day: u8) -> bool {

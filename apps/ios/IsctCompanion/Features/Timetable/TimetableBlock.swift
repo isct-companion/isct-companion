@@ -45,7 +45,12 @@ struct ExamTag: View {
 /// mark.
 private struct SessionMarks: ViewModifier {
     let block: Occurrence
+    let isLocked: Bool
+    let editCourse: ((String) -> Void)?
+    let deleteCourse: ((String) -> Void)?
     @Environment(AppModel.self) private var model
+
+    private var isJa: Bool { Localizer.shared.locale.identifier.hasPrefix("ja") }
 
     private var marks: [(SessionMark, String, String)] {
         [(.exam, "exam", t("common.markAsExam")), (.quiz, "quiz", t("common.markAsQuiz")),
@@ -54,15 +59,40 @@ private struct SessionMarks: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            Section(t("timetable.thisLesson")) {
-                ForEach(marks, id: \.1) { mark, value, label in
-                    Toggle(label, isOn: Binding(
-                        get: { block.mark == mark },
-                        set: { _ in
-                            let next = block.mark == mark ? "class" : value
-                            Task { await model.markSession(block.key, next) }
+            if block.mark != nil {
+                Section(t("timetable.thisLesson")) {
+                    ForEach(marks, id: \.1) { mark, value, label in
+                        Toggle(label, isOn: Binding(
+                            get: { block.mark == mark },
+                            set: { _ in
+                                let next = block.mark == mark ? "class" : value
+                                Task { await model.markSession(block.key, next) }
+                            }
+                        ))
+                    }
+                }
+            }
+            if let courseId = block.courseId {
+                if isLocked {
+                    Section {
+                        Button {} label: {
+                            Label(isJa ? "教務データ（ロック中）" : "School course (Locked)", systemImage: "lock.fill")
                         }
-                    ))
+                        .disabled(true)
+                    }
+                } else {
+                    Section {
+                        if let editCourse {
+                            Button(isJa ? "講義を編集" : "Edit course", systemImage: "pencil") {
+                                editCourse(courseId)
+                            }
+                        }
+                        if let deleteCourse {
+                            Button(isJa ? "講義を削除" : "Delete course", systemImage: "trash", role: .destructive) {
+                                deleteCourse(courseId)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -72,8 +102,17 @@ private struct SessionMarks: ViewModifier {
 extension View {
     @ViewBuilder
     /// Core leaves `mark` empty on a block that takes none.
-    func sessionMarks(_ block: Occurrence) -> some View {
-        if block.mark != nil { modifier(SessionMarks(block: block)) } else { self }
+    func sessionMarks(
+        _ block: Occurrence,
+        isLocked: Bool = false,
+        editCourse: ((String) -> Void)? = nil,
+        deleteCourse: ((String) -> Void)? = nil
+    ) -> some View {
+        if block.mark != nil || block.courseId != nil {
+            modifier(SessionMarks(block: block, isLocked: isLocked, editCourse: editCourse, deleteCourse: deleteCourse))
+        } else {
+            self
+        }
     }
 }
 
@@ -82,7 +121,13 @@ extension TimetableScreen {
     /// deeper for an exam; a ring only for the class in progress; an exam or
     /// quiz tag above the title; a class that does not take place striped.
     func blockView(
-        _ block: Occurrence, height: CGFloat, narrow: Bool, openExam: @escaping (Occurrence) -> Void
+        _ block: Occurrence, height: CGFloat, narrow: Bool,
+        isLocked: Bool,
+        openExam: @escaping (Occurrence) -> Void,
+        editEvent: @escaping (Occurrence) -> Void,
+        deleteEvent: @escaping (Occurrence) -> Void,
+        editCourse: @escaping (String) -> Void,
+        deleteCourse: @escaping (String) -> Void
     ) -> some View {
         let planned = block.planned == true
         let cancelled = block.cancelled == true
@@ -152,6 +197,15 @@ extension TimetableScreen {
                 shape.stroke(Theme.mix(tint, 0.45, into: Theme.surface), lineWidth: 1.5)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if isLocked && !narrow {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle((cancelled ? Theme.muted : Theme.courseInk(tint)).opacity(0.55))
+                    .padding(4)
+                    .accessibilityHidden(true)
+            }
+        }
         .contentShape(shape)
         .padding(.horizontal, Theme.space1)
         return Group {
@@ -164,11 +218,18 @@ extension TimetableScreen {
                 NavigationLink(value: CourseRoute(id: id, zoom: block.key)) { content }
                     .buttonStyle(PressableStyle())
                     .courseZoomSource(block.key)
+            } else if block.kind == .event {
+                Button { editEvent(block) } label: { content }
+                    .buttonStyle(PressableStyle())
+                    .contextMenu {
+                        Button(t("courses.editWeeklyEvent"), systemImage: "pencil") { editEvent(block) }
+                        Button(t("courses.deleteEvent"), systemImage: "trash", role: .destructive) { deleteEvent(block) }
+                    }
             } else {
                 content
             }
         }
-        .sessionMarks(block)
+        .sessionMarks(block, isLocked: isLocked, editCourse: editCourse, deleteCourse: deleteCourse)
     }
 
     @ViewBuilder
