@@ -605,6 +605,18 @@ final class AppModel {
         return detail
     }
 
+    /// The class-days editor's preview: the course's class days as `draft`
+    /// would leave them, numbered, without writing (Core's `ClassDays`).
+    func classDays(_ courseId: String, draft: ClassDayDraft) async -> ClassDaysView? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+                .classDays(courseId: courseId, now: Self.timestamp(AppClock.now), draft: draft)
+            ]).value(),
+            case let .classDays(view)? = result.values.first
+        else { return nil }
+        return view
+    }
+
     func deadlineDisplay(at: String) async -> TaskDeadlineView? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [

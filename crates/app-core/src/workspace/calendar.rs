@@ -291,57 +291,65 @@ pub(super) fn set_lesson_marks(
 /// The most class dates a course keeps added: a quarter's worth twice over.
 const EXTRA_CLASSES: usize = 60;
 
-pub(super) fn add_class_date(
+/// Saves the class-days editor's draft in one write (slotledger `3eb157`).
+pub(super) fn edit_class_days(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
     school: &crate::schedule::SchoolReads,
     course_id: &str,
-    date: &str,
+    draft: &crate::schedule::ClassDayDraft,
 ) -> Result<(), DataError> {
-    if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
-        return Err("class date must be YYYY-MM-DD".into());
-    }
-    let span = crate::schedule::class_day_span(current, course_id)
-        .map_err(|error| DataError::from(error.to_string()))?;
-    if !span.is_some_and(|(from, to)| from.as_str() <= date && date <= to.as_str()) {
-        return Err(DataError::InvalidInput(
-            "the date is outside the course's quarters".into(),
-        ));
-    }
-    // A day already on the list is switched there instead.
-    let classes = crate::schedule::course_classes(current, school, course_id)
-        .map_err(|error| DataError::from(error.to_string()))?;
-    if classes.iter().any(|class| class.date == date) {
-        return Err(DataError::InvalidInput(
-            "the course already has a class that day".into(),
-        ));
-    }
+    let schedule = |error: crate::schedule::ScheduleError| DataError::from(error.to_string());
     let course = visible_row(current, "courses", course_id)
         .ok_or_else(|| "course was not found".to_string())?;
-    let mut dates: Vec<String> = crate::schedule::extra_class_dates(course)
-        .map(str::to_owned)
-        .collect();
-    dates.push(date.to_owned());
-    dates.sort();
-    dates.dedup();
-    if dates.len() > EXTRA_CLASSES {
-        return Err(DataError::InvalidInput("too many added class dates".into()));
+    if !draft.add.is_empty() || !draft.remove.is_empty() {
+        let span = crate::schedule::class_day_span(current, course_id).map_err(schedule)?;
+        let classes = crate::schedule::course_classes(current, school, course_id).map_err(schedule)?;
+        for date in &draft.add {
+            if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
+                return Err("class date must be YYYY-MM-DD".into());
+            }
+            if !span
+                .as_ref()
+                .is_some_and(|(from, to)| from.as_str() <= date.as_str() && date.as_str() <= to.as_str())
+            {
+                return Err(DataError::InvalidInput(
+                    "the date is outside the course's quarters".into(),
+                ));
+            }
+            // A day already on the list is switched, not added again.
+            if classes.iter().any(|class| &class.date == date) && !draft.remove.contains(date) {
+                return Err(DataError::InvalidInput(
+                    "the course already has a class that day".into(),
+                ));
+            }
+        }
+        let dates = crate::schedule::drafted_extra_dates(course, draft);
+        if dates.len() > EXTRA_CLASSES {
+            return Err(DataError::InvalidInput("too many added class dates".into()));
+        }
+        put_course_override(write, course, [("extraClasses", json!(dates))])?;
     }
-    put_course_override(write, course, [("extraClasses", json!(dates))])
-}
-
-pub(super) fn remove_class_date(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    course_id: &str,
-    date: &str,
-) -> Result<(), DataError> {
-    let course = visible_row(current, "courses", course_id)
-        .ok_or_else(|| "course was not found".to_string())?;
-    let dates: Vec<&str> = crate::schedule::extra_class_dates(course)
-        .filter(|extra| *extra != date)
-        .collect();
-    put_course_override(write, course, [("extraClasses", json!(dates))])
+    if draft.cancel.is_empty() && draft.hold.is_empty() {
+        return Ok(());
+    }
+    // Each mark is judged on the class days as the added dates leave them,
+    // so a draft can cancel a day it adds.
+    let dates_only = crate::schedule::ClassDayDraft {
+        add: draft.add.clone(),
+        remove: draft.remove.clone(),
+        ..Default::default()
+    };
+    let preview =
+        crate::schedule::with_class_draft(current, school, course_id, &dates_only).map_err(schedule)?;
+    for (keys, mark) in [(&draft.cancel, "cancelled"), (&draft.hold, "class")] {
+        for key in keys {
+            let row = crate::schedule::marked_session_override(&preview, school, key, mark)
+                .map_err(schedule)?;
+            super::save_exam_override(write, current, school, key, row)?;
+        }
+    }
+    Ok(())
 }
 
 fn lesson_marks(current: &Value, course_id: &str) -> Result<Vec<LessonAnchor>, DataError> {

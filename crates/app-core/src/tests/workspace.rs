@@ -1598,10 +1598,7 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
             .unwrap()
             .clone()
     };
-    // Class days (slotledger `3eb157`): a day without a class takes an
-    // added one, kept in the overlay beside the lessons; a day that already
-    // has a class, or one outside the course's quarters, is refused. The
-    // added day is cancelled and brought back like any class, and taken away.
+    // Class days (slotledger `3eb157`), edited as a draft and saved at once.
     use crate::schedule::ClassStatus;
     let classes = |snapshot: &ReadBack| {
         crate::schedule::course_classes(&snapshot.workspace, &snapshot.school, &course_id)
@@ -1623,46 +1620,61 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
         })
         .find(|date| status_on(&before, date).is_none())
         .unwrap();
-    let add = |date: &str| WorkspaceIntent::AddClassDate {
-        course_id: course_id.clone(),
-        date: date.into(),
+    // The editor previews a draft without writing it: an added day, the
+    // first class cancelled, and the added day cancelled too.
+    let extra = format!("{course_id}-extra-{free}");
+    let draft = crate::schedule::ClassDayDraft {
+        add: vec![free.clone()],
+        cancel: [first.keys.clone(), vec![extra]].concat(),
+        ..Default::default()
     };
-    let added = mutate(&service, add(&free));
-    let overrides = &course(&added, &course_id)["overrides"];
-    assert_eq!(overrides["extraClasses"], json!([free]));
-    assert_eq!(status_on(&added, &free), Some(ClassStatus::Added));
+    let now = chrono::DateTime::parse_from_rfc3339("2026-04-01T00:00:00+09:00").unwrap();
+    let preview = |snapshot: &ReadBack, draft: &crate::schedule::ClassDayDraft| {
+        crate::schedule::preview_class_days(
+            &snapshot.workspace,
+            &snapshot.school,
+            &course_id,
+            draft,
+            now,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let shown = preview(&before, &draft);
+    let status_in = |view: &crate::schedule::ClassDaysView, date: &str| {
+        view.classes
+            .iter()
+            .find(|class| class.date == date)
+            .map(|class| class.status)
+    };
+    assert_eq!(status_in(&shown, &free), Some(ClassStatus::Cancelled));
+    assert_eq!(status_in(&shown, &first.date), Some(ClassStatus::Cancelled));
+    assert_eq!(shown.held as usize, classes(&before).len() - 1);
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
+    // The last Monday ends the quarter, so Quick add has no day to offer.
+    assert_eq!(preview(&before, &Default::default()).quick_add, None);
+    // Saving writes the whole draft at once; Undo saves its inverse.
+    let save = |draft: crate::schedule::ClassDayDraft| WorkspaceIntent::EditClassDays {
+        course_id: course_id.clone(),
+        draft,
+    };
+    let saved = mutate(&service, save(draft.clone()));
+    assert_eq!(course(&saved, &course_id)["overrides"]["extraClasses"], json!([free]));
+    assert_eq!(status_on(&saved, &free), Some(ClassStatus::Cancelled));
+    assert_eq!(status_on(&saved, &first.date), Some(ClassStatus::Cancelled));
+    let undone = mutate(&service, save(draft.inverse()));
+    assert_eq!(status_on(&undone, &free), None);
+    assert_eq!(status_on(&undone, &first.date), Some(first.status));
+    // A day already on the list, or one outside the course's quarters, is
+    // not added.
+    let add = |date: &str| {
+        save(crate::schedule::ClassDayDraft {
+            add: vec![date.into()],
+            ..Default::default()
+        })
+    };
     assert!(service.apply(add(&first.date)).is_err());
     assert!(service.apply(add("2030-01-07")).is_err());
-    let keys = classes(&added)
-        .into_iter()
-        .find(|class| class.date == free)
-        .unwrap()
-        .keys;
-    let cancel = |cancelled| WorkspaceIntent::SetClassCancelled {
-        keys: keys.clone(),
-        cancelled,
-    };
-    let off = mutate(&service, cancel(true));
-    assert_eq!(status_on(&off, &free), Some(ClassStatus::Cancelled));
-    let on = mutate(&service, cancel(false));
-    assert_eq!(status_on(&on, &free), Some(ClassStatus::Added));
-    let gone = mutate(
-        &service,
-        WorkspaceIntent::RemoveClassDate {
-            course_id: course_id.clone(),
-            date: free.clone(),
-        },
-    );
-    assert_eq!(status_on(&gone, &free), None);
-    // A weekly class day toggles the same way, through the timetable's mark.
-    let weekly = |cancelled| WorkspaceIntent::SetClassCancelled {
-        keys: first.keys.clone(),
-        cancelled,
-    };
-    let off = mutate(&service, weekly(true));
-    assert_eq!(status_on(&off, &first.date), Some(ClassStatus::Cancelled));
-    let on = mutate(&service, weekly(false));
-    assert_eq!(status_on(&on, &first.date), Some(first.status));
 }
 
 #[test]

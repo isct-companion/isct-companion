@@ -31,10 +31,13 @@ pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
 mod lecture_list;
 mod lesson_plan;
-pub use lesson_plan::{ClassLesson, ClassStatus, LessonAnchor, LessonSource};
+pub use course_content::ClassDaysView;
+#[cfg(test)]
+pub(crate) use course_content::class_days as preview_class_days;
+pub use lesson_plan::{ClassDayDraft, ClassLesson, ClassStatus, LessonAnchor, LessonSource};
 pub(crate) use lesson_plan::{
-    class_day_span, course_classes, same_class as same_lesson_class,
-    stored_marks as stored_lesson_marks,
+    class_day_span, course_classes, drafted_extra_dates, same_class as same_lesson_class,
+    stored_marks as stored_lesson_marks, with_class_draft,
 };
 mod requests;
 mod school;
@@ -241,6 +244,14 @@ pub enum WorkspaceQuery {
     CourseContent {
         course_id: String,
         now: String,
+    },
+    /// A course's class days as `draft` would leave them, numbered: the
+    /// class-days editor's preview (slotledger `3eb157`).
+    ClassDays {
+        course_id: String,
+        now: String,
+        #[serde(default)]
+        draft: ClassDayDraft,
     },
     /// What a search inside one course's content finds.
     CourseSearch {
@@ -494,6 +505,7 @@ impl WorkspaceQuery {
             Self::Today { .. }
             | Self::TodayAgenda { .. }
             | Self::CourseContent { .. }
+            | Self::ClassDays { .. }
             | Self::CourseSearch { .. }
             | Self::Glance { .. } => &[
                 Courses,
@@ -642,6 +654,7 @@ pub enum WorkspaceQueryResult {
     CourseDetail(CourseDetail),
     AssignmentDetail(Option<AssignmentDetail>),
     CourseContent(Option<CourseContent>),
+    ClassDays(Option<ClassDaysView>),
     CourseSearch(Option<CourseSearch>),
     NewEventDraft(NewEventDraft),
     ExamAssociation(ExamAssociation),
@@ -807,6 +820,17 @@ pub fn query(
                 parse_timestamp(&now)?,
             )))
         }
+        WorkspaceQuery::ClassDays {
+            course_id,
+            now,
+            draft,
+        } => Ok(WorkspaceQueryResult::ClassDays(course_content::class_days(
+            workspace,
+            school,
+            &course_id,
+            &draft,
+            parse_timestamp(&now)?,
+        )?)),
         WorkspaceQuery::CourseSearch { course_id, query } => {
             Ok(WorkspaceQueryResult::CourseSearch(search::course_search(
                 workspace, &course_id, &query,
@@ -1203,6 +1227,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         course_content::LessonContent::decl(cfg),
         ClassLesson::decl(cfg),
         ClassStatus::decl(cfg),
+        ClassDayDraft::decl(cfg),
+        ClassDaysView::decl(cfg),
         LessonAnchor::decl(cfg),
         LessonSource::decl(cfg),
         course_content::LessonItem::decl(cfg),

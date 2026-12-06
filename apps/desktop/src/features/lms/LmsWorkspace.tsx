@@ -1101,7 +1101,8 @@ export function LmsWorkspaceBody({
           <LessonDatesDialog
             opened={aligning}
             onClose={() => setAligning(false)}
-            content={content}
+            courseId={course.id}
+            now={timelineNow}
             edits={edits}
             locale={locale}
           />

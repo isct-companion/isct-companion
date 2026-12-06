@@ -227,6 +227,146 @@ pub(crate) fn course_classes(
     Ok(merged)
 }
 
+/// Class-day changes the person is making but has not saved: the editor
+/// previews them (`WorkspaceQuery::ClassDays`) and saves them at once
+/// (`WorkspaceIntent::EditClassDays`). Undo saves the inverse.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ClassDayDraft {
+    /// Sessions (`ClassLesson.keys`) to cancel.
+    #[serde(default)]
+    pub cancel: Vec<String>,
+    /// Sessions to hold again.
+    #[serde(default)]
+    pub hold: Vec<String>,
+    /// Dates (`YYYY-MM-DD`) to add a class on.
+    #[serde(default)]
+    pub add: Vec<String>,
+    /// Added dates to take away.
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+impl ClassDayDraft {
+    /// What puts back what this draft changed.
+    pub fn inverse(&self) -> Self {
+        Self {
+            cancel: self.hold.clone(),
+            hold: self.cancel.clone(),
+            add: self.remove.clone(),
+            remove: self.add.clone(),
+        }
+    }
+}
+
+/// Workspace fields a class day never reads, left out of a preview's copy so
+/// previewing stays cheap.
+const UNREAD_BY_CLASS_DAYS: &[&str] = &[
+    "materials",
+    "lmsCourses",
+    "assignments",
+    "assignmentMarks",
+    "grades",
+    "recentSeen",
+];
+
+/// The course's added dates once `draft` adds and takes some away, sorted.
+pub(crate) fn drafted_extra_dates(course: &Value, draft: &ClassDayDraft) -> Vec<String> {
+    let mut dates: Vec<String> = super::extra_class_dates(course)
+        .filter(|date| !draft.remove.iter().any(|removed| removed == date))
+        .map(str::to_owned)
+        .chain(draft.add.iter().cloned())
+        .collect();
+    dates.sort();
+    dates.dedup();
+    dates
+}
+
+/// A copy of the workspace, without what class days never read, as it would
+/// be with `draft` saved: the added dates first, so a draft can cancel a
+/// date it adds, then each session's mark as the timetable sets it.
+pub(crate) fn with_class_draft(
+    workspace: &Value,
+    school: &SchoolReads,
+    course_id: &str,
+    draft: &ClassDayDraft,
+) -> Result<Value, ScheduleError> {
+    let mut preview: serde_json::Map<String, Value> = workspace
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(field, _)| !UNREAD_BY_CLASS_DAYS.contains(&field.as_str()))
+        .map(|(field, value)| (field.clone(), value.clone()))
+        .collect();
+    if let Some(course) = preview
+        .get_mut("courses")
+        .and_then(Value::as_array_mut)
+        .and_then(|courses| {
+            courses
+                .iter_mut()
+                .find(|row| visible(row) && text(row, "id") == Some(course_id))
+        })
+    {
+        let dates = drafted_extra_dates(course, draft);
+        if !course["overrides"].is_object() {
+            course["overrides"] = serde_json::json!({});
+        }
+        course["overrides"]["extraClasses"] = serde_json::json!(dates);
+    }
+    let mut preview = Value::Object(preview);
+    for (keys, mark) in [(&draft.cancel, "cancelled"), (&draft.hold, "class")] {
+        for key in keys {
+            let row = super::marked_session_override(&preview, school, key, mark)?;
+            let overrides = preview["scheduleOverrides"]
+                .as_array_mut()
+                .map(std::mem::take)
+                .unwrap_or_default();
+            let mut overrides: Vec<Value> = overrides
+                .into_iter()
+                .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key.as_str())))
+                .collect();
+            overrides.extend(row);
+            preview["scheduleOverrides"] = Value::Array(overrides);
+        }
+    }
+    Ok(preview)
+}
+
+/// Quick add: the first day after the course's last class day on which the
+/// course meets in a usual week, inside its quarters and not on the list yet.
+pub(crate) fn next_class_date(
+    workspace: &Value,
+    course_id: &str,
+    classes: &[ClassLesson],
+    span: Option<&(String, String)>,
+) -> Option<String> {
+    let course = array(workspace, "courses")
+        .iter()
+        .find(|row| visible(row) && text(row, "id") == Some(course_id))?;
+    let weekdays: Vec<u64> = course
+        .get("meetings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|meeting| meeting["days"].as_array())
+        .flatten()
+        .filter_map(Value::as_u64)
+        .collect();
+    let (_, to) = span?;
+    let to = NaiveDate::parse_from_str(to, "%Y-%m-%d").ok()?;
+    let last = NaiveDate::parse_from_str(&classes.last()?.date, "%Y-%m-%d").ok()?;
+    last.iter_days()
+        .skip(1)
+        .take_while(|day| *day <= to)
+        .find(|day| {
+            // Meetings number Monday 1 … Sunday 7.
+            weekdays.contains(&u64::from(day.weekday().number_from_monday()))
+                && !classes.iter().any(|class| class.date == day.to_string())
+        })
+        .map(|day| day.to_string())
+}
+
 /// The first and last day of the course's quarters (`YYYY-MM-DD`): where a
 /// class date can be added.
 pub(crate) fn class_day_span(

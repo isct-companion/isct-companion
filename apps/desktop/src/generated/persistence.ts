@@ -2204,6 +2204,47 @@ export type ClassLesson = {
 
 export type ClassStatus = "class" | "added" | "cancelled" | "closed";
 
+export type ClassDayDraft = {
+  /**
+   * Sessions (`ClassLesson.keys`) to cancel.
+   */
+  cancel: Array<string>;
+  /**
+   * Sessions to hold again.
+   */
+  hold: Array<string>;
+  /**
+   * Dates (`YYYY-MM-DD`) to add a class on.
+   */
+  add: Array<string>;
+  /**
+   * Added dates to take away.
+   */
+  remove: Array<string>;
+};
+
+export type ClassDaysView = {
+  classes: Array<ClassLesson>;
+  /**
+   * Quick add's day: the next day the course meets after its last class
+   * day, inside its quarters; none past the last one.
+   */
+  quickAdd: string | null;
+  /**
+   * Where Add can pick a day: the course's quarters.
+   */
+  classFrom: string | null;
+  classTo: string | null;
+  /**
+   * How many lessons the course numbers, in a course that numbers them.
+   */
+  lessons: number | null;
+  /**
+   * How many class days take place.
+   */
+  held: number;
+};
+
 export type LessonAnchor = {
   /**
    * The class's start (RFC 3339), as `ClassLesson.occurrence` gives it.
@@ -2725,6 +2766,7 @@ export type WorkspaceQuery =
   | { kind: "assignmentBoard"; now: string; term: string | null }
   | { kind: "courseDetail"; courseId: string; now: string }
   | { kind: "courseContent"; courseId: string; now: string }
+  | { kind: "classDays"; courseId: string; now: string; draft: ClassDayDraft }
   | { kind: "courseSearch"; courseId: string; query: string }
   | { kind: "deadlineDisplay"; at: string; now: string }
   | { kind: "assignmentDetail"; assignmentId: string }
@@ -2793,6 +2835,7 @@ export type WorkspaceQueryResult =
   | { kind: "courseDetail"; value: CourseDetail }
   | { kind: "assignmentDetail"; value: AssignmentDetail | null }
   | { kind: "courseContent"; value: CourseContent | null }
+  | { kind: "classDays"; value: ClassDaysView | null }
   | { kind: "courseSearch"; value: CourseSearch | null }
   | { kind: "newEventDraft"; value: NewEventDraft }
   | { kind: "examAssociation"; value: ExamAssociation }
@@ -2920,9 +2963,7 @@ export type WorkspaceIntent =
     }
   | { kind: "removeLessonMark"; courseId: string; occurrence: string }
   | { kind: "setLessonMarks"; courseId: string; marks: Array<LessonAnchor> }
-  | { kind: "setClassCancelled"; keys: Array<string>; cancelled: boolean }
-  | { kind: "addClassDate"; courseId: string; date: string }
-  | { kind: "removeClassDate"; courseId: string; date: string }
+  | { kind: "editClassDays"; courseId: string; draft: ClassDayDraft }
   | { kind: "markTimetableReviewed" }
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }

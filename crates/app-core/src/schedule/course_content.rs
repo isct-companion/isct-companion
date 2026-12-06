@@ -11,8 +11,8 @@ use ts_rs::TS;
 
 use super::course_detail::lms_record;
 use super::lesson_plan::{
-    align, class_at, course_classes, stored_marks, ClassLesson, LessonAnchor, LessonSource,
-    RailLesson,
+    align, class_at, course_classes, next_class_date, stored_marks, with_class_draft,
+    ClassDayDraft, ClassLesson, LessonAnchor, LessonSource, RailLesson,
 };
 use super::lms_html::{
     image_only, lesson_summary, mark_schedule, preferred_language, project_html, schedule_dates,
@@ -460,26 +460,79 @@ pub(super) fn course_layout<'a>(workspace: &'a Value, course_id: &str) -> Option
     })
 }
 
-pub(crate) fn course_content(
+/// The class-days editor's view (slotledger `3eb157`): the course's class
+/// days as they would be with the draft saved, numbered.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ClassDaysView {
+    pub classes: Vec<ClassLesson>,
+    /// Quick add's day: the next day the course meets after its last class
+    /// day, inside its quarters; none past the last one.
+    pub quick_add: Option<String>,
+    /// Where Add can pick a day: the course's quarters.
+    pub class_from: Option<String>,
+    pub class_to: Option<String>,
+    /// How many lessons the course numbers, in a course that numbers them.
+    pub lessons: Option<u32>,
+    /// How many class days take place.
+    pub held: u32,
+}
+
+/// The class days `draft` would leave, numbered, without writing anything:
+/// what the editor shows while the person changes days before saving.
+pub(crate) fn class_days(
     workspace: &Value,
     school: &SchoolReads,
     course_id: &str,
+    draft: &ClassDayDraft,
     now: DateTime<FixedOffset>,
-) -> Option<CourseContent> {
-    let CourseLayout {
+) -> Result<Option<ClassDaysView>, super::ScheduleError> {
+    let Some(CourseLayout {
         course,
-        mut lessons,
-        material_reader_html,
-        other_assignment_ids,
+        lessons,
         lesson_course,
-    } = course_layout(workspace, course_id)?;
-    // The rail: numbered lessons in a lesson course, else every section.
+        ..
+    }) = course_layout(workspace, course_id)
+    else {
+        return Ok(None);
+    };
+    let preview = with_class_draft(workspace, school, course_id, draft)?;
+    let (rail, plan) = rail_and_plan(&lessons, lesson_course);
+    let classes = align(
+        &course_classes(&preview, school, course_id)?,
+        &rail,
+        &stored_marks(course),
+        &plan,
+        lesson_course,
+        now,
+    );
+    let span = super::class_day_span(workspace, course_id)?;
+    Ok(Some(ClassDaysView {
+        quick_add: next_class_date(&preview, course_id, &classes, span.as_ref()),
+        held: classes
+            .iter()
+            .filter(|class| class.status.takes_place())
+            .count() as u32,
+        lessons: lesson_course.then_some(rail.len() as u32),
+        class_from: span.as_ref().map(|(from, _)| from.clone()),
+        class_to: span.map(|(_, to)| to),
+        classes,
+    }))
+}
+
+/// The lesson rail (numbered lessons in a lesson course, else every
+/// section) and the dates the course's 授業計画 tables give its numbered
+/// lessons (rail index, month, day).
+fn rail_and_plan(
+    lessons: &[LessonContent],
+    lesson_course: bool,
+) -> (Vec<RailLesson<'_>>, Vec<(usize, u32, u32)>) {
     let rail: Vec<&LessonContent> = lessons
         .iter()
         .filter(|lesson| !lesson_course || lesson.number.is_some())
         .collect();
-    // Dates the course's 授業計画 tables give its numbered lessons.
-    let plan: Vec<(usize, u32, u32)> = if lesson_course {
+    let plan = if lesson_course {
         lessons
             .iter()
             .flat_map(|lesson| {
@@ -503,18 +556,40 @@ pub(crate) fn course_content(
     } else {
         Vec::new()
     };
-    let marks = stored_marks(course);
-    // The class times only place lessons; content reads without them, so a
-    // timetable Core cannot resolve leaves the page without classes.
-    let class_times = course_classes(workspace, school, course_id).unwrap_or_default();
-    let span = super::class_day_span(workspace, course_id).ok().flatten();
-    let rail_lessons: Vec<RailLesson> = rail
-        .iter()
+    let rail = rail
+        .into_iter()
         .map(|lesson| RailLesson {
             section_id: lesson.section_id,
             label: &lesson.label,
         })
         .collect();
+    (rail, plan)
+}
+
+pub(crate) fn course_content(
+    workspace: &Value,
+    school: &SchoolReads,
+    course_id: &str,
+    now: DateTime<FixedOffset>,
+) -> Option<CourseContent> {
+    let CourseLayout {
+        course,
+        mut lessons,
+        material_reader_html,
+        other_assignment_ids,
+        lesson_course,
+    } = course_layout(workspace, course_id)?;
+    // The rail: numbered lessons in a lesson course, else every section.
+    let rail: Vec<&LessonContent> = lessons
+        .iter()
+        .filter(|lesson| !lesson_course || lesson.number.is_some())
+        .collect();
+    let (rail_lessons, plan) = rail_and_plan(&lessons, lesson_course);
+    let marks = stored_marks(course);
+    // The class times only place lessons; content reads without them, so a
+    // timetable Core cannot resolve leaves the page without classes.
+    let class_times = course_classes(workspace, school, course_id).unwrap_or_default();
+    let span = super::class_day_span(workspace, course_id).ok().flatten();
     let classes = align(
         &class_times,
         &rail_lessons,

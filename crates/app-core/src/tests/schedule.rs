@@ -3666,6 +3666,20 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
     assert_eq!(view.classes[0].occurrence, "2026-04-13T08:50:00+09:00");
     assert!(view.classes[5].held && !view.classes[7].held);
     assert_eq!(view.class_from.as_deref(), Some("2026-04-07"));
+    // The editor's view counts the days that take place against the
+    // course's lessons, and Quick add offers the first exam-week Monday:
+    // the next day the course meets after its last class day.
+    let editor = crate::schedule::preview_class_days(
+        &data,
+        &SchoolReads::fixture(&data),
+        "course",
+        &Default::default(),
+        now,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!((editor.held, editor.lessons), (6, Some(8)));
+    assert_eq!(editor.quick_add.as_deref(), Some("2026-06-01"));
     assert_eq!(view.class_at.as_deref(), Some("2026-05-25T08:50:00+09:00"));
     assert_eq!(view.current_section, Some(6));
     assert!(view.marks.is_empty());

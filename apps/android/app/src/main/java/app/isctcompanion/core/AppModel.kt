@@ -557,6 +557,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun courseContent(id: String): CourseContent? =
         (answer(WorkspaceQuery.CourseContent(id, Format.timestamp(Instant.now())), "courseContent/$id") as? WorkspaceQueryResult.CourseContent)?.v1
 
+    /** The class-days editor's preview: the course's class days as `draft`
+     * would leave them, numbered, without writing (Core's `ClassDays`). */
+    suspend fun classDays(courseId: String, draft: ClassDayDraft): ClassDaysView? =
+        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(Instant.now()), draft)) as? WorkspaceQueryResult.ClassDays)?.v1
+
     /** One assignment with its LMS text and files, for the in-app page. */
     suspend fun assignmentDetail(id: String): AssignmentDetail? =
         (answer(WorkspaceQuery.AssignmentDetail(id), "assignmentDetail/$id") as? WorkspaceQueryResult.AssignmentDetail)?.v1

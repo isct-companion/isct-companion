@@ -469,17 +469,28 @@
 
 /* ---------- Lesson dates: which lesson each class is ---------- */
 .lessonDatesIntro { margin: 0 0 var(--space-6); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
-/* One row per class day: the day (click to cancel or hold it), then an
-   aside: remove an added day, or reset a lesson the person set. */
-.lessonDates { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; }
-.lessonDates > li { display: contents; }
-.lessonDatesDay { display: grid; grid-template-columns: minmax(9em, auto) minmax(0, 1fr) auto; align-items: center; gap: var(--space-6); width: 100%; padding: var(--space-3) var(--space-5); border: 0; border-radius: var(--radius-control); background: none; color: inherit; text-align: start; }
-.lessonDatesDay:hover { background: var(--accent-soft); }
-.lessonDates > li.off .lessonDatesWhen, .lessonDates > li.off .lessonDatesLesson { color: var(--muted); text-decoration: line-through; }
-.lessonDatesLesson { font-weight: 600; }
-.lessonDatesState { color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); white-space: nowrap; }
-.lessonDatesAside { display: inline-flex; align-items: center; padding: var(--space-2); border: 0; border-radius: var(--radius-control); background: none; color: var(--accent); font-size: calc(var(--type-note-size) * var(--text)); white-space: nowrap; }
-.lessonDatesAdd { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-7); }
+/* Class days as chips, lettered and bordered as the filter chips (.uiChip):
+   the day over its lesson. A cancelled or closed day is struck through, an
+   added day takes the accent and a remove button, an unsaved change the ink
+   border. */
+.lessonDates { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.classDayChips { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.classDayChip { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius-chip); background: var(--surface); }
+.classDayChip:hover { border-color: var(--line-strong); }
+.classDayChip.added { border-color: var(--accent); background: var(--accent-soft); }
+.classDayChip.edited { border-color: var(--ink); }
+.classDayChipMain { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-chip); background: none; color: var(--ink); text-align: start; }
+.classDayChipDate { font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; color: var(--muted); }
+.classDayChipLesson { font-size: calc(var(--type-block-size) * var(--text)); font-weight: var(--type-block-weight); }
+.classDayChip.off .classDayChipMain { color: var(--muted); }
+.classDayChip.off .classDayChipDate, .classDayChip.off .classDayChipLesson { text-decoration: line-through; }
+.classDayChipRemove { display: inline-flex; align-items: center; padding: 0 var(--space-3) 0 0; border: 0; background: none; color: var(--accent); }
+.lessonDatesWarning { margin: var(--space-5) 0 0; color: var(--warn); font-size: calc(var(--type-note-size) * var(--text)); }
+.lessonDatesAdd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-7); }
+.lessonDatesActions { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-7); }
+.lessonDatesStep { display: inline-flex; align-items: center; padding: var(--space-3); border: 0; border-radius: var(--radius-control); background: none; color: var(--ink); }
+.lessonDatesStep:disabled { color: var(--muted); }
+.lessonDatesSpacer { flex: 1; }
 .lessonDates.picking { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .lessonDates.picking > li { display: block; }
 .lessonDatesWhen { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }

@@ -7,12 +7,15 @@ import {
   UiInput,
   cx,
 } from "../../components/ui";
-import { CalendarDays, X } from "lucide-react";
+import { CalendarDays, Redo2, Undo2, X } from "lucide-react";
 import type {
+  ClassDayDraft,
+  ClassDaysView,
   ClassLesson,
   ClassStatus,
   CourseContent,
 } from "../../generated/persistence";
+import { useScheduleQuery } from "../../platform/core-query";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
@@ -84,12 +87,6 @@ export function lessonEdits(
       undoMarks,
     );
   };
-  const cancelled = (day: ClassLesson, cancelled: boolean) =>
-    ({ kind: "setClassCancelled", keys: day.keys, cancelled }) as const;
-  const added = (date: string) =>
-    ({ kind: "addClassDate", courseId, date }) as const;
-  const removed = (date: string) =>
-    ({ kind: "removeClassDate", courseId, date }) as const;
   return {
     set,
     reset: (occurrence: string) =>
@@ -98,28 +95,12 @@ export function lessonEdits(
         t("lessonDates.markRemoved", { date: classDay(occurrence, locale) }),
         undoMarks,
       ),
-    /** A class day that takes place is cancelled; any other is held. */
-    toggle: (day: ClassLesson) => {
-      const cancel = takesPlace(day.status);
+    /** Saves the class-days draft at once; Undo saves its inverse. */
+    saveDays: (draft: ClassDayDraft) =>
       edit(
-        cancelled(day, cancel),
-        t(cancel ? "lessonDates.cancelledOn" : "lessonDates.heldOn", {
-          date: classDay(day.occurrence, locale),
-        }),
-        cancelled(day, !cancel),
-      );
-    },
-    add: (date: string) =>
-      edit(
-        added(date),
-        t("lessonDates.addedOn", { date: dateDay(date, locale) }),
-        removed(date),
-      ),
-    remove: (date: string) =>
-      edit(
-        removed(date),
-        t("lessonDates.removedOn", { date: dateDay(date, locale) }),
-        added(date),
+        { kind: "editClassDays", courseId, draft },
+        t("lessonDates.saved"),
+        { kind: "editClassDays", courseId, draft: inverseDraft(draft) },
       ),
   };
 }
@@ -141,112 +122,247 @@ function statusText(day: ClassLesson) {
   }
 }
 
-/** The course's class days over its quarters (slotledger `3eb157`): click
- * one to cancel it or hold it again, add a day the course meets, and the
- * lessons follow the classes that take place. */
+const EMPTY_DRAFT: ClassDayDraft = { cancel: [], hold: [], add: [], remove: [] };
+
+/** Core's `ClassDayDraft::inverse`: what puts back what a draft changed. */
+const inverseDraft = (draft: ClassDayDraft): ClassDayDraft => ({
+  cancel: draft.hold,
+  hold: draft.cancel,
+  add: draft.remove,
+  remove: draft.add,
+});
+
+const isEmptyDraft = (draft: ClassDayDraft) =>
+  !draft.cancel.length &&
+  !draft.hold.length &&
+  !draft.add.length &&
+  !draft.remove.length;
+
+const without = (list: string[], drop: string[]) =>
+  list.filter((item) => !drop.includes(item));
+
+/** The draft once `day` is switched: a day that takes place is cancelled,
+ * any other held; switching it back to how it was saved drops the change. */
+function toggled(
+  draft: ClassDayDraft,
+  day: ClassLesson,
+  saved: ClassDaysView | undefined,
+): ClassDayDraft {
+  const cancel = without(draft.cancel, day.keys);
+  const hold = without(draft.hold, day.keys);
+  const before = saved?.classes.find((c) => c.occurrence === day.occurrence);
+  const ranBefore = before ? takesPlace(before.status) : true;
+  const runs = !takesPlace(day.status);
+  if (runs === ranBefore) return { ...draft, cancel, hold };
+  return runs
+    ? { ...draft, cancel, hold: [...hold, ...day.keys] }
+    : { ...draft, cancel: [...cancel, ...day.keys], hold };
+}
+
+/** The draft with an added day taken away again. */
+function removed(draft: ClassDayDraft, day: ClassLesson): ClassDayDraft {
+  const rest = {
+    ...draft,
+    cancel: without(draft.cancel, day.keys),
+    hold: without(draft.hold, day.keys),
+  };
+  return draft.add.includes(day.date)
+    ? { ...rest, add: without(draft.add, [day.date]) }
+    : { ...rest, remove: [...draft.remove, day.date] };
+}
+
+function added(draft: ClassDayDraft, date: string): ClassDayDraft {
+  return draft.remove.includes(date)
+    ? { ...draft, remove: without(draft.remove, [date]) }
+    : { ...draft, add: [...draft.add, date] };
+}
+
+/** The course's class days as chips (slotledger `3eb157`): click one to
+ * cancel it or hold it again, add a day (or Quick add the next one), undo or
+ * redo a step, and Save writes it all at once. Core previews the draft, so
+ * the lessons follow the days that take place before anything is saved. */
 export function LessonDatesDialog({
   opened,
   onClose,
-  content,
+  courseId,
+  now,
   edits,
   locale,
 }: {
   opened: boolean;
   onClose: () => void;
-  content: CourseContent;
+  courseId: string;
+  now: string;
   edits: Edits;
   locale: string;
 }) {
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [undo, setUndo] = useState<ClassDayDraft | null>(null);
+  const [redo, setRedo] = useState<ClassDayDraft | null>(null);
   const [date, setDate] = useState("");
-  const taken = new Set(content.classes.map((day) => day.date));
+  const saved = useScheduleQuery<ClassDaysView | null>(
+    { kind: "classDays", courseId, now, draft: EMPTY_DRAFT },
+    opened,
+  ).value;
+  const view =
+    useScheduleQuery<ClassDaysView | null>(
+      { kind: "classDays", courseId, now, draft },
+      opened,
+    ).value ?? saved;
+  const change = (next: ClassDayDraft) => {
+    setUndo(draft);
+    setRedo(null);
+    setDraft(next);
+  };
+  const close = () => {
+    setDraft(EMPTY_DRAFT);
+    setUndo(null);
+    setRedo(null);
+    setDate("");
+    onClose();
+  };
+  const classes = view?.classes ?? [];
+  const taken = new Set(classes.map((day) => day.date));
+  const savedStatus = new Map(
+    (saved?.classes ?? []).map((day) => [day.occurrence, day.status]),
+  );
+  const tooMany = view?.lessons != null && view.held > view.lessons;
   return (
-    <Modal opened={opened} onClose={onClose} title={t("lessonDates.title")}>
+    <Modal opened={opened} onClose={close} title={t("lessonDates.title")}>
       <p className="lessonDatesIntro">{t("lessonDates.intro")}</p>
-      {content.classes.length === 0 ? (
+      {view && classes.length === 0 ? (
         <EmptyState icon={CalendarDays} compact>
           {t("lessonDates.empty")}
         </EmptyState>
       ) : (
-        <ol className="lessonDates">
-          {content.classes.map((day) => {
+        <ul className="classDayChips">
+          {classes.map((day) => {
             const runs = takesPlace(day.status);
+            const edited = savedStatus.get(day.occurrence) !== day.status;
             return (
               <li
                 key={day.occurrence}
                 className={cx(
-                  day.held && "held",
-                  day.occurrence === content.classAt && "now",
+                  "classDayChip",
                   !runs && "off",
+                  day.status === "added" && "added",
+                  edited && "edited",
                 )}
               >
                 <UiButton
                   type="button"
-                  className="lessonDatesDay"
+                  className="classDayChipMain"
                   aria-pressed={runs}
                   title={t(
                     runs ? "lessonDates.markCancelled" : "lessonDates.markHeld",
                   )}
-                  onClick={() => edits.toggle(day)}
+                  onClick={() => change(toggled(draft, day, saved ?? undefined))}
                 >
-                  <span className="lessonDatesWhen">
-                    {classDay(day.occurrence, locale)}
-                    <small>
-                      {day.startTime}–{day.endTime}
-                    </small>
+                  <span className="classDayChipDate">
+                    {formatJst(day.occurrence, locale, {
+                      date: true,
+                      weekday: "short",
+                    })}
                   </span>
-                  <span className="lessonDatesLesson">
-                    {day.label ? lessonName(day.label) : ""}
+                  <span className="classDayChipLesson">
+                    {day.label ? lessonName(day.label) : statusText(day)}
                   </span>
-                  <span className="lessonDatesState">{statusText(day)}</span>
                 </UiButton>
-                {day.status === "added" ? (
+                {day.status === "added" && (
                   <UiButton
                     type="button"
-                    className="lessonDatesAside"
+                    className="classDayChipRemove"
                     aria-label={t("lessonDates.removeDate", {
                       date: dateDay(day.date, locale),
                     })}
-                    onClick={() => edits.remove(day.date)}
+                    onClick={() => change(removed(draft, day))}
                   >
-                    <X size={14} aria-hidden />
+                    <X size={12} aria-hidden />
                   </UiButton>
-                ) : day.source === "marked" ? (
-                  <UiButton
-                    type="button"
-                    className="lessonDatesAside"
-                    onClick={() => edits.reset(day.occurrence)}
-                  >
-                    {t("lessonDates.reset")}
-                  </UiButton>
-                ) : (
-                  <span />
                 )}
               </li>
             );
           })}
-        </ol>
+        </ul>
       )}
-      <form
-        className="lessonDatesAdd"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!date || taken.has(date)) return;
-          edits.add(date);
-          setDate("");
-        }}
-      >
+      {tooMany && (
+        <p className="lessonDatesWarning" role="status">
+          {t("lessonDates.tooMany", { held: view.held, lessons: view.lessons })}
+        </p>
+      )}
+      <div className="lessonDatesAdd">
         <UiInput
           type="date"
           aria-label={t("lessonDates.addDate")}
-          min={content.classFrom ?? undefined}
-          max={content.classTo ?? undefined}
+          min={view?.classFrom ?? undefined}
+          max={view?.classTo ?? undefined}
           value={date}
           onChange={(event) => setDate(event.target.value)}
         />
-        <Button type="submit" disabled={!date || taken.has(date)}>
+        <Button
+          variant="subtle"
+          disabled={!date || taken.has(date)}
+          onClick={() => {
+            change(added(draft, date));
+            setDate("");
+          }}
+        >
           {t("lessonDates.addDate")}
         </Button>
-      </form>
+        {view?.quickAdd && (
+          <Button
+            variant="subtle"
+            onClick={() => change(added(draft, view.quickAdd!))}
+          >
+            {t("lessonDates.quickAdd", {
+              date: dateDay(view.quickAdd, locale),
+            })}
+          </Button>
+        )}
+      </div>
+      <div className="lessonDatesActions">
+        <UiButton
+          type="button"
+          className="lessonDatesStep"
+          aria-label={t("common.undo")}
+          disabled={!undo}
+          onClick={() => {
+            if (!undo) return;
+            setRedo(draft);
+            setDraft(undo);
+            setUndo(null);
+          }}
+        >
+          <Undo2 size={16} aria-hidden />
+        </UiButton>
+        <UiButton
+          type="button"
+          className="lessonDatesStep"
+          aria-label={t("lessonDates.redo")}
+          disabled={!redo}
+          onClick={() => {
+            if (!redo) return;
+            setUndo(draft);
+            setDraft(redo);
+            setRedo(null);
+          }}
+        >
+          <Redo2 size={16} aria-hidden />
+        </UiButton>
+        <span className="lessonDatesSpacer" />
+        <Button variant="subtle" onClick={close}>
+          {t("common.cancel")}
+        </Button>
+        <Button
+          disabled={isEmptyDraft(draft)}
+          onClick={() => {
+            edits.saveDays(draft);
+            close();
+          }}
+        >
+          {t("common.save")}
+        </Button>
+      </div>
     </Modal>
   );
 }

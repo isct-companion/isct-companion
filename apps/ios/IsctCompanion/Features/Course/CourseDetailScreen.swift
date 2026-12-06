@@ -99,7 +99,7 @@ struct CourseDetailScreen: View {
         .sensoryFeedback(.success, trigger: marks)
         .sheet(isPresented: $aligning) {
             if let content {
-                LessonDatesSheet(content: content, edit: edit)
+                LessonDatesSheet(courseId: content.courseId, edit: edit)
             }
         }
         .sheet(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })) {

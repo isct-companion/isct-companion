@@ -205,7 +205,7 @@ fun CourseDetailScreen(courseId: String) {
             }
         }
     }
-    if (aligning) content?.let { LessonDatesSheet(it, edit) { aligning = false } }
+    if (aligning) LessonDatesSheet(courseId, edit) { aligning = false }
 }
 
 /** The lesson chips and the pages under them, one lesson per page; Core

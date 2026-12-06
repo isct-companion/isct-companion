@@ -20,7 +20,7 @@ pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
-use crate::schedule::{ClassGroup, LessonAnchor, Preference, RecentKind};
+use crate::schedule::{ClassDayDraft, ClassGroup, LessonAnchor, Preference, RecentKind};
 use crate::study_profile::StudyEnrollment;
 use crate::workspace_changes::{self, WorkspaceChange};
 use serde::{Deserialize, Serialize};
@@ -277,22 +277,12 @@ pub enum WorkspaceIntent {
         course_id: String,
         marks: Vec<LessonAnchor>,
     },
-    /// Cancels the sessions of one class day (`ClassLesson.keys`), or makes
-    /// them take place, as the timetable's 休講 mark does (slotledger
-    /// `3eb157`). Undo sends the opposite.
-    SetClassCancelled {
-        keys: Vec<String>,
-        cancelled: bool,
-    },
-    /// Adds a class on a day of the course's quarters that has none, at the
-    /// course's usual time; `RemoveClassDate` takes it back.
-    AddClassDate {
+    /// Saves the class-days editor's draft at once (slotledger `3eb157`):
+    /// added dates, then each session cancelled or held as the timetable's
+    /// 休講 mark does. Undo saves `ClassDayDraft::inverse`.
+    EditClassDays {
         course_id: String,
-        date: String,
-    },
-    RemoveClassDate {
-        course_id: String,
-        date: String,
+        draft: ClassDayDraft,
     },
     MarkTimetableReviewed,
     /// Opening an item of Today's recent list: it stops being new until it
@@ -424,9 +414,7 @@ impl WorkspaceIntent {
             Self::EditExam { .. }
             | Self::MarkSession { .. }
             | Self::UndoMarkSession { .. }
-            | Self::SetClassCancelled { .. }
-            | Self::AddClassDate { .. }
-            | Self::RemoveClassDate { .. }
+            | Self::EditClassDays { .. }
             | Self::LinkExam { .. }
             | Self::RemoveExam { .. } => &[
                 Courses,
@@ -820,19 +808,8 @@ fn apply_intent(
         WorkspaceIntent::SetLessonMarks { course_id, marks } => {
             set_lesson_marks(write, current, &course_id, marks)
         }
-        WorkspaceIntent::SetClassCancelled { keys, cancelled } => {
-            let mark = if cancelled { "cancelled" } else { "class" };
-            for key in keys {
-                let row = crate::schedule::marked_session_override(current, school, &key, mark)?;
-                save_exam_override(write, current, school, &key, row)?;
-            }
-            Ok(())
-        }
-        WorkspaceIntent::AddClassDate { course_id, date } => {
-            add_class_date(write, current, school, &course_id, &date)
-        }
-        WorkspaceIntent::RemoveClassDate { course_id, date } => {
-            remove_class_date(write, current, &course_id, &date)
+        WorkspaceIntent::EditClassDays { course_id, draft } => {
+            edit_class_days(write, current, school, &course_id, &draft)
         }
         WorkspaceIntent::MarkTimetableReviewed => {
             let mut status = current
