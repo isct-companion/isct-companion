@@ -15,23 +15,16 @@ use crate::{coded, shell, CommandError};
 
 use app_core::{
     campus_wifi::{
-        self, apple, Network, Outcome as CampusWifiOutcome, Step as CampusWifiStep, SSID,
+        self, apple, Network, Outcome as CampusWifiOutcome, Step as CampusWifiStep, PASSPHRASE,
+        SSID,
     },
     school_auth::SchoolAuthService,
 };
 use objc2_core_wlan::CWWiFiClient;
 use serde::Serialize;
-use std::{
-    net::Ipv4Addr,
-    process::Command,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{net::Ipv4Addr, process::Command, sync::Arc};
 use tauri::{AppHandle, Manager};
 
-/// Published on https://www.noc.cii.isct.ac.jp/wireless/st-guide/, as is the
-/// client range below.
-const PASSPHRASE: &str = "STWireless";
 /// What the Wi-Fi interface is on right now, checked when the page opens.
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -130,16 +123,7 @@ async fn sign_in(
             tauri::async_runtime::spawn_blocking(move || join(&name))
                 .await
                 .map_err(shell)??;
-            let started = Instant::now();
-            loop {
-                if let Network::Portal(address) = apple::network(&interface) {
-                    break address;
-                }
-                if started.elapsed() > Duration::from_secs(30) {
-                    return Err(format!("{SSID} did not assign an address.").into());
-                }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
+            apple::wait_for_portal(&interface).await.map_err(coded)?
         }
     };
     campus_wifi::sign_in(&client(&interface, address)?, &credentials, step)

@@ -38,6 +38,9 @@ impl Network {
 }
 
 pub const SSID: &str = "ScienceTokyo";
+/// Published on https://www.noc.cii.isct.ac.jp/wireless/st-guide/, as is the
+/// client range in `campus_network`.
+pub const PASSPHRASE: &str = "STWireless";
 const PROBE: &str = "http://captive.apple.com/hotspot-detect.html";
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -67,6 +70,8 @@ pub enum WifiError {
     Page,
     #[error("The portal answered but the network is still closed.")]
     StillClosed,
+    #[error("ScienceTokyo did not assign an address.")]
+    NoAddress,
     #[error(transparent)]
     Credentials(#[from] SchoolAuthError),
     #[error("Could not load the campus Wi-Fi account.")]
@@ -76,7 +81,7 @@ pub enum WifiError {
 impl Coded for WifiError {
     fn code(&self) -> ErrorCode {
         match self {
-            Self::Network | Self::StillClosed => ErrorCode::Network,
+            Self::Network | Self::StillClosed | Self::NoAddress => ErrorCode::Network,
             Self::Page => ErrorCode::SchoolSiteChanged,
             Self::Credentials(error) => error.code(),
             Self::Worker => ErrorCode::Internal,

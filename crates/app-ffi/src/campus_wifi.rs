@@ -21,6 +21,29 @@ pub trait NativeWifiHttp: Send + Sync {
     async fn request(&self, url: String, form: Option<String>) -> Result<WifiReply, SdkError>;
 }
 
+/// iOS joins ScienceTokyo (NEHotspotConfiguration) and answers with the Wi-Fi
+/// interface it then uses.
+#[uniffi::export(rust, foreign)]
+#[async_trait::async_trait]
+pub trait NativeWifiJoin: Send + Sync {
+    async fn join(&self, ssid: String, passphrase: String) -> Result<String, SdkError>;
+}
+
+/// The network Android suggests to the system, which joins it in range.
+#[derive(uniffi::Record)]
+pub struct CampusWifiNetwork {
+    pub ssid: String,
+    pub passphrase: String,
+}
+
+#[uniffi::export]
+pub fn campus_wifi_network() -> CampusWifiNetwork {
+    CampusWifiNetwork {
+        ssid: app_core::campus_wifi::SSID.into(),
+        passphrase: app_core::campus_wifi::PASSPHRASE.into(),
+    }
+}
+
 #[cfg(target_os = "android")]
 struct AndroidHttp(Arc<dyn NativeWifiHttp>);
 
@@ -36,12 +59,16 @@ impl WifiHttp for AndroidHttp {
 
 #[cfg(any(target_os = "ios", target_os = "macos", target_os = "android"))]
 impl Session {
-    fn wifi_login<H, F>(&self, network: Network, transport: F) -> Result<Arc<Operation>, SdkError>
+    /// `wifi` answers with the network the phone is on, joining first where
+    /// the platform does, and the transport over it.
+    fn wifi_login<H, F, Fut>(&self, wifi: Fut) -> Result<Arc<Operation>, SdkError>
     where
         H: WifiHttp + Send + 'static,
         F: FnOnce(std::net::Ipv4Addr) -> Result<H, WifiError> + Send + 'static,
+        Fut: std::future::Future<Output = Result<(Network, F), SdkError>> + Send + 'static,
     {
         self.start(false, move |inner, _| async move {
+            let (network, transport) = wifi.await?;
             let key = match network {
                 Network::Other => "tools.campusWifi.joinInSettings",
                 Network::ScienceTokyoX => "tools.campusWifi.scienceTokyoXNoSignIn",
@@ -81,22 +108,37 @@ impl Session {
 
 #[uniffi::export]
 impl Session {
-    /// Network.framework supplies the phone's physical Wi-Fi interface.
+    /// Network.framework supplies the phone's physical Wi-Fi interface; `join`
+    /// brings the phone onto ScienceTokyo when it is on neither campus network.
     pub fn campus_wifi_on_interface(
         &self,
         interface: Option<String>,
+        join: Arc<dyn NativeWifiJoin>,
     ) -> Result<Arc<Operation>, SdkError> {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         {
             use campus_wifi::apple;
-            let interface = interface.unwrap_or_default();
-            self.wifi_login(apple::network(&interface), move |address| {
-                apple::client(&interface, address, None)
+            self.wifi_login(async move {
+                let mut interface = interface.unwrap_or_default();
+                let mut network = apple::network(&interface);
+                // Off both campus networks, the phone joins ScienceTokyo first.
+                if matches!(network, Network::Other) {
+                    interface = join
+                        .join(campus_wifi::SSID.into(), campus_wifi::PASSPHRASE.into())
+                        .await?;
+                    let address = apple::wait_for_portal(&interface)
+                        .await
+                        .map_err(|error| coded(&error))?;
+                    network = Network::Portal(address);
+                }
+                Ok((network, move |address| {
+                    apple::client(&interface, address, None)
+                }))
             })
         }
         #[cfg(not(any(target_os = "ios", target_os = "macos")))]
         {
-            let _ = interface;
+            let _ = (interface, join);
             Err(crate::session::unavailable("Apple Wi-Fi interface"))
         }
     }
@@ -111,7 +153,7 @@ impl Session {
         {
             let network =
                 Network::from_addresses(addresses.iter().filter_map(|ip| ip.parse().ok()));
-            self.wifi_login(network, move |_| Ok(AndroidHttp(http)))
+            self.wifi_login(async move { Ok((network, move |_| Ok(AndroidHttp(http)))) })
         }
         #[cfg(not(target_os = "android"))]
         {

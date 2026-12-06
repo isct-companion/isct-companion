@@ -506,6 +506,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         val session = session ?: return
         runCatching { (session.credentialStatus().value() as? OperationResult.Credentials)?.status }
             .getOrNull()?.let { credentials = it }
+        // The saved portal account is what campus Wi-Fi signs in with.
+        if (credentials?.tokyoTech?.saved == true) armCampusWifi(context)
     }
 
     /** Keeps the higher `revision` of Core's `school-session` events and

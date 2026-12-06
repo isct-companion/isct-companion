@@ -1,4 +1,5 @@
 import Network
+import NetworkExtension
 import IsctCore
 import SwiftUI
 
@@ -13,11 +14,8 @@ struct CampusWifiRow: View {
             Task {
                 defer { busy = false }
                 do {
-                    let wifi = NWPathMonitor(requiredInterfaceType: .wifi)
-                    defer { wifi.cancel() }
-                    var paths = wifi.makeAsyncIterator()
-                    let interface = await paths.next()?.availableInterfaces.first { $0.type == .wifi }?.name
-                    if case let .text(key) = try await session.campusWifiOnInterface(interface: interface).value() {
+                    let interface = await wifiInterface(within: .zero)
+                    if case let .text(key) = try await session.campusWifiOnInterface(interface: interface, join: HotspotJoin()).value() {
                         model.notices.show(t(key))
                     }
                 } catch {
@@ -32,5 +30,37 @@ struct CampusWifiRow: View {
             }
         }
         .disabled(busy || model.session == nil || model.credentials?.tokyoTech.saved != true)
+    }
+}
+
+/// Core asks this to join ScienceTokyo when the phone is on another Wi-Fi or
+/// none. The system asks the person once, then keeps the network.
+private final class HotspotJoin: NativeWifiJoin, Sendable {
+    func join(ssid: String, passphrase: String) async throws -> String {
+        do {
+            try await NEHotspotConfigurationManager.shared.apply(NEHotspotConfiguration(ssid: ssid, passphrase: passphrase, isWEP: false))
+        } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain
+            && error.code == NEHotspotConfigurationError.alreadyAssociated.rawValue {
+        } catch {
+            throw SdkError.Network(detail: error.localizedDescription)
+        }
+        guard let interface = await wifiInterface(within: .seconds(15)) else {
+            throw SdkError.Network(detail: "No Wi-Fi interface after joining.")
+        }
+        return interface
+    }
+}
+
+/// The physical Wi-Fi interface (`en0`) once it carries a path, waiting up to
+/// `limit` for one to appear.
+private func wifiInterface(within limit: Duration) async -> String? {
+    let deadline = ContinuousClock.now + limit
+    while true {
+        let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
+        var paths = monitor.makeAsyncIterator()
+        let name = await paths.next()?.availableInterfaces.first { $0.type == .wifi }?.name
+        monitor.cancel()
+        if name != nil || ContinuousClock.now >= deadline { return name }
+        try? await Task.sleep(for: .milliseconds(500))
     }
 }

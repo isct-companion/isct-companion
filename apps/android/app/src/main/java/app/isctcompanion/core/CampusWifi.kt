@@ -1,9 +1,23 @@
 package app.isctcompanion.core
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import android.net.wifi.WifiNetworkSuggestion
+import android.util.Log
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import app.isctcompanion.IsctApplication
 import java.net.CookieManager
 import java.net.HttpURLConnection
 import java.net.Proxy
@@ -48,6 +62,8 @@ private class CampusWifiHttp(private val wifi: Network?) : NativeWifiHttp {
     }
 }
 
+/** One sign-in, from the settings row or [CampusWifiWork]; Core decides
+ * whether there is anything to do and answers with a message key. */
 internal suspend fun Session.signInOnCampusWifi(context: Context): String {
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: throw SdkException.Unavailable("unavailable")
     // A one-shot snapshot on tap also sees Wi-Fi when cellular is the default.
@@ -59,5 +75,67 @@ internal suspend fun Session.signInOnCampusWifi(context: Context): String {
     }
     val addresses = wifi?.let { manager.getLinkProperties(it)?.linkAddresses }.orEmpty()
         .mapNotNull { it.address.hostAddress?.substringBefore('%') }
-    return (campusWifiSignIn(addresses, CampusWifiHttp(wifi)).value() as OperationResult.Text).value
+    val key = (campusWifiSignIn(addresses, CampusWifiHttp(wifi)).value() as OperationResult.Text).value
+    // Android validates again and moves traffic off cellular without waiting.
+    wifi?.let { manager.reportNetworkConnectivity(it, true) }
+    return key
+}
+
+/** Hands ScienceTokyo to the system, which joins it whenever it is in range
+ * (it asks the person once), and wakes [CampusWifiReceiver] on each Wi-Fi
+ * behind a sign-in portal. A reboot clears the wake, not the suggestion. */
+internal fun armCampusWifi(context: Context) {
+    val network = campusWifiNetwork()
+    context.getSystemService(WifiManager::class.java)?.addNetworkSuggestions(listOf(
+        WifiNetworkSuggestion.Builder().setSsid(network.ssid).setWpa2Passphrase(network.passphrase).build(),
+    ))
+    watchCampusWifi(context)
+}
+
+private fun watchCampusWifi(context: Context) {
+    val wake = PendingIntent.getBroadcast(
+        context, 0, Intent(context, CampusWifiReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+    )
+    // The same PendingIntent replaces the earlier registration.
+    context.getSystemService(ConnectivityManager::class.java)?.registerNetworkCallback(
+        NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+            .build(),
+        wake,
+    )
+}
+
+/** After a reboot, the wake comes back for a phone that suggested the network. */
+internal fun rewatchCampusWifi(context: Context) {
+    if (context.getSystemService(WifiManager::class.java)?.networkSuggestions?.isNotEmpty() == true) {
+        watchCampusWifi(context)
+    }
+}
+
+/** A Wi-Fi with a sign-in portal came up; Core tells ScienceTokyo apart. */
+class CampusWifiReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "campus-wifi", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<CampusWifiWork>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build(),
+        )
+    }
+}
+
+/** Signs in out of front, silently: the settings row reports what a tap does. */
+class CampusWifiWork(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val model = (applicationContext as IsctApplication).model
+        val session = withContext(Dispatchers.Main) {
+            model.start()
+            model.session
+        } ?: return Result.success()
+        runCatching { session.signInOnCampusWifi(applicationContext) }
+            .onSuccess { Log.i("isct", "campus wifi: $it") }
+            .onFailure { Log.w("isct", "campus wifi", it) }
+        return Result.success()
+    }
 }

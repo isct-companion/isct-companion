@@ -46,6 +46,17 @@ impl WifiHttp for Client {
     }
 }
 
+/// After a join, the ScienceTokyo address the interface leases, within 30 s.
+pub async fn wait_for_portal(interface: &str) -> Result<Ipv4Addr, WifiError> {
+    for _ in 0..60 {
+        if let Network::Portal(address) = network(interface) {
+            return Ok(address);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Err(WifiError::NoAddress)
+}
+
 /// Use the lease's resolver when supplied. ScienceTokyo also permits public DNS before sign-in.
 pub fn client(
     interface: &str,

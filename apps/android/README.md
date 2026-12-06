@@ -71,6 +71,11 @@ UniFFI checks signatures when the library loads.
   Tokyo Tech Portal account and needs ScienceTokyo Wi-Fi; a failure is the
   system's print notification, with its retry. iOS has no print service an
   app can provide.
+- Campus Wi-Fi needs no tap (`core/CampusWifi.kt`): once a Tokyo Tech
+  Portal account is saved, ScienceTokyo is a system network suggestion and
+  each Wi-Fi the phone joins wakes the app, which signs in on ScienceTokyo
+  out of front. iOS cannot be woken by a Wi-Fi join, so there the settings
+  row joins ScienceTokyo (NEHotspotConfiguration) and signs in on a tap.
 - The campus map draws with MapLibre over OpenFreeMap's base map rather than
   MapKit over Apple's; footprints sit under the base map's labels and the
   floor above them, as on iOS. MapLibre paints the marks into its one

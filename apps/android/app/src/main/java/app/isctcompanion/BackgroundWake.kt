@@ -17,6 +17,7 @@ import androidx.work.workDataOf
 import app.isctcompanion.core.BackgroundWork
 import app.isctcompanion.core.NotificationScheduler
 import app.isctcompanion.core.WakeDirective
+import app.isctcompanion.core.rewatchCampusWifi
 import app.isctcompanion.design.Format
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -90,13 +91,14 @@ class BackgroundWake(context: Context, params: WorkerParameters) : CoroutineWork
 }
 
 /** A reboot or an app update clears every alarm, which iOS's scheduled
- * notifications survive; this brings Core's reminders back without waiting
- * for the app to be opened or the next opportunity. */
+ * notifications survive, and the campus Wi-Fi wake; this brings them back
+ * without waiting for the app to be opened or the next opportunity. */
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 NotificationScheduler.invalidateAlarms(context)
+                rewatchCampusWifi(context)
                 BackgroundWake.soon(context)
             }
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
