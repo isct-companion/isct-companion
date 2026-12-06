@@ -3,7 +3,8 @@
    brought home. The name and what you act on sit left, in one column; the
    icon on the right is a toy you can tip, rock and fill. Colours are the app's
    own tokens, except the icon and its yellow, which keep the icon's colours
-   like an app icon does. It fits the pane and nothing scrolls. */
+   like an app icon does. It fits the pane and nothing scrolls: where the data
+   comes from, privacy, licenses and the technical details open as dialogs. */
 
 .workspaceMain.aboutMain {
   padding-inline-start: var(--rail);
@@ -79,6 +80,12 @@
   color: var(--muted);
   font-size: calc(16px * var(--text));
   line-height: 1.5;
+}
+.aboutUnofficial {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 1.4;
 }
 
 /* ---------- updates ---------- */
@@ -159,12 +166,6 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.aboutMeta small {
-  margin-inline-start: var(--space-1);
-  font-size: inherit;
-  opacity: 0.75;
-  overflow-wrap: anywhere;
-}
 .aboutLinks {
   margin-top: var(--space-7);
   padding-top: var(--space-7);
@@ -207,6 +208,94 @@
 .aboutLink:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+/* The secondary pages: quiet text links under the chips. */
+.aboutMore {
+  margin-top: var(--space-5);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-7);
+}
+.aboutMore .textButton {
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+
+/* ---------- the secondary pages, in a dialog ---------- */
+.aboutSheet {
+  color: var(--ink);
+  font-size: calc(var(--type-row-size) * var(--text));
+  line-height: 1.55;
+}
+.aboutSheet p {
+  margin: 0 0 var(--space-5);
+}
+.aboutSheet .aboutSheetNote {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.aboutSheetHeading {
+  margin: var(--space-8) 0 var(--space-3);
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+}
+.aboutSheetActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-7);
+}
+.aboutFacts {
+  margin: 0 0 var(--space-5);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-7);
+}
+.aboutFacts dt {
+  color: var(--muted);
+}
+.aboutFacts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.aboutNotices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.aboutNotices li {
+  border-bottom: 1px solid var(--line);
+}
+.aboutNotices summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-5);
+  padding: var(--space-3) 0;
+  cursor: pointer;
+}
+.aboutNoticeName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aboutNoticeName small,
+.aboutNoticeLicense {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
+}
+.aboutNoticeText {
+  margin: 0 0 var(--space-5);
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-size: calc(var(--type-note-size) * var(--text));
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* ---------- the icon as a toy ---------- */
