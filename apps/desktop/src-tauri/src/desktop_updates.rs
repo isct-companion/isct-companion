@@ -120,6 +120,9 @@ pub(crate) struct UpdateStatus {
     /// Whether Core offers this version in the update prompt
     /// (`app_updates::prompts`); kept while it downloads and waits to install.
     prompt: bool,
+    /// The changes `version`'s release notes list, which the prompt shows
+    /// (`app_updates::fetch_release_notes`); empty when they could not be read.
+    notes: Vec<String>,
 }
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -138,6 +141,7 @@ impl Default for UpdateStatus {
             progress: None,
             last_install: None,
             prompt: false,
+            notes: Vec::new(),
         }
     }
 }
@@ -189,6 +193,9 @@ fn phase(
         .map_err(|_| "Update state is unavailable.")?;
     state.status.signed_updates = public_key(app).is_some();
     state.status.phase = phase;
+    if state.status.version != version {
+        state.status.notes = Vec::new();
+    }
     state.status.version = version;
     state.status.message = message;
     state.status.progress = None;
@@ -323,12 +330,15 @@ pub(crate) async fn check(
             return phase(&app, "current", Some(version), None);
         }
         phase(&app, "available", Some(version.clone()), None)?;
-        updates
-            .state
-            .lock()
-            .map_err(|_| "Update state is unavailable.")?
-            .status
-            .prompt = app_core::app_updates::prompts(&workspace, &version, asked);
+        let notes = app_core::app_updates::fetch_release_notes(&version).await;
+        {
+            let mut state = updates
+                .state
+                .lock()
+                .map_err(|_| "Update state is unavailable.")?;
+            state.status.prompt = app_core::app_updates::prompts(&workspace, &version, asked);
+            state.status.notes = notes;
+        }
         if requested.as_ref().is_some_and(|wanted| wanted != &version) {
             return snapshot(&app);
         }

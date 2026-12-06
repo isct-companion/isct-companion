@@ -53,6 +53,7 @@ import app.isctcompanion.core.SchoolCredentials
 import app.isctcompanion.core.SchoolProfileSession
 import app.isctcompanion.core.SchoolSessionState
 import app.isctcompanion.core.SchoolSite
+import app.isctcompanion.design.NoticeFlow
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.SectionLabel
@@ -187,6 +188,9 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         navigator.openTab("tab/web")
     }
     val finishingSignOut = session?.presentation?.recovery?.contains(SignInRecovery.FINISH_SIGN_OUT) == true
+    // The update prompt and other automatic messages never cover the form
+    // while the person signs in.
+    NoticeFlow()
     Page {
         if (session != null && finishingSignOut) {
             Footer(AppModel.sessionText(session), Theme.colors.danger)

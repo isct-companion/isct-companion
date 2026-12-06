@@ -66,7 +66,7 @@ struct TodayScreen: View {
     private func overview(_ now: Date) -> some View {
         Group {
             if !columns { header }
-            AnnouncementBanners(items: model.announcements?.active ?? [])
+            AnnouncementBanners(items: model.announcements?.items ?? [])
             if let problem = model.problem {
                 ProblemBanner(text: problem, dismiss: model.dismissProblem)
             } else if let problem = model.syncSnapshot?.problem {

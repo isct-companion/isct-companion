@@ -20,12 +20,21 @@ pub(crate) const RELEASE_API: &str =
 pub(crate) const APP_STORE_LOOKUP: &str =
     "https://itunes.apple.com/lookup?bundleId=app.isctcompanion&country=jp";
 
-/// A newer release for a phone or tablet: its version and where it comes
-/// from (the APK on Android, the App Store page on iOS and iPadOS).
+/// The release notes every platform's update prompt shows: the file
+/// `docs/releases/<version>.md` at the release's tag, which the release
+/// checks require and the GitHub release body is written from.
+const RELEASE_NOTES: &str = "https://raw.githubusercontent.com/isct-companion/isct-companion";
+/// The longest notes file Core reads.
+const NOTES_LIMIT: usize = 64 * 1024;
+
+/// A newer release for a phone or tablet: its version, where it comes from
+/// (the APK on Android, the App Store page on iOS and iPadOS) and what
+/// changed in it (`release_notes`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MobileRelease {
     pub version: String,
     pub url: String,
+    pub notes: Vec<String>,
 }
 
 /// Reads GitHub's latest-release record for Android: a published release newer
@@ -63,6 +72,7 @@ pub(crate) fn android_release(
     Ok(apk.map(|url| MobileRelease {
         version: version.trim_start_matches('v').to_owned(),
         url: url.to_owned(),
+        notes: Vec::new(),
     }))
 }
 
@@ -89,7 +99,74 @@ pub(crate) fn app_store_release(
     Ok(Some(MobileRelease {
         version: version.trim_start_matches('v').to_owned(),
         url: url.to_owned(),
+        notes: Vec::new(),
     }))
+}
+
+/// The changes a release's notes list, one per item: each `- ` line starts
+/// one, and an indented line continues the item above. Anything else (a
+/// heading, a blank line) is not a change.
+pub fn release_notes(markdown: &str) -> Vec<String> {
+    let mut items: Vec<String> = Vec::new();
+    let mut open = false;
+    for line in markdown.lines() {
+        if let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            items.push(item.trim().to_owned());
+            open = true;
+        } else if open && line.starts_with(char::is_whitespace) && !line.trim().is_empty() {
+            if let Some(last) = items.last_mut() {
+                last.push(' ');
+                last.push_str(line.trim());
+            }
+        } else {
+            open = false;
+        }
+    }
+    items.retain(|item| !item.is_empty());
+    items
+}
+
+/// Where the notes of `version` are: only a plain release (`1.4.2`) has a
+/// tag and a notes file, so nothing else names a path.
+fn notes_url(version: &str) -> Option<String> {
+    let version = semver::Version::parse(version.trim_start_matches('v')).ok()?;
+    (version.pre.is_empty() && version.build.is_empty())
+        .then(|| format!("{RELEASE_NOTES}/v{version}/docs/releases/{version}.md"))
+}
+
+/// What changed in `version`, for the update prompt. Notes that cannot be
+/// read leave the prompt without them: they never hold the update back.
+pub async fn fetch_release_notes(version: &str) -> Vec<String> {
+    let Some(url) = notes_url(version) else {
+        return Vec::new();
+    };
+    let read = async {
+        let response = crate::net::client_builder()
+            .timeout(std::time::Duration::from_secs(20))
+            .user_agent(crate::net::USER_AGENT)
+            .build()
+            .ok()?
+            .get(&url)
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?;
+        let bytes = crate::net::read_response_limited(response, NOTES_LIMIT)
+            .await
+            .ok()?;
+        String::from_utf8(bytes).ok()
+    };
+    read.await
+        .map(|markdown| release_notes(&markdown))
+        .unwrap_or_default()
+}
+
+/// The release with its notes attached.
+async fn with_notes(release: Option<MobileRelease>) -> Option<MobileRelease> {
+    let mut release = release?;
+    release.notes = fetch_release_notes(&release.version).await;
+    Some(release)
 }
 
 async fn read_json(url: &str, accept: &str) -> Result<Value, AppUpdateError> {
@@ -113,18 +190,20 @@ async fn read_json(url: &str, accept: &str) -> Result<Value, AppUpdateError> {
 
 /// Asks GitHub for a newer Android release with its APK.
 pub async fn fetch_android(running: &str) -> Result<Option<MobileRelease>, AppUpdateError> {
-    android_release(
+    let release = android_release(
         &read_json(RELEASE_API, "application/vnd.github+json").await?,
         running,
-    )
+    )?;
+    Ok(with_notes(release).await)
 }
 
 /// Asks the App Store for a newer iOS and iPadOS release.
 pub async fn fetch_app_store(running: &str) -> Result<Option<MobileRelease>, AppUpdateError> {
-    app_store_release(
+    let release = app_store_release(
         &read_json(APP_STORE_LOOKUP, "application/json").await?,
         running,
-    )
+    )?;
+    Ok(with_notes(release).await)
 }
 
 pub fn newer_release(current: &str, available: &str) -> Result<bool, AppUpdateError> {

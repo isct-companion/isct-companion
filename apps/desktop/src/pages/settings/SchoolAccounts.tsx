@@ -19,6 +19,7 @@ import {
 import { OtpSetupInput } from "../../components/OtpSetupInput";
 import { MatrixCamera } from "../../components/MatrixCamera";
 import { UiInput } from "../../components/ui";
+import { useHoldAutomaticDialogs } from "../../components/ui/modal-state";
 import { confirmAction } from "../../components/confirm";
 import i18n, { t, type MessageKey } from "../../i18n";
 
@@ -430,6 +431,9 @@ function Account({
 }) {
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  // The update prompt and other automatic dialogs never cover the form while
+  // the person signs in.
+  useHoldAutomaticDialogs();
   // A save that could not run at all (the vault, the command); the session
   // snapshot says nothing about it.
   const [error, setError] = useState("");

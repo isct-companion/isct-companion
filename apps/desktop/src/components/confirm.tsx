@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { Button, Group, Modal, Stack, Text } from "./ui";
 import { t } from "../i18n";
 import { useTranslation } from "react-i18next";
-import { useSurfaceBlocked } from "./ui/modal-state";
+import { useAutomaticDialogsHeld, useSurfaceBlocked } from "./ui/modal-state";
 import { useUndoAvailable } from "./notifications/notifications";
 
 /** One button of a dialog; the last one is the primary action unless styled.
@@ -25,7 +25,6 @@ export type NoticeDialog = {
   message: ReactNode;
   title?: string;
   choices: Choice<string>[];
-  announcementId?: string;
   closeOnClickOutside?: boolean;
   closeOnEscape?: boolean;
   onChoice: (choice: string | null) => void;
@@ -75,20 +74,18 @@ export function chooseAction<T extends string>(
 }
 
 /** User confirmations come first. Automatic offers (data notice, physics group,
- * updates, announcements) are snapshotted on open so later arrivals never
- * replace them, and an open announcement closes if Core withdraws or expires it. */
+ * updates) are snapshotted on open so later arrivals never replace them. */
 export function ConfirmDialogs({
   automatic = [],
-  activeAnnouncements,
 }: {
   automatic?: readonly NoticeDialog[];
-  activeAnnouncements?: readonly { id: string }[];
 }) {
   useTranslation();
   const request = useConfirmations((state) => state.queue[0]);
   const [open, setOpen] = useState<NoticeDialog>();
   const [offered, setOffered] = useState<ReadonlySet<string>>(() => new Set());
   const blocked = useSurfaceBlocked();
+  const held = useAutomaticDialogsHeld();
   const undo = useUndoAvailable();
   useEffect(
     () => () => {
@@ -100,17 +97,11 @@ export function ConfirmDialogs({
   );
   const next = automatic.find((item) => !offered.has(item.id));
   useEffect(() => {
-    if (
-      open?.announcementId &&
-      activeAnnouncements &&
-      !activeAnnouncements.some((item) => item.id === open.announcementId)
-    ) {
-      setOpen(undefined);
-    } else if (!open && !request && !blocked && !undo && next) {
+    if (!open && !request && !blocked && !held && !undo && next) {
       setOpen(next);
       setOffered((old) => new Set(old).add(next.id));
     }
-  }, [open, request, blocked, undo, next, activeAnnouncements]);
+  }, [open, request, blocked, held, undo, next]);
 
   const shown = open ?? request;
   if (!shown) return null;

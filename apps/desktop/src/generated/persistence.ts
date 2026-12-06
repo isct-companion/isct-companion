@@ -480,6 +480,13 @@ export type ExamBase = {
   courseId?: string;
 };
 
+export type SessionExam = {
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  room?: string;
+};
+
 export type Subscription = {
   url: string;
   kind: (typeof REFERENCE_KINDS)[number];
@@ -2501,22 +2508,20 @@ export type TodayView = {
   nextBoundary: string | null;
 };
 
-export type AnnouncementLevel = "info" | "important";
+export type AnnouncementSeverity = "info" | "warning" | "critical";
 
 export type AnnouncementLink = { url: string; label: string };
 
 export type AnnouncementView = {
   id: string;
-  level: AnnouncementLevel;
+  severity: AnnouncementSeverity;
   title: string;
   body: string;
-  link: AnnouncementLink | null;
+  closable: boolean;
+  action: AnnouncementLink | null;
 };
 
-export type AnnouncementsView = {
-  active: Array<AnnouncementView>;
-  pending: Array<AnnouncementView>;
-};
+export type AnnouncementsView = { items: Array<AnnouncementView> };
 
 export type DeadlineGroups = {
   pinned: Array<DeadlineItem>;
@@ -2883,7 +2888,7 @@ export type WorkspaceIntent =
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }
   | { kind: "setClassGroup"; semester: string; group: ClassGroup | null }
-  | { kind: "answerAnnouncement"; id: string };
+  | { kind: "dismissAnnouncement"; id: string };
 
 export type EditedRow = { id: string; version: string };
 

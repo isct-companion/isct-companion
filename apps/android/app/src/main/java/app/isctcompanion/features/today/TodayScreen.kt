@@ -123,6 +123,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TodayScreen() {
     val model = LocalModel.current
+    val scope = rememberCoroutineScope()
     val navigator = LocalNavigator.current
     val now = rememberNow(30)
     LaunchedEffect(Unit) { model.open(SyncView.Today) }
@@ -143,7 +144,7 @@ fun TodayScreen() {
             item(key = "today") {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
                     PageSubtitle(subtitle(model.today))
-                    AnnouncementBanners(model.announcements?.active.orEmpty())
+                    AnnouncementBanners(model.announcements?.items.orEmpty()) { id -> scope.launch { model.dismissAnnouncement(id) } }
                     val problem = model.syncSnapshot?.problem
                     val failure = model.problem
                     if (failure != null) {

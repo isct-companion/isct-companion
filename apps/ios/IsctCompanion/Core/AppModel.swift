@@ -21,7 +21,6 @@ final class AppModel {
     private(set) var today: TodayView?
     let notices = AppNotices()
     private(set) var announcements: AnnouncementsView?
-    private(set) var announcementsReady = false
     private(set) var board: AssignmentBoard?
     private(set) var periods: [TeachingPeriod] = []
     /// Course id → Core's display colour, identical on every surface.
@@ -222,7 +221,6 @@ final class AppModel {
             scheduleRefresh(force: true)
             Task { await checkForUpdate() }
         case .background:
-            announcementsReady = false
             deadlineTask?.cancel()
             deadlineTask = nil
             syncHint(.background)
@@ -423,7 +421,6 @@ final class AppModel {
         guard let session else { return nil }
         contentRevision += 1
         if force {
-            announcementsReady = false
             answers = [:]
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
@@ -481,7 +478,6 @@ final class AppModel {
                 sharedChoices = choices
             }
         }
-        announcementsReady = true
         if let newColors { colors = newColors }
         scheduleBoundary()
     }
@@ -692,8 +688,9 @@ final class AppModel {
     }
 
 
-    func answerAnnouncement(_ id: String) async {
-        await editWorkspace(.answerAnnouncement(id: id))
+    /// Closes a closable alert on this device; Core keeps it closed.
+    func dismissAnnouncement(_ id: String) async {
+        await editWorkspace(.dismissAnnouncement(id: id))
     }
 
     // MARK: Intents
