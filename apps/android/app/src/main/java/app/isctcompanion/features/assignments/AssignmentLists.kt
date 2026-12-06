@@ -205,7 +205,14 @@ private fun RestoreRow(item: DeadlineItem, now: Instant) {
  * once on the row's latest item. material3 runs `onDismiss` from a
  * `LaunchedEffect` keyed on the lambda while the row sits at a dismiss anchor,
  * so a lambda rebuilt by each Core board refresh re-ran the action in a loop
- * (pin, unpin, pin…) and left the row stuck half open. */
+ * (pin, unpin, pin…) and left the row stuck half open.
+ *
+ * A pin or hide moves the row to another group, whose list key differs, so
+ * the row leaves composition before it has slid back and its saveable state
+ * keeps the dismissed value. When the row returns to that group, material3
+ * would call `onDismiss` again at once, and pinning and unpinning moved it
+ * back and forth with no finger on the screen. A row that starts out
+ * dismissed therefore only slides back; it acts after the person swipes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun rememberDismiss(
@@ -216,10 +223,17 @@ private fun rememberDismiss(
     val scope = rememberCoroutineScope()
     val latestItem by rememberUpdatedState(item)
     val latestAct by rememberUpdatedState(act)
+    val armed = remember(state) { mutableStateOf(state.currentValue == SwipeToDismissBoxValue.Settled) }
+    LaunchedEffect(state, state.currentValue) {
+        if (state.currentValue == SwipeToDismissBoxValue.Settled) armed.value = true
+    }
     return remember(state, scope) {
         { direction ->
             scope.launch { state.reset() }
-            scope.launch { latestAct(direction, latestItem) }
+            if (armed.value) {
+                armed.value = false
+                scope.launch { latestAct(direction, latestItem) }
+            }
         }
     }
 }
