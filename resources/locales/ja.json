@@ -944,7 +944,7 @@
   "tools.campusWifi.scienceTokyoXNoSignIn": "ScienceTokyoX に接続中（認証不要）",
   "tools.campusWifi.notOnCampusWifi": "キャンパス Wi-Fi に未接続",
   "tools.campusWifi.signIn": "学内 Wi-Fi にログイン",
-  "tools.campusWifi.joinInSettings": "先に Wi-Fi 設定で ScienceTokyo に接続してください。",
+  "tools.campusWifi.joinsWhenInRange": "ScienceTokyo の圏内に入ると自動で接続されます。接続後にもう一度タップしてください。",
   "tools.campusWifi.signInRequired": "未認証",
   "tools.campusWifi.wifiRules": "クリックしたときだけ動き、バックグラウンドでは動きません。\n認証は 12 時間有効です。切れたらもう一度クリックしてください。\nScienceTokyoX は Web 認証が不要です。ScienceTokyoX でクリックすると、切り替えるか先に確認します。",
   "tools.campusWifi.wifiRulesLabel": "キャンパス Wi-Fi のしくみ",

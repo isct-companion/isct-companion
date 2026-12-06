@@ -3,7 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Suggests ScienceTokyo to the system (WifiNetworkSuggestion). -->
+    <!-- Hands ScienceTokyo to the system (WifiNetworkSuggestion). -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- SignInService keeps a browser sign-in's callback reachable. -->
@@ -71,10 +71,6 @@
         </activity>
         <receiver
             android:name=".core.NotificationScheduler$Receiver"
-            android:exported="false" />
-        <!-- The system's wake for each Wi-Fi it joins (campus Wi-Fi sign-in). -->
-        <receiver
-            android:name=".core.CampusWifiReceiver"
             android:exported="false" />
         <!-- Reminder alarms do not survive a reboot or an update. -->
         <receiver

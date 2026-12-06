@@ -70,7 +70,8 @@ impl Session {
         self.start(false, move |inner, _| async move {
             let (network, transport) = wifi.await?;
             let key = match network {
-                Network::Other => "tools.campusWifi.joinInSettings",
+                // Android only: iOS joins first, and the system joins Android's suggestion in range.
+                Network::Other => "tools.campusWifi.joinsWhenInRange",
                 Network::ScienceTokyoX => "tools.campusWifi.scienceTokyoXNoSignIn",
                 Network::Portal(address) => {
                     if app_core::DEMO {
