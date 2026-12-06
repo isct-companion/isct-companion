@@ -29,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -139,7 +141,6 @@ internal fun LazyListScope.assignmentGroup(
 @Composable
 private fun SwipeRow(item: DeadlineItem, now: Instant) {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     // Row swipes leave the left 20 dp to the system back gesture (slotledger `approach/mobile-gestures`).
     val edge = with(LocalDensity.current) { 20.dp.toPx() }
@@ -148,19 +149,13 @@ private fun SwipeRow(item: DeadlineItem, now: Instant) {
     SwipeToDismissBox(
         state = state,
         gesturesEnabled = !fromEdge,
-        onDismiss = { direction ->
-            scope.launch { state.reset() }
+        onDismiss = rememberDismiss(state, item) { direction, latest ->
             when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> scope.launch {
-                    model.setPinned(item, !item.pinned)
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                }
-                SwipeToDismissBoxValue.EndToStart -> scope.launch {
-                    model.setHidden(item, true)
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                }
-                SwipeToDismissBoxValue.Settled -> Unit
+                SwipeToDismissBoxValue.StartToEnd -> model.setPinned(latest, !latest.pinned)
+                SwipeToDismissBoxValue.EndToStart -> model.setHidden(latest, true)
+                SwipeToDismissBoxValue.Settled -> return@rememberDismiss
             }
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         },
         modifier = Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
@@ -193,19 +188,38 @@ private fun SwipeRow(item: DeadlineItem, now: Instant) {
 @Composable
 private fun RestoreRow(item: DeadlineItem, now: Instant) {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     val state = rememberSwipeToDismissBoxState()
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = false,
-        onDismiss = {
-            scope.launch { state.reset() }
-            scope.launch { model.setHidden(item, false) }
-        },
+        onDismiss = rememberDismiss(state, item) { _, latest -> model.setHidden(latest, false) },
         backgroundContent = { SwipeAction(Theme.colors.accent, t("common.restore"), Icons.Rounded.Visibility, Alignment.CenterEnd) },
     ) {
         Box(Modifier.background(Theme.colors.surface)) {
             DeadlineLink(item, hidden = true) { DeadlineRow(item, now) }
+        }
+    }
+}
+
+/** One `onDismiss` for the row's whole life: it slides the row back and acts
+ * once on the row's latest item. material3 runs `onDismiss` from a
+ * `LaunchedEffect` keyed on the lambda while the row sits at a dismiss anchor,
+ * so a lambda rebuilt by each Core board refresh re-ran the action in a loop
+ * (pin, unpin, pin…) and left the row stuck half open. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberDismiss(
+    state: SwipeToDismissBoxState,
+    item: DeadlineItem,
+    act: suspend (SwipeToDismissBoxValue, DeadlineItem) -> Unit,
+): (SwipeToDismissBoxValue) -> Unit {
+    val scope = rememberCoroutineScope()
+    val latestItem by rememberUpdatedState(item)
+    val latestAct by rememberUpdatedState(act)
+    return remember(state, scope) {
+        { direction ->
+            scope.launch { state.reset() }
+            scope.launch { latestAct(direction, latestItem) }
         }
     }
 }
