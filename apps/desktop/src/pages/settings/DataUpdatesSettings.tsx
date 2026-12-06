@@ -1,11 +1,10 @@
-import { formatDay } from "../../lib/civil-date";
 import { workspaceActions } from "../../store/workspace";
 import { notify as appNotify } from "../../components/notifications/notify";
 import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
-import { networkHint, runsFor } from "../../platform/sync";
-import { labelText } from "../../lib/sync-text";
+import { networkHint } from "../../platform/sync";
+import { dataStatusText } from "../../lib/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
 import { UiButton, UiInput } from "../../components/ui";
@@ -63,17 +62,18 @@ export function DataUpdatesSettings({
   const subscriptions = useSubscriptionViews();
   const locale = data.settings.locale;
   const editable = platform === "native-desktop";
-  // Core's planner decides whether the check runs now or waits for Wi-Fi.
-  const busy = runsFor(sync, ["reference"]).some((run) => !run.held);
+  // Core decides each row's one status: the official data as a whole and
+  // each dataset (`DataStatus`).
   const references = sync.sources.find(
     (source) => source.source === "references",
   );
-  const waitingForWifi = references?.held?.kind === "cellular";
+  const busy = references?.status.state.kind === "checking";
   // A computer has no mobile data plan: the switch only matters on a metered
   // link (a phone's hotspot), so it shows only there.
-  const metered = waitingForWifi || networkHint() === "cellular";
-  // When the reference data was last read in full (Core's freshness).
-  const lastChecked = references?.lastUpdated;
+  const state = references?.status.state;
+  const metered =
+    (state?.kind === "waiting" && state.held.kind === "cellular") ||
+    networkHint() === "cellular";
   const checkNow = () => refresh({ kind: "references" });
   return (
     <>
@@ -98,12 +98,12 @@ export function DataUpdatesSettings({
         title="settings.dataUpdates.officialData"
         footer={
           <>
-            {lastChecked
-              ? t("settings.dataUpdates.lastCheckedDate", {
-                  date: formatDay(lastChecked, locale, {
-                    time: true,
-                  }),
-                })
+            {references
+              ? dataStatusText(
+                  references.status,
+                  t("settings.dataUpdates.officialData"),
+                  locale,
+                )
               : t("settings.dataUpdates.notCheckedYet")}
             {" · "}
             <ExternalLink href="https://github.com/isct-companion/Isct-Data">
@@ -116,18 +116,19 @@ export function DataUpdatesSettings({
         {REFERENCE_KINDS.map((kind) => {
           const definition = DATASETS[kind];
           const view = subscriptions.value?.[kind];
-          const year = view?.year;
-          const state = view?.state ?? { state: "pending" as const };
+          const row = sync.references.find((row) => row.kind === kind);
+          const year = row?.year;
+          const yearText =
+            year == null || row?.status.state.kind === "off"
+              ? ""
+              : definition.follows === "admission"
+                ? t("settings.dataUpdates.yearEntry", { year })
+                : t("timetable.academicYear", { year });
           const hint =
-            state.state === "off"
-              ? t("settings.main.off")
-              : state.state === "no-year"
-                ? t("settings.dataUpdates.setTheYearYouStarted")
-                : state.state === "error"
-                  ? labelText(state.reason)
-                  : state.state === "current"
-                    ? `${definition.follows === "admission" ? t("settings.dataUpdates.yearEntry", { year }) : t("timetable.academicYear", { year })} · ${t("syncStatus.updatedDate", { date: formatDay(state.fetchedAt, locale) })}`
-                    : `${definition.follows === "admission" ? t("settings.dataUpdates.yearEntry", { year }) : t("timetable.academicYear", { year })} · ${t("settings.dataUpdates.waitingForTheNextCheck")}`;
+            row &&
+            [yearText, dataStatusText(row.status, t(definition.title), locale)]
+              .filter(Boolean)
+              .join(" · ");
           return (
             <Row key={kind} id={kind} title={definition.title} hint={hint}>
               <Toggle
@@ -149,15 +150,7 @@ export function DataUpdatesSettings({
       </SettingsGroup>
       {metered && (
         <SettingsGroup>
-          <Row
-            id="cellular"
-            title="settings.main.updateOnCellularData"
-            hint={
-              waitingForWifi
-                ? t("settings.dataUpdates.pausedUntilWiFiIs")
-                : undefined
-            }
-          >
+          <Row id="cellular" title="settings.main.updateOnCellularData">
             <Toggle
               checked={data.settings.subscriptionRefresh.allowCellular}
               onChange={(enabled) =>

@@ -27,7 +27,7 @@ mod planner;
 mod runner;
 mod school;
 mod snapshot;
-pub(crate) use snapshot::failure_reason;
+mod status;
 
 pub(crate) use duties::Duty;
 #[cfg(feature = "agent")]
@@ -277,6 +277,71 @@ pub struct SourceView {
     pub session: Option<SchoolSessionState>,
     /// The school's maintenance notice for the source's site.
     pub maintenance: Option<String>,
+    /// The one line a data-updates row shows for the source.
+    pub status: DataStatus,
+}
+
+/// What a data-updates row shows: one state, decided for every row in one
+/// order (`status::decide`), with the check times of the same freshness
+/// records, so a row never says "not checked yet" beside a check time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DataStatus {
+    pub state: DataState,
+    /// The newest complete read; `None` for a row that follows nothing.
+    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    pub checked_at: Option<DateTime<Utc>>,
+    /// When a complete read last changed the stored data.
+    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    pub changed_at: Option<DateTime<Utc>>,
+}
+
+/// The state of a data-updates row, first match in this order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum DataState {
+    /// The person turned the dataset off.
+    Off,
+    /// The dataset is chosen by a year the profile does not have yet.
+    NeedsYear,
+    Resetting,
+    /// A read runs or is about to.
+    Checking,
+    /// The school's site is under maintenance, with its notice.
+    Maintenance { note: Option<String> },
+    /// No credentials are saved for the source's account.
+    NotConnected,
+    /// The school refused the account or wants the person on its page.
+    NeedsYou,
+    Offline,
+    /// The last read failed and waits for its retry.
+    Failed { failure: SyncFailure },
+    /// Due reads wait: for Wi-Fi, the power saver, the app in front, a
+    /// paused school host or a pause after a sign-in.
+    Waiting { held: Held },
+    /// Nothing was read yet and nothing holds the first read.
+    NeverChecked,
+    /// The last read succeeded.
+    Current,
+}
+
+/// One official dataset of Settings → Data updates.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceStatus {
+    /// One of `reference_refresh::REFERENCE_KINDS`.
+    pub kind: String,
+    /// The year its file is chosen by: admission year for the study guide,
+    /// academic year otherwise.
+    pub year: Option<i32>,
+    pub status: DataStatus,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -334,6 +399,9 @@ pub struct SyncSnapshot {
     pub attention: SyncAttention,
     pub runs: Vec<RunView>,
     pub sources: Vec<SourceView>,
+    /// Each official dataset the person can follow, in
+    /// `REFERENCE_KINDS` order.
+    pub references: Vec<ReferenceStatus>,
 }
 
 #[cfg(feature = "ts")]
@@ -353,6 +421,9 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         SyncFailure::decl(cfg),
         RunView::decl(cfg),
         SourceView::decl(cfg),
+        DataStatus::decl(cfg),
+        DataState::decl(cfg),
+        ReferenceStatus::decl(cfg),
         SyncWork::decl(cfg),
         SyncAttentionProblem::decl(cfg),
         SyncAttention::decl(cfg),

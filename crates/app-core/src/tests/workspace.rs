@@ -1261,9 +1261,22 @@ fn subscription_toggle_is_one_checked_intent() {
     assert!(matches!(error, DataError::InvalidInput(_)));
 }
 
+/// A task of the person's own; a new store has none.
+fn add_export_task(service: &WorkspaceService) {
+    service
+        .store
+        .put_user_record(
+            "scheduled_tasks",
+            json!({"id":"backup","name":"Backup","action":"export",
+                "schedule":"RRULE:FREQ=DAILY;BYHOUR=3;BYMINUTE=0","enabled":true}),
+        )
+        .unwrap();
+}
+
 #[test]
 fn scheduled_task_run_is_committed_with_the_workspace_revision() {
     let service = service("scheduled-task-run");
+    add_export_task(&service);
     let original = service.read_back().unwrap();
     let task_id = original.workspace["scheduledTasks"][0]["id"]
         .as_str()
@@ -1329,6 +1342,7 @@ fn scheduled_task_run_is_committed_with_the_workspace_revision() {
 #[test]
 fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
     let service = service("ingest-revision");
+    add_export_task(&service);
     let before = service.read_back().unwrap();
     // A school ingest and a scheduler run land between the person's
     // snapshot and their edit.

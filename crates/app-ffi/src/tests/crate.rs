@@ -641,6 +641,18 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             }),
         }],
         sources: vec![],
+        // A status with data in its state, and its times as text.
+        references: vec![core::ReferenceStatus {
+            kind: "calendar".into(),
+            year: Some(2026),
+            status: core::DataStatus {
+                state: core::DataState::Waiting {
+                    held: core::Held::Cellular,
+                },
+                checked_at: Some(retry),
+                changed_at: None,
+            },
+        }],
     };
     let payload = serde_json::to_value(&snapshot).unwrap();
     let decoded = crate::decode_sync_snapshot(crate::JsonValue(payload.clone())).unwrap();
@@ -668,6 +680,11 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
         decoded.runs[0].failure.as_ref().unwrap().detail.as_deref(),
         Some("grades: parse")
     );
+    assert!(matches!(
+        &decoded.references[0].status.state,
+        DataState::Waiting { held: Held::Cellular }
+    ));
+    assert_eq!(payload["references"][0]["status"]["state"]["kind"], "waiting");
     assert_eq!(serde_json::to_value(&decoded).unwrap(), payload);
 
     let hint = Hint::Open {

@@ -1061,6 +1061,49 @@ export type SourceView = {
    * The school's maintenance notice for the source's site.
    */
   maintenance: string | null;
+  /**
+   * The one line a data-updates row shows for the source.
+   */
+  status: DataStatus;
+};
+
+export type DataStatus = {
+  state: DataState;
+  /**
+   * The newest complete read; `None` for a row that follows nothing.
+   */
+  checkedAt: string | null;
+  /**
+   * When a complete read last changed the stored data.
+   */
+  changedAt: string | null;
+};
+
+export type DataState =
+  | { kind: "off" }
+  | { kind: "needs-year" }
+  | { kind: "resetting" }
+  | { kind: "checking" }
+  | { kind: "maintenance"; note: string | null }
+  | { kind: "not-connected" }
+  | { kind: "needs-you" }
+  | { kind: "offline" }
+  | { kind: "failed"; failure: SyncFailure }
+  | { kind: "waiting"; held: SyncHeld }
+  | { kind: "never-checked" }
+  | { kind: "current" };
+
+export type ReferenceStatus = {
+  /**
+   * One of `reference_refresh::REFERENCE_KINDS`.
+   */
+  kind: string;
+  /**
+   * The year its file is chosen by: admission year for the study guide,
+   * academic year otherwise.
+   */
+  year: number | null;
+  status: DataStatus;
 };
 
 export type SyncWork =
@@ -1101,6 +1144,11 @@ export type SyncSnapshot = {
   attention: SyncAttention;
   runs: Array<RunView>;
   sources: Array<SourceView>;
+  /**
+   * Each official dataset the person can follow, in
+   * `REFERENCE_KINDS` order.
+   */
+  references: Array<ReferenceStatus>;
 };
 
 export type ExamSubject = { code: string; name: string };
@@ -3377,28 +3425,7 @@ export const EMPTY_WORKSPACE: Workspace = {
   planItems: [],
   recommendedCourses: [],
   scheduleOverrides: [],
-  scheduledTasks: [
-    {
-      action: "reference-refresh",
-      enabled: true,
-      id: "builtin:reference-subscriptions",
-      name: "Reference subscriptions",
-      rev: 1,
-      schedule: "RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=0",
-      updatedAt: "2026-04-01T00:00:00.000Z",
-      updatedBy: "preview-device",
-    },
-    {
-      action: "lms-refresh",
-      enabled: false,
-      id: "builtin:lms-background-refresh",
-      name: "LMS background refresh",
-      rev: 1,
-      schedule: "RRULE:FREQ=HOURLY;INTERVAL=4;BYMINUTE=0",
-      updatedAt: "2026-04-01T00:00:00.000Z",
-      updatedBy: "preview-device",
-    },
-  ],
+  scheduledTasks: [],
   schemaVersion: 3,
   selectedTerm: "2026-1Q",
   settings: {
