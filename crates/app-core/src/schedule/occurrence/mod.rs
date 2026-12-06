@@ -414,6 +414,39 @@ impl<'a> CourseSessions<'a> {
                 block.alternation = marker;
                 blocks.push(block);
             }
+            // A class date the person added (slotledger `3eb157`): the course
+            // meets at its usual time for that weekday, unless a weekly
+            // session already takes place that day.
+            if extra_class_dates(course).any(|extra| extra == date) {
+                let key = format!("{course_id}-extra-{date}");
+                let meets = blocks.iter().any(|block: &Occurrence| {
+                    block.course_id.as_deref() == Some(course_id) && block.cancelled != Some(true)
+                });
+                let meetings = course.get("meetings").and_then(Value::as_array);
+                let usual = meetings.and_then(|meetings| {
+                    meetings
+                        .iter()
+                        .find(|meeting| {
+                            meeting["days"].as_array().is_some_and(|days| {
+                                days.iter().any(|v| v.as_u64() == Some(u64::from(day)))
+                            })
+                        })
+                        .or_else(|| meetings.first())
+                });
+                if let Some(meeting) = usual.filter(|_| !meets && only.is_none_or(|only| only == key)) {
+                    if let Ok((start, end)) = meeting_clock(meeting, &self.periods) {
+                        blocks.push(course_occurrence(
+                            course,
+                            key,
+                            date,
+                            text(meeting, "room").unwrap_or_default(),
+                            &start,
+                            &end,
+                            None,
+                        ));
+                    }
+                }
+            }
             for intensive in array(self.workspace, "intensiveSchedules")
                 .iter()
                 .filter(|row| {
@@ -709,6 +742,16 @@ pub(crate) fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
         }
     }
     problems
+}
+
+/// The class dates the person added to a course (`overrides.extraClasses`).
+pub(crate) fn extra_class_dates(course: &Value) -> impl Iterator<Item = &str> {
+    course
+        .pointer("/overrides/extraClasses")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
 }
 
 fn course_occurrence(

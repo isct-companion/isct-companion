@@ -786,6 +786,17 @@ export function LmsWorkspaceBody({
                     <LmsIcon name="doc" size={14} /> {t("common.syllabus")}
                   </button>
                 )}
+                {edits && (
+                  <button
+                    type="button"
+                    className="lmsRefresh"
+                    aria-pressed={aligning}
+                    onClick={() => setAligning(true)}
+                  >
+                    <CalendarDays size={14} strokeWidth={1.75} aria-hidden />{" "}
+                    {t("lessonDates.title")}
+                  </button>
+                )}
                 {openPastExams && (
                   <button
                     type="button"
@@ -903,12 +914,6 @@ export function LmsWorkspaceBody({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
-                  {lessons.length > 0 && edits && (
-                    <button type="button" onClick={() => setAligning(true)}>
-                      <CalendarDays size={14} strokeWidth={1.75} aria-hidden />
-                      {t("lessonDates.title")}
-                    </button>
-                  )}
                   {lessons.length ? null : (
                     <button
                       type="button"
@@ -1097,7 +1102,6 @@ export function LmsWorkspaceBody({
             opened={aligning}
             onClose={() => setAligning(false)}
             content={content}
-            lessons={lessons}
             edits={edits}
             locale={locale}
           />

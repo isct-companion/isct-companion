@@ -89,6 +89,8 @@ contract!(CourseOverrides {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
+    /// Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
 });
 
 contract!(Course {
@@ -447,6 +449,7 @@ contract!(CourseOverride {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
 });
 
 contract!(AgentAccess {

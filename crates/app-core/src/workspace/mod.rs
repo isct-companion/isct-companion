@@ -277,6 +277,23 @@ pub enum WorkspaceIntent {
         course_id: String,
         marks: Vec<LessonAnchor>,
     },
+    /// Cancels the sessions of one class day (`ClassLesson.keys`), or makes
+    /// them take place, as the timetable's 休講 mark does (slotledger
+    /// `3eb157`). Undo sends the opposite.
+    SetClassCancelled {
+        keys: Vec<String>,
+        cancelled: bool,
+    },
+    /// Adds a class on a day of the course's quarters that has none, at the
+    /// course's usual time; `RemoveClassDate` takes it back.
+    AddClassDate {
+        course_id: String,
+        date: String,
+    },
+    RemoveClassDate {
+        course_id: String,
+        date: String,
+    },
     MarkTimetableReviewed,
     /// Opening an item of Today's recent list: it stops being new until it
     /// changes again.
@@ -407,6 +424,9 @@ impl WorkspaceIntent {
             Self::EditExam { .. }
             | Self::MarkSession { .. }
             | Self::UndoMarkSession { .. }
+            | Self::SetClassCancelled { .. }
+            | Self::AddClassDate { .. }
+            | Self::RemoveClassDate { .. }
             | Self::LinkExam { .. }
             | Self::RemoveExam { .. } => &[
                 Courses,
@@ -799,6 +819,20 @@ fn apply_intent(
         } => remove_lesson_mark(write, current, &course_id, &occurrence),
         WorkspaceIntent::SetLessonMarks { course_id, marks } => {
             set_lesson_marks(write, current, &course_id, marks)
+        }
+        WorkspaceIntent::SetClassCancelled { keys, cancelled } => {
+            let mark = if cancelled { "cancelled" } else { "class" };
+            for key in keys {
+                let row = crate::schedule::marked_session_override(current, school, &key, mark)?;
+                save_exam_override(write, current, school, &key, row)?;
+            }
+            Ok(())
+        }
+        WorkspaceIntent::AddClassDate { course_id, date } => {
+            add_class_date(write, current, school, &course_id, &date)
+        }
+        WorkspaceIntent::RemoveClassDate { course_id, date } => {
+            remove_class_date(write, current, &course_id, &date)
         }
         WorkspaceIntent::MarkTimetableReviewed => {
             let mut status = current

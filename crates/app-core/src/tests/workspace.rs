@@ -198,6 +198,53 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
     assert_eq!(service.read_back().unwrap().seq, deleted.seq);
 }
 
+/// Experimental site styles (slotledger `hwaekz`): the phones set the CSS,
+/// script and switch per kind of page; a school site gets them only while
+/// this device's switch for its kind is on, which it is not by default.
+#[test]
+fn site_styles_reach_a_school_page_only_while_switched_on() {
+    use crate::schedule::StyledSite;
+    use crate::schedule::Preference;
+    let service = service("site-styles");
+    let read = |service: &WorkspaceService| {
+        crate::schedule::phone_preferences(&service.read_back().unwrap().workspace)
+            .unwrap()
+            .site_styles
+    };
+    assert!(read(&service).iter().all(|style| !style.on));
+    mutate(
+        &service,
+        WorkspaceIntent::SetPreferences {
+            changes: vec![Preference::SiteStyles {
+                site: StyledSite::Lms,
+                css: "body{zoom:1.1}".into(),
+                js: "void 0".into(),
+            }],
+        },
+    );
+    let customization = |site| service.store.school_page_customization(site).unwrap();
+    assert_eq!(customization("lms"), (String::new(), String::new()));
+    mutate(
+        &service,
+        WorkspaceIntent::SetPreferences {
+            changes: vec![Preference::SiteStylesOn {
+                site: StyledSite::Lms,
+                on: true,
+            }],
+        },
+    );
+    let lms = read(&service).into_iter().find(|style| style.site == StyledSite::Lms).unwrap();
+    assert!(lms.on && lms.css == "body{zoom:1.1}" && lms.js == "void 0");
+    assert_eq!(
+        customization(crate::school_browser::customization_kind(
+            crate::lifecycle::SchoolSite::ScienceLms
+        )),
+        ("body{zoom:1.1}".to_owned(), "void 0".to_owned())
+    );
+    // The portals' switch stays off, so they get nothing.
+    assert_eq!(customization("portal"), (String::new(), String::new()));
+}
+
 #[test]
 fn core_validates_every_settings_value() {
     let service = service("settings");
@@ -1509,6 +1556,113 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
         "schedule":[{"kind":"weekly","day":1,"periods":[1,2],"room":{"en":"W1"}}],
         "syllabusUrl":format!("https://syllabus.s.isct.ac.jp/courses/{id}")
     })
+}
+
+
+#[test]
+fn class_days_take_added_dates_and_cancel_like_the_timetable() {
+    let service = service("class-days");
+    let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();
+    profile["years"] = json!([{"academicYear":2026,"quarterStarts":{
+        "1Q":"2026-04-01","2Q":"2026-06-01","3Q":"2026-10-01","4Q":"2026-12-01"
+    }}]);
+    service
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+    let saved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":[{
+                "days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio"
+            }]}),
+            term_id: "2026-1Q".into(),
+            editing: None,
+        },
+    );
+    let course_id = saved.workspace["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|course| course["title"] == "Seminar")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let course = |snapshot: &ReadBack, id: &str| {
+        snapshot.workspace["courses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|course| course["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    // Class days (slotledger `3eb157`): a day without a class takes an
+    // added one, kept in the overlay beside the lessons; a day that already
+    // has a class, or one outside the course's quarters, is refused. The
+    // added day is cancelled and brought back like any class, and taken away.
+    use crate::schedule::ClassStatus;
+    let classes = |snapshot: &ReadBack| {
+        crate::schedule::course_classes(&snapshot.workspace, &snapshot.school, &course_id)
+            .unwrap()
+    };
+    let status_on = |snapshot: &ReadBack, date: &str| {
+        classes(snapshot)
+            .into_iter()
+            .find(|class| class.date == date)
+            .map(|class| class.status)
+    };
+    let before = service.read_back().unwrap();
+    let first = classes(&before)[0].clone();
+    let free = (1..7)
+        .map(|days| {
+            (chrono::NaiveDate::parse_from_str(&first.date, "%Y-%m-%d").unwrap()
+                + chrono::Duration::days(days))
+            .to_string()
+        })
+        .find(|date| status_on(&before, date).is_none())
+        .unwrap();
+    let add = |date: &str| WorkspaceIntent::AddClassDate {
+        course_id: course_id.clone(),
+        date: date.into(),
+    };
+    let added = mutate(&service, add(&free));
+    let overrides = &course(&added, &course_id)["overrides"];
+    assert_eq!(overrides["extraClasses"], json!([free]));
+    assert_eq!(status_on(&added, &free), Some(ClassStatus::Added));
+    assert!(service.apply(add(&first.date)).is_err());
+    assert!(service.apply(add("2030-01-07")).is_err());
+    let keys = classes(&added)
+        .into_iter()
+        .find(|class| class.date == free)
+        .unwrap()
+        .keys;
+    let cancel = |cancelled| WorkspaceIntent::SetClassCancelled {
+        keys: keys.clone(),
+        cancelled,
+    };
+    let off = mutate(&service, cancel(true));
+    assert_eq!(status_on(&off, &free), Some(ClassStatus::Cancelled));
+    let on = mutate(&service, cancel(false));
+    assert_eq!(status_on(&on, &free), Some(ClassStatus::Added));
+    let gone = mutate(
+        &service,
+        WorkspaceIntent::RemoveClassDate {
+            course_id: course_id.clone(),
+            date: free.clone(),
+        },
+    );
+    assert_eq!(status_on(&gone, &free), None);
+    // A weekly class day toggles the same way, through the timetable's mark.
+    let weekly = |cancelled| WorkspaceIntent::SetClassCancelled {
+        keys: first.keys.clone(),
+        cancelled,
+    };
+    let off = mutate(&service, weekly(true));
+    assert_eq!(status_on(&off, &first.date), Some(ClassStatus::Cancelled));
+    let on = mutate(&service, weekly(false));
+    assert_eq!(status_on(&on, &first.date), Some(first.status));
 }
 
 #[test]

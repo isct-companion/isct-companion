@@ -961,6 +961,28 @@ impl DataStore {
             .and_then(|value| value.pointer(pointer).cloned()))
     }
 
+    /// The CSS and script the person wrote for one kind of school page
+    /// (`portal`, `lms` or `syllabus`): empty unless this device's switch for
+    /// it is on (slotledger `hwaekz`, an experimental setting, off by default).
+    pub fn school_page_customization(&self, kind: &str) -> Result<(String, String), DataError> {
+        let connection = self.open()?;
+        let allowed = read_setting(&connection, "devicePreferences")?
+            .and_then(|value| value.pointer(&format!("/siteConsents/{kind}")).cloned())
+            .and_then(|value| value.as_bool())
+            == Some(true);
+        if !allowed {
+            return Ok((String::new(), String::new()));
+        }
+        let text = |field: &str| -> Result<String, DataError> {
+            Ok(
+                read_setting(&connection, &format!("preference.customization.sites.{kind}.{field}"))?
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+            )
+        };
+        Ok((text("css")?, text("js")?))
+    }
+
     pub fn agent_access_enabled(&self) -> Result<bool, DataError> {
         agent_access_enabled_in(&*self.open()?)
     }

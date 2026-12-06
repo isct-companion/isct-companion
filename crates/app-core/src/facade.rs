@@ -676,6 +676,23 @@ impl Core {
         &self.sessions
     }
 
+    /// The CSS and script `site`'s pages take: what the person wrote for its
+    /// kind of page, only while this device's switch for it is on. Every
+    /// shell sets it before it opens a school site.
+    pub fn school_page_customization(
+        &self,
+        site: crate::lifecycle::SchoolSite,
+    ) -> crate::school_browser::SchoolPageCustomization {
+        let (css, javascript) = self
+            .store
+            .school_page_customization(crate::school_browser::customization_kind(site))
+            .unwrap_or_else(|error| {
+                log::warn!("[school-web] page customization is unreadable: {error}");
+                Default::default()
+            });
+        crate::school_browser::SchoolPageCustomization { css, javascript }
+    }
+
     pub fn school_browser(&self) -> Result<Arc<SchoolBrowserEngine>, SchoolBrowserError> {
         self.school_browser
             .lock()

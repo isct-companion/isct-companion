@@ -469,15 +469,22 @@
 
 /* ---------- Lesson dates: which lesson each class is ---------- */
 .lessonDatesIntro { margin: 0 0 var(--space-6); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
-.lessonDates { display: grid; grid-template-columns: auto minmax(8em, 1fr) auto auto; align-items: center; gap: var(--space-3) var(--space-6); margin: 0; padding: 0; list-style: none; }
+/* One row per class day: the day (click to cancel or hold it), then an
+   aside: remove an added day, or reset a lesson the person set. */
+.lessonDates { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; }
 .lessonDates > li { display: contents; }
+.lessonDatesDay { display: grid; grid-template-columns: minmax(9em, auto) minmax(0, 1fr) auto; align-items: center; gap: var(--space-6); width: 100%; padding: var(--space-3) var(--space-5); border: 0; border-radius: var(--radius-control); background: none; color: inherit; text-align: start; }
+.lessonDatesDay:hover { background: var(--accent-soft); }
+.lessonDates > li.off .lessonDatesWhen, .lessonDates > li.off .lessonDatesLesson { color: var(--muted); text-decoration: line-through; }
+.lessonDatesLesson { font-weight: 600; }
+.lessonDatesState { color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); white-space: nowrap; }
+.lessonDatesAside { display: inline-flex; align-items: center; padding: var(--space-2); border: 0; border-radius: var(--radius-control); background: none; color: var(--accent); font-size: calc(var(--type-note-size) * var(--text)); white-space: nowrap; }
+.lessonDatesAdd { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-7); }
 .lessonDates.picking { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .lessonDates.picking > li { display: block; }
 .lessonDatesWhen { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
 .lessonDatesWhen small, .lessonDatesSource { color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
 .lessonDates > li.held .lessonDatesWhen { color: var(--muted); }
 .lessonDates > li.now .lessonDatesWhen { color: var(--accent); font-weight: 600; }
-.lessonDatesReset { padding: 0; border: 0; background: none; color: var(--accent); font-size: calc(var(--type-note-size) * var(--text)); white-space: nowrap; }
 .lessonDatesPick { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); width: 100%; padding: var(--space-4) var(--space-5); border: 0; border-radius: var(--radius-control); background: none; color: inherit; text-align: start; }
 .lessonDatesPick:hover { background: var(--accent-soft); }
-.lessonDatesClear { margin-top: var(--space-7); }

@@ -50,6 +50,10 @@ pub struct CourseContent {
     /// The lessons the person set, as stored: what `SetLessonMarks` puts
     /// back to undo a change.
     pub marks: Vec<LessonAnchor>,
+    /// The first and last day a class date can be added (`AddClassDate`):
+    /// the course's quarters.
+    pub class_from: Option<String>,
+    pub class_to: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -503,6 +507,7 @@ pub(crate) fn course_content(
     // The class times only place lessons; content reads without them, so a
     // timetable Core cannot resolve leaves the page without classes.
     let class_times = course_classes(workspace, school, course_id).unwrap_or_default();
+    let span = super::class_day_span(workspace, course_id).ok().flatten();
     let rail_lessons: Vec<RailLesson> = rail
         .iter()
         .map(|lesson| RailLesson {
@@ -574,6 +579,8 @@ pub(crate) fn course_content(
         class_at: at.map(|index| classes[index].occurrence.clone()),
         classes,
         marks,
+        class_from: span.as_ref().map(|(from, _)| from.clone()),
+        class_to: span.map(|(_, to)| to),
         lessons,
         material_reader_html,
         other_assignment_ids,

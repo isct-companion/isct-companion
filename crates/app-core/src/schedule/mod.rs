@@ -22,13 +22,20 @@ mod profile_validation;
 mod range;
 mod reminders;
 mod rooms;
-pub use preferences::{NotificationChoices, Preference, Preferences, StudyProfileView};
+#[cfg(test)]
+pub(crate) use preferences::preferences as phone_preferences;
+pub use preferences::{
+    NotificationChoices, Preference, Preferences, SiteStyle, StudyProfileView, StyledSite,
+};
 pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
 mod lecture_list;
 mod lesson_plan;
-pub use lesson_plan::{ClassLesson, LessonAnchor, LessonSource};
-pub(crate) use lesson_plan::{same_class as same_lesson_class, stored_marks as stored_lesson_marks};
+pub use lesson_plan::{ClassLesson, ClassStatus, LessonAnchor, LessonSource};
+pub(crate) use lesson_plan::{
+    class_day_span, course_classes, same_class as same_lesson_class,
+    stored_marks as stored_lesson_marks,
+};
 mod requests;
 mod school;
 mod search;
@@ -72,6 +79,7 @@ pub(crate) use exams::{
 pub(crate) use exams::{ExamAssociation, ExamView};
 pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
 pub(crate) use lecture_list::LectureList;
+pub(crate) use occurrence::extra_class_dates;
 #[cfg(test)]
 pub(crate) use occurrence::occurrences_on_date;
 pub use occurrence::PlanningWeek;
@@ -1174,6 +1182,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Preferences::decl(cfg),
         NotificationChoices::decl(cfg),
         Preference::decl(cfg),
+        preferences::StyledSite::decl(cfg),
+        preferences::SiteStyle::decl(cfg),
         StudyProfileView::decl(cfg),
         reminders::AssignmentLeadOptions::decl(cfg),
         GlanceSnapshot::decl(cfg),
@@ -1192,6 +1202,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         CourseContent::decl(cfg),
         course_content::LessonContent::decl(cfg),
         ClassLesson::decl(cfg),
+        ClassStatus::decl(cfg),
         LessonAnchor::decl(cfg),
         LessonSource::decl(cfg),
         course_content::LessonItem::decl(cfg),

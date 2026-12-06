@@ -155,6 +155,18 @@ pub struct SchoolWebResult {
     pub phase: &'static str,
 }
 
+/// Which of the person's page customizations a school site takes: the LMS
+/// and the syllabus each have their own, every other school site the
+/// portals'.
+pub fn customization_kind(site: crate::lifecycle::SchoolSite) -> &'static str {
+    use crate::lifecycle::SchoolSite::*;
+    match site {
+        ScienceLms => "lms",
+        Syllabus => "syllabus",
+        _ => "portal",
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolPageCustomization {

@@ -288,6 +288,62 @@ pub(super) fn set_lesson_marks(
     put_course_override(write, course, [("lessonLog", log)])
 }
 
+/// The most class dates a course keeps added: a quarter's worth twice over.
+const EXTRA_CLASSES: usize = 60;
+
+pub(super) fn add_class_date(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    school: &crate::schedule::SchoolReads,
+    course_id: &str,
+    date: &str,
+) -> Result<(), DataError> {
+    if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
+        return Err("class date must be YYYY-MM-DD".into());
+    }
+    let span = crate::schedule::class_day_span(current, course_id)
+        .map_err(|error| DataError::from(error.to_string()))?;
+    if !span.is_some_and(|(from, to)| from.as_str() <= date && date <= to.as_str()) {
+        return Err(DataError::InvalidInput(
+            "the date is outside the course's quarters".into(),
+        ));
+    }
+    // A day already on the list is switched there instead.
+    let classes = crate::schedule::course_classes(current, school, course_id)
+        .map_err(|error| DataError::from(error.to_string()))?;
+    if classes.iter().any(|class| class.date == date) {
+        return Err(DataError::InvalidInput(
+            "the course already has a class that day".into(),
+        ));
+    }
+    let course = visible_row(current, "courses", course_id)
+        .ok_or_else(|| "course was not found".to_string())?;
+    let mut dates: Vec<String> = crate::schedule::extra_class_dates(course)
+        .map(str::to_owned)
+        .collect();
+    dates.push(date.to_owned());
+    dates.sort();
+    dates.dedup();
+    if dates.len() > EXTRA_CLASSES {
+        return Err(DataError::InvalidInput("too many added class dates".into()));
+    }
+    put_course_override(write, course, [("extraClasses", json!(dates))])
+}
+
+pub(super) fn remove_class_date(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    date: &str,
+) -> Result<(), DataError> {
+    let course = visible_row(current, "courses", course_id)
+        .ok_or_else(|| "course was not found".to_string())?;
+    let dates: Vec<&str> = crate::schedule::extra_class_dates(course)
+        .filter(|extra| *extra != date)
+        .collect();
+    put_course_override(write, course, [("extraClasses", json!(dates))])
+}
+
 fn lesson_marks(current: &Value, course_id: &str) -> Result<Vec<LessonAnchor>, DataError> {
     let course = visible_row(current, "courses", course_id)
         .ok_or_else(|| "course was not found".to_string())?;

@@ -59,6 +59,10 @@ export type CourseOverrides = {
   instructor?: string;
   color?: string;
   lessonLog?: Array<LessonMark>;
+  /**
+   * Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
+   */
+  extraClasses?: Array<string>;
 };
 
 export type Course = {
@@ -538,6 +542,7 @@ export type CourseOverride = {
   instructor?: string;
   color?: string;
   lessonLog?: Array<LessonMark>;
+  extraClasses?: Array<string>;
   /**
    * Core's opaque form baseline, present on editable views only.
    */
@@ -1846,6 +1851,11 @@ export type Preferences = {
   allowCellular: boolean;
   notifications: NotificationChoices;
   reminderLeadOptions: ReminderLeadOptions;
+  /**
+   * Experimental (slotledger `hwaekz`): the person's CSS and script for
+   * each kind of school page, and whether this device applies them.
+   */
+  siteStyles: Array<SiteStyle>;
 };
 
 export type NotificationChoices = {
@@ -1877,7 +1887,21 @@ export type Preference =
   | { name: "quizzes"; on: boolean }
   | { name: "assignments"; on: boolean }
   | { name: "assignmentLeadMinutes"; minutes: Array<number> }
-  | { name: "notificationPermission"; state: string };
+  | { name: "notificationPermission"; state: string }
+  | { name: "siteStylesOn"; site: StyledSite; on: boolean }
+  | { name: "siteStyles"; site: StyledSite; css: string; js: string };
+
+export type StyledSite = "portal" | "lms" | "syllabus";
+
+export type SiteStyle = {
+  site: StyledSite;
+  /**
+   * This device applies them; off by default.
+   */
+  on: boolean;
+  css: string;
+  js: string;
+};
 
 export type StudyProfileView = {
   admissionYear: number | null;
@@ -2084,6 +2108,12 @@ export type CourseContent = {
    * back to undo a change.
    */
   marks: Array<LessonAnchor>;
+  /**
+   * The first and last day a class date can be added (`AddClassDate`):
+   * the course's quarters.
+   */
+  classFrom: string | null;
+  classTo: string | null;
 };
 
 export type LessonContent = {
@@ -2160,7 +2190,19 @@ export type ClassLesson = {
    * The class has begun.
    */
   held: boolean;
+  status: ClassStatus;
+  /**
+   * The sessions of the day (`Occurrence.key`): what `SetClassCancelled`
+   * names.
+   */
+  keys: Array<string>;
+  /**
+   * The school calendar's name for a closed day.
+   */
+  closed: string | null;
 };
+
+export type ClassStatus = "class" | "added" | "cancelled" | "closed";
 
 export type LessonAnchor = {
   /**
@@ -2878,6 +2920,9 @@ export type WorkspaceIntent =
     }
   | { kind: "removeLessonMark"; courseId: string; occurrence: string }
   | { kind: "setLessonMarks"; courseId: string; marks: Array<LessonAnchor> }
+  | { kind: "setClassCancelled"; keys: Array<string>; cancelled: boolean }
+  | { kind: "addClassDate"; courseId: string; date: string }
+  | { kind: "removeClassDate"; courseId: string; date: string }
   | { kind: "markTimetableReviewed" }
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }

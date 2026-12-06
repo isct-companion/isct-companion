@@ -541,7 +541,8 @@ impl DataStore {
                                 "title": overlay.get("title"),
                                 "instructor": overlay.get("instructor"),
                                 "color": overlay.get("color"),
-                                "lessonLog": overlay.get("lessonLog")
+                                "lessonLog": overlay.get("lessonLog"),
+                                "extraClasses": overlay.get("extraClasses")
                             }),
                         );
                     }

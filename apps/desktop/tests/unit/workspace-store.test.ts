@@ -526,10 +526,11 @@ describe("shared workspace routes", () => {
         { context: { ...desktop, developer: false } },
         settingsHome,
       ],
+      // Experimental features no longer wait for developer options.
       [
         paths.settings("extensions"),
         { context: { ...desktop, developer: false } },
-        settingsHome,
+        undefined,
       ],
       [
         paths.settings("extensions"),

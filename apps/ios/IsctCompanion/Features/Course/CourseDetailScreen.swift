@@ -60,13 +60,6 @@ struct CourseDetailScreen: View {
                             if let classAt = content?.classAt { edit { await $0.set(classAt, lesson) } }
                         },
                         choose: { picking = $0 })
-                    if lessons.contains(where: { $0.number != nil }) {
-                        Button { aligning = true } label: {
-                            Label(t("lessonDates.title"), systemImage: "calendar")
-                                .font(.subheadline.weight(.medium))
-                        }
-                        .buttonStyle(.borderless)
-                    }
                     pages
                 } else if detail != nil {
                     ContentUnavailableView(t("course.noMaterialsYet"), systemImage: "doc.text")
@@ -96,15 +89,22 @@ struct CourseDetailScreen: View {
             searched = asked
         }
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if content != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(t("lessonDates.title"), systemImage: "calendar") { aligning = true }
+                }
+            }
+        }
         .sensoryFeedback(.success, trigger: marks)
         .sheet(isPresented: $aligning) {
             if let content {
-                LessonDatesSheet(content: content, lessons: lessons, edit: edit)
+                LessonDatesSheet(content: content, edit: edit)
             }
         }
         .sheet(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })) {
             if let picking, let content {
-                ClassDatePickerSheet(lesson: picking, classes: content.classes) { item in
+                ClassDatePickerSheet(lesson: picking, classes: content.classes.filter(\.takesPlace)) { item in
                     edit { await $0.set(item.occurrence, picking) }
                 }
             }

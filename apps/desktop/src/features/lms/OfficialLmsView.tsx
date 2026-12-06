@@ -64,8 +64,6 @@ export function OfficialLmsView({
       // meanwhile; Core decides.
       await desktopBridge!.openSchoolSite(
         "science-lms",
-        "",
-        "",
         boundsOf(host.current),
         surface,
         opened.current === url ? { kind: "return", url } : { kind: "go", url },

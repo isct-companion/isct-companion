@@ -139,10 +139,32 @@ fun CourseDetailScreen(courseId: String) {
     val lmsCourseId = detail?.lmsCourseId
     LaunchedEffect(lmsCourseId) { lmsCourseId?.let { model.open(SyncView.Course(it)) } }
     val title = detail?.title.orEmpty()
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    var aligning by remember { mutableStateOf(false) }
+    // Each class-day or lesson change is confirmed with Undo; the page
+    // re-reads Core's answer.
+    val edit: (suspend (LessonEdits) -> Unit) -> Unit = { change ->
+        content?.let { shown ->
+            scope.launch {
+                change(LessonEdits(model, courseId, shown))
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                model.courseContent(courseId)?.let { content = it }
+            }
+        }
+    }
     TabPage(
         title,
         navigationIcon = {
             BackButton { navigator.back() }
+        },
+        actions = {
+            if (content != null) {
+                TextButton(onClick = { aligning = true }) {
+                    Icon(Icons.Rounded.CalendarMonth, null)
+                    Text(t("lessonDates.title"), Modifier.padding(start = Theme.space3))
+                }
+            }
         },
         onRefresh = { lmsCourseId?.let { model.refresh(SyncScope.Course(it)) } },
     ) {
@@ -174,7 +196,7 @@ fun CourseDetailScreen(courseId: String) {
             if (lessons.isNotEmpty() && searching.isNotEmpty()) {
                 SearchResults(courseId, content!!, lessons, assignments, found, searched)
             } else if (lessons.isNotEmpty()) {
-                Lessons(courseId, content!!, lessons, assignments) { reread -> content = reread }
+                Lessons(content!!, lessons, assignments, edit)
             } else if (detail != null) {
                 EmptyState(Icons.Rounded.FolderOpen, t("course.noMaterialsYet"))
             } else {
@@ -183,49 +205,30 @@ fun CourseDetailScreen(courseId: String) {
             }
         }
     }
+    if (aligning) content?.let { LessonDatesSheet(it, edit) { aligning = false } }
 }
 
 /** The lesson chips and the pages under them, one lesson per page; Core
  * picks where to open (the marked lesson, else the last with material). */
 @Composable
 private fun Lessons(
-    courseId: String,
     content: CourseContent,
     lessons: List<LessonContent>,
     assignments: List<AssignmentDetail>,
-    reread: (CourseContent) -> Unit,
+    edit: (suspend (LessonEdits) -> Unit) -> Unit,
 ) {
-    val model = LocalModel.current
-    val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val opening = lessons.indexOfFirst { it.section == content.currentSection }.coerceAtLeast(0)
     val pager = rememberPagerState(opening) { lessons.size }
     var expanded by remember { mutableStateOf(emptySet<String>()) }
-    var aligning by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<LessonContent?>(null) }
-    // Each change is confirmed with Undo; the page re-reads Core's answer.
-    val edit: (suspend (LessonEdits) -> Unit) -> Unit = { change ->
-        scope.launch {
-            change(LessonEdits(model, courseId, content))
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            model.courseContent(courseId)?.let(reread)
-        }
-    }
     GuideTip("lesson-mark", "guide.todaysLesson", "guide.longPressALessonTo")
     LessonChips(
         lessons, pager, content,
         mark = { lesson -> content.classAt?.let { at -> edit { it.set(at, lesson) } } },
         choose = { picking = it },
     )
-    if (lessons.any { it.number != null }) {
-        TextButton(onClick = { aligning = true }) {
-            Icon(Icons.Rounded.CalendarMonth, null)
-            Text(t("lessonDates.title"), Modifier.padding(start = Theme.space3))
-        }
-    }
-    if (aligning) LessonDatesSheet(content, lessons, edit) { aligning = false }
     picking?.let { lesson ->
-        ClassDatePickerSheet(lesson, content.classes, pick = { item ->
+        ClassDatePickerSheet(lesson, content.classes.filter { it.takesPlace() }, pick = { item ->
             picking = null
             edit { it.set(item.occurrence, lesson) }
         }) { picking = null }
@@ -241,7 +244,7 @@ private fun Lessons(
         LessonPage(
             lesson,
             assignments.filter { it.assignmentId in set },
-            courseId,
+            content.courseId,
             expanded,
         ) { id, open -> expanded = if (open) expanded + id else expanded - id }
     }

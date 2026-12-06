@@ -167,10 +167,9 @@ export interface SchoolWebBridge {
     site: SchoolSite,
   ): Promise<{ site: SchoolSite; url: string }>;
   /** Shows `site`'s view for `surface` (an id of the app page showing it). */
+  /** Core adds the CSS and script the person allowed for the site. */
   openSchoolSite(
     site: SchoolSite,
-    css: string,
-    js: string,
     bounds: SchoolWebBounds | undefined,
     surface: string,
     entry: SchoolWebEntry,
@@ -223,11 +222,9 @@ export function schoolWebCommands(
   return {
     resolveSchoolUrl: (url, site) =>
       result("resolve_school_url", { url, site }),
-    openSchoolSite: (site, css, js, bounds, surface, entry) =>
+    openSchoolSite: (site, bounds, surface, entry) =>
       result("open_school_site", {
         site,
-        css,
-        js,
         bounds: bounds ?? null,
         surface,
         entry,

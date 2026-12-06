@@ -13,6 +13,7 @@ enum SettingsRoute: Hashable {
     case studyProfile
     case dataUpdates
     case backup
+    case experimental
     case about
     case aboutPage(AboutPage)
     case reset(ResetKind)
@@ -35,6 +36,8 @@ struct SettingsDestination: View {
             DataUpdatesScreen()
         case .backup:
             BackupScreen()
+        case .experimental:
+            ExperimentalScreen()
         case .about:
             AboutScreen()
         case let .aboutPage(page):
@@ -97,6 +100,11 @@ struct SettingsScreen: View {
                         ForEach(WebRouter.tabSites, id: \.self) { Text(WebRouter.name($0)).tag($0) }
                     } label: {
                         Label { Text(t("settings.main.firstSite")) } icon: { SettingsIcon(symbol: "globe", tint: Theme.accent) }
+                    }
+                }
+                Section {
+                    NavigationLink(value: SettingsRoute.experimental) {
+                        row(t("settings.experimental.title"), nil, icon: "flask.fill", tint: Theme.muted)
                     }
                 }
                 // As the system Settings: one row for the app, whose page

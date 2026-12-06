@@ -1,9 +1,11 @@
 //! Which lesson (第N回) each class of a course is, over the whole of the
 //! course's quarters (slotledger `3eb157`).
 //!
-//! The classes are those that take place: the weekly meetings on teaching
-//! days, with holidays, replacement days, the person's cancellations and
-//! moved sessions applied, exams left out. Lessons are counted in order from
+//! The class days are the weekly meetings on teaching days and the days the
+//! person added, with holidays, replacement days, cancellations and moved
+//! sessions applied, exams left out. Only days that take place are lessons;
+//! a cancelled day or a holiday stays on the list, so the person can see and
+//! change it. Lessons are counted in order from
 //! anchors, each taking over from its own class: the quarter's first class
 //! is the first lesson; a date the course's 授業計画 table gives a lesson
 //! (第3回 10/16) places that lesson on the class of that day; a lesson the
@@ -17,6 +19,7 @@ use ts_rs::TS;
 
 use super::course_scope::course_terms;
 use super::exams::published_exam_views;
+use super::calendar::calendar_state;
 use super::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind};
 use super::{array, text, visible, ScheduleError, SchoolReads};
 
@@ -46,7 +49,29 @@ pub enum LessonSource {
     Counted,
 }
 
-/// One class of the course and the lesson it is.
+/// Whether a class day takes place.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ClassStatus {
+    /// A weekly class that takes place.
+    Class,
+    /// A day the person added (`AddClassDate`).
+    Added,
+    /// Cancelled (休講): by the person or by the published schedule.
+    Cancelled,
+    /// The school calendar closes the day (a holiday or a day without
+    /// classes); `ClassLesson.closed` names it.
+    Closed,
+}
+
+impl ClassStatus {
+    pub(crate) fn takes_place(self) -> bool {
+        matches!(self, Self::Class | Self::Added)
+    }
+}
+
+/// One class day of the course and the lesson it is.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -67,14 +92,23 @@ pub struct ClassLesson {
     pub source: Option<LessonSource>,
     /// The class has begun.
     pub held: bool,
+    pub status: ClassStatus,
+    /// The sessions of the day (`Occurrence.key`): what `SetClassCancelled`
+    /// names.
+    pub keys: Vec<String>,
+    /// The school calendar's name for a closed day.
+    pub closed: Option<String>,
 }
 
-/// A class as the timetable holds it.
+/// A class day as the timetable holds it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ClassTime {
     pub(crate) date: String,
     pub(crate) start_time: String,
     pub(crate) end_time: String,
+    pub(crate) status: ClassStatus,
+    pub(crate) keys: Vec<String>,
+    pub(crate) closed: Option<String>,
 }
 
 impl ClassTime {
@@ -88,8 +122,10 @@ impl ClassTime {
     }
 }
 
-/// The course's classes over every quarter it belongs to, in order. Blocks
-/// of one course that meet back to back on a day are one class.
+/// The course's class days over every quarter it belongs to, in order.
+/// Blocks of one course that meet back to back on a day are one class. A
+/// day cancelled outside the teaching weeks (the exam weeks) is not a class
+/// day at all, unless the person cancelled it.
 pub(crate) fn course_classes(
     workspace: &Value,
     school: &SchoolReads,
@@ -118,6 +154,7 @@ pub(crate) fn course_classes(
             let date = day.to_string();
             let options = AgendaOptions {
                 include_personal: false,
+                include_cancelled_courses: true,
                 ..AgendaOptions::default()
             };
             for block in sessions.agenda_on(&date, &published, options)? {
@@ -125,16 +162,48 @@ pub(crate) fn course_classes(
                 if block.kind == OccurrenceKind::Exam && block.quiz != Some(true) {
                     continue;
                 }
-                if let Some(slot) = block
+                let Some(slot) = block
                     .course_slots()
                     .find(|slot| slot.course_id == course_id)
-                {
-                    classes.push(ClassTime {
-                        date: block.date.clone(),
-                        start_time: slot.start_time.to_owned(),
-                        end_time: slot.end_time.to_owned(),
-                    });
+                else {
+                    continue;
+                };
+                let cancelled = block.cancelled == Some(true);
+                // `Occurrence.mark` is the session's state; whether the
+                // person cancelled it is their stored mark.
+                let by_person = array(workspace, "scheduleOverrides").iter().any(|row| {
+                    visible(row)
+                        && text(row, "targetKey") == Some(block.key.as_str())
+                        && text(row, "mark") == Some("cancelled")
+                });
+                if cancelled && !by_person && range.outside_teaching(&date) {
+                    continue;
                 }
+                let closed = (cancelled && !by_person)
+                    .then(|| calendar_state(workspace, &date))
+                    .flatten()
+                    .filter(|row| {
+                        matches!(text(row, "type"), Some("holiday" | "no-class" | "break"))
+                    });
+                let status = if closed.is_some() {
+                    ClassStatus::Closed
+                } else if cancelled {
+                    ClassStatus::Cancelled
+                } else if block.key.contains("-extra-") {
+                    ClassStatus::Added
+                } else {
+                    ClassStatus::Class
+                };
+                classes.push(ClassTime {
+                    date: block.date.clone(),
+                    start_time: slot.start_time.to_owned(),
+                    end_time: slot.end_time.to_owned(),
+                    status,
+                    keys: vec![block.key.clone()],
+                    closed: closed
+                        .and_then(|row| text(&row, "label").map(str::to_owned))
+                        .filter(|label| !label.is_empty()),
+                });
             }
         }
     }
@@ -142,15 +211,45 @@ pub(crate) fn course_classes(
     let mut merged: Vec<ClassTime> = Vec::with_capacity(classes.len());
     for class in classes {
         match merged.last_mut() {
-            Some(last) if last.date == class.date && class.start_time <= last.end_time => {
+            Some(last)
+                if last.date == class.date
+                    && class.start_time <= last.end_time
+                    && last.status.takes_place() == class.status.takes_place() =>
+            {
                 if class.end_time > last.end_time {
                     last.end_time = class.end_time;
                 }
+                last.keys.extend(class.keys);
             }
             _ => merged.push(class),
         }
     }
     Ok(merged)
+}
+
+/// The first and last day of the course's quarters (`YYYY-MM-DD`): where a
+/// class date can be added.
+pub(crate) fn class_day_span(
+    workspace: &Value,
+    course_id: &str,
+) -> Result<Option<(String, String)>, ScheduleError> {
+    let Some(course) = array(workspace, "courses")
+        .iter()
+        .find(|row| visible(row) && text(row, "id") == Some(course_id))
+    else {
+        return Ok(None);
+    };
+    let mut span: Option<(String, String)> = None;
+    for term in course_terms(workspace, course) {
+        let Some(range) = CourseSessions::new(workspace, &term, None)?.range else {
+            continue;
+        };
+        span = Some(match span {
+            Some((from, to)) => (from.min(range.from.clone()), to.max(range.to.clone())),
+            None => (range.from.clone(), range.to.clone()),
+        });
+    }
+    Ok(span)
 }
 
 /// A lesson of the rail, as alignment reads it.
@@ -193,8 +292,13 @@ pub(crate) fn align(
     now: DateTime<FixedOffset>,
 ) -> Vec<ClassLesson> {
     let now_local = jst_local(&now.to_rfc3339()).unwrap_or_default();
+    // Only days that take place are lessons.
+    let held: Vec<&ClassTime> = classes
+        .iter()
+        .filter(|class| class.status.takes_place())
+        .collect();
     let mut anchors = Vec::new();
-    if let Some(first) = classes
+    if let Some(first) = held
         .first()
         .filter(|_| counts_from_start && !rail.is_empty())
     {
@@ -208,7 +312,7 @@ pub(crate) fn align(
     for &(rail_index, month, day) in plan {
         // The first class on that day of the year, in whichever year the
         // course's quarters fall.
-        if let Some(class) = classes.iter().find(|class| {
+        if let Some(class) = held.iter().find(|class| {
             NaiveDate::parse_from_str(&class.date, "%Y-%m-%d")
                 .is_ok_and(|date| date.month() == month && date.day() == day)
         }) {
@@ -245,10 +349,10 @@ pub(crate) fn align(
                 .iter()
                 .filter(|anchor| anchor.local <= local)
                 .max_by(|a, b| a.local.cmp(&b.local).then(a.rank.cmp(&b.rank)));
-            let lesson = anchor.and_then(|anchor| {
+            let lesson = anchor.filter(|_| class.status.takes_place()).and_then(|anchor| {
                 // Classes after the anchor's time up to this one; a class at
                 // the anchor's time is the anchor's lesson.
-                let after = classes
+                let after = held
                     .iter()
                     .filter(|other| {
                         let other = other.local();
@@ -271,6 +375,9 @@ pub(crate) fn align(
                 label: lesson.map(|(lesson, _)| lesson.label.to_owned()),
                 source: lesson.map(|(_, source)| source),
                 held: local <= now_local,
+                status: class.status,
+                keys: class.keys.clone(),
+                closed: class.closed.clone(),
             }
         })
         .collect()
@@ -295,10 +402,11 @@ pub(crate) fn stored_marks(course: &Value) -> Vec<LessonAnchor> {
 /// The class a "this class" mark is recorded against: the one in progress or
 /// held earlier today, else the next one, else the last.
 pub(crate) fn class_at(classes: &[ClassLesson], today: &str) -> Option<usize> {
-    let last_held = classes.iter().rposition(|class| class.held);
+    let runs = |class: &ClassLesson| class.status.takes_place();
+    let last_held = classes.iter().rposition(|class| runs(class) && class.held);
     last_held
         .filter(|&index| classes[index].date == today)
-        .or_else(|| classes.iter().position(|class| !class.held))
+        .or_else(|| classes.iter().position(|class| runs(class) && !class.held))
         .or(last_held)
 }
 

@@ -30,6 +30,42 @@ pub struct Preferences {
     pub allow_cellular: bool,
     pub notifications: NotificationChoices,
     pub reminder_lead_options: ReminderLeadOptions,
+    /// Experimental (slotledger `hwaekz`): the person's CSS and script for
+    /// each kind of school page, and whether this device applies them.
+    pub site_styles: Vec<SiteStyle>,
+}
+
+/// A kind of school page the person can restyle (`school_browser::customization_kind`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum StyledSite {
+    Portal,
+    Lms,
+    Syllabus,
+}
+
+impl StyledSite {
+    pub(crate) const ALL: [Self; 3] = [Self::Portal, Self::Lms, Self::Syllabus];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Portal => "portal",
+            Self::Lms => "lms",
+            Self::Syllabus => "syllabus",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SiteStyle {
+    pub site: StyledSite,
+    /// This device applies them; off by default.
+    pub on: bool,
+    pub css: String,
+    pub js: String,
 }
 
 /// The reminder switches and times as stored, each resolved to one value.
@@ -77,6 +113,11 @@ pub enum Preference {
     Assignments { on: bool },
     AssignmentLeadMinutes { minutes: Vec<u32> },
     NotificationPermission { state: String },
+    /// Whether this device applies the person's CSS and script to a kind of
+    /// school page (experimental, off by default).
+    SiteStylesOn { site: StyledSite, on: bool },
+    /// The person's CSS and script for a kind of school page.
+    SiteStyles { site: StyledSite, css: String, js: String },
 }
 
 impl Preference {
@@ -107,6 +148,10 @@ impl Preference {
                 notification("assignmentLeadMinutes", json!(minutes))
             }
             Self::NotificationPermission { state } => notification("localPermission", json!(state)),
+            Self::SiteStylesOn { site, on } => json!({ "siteConsents": { site.key(): on } }),
+            Self::SiteStyles { site, css, js } => {
+                json!({ "customization": { "sites": { site.key(): { "css": css, "js": js } } } })
+            }
         }
     }
 }
@@ -165,6 +210,26 @@ pub(crate) fn preferences(workspace: &Value) -> Result<Preferences, ScheduleErro
                 .to_owned(),
         },
         reminder_lead_options: reminder_lead_options(notifications)?,
+        site_styles: StyledSite::ALL
+            .into_iter()
+            .map(|site| {
+                let custom = settings.pointer(&format!("/customization/sites/{}", site.key()));
+                let text = |field: &str| {
+                    custom
+                        .and_then(|custom| custom[field].as_str())
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                SiteStyle {
+                    site,
+                    on: settings.pointer(&format!("/siteConsents/{}", site.key()))
+                        .and_then(Value::as_bool)
+                        == Some(true),
+                    css: text("css"),
+                    js: text("js"),
+                }
+            })
+            .collect(),
     })
 }
 

@@ -3649,12 +3649,23 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
             row("2026-04-20", "2", "plan"),
             row("2026-04-27", "3", "counted"),
             row("2026-04-30", "4", "counted"),
+            row("2026-05-04", "", ""),
             row("2026-05-11", "6", "plan"),
+            row("2026-05-18", "", ""),
             row("2026-05-25", "7", "counted"),
         ]
     );
+    // The holiday and the cancelled class stay on the list without a lesson,
+    // named for what closes them; the exam weeks after the teaching weeks
+    // are no class days at all.
+    let status = |view: &CourseContent, index: usize| view.classes[index].status;
+    assert_eq!(status(&view, 4), ClassStatus::Closed);
+    assert_eq!(view.classes[4].closed.as_deref(), Some("Holiday"));
+    assert_eq!(status(&view, 6), ClassStatus::Cancelled);
+    assert_eq!(view.classes[6].keys, ["course-weekly-0-2026-05-18"]);
     assert_eq!(view.classes[0].occurrence, "2026-04-13T08:50:00+09:00");
-    assert!(view.classes[4].held && !view.classes[5].held);
+    assert!(view.classes[5].held && !view.classes[7].held);
+    assert_eq!(view.class_from.as_deref(), Some("2026-04-07"));
     assert_eq!(view.class_at.as_deref(), Some("2026-05-25T08:50:00+09:00"));
     assert_eq!(view.current_section, Some(6));
     assert!(view.marks.is_empty());
@@ -3671,7 +3682,9 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
         [
             row("2026-04-27", "4", "marked"),
             row("2026-04-30", "5", "counted"),
+            row("2026-05-04", "", ""),
             row("2026-05-11", "5", "marked"),
+            row("2026-05-18", "", ""),
             row("2026-05-25", "6", "counted"),
         ]
     );
@@ -3686,8 +3699,20 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
     data["lmsCourses"][0]["sections"][0]["bodyHtml"] = json!("");
     let view = read(&data);
     assert_eq!(view.classes[3].label.as_deref(), Some("8"));
-    assert!(view.classes[4].section_id.is_none() && view.classes[4].source.is_none());
+    assert!(view.classes[5].section_id.is_none() && view.classes[5].source.is_none());
     assert_eq!(view.current_section, Some(8));
+
+    // A class date the person added is a lesson in its order (no table or
+    // mark is left, so lessons count from the quarter's start): the classes
+    // after it count on by one. It meets at the course's usual time.
+    data["courses"][0]["overrides"] = json!({"extraClasses":["2026-05-13"]});
+    let view = read(&data);
+    let added = view.classes.iter().position(|class| class.date == "2026-05-13").unwrap();
+    assert_eq!(view.classes[added].status, ClassStatus::Added);
+    assert_eq!(view.classes[added].start_time, view.classes[0].start_time);
+    assert_eq!(view.classes[added].keys, ["course-extra-2026-05-13"]);
+    assert_eq!(lessons(&view)[added], row("2026-05-13", "6", "counted"));
+    assert_eq!(lessons(&view)[added + 2], row("2026-05-25", "7", "counted"));
 }
 
 /// A shell keeps a result until an event names a change in its `reads`, so
@@ -3791,3 +3816,4 @@ fn calendar_uids_keep_unreserved_marks_and_escape_every_other_byte() {
         "plan%3A2026-4Q%2Fa_b.c!~*'(x)%20y%E2%80%93%C3%A9"
     );
 }
+

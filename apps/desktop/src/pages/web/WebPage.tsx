@@ -127,18 +127,6 @@ function WebBody({
   const shownUrl = page?.url;
   const failed = (error: unknown) =>
     setFailure({ text: errorText(error) ?? t("web.unavailable"), retry: true });
-  /** The page customization the person allowed for `destination`. */
-  const customization = (destination: SchoolSite) => {
-    const customizationSite = official[destination].customization;
-    const custom = data.settings.customization?.sites[customizationSite];
-    const permitted =
-      platform === "native-desktop" &&
-      (data.settings.siteConsents?.[customizationSite] ?? false);
-    return {
-      css: permitted ? (custom?.css ?? "") : "",
-      js: permitted ? (custom?.js ?? "") : "",
-    };
-  };
 
   useEffect(() => {
     if (!desktopBridge || !schoolWebAvailable) return;
@@ -177,7 +165,6 @@ function WebBody({
         : null;
     let cancelled = false;
     let ready = false;
-    const { css, js } = customization(site);
     setStatus(t("web.opening"));
     setFailure(undefined);
     void schoolWebExit
@@ -204,8 +191,6 @@ function WebBody({
               : { kind: "resume" };
           return desktopBridge!.openSchoolSite(
             resolved.site,
-            css,
-            js,
             boundsOf(host.current),
             surface,
             entry,
@@ -278,11 +263,8 @@ function WebBody({
         target,
       );
       if (!navigated) {
-        const { css, js } = customization(destination);
         await desktopBridge.openSchoolSite(
           destination,
-          css,
-          js,
           boundsOf(host.current),
           surface,
           { kind: "go", url: target },
@@ -316,9 +298,8 @@ function WebBody({
   );
   const openOutside = () => {
     if (opensSchoolWindow && desktopBridge) {
-      const { css, js } = customization(site);
       void desktopBridge
-        .openSchoolSite(site, css, js, undefined, surface, {
+        .openSchoolSite(site, undefined, surface, {
           kind: "go",
           url: targetUrl,
         })

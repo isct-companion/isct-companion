@@ -1,16 +1,17 @@
+import { useState } from "react";
 import {
   Button,
   EmptyState,
   Modal,
-  Select,
   UiButton,
+  UiInput,
   cx,
 } from "../../components/ui";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, X } from "lucide-react";
 import type {
   ClassLesson,
+  ClassStatus,
   CourseContent,
-  LessonSource,
 } from "../../generated/persistence";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
@@ -30,25 +31,27 @@ export type EditLessons = (
 export const lessonName = (label: string) =>
   /^\d+$/.test(label) ? t("lms.lessonNumber", { number: label }) : label;
 
-const SOURCE = {
-  marked: "lessonDates.sourceMarked",
-  plan: "lessonDates.sourcePlan",
-  counted: "lessonDates.sourceCounted",
-} as const satisfies Record<LessonSource, string>;
-
 /** A class's day as the lists and messages name it: 2026/10/05 (Mon). */
 const classDay = (occurrence: string, locale: string) =>
   formatJst(occurrence, locale, { date: true, weekday: "short" });
 
-/** The lesson changes Core offers for one course, each confirmed with Undo,
- * which puts back the marks Core read before it (`CourseContent.marks`). */
+/** A date (`YYYY-MM-DD`) as a class day. */
+const dateDay = (date: string, locale: string) =>
+  classDay(`${date}T00:00:00+09:00`, locale);
+
+const takesPlace = (status: ClassStatus) =>
+  status === "class" || status === "added";
+
+/** The class-day and lesson changes Core offers for one course, each
+ * confirmed with Undo (slotledger `3eb157`). */
 export function lessonEdits(
   courseId: string,
   content: CourseContent,
   locale: string,
   edit: EditLessons,
 ) {
-  const undo: WorkspaceIntent = {
+  // A lesson change is undone by the marks Core read before it.
+  const undoMarks: WorkspaceIntent = {
     kind: "setLessonMarks",
     courseId,
     marks: content.marks,
@@ -78,22 +81,45 @@ export function lessonEdits(
               date: classDay(occurrence, locale),
               lesson,
             }),
-      undo,
+      undoMarks,
     );
   };
+  const cancelled = (day: ClassLesson, cancelled: boolean) =>
+    ({ kind: "setClassCancelled", keys: day.keys, cancelled }) as const;
+  const added = (date: string) =>
+    ({ kind: "addClassDate", courseId, date }) as const;
+  const removed = (date: string) =>
+    ({ kind: "removeClassDate", courseId, date }) as const;
   return {
     set,
     reset: (occurrence: string) =>
       edit(
         { kind: "removeLessonMark", courseId, occurrence },
         t("lessonDates.markRemoved", { date: classDay(occurrence, locale) }),
-        undo,
+        undoMarks,
       ),
-    clear: () =>
+    /** A class day that takes place is cancelled; any other is held. */
+    toggle: (day: ClassLesson) => {
+      const cancel = takesPlace(day.status);
       edit(
-        { kind: "setLessonMarks", courseId, marks: [] },
-        t("lessonDates.marksCleared"),
-        undo,
+        cancelled(day, cancel),
+        t(cancel ? "lessonDates.cancelledOn" : "lessonDates.heldOn", {
+          date: classDay(day.occurrence, locale),
+        }),
+        cancelled(day, !cancel),
+      );
+    },
+    add: (date: string) =>
+      edit(
+        added(date),
+        t("lessonDates.addedOn", { date: dateDay(date, locale) }),
+        removed(date),
+      ),
+    remove: (date: string) =>
+      edit(
+        removed(date),
+        t("lessonDates.removedOn", { date: dateDay(date, locale) }),
+        added(date),
       ),
   };
 }
@@ -101,28 +127,38 @@ export function lessonEdits(
 type Lesson = { id: number; label: string };
 type Edits = ReturnType<typeof lessonEdits>;
 
-/** The course's classes over its quarters with the lesson each is, every
- * one editable: Core matches them from the calendar and the course's
- * schedule, and a lesson set here carries on to the classes after it. */
+/** What a class day's tag says, when it does not simply take place. */
+function statusText(day: ClassLesson) {
+  switch (day.status) {
+    case "added":
+      return t("lessonDates.added");
+    case "cancelled":
+      return t("lessonDates.cancelled");
+    case "closed":
+      return day.closed ?? t("lessonDates.closed");
+    default:
+      return "";
+  }
+}
+
+/** The course's class days over its quarters (slotledger `3eb157`): click
+ * one to cancel it or hold it again, add a day the course meets, and the
+ * lessons follow the classes that take place. */
 export function LessonDatesDialog({
   opened,
   onClose,
   content,
-  lessons,
   edits,
   locale,
 }: {
   opened: boolean;
   onClose: () => void;
   content: CourseContent;
-  lessons: Lesson[];
   edits: Edits;
   locale: string;
 }) {
-  const options = lessons.map((lesson) => ({
-    value: String(lesson.id),
-    label: lessonName(lesson.label),
-  }));
+  const [date, setDate] = useState("");
+  const taken = new Set(content.classes.map((day) => day.date));
   return (
     <Modal opened={opened} onClose={onClose} title={t("lessonDates.title")}>
       <p className="lessonDatesIntro">{t("lessonDates.intro")}</p>
@@ -132,68 +168,91 @@ export function LessonDatesDialog({
         </EmptyState>
       ) : (
         <ol className="lessonDates">
-          {content.classes.map((lesson) => (
-            <li
-              key={lesson.occurrence}
-              className={cx(
-                lesson.held && "held",
-                lesson.occurrence === content.classAt && "now",
-              )}
-            >
-              <span className="lessonDatesWhen">
-                {classDay(lesson.occurrence, locale)}
-                <small>
-                  {lesson.startTime}–{lesson.endTime}
-                </small>
-              </span>
-              <Select
-                aria-label={t("lessonDates.lessonOf", {
-                  date: classDay(lesson.occurrence, locale),
-                })}
-                data={options}
-                value={
-                  lesson.sectionId == null ? null : String(lesson.sectionId)
-                }
-                placeholder={t("lessonDates.noLesson")}
-                onChange={(value) => {
-                  const chosen = lessons.find((l) => String(l.id) === value);
-                  if (chosen)
-                    edits.set(lesson.occurrence, chosen.id, chosen.label);
-                }}
-              />
-              <span className="lessonDatesSource">
-                {lesson.source && t(SOURCE[lesson.source])}
-              </span>
-              {lesson.source === "marked" ? (
+          {content.classes.map((day) => {
+            const runs = takesPlace(day.status);
+            return (
+              <li
+                key={day.occurrence}
+                className={cx(
+                  day.held && "held",
+                  day.occurrence === content.classAt && "now",
+                  !runs && "off",
+                )}
+              >
                 <UiButton
                   type="button"
-                  className="lessonDatesReset"
-                  onClick={() => edits.reset(lesson.occurrence)}
+                  className="lessonDatesDay"
+                  aria-pressed={runs}
+                  title={t(
+                    runs ? "lessonDates.markCancelled" : "lessonDates.markHeld",
+                  )}
+                  onClick={() => edits.toggle(day)}
                 >
-                  {t("lessonDates.reset")}
+                  <span className="lessonDatesWhen">
+                    {classDay(day.occurrence, locale)}
+                    <small>
+                      {day.startTime}–{day.endTime}
+                    </small>
+                  </span>
+                  <span className="lessonDatesLesson">
+                    {day.label ? lessonName(day.label) : ""}
+                  </span>
+                  <span className="lessonDatesState">{statusText(day)}</span>
                 </UiButton>
-              ) : (
-                <span />
-              )}
-            </li>
-          ))}
+                {day.status === "added" ? (
+                  <UiButton
+                    type="button"
+                    className="lessonDatesAside"
+                    aria-label={t("lessonDates.removeDate", {
+                      date: dateDay(day.date, locale),
+                    })}
+                    onClick={() => edits.remove(day.date)}
+                  >
+                    <X size={14} aria-hidden />
+                  </UiButton>
+                ) : day.source === "marked" ? (
+                  <UiButton
+                    type="button"
+                    className="lessonDatesAside"
+                    onClick={() => edits.reset(day.occurrence)}
+                  >
+                    {t("lessonDates.reset")}
+                  </UiButton>
+                ) : (
+                  <span />
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
-      {content.marks.length > 0 && (
-        <Button
-          variant="subtle"
-          className="lessonDatesClear"
-          onClick={edits.clear}
-        >
-          {t("lessonDates.resetAll")}
+      <form
+        className="lessonDatesAdd"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!date || taken.has(date)) return;
+          edits.add(date);
+          setDate("");
+        }}
+      >
+        <UiInput
+          type="date"
+          aria-label={t("lessonDates.addDate")}
+          min={content.classFrom ?? undefined}
+          max={content.classTo ?? undefined}
+          value={date}
+          onChange={(event) => setDate(event.target.value)}
+        />
+        <Button type="submit" disabled={!date || taken.has(date)}>
+          {t("lessonDates.addDate")}
         </Button>
-      )}
+      </form>
     </Modal>
   );
 }
 
-/** Which class a lesson was: the course's class dates only, so a day
- * without its class cannot be chosen. */
+/** Which class a lesson was: the course's classes that take place only, so
+ * a day without its class cannot be chosen. */
 export function ClassDatePicker({
   lesson,
   onClose,
@@ -207,6 +266,7 @@ export function ClassDatePicker({
   edits: Edits;
   locale: string;
 }) {
+  const held = classes.filter((day) => takesPlace(day.status));
   return (
     <Modal
       opened={lesson != null}
@@ -216,13 +276,13 @@ export function ClassDatePicker({
         t("lessonDates.pickClass", { lesson: lessonName(lesson.label) })
       }
     >
-      {classes.length === 0 ? (
+      {held.length === 0 ? (
         <EmptyState icon={CalendarDays} compact>
           {t("lessonDates.empty")}
         </EmptyState>
       ) : (
         <ol className="lessonDates picking">
-          {classes.map((item) => (
+          {held.map((item) => (
             <li key={item.occurrence} className={cx(item.held && "held")}>
               <UiButton
                 type="button"
