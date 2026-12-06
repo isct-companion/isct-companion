@@ -2202,17 +2202,15 @@ export type ClassLesson = {
   closed: string | null;
 };
 
-export type ClassStatus = "class" | "added" | "cancelled" | "closed";
+export type ClassStatus =
+  "class" | "added" | "quiz" | "exam" | "cancelled" | "closed";
 
 export type ClassDayDraft = {
   /**
-   * Sessions (`ClassLesson.keys`) to cancel.
+   * Sessions (`ClassLesson.keys`) and the type each takes, as the
+   * timetable's mark sets it.
    */
-  cancel: Array<string>;
-  /**
-   * Sessions to hold again.
-   */
-  hold: Array<string>;
+  marks: Array<DayMark>;
   /**
    * Dates (`YYYY-MM-DD`) to add a class on.
    */
@@ -2222,6 +2220,8 @@ export type ClassDayDraft = {
    */
   remove: Array<string>;
 };
+
+export type DayMark = { key: string; mark: SessionMark };
 
 export type ClassDaysView = {
   classes: Array<ClassLesson>;
@@ -2964,6 +2964,7 @@ export type WorkspaceIntent =
   | { kind: "removeLessonMark"; courseId: string; occurrence: string }
   | { kind: "setLessonMarks"; courseId: string; marks: Array<LessonAnchor> }
   | { kind: "editClassDays"; courseId: string; draft: ClassDayDraft }
+  | { kind: "undoClassDays"; courseId: string }
   | { kind: "markTimetableReviewed" }
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }

@@ -20,7 +20,7 @@ use ts_rs::TS;
 use super::course_scope::course_terms;
 use super::exams::published_exam_views;
 use super::calendar::calendar_state;
-use super::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind};
+use super::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use super::{array, text, visible, ScheduleError, SchoolReads};
 
 /// A lesson the person set for a class, as the course stores it.
@@ -58,6 +58,10 @@ pub enum ClassStatus {
     Class,
     /// A day the person added (`AddClassDate`).
     Added,
+    /// A quiz (小テスト) held in class: a lesson.
+    Quiz,
+    /// An exam: not a lesson.
+    Exam,
     /// Cancelled (休講): by the person or by the published schedule.
     Cancelled,
     /// The school calendar closes the day (a holiday or a day without
@@ -67,7 +71,7 @@ pub enum ClassStatus {
 
 impl ClassStatus {
     pub(crate) fn takes_place(self) -> bool {
-        matches!(self, Self::Class | Self::Added)
+        matches!(self, Self::Class | Self::Added | Self::Quiz)
     }
 }
 
@@ -158,10 +162,6 @@ pub(crate) fn course_classes(
                 ..AgendaOptions::default()
             };
             for block in sessions.agenda_on(&date, &published, options)? {
-                // An exam is not a lesson; a quiz is held in class.
-                if block.kind == OccurrenceKind::Exam && block.quiz != Some(true) {
-                    continue;
-                }
                 let Some(slot) = block
                     .course_slots()
                     .find(|slot| slot.course_id == course_id)
@@ -189,6 +189,13 @@ pub(crate) fn course_classes(
                     ClassStatus::Closed
                 } else if cancelled {
                     ClassStatus::Cancelled
+                } else if block.kind == OccurrenceKind::Exam {
+                    // A quiz is held in class; an exam is not a lesson.
+                    if block.quiz == Some(true) {
+                        ClassStatus::Quiz
+                    } else {
+                        ClassStatus::Exam
+                    }
                 } else if block.key.contains("-extra-") {
                     ClassStatus::Added
                 } else {
@@ -214,7 +221,7 @@ pub(crate) fn course_classes(
             Some(last)
                 if last.date == class.date
                     && class.start_time <= last.end_time
-                    && last.status.takes_place() == class.status.takes_place() =>
+                    && last.status == class.status =>
             {
                 if class.end_time > last.end_time {
                     last.end_time = class.end_time;
@@ -234,12 +241,10 @@ pub(crate) fn course_classes(
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ClassDayDraft {
-    /// Sessions (`ClassLesson.keys`) to cancel.
+    /// Sessions (`ClassLesson.keys`) and the type each takes, as the
+    /// timetable's mark sets it.
     #[serde(default)]
-    pub cancel: Vec<String>,
-    /// Sessions to hold again.
-    #[serde(default)]
-    pub hold: Vec<String>,
+    pub marks: Vec<DayMark>,
     /// Dates (`YYYY-MM-DD`) to add a class on.
     #[serde(default)]
     pub add: Vec<String>,
@@ -248,14 +253,23 @@ pub struct ClassDayDraft {
     pub remove: Vec<String>,
 }
 
-impl ClassDayDraft {
-    /// What puts back what this draft changed.
-    pub fn inverse(&self) -> Self {
-        Self {
-            cancel: self.hold.clone(),
-            hold: self.cancel.clone(),
-            add: self.remove.clone(),
-            remove: self.add.clone(),
+/// One session of a class day and the type it takes.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DayMark {
+    pub key: String,
+    pub mark: SessionMark,
+}
+
+impl SessionMark {
+    /// The value `MarkSession` and the stored record take.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Class => "class",
+            Self::Exam => "exam",
+            Self::Quiz => "quiz",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -315,20 +329,18 @@ pub(crate) fn with_class_draft(
         course["overrides"]["extraClasses"] = serde_json::json!(dates);
     }
     let mut preview = Value::Object(preview);
-    for (keys, mark) in [(&draft.cancel, "cancelled"), (&draft.hold, "class")] {
-        for key in keys {
-            let row = super::marked_session_override(&preview, school, key, mark)?;
-            let overrides = preview["scheduleOverrides"]
-                .as_array_mut()
-                .map(std::mem::take)
-                .unwrap_or_default();
-            let mut overrides: Vec<Value> = overrides
-                .into_iter()
-                .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key.as_str())))
-                .collect();
-            overrides.extend(row);
-            preview["scheduleOverrides"] = Value::Array(overrides);
-        }
+    for DayMark { key, mark } in &draft.marks {
+        let row = super::marked_session_override(&preview, school, key, mark.as_str())?;
+        let overrides = preview["scheduleOverrides"]
+            .as_array_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        let mut overrides: Vec<Value> = overrides
+            .into_iter()
+            .filter(|row| !(visible(row) && text(row, "targetKey") == Some(key.as_str())))
+            .collect();
+        overrides.extend(row);
+        preview["scheduleOverrides"] = Value::Array(overrides);
     }
     Ok(preview)
 }

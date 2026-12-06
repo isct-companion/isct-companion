@@ -3,23 +3,25 @@ import {
   Button,
   EmptyState,
   Modal,
+  Popover,
   UiButton,
   UiInput,
   cx,
 } from "../../components/ui";
-import { CalendarDays, Redo2, Undo2, X } from "lucide-react";
+import { CalendarDays, Check, Redo2, Undo2, X } from "lucide-react";
 import type {
   ClassDayDraft,
   ClassDaysView,
   ClassLesson,
   ClassStatus,
   CourseContent,
+  SessionMark,
 } from "../../generated/persistence";
 import { useScheduleQuery } from "../../platform/core-query";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
 import { formatJst, tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
-import { t } from "../../i18n";
+import { t, type MessageKey } from "../../i18n";
 
 /** Sends a lesson change; the page confirms it with `message` and an Undo
  * that sends `undo`. */
@@ -43,7 +45,23 @@ const dateDay = (date: string, locale: string) =>
   classDay(`${date}T00:00:00+09:00`, locale);
 
 const takesPlace = (status: ClassStatus) =>
-  status === "class" || status === "added";
+  status === "class" || status === "added" || status === "quiz";
+
+/** A class day's types, worded as the timetable's menu words its marks. */
+const DAY_TYPES: [SessionMark, MessageKey][] = [
+  ["class", "common.markAsClass"],
+  ["exam", "common.markAsExam"],
+  ["quiz", "common.markAsQuiz"],
+  ["cancelled", "common.markAsCancelled"],
+];
+
+/** The type a day has, as a mark: a closed day is a cancelled one. */
+const markOf = (status: ClassStatus): SessionMark =>
+  status === "exam" || status === "quiz"
+    ? status
+    : takesPlace(status)
+      ? "class"
+      : "cancelled";
 
 /** The class-day and lesson changes Core offers for one course, each
  * confirmed with Undo (slotledger `3eb157`). */
@@ -95,13 +113,12 @@ export function lessonEdits(
         t("lessonDates.markRemoved", { date: classDay(occurrence, locale) }),
         undoMarks,
       ),
-    /** Saves the class-days draft at once; Undo saves its inverse. */
+    /** Saves the class-days draft at once; Undo puts back how it was. */
     saveDays: (draft: ClassDayDraft) =>
-      edit(
-        { kind: "editClassDays", courseId, draft },
-        t("lessonDates.saved"),
-        { kind: "editClassDays", courseId, draft: inverseDraft(draft) },
-      ),
+      edit({ kind: "editClassDays", courseId, draft }, t("lessonDates.saved"), {
+        kind: "undoClassDays",
+        courseId,
+      }),
   };
 }
 
@@ -113,6 +130,10 @@ function statusText(day: ClassLesson) {
   switch (day.status) {
     case "added":
       return t("lessonDates.added");
+    case "quiz":
+      return t("lessonDates.quiz");
+    case "exam":
+      return t("lessonDates.exam");
     case "cancelled":
       return t("lessonDates.cancelled");
     case "closed":
@@ -122,49 +143,37 @@ function statusText(day: ClassLesson) {
   }
 }
 
-const EMPTY_DRAFT: ClassDayDraft = { cancel: [], hold: [], add: [], remove: [] };
-
-/** Core's `ClassDayDraft::inverse`: what puts back what a draft changed. */
-const inverseDraft = (draft: ClassDayDraft): ClassDayDraft => ({
-  cancel: draft.hold,
-  hold: draft.cancel,
-  add: draft.remove,
-  remove: draft.add,
-});
+const EMPTY_DRAFT: ClassDayDraft = { marks: [], add: [], remove: [] };
 
 const isEmptyDraft = (draft: ClassDayDraft) =>
-  !draft.cancel.length &&
-  !draft.hold.length &&
-  !draft.add.length &&
-  !draft.remove.length;
+  !draft.marks.length && !draft.add.length && !draft.remove.length;
 
 const without = (list: string[], drop: string[]) =>
   list.filter((item) => !drop.includes(item));
 
-/** The draft once `day` is switched: a day that takes place is cancelled,
- * any other held; switching it back to how it was saved drops the change. */
-function toggled(
+/** The draft once `days` take `mark`; a day set back to how it was saved
+ * drops its change. */
+function marked(
   draft: ClassDayDraft,
-  day: ClassLesson,
+  days: ClassLesson[],
+  mark: SessionMark,
   saved: ClassDaysView | undefined,
 ): ClassDayDraft {
-  const cancel = without(draft.cancel, day.keys);
-  const hold = without(draft.hold, day.keys);
-  const before = saved?.classes.find((c) => c.occurrence === day.occurrence);
-  const ranBefore = before ? takesPlace(before.status) : true;
-  const runs = !takesPlace(day.status);
-  if (runs === ranBefore) return { ...draft, cancel, hold };
-  return runs
-    ? { ...draft, cancel, hold: [...hold, ...day.keys] }
-    : { ...draft, cancel: [...cancel, ...day.keys], hold };
+  let marks = draft.marks;
+  for (const day of days) {
+    marks = marks.filter((entry) => !day.keys.includes(entry.key));
+    const before = saved?.classes.find((c) => c.occurrence === day.occurrence);
+    if (mark !== (before ? markOf(before.status) : "class"))
+      marks = [...marks, ...day.keys.map((key) => ({ key, mark }))];
+  }
+  return { ...draft, marks };
 }
 
 /** The draft with an added day taken away again. */
 function removed(draft: ClassDayDraft, day: ClassLesson): ClassDayDraft {
   const rest = {
     ...draft,
-    cancel: without(draft.cancel, day.keys),
-    hold: without(draft.hold, day.keys),
+    marks: draft.marks.filter((entry) => !day.keys.includes(entry.key)),
   };
   return draft.add.includes(day.date)
     ? { ...rest, add: without(draft.add, [day.date]) }
@@ -177,9 +186,10 @@ function added(draft: ClassDayDraft, date: string): ClassDayDraft {
     : { ...draft, add: [...draft.add, date] };
 }
 
-/** The course's class days as chips (slotledger `3eb157`): click one to
- * cancel it or hold it again, add a day (or Quick add the next one), undo or
- * redo a step, and Save writes it all at once. Core previews the draft, so
+/** The course's class days as chips (slotledger `3eb157`): click one for
+ * the timetable's type menu, Shift- or Ctrl-click to set several at once,
+ * add a day (or Quick add the next one), undo or redo a step, and Save
+ * writes it all at once. Core previews the draft, so
  * the lessons follow the days that take place before anything is saved. */
 export function LessonDatesDialog({
   opened,
@@ -200,6 +210,9 @@ export function LessonDatesDialog({
   const [undo, setUndo] = useState<ClassDayDraft | null>(null);
   const [redo, setRedo] = useState<ClassDayDraft | null>(null);
   const [date, setDate] = useState("");
+  // The day whose type menu is open, and the days picked to set together.
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const saved = useScheduleQuery<ClassDaysView | null>(
     { kind: "classDays", courseId, now, draft: EMPTY_DRAFT },
     opened,
@@ -214,7 +227,11 @@ export function LessonDatesDialog({
     setRedo(null);
     setDraft(next);
   };
+  const setType = (days: ClassLesson[], mark: SessionMark) =>
+    change(marked(draft, days, mark, saved ?? undefined));
   const close = () => {
+    setPicked(new Set());
+    setMenuFor(null);
     setDraft(EMPTY_DRAFT);
     setUndo(null);
     setRedo(null);
@@ -239,51 +256,117 @@ export function LessonDatesDialog({
           {classes.map((day) => {
             const runs = takesPlace(day.status);
             const edited = savedStatus.get(day.occurrence) !== day.status;
+            const current = markOf(day.status);
             return (
-              <li
+              <Popover
                 key={day.occurrence}
-                className={cx(
-                  "classDayChip",
-                  !runs && "off",
-                  day.status === "added" && "added",
-                  edited && "edited",
-                )}
+                opened={menuFor === day.occurrence}
+                onChange={(open) => {
+                  if (!open) setMenuFor(null);
+                }}
+                position="bottom-start"
               >
-                <UiButton
-                  type="button"
-                  className="classDayChipMain"
-                  aria-pressed={runs}
-                  title={t(
-                    runs ? "lessonDates.markCancelled" : "lessonDates.markHeld",
-                  )}
-                  onClick={() => change(toggled(draft, day, saved ?? undefined))}
-                >
-                  <span className="classDayChipDate">
-                    {formatJst(day.occurrence, locale, {
-                      date: true,
-                      weekday: "short",
-                    })}
-                  </span>
-                  <span className="classDayChipLesson">
-                    {day.label ? lessonName(day.label) : statusText(day)}
-                  </span>
-                </UiButton>
-                {day.status === "added" && (
-                  <UiButton
-                    type="button"
-                    className="classDayChipRemove"
-                    aria-label={t("lessonDates.removeDate", {
-                      date: dateDay(day.date, locale),
-                    })}
-                    onClick={() => change(removed(draft, day))}
+                <Popover.Anchor>
+                  <li
+                    className={cx(
+                      "classDayChip",
+                      !runs && "off",
+                      day.status === "added" && "added",
+                      edited && "edited",
+                      picked.has(day.occurrence) && "picked",
+                    )}
                   >
-                    <X size={12} aria-hidden />
-                  </UiButton>
-                )}
-              </li>
+                    <UiButton
+                      type="button"
+                      className="classDayChipMain"
+                      aria-pressed={picked.has(day.occurrence)}
+                      onClick={(event) => {
+                        if (event.shiftKey || event.ctrlKey || event.metaKey) {
+                          const next = new Set(picked);
+                          if (!next.delete(day.occurrence))
+                            next.add(day.occurrence);
+                          setPicked(next);
+                        } else setMenuFor(day.occurrence);
+                      }}
+                    >
+                      <span className="classDayChipDate">
+                        {formatJst(day.occurrence, locale, {
+                          date: true,
+                          weekday: "short",
+                        })}
+                      </span>
+                      <span className="classDayChipLesson">
+                        {day.label ? lessonName(day.label) : statusText(day)}
+                      </span>
+                    </UiButton>
+                    {day.status === "added" && (
+                      <UiButton
+                        type="button"
+                        className="classDayChipRemove"
+                        aria-label={t("lessonDates.removeDate", {
+                          date: dateDay(day.date, locale),
+                        })}
+                        onClick={() => change(removed(draft, day))}
+                      >
+                        <X size={12} aria-hidden />
+                      </UiButton>
+                    )}
+                  </li>
+                </Popover.Anchor>
+                <Popover.Dropdown className="uiMenu classDayMenu">
+                  {DAY_TYPES.map(([mark, label]) => (
+                    <UiButton
+                      key={mark}
+                      type="button"
+                      className="uiMenuItem"
+                      onClick={() => {
+                        setMenuFor(null);
+                        setType([day], mark);
+                      }}
+                    >
+                      <span>
+                        {current === mark ? (
+                          <Check size={14} strokeWidth={1.75} aria-hidden />
+                        ) : (
+                          <span className="uiMenuGap" />
+                        )}
+                      </span>
+                      {t(label)}
+                    </UiButton>
+                  ))}
+                </Popover.Dropdown>
+              </Popover>
             );
           })}
         </ul>
+      )}
+      {picked.size > 0 && (
+        <div className="lessonDatesPicked" role="toolbar">
+          <span>{t("lessonDates.picked", { count: picked.size })}</span>
+          {DAY_TYPES.map(([mark, label]) => (
+            <Button
+              key={mark}
+              variant="subtle"
+              onClick={() => {
+                setType(
+                  classes.filter((day) => picked.has(day.occurrence)),
+                  mark,
+                );
+                setPicked(new Set());
+              }}
+            >
+              {t(label)}
+            </Button>
+          ))}
+          <UiButton
+            type="button"
+            className="lessonDatesStep"
+            aria-label={t("common.clear")}
+            onClick={() => setPicked(new Set())}
+          >
+            <X size={14} aria-hidden />
+          </UiButton>
+        </div>
       )}
       {tooMany && (
         <p className="lessonDatesWarning" role="status">

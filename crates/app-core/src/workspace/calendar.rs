@@ -330,7 +330,7 @@ pub(super) fn edit_class_days(
         }
         put_course_override(write, course, [("extraClasses", json!(dates))])?;
     }
-    if draft.cancel.is_empty() && draft.hold.is_empty() {
+    if draft.marks.is_empty() {
         return Ok(());
     }
     // Each mark is judged on the class days as the added dates leave them,
@@ -342,12 +342,10 @@ pub(super) fn edit_class_days(
     };
     let preview =
         crate::schedule::with_class_draft(current, school, course_id, &dates_only).map_err(schedule)?;
-    for (keys, mark) in [(&draft.cancel, "cancelled"), (&draft.hold, "class")] {
-        for key in keys {
-            let row = crate::schedule::marked_session_override(&preview, school, key, mark)
-                .map_err(schedule)?;
-            super::save_exam_override(write, current, school, key, row)?;
-        }
+    for mark in &draft.marks {
+        let row = crate::schedule::marked_session_override(&preview, school, &mark.key, mark.mark.as_str())
+            .map_err(schedule)?;
+        super::save_exam_override(write, current, school, &mark.key, row)?;
     }
     Ok(())
 }

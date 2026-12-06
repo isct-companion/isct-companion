@@ -34,7 +34,7 @@ mod lesson_plan;
 pub use course_content::ClassDaysView;
 #[cfg(test)]
 pub(crate) use course_content::class_days as preview_class_days;
-pub use lesson_plan::{ClassDayDraft, ClassLesson, ClassStatus, LessonAnchor, LessonSource};
+pub use lesson_plan::{ClassDayDraft, ClassLesson, ClassStatus, DayMark, LessonAnchor, LessonSource};
 pub(crate) use lesson_plan::{
     class_day_span, course_classes, drafted_extra_dates, same_class as same_lesson_class,
     stored_marks as stored_lesson_marks, with_class_draft,
@@ -1228,6 +1228,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ClassLesson::decl(cfg),
         ClassStatus::decl(cfg),
         ClassDayDraft::decl(cfg),
+        DayMark::decl(cfg),
         ClassDaysView::decl(cfg),
         LessonAnchor::decl(cfg),
         LessonSource::decl(cfg),

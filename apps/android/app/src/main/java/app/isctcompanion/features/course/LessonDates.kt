@@ -1,7 +1,11 @@
 package app.isctcompanion.features.course
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,24 +16,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
-import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -43,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.ClassDayDraft
@@ -50,7 +58,9 @@ import app.isctcompanion.core.ClassDaysView
 import app.isctcompanion.core.ClassLesson
 import app.isctcompanion.core.ClassStatus
 import app.isctcompanion.core.CourseContent
+import app.isctcompanion.core.DayMark
 import app.isctcompanion.core.LessonContent
+import app.isctcompanion.core.SessionMark
 import app.isctcompanion.core.WorkspaceIntent
 import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.Format
@@ -70,11 +80,30 @@ internal fun lessonName(label: String): String =
 /** A class's day as the lists and messages name it: `2026/10/05 (Mon)`. */
 private fun classDay(lesson: ClassLesson): String = Format.dayTitle(lesson.date)
 
-internal fun ClassLesson.takesPlace(): Boolean = status == ClassStatus.CLASS || status == ClassStatus.ADDED
+internal fun ClassLesson.takesPlace(): Boolean =
+    status == ClassStatus.CLASS || status == ClassStatus.ADDED || status == ClassStatus.QUIZ
+
+/** The type a day has, as a mark: a closed day is a cancelled one. */
+private fun ClassLesson.mark(): SessionMark = when {
+    status == ClassStatus.EXAM -> SessionMark.EXAM
+    status == ClassStatus.QUIZ -> SessionMark.QUIZ
+    takesPlace() -> SessionMark.CLASS
+    else -> SessionMark.CANCELLED
+}
+
+/** A class day's types, worded as the timetable's menu words its marks. */
+private val dayTypes = listOf(
+    SessionMark.CLASS to "common.markAsClass",
+    SessionMark.EXAM to "common.markAsExam",
+    SessionMark.QUIZ to "common.markAsQuiz",
+    SessionMark.CANCELLED to "common.markAsCancelled",
+)
 
 /** What a class day's tag says, when it does not simply take place. */
 private fun statusText(lesson: ClassLesson): String = when (lesson.status) {
     ClassStatus.ADDED -> t("lessonDates.added")
+    ClassStatus.QUIZ -> t("lessonDates.quiz")
+    ClassStatus.EXAM -> t("lessonDates.exam")
     ClassStatus.CANCELLED -> t("lessonDates.cancelled")
     ClassStatus.CLOSED -> lesson.closed ?: t("lessonDates.closed")
     ClassStatus.CLASS -> ""
@@ -112,11 +141,11 @@ internal class LessonEdits(
         undoMarks,
     )
 
-    /** Saves the class-days draft at once; Undo saves its inverse. */
+    /** Saves the class-days draft at once; Undo puts back how it was. */
     suspend fun saveDays(draft: ClassDayDraft): Boolean = model.editLessons(
         WorkspaceIntent.EditClassDays(courseId, draft),
         t("lessonDates.saved"),
-        WorkspaceIntent.EditClassDays(courseId, draft.inverse()),
+        WorkspaceIntent.UndoClassDays(courseId),
     )
 }
 
@@ -137,39 +166,39 @@ private fun ClassWhen(lesson: ClassLesson, modifier: Modifier = Modifier) {
     }
 }
 
-private val emptyDraft = ClassDayDraft(emptyList(), emptyList(), emptyList(), emptyList())
+private val emptyDraft = ClassDayDraft(emptyList(), emptyList(), emptyList())
 
-/** Core's `ClassDayDraft::inverse`: what puts back what a draft changed. */
-internal fun ClassDayDraft.inverse() = ClassDayDraft(cancel = hold, hold = cancel, add = remove, remove = add)
+private fun ClassDayDraft.isEmpty() = marks.isEmpty() && add.isEmpty() && remove.isEmpty()
 
-private fun ClassDayDraft.isEmpty() = cancel.isEmpty() && hold.isEmpty() && add.isEmpty() && remove.isEmpty()
-
-/** The draft once `day` is switched: a day that takes place is cancelled,
- * any other held; switching it back to how it was saved drops the change. */
-private fun ClassDayDraft.toggled(day: ClassLesson, saved: ClassDaysView?): ClassDayDraft {
-    val cancel = cancel - day.keys.toSet()
-    val hold = hold - day.keys.toSet()
-    val ranBefore = saved?.classes?.firstOrNull { it.occurrence == day.occurrence }?.takesPlace() ?: true
-    val runs = !day.takesPlace()
-    return when {
-        runs == ranBefore -> copy(cancel = cancel, hold = hold)
-        runs -> copy(cancel = cancel, hold = hold + day.keys)
-        else -> copy(cancel = cancel + day.keys, hold = hold)
+/** The draft once `days` take `mark`; a day set back to how it was saved
+ * drops its change. */
+private fun ClassDayDraft.marked(days: List<ClassLesson>, mark: SessionMark, saved: ClassDaysView?): ClassDayDraft {
+    var marks = marks
+    for (day in days) {
+        marks = marks.filter { it.key !in day.keys }
+        val was = saved?.classes?.firstOrNull { it.occurrence == day.occurrence }?.mark() ?: SessionMark.CLASS
+        if (mark != was) marks = marks + day.keys.map { DayMark(it, mark) }
     }
+    return copy(marks = marks)
 }
+
+/** A tap: a day that takes place is cancelled, any other is a class again. */
+private fun ClassDayDraft.toggled(day: ClassLesson, saved: ClassDaysView?): ClassDayDraft =
+    marked(listOf(day), if (day.takesPlace()) SessionMark.CANCELLED else SessionMark.CLASS, saved)
 
 /** The draft with an added day taken away again. */
 private fun ClassDayDraft.removed(day: ClassLesson): ClassDayDraft {
-    val rest = copy(cancel = cancel - day.keys.toSet(), hold = hold - day.keys.toSet())
+    val rest = copy(marks = marks.filter { it.key !in day.keys })
     return if (day.date in add) rest.copy(add = add - day.date) else rest.copy(remove = remove + day.date)
 }
 
 private fun ClassDayDraft.added(date: String): ClassDayDraft =
     if (date in remove) copy(remove = remove - date) else copy(add = add + date)
 
-/** The course's class days as chips (slotledger `3eb157`): tap one to cancel
- * it or hold it again, add a day (or Quick add the next one), undo or redo a
- * step, and Save writes it all at once. Core previews the draft, so the
+/** The course's class days as chips (slotledger `3eb157`): tap one to switch
+ * it between class and cancelled, touch and hold for the timetable's type
+ * menu, Select to set several, add a day (or Quick add the next one), undo or
+ * redo a step, and Save writes it all at once. Core previews the draft, so the
  * lessons follow the days that take place before anything is saved. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -185,6 +214,9 @@ internal fun LessonDatesSheet(
     var saved by remember { mutableStateOf<ClassDaysView?>(null) }
     var view by remember { mutableStateOf<ClassDaysView?>(null) }
     var adding by remember { mutableStateOf(false) }
+    // Select mode and the days picked in it.
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(courseId) { saved = model.classDays(courseId, emptyDraft) }
     // Core previews the draft; the last answer stays on screen meanwhile.
     LaunchedEffect(courseId, draft) { model.classDays(courseId, draft)?.let { view = it } }
@@ -216,7 +248,15 @@ internal fun LessonDatesSheet(
                     onDismiss()
                 }) { Text(t("common.save"), fontWeight = FontWeight.SemiBold) }
             }
-            Text(t("lessonDates.intro"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    t("lessonDates.introTouch"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { selecting = !selecting; picked = emptySet() }) {
+                    Text(t(if (selecting) "common.done" else "lessonDates.select"))
+                }
+            }
             val classes = shown?.classes.orEmpty()
             if (shown != null && classes.isEmpty()) {
                 EmptyState(Icons.Rounded.CalendarMonth, t("lessonDates.empty"))
@@ -231,9 +271,31 @@ internal fun LessonDatesSheet(
                     ClassDayChip(
                         day,
                         edited = savedStatus[day.occurrence] != day.status,
-                        toggle = { change(draft.toggled(day, saved)) },
+                        picked = day.occurrence in picked,
+                        tap = {
+                            if (selecting) {
+                                picked = if (day.occurrence in picked) picked - day.occurrence else picked + day.occurrence
+                            } else {
+                                change(draft.toggled(day, saved))
+                            }
+                        },
+                        setType = { mark -> change(draft.marked(listOf(day), mark, saved)) },
                         remove = { change(draft.removed(day)) },
                     )
+                }
+            }
+            if (selecting && picked.isNotEmpty()) {
+                Text(
+                    t("lessonDates.picked", "count" to picked.size),
+                    style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
+                    for ((mark, label) in dayTypes) {
+                        OutlinedButton(onClick = {
+                            change(draft.marked(classes.filter { it.occurrence in picked }, mark, saved))
+                            picked = emptySet()
+                        }) { Text(t(label)) }
+                    }
                 }
             }
             shown?.let { counts ->
@@ -265,46 +327,73 @@ internal fun LessonDatesSheet(
     }
 }
 
-/** One class day: the day over its lesson. A cancelled or closed day is
- * struck through; an added day takes the accent and a remove button; an
- * unsaved change shows selected. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** One class day: the day over its lesson. A cancelled, closed or exam day
+ * is struck through or muted; an added day takes the accent and a remove
+ * button; an unsaved change takes the ink border, a picked day the accent.
+ * Touch and hold opens the timetable's type menu. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ClassDayChip(day: ClassLesson, edited: Boolean, toggle: () -> Unit, remove: () -> Unit) {
+private fun ClassDayChip(
+    day: ClassLesson,
+    edited: Boolean,
+    picked: Boolean,
+    tap: () -> Unit,
+    setType: (SessionMark) -> Unit,
+    remove: () -> Unit,
+) {
     val off = !day.takesPlace()
     val decoration = if (off) TextDecoration.LineThrough else null
-    InputChip(
-        selected = edited,
-        onClick = toggle,
-        label = {
-            Column(Modifier.padding(vertical = Theme.space2)) {
-                Text(
-                    classDay(day), style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = Theme.colors.muted, textDecoration = decoration,
-                )
-                Text(
-                    day.label?.let(::lessonName) ?: statusText(day),
-                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                    color = if (off) Theme.colors.muted else Theme.colors.ink, textDecoration = decoration,
+    val added = day.status == ClassStatus.ADDED
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            shape = RoundedCornerShape(Theme.radiusChip),
+            color = if (added || picked) Theme.colors.accentSoft else Theme.colors.surface,
+            border = BorderStroke(
+                Dp.Hairline,
+                when {
+                    picked -> Theme.colors.accent
+                    edited -> Theme.colors.ink
+                    added -> Theme.colors.accent
+                    else -> Theme.colors.line
+                },
+            ),
+        ) {
+            Row(
+                Modifier.combinedClickable(onClick = tap, onLongClick = { menu = true })
+                    .padding(horizontal = Theme.space4, vertical = Theme.space2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        classDay(day), style = MaterialTheme.typography.labelSmall.tabular(),
+                        color = Theme.colors.muted, textDecoration = decoration,
+                    )
+                    Text(
+                        day.label?.let(::lessonName) ?: statusText(day),
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        color = if (off) Theme.colors.muted else Theme.colors.ink, textDecoration = decoration,
+                    )
+                }
+                if (added) {
+                    Icon(
+                        Icons.Rounded.Close, t("lessonDates.removeDate", "date" to classDay(day)),
+                        Modifier.padding(start = Theme.space2).size(Theme.space7).clickable(onClick = remove),
+                        tint = Theme.colors.accent,
+                    )
+                }
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for ((mark, label) in dayTypes) {
+                DropdownMenuItem(
+                    text = { Text(t(label)) },
+                    leadingIcon = { if (day.mark() == mark) Icon(Icons.Rounded.Check, null) },
+                    onClick = { menu = false; setType(mark) },
                 )
             }
-        },
-        trailingIcon = if (day.status == ClassStatus.ADDED) {
-            {
-                Icon(
-                    Icons.Rounded.Close, t("lessonDates.removeDate", "date" to classDay(day)),
-                    Modifier.size(InputChipDefaults.IconSize).clickable(onClick = remove),
-                )
-            }
-        } else {
-            null
-        },
-        border = if (day.status == ClassStatus.ADDED) {
-            InputChipDefaults.inputChipBorder(enabled = true, selected = edited, borderColor = Theme.colors.accent)
-        } else {
-            InputChipDefaults.inputChipBorder(enabled = true, selected = edited)
-        },
-    )
+        }
+    }
 }
 
 /** A day of the course's quarters without a class yet. */

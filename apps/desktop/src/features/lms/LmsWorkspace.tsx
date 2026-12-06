@@ -2,7 +2,6 @@ import { downloadLimit } from "../../lib/course-file-policy";
 import { formatJst, shownDate } from "../../lib/civil-date";
 import { TitleRow } from "../../components/TitleRow";
 import { ExamCards } from "../../components/exams/ExamCards";
-import { GuideTip } from "../../components/guide";
 import { useResizeObserver } from "usehooks-ts";
 import { LmsReader } from "./LmsReader";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
@@ -864,46 +863,26 @@ export function LmsWorkspaceBody({
                   aria-label={t("lms.lessons")}
                   ref={rail}
                 >
-                  {lessons.map((l, index) => {
-                    // The one-time tip fades; the tooltip keeps saying it.
-                    const tick = (
-                      <Tooltip
-                        key={l.id}
-                        label={`${l.title}\n${t("lms.doubleClickALessonNumber")}`}
-                        side="right"
-                      >
-                        <ContextMenu actions={lessonActions(l)}>
-                          <button
-                            type="button"
-                            className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === lessonId && paged ? " current" : ""}${pendingIn(l) ? " due" : ""}`}
-                            aria-current={
-                              l.id === lessonId && paged ? "step" : undefined
-                            }
-                            onClick={() => goLesson(l.id)}
-                            onDoubleClick={() => markThisClass(l.id)}
-                          >
-                            <span className="lmsRailLabel" data-label={l.label}>
-                              <span>{l.label}</span>
-                            </span>
-                          </button>
-                        </ContextMenu>
-                      </Tooltip>
-                    );
-                    // The tip points at the lesson the course is at, the
-                    // tick most worth double-clicking.
-                    return l.id === (at ?? lessons[0]).id ? (
-                      <GuideTip
-                        key={l.id}
-                        id="lesson-mark"
-                        text="lms.doubleClickALessonNumber"
-                        position="right"
-                      >
-                        {tick}
-                      </GuideTip>
-                    ) : (
-                      tick
-                    );
-                  })}
+                  {lessons.map((l, index) => (
+                    // Which class a lesson was is set from its menu; Core
+                    // matches every class on its own (slotledger `3eb157`).
+                    <Tooltip key={l.id} label={l.title} side="right">
+                      <ContextMenu actions={lessonActions(l)}>
+                        <button
+                          type="button"
+                          className={`${atIndex >= 0 && index <= atIndex ? "held" : ""}${l.id === lessonId && paged ? " current" : ""}${pendingIn(l) ? " due" : ""}`}
+                          aria-current={
+                            l.id === lessonId && paged ? "step" : undefined
+                          }
+                          onClick={() => goLesson(l.id)}
+                        >
+                          <span className="lmsRailLabel" data-label={l.label}>
+                            <span>{l.label}</span>
+                          </span>
+                        </button>
+                      </ContextMenu>
+                    </Tooltip>
+                  ))}
                 </nav>
               )}
               <div className="lmsOutlineMain">

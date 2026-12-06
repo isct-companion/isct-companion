@@ -479,6 +479,10 @@
 .classDayChip:hover { border-color: var(--line-strong); }
 .classDayChip.added { border-color: var(--accent); background: var(--accent-soft); }
 .classDayChip.edited { border-color: var(--ink); }
+.classDayChip.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* The type menu is the timetable's right-click menu (.uiMenu), opened by a click. */
+.classDayMenu { padding: var(--space-2); }
+.lessonDatesPicked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-5); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
 .classDayChipMain { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-chip); background: none; color: var(--ink); text-align: start; }
 .classDayChipDate { font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; color: var(--muted); }
 .classDayChipLesson { font-size: calc(var(--type-block-size) * var(--text)); font-weight: var(--type-block-weight); }

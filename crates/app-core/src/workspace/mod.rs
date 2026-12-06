@@ -278,12 +278,16 @@ pub enum WorkspaceIntent {
         marks: Vec<LessonAnchor>,
     },
     /// Saves the class-days editor's draft at once (slotledger `3eb157`):
-    /// added dates, then each session cancelled or held as the timetable's
-    /// 休講 mark does. Undo saves `ClassDayDraft::inverse`.
+    /// added dates, then each session's type as the timetable's mark sets
+    /// it. `UndoClassDays` puts back what it changed.
     EditClassDays {
         course_id: String,
         draft: ClassDayDraft,
     },
+    /// Puts the course's class days back exactly as the last `EditClassDays`
+    /// on it found them. Like the shells' Undo toast it lasts for this
+    /// session only.
+    UndoClassDays { course_id: String },
     MarkTimetableReviewed,
     /// Opening an item of Today's recent list: it stops being new until it
     /// changes again.
@@ -415,6 +419,7 @@ impl WorkspaceIntent {
             | Self::MarkSession { .. }
             | Self::UndoMarkSession { .. }
             | Self::EditClassDays { .. }
+            | Self::UndoClassDays { .. }
             | Self::LinkExam { .. }
             | Self::RemoveExam { .. } => &[
                 Courses,
@@ -445,6 +450,17 @@ struct UndoReceipts {
     catalog: Option<CatalogAddReceipt>,
     /// The session the last `MarkSession` changed and its record before.
     session: Option<SessionMarkReceipt>,
+    /// What the last `EditClassDays` changed and how it was before.
+    class_days: Option<ClassDaysReceipt>,
+}
+
+#[derive(Clone)]
+struct ClassDaysReceipt {
+    course_id: String,
+    /// Each session the draft marked and its record before.
+    rows: Vec<(String, Option<Value>)>,
+    /// The course's added dates before.
+    extra: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -809,7 +825,35 @@ fn apply_intent(
             set_lesson_marks(write, current, &course_id, marks)
         }
         WorkspaceIntent::EditClassDays { course_id, draft } => {
-            edit_class_days(write, current, school, &course_id, &draft)
+            let course = visible_row(current, "courses", &course_id)
+                .ok_or_else(|| "course was not found".to_string())?;
+            let receipt = ClassDaysReceipt {
+                extra: crate::schedule::extra_class_dates(course)
+                    .map(str::to_owned)
+                    .collect(),
+                rows: draft
+                    .marks
+                    .iter()
+                    .map(|mark| Ok((mark.key.clone(), session_record(current, &mark.key)?)))
+                    .collect::<Result<_, DataError>>()?,
+                course_id: course_id.clone(),
+            };
+            edit_class_days(write, current, school, &course_id, &draft)?;
+            undo.class_days = Some(receipt);
+            Ok(())
+        }
+        WorkspaceIntent::UndoClassDays { course_id } => {
+            let receipt = undo
+                .class_days
+                .take_if(|receipt| receipt.course_id == course_id)
+                .ok_or_else(|| DataError::InvalidInput("nothing to undo for this course".into()))?;
+            let course = visible_row(current, "courses", &course_id)
+                .ok_or_else(|| "course was not found".to_string())?;
+            put_course_override(write, course, [("extraClasses", json!(receipt.extra))])?;
+            for (key, row) in receipt.rows {
+                save_exam_override(write, current, school, &key, row)?;
+            }
+            Ok(())
         }
         WorkspaceIntent::MarkTimetableReviewed => {
             let mut status = current
