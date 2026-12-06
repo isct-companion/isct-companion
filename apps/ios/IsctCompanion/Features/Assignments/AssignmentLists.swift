@@ -182,7 +182,7 @@ struct AssignmentListRow<Content: View>: View {
             AssignmentMarkButtons(item: item, hidden: hidden) { acted += 1 }
         }
         .swipeActions(edge: .leading) {
-            if !hidden {
+            if !hidden && item.pinOffered {
                 Button {
                     togglePin()
                 } label: {
@@ -228,9 +228,11 @@ struct AssignmentMarkButtons: View {
         if hidden {
             Button(t("common.restore"), systemImage: "eye") { setHidden(false) }
         } else {
-            Button(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin") {
-                acted()
-                Task { await model.setPinned(item, !item.pinned) }
+            if item.pinOffered {
+                Button(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin") {
+                    acted()
+                    Task { await model.setPinned(item, !item.pinned) }
+                }
             }
             Button(t("common.hide"), systemImage: "eye.slash", role: .destructive) { setHidden(true) }
         }

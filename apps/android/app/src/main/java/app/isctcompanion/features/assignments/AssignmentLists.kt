@@ -152,6 +152,7 @@ private fun SwipeRow(item: DeadlineItem, now: Instant) {
     SwipeToDismissBox(
         state = state,
         gesturesEnabled = !fromEdge,
+        enableDismissFromStartToEnd = item.pinOffered,
         onDismiss = rememberDismiss(state, item) { direction, latest ->
             when (direction) {
                 SwipeToDismissBoxValue.StartToEnd -> model.setPinned(latest, !latest.pinned)

@@ -2290,6 +2290,11 @@ export type DeadlineItem = {
   dueAt: string | null;
   deadline: TaskDeadlineView | null;
   pinned: boolean;
+  /**
+   * Whether a swipe may pin or unpin it. Submitted work past its deadline
+   * shows pinned on no list, so it offers no pin, unless already pinned.
+   */
+  pinOffered: boolean;
   submitted: boolean;
   state: AssignmentState;
   handInAvailability: HandInAvailability;

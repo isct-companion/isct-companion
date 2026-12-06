@@ -890,6 +890,19 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             (state, availability)
         );
     }
+    // A pin shows on some list, so a swipe offers it, unless the work is
+    // submitted and past its deadline; pinned work can always be unpinned.
+    for (id, offered) in [
+        ("old", false),
+        ("past-done", true),
+        ("done", true),
+        ("missed", true),
+        ("undated-done", true),
+    ] {
+        let row = visible_by_id(&data, "assignments", id).unwrap();
+        let item = super::today::deadline_item(&data, row, now).unwrap();
+        assert_eq!(item.pin_offered, offered, "{id}");
+    }
     // On the phones Today reads the default board even if the selected timetable
     // still points at last quarter. A new quarter cannot dismiss a deadline.
     data["courses"]

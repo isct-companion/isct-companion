@@ -277,9 +277,11 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
                     scope.launch { model.setHidden(item, false) }
                 }
             } else {
-                MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
-                    menu = false
-                    scope.launch { model.setPinned(item, !item.pinned) }
+                if (item.pinOffered) {
+                    MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
+                        menu = false
+                        scope.launch { model.setPinned(item, !item.pinned) }
+                    }
                 }
                 MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
                     menu = false
