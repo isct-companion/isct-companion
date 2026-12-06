@@ -1879,10 +1879,13 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
         .iter()
         .any(|b| b.id == "course" && b.cancelled == Some(true)));
     assert!(!agendas[2].occurrences.iter().any(|b| b.id == "course"));
-    // A one-date event synced from an older app has no weekday to repeat on.
+    // A one-date personal event occurs only on its exact date.
+    assert!(agendas[2].occurrences.iter().any(|b| b.id == "dated"));
     assert!(!agendas
         .iter()
-        .any(|day| day.occurrences.iter().any(|b| b.id == "dated")));
+        .enumerate()
+        .filter(|(index, _)| *index != 2)
+        .any(|(_, day)| day.occurrences.iter().any(|b| b.id == "dated")));
     assert!(agendas[3].occurrences.iter().any(|b| b.id == "fourth"));
     // Planned is judged against each block's own quarter, so it holds
     // whichever quarter the view is asked from (the loop below).

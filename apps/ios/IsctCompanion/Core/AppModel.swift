@@ -1109,11 +1109,11 @@ extension AppModel {
             "color": color.flatMap { $0.isEmpty ? nil : $0 } ?? NSNull(),
         ]
         if let trimmedDate, !trimmedDate.isEmpty { draft["date"] = trimmedDate }
-        guard let json = Self.jsonString(draft) else { return t("common.somethingWentWrong") }
+        guard let json = Self.jsonString(draft) else { return t("error.internal") }
         let editing: EditedRow?
         if let existingId {
             guard let row = await editedRow(field: "events", id: existingId) else {
-                return t("common.somethingWentWrong")
+                return t("error.internal")
             }
             editing = row
         } else {
@@ -1124,7 +1124,7 @@ extension AppModel {
 
     func deleteWeeklyEvent(_ eventId: String) async -> String? {
         guard let row = await editedRow(field: "events", id: eventId) else {
-            return t("common.somethingWentWrong")
+            return t("error.internal")
         }
         return await commitTimetableEdit(.deleteEvent(event: row))
     }
@@ -1167,13 +1167,13 @@ extension AppModel {
             "onTimetable": true,
         ]
         if let color, !color.isEmpty { draft["color"] = color }
-        guard let json = Self.jsonString(draft) else { return t("common.somethingWentWrong") }
+        guard let json = Self.jsonString(draft) else { return t("error.internal") }
         let editing: EditedRow?
         if let existingId {
             guard !isLockedCourse(existingId),
                   let row = await editedRow(field: "courses", id: existingId)
             else {
-                return t("common.somethingWentWrong")
+                return t("error.internal")
             }
             editing = row
         } else {
@@ -1185,7 +1185,7 @@ extension AppModel {
     func deleteManualCourse(_ courseId: String) async -> String? {
         guard !isLockedCourse(courseId),
               let row = await editedRow(field: "courses", id: courseId)
-        else { return t("common.somethingWentWrong") }
+        else { return t("error.internal") }
         return await commitTimetableEdit(.deleteCourseBatch(courses: [row]))
     }
 }

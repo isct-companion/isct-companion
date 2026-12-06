@@ -458,7 +458,14 @@ pub(crate) fn save_event(
     for key in ["title", "room", "days", "date", "startTime", "endTime", "color"] {
         row.insert(key.into(), draft.get(key).cloned().unwrap_or(Value::Null));
     }
-    match row.get("date").and_then(Value::as_str).map(str::trim) {
+    let has_days = row
+        .get("days")
+        .and_then(Value::as_array)
+        .is_some_and(|days| !days.is_empty());
+    match (!has_days)
+        .then(|| row.get("date").and_then(Value::as_str).map(str::trim))
+        .flatten()
+    {
         Some(date) if !date.is_empty() => {
             row.insert("date".into(), Value::String(date.to_string()));
             row.insert("days".into(), Value::Array(Vec::new()));
