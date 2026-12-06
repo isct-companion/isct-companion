@@ -64,6 +64,7 @@ export {
 } from "./desktop-bridge/campus-tools";
 export type {
   CloudSyncProvider,
+  CloudSyncHistoryEntry,
   CloudSyncState,
   CloudSyncVersion,
 } from "./desktop-bridge/cloud-sync";

@@ -744,7 +744,7 @@ describe("web-page residency", () => {
     expect(window.location.hash).toBe(`#${paths.web()}`);
 
     const address = await required(
-      () => host.querySelector<HTMLInputElement>('[aria-label="Current URL"]'),
+      () => host.querySelector<HTMLInputElement>('[aria-label="Page address"]'),
       "the school address bar",
     );
     await typeInto(address, "https://portal.isct.ac.jp/typed");
@@ -754,7 +754,7 @@ describe("web-page residency", () => {
       expect(core.commands("hide_school_web").length).toBeGreaterThan(hides),
     );
     // The page is hidden, not destroyed: same node, same typed address.
-    expect(host.querySelector('[aria-label="Current URL"]')).toBe(address);
+    expect(host.querySelector('[aria-label="Page address"]')).toBe(address);
     expect(address.value).toBe("https://portal.isct.ac.jp/typed");
 
     // An ordinary return re-shows the resident session without a new URL.
@@ -762,7 +762,7 @@ describe("web-page residency", () => {
     await app.go(paths.web());
     await until(() => expect(opened().length).toBeGreaterThan(before));
     expect(opened().at(-1)?.args.entry).toEqual({ kind: "resume" });
-    expect(host.querySelector('[aria-label="Current URL"]')).toBe(address);
+    expect(host.querySelector('[aria-label="Page address"]')).toBe(address);
 
     // A typed address reaches the native view verbatim.
     const search =

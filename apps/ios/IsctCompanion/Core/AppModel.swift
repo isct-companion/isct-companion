@@ -159,7 +159,8 @@ final class AppModel {
                 dataDirectory: data.path, filesDirectory: files.path,
                 appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                 initialNetwork: .unknown, startSuspended: !inFront,
-                cloudProviders: icloud + [.googleDrive], authorizedCloudProviders: icloud)
+                cloudProviders: icloud + [.googleDrive], authorizedCloudProviders: icloud,
+                deviceName: UIDevice.current.name)
             let session = try await Session.open(
                 config: config, vault: KeychainVault(), browser: browser, cloud: cloud,
                 webCookies: WebCookieSeed(),

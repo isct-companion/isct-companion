@@ -107,7 +107,12 @@ export function AcademicSummary({
                       <tr>
                         <th scope="col">{t("courses.scope")}</th>
                         <th scope="col">GPA</th>
-                        <th scope="col">GPT</th>
+                        <th
+                          scope="col"
+                          title={t("courses.gradePointTotalHint")}
+                        >
+                          {t("courses.gradePointTotal")}
+                        </th>
                         <th scope="col">{t("courses.earned")}</th>
                       </tr>
                     </thead>
@@ -134,7 +139,9 @@ export function AcademicSummary({
                         formatTimestamp(
                           // The row keeps the time its content last changed;
                           // the page's own check says when it was last read.
-                          unavailable ? all.fetchedAt : (availability?.checkedAt ?? all.fetchedAt),
+                          unavailable
+                            ? all.fetchedAt
+                            : (availability?.checkedAt ?? all.fetchedAt),
                           intlLocale(i18n.language),
                         ) ?? t("courses.notFetchedYet")
                       }`

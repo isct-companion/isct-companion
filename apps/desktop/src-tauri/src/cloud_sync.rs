@@ -36,14 +36,29 @@ impl NativeCloud {
 pub(crate) fn services(app: &AppHandle) -> Result<CloudServices, CommandError> {
     Ok(CloudServices {
         backup: crate::commands::backup::service(app)?,
-        transport: Arc::new(DocumentCloud::new(
-            NativeCloud(app.clone()),
-            std::env::var("COMPUTERNAME")
-                .or_else(|_| std::env::var("HOSTNAME"))
-                .ok(),
-        )),
+        transport: Arc::new(DocumentCloud::new(NativeCloud(app.clone()), device_name())),
         events: Arc::new(crate::core_ports::DesktopEvents(app.clone())),
     })
+}
+
+/// The name the person gave this computer (System Settings › General ›
+/// Sharing), which the restore list shows for its versions.
+#[cfg(target_os = "macos")]
+fn device_name() -> Option<String> {
+    use core_foundation::{base::TCFType, string::CFString};
+    use system_configuration_sys::dynamic_store_copy_specific::SCDynamicStoreCopyComputerName;
+    // SAFETY: a null store reads the default dynamic store and a null
+    // encoding pointer is allowed; the returned string follows the Create
+    // rule, so wrapping it takes the one reference it carries.
+    let name = unsafe { SCDynamicStoreCopyComputerName(std::ptr::null(), std::ptr::null_mut()) };
+    (!name.is_null()).then(|| unsafe { CFString::wrap_under_create_rule(name) }.to_string())
+}
+
+/// Windows' device name (Settings › System › About), which Windows keeps in
+/// `COMPUTERNAME` for every process.
+#[cfg(target_os = "windows")]
+fn device_name() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok()
 }
 
 pub(crate) struct CloudSync(pub(crate) app_core::cloud_sync::CloudSync);
