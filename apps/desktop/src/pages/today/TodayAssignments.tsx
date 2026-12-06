@@ -94,7 +94,7 @@ export function TodayAssignments({
             groups={groups}
             assignments={byAssignment}
             row={row}
-            thisWeekLimit={DUE_ROWS}
+            upcomingLimit={DUE_ROWS}
             pastLabel={t("today.missed")}
             empty={t("today.nothingDueThisWeek")}
           />

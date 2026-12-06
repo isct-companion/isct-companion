@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Duration, FixedOffset};
+use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+use super::today::jst;
 use super::{array, parse_timestamp, text, visible, ScheduleError};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -45,15 +46,20 @@ pub struct TaskDeadlineView {
     pub next_change_at: Option<String>,
 }
 
-/// Assignments grouped for a list: what is
-/// pinned, due this week, due later, without a deadline, then past deadlines
+/// Assignments grouped for a list: what is pinned, then upcoming work by
+/// calendar day in Japan (today, tomorrow, the rest of this week through
+/// Sunday, next week, later), work without a deadline, then past deadlines
 /// newest first. Upcoming groups are ordered by deadline.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AssignmentGroups {
     pub pinned_ids: Vec<String>,
+    pub due_today_ids: Vec<String>,
+    pub due_tomorrow_ids: Vec<String>,
+    /// After tomorrow, through Sunday.
     pub due_this_week_ids: Vec<String>,
+    pub due_next_week_ids: Vec<String>,
     pub later_ids: Vec<String>,
     pub undated_ids: Vec<String>,
     /// Past deadlines shown immediately, newest first.
@@ -68,7 +74,10 @@ impl AssignmentGroups {
         let select = |ids: &[String]| ids.iter().filter(|id| keep(id)).cloned().collect();
         Self {
             pinned_ids: select(&self.pinned_ids),
+            due_today_ids: select(&self.due_today_ids),
+            due_tomorrow_ids: select(&self.due_tomorrow_ids),
             due_this_week_ids: select(&self.due_this_week_ids),
+            due_next_week_ids: select(&self.due_next_week_ids),
             later_ids: select(&self.later_ids),
             undated_ids: select(&self.undated_ids),
             past_recent_ids: select(&self.past_recent_ids),
@@ -163,6 +172,59 @@ pub(crate) fn assignment_submitted(row: &Value) -> bool {
     assignment_completion(row).is_some()
 }
 
+/// The calendar day a deadline belongs to in Japan. A deadline at exactly
+/// midnight closes the day before, as the school's LMS shows it.
+fn due_day(due: DateTime<FixedOffset>, zone: FixedOffset) -> NaiveDate {
+    (due - Duration::milliseconds(1))
+        .with_timezone(&zone)
+        .date_naive()
+}
+
+fn monday_of(day: NaiveDate) -> NaiveDate {
+    day - Duration::days(day.weekday().num_days_from_monday().into())
+}
+
+fn start_of(day: NaiveDate, zone: FixedOffset) -> Option<DateTime<FixedOffset>> {
+    day.and_time(NaiveTime::MIN).and_local_timezone(zone).single()
+}
+
+#[derive(Clone, Copy)]
+enum DueGroup {
+    Today,
+    Tomorrow,
+    ThisWeek,
+    NextWeek,
+    Later,
+}
+
+/// Weeks start on Monday; tomorrow wins over "this week" and "next week".
+fn due_group(day: NaiveDate, today: NaiveDate) -> DueGroup {
+    let next_monday = monday_of(today) + Duration::days(7);
+    if day <= today {
+        DueGroup::Today
+    } else if day == today + Duration::days(1) {
+        DueGroup::Tomorrow
+    } else if day < next_monday {
+        DueGroup::ThisWeek
+    } else if day < next_monday + Duration::days(7) {
+        DueGroup::NextWeek
+    } else {
+        DueGroup::Later
+    }
+}
+
+impl AssignmentGroups {
+    fn upcoming(&mut self, group: DueGroup) -> &mut Vec<String> {
+        match group {
+            DueGroup::Today => &mut self.due_today_ids,
+            DueGroup::Tomorrow => &mut self.due_tomorrow_ids,
+            DueGroup::ThisWeek => &mut self.due_this_week_ids,
+            DueGroup::NextWeek => &mut self.due_next_week_ids,
+            DueGroup::Later => &mut self.later_ids,
+        }
+    }
+}
+
 /// Missed work stays on Today for a week.
 const TODAY_MISSED_DAYS: i64 = 7;
 /// The current quarter's record shows the last two weeks of past work.
@@ -177,12 +239,24 @@ pub(super) fn assignment_boundaries(
         .filter(|row| visible(row))
         .filter_map(|row| {
             let due = parse_timestamp(text(row, "dueAt")?).ok()?;
-            // Missed work leaves the recent list just after the grace date.
-            Some([
-                due - Duration::days(7),
+            let zone = jst().ok()?;
+            let day = due_day(due, zone);
+            let monday = monday_of(day);
+            // The midnights at which the deadline enters next week, this
+            // week, tomorrow and today; missed work leaves the recent list
+            // just after the grace date.
+            let groups = [
+                monday - Duration::days(7),
+                monday,
+                day - Duration::days(1),
+                day,
+            ]
+            .into_iter()
+            .filter_map(move |day| start_of(day, zone));
+            Some(groups.chain([
                 due,
                 due + Duration::days(TODAY_MISSED_DAYS) + Duration::milliseconds(1),
-            ])
+            ]))
         })
         .flatten()
 }
@@ -243,7 +317,8 @@ pub(crate) fn task_view(
             nearest_by_course.insert(course.into(), (*due, id.into()));
         }
     }
-    let week = now + Duration::days(7);
+    let zone = jst()?;
+    let today_date = now.with_timezone(&zone).date_naive();
     let missed_since = now - Duration::days(TODAY_MISSED_DAYS);
     let recent_since = now - Duration::days(RECORD_RECENT_DAYS);
     let mut today = AssignmentGroups::default();
@@ -291,12 +366,9 @@ pub(crate) fn task_view(
         } else {
             &mut [&mut today, &mut record]
         };
-        for group in groups.iter_mut() {
-            if due <= week {
-                group.due_this_week_ids.push(id.into());
-            } else {
-                group.later_ids.push(id.into());
-            }
+        let group = due_group(due_day(due, zone), today_date);
+        for groups in groups.iter_mut() {
+            groups.upcoming(group).push(id.into());
         }
     }
     for (id, pinned) in undated {

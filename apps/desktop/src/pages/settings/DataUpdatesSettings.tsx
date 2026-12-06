@@ -4,7 +4,7 @@ import { notify as appNotify } from "../../components/notifications/notify";
 import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
-import { runsFor } from "../../platform/sync";
+import { networkHint, runsFor } from "../../platform/sync";
 import { labelText } from "../../lib/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
@@ -69,6 +69,9 @@ export function DataUpdatesSettings({
     (source) => source.source === "references",
   );
   const waitingForWifi = references?.held?.kind === "cellular";
+  // A computer has no mobile data plan: the switch only matters on a metered
+  // link (a phone's hotspot), so it shows only there.
+  const metered = waitingForWifi || networkHint() === "cellular";
   // When the reference data was last read in full (Core's freshness).
   const lastChecked = references?.lastUpdated;
   const checkNow = () => refresh({ kind: "references" });
@@ -144,27 +147,29 @@ export function DataUpdatesSettings({
           );
         })}
       </SettingsGroup>
-      <SettingsGroup>
-        <Row
-          id="cellular"
-          title="settings.main.updateOnCellularData"
-          hint={
-            waitingForWifi
-              ? t("settings.dataUpdates.pausedUntilWiFiIs")
-              : undefined
-          }
-        >
-          <Toggle
-            checked={data.settings.subscriptionRefresh.allowCellular}
-            onChange={(enabled) =>
-              update((draft) => {
-                draft.settings.subscriptionRefresh.allowCellular = enabled;
-                return draft;
-              })
+      {metered && (
+        <SettingsGroup>
+          <Row
+            id="cellular"
+            title="settings.main.updateOnCellularData"
+            hint={
+              waitingForWifi
+                ? t("settings.dataUpdates.pausedUntilWiFiIs")
+                : undefined
             }
-          />
-        </Row>
-      </SettingsGroup>
+          >
+            <Toggle
+              checked={data.settings.subscriptionRefresh.allowCellular}
+              onChange={(enabled) =>
+                update((draft) => {
+                  draft.settings.subscriptionRefresh.allowCellular = enabled;
+                  return draft;
+                })
+              }
+            />
+          </Row>
+        </SettingsGroup>
+      )}
       {!editable && (
         <p className="settingsNote">
           {refreshReferences

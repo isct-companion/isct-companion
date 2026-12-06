@@ -206,7 +206,8 @@ fn core_validates_every_settings_value() {
         settings_patch(json!({
             "departmentId": "cs",
             "textSize": "large",
-            "dataNoticeAcknowledgedAt": "2026-10-18T10:00:00Z"
+            "dataNoticeAcknowledgedAt": "2026-10-18T10:00:00Z",
+            "backgroundNoticeShown": true
         })),
     );
     assert_eq!(chosen.workspace["settings"]["departmentId"], "cs");
@@ -215,6 +216,7 @@ fn core_validates_every_settings_value() {
         chosen.workspace["settings"]["dataNoticeAcknowledgedAt"],
         "2026-10-18T10:00:00Z"
     );
+    assert_eq!(chosen.workspace["settings"]["backgroundNoticeShown"], true);
 
     // A null clears its field; the others stay.
     let cleared = mutate(&service, settings_patch(json!({"departmentId": null})));

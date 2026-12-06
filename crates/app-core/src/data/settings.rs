@@ -198,6 +198,7 @@ pub(super) fn settings_parts(
         })),
         // A per-device acknowledgement; it does not sync.
         "dataNoticeAcknowledgedAt": settings.get("dataNoticeAcknowledgedAt"),
+        "backgroundNoticeShown": settings.get("backgroundNoticeShown"),
         "notifications": {"localPermission": settings.pointer("/notifications/localPermission")}
     });
     let cloud = settings

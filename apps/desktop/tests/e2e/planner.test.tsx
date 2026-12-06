@@ -518,7 +518,7 @@ describe("the course planner", () => {
     await act(async () => searchInput.focus());
     // The whole stored result is counted at once; rows mount in batches.
     await settled(() =>
-      expect(app!.host.textContent).toContain("1000 courses"),
+      expect(app!.host.textContent).toContain("Courses: 1000"),
     );
     while (buttonByText(app.host, "Load more courses")) {
       await click(buttonByText(app.host, "Load more courses")!);
@@ -1170,7 +1170,7 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
 /** Renames the course and saves, returning the intent the host recorded. */
 async function saveEditor(core: FakeCore, selectValue?: string) {
   const title = document.querySelector<HTMLInputElement>(
-    'input[placeholder="並列プログラミング"]',
+    'input[placeholder="Parallel Programming"]',
   );
   if (!title) throw new Error("the title field is not ready");
   await typeInto(title, "Renamed course");

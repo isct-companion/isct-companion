@@ -41,8 +41,7 @@ struct TodayAssignmentSections: View {
                 .padding(.top, Theme.space4)
             }
             group(t("common.pinned"), board.today.pinned)
-            group(t("common.thisWeek"), board.today.dueThisWeek)
-            group(t("assignments.nextWeekAndLater"), board.today.later)
+            ForEach(board.today.upcoming) { group($0.title, $0.items) }
             group(t("common.noDeadline"), board.today.undated)
             group(t("common.overdue"), board.today.pastRecent)
         }
@@ -82,16 +81,36 @@ struct AssignmentListScreen: View {
     }
 }
 
+/// One of Core's calendar groups of upcoming work, with its title.
+struct UpcomingGroup: Identifiable {
+    let id: String
+    let title: String
+    let items: [DeadlineItem]
+}
+
 extension DeadlineGroups {
-    /// Nothing left to do among the groups 今日 shows.
-    var isOpenEmpty: Bool {
-        pinned.isEmpty && dueThisWeek.isEmpty && later.isEmpty && undated.isEmpty && pastRecent.isEmpty
+    /// Upcoming work by calendar day in Japan, nearest first, as Core grouped it.
+    var upcoming: [UpcomingGroup] {
+        [
+            UpcomingGroup(id: "today", title: t("common.today"), items: dueToday),
+            UpcomingGroup(id: "tomorrow", title: t("common.tomorrow"), items: dueTomorrow),
+            UpcomingGroup(id: "thisWeek", title: t("common.thisWeek"), items: dueThisWeek),
+            UpcomingGroup(id: "nextWeek", title: t("common.nextWeek"), items: dueNextWeek),
+            UpcomingGroup(id: "later", title: t("common.later"), items: later),
+        ]
     }
+
+    /// The rows 今日 shows, in its order.
+    var openRows: [DeadlineItem] {
+        pinned + dueToday + dueTomorrow + dueThisWeek + dueNextWeek + later + undated + pastRecent
+    }
+
+    /// Nothing left to do among the groups 今日 shows.
+    var isOpenEmpty: Bool { openRows.isEmpty }
 
     /// The archive row for one assignment, in whichever group Core put it.
     func item(_ id: String) -> DeadlineItem? {
-        [pinned, dueThisWeek, later, undated, pastRecent, pastEarlier, hidden].lazy
-            .compactMap { $0.first { $0.assignmentId == id } }.first
+        (openRows + pastEarlier + hidden).first { $0.assignmentId == id }
     }
 }
 
@@ -140,8 +159,7 @@ struct RecordSections: View {
 
     var body: some View {
         group(t("common.pinned"), record.pinned)
-        group(t("common.thisWeek"), record.dueThisWeek)
-        group(t("assignments.nextWeekAndLater"), record.later)
+        ForEach(record.upcoming) { group($0.title, $0.items) }
         group(t("common.noDeadline"), record.undated)
         group(t("common.past"), record.pastRecent)
         if !record.pastEarlier.isEmpty {

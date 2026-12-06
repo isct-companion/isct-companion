@@ -526,6 +526,9 @@ contract!(Settings {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub customization: Option<Customization>,
     /// When the user acknowledged the one-time notice on data accuracy.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub data_notice_acknowledged_at: Option<String>,
+    /// Whether this desktop has said once, on closing its window, that the
+    /// app keeps running in the tray or the Dock.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub background_notice_shown: Option<bool>,
 });
 contract!(GradePathEntry { pub grade: String, pub academic_year: i32, });
 contract!(QuarterStarts {
@@ -654,6 +657,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ClassSession::decl(cfg),
         ClassSchedule::decl(cfg),
         ScheduleOverride::decl(cfg),
+        SessionExam::decl(cfg),
         ExamBase::decl(cfg),
         Subscription::decl(cfg),
         ScheduledTask::decl(cfg),

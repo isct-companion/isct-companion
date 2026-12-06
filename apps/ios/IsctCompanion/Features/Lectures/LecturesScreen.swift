@@ -110,8 +110,7 @@ struct LecturesScreen: View {
     }
 
     private static func isEmpty(_ record: DeadlineGroups) -> Bool {
-        record.pinned.isEmpty && record.dueThisWeek.isEmpty && record.later.isEmpty && record.undated.isEmpty
-            && record.pastRecent.isEmpty && record.pastEarlier.isEmpty && record.hidden.isEmpty
+        record.openRows.isEmpty && record.pastEarlier.isEmpty && record.hidden.isEmpty
     }
 
     private func row(_ course: LectureCourse) -> some View {

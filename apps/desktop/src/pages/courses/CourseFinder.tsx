@@ -615,7 +615,8 @@ export function CourseFinder({
             empty catalog. */}
         {view && (
           <span>
-            {total} {t("courses.finder.countCourses")} {filteredByText}
+            {t("courses.finder.countCourses", { count: total })}{" "}
+            {filteredByText}
             {duplicates > 0 && ` · ${t("courses.finder.duplicatesMerged")}`}
           </span>
         )}

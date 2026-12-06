@@ -311,7 +311,7 @@ export function CourseEditor({
               onChange={(e) =>
                 setValues({ ...values, title: e.target.value })
               }
-              placeholder="並列プログラミング"
+              placeholder={t("courses.titleExample")}
             />
           </label>
           <label className="field">
@@ -590,7 +590,7 @@ export function EventEditor({
             required
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            placeholder="研究室ゼミ"
+            placeholder={t("courses.titleExampleEvent")}
           />
         </label>
         <label className="field wide">

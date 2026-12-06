@@ -28,7 +28,10 @@ export const UPDATED_AT = "2026-10-01T00:00:00.000Z";
 export function emptyTaskView(): TaskView {
   const groups = (): AssignmentGroups => ({
     pinnedIds: [],
+    dueTodayIds: [],
+    dueTomorrowIds: [],
     dueThisWeekIds: [],
+    dueNextWeekIds: [],
     laterIds: [],
     undatedIds: [],
     pastRecentIds: [],

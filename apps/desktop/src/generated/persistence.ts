@@ -461,6 +461,13 @@ export type ScheduleOverride = {
   deletedAt?: string;
 };
 
+export type SessionExam = {
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  room?: string;
+};
+
 export type ExamBase = {
   date: string;
   startTime?: string;
@@ -667,6 +674,11 @@ export type Settings = {
    * When the user acknowledged the one-time notice on data accuracy.
    */
   dataNoticeAcknowledgedAt?: string;
+  /**
+   * Whether this desktop has said once, on closing its window, that the
+   * app keeps running in the tray or the Dock.
+   */
+  backgroundNoticeShown?: boolean;
 };
 
 export type GradePathEntry = { grade: string; academicYear: number };
@@ -2215,7 +2227,13 @@ export type CountdownComponent = { unit: CountdownUnit; count: number };
 
 export type AssignmentGroups = {
   pinnedIds: Array<string>;
+  dueTodayIds: Array<string>;
+  dueTomorrowIds: Array<string>;
+  /**
+   * After tomorrow, through Sunday.
+   */
   dueThisWeekIds: Array<string>;
+  dueNextWeekIds: Array<string>;
   laterIds: Array<string>;
   undatedIds: Array<string>;
   /**
@@ -2378,7 +2396,10 @@ export type AnnouncementsView = {
 
 export type DeadlineGroups = {
   pinned: Array<DeadlineItem>;
+  dueToday: Array<DeadlineItem>;
+  dueTomorrow: Array<DeadlineItem>;
   dueThisWeek: Array<DeadlineItem>;
+  dueNextWeek: Array<DeadlineItem>;
   later: Array<DeadlineItem>;
   undated: Array<DeadlineItem>;
   pastRecent: Array<DeadlineItem>;

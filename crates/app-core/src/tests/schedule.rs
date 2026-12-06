@@ -807,6 +807,38 @@ fn assignment_ids(rows: &[DeadlineItem]) -> Vec<&str> {
 }
 
 #[test]
+fn upcoming_work_is_grouped_by_calendar_day_in_japan() {
+    let mut data = workspace();
+    data["assignments"] = json!([
+        {"id":"midnight","courseId":"course","title":"Closes tonight","dueAt":"2026-04-19T00:00:00+09:00"},
+        {"id":"sunday","courseId":"course","title":"Sunday","dueAt":"2026-04-19T12:00:00+09:00"},
+        {"id":"utc","courseId":"course","title":"Monday in Japan","dueAt":"2026-04-19T16:00:00Z"},
+        {"id":"next-sunday","courseId":"course","title":"Next Sunday","dueAt":"2026-04-26T23:59:00+09:00"},
+        {"id":"far","courseId":"course","title":"Far","dueAt":"2026-04-27T09:00:00+09:00"}
+    ]);
+    // Saturday night: a deadline at midnight closes today, Sunday is
+    // tomorrow (so nothing is left of this week), and next week runs
+    // Monday to Sunday by the Japanese calendar, whatever the stored offset.
+    let now = DateTime::parse_from_rfc3339("2026-04-18T23:30:00+09:00").unwrap();
+    let view = task_view(&data, now).unwrap();
+    assert_eq!(view.today.due_today_ids, vec!["midnight"]);
+    assert_eq!(view.today.due_tomorrow_ids, vec!["sunday"]);
+    assert!(view.today.due_this_week_ids.is_empty());
+    assert_eq!(view.today.due_next_week_ids, vec!["utc", "next-sunday"]);
+    assert_eq!(view.today.later_ids, vec!["far"]);
+    // Groups move at Japanese midnight, so Core wakes the shells then.
+    assert_eq!(
+        crate::schedule::tasks::next_assignment_boundary(&data, now),
+        Some(DateTime::parse_from_rfc3339("2026-04-19T00:00:00+09:00").unwrap())
+    );
+    let monday = DateTime::parse_from_rfc3339("2026-04-20T00:30:00+09:00").unwrap();
+    let view = task_view(&data, monday).unwrap();
+    assert_eq!(view.today.due_today_ids, vec!["utc"]);
+    assert_eq!(view.today.due_this_week_ids, vec!["next-sunday"]);
+    assert_eq!(view.today.due_next_week_ids, vec!["far"]);
+}
+
+#[test]
 fn task_view_strictly_classifies_today_and_lecture_work() {
     let mut data = workspace();
     data["assignments"] = json!([
@@ -836,16 +868,16 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     // Today: open work, pinned work until it is submitted (even overdue),
     // and the last week's misses, including unlinked work.
     assert_eq!(view.today.pinned_ids, vec!["past", "later"]);
-    assert_eq!(view.today.due_this_week_ids, vec!["soon"]);
-    assert!(view.today.later_ids.is_empty() && view.today.undated_ids.is_empty());
+    assert_eq!(view.today.due_today_ids, vec!["soon"]);
+    assert!(view.today.due_this_week_ids.is_empty() && view.today.later_ids.is_empty());
+    assert!(view.today.undated_ids.is_empty());
     assert_eq!(view.today.past_recent_ids, vec!["orphan", "missed"]);
     assert!(view.today.past_earlier_ids.is_empty() && view.today.hidden_ids.is_empty());
     // The full archive includes every state and folds past work older than two weeks.
     assert_eq!(view.record.pinned_ids, vec!["later"]);
-    assert_eq!(
-        view.record.due_this_week_ids,
-        vec!["soon", "done", "lms-done"]
-    );
+    assert_eq!(view.record.due_today_ids, vec!["soon"]);
+    assert_eq!(view.record.due_tomorrow_ids, vec!["done"]);
+    assert_eq!(view.record.due_this_week_ids, vec!["lms-done"]);
     assert_eq!(
         view.record.undated_ids,
         vec!["undated-done", "invalid", "undated"]
@@ -919,19 +951,17 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     }));
     let board = |data: &Value| assignment_board(data, now, None).unwrap();
     let before = board(&data);
-    assert!(assignment_ids(&before.today.due_this_week).contains(&"next-report"));
-    assert_eq!(assignment_ids(&before.hand_in.due_this_week), ["soon"]);
+    assert!(assignment_ids(&before.today.due_tomorrow).contains(&"next-report"));
+    assert_eq!(assignment_ids(&before.hand_in.due_today), ["soon"]);
     assert!(!assignment_ids(&before.hand_in.undated).contains(&"undated"));
     data["currentTerm"] = json!("2026-2Q");
     let next = board(&data);
-    assert_eq!(
-        assignment_ids(&next.today.due_this_week),
-        ["soon", "next-report"]
-    );
-    assert_eq!(assignment_ids(&next.hand_in.due_this_week), ["next-report"]);
+    assert_eq!(assignment_ids(&next.today.due_today), ["soon"]);
+    assert_eq!(assignment_ids(&next.today.due_tomorrow), ["next-report"]);
+    assert_eq!(assignment_ids(&next.hand_in.due_tomorrow), ["next-report"]);
     let current = assignment_board(&data, now, Some("2026-2Q".into())).unwrap();
     assert_eq!(
-        assignment_ids(&current.record.due_this_week),
+        assignment_ids(&current.record.due_tomorrow),
         ["next-report"]
     );
     let school = SchoolReads::fixture(&data);
@@ -949,10 +979,10 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
         .unwrap();
     data["assignments"][report]["hidden"] = json!(true);
     let hidden = board(&data);
-    assert!(!assignment_ids(&hidden.today.due_this_week).contains(&"soon"));
+    assert!(!assignment_ids(&hidden.today.due_today).contains(&"soon"));
     assert!(assignment_ids(&hidden.record.hidden).contains(&"soon"));
     data["assignments"][report]["hidden"] = json!(false);
-    assert!(assignment_ids(&board(&data).today.due_this_week).contains(&"soon"));
+    assert!(assignment_ids(&board(&data).today.due_today).contains(&"soon"));
     data["assignments"][report]["pinned"] = json!(true);
     let after = now + chrono::Duration::days(15);
     assert!(
@@ -1414,7 +1444,10 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     let board = assignment_board(&data, morning_at.fixed_offset(), None).unwrap();
     let expected: Vec<_> = [
         &board.today.pinned,
+        &board.today.due_today,
+        &board.today.due_tomorrow,
         &board.today.due_this_week,
+        &board.today.due_next_week,
         &board.today.later,
         &board.today.undated,
         &board.today.past_recent,
@@ -1520,8 +1553,10 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
         panic!("board expected")
     };
     assert_eq!(assignment_ids(&board.today.pinned), ["pin"]);
-    assert_eq!(assignment_ids(&board.today.due_this_week), ["tonight", "soon"]);
-    assert_eq!(assignment_ids(&board.today.later), ["next-week"]);
+    assert_eq!(assignment_ids(&board.today.due_today), ["tonight"]);
+    assert_eq!(assignment_ids(&board.today.due_this_week), ["soon"]);
+    assert_eq!(assignment_ids(&board.today.due_next_week), ["next-week"]);
+    assert!(board.today.later.is_empty());
     // Overdue for a week at most, hidden and submitted work never.
     assert_eq!(assignment_ids(&board.today.past_recent), ["late"]);
     assert_eq!(
@@ -1533,10 +1568,9 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
         "past"
     );
     assert!(board.today.undated.is_empty() && board.today.hidden.is_empty());
-    assert_eq!(
-        assignment_ids(&board.record.due_this_week),
-        ["tonight", "done", "soon"]
-    );
+    assert_eq!(assignment_ids(&board.record.due_today), ["tonight"]);
+    assert_eq!(assignment_ids(&board.record.due_tomorrow), ["done"]);
+    assert_eq!(assignment_ids(&board.record.due_this_week), ["soon"]);
     assert_eq!(assignment_ids(&board.record.undated), ["undated"]);
     assert_eq!(assignment_ids(&board.record.past_recent), ["late", "graded"]);
     assert_eq!(assignment_ids(&board.record.past_earlier), ["ancient"]);

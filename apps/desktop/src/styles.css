@@ -211,7 +211,8 @@ summary,
   display: flex;
   flex-direction: column;
   gap: 0;
-  animation: enter var(--motion-duration-base) var(--motion-easing-standard);
+  /* Short, so a click right after switching pages lands on a settled page. */
+  animation: enter var(--motion-duration-fast) var(--motion-easing-standard);
 }
 @keyframes enter {
   from {

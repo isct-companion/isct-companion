@@ -106,8 +106,7 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
         }
     }
     group(t("common.pinned"), today.pinned, now)
-    group(t("common.thisWeek"), today.dueThisWeek, now)
-    group(t("assignments.nextWeekAndLater"), today.later, now)
+    today.upcomingGroups().forEach { (title, rows) -> group(title, rows, now) }
     group(t("common.noDeadline"), today.undated, now)
     group(t("common.overdue"), today.pastRecent, now)
     if (today.isEmpty()) {
@@ -117,8 +116,17 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
     }
 }
 
+/** Upcoming work by calendar day in Japan, nearest first, as Core grouped it. */
+internal fun DeadlineGroups.upcomingGroups(): List<Pair<String, List<DeadlineItem>>> = listOf(
+    t("common.today") to dueToday,
+    t("common.tomorrow") to dueTomorrow,
+    t("common.thisWeek") to dueThisWeek,
+    t("common.nextWeek") to dueNextWeek,
+    t("common.later") to later,
+)
+
 private fun DeadlineGroups.isEmpty() =
-    pinned.isEmpty() && dueThisWeek.isEmpty() && later.isEmpty() && undated.isEmpty() && pastRecent.isEmpty()
+    pinned.isEmpty() && upcomingGroups().all { (_, rows) -> rows.isEmpty() } && undated.isEmpty() && pastRecent.isEmpty()
 
 /** One titled card of rows; open rows pin and hide by swiping. */
 private fun LazyListScope.group(
@@ -275,8 +283,7 @@ fun RecordScreen() {
                 item(key = "record-empty") { EmptyState(Icons.Rounded.CheckCircle, t("lectures.noAssignments")) }
             } else {
                 group(t("common.pinned"), record.pinned, now)
-                group(t("common.thisWeek"), record.dueThisWeek, now)
-                group(t("assignments.nextWeekAndLater"), record.later, now)
+                record.upcomingGroups().forEach { (title, rows) -> group(title, rows, now) }
                 group(t("common.noDeadline"), record.undated, now)
                 group(t("common.past"), record.pastRecent, now)
                 if (record.pastEarlier.isNotEmpty()) {

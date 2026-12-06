@@ -116,6 +116,10 @@ describe("LMS file classification", () => {
     expect(extension(lms("README"))).toBe("");
     expect(extension(lms("lecture.HEIC"))).toBe("heic");
     expect(extension(lms("talk.M4A"))).toBe("m4a");
+    // A page script names the LMS page, not the file: never "PHP".
+    expect(
+      extension("https://lms.s.isct.ac.jp/2025/mod/resource/view.php?id=42"),
+    ).toBe("");
     // A name that cannot be parsed as a URL is still read as a path.
     expect(extension("notes.MD")).toBe("md");
     // A suffix longer than eight characters is not an extension.

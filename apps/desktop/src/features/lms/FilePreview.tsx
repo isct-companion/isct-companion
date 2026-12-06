@@ -375,6 +375,8 @@ function FileCard({
 }) {
   const { url, view, limit } = course;
   const size = view.state === "tooLarge" ? megabytes(view.bytes) : "";
+  // A downloaded file's own name knows its type; the LMS URL may not.
+  const type = extension(view.state === "ready" ? byName(view.name) : url);
   const page = pageOf(view);
   const primary =
     view.state === "failed" && view.reason === "login" && page ? (
@@ -435,7 +437,7 @@ function FileCard({
       <div className="lmsFileCardText">
         <h3>{title}</h3>
         <small>
-          {[extension(url).toUpperCase(), size].filter(Boolean).join(" · ")}
+          {[type.toUpperCase(), size].filter(Boolean).join(" · ")}
         </small>
       </div>
       <p role={view.state === "failed" ? "alert" : undefined}>{note}</p>
