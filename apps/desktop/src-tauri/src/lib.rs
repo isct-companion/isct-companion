@@ -424,6 +424,7 @@ pub fn run() {
             commands::cloud::clear_cloud_credential_sync_password,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
+            commands::read_models::prepare_finder,
             commands::workspace::mutate_workspace,
             commands::workspace::run_scheduled_task,
             commands::reset::reset_caches,

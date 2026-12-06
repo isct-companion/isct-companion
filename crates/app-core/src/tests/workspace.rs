@@ -1202,7 +1202,7 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
     assert_eq!(course["meetings"][0]["room"], "West Hall");
     assert_eq!(course["meetings"][0]["roomNames"]["ja"], "西講義棟");
 
-    // A language change reprojects every quarter, including a non-current one.
+    // A language change shows every quarter in it, including a non-current one.
     let mut offering = service
         .store
         .catalog_offering("202600001")
@@ -1222,7 +1222,13 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
             offerings: vec![offering],
         },
     );
-    let japanese = mutate(&service, settings_patch(json!({"contentLanguage": "ja"})));
+    // The switch merges no course again: views pick each course's names and
+    // rooms in the language they read with.
+    let switched = service
+        .mutate_commit(settings_patch(json!({"contentLanguage": "ja"})))
+        .unwrap();
+    assert_eq!(switched.changes, [WorkspaceChange::Settings]);
+    let japanese = service.read_back().unwrap();
     let rows = japanese.workspace["courses"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {

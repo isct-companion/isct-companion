@@ -11,7 +11,7 @@ import type { Course, TermId } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { wallNow } from "../../platform/use-clock";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
-import type { ShellRecords } from "../../platform/records";
+import { useRecords, type ShellRecords } from "../../platform/records";
 import type {
   CoursePlacementActions,
   SyncSnapshot,
@@ -103,6 +103,9 @@ export function LectureWorkspacePage({
   sync: SyncSnapshot;
 }) {
   const schoolRecords = data;
+  // Read apart from the shell's records: a sync marks a key read every few
+  // seconds, which must not read every course again.
+  const freshness = useRecords(["freshness"])?.freshness;
   return (
     <LectureDesk
       railHovered={lectureRailHovered}
@@ -178,8 +181,7 @@ export function LectureWorkspacePage({
               }
               updatedAt={
                 record
-                  ? schoolRecords?.freshness[`lms.course/${record.lmsId}`]
-                      ?.fetchedAt
+                  ? freshness?.[`lms.course/${record.lmsId}`]?.fetchedAt
                   : null
               }
               markLesson={

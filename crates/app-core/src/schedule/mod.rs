@@ -482,18 +482,28 @@ impl WorkspaceQuery {
     }
 }
 
-/// The listed fields `Records` queries among `queries` name: read models do
-/// not load them (`workspace_changes::listed`), so the query loads them.
-pub(crate) fn listed_records(queries: &[WorkspaceQuery]) -> Vec<&'static str> {
-    queries
-        .iter()
-        .filter_map(|query| match query {
-            WorkspaceQuery::Records { fields } => Some(fields),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|field| crate::workspace_changes::listed(field))
-        .collect()
+/// The workspace fields `queries` are computed from (`DataStore::view`). A
+/// `Records` answer copies only the fields it names, besides those every
+/// view carries, so it loads only those: a page asking for its settings or
+/// its scheduled tasks does not merge every course again. Every other query
+/// loads what its reads feed (`workspace_changes::loaded_fields`). What an
+/// answer reads, and so when it is read again, is `WorkspaceQuery::reads`
+/// either way.
+pub(crate) fn loaded_fields(
+    queries: &[WorkspaceQuery],
+) -> std::collections::BTreeSet<&'static str> {
+    let mut loaded = std::collections::BTreeSet::new();
+    for query in queries {
+        match query {
+            WorkspaceQuery::Records { fields } => loaded.extend(
+                fields
+                    .iter()
+                    .filter_map(|field| crate::workspace_changes::loadable(field)),
+            ),
+            query => loaded.extend(crate::workspace_changes::loaded_fields(query.reads())),
+        }
+    }
+    loaded
 }
 
 /// The union of what `queries` read, sorted, for a page that caches them
