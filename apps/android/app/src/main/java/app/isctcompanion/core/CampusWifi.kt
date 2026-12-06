@@ -19,6 +19,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.isctcompanion.IsctApplication
 import java.net.CookieManager
+import java.net.CookiePolicy
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
@@ -28,7 +29,9 @@ import kotlinx.coroutines.withContext
 /** Requests and DNS use the same Android Network, including while the cell
  * network still carries ordinary internet traffic. The jar lasts for one tap. */
 private class CampusWifiHttp(private val wifi: Network?) : NativeWifiHttp {
-    private val cookies = CookieManager()
+    // The splash sets `Domain=network-auth.com` from apac.network-auth.com, which
+    // the default policy's RFC 2965 domain match rejects; the jar lasts one tap.
+    private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ALL)
 
     override suspend fun request(url: String, form: String?): WifiReply = withContext(Dispatchers.IO) {
         val address = URL(url)
