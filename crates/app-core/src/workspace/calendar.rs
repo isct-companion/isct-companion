@@ -226,14 +226,19 @@ pub(crate) fn set_assignment_mark(
         .and_then(Value::as_str)
         .unwrap_or(assignment_id);
     let mark_id = write.overlay_id("assignment_marks", assignment)?;
-    write.put("assignment_marks", json!({
+    let mut mark = json!({
         "id":mark_id,
         "sourceKey":source_key,
         "assignmentId":assignment_id,
         "hidden":hidden.unwrap_or_else(|| assignment.get("hidden").and_then(Value::as_bool).unwrap_or(false)),
         "pinned":pinned.unwrap_or_else(|| assignment.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
         "completedAt":completed_at.or_else(|| assignment.get("completedAt").and_then(Value::as_str).map(str::to_string))
-    }), None).map(|_| ())
+    });
+    // A deadline the person added lives in its mark; keep it.
+    if crate::schedule::is_custom_assignment(assignment) {
+        mark["custom"] = custom_payload(assignment);
+    }
+    write.put("assignment_marks", mark, None).map(|_| ())
 }
 
 pub(super) fn record_lesson(

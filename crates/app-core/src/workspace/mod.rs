@@ -8,6 +8,7 @@
 mod calendar;
 mod catalog;
 mod courses;
+mod custom_deadlines;
 
 pub(crate) use calendar::set_assignment_mark;
 use calendar::*;
@@ -18,6 +19,7 @@ pub(crate) use catalog::{
 #[cfg(feature = "agent")]
 pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
 use courses::*;
+use custom_deadlines::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
 use crate::schedule::{ClassGroup, Preference, RecentKind};
@@ -251,6 +253,40 @@ pub enum WorkspaceIntent {
         #[cfg_attr(feature = "ts", ts(optional))]
         completed_at: Option<String>,
     },
+    /// Adds a deadline of the person's own, or edits one (`existingId`, its
+    /// assignment id). It belongs to no quarter: it is listed until it is
+    /// completed, hidden or deleted. `dueAt` is RFC 3339; `url` an http(s)
+    /// page it opens in the school browser.
+    SaveCustomDeadline {
+        title: String,
+        due_at: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        course_id: Option<String>,
+        /// A school-catalog course instead of one of the person's
+        /// (`DeadlineCourseSearch::catalog`).
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        course_code: Option<String>,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        course_title: Option<String>,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        url: Option<String>,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        existing_id: Option<String>,
+    },
+    /// Completes a deadline the person added, or reopens it; completing one
+    /// of no course of theirs (その他) deletes it.
+    SetCustomDeadlineDone {
+        assignment_id: String,
+        done: bool,
+    },
+    DeleteCustomDeadline {
+        assignment_id: String,
+    },
     RecordLesson {
         course_id: String,
         occurrence: String,
@@ -377,6 +413,11 @@ impl WorkspaceIntent {
                 &[ScheduledTasks]
             }
             Self::SetAssignmentMark { .. } => reads::ASSIGNMENT_MARKS,
+            // A deadline the person adds names one of their courses, which
+            // also decides whether it is その他.
+            Self::SaveCustomDeadline { .. }
+            | Self::SetCustomDeadlineDone { .. }
+            | Self::DeleteCustomDeadline { .. } => &[Courses, Assignments],
             Self::MarkRecentSeen { .. } | Self::MarkAllRecentSeen => {
                 &[Courses, Materials, Assignments]
             }
@@ -738,6 +779,34 @@ fn apply_intent(
             pinned,
             completed_at,
         } => set_assignment_mark(write, current, &assignment_id, hidden, pinned, completed_at),
+        WorkspaceIntent::SaveCustomDeadline {
+            title,
+            due_at,
+            course_id,
+            course_code,
+            course_title,
+            url,
+            existing_id,
+        } => save_custom_deadline(
+            write,
+            current,
+            CustomDeadlineDraft {
+                title,
+                due_at,
+                course_id,
+                course_code,
+                course_title,
+                url,
+            },
+            existing_id,
+        ),
+        WorkspaceIntent::SetCustomDeadlineDone {
+            assignment_id,
+            done,
+        } => set_custom_deadline_done(write, current, &assignment_id, done),
+        WorkspaceIntent::DeleteCustomDeadline { assignment_id } => {
+            delete_custom_deadline(write, current, &assignment_id)
+        }
         WorkspaceIntent::RecordLesson {
             course_id,
             occurrence,

@@ -136,6 +136,34 @@ pub struct FinderPage {
     pub seq: u64,
 }
 
+/// Courses a deadline the person adds can name beyond the board's quarter
+/// (`AssignmentBoard::course_choices`), for the words they type: their own
+/// courses of any quarter, then the shown year's school catalog, for a class
+/// they sit in on. A catalog course of a code they have is listed as theirs.
+#[derive(Clone, Debug, Default, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DeadlineCourseSearch {
+    pub own: Vec<DeadlineCourseOption>,
+    pub catalog: Vec<DeadlineCourseOption>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DeadlineCourseOption {
+    /// The person's course; none for a catalog course.
+    pub course_id: Option<String>,
+    pub code: String,
+    pub title: String,
+    /// Where it sits: `2026-3Q` for the person's course, the catalog's
+    /// quarters (`3Q`, `3-4Q`) for a catalog course.
+    pub term: String,
+}
+
+/// How many of each kind a deadline course search lists.
+const DEADLINE_COURSES: usize = 20;
+
 /// What a finder page reads besides the catalog: placed and registered
 /// courses, earned credits, terms, plans, busy events and settings.
 pub(crate) const FINDER_READS: &[WorkspaceChange] = &[
@@ -245,6 +273,90 @@ impl FinderCache {
         Ok(personal)
     }
 }
+impl FinderCache {
+    /// `DeadlineCourseSearch` for `input`, over the person's courses and the
+    /// catalog of `year`.
+    pub(crate) fn deadline_courses(
+        &self,
+        store: &crate::data::DataStore,
+        workspace: &Value,
+        year: u16,
+        input: &str,
+    ) -> Result<DeadlineCourseSearch, FinderError> {
+        let needle = conditions::lower(input.trim());
+        if needle.is_empty() || needle.len() > 256 {
+            return Ok(DeadlineCourseSearch::default());
+        }
+        let text = |row: &Value, key: &str| {
+            row.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let mut owned: Vec<&Value> = workspace
+            .get("courses")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|course| course.get("deletedAt").is_none_or(Value::is_null))
+            .collect();
+        // The latest quarter first.
+        owned.sort_by_key(|course| std::cmp::Reverse(text(course, "termId")));
+        let codes: HashSet<String> = owned.iter().map(|course| text(course, "code")).collect();
+        let own = owned
+            .into_iter()
+            .filter(|course| {
+                conditions::lower(&format!("{} {}", text(course, "code"), text(course, "title")))
+                    .contains(&needle)
+            })
+            .take(DEADLINE_COURSES)
+            .map(|course| DeadlineCourseOption {
+                course_id: Some(text(course, "id")),
+                code: text(course, "code"),
+                title: text(course, "title"),
+                term: text(course, "termId"),
+            })
+            .collect();
+        let (_, catalog) = self.catalog(store, year, workspace)?;
+        let mut seen = HashSet::new();
+        let catalog = catalog
+            .courses
+            .iter()
+            .filter(|course| course.matches_text(&needle))
+            .map(|course| &*course.course)
+            .filter(|course| {
+                let code = text(course, "code");
+                !codes.contains(&code) && seen.insert(code)
+            })
+            .take(DEADLINE_COURSES)
+            .map(|course| DeadlineCourseOption {
+                course_id: None,
+                code: text(course, "code"),
+                title: text(course, "title"),
+                term: quarters_label(course),
+            })
+            .collect();
+        Ok(DeadlineCourseSearch { own, catalog })
+    }
+}
+
+/// `3Q`, or `3-4Q` for a course over several quarters.
+fn quarters_label(course: &Value) -> String {
+    let quarters: Vec<&str> = course
+        .get("quarters")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|quarter| quarter.trim_end_matches('Q'))
+        .collect();
+    match (quarters.first(), quarters.last()) {
+        (Some(first), Some(last)) if first == last => format!("{first}Q"),
+        (Some(first), Some(last)) => format!("{first}-{last}Q"),
+        _ => String::new(),
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -468,5 +580,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderRequest::decl(cfg),
         FinderAction::decl(cfg),
         FinderPage::decl(cfg),
+        DeadlineCourseSearch::decl(cfg),
+        DeadlineCourseOption::decl(cfg),
     ]
 }

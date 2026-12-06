@@ -19,6 +19,7 @@ struct CourseDetailScreen: View {
     @State private var opened: Set<String> = []
     /// Bumped when a lesson mark is recorded, for its haptic.
     @State private var marks = 0
+    @State private var addingDeadline = false
 
     var body: some View {
         let title = detail?.title ?? ""
@@ -33,7 +34,6 @@ struct CourseDetailScreen: View {
                         .foregroundStyle(Theme.muted)
                     examLines
                     links(title: title)
-                    roomLinks
                 }
                 if !lessons.isEmpty {
                     LessonChips(
@@ -196,21 +196,6 @@ struct CourseDetailScreen: View {
         return (detail?.meetings ?? []).map(\.room).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
-    /// The way to the campus map, one chip per room string; a chip shows only
-    /// once Core can place its string.
-    private var roomLinks: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.space4) {
-                ForEach(rooms, id: \.self) { room in
-                    RoomMapButton(room: room) {
-                        LinkChip(title: room, icon: "map").lineLimit(1)
-                    }
-                }
-            }
-        }
-        .scrollClipDisabled()
-    }
-
     /// `CSC.T273 · 月 3–4限 · W5-101`, `CSC.T273 · Mon Periods 3–4 · W5-101`
     private var subtitle: String {
         let days = Format.weekdays
@@ -251,24 +236,44 @@ struct CourseDetailScreen: View {
         return ([exam.kind == "quiz" ? t("common.quiz") : t("common.exam"), when] + (exam.room.isEmpty ? [] : [exam.room])).joined(separator: " · ")
     }
 
+    /// The course's links as one wrapping flow of chips, never a row to
+    /// swipe: シラバス, LMS, each room string on the campus map (a chip shows
+    /// only once Core can place its string), adding a deadline, then the
+    /// course's past exams, in Android's order.
     @ViewBuilder
     private func links(title: String) -> some View {
-        HStack(spacing: Theme.space4) {
+        FlowLayout {
+            if let syllabus = detail?.syllabusUrl {
+                NavigationLink(value: WebRouter.PushedPage(site: .syllabus, target: syllabus, title: title)) {
+                    LinkChip(title: t("common.syllabus"), icon: "doc.text")
+                }
+            }
             if let lms = detail?.lmsUrl {
                 NavigationLink(value: WebRouter.PushedPage(site: .scienceLms, target: lms, title: title)) {
                     LinkChip(title: "LMS", icon: "globe")
                 }
             }
-            if let syllabus = detail?.syllabusUrl {
-                NavigationLink(value: WebRouter.PushedPage(site: .syllabus, target: syllabus, title: title)) {
-                    LinkChip(title: t("common.syllabus"), icon: "doc.text")
+            ForEach(rooms, id: \.self) { room in
+                RoomMapButton(room: room) {
+                    LinkChip(title: room, icon: "map").lineLimit(1)
                 }
+            }
+            Button {
+                addingDeadline = true
+            } label: {
+                LinkChip(title: t("assignments.addDeadline"), icon: "plus")
             }
             NavigationLink(value: PastExamsRoute(courseId: courseId)) {
                 LinkChip(title: t("examShare.openCourse"), icon: "doc.on.doc")
             }
         }
         .buttonStyle(PressableStyle())
+        .sheet(isPresented: $addingDeadline) {
+            CustomDeadlineEditor(
+                existing: nil,
+                course: DeadlineCourseChoice(courseId: courseId, code: nil, title: title)
+            )
+        }
     }
 }
 

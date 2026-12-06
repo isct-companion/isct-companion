@@ -2419,11 +2419,27 @@ summary,
   font-size: calc(var(--type-note-size) * var(--text));
   padding-bottom: var(--space-2);
 }
-
-/* Today: assignments heading with its count and link */
+/* Today: 締切's heading with its count and the way to add one, then its
+   parts (課題, その他), each under a heading of its own */
 .dueSection > header {
   flex-wrap: wrap;
   gap: var(--space-5);
+}
+.dueKind + .dueKind {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.dueKind > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-bottom: var(--space-2);
+}
+.dueKind > header h3 {
+  font-size: calc(var(--type-block-size) * var(--text));
+  font-weight: 600;
 }
 .dueScope {
   display: inline-flex;

@@ -65,6 +65,13 @@ impl IndexedCourse {
         }
     }
 }
+impl IndexedCourse {
+    /// Its code, titles or instructors hold `needle`, lowercased as
+    /// `conditions::lower` makes it.
+    pub(crate) fn matches_text(&self, needle: &str) -> bool {
+        self.haystack.contains(needle)
+    }
+}
 fn searchable(course: &Value) -> String {
     let mut terms = vec![
         text(course, "code"),

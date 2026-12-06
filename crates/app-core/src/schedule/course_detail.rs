@@ -225,7 +225,8 @@ pub(crate) fn files_of(course: &Value) -> Option<CourseKey> {
 pub struct AssignmentDetail {
     pub assignment_id: String,
     pub course_id: String,
-    /// The course's name as every shell shows it (`CourseDetail::title`).
+    /// The course's name as every shell shows it (`CourseDetail::title`), or
+    /// the catalog course's a deadline the person added names.
     pub course_title: String,
     pub title: String,
     pub due_at: Option<String>,
@@ -245,6 +246,12 @@ pub struct AssignmentDetail {
     /// Notes the assignment row carries besides the LMS text.
     pub details: String,
     pub attachments: Vec<AssignmentAttachment>,
+    /// A deadline the person added: no LMS behind it; they complete, edit
+    /// and delete it, and `source_url` is the page they gave it.
+    pub custom: bool,
+    /// The school-catalog course a deadline the person added names, while
+    /// they have no course of that code; `course_title` is then its name.
+    pub course_code: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -282,6 +289,7 @@ pub(crate) fn assignment_detail(
         course_id: course_id.into(),
         course_title: super::visible_by_id(workspace, "courses", course_id)
             .and_then(|course| text(course, "title"))
+            .or_else(|| text(assignment, "courseTitle").filter(|_| course_id.is_empty()))
             .unwrap_or_default()
             .into(),
         title: text(assignment, "title").unwrap_or_default().into(),
@@ -299,6 +307,8 @@ pub(crate) fn assignment_detail(
         body_html: html.preferred,
         original_body_html: html.original,
         details: text(assignment, "details").unwrap_or_default().into(),
+        custom: super::is_custom_assignment(assignment),
+        course_code: owned("courseCode").filter(|_| course_id.is_empty()),
     })
 }
 

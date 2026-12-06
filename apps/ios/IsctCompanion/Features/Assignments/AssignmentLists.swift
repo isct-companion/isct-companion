@@ -1,28 +1,27 @@
 import IsctCore
 import SwiftUI
 
-/// 今日's 課題: what is left to do across quarters, in the groups of Core's task
-/// timeline (`AssignmentBoard.today`), as sections of 今日's list so the rows
-/// keep the system swipes: right pins, left hides. Every assignment,
-/// submitted and hidden included, sits behind すべて.
+/// 今日's 締切: what is left to do across quarters under 課題, in the groups of
+/// Core's task timeline (`AssignmentBoard.today`), then under その他 the
+/// person's own deadlines of no course (`AssignmentBoard.other`) while there
+/// is one, as sections of 今日's list so the rows keep the system swipes:
+/// right pins, left hides. Every assignment, submitted and hidden included,
+/// sits behind すべて.
 struct TodayAssignmentSections: View {
     let now: Date
     @Environment(AppModel.self) private var model
     @Environment(\.push) private var push
+    @State private var adding = false
 
     var body: some View {
         if let board = model.board {
             Section {
-                if board.today.isOpenEmpty {
-                    Text(t("assignments.noUnsubmittedAssignments"))
-                        .foregroundStyle(Theme.muted)
-                        .listRowBackground(Color.clear)
-                }
+                EmptyView()
             } header: {
                 // One line on the narrowest phone: the title never wraps, the
                 // submission note gives way first.
                 HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
-                    Text(t("common.assignments")).font(.title3.bold()).foregroundStyle(Theme.ink)
+                    Text(t("today.deadlines")).font(.title3.bold()).foregroundStyle(Theme.ink)
                         .lineLimit(1)
                         .fixedSize()
                     Text(t("assignments.unsubmittedOnly"))
@@ -31,20 +30,72 @@ struct TodayAssignmentSections: View {
                         .lineLimit(1)
                     Spacer(minLength: Theme.space2)
                     Button {
+                        adding = true
+                    } label: {
+                        Text(t("assignments.addDeadline")).font(.subheadline.weight(.semibold))
+                    }
+                    .fixedSize()
+                    .sheet(isPresented: $adding) { CustomDeadlineEditor(existing: nil) }
+                }
+                .textCase(nil)
+                .padding(.top, Theme.space4)
+            }
+            Section {
+                if board.today.isOpenEmpty {
+                    Text(t("assignments.noUnsubmittedAssignments"))
+                        .foregroundStyle(Theme.muted)
+                        .listRowBackground(Color.clear)
+                }
+            } header: {
+                KindHeading(title: t("common.assignments")) {
+                    Button {
                         push(AssignmentRecordRoute())
                     } label: {
                         Text(t("assignments.seeAll")).font(.subheadline.weight(.semibold))
                     }
                     .fixedSize()
                 }
-                .textCase(nil)
-                .padding(.top, Theme.space4)
             }
-            group(t("common.pinned"), board.today.pinned)
-            group(t("common.thisWeek"), board.today.dueThisWeek)
-            group(t("assignments.nextWeekAndLater"), board.today.later)
-            group(t("common.overdue"), board.today.pastRecent)
+            OpenDeadlineSections(groups: board.today, now: now)
+            if !board.other.isOpenEmpty {
+                Section {
+                    EmptyView()
+                } header: {
+                    KindHeading(title: t("today.otherDeadlines")) { EmptyView() }
+                }
+                OpenDeadlineSections(groups: board.other, now: now)
+            }
         }
+    }
+}
+
+/// The heading of one part of 今日's 締切, with its action on the right.
+private struct KindHeading<Action: View>: View {
+    let title: String
+    @ViewBuilder var action: Action
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
+            Text(title).font(.headline).foregroundStyle(Theme.ink)
+            Spacer(minLength: Theme.space2)
+            action
+        }
+        .textCase(nil)
+    }
+}
+
+/// The groups 今日 shows of what is left to do, rows that pin and hide by
+/// swiping.
+private struct OpenDeadlineSections: View {
+    let groups: DeadlineGroups
+    let now: Date
+
+    var body: some View {
+        group(t("common.pinned"), groups.pinned)
+        group(t("common.thisWeek"), groups.dueThisWeek)
+        group(t("assignments.nextWeekAndLater"), groups.later)
+        group(t("common.noDeadline"), groups.undated)
+        group(t("common.overdue"), groups.pastRecent)
     }
 
     @ViewBuilder
@@ -151,27 +202,47 @@ struct AssignmentListRow<Content: View>: View {
     @Environment(\.push) private var push
     /// Bumped by every pin or hide, so each one answers with a tap.
     @State private var acted = 0
+    @State private var editing = false
+    @State private var deleting = false
 
     var body: some View {
         Button {
-            push(AssignmentRoute(id: item.assignmentId))
+            // その他 has no assignment page: its link opens, or its editor.
+            if !item.other {
+                push(AssignmentRoute(id: item.assignmentId))
+            } else if let url = item.sourceUrl {
+                push(WebRouter.PushedPage(site: .scienceLms, target: url, title: item.title))
+            } else {
+                editing = true
+            }
         } label: {
             label
         }
         .listRowInsets(EdgeInsets())
         .contextMenu {
-            if let course = item.courseId {
+            if let course = item.courseId, !item.other {
                 Button(t("common.openCourse"), systemImage: "book") { push(CourseRoute(id: course)) }
             }
             if let url = item.sourceUrl {
-                Button(t("common.submitInLMS"), systemImage: "arrow.up.forward.square") {
+                Button(t(item.custom ? "assignments.openLink" : "common.submitInLMS"), systemImage: "arrow.up.forward.square") {
                     push(WebRouter.PushedPage(site: .scienceLms, target: url, title: item.title))
                 }
             }
-            AssignmentMarkButtons(item: item, hidden: hidden) { acted += 1 }
+            if item.custom {
+                CustomDeadlineButtons(item: item) { editing = true }
+            }
+            // その他 neither pins nor hides: completing deletes it.
+            if !item.other {
+                AssignmentMarkButtons(item: item, hidden: hidden) { acted += 1 }
+            }
+            if item.custom {
+                Button(t("common.delete"), systemImage: "trash", role: .destructive) { deleting = true }
+            }
         }
+        .sheet(isPresented: $editing) { CustomDeadlineEditor(existing: item.customValue) }
+        .modifier(CustomDeadlineDeletion(isPresented: $deleting, title: item.title, assignmentId: item.assignmentId))
         .swipeActions(edge: .leading) {
-            if !hidden {
+            if !hidden && !item.other {
                 Button {
                     togglePin()
                 } label: {
@@ -184,7 +255,7 @@ struct AssignmentListRow<Content: View>: View {
             if hidden {
                 Button { setHidden(false) } label: { Label(t("common.restore"), systemImage: "eye") }
                     .tint(Theme.accent)
-            } else {
+            } else if !item.other {
                 Button { setHidden(true) } label: { Label(t("common.hide"), systemImage: "eye.slash") }
                     .tint(Theme.muted)
             }
@@ -201,6 +272,21 @@ struct AssignmentListRow<Content: View>: View {
     private func setHidden(_ hide: Bool) {
         acted += 1
         Task { await model.setHidden(item, hide) }
+    }
+}
+
+/// Done (or not done again) and edit, for a deadline the person added: a
+/// row's context menu and the assignment page's menu.
+struct CustomDeadlineButtons: View {
+    let item: DeadlineItem
+    let edit: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button(t(item.submitted ? "assignments.reopen" : "common.done"), systemImage: "checkmark.circle") {
+            Task { await model.setCustomDeadlineDone(item.assignmentId, !item.submitted) }
+        }
+        Button(t("common.edit"), systemImage: "pencil", action: edit)
     }
 }
 

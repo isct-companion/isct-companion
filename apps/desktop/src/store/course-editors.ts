@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Course, PersonalEvent, TermId } from "../lib/model";
+import type { Assignment, Course, PersonalEvent, TermId } from "../lib/model";
 
 /** Which course-planning editor is open. The shell keeps `CourseEditors`
  * mounted beside its retained pages, so an editor opened from Today shows
@@ -7,6 +7,9 @@ import type { Course, PersonalEvent, TermId } from "../lib/model";
 type CourseEditorsState = {
   course: { course?: Course; term: TermId } | null;
   event: { event?: PersonalEvent; term: TermId } | null;
+  /** A deadline the person adds (no assignment), for `courseId` when a
+   * course page adds it, or edits. */
+  deadline: { assignment?: Assignment; courseId?: string } | null;
   intensiveCourseId: string | null;
   addingTerm: boolean;
 };
@@ -14,6 +17,7 @@ type CourseEditorsState = {
 export const useCourseEditors = create<CourseEditorsState>(() => ({
   course: null,
   event: null,
+  deadline: null,
   intensiveCourseId: null,
   addingTerm: false,
 }));
@@ -23,6 +27,7 @@ const set = useCourseEditors.setState;
 export const courseEditors = {
   editCourse: (course: CourseEditorsState["course"]) => set({ course }),
   editEvent: (event: CourseEditorsState["event"]) => set({ event }),
+  editDeadline: (deadline: CourseEditorsState["deadline"]) => set({ deadline }),
   editIntensive: (intensiveCourseId: string | null) =>
     set({ intensiveCourseId }),
   addTerm: (addingTerm: boolean) => set({ addingTerm }),

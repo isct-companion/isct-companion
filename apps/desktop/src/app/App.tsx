@@ -64,6 +64,7 @@ import { useCoursePlanningTerm } from "../pages/courses/useCoursePlanningTerm";
 import { CoursePlanningPage } from "../pages/courses/CoursePlanningPage";
 import { CourseEditors } from "../pages/courses/CourseEditors";
 import { courseEditors } from "../store/course-editors";
+import type { CustomDeadlineActions } from "../components/assignments/custom-deadlines";
 import { Web } from "../pages/web/WebPage";
 import { Settings } from "../pages/settings/SettingsPage";
 import { saveVpnOnDemand } from "../store/vpn-settings";
@@ -89,7 +90,7 @@ import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
-import type { AcademicProfile, TermId, Workspace } from "../lib/model";
+import type { AcademicProfile, Assignment, TermId, Workspace } from "../lib/model";
 import { useRecords } from "../platform/records";
 import type { WorkspaceIntent } from "../lib/workspace-intents";
 
@@ -479,6 +480,80 @@ export function WorkspaceApp() {
     });
     void navigate(paths.web());
   };
+  /** The person's own deadlines, which open their link in the built-in
+   * browser and return to the page they came from. */
+  const deadlineActions = (
+    from: "home" | "lectures",
+  ): CustomDeadlineActions | undefined =>
+    readOnly
+      ? undefined
+      : {
+          add: (courseId) => courseEditors.editDeadline({ courseId }),
+          open: (url) => openWeb(url, from),
+          edit: (assignment) => courseEditors.editDeadline({ assignment }),
+          finish: (assignment) =>
+            void academicIntentOrThrow({
+              kind: "setCustomDeadlineDone",
+              assignmentId: assignment.id,
+              done: true,
+            }).then(
+              () =>
+                notify.undoable(t("assignments.deadlineDone"), () =>
+                  restoreDeadline(assignment),
+                ),
+              notify.error,
+            ),
+          setDone: (assignmentId, done) =>
+            void academicIntentOrThrow({
+              kind: "setCustomDeadlineDone",
+              assignmentId,
+              done,
+            }).then(
+              () =>
+                done &&
+                notify.undoable(
+                  t("assignments.deadlineDone"),
+                  () =>
+                    void academicIntent({
+                      kind: "setCustomDeadlineDone",
+                      assignmentId,
+                      done: false,
+                    }),
+                ),
+              notify.error,
+            ),
+          remove: (assignment) =>
+            void academicIntentOrThrow({
+              kind: "deleteCustomDeadline",
+              assignmentId: assignment.id,
+            }).then(
+              () =>
+                notify.undoable(t("assignments.deadlineDeleted"), () =>
+                  restoreDeadline(assignment),
+                ),
+              notify.error,
+            ),
+        };
+  /** Undo for a deadline deleted or completed away: adds it again as it
+   * read; it comes back not done. */
+  const restoreDeadline = ({
+    title,
+    dueAt,
+    courseId,
+    courseCode,
+    courseTitle,
+    sourceUrl,
+  }: Assignment) =>
+    dueAt &&
+    void academicIntent({
+      kind: "saveCustomDeadline",
+      title,
+      dueAt,
+      courseId: courseCode ? undefined : courseId || undefined,
+      courseCode,
+      courseTitle,
+      url: sourceUrl,
+    });
   /** Opens a lecture on Lecture Desk, optionally at one assignment. */
   const openLecture = (
     courseId: string,
@@ -555,6 +630,7 @@ export function WorkspaceApp() {
       openAccounts={openAccounts}
       openPastExams={openPastExams}
       openWeb={(url) => openWeb(url, "lectures")}
+      deadlines={deadlineActions("lectures")}
       schoolWebAvailable={nativeCapabilities?.schoolWeb === true}
       canSync={canSync}
       sync={sync}
@@ -643,6 +719,7 @@ export function WorkspaceApp() {
                 notify.error,
               )
             }
+            deadlines={deadlineActions("home")}
             openAssignments={() => {
               setAssignmentsRequest(Date.now());
               void navigate(paths.lectures());

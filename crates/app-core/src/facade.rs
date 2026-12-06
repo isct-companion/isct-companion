@@ -786,6 +786,25 @@ impl Core {
         Ok(page)
     }
 
+    /// The courses a deadline the person adds can name beyond this quarter's,
+    /// for `input` (`DeadlineCourseSearch`).
+    pub fn deadline_courses(
+        &self,
+        input: String,
+    ) -> Result<crate::course_query::DeadlineCourseSearch, ReadModelError> {
+        let fields = workspace_changes::loaded_fields([workspace_changes::WorkspaceChange::Courses]);
+        let (workspace, _, _) = self.store.view(&fields)?;
+        let year = workspace
+            .get("currentTerm")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|term| term.get(..4))
+            .and_then(|year| year.parse().ok())
+            .ok_or_else(|| ReadModelError::InvalidInput("No current term.".into()))?;
+        Ok(self
+            .finder
+            .deadline_courses(&self.store, &workspace, year, &input)?)
+    }
+
     pub async fn shutdown(&self) {
         #[cfg(feature = "agent")]
         self.agent_access.detach();

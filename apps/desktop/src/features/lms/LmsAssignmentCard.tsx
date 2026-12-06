@@ -12,6 +12,7 @@ import { t } from "../../i18n";
 import { AssignmentWorkspaceFooter } from "./AssignmentWorkspaceCard";
 import { LmsIcon } from "./LmsIcon";
 import { type AssignmentDetail } from "../../platform/core-query";
+import type { CustomDeadlineActions } from "../../components/assignments/custom-deadlines";
 
 /** Assignment card: state and deadline first, the teacher's text on request. */
 export function LmsAssignmentCard({
@@ -30,6 +31,7 @@ export function LmsAssignmentCard({
   openLink,
   linkedFolders,
   workspaces,
+  deadlines,
 }: {
   assignment: Assignment;
   detail?: AssignmentDetail;
@@ -46,6 +48,8 @@ export function LmsAssignmentCard({
   openLink: (url: string, title: string, anchor?: Element) => void;
   linkedFolders: LinkedFolders;
   workspaces: boolean;
+  /** For a deadline the person added: done, edit. */
+  deadlines?: CustomDeadlineActions;
 }) {
   const done = assignmentState === "submitted" || assignmentState === "graded";
   const due = deadline ? new Date(deadline.at) : undefined;
@@ -125,7 +129,9 @@ export function LmsAssignmentCard({
                 state === "graded"
                   ? "common.graded"
                   : state === "done"
-                    ? "common.submitted"
+                    ? a.custom
+                      ? "common.done"
+                      : "common.submitted"
                     : state === "missed"
                       ? "lms.notSubmitted"
                       : "common.noDeadline",
@@ -151,7 +157,38 @@ export function LmsAssignmentCard({
           )}
         </div>
       )}
-      {workspaces ? (
+      {a.custom ? (
+        // A deadline the person added: its link, done and edit.
+        <footer className="lmsAssignmentActions">
+          {a.sourceUrl && (
+            <button
+              type="button"
+              className="lmsTextLink"
+              onClick={() => submit()}
+            >
+              {t("assignments.openLink")} <LmsIcon name="external" size={13} />
+            </button>
+          )}
+          {deadlines && (
+            <>
+              <button
+                type="button"
+                className={done ? "lmsTextLink" : "lmsSubmit"}
+                onClick={() => deadlines.setDone(a.id, !done)}
+              >
+                {t(done ? "assignments.reopen" : "common.done")}
+              </button>
+              <button
+                type="button"
+                className="lmsTextLink"
+                onClick={() => deadlines.edit(a)}
+              >
+                {t("common.edit")}
+              </button>
+            </>
+          )}
+        </footer>
+      ) : workspaces ? (
         <AssignmentWorkspaceFooter
           assignment={a}
           state={assignmentState}

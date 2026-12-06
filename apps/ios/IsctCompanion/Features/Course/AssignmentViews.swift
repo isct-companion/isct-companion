@@ -17,16 +17,19 @@ struct AssignmentScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.space7) {
                 if let assignment {
-                    NavigationLink(value: CourseRoute(id: assignment.courseId)) {
-                        Text(assignment.courseTitle)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.accent)
+                    // A deadline the person added may name no course.
+                    if !assignment.courseId.isEmpty {
+                        NavigationLink(value: CourseRoute(id: assignment.courseId)) {
+                            Text(assignment.courseTitle)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.accent)
+                        }
+                        .buttonStyle(PressableStyle())
                     }
-                    .buttonStyle(PressableStyle())
                     Text(assignment.title)
                         .font(.title.bold())
                         .foregroundStyle(Theme.ink)
-                    AssignmentBody(assignment: assignment)
+                    AssignmentBody(assignment: assignment, leavesOnDelete: true)
                     if assignment.handInAvailability == .prepareDraft { HandInCard(assignment: assignment) }
                 }
             }
@@ -65,6 +68,48 @@ struct AssignmentScreen: View {
             guard let loaded = await model.assignmentDetail(assignmentId), !Task.isCancelled else { return }
             assignment = loaded
         }
+    }
+}
+
+/// Done (or not done again), edit and delete, for a deadline the person
+/// added, on its own page and in its course's lesson; deleting it leaves its
+/// own page.
+private struct CustomDeadlineActions: View {
+    let assignment: AssignmentDetail
+    let leavesOnDelete: Bool
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
+    @State private var deleting = false
+
+    var body: some View {
+        let done = assignment.state == .submitted
+        VStack(spacing: Theme.space4) {
+            Button {
+                Task { await model.setCustomDeadlineDone(assignment.assignmentId, !done) }
+            } label: {
+                Label(t(done ? "assignments.reopen" : "common.done"), systemImage: "checkmark.circle")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Theme.space6)
+            }
+            .buttonStyle(CapsuleButtonStyle(level: done ? .secondary : .primary))
+            Button {
+                editing = true
+            } label: {
+                Label(t("common.edit"), systemImage: "pencil")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Theme.space6)
+            }
+            .buttonStyle(CapsuleButtonStyle(level: .secondary))
+            Button(t("assignments.deleteDeadline"), role: .destructive) { deleting = true }
+                .foregroundStyle(Theme.danger)
+        }
+        .sheet(isPresented: $editing) { CustomDeadlineEditor(existing: assignment.customValue) }
+        .modifier(CustomDeadlineDeletion(isPresented: $deleting, title: assignment.title, assignmentId: assignment.assignmentId) {
+            if leavesOnDelete { dismiss() }
+        })
     }
 }
 
@@ -108,7 +153,14 @@ struct AssignmentCard: View {
 struct AssignmentBody: View {
     let assignment: AssignmentDetail
     var showsState = true
+    /// Deleting a deadline the person added closes the page it is on.
+    var leavesOnDelete = false
     @Environment(\.push) private var push
+
+    private var linkLabel: String {
+        if assignment.custom { return "assignments.openLink" }
+        return assignment.handInAvailability == .openLms ? "common.openInLMS" : "common.submitInLMS"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space7) {
@@ -139,13 +191,14 @@ struct AssignmentBody: View {
                 Button {
                     push(WebRouter.PushedPage(site: .scienceLms, target: url, title: assignment.title))
                 } label: {
-                    Label(t(assignment.handInAvailability == .openLms ? "common.openInLMS" : "common.submitInLMS"), systemImage: "arrow.up.forward.square")
+                    Label(t(linkLabel), systemImage: "arrow.up.forward.square")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Theme.space6)
                 }
                 .buttonStyle(CapsuleButtonStyle())
             }
+            if assignment.custom { CustomDeadlineActions(assignment: assignment, leavesOnDelete: leavesOnDelete) }
         }
     }
 }
@@ -158,7 +211,8 @@ private struct AssignmentState: View {
         AssignmentDeadlineTag(
             deadline: assignment.deadline,
             submitted: assignment.state == .submitted || assignment.state == .graded,
-            grade: assignment.grade
+            // A deadline the person added is done, not handed in.
+            grade: assignment.grade ?? (assignment.custom ? t("common.done") : nil)
         )
     }
 }

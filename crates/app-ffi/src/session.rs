@@ -367,6 +367,15 @@ impl Session {
             })
         })
     }
+    /// The courses beyond this quarter's a deadline the person adds can name,
+    /// for the words they type.
+    pub fn deadline_courses(&self, input: String) -> Result<Arc<Operation>, SdkError> {
+        self.blocking(move |i| {
+            Ok(OperationResult::DeadlineCourses {
+                search: project(i.core.deadline_courses(input)?)?,
+            })
+        })
+    }
     /// A lifecycle fact, network change, opened view or refresh button. Core
     /// decides what is due; this never waits for a read.
     pub fn sync_hint(&self, hint: Hint) -> Result<(), SdkError> {

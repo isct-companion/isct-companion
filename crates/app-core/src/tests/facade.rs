@@ -444,6 +444,77 @@ fn core_publishes_each_committed_write_once_whoever_made_it() {
     assert_eq!(changes().len(), if cfg!(feature = "agent") { 3 } else { 2 });
 }
 
+/// A deadline's course search lists the person's courses of any quarter,
+/// latest first, then the school catalog's of the current year for a class
+/// they sit in on; a code they have never shows twice, and no words list
+/// nothing.
+#[test]
+fn deadline_course_search_lists_own_courses_then_the_catalog() {
+    let store = store("deadline-courses");
+    let core = Core::new(
+        store.clone(),
+        Arc::new(SchoolAuthService::new(MemoryVault::default())),
+    );
+    let mutate = |intent| crate::workspace::tests::mutate(&core.workspace, intent);
+    let current = core.workspace.read_back().unwrap().workspace["currentTerm"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let year: u16 = current[..4].parse().unwrap();
+    let offering = |id: &str, code: &str, title: &str, quarters: &[&str]| {
+        json!({"id":id,"year":year,"quarters":quarters,"code":code,
+            "title":{"ja":title},"instructors":[{"ja":"Teacher"}],"instructionLanguage":"ja",
+            "format":{"kinds":["lecture"]},"media":{},
+            "credits":{"lecture":2,"exercise":0,"lab":0},"schedule":[],
+            "academicUnit":{},"intensive":false,
+            "syllabusUrl":crate::catalog::syllabus_url(id, "ja"),"fetchedAt":{}})
+    };
+    store
+        .catalog_write(year, |transaction| {
+            DataStore::catalog_upsert_offerings_in(
+                transaction,
+                &[
+                    offering("202600001", "MTH.A201", "Calculus II", &["3Q", "4Q"]),
+                    offering("202600002", "MTH.A202", "Calculus seminar", &["1Q"]),
+                    offering("202600003", "PHY.B101", "Physics", &["2Q"]),
+                ],
+            )
+        })
+        .unwrap();
+    for (code, title, term) in [
+        ("MTH.A101", "Calculus I", format!("{}-1Q", year - 1)),
+        ("MTH.A202", "Calculus seminar", format!("{year}-1Q")),
+    ] {
+        mutate(WorkspaceIntent::SaveCourse {
+            draft: json!({"code":code,"title":title,"meetings":[]}),
+            term_id: term,
+            editing: None,
+        });
+    }
+    let search = |input: &str| core.deadline_courses(input.into()).unwrap();
+    let found = search(" calculus ");
+    let shown = |options: &[crate::course_query::DeadlineCourseOption]| {
+        options
+            .iter()
+            .map(|option| (option.code.clone(), option.term.clone(), option.course_id.is_some()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        shown(&found.own),
+        [
+            ("MTH.A202".to_owned(), format!("{year}-1Q"), true),
+            ("MTH.A101".to_owned(), format!("{}-1Q", year - 1), true),
+        ]
+    );
+    // The seminar is the person's; the catalog lists only the other course.
+    assert_eq!(shown(&found.catalog), [("MTH.A201".to_owned(), "3-4Q".to_owned(), false)]);
+    assert_eq!(found.catalog[0].title, "Calculus II");
+    // Instructors and codes match too; blank words list nothing.
+    assert_eq!(search("phy.b").catalog[0].code, "PHY.B101");
+    let blank = search("  ");
+    assert!(blank.own.is_empty() && blank.catalog.is_empty());
+}
+
 /// The finder keeps its prepared catalog and personal context between
 /// keystrokes. A catalog commit, an emptied cache.db and a workspace change
 /// each show at the next query, never the cached state. A catalog commit

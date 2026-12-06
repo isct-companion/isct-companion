@@ -70,6 +70,9 @@ pub struct DeadlineItem {
     pub assignment_id: String,
     pub course_id: Option<String>,
     pub course_title: Option<String>,
+    /// The school-catalog course a deadline the person added names, while
+    /// they have no course of that code; `course_title` is its title.
+    pub course_code: Option<String>,
     pub color: Option<String>,
     pub title: String,
     pub due_at: Option<String>,
@@ -81,6 +84,11 @@ pub struct DeadlineItem {
     pub hidden: bool,
     pub grade: Option<String>,
     pub source_url: Option<String>,
+    /// A deadline the person added: they complete, edit and delete it.
+    pub custom: bool,
+    /// One of その他, for no course of theirs: completing deletes it, and it
+    /// neither pins nor hides.
+    pub other: bool,
 }
 
 impl DeadlineItem {
@@ -252,7 +260,8 @@ pub(super) fn deadline_item_with_course(
     now: DateTime<FixedOffset>,
 ) -> Option<DeadlineItem> {
     let id = text(row, "id")?;
-    let course_id = text(row, "courseId");
+    // A deadline the person added without a course stores "".
+    let course_id = text(row, "courseId").filter(|id| !id.is_empty());
     let deadline = text(row, "dueAt")
         .and_then(|raw| super::parse_timestamp(raw).ok())
         .map(|due| deadline_view(due, now));
@@ -260,7 +269,15 @@ pub(super) fn deadline_item_with_course(
     Some(DeadlineItem {
         assignment_id: id.into(),
         course_id: course_id.map(str::to_owned),
-        course_title: course.and_then(|c| text(c, "title")).map(str::to_owned),
+        // A deadline the person added for a catalog course they do not have
+        // names that course.
+        course_title: course
+            .and_then(|c| text(c, "title"))
+            .or_else(|| text(row, "courseTitle"))
+            .map(str::to_owned),
+        course_code: text(row, "courseCode")
+            .filter(|_| course_id.is_none())
+            .map(str::to_owned),
         color: course.map(display_color),
         title: text(row, "title").unwrap_or_default().into(),
         due_at: deadline.as_ref().map(|deadline| deadline.at.clone()),
@@ -274,6 +291,8 @@ pub(super) fn deadline_item_with_course(
             .filter(|grade| !grade.trim().is_empty())
             .map(str::to_owned),
         source_url: text(row, "sourceUrl").map(str::to_owned),
+        custom: super::is_custom_assignment(row),
+        other: super::is_custom_assignment(row) && course.is_none(),
     })
 }
 

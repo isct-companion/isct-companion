@@ -58,6 +58,14 @@ import app.isctcompanion.design.Format
 import app.isctcompanion.design.HtmlText
 import app.isctcompanion.design.MaterialButton
 import app.isctcompanion.design.ActionButton
+import app.isctcompanion.design.ButtonLevel
+import app.isctcompanion.features.assignments.CustomDeadlineEditor
+import app.isctcompanion.features.assignments.confirmDeleteCustomDeadline
+import app.isctcompanion.features.assignments.customValue
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Tag
@@ -95,16 +103,47 @@ fun AssignmentScreen(assignmentId: String) {
             verticalArrangement = Arrangement.spacedBy(Theme.space7),
         ) {
             assignment?.let { detail ->
-                Text(
+                // A deadline the person added may name no course.
+                if (detail.courseTitle.isNotEmpty()) Text(
                     detail.courseTitle,
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Theme.colors.accent,
                     modifier = Modifier.clickable { navigator.openCourse(detail.courseId) },
                 )
-                AssignmentBody(detail)
+                AssignmentBody(detail, leavesOnDelete = true)
                 if (detail.handInAvailability == HandInAvailability.PREPARE_DRAFT) HandInCard(detail)
             }
         }
     }
+}
+
+/** Done (or not done again), edit and delete, for a deadline the person
+ * added; deleting it leaves its own page ([leavesOnDelete]). */
+@Composable
+private fun CustomDeadlineActions(detail: AssignmentDetail, leavesOnDelete: Boolean) {
+    val model = LocalModel.current
+    val navigator = LocalNavigator.current
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf(false) }
+    val done = detail.state == CoreAssignmentState.SUBMITTED
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+        ActionButton(
+            t(if (done) "assignments.reopen" else "common.done"),
+            { scope.launch { model.setCustomDeadlineDone(detail.assignmentId, !done) } },
+            level = if (done) ButtonLevel.Secondary else ButtonLevel.Primary,
+            icon = Icons.Rounded.CheckCircle,
+        )
+        ActionButton(t("common.edit"), { editing = true }, level = ButtonLevel.Secondary, icon = Icons.Rounded.Edit)
+        ActionButton(
+            t("assignments.deleteDeadline"),
+            {
+                model.confirmDeleteCustomDeadline(detail.title, detail.assignmentId, scope) {
+                    if (leavesOnDelete) navigator.back()
+                }
+            },
+            level = ButtonLevel.Text, danger = true,
+        )
+    }
+    if (editing) CustomDeadlineEditor(detail.customValue()) { editing = false }
 }
 
 /** One assignment inside a lesson: state first, the teacher's text on tap. */
@@ -137,9 +176,10 @@ fun AssignmentCard(assignment: AssignmentDetail, expanded: Boolean, onExpand: (B
     }
 }
 
-/** Deadline, the LMS text, its files and the way to the submission page. */
+/** Deadline, the LMS text, its files and the way to the submission page; a
+ * deadline the person added has its own actions. */
 @Composable
-fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true) {
+fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true, leavesOnDelete: Boolean = false) {
     val navigator = LocalNavigator.current
     Column(verticalArrangement = Arrangement.spacedBy(Theme.space7)) {
         val due = assignment.dueAt?.let { t("course.dueDate", "date" to Format.due(it)) }
@@ -166,11 +206,18 @@ fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true) {
         }
         assignment.sourceUrl?.takeIf { assignment.handInAvailability != HandInAvailability.UNAVAILABLE }?.let { url ->
             ActionButton(
-                t(if (assignment.handInAvailability == HandInAvailability.OPEN_LMS) "common.openInLMS" else "common.submitInLMS"),
+                t(
+                    when {
+                        assignment.custom -> "assignments.openLink"
+                        assignment.handInAvailability == HandInAvailability.OPEN_LMS -> "common.openInLMS"
+                        else -> "common.submitInLMS"
+                    },
+                ),
                 { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, assignment.title)) },
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
             )
         }
+        if (assignment.custom) CustomDeadlineActions(assignment, leavesOnDelete)
     }
 }
 
@@ -178,5 +225,6 @@ fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true) {
 @Composable
 private fun AssignmentState(assignment: AssignmentDetail) {
     val done = assignment.state == CoreAssignmentState.SUBMITTED || assignment.state == CoreAssignmentState.GRADED
-    AssignmentDeadlineTag(assignment.deadline, done, assignment.grade)
+    // A deadline the person added is done, not handed in.
+    AssignmentDeadlineTag(assignment.deadline, done, assignment.grade ?: t("common.done").takeIf { assignment.custom })
 }

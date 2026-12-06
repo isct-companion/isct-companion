@@ -749,6 +749,38 @@ final class AppModel {
         await editWorkspace(.setAssignmentMark(assignmentId: id, hidden: hidden, pinned: pinned, completedAt: nil))
     }
 
+    /// Adds a deadline the person sets, or changes `existingId`'s; `dueAt` is
+    /// RFC 3339. Its course is one of the person's (`courseId`) or a school
+    /// catalog course (`courseCode`, `courseTitle`). `false` when Core did not
+    /// take it (its reason is `problem`).
+    func saveCustomDeadline(
+        title: String, dueAt: String, courseId: String?, courseCode: String?, courseTitle: String?,
+        url: String?, existingId: String?
+    ) async -> Bool {
+        await editWorkspace(.saveCustomDeadline(
+            title: title, dueAt: dueAt, courseId: courseId, courseCode: courseCode, courseTitle: courseTitle,
+            url: url, existingId: existingId
+        ))
+    }
+
+    /// Core's course search for a deadline the person adds: their courses of
+    /// any quarter and the school catalog's; nil when Core cannot answer.
+    func deadlineCourses(_ input: String) async -> DeadlineCourseSearch? {
+        guard let session, case let .deadlineCourses(search)? = try? await session.deadlineCourses(input: input).value()
+        else { return nil }
+        return search
+    }
+
+    @discardableResult
+    func setCustomDeadlineDone(_ assignmentId: String, _ done: Bool) async -> Bool {
+        await editWorkspace(.setCustomDeadlineDone(assignmentId: assignmentId, done: done))
+    }
+
+    @discardableResult
+    func deleteCustomDeadline(_ assignmentId: String) async -> Bool {
+        await editWorkspace(.deleteCustomDeadline(assignmentId: assignmentId))
+    }
+
     /// Pull to refresh and "Refresh now": asks Core's planner for everything;
     /// it orders the sources and reports progress in the sync snapshot.
     func refreshFromSchool() {

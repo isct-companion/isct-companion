@@ -27,7 +27,8 @@ export function AssignmentGroupList({
   /** Rows of "This week" shown before "+N more". */
   thisWeekLimit?: number;
   pastLabel: string;
-  empty: string;
+  /** Shown when no group lists anything; nothing when left out. */
+  empty?: string;
 }) {
   const [allThisWeek, setAllThisWeek] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
@@ -72,7 +73,7 @@ export function AssignmentGroupList({
     !earlier.length;
   return (
     <>
-      {nothing && <EmptyState compact>{empty}</EmptyState>}
+      {nothing && empty && <EmptyState compact>{empty}</EmptyState>}
       {group("pinned", t("common.pinned"), pinned)}
       {group(
         "thisWeek",

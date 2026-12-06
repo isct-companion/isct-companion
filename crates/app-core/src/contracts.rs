@@ -136,6 +136,14 @@ contract!(Assignment {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub hidden: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub pinned: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub completed_at: Option<String>,
+    /// A deadline the person added (`AssignmentMark::custom`): it belongs to
+    /// no quarter and stays until it is completed, hidden or deleted.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub custom: Option<bool>,
+    /// The school-catalog course a deadline the person added names
+    /// (`CustomDeadline::course_code`); `course_id` is the person's course of
+    /// that code, or "" while they have none.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_code: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_title: Option<String>,
     pub source: SourceRef,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub last_seen_at: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub missing_since: Option<String>,
@@ -431,6 +439,23 @@ contract!(AssignmentMark {
     pub(crate) source_key: String, pub hidden: bool,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub pinned: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub completed_at: Option<String>,
+    /// Present on a deadline the person added: the mark is then the
+    /// assignment itself, kept with the person's other assignment marks.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub custom: Option<CustomDeadline>,
+});
+// A deadline the person added themselves (`workspace::save_custom_deadline`).
+contract!(CustomDeadline {
+    pub title: String,
+    /// RFC 3339.
+    pub due_at: String,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_id: Option<String>,
+    /// A course of the school catalog instead, one the person may only sit
+    /// in on: its code and title as the catalog gave them. It joins the
+    /// person's course of that code once they have one.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_code: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub course_title: Option<String>,
+    /// An http(s) page the deadline opens in the school browser.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub url: Option<String>,
 });
 contract!(CourseOverride {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
@@ -651,6 +676,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Subscription::decl(cfg),
         ScheduledTask::decl(cfg),
         AssignmentMark::decl(cfg),
+        CustomDeadline::decl(cfg),
         CourseOverride::decl(cfg),
         AgentAccess::decl(cfg),
         Notifications::decl(cfg),
