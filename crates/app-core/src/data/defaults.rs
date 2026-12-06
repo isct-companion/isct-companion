@@ -8,7 +8,7 @@ pub(super) fn now() -> String {
 /// starts intentionally override subscribed calendar boundaries. When no
 /// usable boundary exists, keep the user's selected term instead of guessing
 /// from hard-coded month ranges.
-pub(super) fn current_term_for(workspace: &Value, date: chrono::NaiveDate) -> Option<String> {
+pub(crate) fn current_term_for(workspace: &Value, date: chrono::NaiveDate) -> Option<String> {
     let mut starts: Vec<(chrono::NaiveDate, String, u8)> = Vec::new();
     let mut configured = HashSet::new();
     if let Some(years) = workspace

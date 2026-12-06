@@ -2259,6 +2259,35 @@ export type LectureSearch = {
   examKeys: Array<string>;
 };
 
+export type CourseSearch = {
+  /**
+   * `LessonContent.section` of each section with something found, in
+   * course order.
+   */
+  sections: Array<number>;
+  /**
+   * The items to show, by `LessonItem.material_id`.
+   */
+  materialIds: Array<string>;
+  /**
+   * The assignments to show, in sections and outside any.
+   */
+  assignmentIds: Array<string>;
+};
+
+export type NewEventDraft = {
+  /**
+   * The quarter `date` falls in, else the workspace's current one.
+   */
+  termId: string | null;
+  /**
+   * 1 = Monday … 7 = Sunday.
+   */
+  days: Array<number>;
+  startTime: string;
+  endTime: string;
+};
+
 export type TaskDeadlineView = {
   at: string;
   state: DeadlineState;
@@ -2609,6 +2638,7 @@ export type WorkspaceQuery =
   | { kind: "assignmentBoard"; now: string; term: string | null }
   | { kind: "courseDetail"; courseId: string; now: string }
   | { kind: "courseContent"; courseId: string; now: string }
+  | { kind: "courseSearch"; courseId: string; query: string }
   | { kind: "deadlineDisplay"; at: string; now: string }
   | { kind: "assignmentDetail"; assignmentId: string }
   | { kind: "examAssociation"; examKey: string; courseId: string | null }
@@ -2642,6 +2672,12 @@ export type WorkspaceQuery =
     }
   | { kind: "validateAcademicProfile"; profile: AcademicProfile }
   | { kind: "academicTermForDate"; date: string; profile: AcademicProfile }
+  | {
+      kind: "newEventDraft";
+      date: string;
+      weekday: number | null;
+      periods: [number, number] | null;
+    }
   | { kind: "glance"; now: string }
   | {
       kind: "notificationPlan";
@@ -2670,6 +2706,8 @@ export type WorkspaceQueryResult =
   | { kind: "courseDetail"; value: CourseDetail }
   | { kind: "assignmentDetail"; value: AssignmentDetail | null }
   | { kind: "courseContent"; value: CourseContent | null }
+  | { kind: "courseSearch"; value: CourseSearch | null }
+  | { kind: "newEventDraft"; value: NewEventDraft }
   | { kind: "examAssociation"; value: ExamAssociation }
   | { kind: "lectureSearch"; value: LectureSearch }
   | { kind: "lectureList"; value: LectureList }

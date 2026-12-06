@@ -25,7 +25,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Assignment, Course, Material, Workspace } from "../../lib/model";
-import type { LessonItem } from "../../generated/persistence";
+import type { CourseSearch, LessonItem } from "../../generated/persistence";
 import { t } from "../../i18n";
 import { detectPlatform } from "../../platform/capabilities";
 import { useClock } from "../../platform/use-clock";
@@ -315,25 +315,30 @@ export function LmsWorkspaceBody({
   // Assignments outside any section get one rail entry of their own.
   const otherAssignments = assignmentsIn(content?.otherAssignmentIds ?? []);
   const hasActivities = otherAssignments.length > 0;
-  const searchable = useMemo(
+  // Core finds what a search shows (`CourseSearch`): section text, items,
+  // and assignment titles and descriptions. Until its first answer the
+  // outline stays whole; a new answer replaces the last one when it lands.
+  const searching = query.trim();
+  const found = useScheduleQuery<CourseSearch | null>(
+    { kind: "courseSearch", courseId: course.id, query: searching },
+    Boolean(searching),
+  ).value;
+  const hits = useMemo(
     () =>
-      new Map([
-        ...sections.flatMap((s) => [
-          [s.summaryHtml, contentText(s.summaryHtml)] as const,
-          ...s.items.map(
-            (item) =>
-              [item.bodyHtml ?? "", contentText(item.bodyHtml ?? "")] as const,
-          ),
-        ]),
-        ...assignments.map((a) => [a.details, contentText(a.details)] as const),
-      ]),
-    [sections, assignments],
+      searching && found
+        ? {
+            sections: new Set(found.sections),
+            materials: new Set(found.materialIds),
+            assignments: new Set(found.assignmentIds),
+          }
+        : undefined,
+    [searching, found],
   );
-  const matches = (title: string, html?: string) =>
-    !query.trim() ||
-    `${title} ${html ? searchable.get(html) || contentText(html) : ""}`
-      .toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase());
+  const nothingFound = Boolean(
+    hits && !hits.sections.size && !hits.assignments.size,
+  );
+  const shownAssignments = (ids: string[]) =>
+    assignmentsIn(ids).filter((a) => !hits || hits.assignments.has(a.id));
   const reader = useLmsReader({
     data,
     query,
@@ -561,11 +566,7 @@ export function LmsWorkspaceBody({
   const sectionView = (section: Section) => {
     const id = `section:${section.id}`;
     const items = section.items;
-    if (
-      !matches(section.title, section.summaryHtml) &&
-      !items.some((item) => matches(item.title, item.bodyHtml ?? undefined))
-    )
-      return null;
+    if (hits && !hits.sections.has(section.section)) return null;
     const lesson = section.number != null ? section : undefined;
     const isOpen = paged || !expanded.includes(id) || Boolean(query);
     return (
@@ -622,10 +623,7 @@ export function LmsWorkspaceBody({
             )}
             {groupImageLabels(
               items.filter(
-                (item) =>
-                  !query ||
-                  matches(item.title, item.bodyHtml ?? undefined) ||
-                  matches(section.title, section.summaryHtml),
+                (item) => !hits || hits.materials.has(item.materialId),
               ),
             ).map((item) => {
               if (Array.isArray(item))
@@ -662,7 +660,7 @@ export function LmsWorkspaceBody({
                 );
               return m ? row(m) : null;
             })}
-            {assignmentsIn(section.assignmentIds).map(assignmentContent)}
+            {shownAssignments(section.assignmentIds).map(assignmentContent)}
             {(() => {
               const sectionNotes = notes.filter(
                 (note) => note.section === `section-${section.id}`,
@@ -996,11 +994,18 @@ export function LmsWorkspaceBody({
                       {t("lms.noCourseContentSyncedYet")}
                     </p>
                   )}
+                  {sections.length > 0 && nothingFound && (
+                    <p className="lmsQuiet" role="status">
+                      {t("lms.nothingInThisCourseMatches", {
+                        query: searching,
+                      })}
+                    </p>
+                  )}
                   <div data-page={paged ? "activities" : undefined}>
                     {/* Only assignments outside any section; the rest sit in their lesson. */}
                     {(() => {
-                      const loose = otherAssignments.filter((a) =>
-                        matches(a.title, a.details),
+                      const loose = shownAssignments(
+                        content?.otherAssignmentIds ?? [],
                       );
                       return loose.length ? (
                         <section

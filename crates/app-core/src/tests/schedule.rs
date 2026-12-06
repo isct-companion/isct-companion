@@ -3468,6 +3468,130 @@ fn a_lesson_mark_decides_where_the_course_is() {
     );
 }
 
+/// Search inside a course looks where a student reads: section titles and
+/// text, item titles and bodies (a file's description too), and assignment
+/// titles and descriptions, including the LMS text a shell shows for one.
+/// A section whose own text matches brings everything in it.
+#[test]
+fn a_course_search_finds_sections_items_and_assignments() {
+    let mut data = multi_quarter_workspace();
+    data["courses"][0]["offeringId"] = json!("202630001");
+    data["lmsCourses"] = json!([{"lmsId":9,"offeringId":"202630001","sections":[
+        {"id":101,"number":1,"title":"第1回","bodyHtml":"<p>Parsers: an introduction</p>"},
+        {"id":102,"number":2,"title":"第2回","bodyHtml":"<p>b</p>"},
+        {"id":103,"number":3,"title":"第3回","bodyHtml":""}
+    ]}]);
+    data["materials"] = json!([
+        {"id":"week1","courseId":"multi","sectionId":101,"module":"resource","title":"week1.pdf"},
+        {"id":"reading","courseId":"multi","sectionId":102,"module":"page","title":"Reading","bodyHtml":"<p>Read the chapter on the <b>lexer</b>.</p>"},
+        {"id":"slides","courseId":"multi","sectionId":102,"module":"resource","title":"slides","bodyHtml":"<p>About grammars</p>"},
+        {"id":"task","courseId":"multi","sectionId":103,"module":"assign","cmid":55,"title":"Report","bodyHtml":"<p>Implement a tokenizer.</p>"}
+    ]);
+    data["assignments"] = json!([
+        {"id":"report","courseId":"multi","title":"Report 1","lmsCmid":55,"dueAt":"2026-12-10T23:59:00+09:00"},
+        {"id":"bonus","courseId":"multi","title":"Bonus","details":"Optional extra credit"}
+    ]);
+    let search = |data: &Value, text: &str| {
+        let request: WorkspaceQuery =
+            serde_json::from_value(json!({"kind":"courseSearch","courseId":"multi","query":text}))
+                .unwrap();
+        let WorkspaceQueryResult::CourseSearch(Some(found)) =
+            query(data, &SchoolReads::fixture(data), request).unwrap()
+        else {
+            panic!("courseSearch expected")
+        };
+        (found.sections, found.material_ids, found.assignment_ids)
+    };
+    let strings = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    // The LMS description of an assignment, and its title.
+    assert_eq!(
+        search(&data, "tokenizer"),
+        (vec![3], vec![], strings(&["report"]))
+    );
+    assert_eq!(
+        search(&data, "report 1"),
+        (vec![3], vec![], strings(&["report"]))
+    );
+    // A section's own text brings its items along.
+    assert_eq!(
+        search(&data, "parsers"),
+        (vec![1], strings(&["week1"]), vec![])
+    );
+    // An inline page's body and a file's description, each on its own.
+    assert_eq!(
+        search(&data, "lexer"),
+        (vec![2], strings(&["reading"]), vec![])
+    );
+    assert_eq!(
+        search(&data, "grammars"),
+        (vec![2], strings(&["slides"]), vec![])
+    );
+    // An assignment outside any section, by the notes on its row.
+    assert_eq!(
+        search(&data, "extra"),
+        (vec![], vec![], strings(&["bonus"]))
+    );
+    // Nothing found is an empty answer, which shells word as such.
+    assert_eq!(search(&data, "zebra"), (vec![], vec![], vec![]));
+    // With a language filter on, the text it hides still finds its item.
+    data["settings"]["lmsBilingualFilter"] = json!(true);
+    data["settings"]["contentLanguage"] = json!("ja");
+    data["materials"][1]["bodyHtml"] = json!(r#"<p lang="ja">字句解析</p><p lang="en">Lexer</p>"#);
+    assert_eq!(
+        search(&data, "lexer"),
+        (vec![2], strings(&["reading"]), vec![])
+    );
+    let request: WorkspaceQuery =
+        serde_json::from_value(json!({"kind":"courseSearch","courseId":"gone","query":"x"}))
+            .unwrap();
+    assert!(matches!(
+        query(&data, &SchoolReads::fixture(&data), request).unwrap(),
+        WorkspaceQueryResult::CourseSearch(None)
+    ));
+}
+
+/// A new weekly event starts on the day it is added for, at the times of
+/// the teaching periods it is added at (5–6限 when none), in the quarter
+/// that day falls in.
+#[test]
+fn a_new_event_starts_on_its_day_periods_and_quarter() {
+    let data = multi_quarter_workspace();
+    let draft = |raw: Value| {
+        let request: WorkspaceQuery = serde_json::from_value(raw).unwrap();
+        match query(&data, &SchoolReads::fixture(&data), request) {
+            Ok(WorkspaceQueryResult::NewEventDraft(draft)) => Ok(draft),
+            Ok(_) => panic!("newEventDraft expected"),
+            Err(error) => Err(error),
+        }
+    };
+    // Today, a Thursday in 3Q: that weekday, the afternoon's first block.
+    let today = draft(json!({"kind":"newEventDraft","date":"2026-10-15"})).unwrap();
+    assert_eq!(
+        today,
+        NewEventDraft {
+            term_id: Some("2026-3Q".into()),
+            days: vec![4],
+            start_time: "13:30".into(),
+            end_time: "15:10".into(),
+        }
+    );
+    // A dated cell in 4Q spanning two blocks, and an undated column's day.
+    let cell = draft(json!({"kind":"newEventDraft","date":"2026-12-07","periods":[3,6]})).unwrap();
+    assert_eq!(
+        (
+            cell.term_id.as_deref(),
+            cell.days,
+            cell.start_time.as_str(),
+            cell.end_time.as_str()
+        ),
+        (Some("2026-4Q"), vec![1], "10:45", "15:10")
+    );
+    let column = draft(json!({"kind":"newEventDraft","date":"2026-10-15","weekday":2})).unwrap();
+    assert_eq!(column.days, [2]);
+    assert!(draft(json!({"kind":"newEventDraft","date":"2026-10-15","weekday":8})).is_err());
+    assert!(draft(json!({"kind":"newEventDraft","date":"2026-10-15","periods":[13,14]})).is_err());
+}
+
 /// A shell keeps a result until an event names a change in its `reads`, so
 /// a query must list every change whose records alter its answer. Without
 /// the fields a change feeds, a query that does not read it must answer the
@@ -3496,6 +3620,8 @@ fn every_query_lists_the_changes_its_result_reads() {
         json!({"kind":"courseDetail","courseId":"course","now":now}),
         json!({"kind":"courseContent","courseId":"course","now":now}),
         json!({"kind":"lectureSearch","term":"2026-1Q","query":"slides"}),
+        json!({"kind":"courseSearch","courseId":"course","query":"slides"}),
+        json!({"kind":"newEventDraft","date":"2026-04-13","periods":[3,4]}),
         json!({"kind":"scheduledCourses","term":"2026-1Q"}),
         json!({"kind":"quarterRange","term":"2026-1Q"}),
         json!({"kind":"academicYear","year":2026}),
