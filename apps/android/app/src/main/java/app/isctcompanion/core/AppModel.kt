@@ -11,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import app.isctcompanion.widgets.WidgetStorage
 import androidx.compose.runtime.getValue
@@ -201,6 +202,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
             initialNetwork = SyncNetwork.UNKNOWN, startSuspended = !inFront, cloudProviders = listOf(CloudProvider.GOOGLE_DRIVE),
             authorizedCloudProviders = emptyList(),
+            // The name the person gave the phone in Settings › About phone.
+            deviceName = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME),
         )
         val session = Session.open(
             config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,

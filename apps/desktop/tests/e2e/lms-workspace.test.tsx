@@ -198,7 +198,7 @@ describe("an assignment's workspace folder", () => {
       waitFor(() =>
         required(
           host.querySelector<HTMLButtonElement>(
-            '[aria-label="Delete workspace"]',
+            '[aria-label="Delete assignment folder"]',
           ),
           "the workspace card",
         ),
@@ -229,7 +229,7 @@ describe("an assignment's workspace folder", () => {
     submitEmpty = false;
     folder = null;
     await click(await button("Upload to LMS draft"));
-    const create = await button("Create workspace");
+    const create = await button("Create assignment folder");
     await click(await button("View in LMS"));
     expect(lms).toEqual([draft, undefined]);
 

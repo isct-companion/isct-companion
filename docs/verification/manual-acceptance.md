@@ -4819,8 +4819,8 @@ The assignment card footer in the course workspace and the right-hand official L
 
 The open assignment keeps its draft hint and both buttons; View in LMS
 opens the plain LMS page without adding draft files. After the Finder
-delete the card is replaced by "The workspace folder “…” is gone…", the
-main button reads View in LMS and Create workspace is offered, and no
+delete the card is replaced by "The assignment folder “…” is gone…", the
+main button reads View in LMS and Create assignment folder is offered, and no
 "os error" text shows anywhere. Closed work shows only View in LMS and
 no notice. The late-allowed assignment shows Prepare in LMS; the one past
 cut-off shows only View in LMS.
@@ -6150,7 +6150,7 @@ between the first period's start and the last period's end (Tokyo time).
    open a dated week in another quarter. Check that the week chip,
    今日 and the share icon share one row with the share icon at the
    trailing edge. Tap it and check the menu title against the week label. With VoiceOver
-   on, check that the icon is announced as ICSを書き出す. On a quarter with
+   on, check that the icon is announced as カレンダーアプリに書き出す. On a quarter with
    both classes and weekly events, export each scope to Files and
    open both files in Calendar. Visit a week marked 休み and check the
    export button there.
@@ -10912,7 +10912,7 @@ on Wednesday afternoon, and a later quarter with no weekly events.
    any way to add an event there.
    - *Why:* Today shows and edits weekly events but has no add entry; an add
      button or a dead click means the page kept or lost the wrong path.
-6. Open 导出 ICS and verify that the menu names the selected academic
+6. Open 导出到日历应用 and verify that the menu names the selected academic
    year and quarter. Choose 课程＋固定日程, save the file and import it
    into Apple Calendar.
    - *Why:* The export used to skip events entirely. 组会 missing on the

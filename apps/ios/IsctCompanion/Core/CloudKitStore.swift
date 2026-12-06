@@ -1,7 +1,6 @@
 import CloudKit
 import Foundation
 import IsctCore
-import UIKit
 
 /// `NativeCloud` over the CloudKit private database. Core names the record
 /// (`cloudkitRecord`), so the Mac app reads and writes the same one, and Core
@@ -9,13 +8,10 @@ import UIKit
 /// change tag. Called on Core worker threads.
 final class CloudKitStore: NativeCloud, @unchecked Sendable {
     private let location = cloudkitRecord()
-    private let name: String
     private let database: CKDatabase
     private let container: CKContainer
 
-    @MainActor
     init() {
-        name = UIDevice.current.name
         container = CKContainer(identifier: location.container)
         database = container.privateCloudDatabase
     }
@@ -42,8 +38,6 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
     }
 
     private var recordID: CKRecord.ID { CKRecord.ID(recordName: location.recordName) }
-
-    func deviceName() -> String? { name }
 
     /// iCloud has no token to forget; the account belongs to the device.
     func disconnect(provider: CloudProvider) throws {}

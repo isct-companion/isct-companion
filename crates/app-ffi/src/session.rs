@@ -42,6 +42,9 @@ pub struct SessionConfig {
     pub start_suspended: bool,
     pub cloud_providers: Vec<CloudProvider>,
     pub authorized_cloud_providers: Vec<CloudProvider>,
+    /// The name the restore list shows for this device (the name the person
+    /// gave it in the OS), if the OS gives one.
+    pub device_name: Option<String>,
 }
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct Capabilities {
@@ -859,7 +862,11 @@ async fn initialize(
     core.runtime.attach_cloud(sync.clone())?;
     let transport: Arc<dyn app_core::cloud_sync::CloudTransport> =
         if native_cloud.is_some() || drive.is_some() {
-            Arc::new(cloud_stores(native_cloud, drive.clone())?)
+            Arc::new(cloud_stores(
+                native_cloud,
+                drive.clone(),
+                config.device_name.clone(),
+            )?)
         } else {
             Arc::new(NoCloud)
         };

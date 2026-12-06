@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   ErrorBanner,
   FileButton,
-  Pagination,
   UiButton,
   UiInput,
 } from "../../components/ui";
@@ -15,8 +14,8 @@ import { workspaceActions } from "../../store/workspace";
 import { resolveCapabilities } from "../../platform/capabilities";
 import type {
   CloudSyncProvider,
+  CloudSyncHistoryEntry,
   CloudSyncState,
-  CloudSyncVersion,
 } from "../../platform/desktop-bridge";
 import { confirmAction } from "../../components/confirm";
 import {
@@ -56,7 +55,7 @@ export function BackupSettings({
     retry: () => void;
   }>();
   const [busy, setBusy] = useState(false);
-  const [versionPage, setVersionPage] = useState(1);
+  const [showOlder, setShowOlder] = useState(false);
   const bridge = desktopBridge;
   const syncAvailable =
     caps["cloud-sync"].support === "supported" &&
@@ -85,8 +84,7 @@ export function BackupSettings({
     };
   }, [syncAvailable, bridge]);
 
-  const when = (iso: string) =>
-    formatDay(iso, locale, { time: true });
+  const when = (iso: string) => formatDay(iso, locale, { time: true });
   const run = async (failure: MessageKey, action: () => Promise<void>) => {
     try {
       setFailure(undefined);
@@ -116,7 +114,9 @@ export function BackupSettings({
       const next = await bridge?.syncCloudNow?.(direction);
       if (next) setSync(next);
     });
-  const restoreVersion = (version: Pick<CloudSyncVersion, "id" | "savedAt">) =>
+  const restoreVersion = (
+    version: Pick<CloudSyncHistoryEntry, "id" | "savedAt">,
+  ) =>
     run("settings.backup.couldNotRestore", async () => {
       if (
         !(await confirmAction(
@@ -178,17 +178,9 @@ export function BackupSettings({
   // cloud version, so restoring over it cannot be undone from the list.
   const restoreWarning = (message: string) =>
     upToDate ? message : `${message} ${t("settings.backup.restoreIsFinal")}`;
-  const versions = [
-    ...new Map(
-      (sync?.versions ?? []).map((version) => [
-        version.version || version.id,
-        version,
-      ]),
-    ).values(),
-  ];
-  versions.sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
-  const versionPages = Math.max(1, Math.ceil(versions.length / 4));
-  const shownVersionPage = Math.min(versionPage, versionPages);
+  // Core merges the clouds' copies and thins them (cloud_sync::history).
+  const history = sync?.history ?? [];
+  const olderCount = history.filter((version) => version.older).length;
   const needsAttention = enabled.some((item) => item.error);
   const lastSynced = enabled
     .map((item) => item.lastSyncedAt)
@@ -312,45 +304,44 @@ export function BackupSettings({
           </Row>
         )}
       </SettingsGroup>
-      {versions.length > 0 && (
+      {history.length > 0 && (
         <SettingsGroup
           title="settings.backup.earlierVersions"
-          footer={t("settings.backup.historyKeepsHourlyThenDaily")}
+          footer={t("settings.backup.historyKeepsRecentDailyWeekly")}
         >
-          {versions
-            .slice((shownVersionPage - 1) * 4, shownVersionPage * 4)
-            .map((version) => (
-              <Row
-                key={version.id}
-                group
-                titleText={when(version.savedAt)}
-                hint={`${version.device} · ${(sync?.versions ?? [])
-                  .filter(
-                    (v) =>
-                      (v.version || v.id) === (version.version || version.id),
-                  )
-                  .map((v) => providerName[v.provider])
-                  .join(" / ")}`}
+          {(showOlder
+            ? history
+            : history.filter((version) => !version.older)
+          ).map((version) => (
+            <Row
+              key={version.id}
+              group
+              titleText={when(version.savedAt)}
+              hint={[
+                version.device,
+                version.providers.map((p) => providerName[p]).join(" / "),
+              ].join(" · ")}
+            >
+              <div className="actions">
+                <UiButton
+                  className="button small"
+                  disabled={busy || sync?.syncing}
+                  onClick={() => void restoreVersion(version)}
+                >
+                  {t("common.restore")}
+                </UiButton>
+              </div>
+            </Row>
+          ))}
+          {olderCount > 0 && !showOlder && (
+            <div className="actions">
+              <UiButton
+                className="textButton"
+                onClick={() => setShowOlder(true)}
               >
-                <div className="actions">
-                  <UiButton
-                    className="button small"
-                    disabled={busy || sync?.syncing}
-                    onClick={() => void restoreVersion(version)}
-                  >
-                    {t("common.restore")}
-                  </UiButton>
-                </div>
-              </Row>
-            ))}
-          {versionPages > 1 && (
-            <Pagination
-              size="sm"
-              value={shownVersionPage}
-              onChange={setVersionPage}
-              total={versionPages}
-              aria-label={t("settings.backup.earlierVersionPages")}
-            />
+                {t("settings.backup.showOlderVersions", { count: olderCount })}
+              </UiButton>
+            </div>
           )}
         </SettingsGroup>
       )}

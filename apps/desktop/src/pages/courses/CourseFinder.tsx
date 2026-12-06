@@ -13,6 +13,7 @@ import {
   type Suggestion,
 } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
+import { creditText } from "../../lib/academic";
 import type { FinderRowView } from "../../platform/finder-query";
 import type { CourseEligibility } from "../../generated/persistence";
 import { runsFor } from "../../platform/sync";
@@ -371,7 +372,7 @@ export function CourseFinder({
               {firstDownload
                 ? t("courses.downloadingTheYearCourseCatalog", { year })
                 : view
-                  ? `${stored} ${t("courses.finder.stored")}`
+                  ? t("courses.finder.catalogCount", { count: stored })
                   : t("common.loading")}
             </span>
           )}
@@ -690,7 +691,7 @@ export function CourseFinder({
                   <small>
                     <code>{course.code}</code> · {schedule(course)} ·{" "}
                     {course.quarters.join(" ")}
-                    {` · ${course.credits.lecture}-${course.credits.exercise}-${course.credits.lab}`}
+                    {` · ${creditText(course.credits, t)}`}
                     {matched.length > 0 && <em> · {matched.join(" / ")}</em>}
                   </small>
                   <span className="finderBadges">

@@ -279,9 +279,7 @@ describe("School accounts", () => {
       });
       const science = account(mounted, "science");
       await click(
-        science.querySelector<HTMLButtonElement>(
-          '[aria-label="Copy OTP setup"]',
-        )!,
+        science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
         expect(mounted.core.commands("copy_school_otp")[0]?.args).toEqual({
@@ -289,16 +287,14 @@ describe("School accounts", () => {
         }),
       );
       await clickButton(science, "Change");
-      await chooseOtpPath(science, "Import existing OTP");
+      await chooseOtpPath(science, "Import the one you have");
       await scanFile(science, PNG());
       await click(
         await wait(() => buttonIn(document.body, "School · School account")),
       );
       expect(revoke).toHaveBeenCalledWith("blob:qr-test");
       await click(
-        science.querySelector<HTMLButtonElement>(
-          '[aria-label="Copy OTP setup"]',
-        )!,
+        science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
         expect(mounted.core.commands("copy_school_otp").at(-1)?.args).toEqual({
@@ -327,7 +323,10 @@ describe("School accounts", () => {
           }),
       );
       const mounted = await mountAccounts();
-      await chooseOtpPath(account(mounted, "science"), "Import existing OTP");
+      await chooseOtpPath(
+        account(mounted, "science"),
+        "Import the one you have",
+      );
       await clickButton(account(mounted, "science"), "Scan QR");
       await wait(() => expect(qrVideo).toHaveBeenCalled());
       const close = document.querySelector<HTMLButtonElement>(
@@ -788,6 +787,15 @@ function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
         device: "MacBook",
       },
     ],
+    history: [
+      {
+        id: "v1",
+        savedAt: "2026-10-12T02:00:00Z",
+        device: "MacBook",
+        providers: ["icloud"],
+        older: false,
+      },
+    ],
     ...overrides,
   };
 }
@@ -892,8 +900,8 @@ describe("Backup", () => {
         direction: "upload",
       });
 
-      await wait(() => expect(buttonIn(pane, "Pull").disabled).toBe(false));
-      await clickButton(pane, "Pull");
+      await wait(() => expect(buttonIn(pane, "Download").disabled).toBe(false));
+      await clickButton(pane, "Download");
       await wait(() =>
         expect(mounted.core.commands("sync_cloud_now")).toHaveLength(2),
       );
@@ -1447,7 +1455,7 @@ describe("Course files", () => {
       });
       app = mounted;
       const pane = await wait(() => settingsPane(mounted));
-      const remove = "Remove month-old workspaces";
+      const remove = "Remove month-old assignment folders";
       await wait(() => buttonIn(pane, remove));
 
       await clickButton(pane, remove);
