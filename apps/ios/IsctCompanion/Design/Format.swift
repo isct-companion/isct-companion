@@ -145,7 +145,10 @@ struct DeadlineChip: View {
     let item: DeadlineItem
 
     var body: some View {
-        AssignmentDeadlineTag(deadline: item.deadline, submitted: item.submitted, grade: item.grade)
+        // A deadline the person added is done, not handed in.
+        AssignmentDeadlineTag(
+            deadline: item.deadline, submitted: item.submitted, grade: item.grade ?? (item.custom ? t("common.done") : nil)
+        )
     }
 
     static func colors(_ tone: String) -> (Color, Color) {
@@ -240,7 +243,7 @@ struct DeadlineRow: View {
     private var subtitle: String {
         let due = Format.due(item.dueAt, now: now)
         // The deadline leads: a long course name truncates, the date must not.
-        guard showsCourse, let course = item.courseTitle else { return due }
-        return "\(due) · \(course)"
+        let course = showsCourse ? item.courseTitle : nil
+        return [due, course, item.custom ? t("assignments.customTag") : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }

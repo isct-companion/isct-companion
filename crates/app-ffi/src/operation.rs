@@ -34,6 +34,9 @@ pub enum OperationResult {
     Finder {
         page: FinderPage,
     },
+    DeadlineCourses {
+        search: DeadlineCourseSearch,
+    },
     Credentials {
         status: SchoolCredentialStatus,
     },

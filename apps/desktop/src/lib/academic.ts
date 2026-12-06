@@ -6,12 +6,17 @@ import type { Assignment } from "./model";
 import type { MessageKey } from "../i18n";
 export { JST } from "./civil-date";
 
-/** Render the state Core selected and the grade displayed by the LMS. */
+/** Render the state Core selected and the grade displayed by the LMS; a
+ * deadline the person added says so instead, or that it is done. */
 export function submissionLabel(
   assignment: Assignment,
   translate: (key: MessageKey) => string,
   state: AssignmentState | undefined,
 ): string {
+  if (assignment.custom)
+    return translate(
+      assignment.completedAt ? "common.done" : "assignments.customTag",
+    );
   if (state === "graded")
     return assignment.grade
       ? `${translate("status.graded")} ${assignment.grade}`

@@ -84,6 +84,7 @@ pub use search::LectureSearch;
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub(crate) use tasks::assignment_state;
 pub(crate) use tasks::assignment_submitted;
+pub(crate) use tasks::{is_custom_assignment, is_other_deadline};
 pub use tasks::TaskView;
 #[cfg(test)]
 use timing::timetable_axis;
@@ -1178,6 +1179,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         crate::announcements::AnnouncementsView::decl(cfg),
         assignment_board::DeadlineGroups::decl(cfg),
         AssignmentBoard::decl(cfg),
+        assignment_board::DeadlineCourse::decl(cfg),
         AcademicYearIndex::decl(cfg),
         CourseTimetableControl::decl(cfg),
         CoursePlacementActions::decl(cfg),

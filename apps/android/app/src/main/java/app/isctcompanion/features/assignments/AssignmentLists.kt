@@ -64,29 +64,38 @@ import app.isctcompanion.shared.rememberNow
 import java.time.Instant
 import kotlinx.coroutines.launch
 
-/** 今日's 課題: what is left to do across quarters, in the groups of Core's task
- * timeline (`AssignmentBoard.today`), as items of 今日's list. Swipe right
- * pins, swipe left hides; every assignment, submitted and hidden included,
- * sits behind すべて. */
+/** 今日's 締切: what is left to do across quarters under 課題, in the groups of
+ * Core's task timeline (`AssignmentBoard.today`), then under その他 the
+ * person's own deadlines of no course (`AssignmentBoard.other`) while there
+ * is one, as items of 今日's list. Swipe right pins, swipe left hides; every
+ * assignment, submitted and hidden included, sits behind すべて. */
 fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled: Boolean = true, openRecord: () -> Unit) {
     board ?: return
     item(key = "assignments-header") {
+        var adding by remember { mutableStateOf(false) }
+        // Title, note and button share one baseline, as iOS lines them up: a
+        // TextButton is taller than its label, so bottoms would lift the label.
         Row(
-            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(Theme.space4),
             modifier = Modifier.fillMaxWidth().padding(top = if (titled) Theme.space9 else 0.dp, start = Theme.space2),
         ) {
             // On its own page the top bar already names the list.
             if (titled) {
-                Text(t("common.assignments"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Theme.colors.ink)
+                Text(
+                    t("today.deadlines"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    color = Theme.colors.ink, modifier = Modifier.alignByBaseline(),
+                )
             }
             Text(
                 t("assignments.unsubmittedOnly"),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
-                modifier = Modifier.weight(1f).padding(bottom = Theme.space2),
+                modifier = Modifier.weight(1f).alignByBaseline(),
             )
-            TextButton(onClick = openRecord) { Text(t("assignments.seeAll")) }
+            TextButton(onClick = { adding = true }, modifier = Modifier.alignByBaseline()) {
+                Text(t("assignments.addDeadline"))
+            }
         }
+        if (adding) CustomDeadlineEditor(null) { adding = false }
     }
     val today = board.today
     if (!today.isOpenEmpty()) {
@@ -94,31 +103,63 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
             GuideTip("assignment-swipe", "guide.pinOrHide", "guide.swipeRightToPinAn", Modifier.padding(top = Theme.space4))
         }
     }
-    assignmentGroup(t("common.pinned"), today.pinned, now)
-    assignmentGroup(t("common.thisWeek"), today.dueThisWeek, now)
-    assignmentGroup(t("assignments.nextWeekAndLater"), today.later, now)
-    assignmentGroup(t("common.overdue"), today.pastRecent, now)
+    item(key = "kind-assignments") {
+        KindHeading(t("common.assignments")) {
+            TextButton(onClick = openRecord) { Text(t("assignments.seeAll")) }
+        }
+    }
+    openGroups(today, now, key = "")
     if (today.isOpenEmpty()) {
         item(key = "assignments-empty") {
             EmptyState(Icons.Rounded.CheckCircle, t("assignments.noUnsubmittedAssignments"))
         }
     }
+    if (!board.other.isOpenEmpty()) {
+        item(key = "kind-other") { KindHeading(t("today.otherDeadlines")) }
+        openGroups(board.other, now, key = "other")
+    }
+}
+
+/** The heading of one part of 今日's 締切, with its [action] on the right. */
+@Composable
+private fun KindHeading(title: String, action: @Composable () -> Unit = {}) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(top = Theme.space6, start = Theme.space2),
+    ) {
+        Text(
+            title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            color = Theme.colors.ink, modifier = Modifier.weight(1f),
+        )
+        action()
+    }
+}
+
+/** The groups 今日 shows of what is left to do. */
+private fun LazyListScope.openGroups(groups: DeadlineGroups, now: Instant, key: String) {
+    assignmentGroup(t("common.pinned"), groups.pinned, now, key = key)
+    assignmentGroup(t("common.thisWeek"), groups.dueThisWeek, now, key = key)
+    assignmentGroup(t("assignments.nextWeekAndLater"), groups.later, now, key = key)
+    assignmentGroup(t("common.noDeadline"), groups.undated, now, key = key)
+    assignmentGroup(t("common.overdue"), groups.pastRecent, now, key = key)
 }
 
 internal fun DeadlineGroups.isOpenEmpty() =
     pinned.isEmpty() && dueThisWeek.isEmpty() && later.isEmpty() && undated.isEmpty() && pastRecent.isEmpty()
 
-/** One titled card of rows; open rows pin and hide by swiping. */
+/** One titled card of rows; open rows pin and hide by swiping. [key] tells
+ * apart two lists' groups of the same title. */
 internal fun LazyListScope.assignmentGroup(
     title: String,
     items: List<DeadlineItem>,
     now: Instant,
     restores: Boolean = false,
+    key: String = "",
 ) {
     if (items.isEmpty()) return
-    item(key = "label-$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
+    item(key = "label-$key$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
     items.forEachIndexed { index, row ->
-        item(key = "$title-${row.assignmentId}") {
+        item(key = "$key$title-${row.assignmentId}") {
             val shape = RoundedCornerShape(
                 topStart = if (index == 0) Theme.radiusSurface else 0.dp,
                 topEnd = if (index == 0) Theme.radiusSurface else 0.dp,
@@ -127,7 +168,12 @@ internal fun LazyListScope.assignmentGroup(
             )
             Column(Modifier.clip(shape).background(Theme.colors.surface)) {
                 if (index > 0) RowDivider()
-                if (restores) RestoreRow(row, now) else SwipeRow(row, now)
+                when {
+                    restores -> RestoreRow(row, now)
+                    // その他 neither pins nor hides: its menu completes it.
+                    row.other -> Box(Modifier.background(Theme.colors.surface)) { DeadlineLink(row) { DeadlineRow(row, now) } }
+                    else -> SwipeRow(row, now)
+                }
             }
         }
     }

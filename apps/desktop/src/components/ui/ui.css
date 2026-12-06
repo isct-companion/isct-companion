@@ -84,9 +84,13 @@ button:disabled {
 .uiButton[data-variant="subtle"]:not(:disabled):hover {
   background: var(--accent-soft);
 }
-.uiButton[data-color="red"] {
+.uiButton[data-color="red"],
+.uiMenuItem[data-color="red"] {
   --accent: var(--danger);
   --accent-soft: var(--danger-soft);
+}
+.uiMenuItem[data-color="red"] {
+  color: var(--accent);
 }
 .uiButton[data-color="orange"] {
   --accent: var(--warn);
@@ -547,7 +551,8 @@ textarea.uiInput {
   position: absolute;
   right: 8px;
 }
-.uiSelectGroupLabel {
+.uiSelectGroupLabel,
+.uiSearchSelect [cmdk-group-heading] {
   padding: var(--space-3) var(--space-5) 3px;
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
@@ -558,6 +563,18 @@ textarea.uiInput {
 .uiSearchSelect [cmdk-list] {
   max-height: 260px;
   overflow-y: auto;
+}
+/* A deadline's course search sits in its form: a list under its field. */
+.deadlineCourseSearch {
+  display: grid;
+  gap: var(--space-2);
+}
+.deadlineCourseOption {
+  justify-content: space-between;
+}
+.deadlineCourseOption small {
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
 }
 .uiMultiSelect {
   display: flex;

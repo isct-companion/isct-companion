@@ -132,6 +132,18 @@ export type Assignment = {
   hidden?: boolean;
   pinned?: boolean;
   completedAt?: string;
+  /**
+   * A deadline the person added (`AssignmentMark::custom`): it belongs to
+   * no quarter and stays until it is completed, hidden or deleted.
+   */
+  custom?: boolean;
+  /**
+   * The school-catalog course a deadline the person added names
+   * (`CustomDeadline::course_code`); `course_id` is the person's course of
+   * that code, or "" while they have none.
+   */
+  courseCode?: string;
+  courseTitle?: string;
   source: SourceRef;
   lastSeenAt?: string;
   missingSince?: string;
@@ -518,6 +530,11 @@ export type AssignmentMark = {
   pinned?: boolean;
   completedAt?: string;
   /**
+   * Present on a deadline the person added: the mark is then the
+   * assignment itself, kept with the person's other assignment marks.
+   */
+  custom?: CustomDeadline;
+  /**
    * Core's opaque form baseline, present on editable views only.
    */
   editVersion?: string;
@@ -526,6 +543,26 @@ export type AssignmentMark = {
   updatedAt: string;
   updatedBy: string;
   deletedAt?: string;
+};
+
+export type CustomDeadline = {
+  title: string;
+  /**
+   * RFC 3339.
+   */
+  dueAt: string;
+  courseId?: string;
+  /**
+   * A course of the school catalog instead, one the person may only sit
+   * in on: its code and title as the catalog gave them. It joins the
+   * person's course of that code once they have one.
+   */
+  courseCode?: string;
+  courseTitle?: string;
+  /**
+   * An http(s) page the deadline opens in the school browser.
+   */
+  url?: string;
 };
 
 export type CourseOverride = {
@@ -1952,7 +1989,8 @@ export type AssignmentDetail = {
   assignmentId: string;
   courseId: string;
   /**
-   * The course's name as every shell shows it (`CourseDetail::title`).
+   * The course's name as every shell shows it (`CourseDetail::title`), or
+   * the catalog course's a deadline the person added names.
    */
   courseTitle: string;
   title: string;
@@ -1981,6 +2019,16 @@ export type AssignmentDetail = {
    */
   details: string;
   attachments: Array<AssignmentAttachment>;
+  /**
+   * A deadline the person added: no LMS behind it; they complete, edit
+   * and delete it, and `source_url` is the page they gave it.
+   */
+  custom: boolean;
+  /**
+   * The school-catalog course a deadline the person added names, while
+   * they have no course of that code; `course_title` is then its name.
+   */
+  courseCode: string | null;
 };
 
 export type AssignmentState =
@@ -2266,6 +2314,12 @@ export type TaskView = {
    * Each quarter's record, scoped by the course's academic affiliation.
    */
   byTerm: { [key in string]: AssignmentGroups };
+  /**
+   * Deadlines the person added without a course (その他), kept out of
+   * `today` and `record`: completing one deletes it, and a day after it is
+   * due it is gone. One with a course is that course's work, like the rest.
+   */
+  other: AssignmentGroups;
 };
 
 export type TodayPhase =
@@ -2285,6 +2339,11 @@ export type DeadlineItem = {
   assignmentId: string;
   courseId: string | null;
   courseTitle: string | null;
+  /**
+   * The school-catalog course a deadline the person added names, while
+   * they have no course of that code; `course_title` is its title.
+   */
+  courseCode: string | null;
   color: string | null;
   title: string;
   dueAt: string | null;
@@ -2296,6 +2355,15 @@ export type DeadlineItem = {
   hidden: boolean;
   grade: string | null;
   sourceUrl: string | null;
+  /**
+   * A deadline the person added: they complete, edit and delete it.
+   */
+  custom: boolean;
+  /**
+   * One of その他, for no course of theirs: completing deletes it, and it
+   * neither pins nor hides.
+   */
+  other: boolean;
 };
 
 export type MaterialItem = {
@@ -2406,7 +2474,15 @@ export type AssignmentBoard = {
   handIn: DeadlineGroups;
   today: DeadlineGroups;
   record: DeadlineGroups;
+  other: DeadlineGroups;
+  /**
+   * The courses a deadline the person adds can name: the current
+   * quarter's. A course page adds one for its own course, of any quarter.
+   */
+  courseChoices: Array<DeadlineCourse>;
 };
+
+export type DeadlineCourse = { courseId: string; title: string; color: string };
 
 export type AcademicYearIndex = { currentYear: number; years: Array<number> };
 
@@ -2734,6 +2810,22 @@ export type WorkspaceIntent =
       completedAt?: string;
     }
   | {
+      kind: "saveCustomDeadline";
+      title: string;
+      dueAt: string;
+      courseId?: string;
+      /**
+       * A school-catalog course instead of one of the person's
+       * (`DeadlineCourseSearch::catalog`).
+       */
+      courseCode?: string;
+      courseTitle?: string;
+      url?: string;
+      existingId?: string;
+    }
+  | { kind: "setCustomDeadlineDone"; assignmentId: string; done: boolean }
+  | { kind: "deleteCustomDeadline"; assignmentId: string }
+  | {
       kind: "recordLesson";
       courseId: string;
       occurrence: string;
@@ -2925,6 +3017,25 @@ export type FinderPage = {
    * `DataStore::commit_seq` read before the page's data.
    */
   seq: number;
+};
+
+export type DeadlineCourseSearch = {
+  own: Array<DeadlineCourseOption>;
+  catalog: Array<DeadlineCourseOption>;
+};
+
+export type DeadlineCourseOption = {
+  /**
+   * The person's course; none for a catalog course.
+   */
+  courseId: string | null;
+  code: string;
+  title: string;
+  /**
+   * Where it sits: `2026-3Q` for the person's course, the catalog's
+   * quarters (`3Q`, `3-4Q`) for a catalog course.
+   */
+  term: string;
 };
 
 export type FileKind =

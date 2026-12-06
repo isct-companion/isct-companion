@@ -716,6 +716,34 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     private suspend fun mark(id: String, hidden: Boolean?, pinned: Boolean?) =
         commit(WorkspaceIntent.SetAssignmentMark(id, hidden, pinned, null))
 
+    /** Adds a deadline the person sets, or changes `existingId`'s; `dueAt` is
+     * RFC 3339. Its course is one of the person's (`courseId`) or a school
+     * catalog course (`courseCode`, `courseTitle`). `false` when Core did not
+     * take it (its reason is `problem`). */
+    suspend fun saveCustomDeadline(
+        title: String,
+        dueAt: String,
+        courseId: String?,
+        courseCode: String?,
+        courseTitle: String?,
+        url: String?,
+        existingId: String?,
+    ): Boolean = commit(WorkspaceIntent.SaveCustomDeadline(title, dueAt, courseId, courseCode, courseTitle, url, existingId))
+
+    /** Core's course search for a deadline the person adds: their courses of
+     * any quarter and the school catalog's; null when Core cannot answer. */
+    suspend fun deadlineCourses(input: String): DeadlineCourseSearch? {
+        val session = session ?: return null
+        val result = runCatching { session.deadlineCourses(input).value() }.getOrNull()
+        return (result as? OperationResult.DeadlineCourses)?.search
+    }
+
+    suspend fun setCustomDeadlineDone(assignmentId: String, done: Boolean): Boolean =
+        commit(WorkspaceIntent.SetCustomDeadlineDone(assignmentId, done))
+
+    suspend fun deleteCustomDeadline(assignmentId: String): Boolean =
+        commit(WorkspaceIntent.DeleteCustomDeadline(assignmentId))
+
     /** Opening an item of 今日's 新着: Core stops listing it until it changes. */
     suspend fun markRecentSeen(list: RecentKind, id: String) {
         commit(WorkspaceIntent.MarkRecentSeen(list, id))
