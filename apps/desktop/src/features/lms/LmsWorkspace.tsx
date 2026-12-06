@@ -786,15 +786,18 @@ export function LmsWorkspaceBody({
                   </button>
                 )}
                 {edits && (
-                  <button
-                    type="button"
-                    className="lmsRefresh"
-                    aria-pressed={aligning}
-                    onClick={() => setAligning(true)}
-                  >
-                    <CalendarDays size={14} strokeWidth={1.75} aria-hidden />{" "}
-                    {t("lessonDates.title")}
-                  </button>
+                  // An icon alone: a calendar on a course reads as its dates.
+                  <Tooltip label={t("lessonDates.title")}>
+                    <button
+                      type="button"
+                      className="lmsRefresh"
+                      aria-label={t("lessonDates.title")}
+                      aria-pressed={aligning}
+                      onClick={() => setAligning(true)}
+                    >
+                      <CalendarDays size={14} strokeWidth={1.75} aria-hidden />
+                    </button>
+                  </Tooltip>
                 )}
                 {openPastExams && (
                   <button

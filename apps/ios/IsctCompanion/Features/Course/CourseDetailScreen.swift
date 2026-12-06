@@ -92,7 +92,9 @@ struct CourseDetailScreen: View {
         .toolbar {
             if content != nil {
                 ToolbarItem(placement: .topBarTrailing) {
+                    // An icon alone: a calendar on a course reads as its dates.
                     Button(t("lessonDates.title"), systemImage: "calendar") { aligning = true }
+                        .labelStyle(.iconOnly)
                 }
             }
         }
