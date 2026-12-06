@@ -1,6 +1,7 @@
 package app.isctcompanion.features.pastexams
 
 import app.isctcompanion.design.BackButton
+import app.isctcompanion.design.FoldToggle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,8 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -144,14 +142,7 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
                             else cardRows(mine, { it.documents.firstOrNull()?.id.orEmpty() }) { SetRow(it) }
                             if (others.isNotEmpty()) {
                                 item(key = "others") {
-                                    Row(
-                                        Modifier.fillMaxWidth().clickable { othersOpen = !othersOpen }.padding(vertical = Theme.space4),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(Theme.space2),
-                                    ) {
-                                        Icon(if (othersOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Theme.colors.muted)
-                                        Text(t("examShare.otherTeachers", "count" to others.size), color = Theme.colors.muted)
-                                    }
+                                    FoldToggle(othersOpen, t("examShare.otherTeachers", "count" to others.size)) { othersOpen = !othersOpen }
                                 }
                                 if (othersOpen) cardRows(others, { "other:" + it.documents.firstOrNull()?.id.orEmpty() }) { SetRow(it) }
                             }

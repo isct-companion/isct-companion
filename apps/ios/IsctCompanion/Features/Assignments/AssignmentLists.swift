@@ -101,6 +101,7 @@ struct RecordSections: View {
     let record: DeadlineGroups
     var selectable = false
     @State private var unfolded = false
+    @State private var hiddenOpen = false
 
     var body: some View {
         group(t("common.pinned"), record.pinned)
@@ -117,22 +118,32 @@ struct RecordSections: View {
                 }
             }
         }
-        group(t("assignments.hidden"), record.hidden, hidden: true)
+        // Hidden work stays folded, as on the desktop: hiding a row means not
+        // seeing it until asked.
+        if !record.hidden.isEmpty {
+            Section {
+                DisclosureGroup("\(t("assignments.hiddenAssignments")) · \(record.hidden.count)", isExpanded: $hiddenOpen) {
+                    rows(record.hidden, hidden: true)
+                }
+            }
+        }
     }
 
     @ViewBuilder
-    private func group(_ title: String, _ items: [DeadlineItem], hidden: Bool = false) -> some View {
+    private func group(_ title: String, _ items: [DeadlineItem]) -> some View {
         if !items.isEmpty {
-            Section(title) {
-                ForEach(items, id: \.assignmentId) { item in
-                    if selectable {
-                        DeadlineRow(item: item, now: AppClock.now)
-                            .handInTarget(item)
-                            .tag(item.assignmentId)
-                    } else {
-                        AssignmentListRow(item: item, hidden: hidden) { DeadlineRow(item: item, now: AppClock.now) }
-                    }
-                }
+            Section(title) { rows(items) }
+        }
+    }
+
+    private func rows(_ items: [DeadlineItem], hidden: Bool = false) -> some View {
+        ForEach(items, id: \.assignmentId) { item in
+            if selectable {
+                DeadlineRow(item: item, now: AppClock.now)
+                    .handInTarget(item)
+                    .tag(item.assignmentId)
+            } else {
+                AssignmentListRow(item: item, hidden: hidden) { DeadlineRow(item: item, now: AppClock.now) }
             }
         }
     }

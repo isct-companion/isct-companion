@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -489,4 +491,18 @@ fun PageSubtitle(text: String) {
     Text(
         text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted,
     )
+}
+
+/** The muted row that folds a secondary part of a list open and shut, the
+ * phone's counterpart of the desktop `FoldToggle`. */
+@Composable
+fun FoldToggle(open: Boolean, label: String, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = Theme.space4),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Theme.space2),
+    ) {
+        Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Theme.colors.muted)
+        Text(label, color = Theme.colors.muted)
+    }
 }

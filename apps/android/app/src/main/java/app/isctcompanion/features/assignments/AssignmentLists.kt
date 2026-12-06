@@ -110,15 +110,18 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
 internal fun DeadlineGroups.isOpenEmpty() =
     pinned.isEmpty() && dueThisWeek.isEmpty() && later.isEmpty() && undated.isEmpty() && pastRecent.isEmpty()
 
-/** One titled card of rows; open rows pin and hide by swiping. */
+/** One titled card of rows; open rows pin and hide by swiping. Without
+ * [labelled] the card sits under a heading of the caller's own, such as a
+ * fold toggle. */
 internal fun LazyListScope.assignmentGroup(
     title: String,
     items: List<DeadlineItem>,
     now: Instant,
     restores: Boolean = false,
+    labelled: Boolean = true,
 ) {
     if (items.isEmpty()) return
-    item(key = "label-$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
+    if (labelled) item(key = "label-$title") { Box(Modifier.padding(top = Theme.space6, bottom = Theme.space3)) { SectionLabel(title) } }
     items.forEachIndexed { index, row ->
         item(key = "$title-${row.assignmentId}") {
             val shape = RoundedCornerShape(

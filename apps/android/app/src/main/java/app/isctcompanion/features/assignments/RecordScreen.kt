@@ -30,6 +30,7 @@ import app.isctcompanion.core.SyncView
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.EmptyState
+import app.isctcompanion.design.FoldToggle
 import app.isctcompanion.design.SkeletonRows
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Theme
@@ -47,6 +48,7 @@ fun RecordScreen() {
     val term = selected ?: model.currentTerm
     var quarterRecord by remember(term) { mutableStateOf<DeadlineGroups?>(null) }
     var unfolded by rememberSaveable(term) { mutableStateOf(false) }
+    var hiddenOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
     LaunchedEffect(term, model.contentRevision) {
         if (term != null && term != ALL_QUARTERS) quarterRecord = model.board(term)?.record
@@ -83,7 +85,16 @@ fun RecordScreen() {
                         }
                     }
                 }
-                assignmentGroup(t("assignments.hidden"), record.hidden, now, restores = true)
+                // Hidden work stays folded, as on the desktop: hiding a row
+                // means not seeing it until asked.
+                if (record.hidden.isNotEmpty()) {
+                    item(key = "hidden-fold") {
+                        Box(Modifier.padding(top = Theme.space6)) {
+                            FoldToggle(hiddenOpen, "${t("assignments.hiddenAssignments")} · ${record.hidden.size}") { hiddenOpen = !hiddenOpen }
+                        }
+                    }
+                    if (hiddenOpen) assignmentGroup(t("assignments.hidden"), record.hidden, now, restores = true, labelled = false)
+                }
             }
         }
     }
