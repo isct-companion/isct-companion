@@ -480,13 +480,6 @@ export type ExamBase = {
   courseId?: string;
 };
 
-export type SessionExam = {
-  date?: string;
-  startTime?: string;
-  endTime?: string;
-  room?: string;
-};
-
 export type Subscription = {
   url: string;
   kind: (typeof REFERENCE_KINDS)[number];

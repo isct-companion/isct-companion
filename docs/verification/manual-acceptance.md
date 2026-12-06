@@ -7515,7 +7515,9 @@ desktop app on the same workspace.
    open the course on the desktop Lecture Desk.
    - *Why:* The mark is Core's RecordLesson on CourseContent.classAt, so M/D is
      the class it attaches to; the dot moves and the desktop rail shows
-     the same lesson. Without class meetings the menu does not open.
+     the same lesson. The menu's other choice lists only the course's
+     class dates (CourseContent.classes); without class meetings it has
+     no M/D choice and that list says so.
 4. Tap the PDF, then expand the lesson's assignment and tap 提出.
    - *Why:* Core downloads the file with the LMS session and a viewer app opens
      it; a sign-in failure says so instead of opening a browser. The
