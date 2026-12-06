@@ -543,12 +543,7 @@ async fn failed_read_keeps_rows_and_backs_off_until_a_retry_succeeds() {
         read(&store, &reader, &IndexProbes::default(), "calendar", 2026).await,
         KeyEnd::Failed { kind, .. } if kind == "network"
     ));
-    let shown = |store: &DataStore| {
-        subscription_views(&store.load_fields(&["subscriptions", "freshness"]).unwrap())["calendar"]
-            ["state"]["state"]
-            .clone()
-    };
-    assert_eq!(shown(&store), "error");
+    // The row shows the failure from these facts (`plan::status`).
     assert_eq!(rows(&store, "calendar", 2026), 8);
     let backing_off = state(&store, "calendar", 2026).unwrap();
     assert_eq!(
@@ -568,7 +563,6 @@ async fn failed_read_keeps_rows_and_backs_off_until_a_retry_succeeds() {
     // The planner waits out the backoff; a refresh press reads anyway.
     assert!(matches!(due(&store, "calendar", 2026), Due::BackingOff(_)));
     read(&store, &reader, &IndexProbes::default(), "calendar", 2026).await;
-    assert_eq!(shown(&store), "current");
     let recovered = state(&store, "calendar", 2026).unwrap();
     assert_eq!((recovered.failures, recovered.last_error), (0, None));
     assert!(recovered.fetched_at.is_some());
@@ -698,39 +692,28 @@ async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_fo
 }
 
 #[test]
-fn subscription_views_follow_the_selected_year_and_its_reads() {
+fn subscription_views_follow_the_selected_year_and_its_source() {
     let mut workspace = json!({"selectedTerm":"2026-3Q","currentTerm":"2025-4Q","academicProfile":{"admissionYear":2024},
         "subscriptions":[{"kind":"calendar","enabled":true}],
-        "freshness":{"reference/calendar/2026":{"fetchedAt":"not-a-date"}}});
+        "freshness":{"reference/calendar/2026":{
+            "fetchedAt":"2026-10-06T12:00:00Z","source":"https://example.test/calendar-2026.json"}}});
     let views = subscription_views(&workspace);
     // The study guide follows the cohort, not the term being viewed.
     assert_eq!(views["departments"]["year"], 2024);
     assert_eq!(views["calendar"]["year"], 2026);
-    assert_eq!(views["calendar"]["state"]["state"], "pending");
-    workspace["freshness"]["reference/calendar/2026"] = json!({
-        "fetchedAt":"2026-10-06T12:00:00Z","source":"https://example.test/calendar-2026.json"});
-    let views = subscription_views(&workspace);
-    assert_eq!(views["calendar"]["state"]["state"], "current");
     assert_eq!(
         views["calendar"]["dataUrl"],
         "https://example.test/calendar-2026.json"
     );
-    workspace["freshness"]["reference/calendar/2026"]["lastError"] = json!("network");
-    assert_eq!(
-        subscription_views(&workspace)["calendar"]["state"],
-        json!({"state":"error","reason":{"key":"syncStatus.failure.unreachable","args":{}}})
-    );
+    // How the file was read is the snapshot's status, not the view's.
+    assert!(views["calendar"].get("state").is_none());
     // Another year has no read of its own yet.
     workspace["selectedTerm"] = json!("2025-3Q");
-    assert_eq!(
-        subscription_views(&workspace)["calendar"]["state"]["state"],
-        "pending"
-    );
+    assert_eq!(subscription_views(&workspace)["calendar"]["dataUrl"], json!(null));
     workspace["subscriptions"][0]["enabled"] = json!(false);
-    assert_eq!(
-        subscription_views(&workspace)["calendar"]["state"]["state"],
-        "off"
-    );
+    let views = subscription_views(&workspace);
+    assert_eq!(views["calendar"]["enabled"], false);
+    assert_eq!(views["exams"]["enabled"], true);
 }
 
 #[test]

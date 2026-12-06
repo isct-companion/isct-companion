@@ -78,7 +78,35 @@ enum SyncText {
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-
+    /// The one line of a データ更新 row: Core's state of `name`, then the
+    /// check time of the same records (`DataStatus`).
+    static func status(_ status: DataStatus, name: String) -> String {
+        let head: String
+        switch status.state {
+        // Not followed, or never read: there is no check time to add.
+        case .off: return t("settings.main.off")
+        case .needsYear: return t("settings.dataUpdates.setTheYearYouStarted")
+        case .neverChecked: return t("settings.dataUpdates.notCheckedYet")
+        case .resetting: head = t("syncStatus.resetting")
+        case .checking: head = t("settings.academicCalendar.checking")
+        case let .maintenance(note):
+            head = ([t("syncStatus.sourceIsUnderMaintenance", ["source": name])] + [note].compactMap { $0 })
+                .joined(separator: " · ")
+        case .notConnected: head = t("common.notConnected")
+        case .needsYou: head = t("syncStatus.held.person")
+        case .offline: head = Self.held(.offline)
+        case let .failed(failure): head = Self.failure(failure, name: name)
+        case let .waiting(held): head = Self.held(held)
+        case .current: head = t("syncStatus.upToDate")
+        }
+        let checked = status.checkedAt.map { t("settings.dataUpdates.lastCheckedDate", ["date": Format.due($0)]) }
+            ?? t("settings.dataUpdates.notCheckedYet")
+        var changed: String?
+        if case .current = status.state, let at = status.changedAt {
+            changed = t("settings.dataUpdates.changedDate", ["date": Format.due(at)])
+        }
+        return [head, checked, changed].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 /// Words for Core's school sign-in read model (`SchoolSessionSnapshot`). Core
@@ -306,30 +334,26 @@ struct SyncSections: View {
     }
 }
 
+/// One source and Core's one status for it (`SourceView.status`).
 private struct SyncSourceRow: View {
     let source: SourceView
 
     var body: some View {
+        let name = SyncText.source(source.source)
+        let text = SyncText.status(source.status, name: name)
         VStack(alignment: .leading, spacing: Theme.space2) {
             HStack {
-                Text(SyncText.source(source.source)).font(.body.weight(.semibold))
+                Text(name).font(.body.weight(.semibold))
                 Spacer()
-                if source.running { ProgressView().controlSize(.small) }
+                if case .checking = source.status.state { ProgressView().controlSize(.small) }
             }
-            Text(source.lastUpdated.map { t("syncStatus.updatedDate", ["date": Format.due($0)]) } ?? t("common.neverUpdated"))
-                .font(.subheadline)
-                .foregroundStyle(Theme.muted)
-            if let maintenance = source.maintenance {
-                Text([t("syncStatus.sourceIsUnderMaintenance", ["source": SyncText.source(source.source)]), maintenance]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(Theme.warn)
-            } else if let failure = source.failure {
-                FailureLine(text: SyncText.failure(failure, name: SyncText.source(source.source)), retry: source.retry)
-            } else if let held = source.held {
-                Text(SyncText.held(held)).font(.footnote).foregroundStyle(Theme.muted)
-            } else if source.session == .notConfigured {
-                Text(t("common.notConnected")).font(.footnote).foregroundStyle(Theme.muted)
+            switch source.status.state {
+            case .failed:
+                FailureLine(text: text, retry: source.retry)
+            case .maintenance, .needsYou:
+                Text(text).font(.footnote).foregroundStyle(Theme.warn)
+            default:
+                Text(text).font(.footnote).foregroundStyle(Theme.muted)
             }
         }
         .padding(.vertical, Theme.space1)

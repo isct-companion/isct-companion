@@ -600,6 +600,7 @@ describe("the course planner", () => {
           },
           runs,
           sources: [],
+          references: [],
         }),
       );
     await snapshot([

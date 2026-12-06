@@ -607,18 +607,33 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
         save_setting(transaction, "cloud", &cloud, device_id)?;
     }
     settings::migrate_legacy_preferences(transaction)?;
-    upsert_row(
-        transaction,
-        "scheduled_tasks",
-        &reference_refresh_task(device_id),
-        false,
-    )?;
-    upsert_row(
-        transaction,
-        "scheduled_tasks",
-        &lms_background_refresh_task(device_id),
-        false,
-    )?;
+    retire_builtin_refresh_tasks(transaction, device_id)?;
+    Ok(())
+}
+
+/// The built-in reference, LMS and school refresh tasks retired: the
+/// planner reads that data on its own (`crate::scheduler`). A stored one
+/// would show a switch and a last run that nothing behind it changes, so it
+/// is deleted, as a tombstone other devices take too.
+fn retire_builtin_refresh_tasks(
+    transaction: &Transaction<'_>,
+    device_id: &str,
+) -> Result<(), DataError> {
+    for mut task in read_rows(transaction, "scheduled_tasks")? {
+        let retired = matches!(
+            task["action"].as_str(),
+            Some("reference-refresh" | "lms-refresh" | "school-refresh")
+        );
+        if !retired || task["deletedAt"].is_string() {
+            continue;
+        }
+        let now = defaults::now();
+        task["rev"] = json!(task["rev"].as_u64().unwrap_or(0) + 1);
+        task["updatedAt"] = json!(now);
+        task["updatedBy"] = json!(device_id);
+        task["deletedAt"] = json!(now);
+        upsert_row(transaction, "scheduled_tasks", &task, false)?;
+    }
     Ok(())
 }
 

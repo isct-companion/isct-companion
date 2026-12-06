@@ -3,6 +3,7 @@
  * due or when to sign in. */
 import type {
   AccountWait,
+  DataStatus,
   RetryPlan,
   RunView,
   SchoolAuthProfile,
@@ -14,7 +15,7 @@ import type {
   SyncSnapshot,
 } from "../generated/persistence";
 import type { ProgressLine } from "../platform/sync";
-import { formatJst } from "./civil-date";
+import { formatDay, formatJst } from "./civil-date";
 import { wallNow } from "../platform/use-clock";
 import { lookup, relativeTimeAgo, t, type MessageKey } from "../i18n";
 
@@ -135,6 +136,63 @@ export function sourceFailureText(
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** The one line of a Settings → Data updates row: Core's state of `name`,
+ * then the check time of the same records (`DataStatus`). */
+export function dataStatusText(
+  status: DataStatus,
+  name: string,
+  locale: string,
+) {
+  const state = status.state;
+  const head = (() => {
+    switch (state.kind) {
+      case "off":
+        return t("settings.main.off");
+      case "needs-year":
+        return t("settings.dataUpdates.setTheYearYouStarted");
+      case "resetting":
+        return t("syncStatus.resetting");
+      case "checking":
+        return t("settings.academicCalendar.checking");
+      case "maintenance":
+        return [
+          t("syncStatus.sourceIsUnderMaintenance", { source: name }),
+          state.note,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      case "not-connected":
+        return t("common.notConnected");
+      case "needs-you":
+        return t("syncStatus.held.person");
+      case "offline":
+        return heldText({ kind: "offline" }, locale);
+      case "failed":
+        return sourceFailureText(name, state.failure, locale);
+      case "waiting":
+        return heldText(state.held, locale);
+      case "never-checked":
+        return t("settings.dataUpdates.notCheckedYet");
+      case "current":
+        return t("syncStatus.upToDate");
+    }
+  })();
+  // Not followed, or never read: there is no check time to add.
+  if (["off", "needs-year", "never-checked"].includes(state.kind)) return head;
+  const checked = status.checkedAt
+    ? t("settings.dataUpdates.lastCheckedDate", {
+        date: formatDay(status.checkedAt, locale, { time: true }),
+      })
+    : t("settings.dataUpdates.notCheckedYet");
+  const changed =
+    state.kind === "current" && status.changedAt
+      ? t("settings.dataUpdates.changedDate", {
+          date: formatDay(status.changedAt, locale),
+        })
+      : "";
+  return [head, checked, changed].filter(Boolean).join(" · ");
 }
 
 /** "3 hours ago", "just now", or "never". */

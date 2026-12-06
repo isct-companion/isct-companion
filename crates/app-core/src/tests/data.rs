@@ -252,39 +252,46 @@ fn current_term_uses_profile_then_calendar_then_selected_term() {
 }
 
 #[test]
-fn installs_reference_refresh_as_a_user_controllable_scheduled_task() {
-    let store = store("reference-refresh-task");
+fn retires_the_built_in_refresh_tasks_and_keeps_the_persons_own() {
+    let store = store("retired-refresh-tasks");
+    // A new store has no built-in task: the planner reads school and
+    // official data on its own.
     let workspace = store.load_workspace().unwrap();
-    let tasks = workspace["scheduledTasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), 2);
-    let reference = tasks
-        .iter()
-        .find(|task| task["id"] == "builtin:reference-subscriptions")
-        .unwrap();
-    assert_eq!(reference["action"], "reference-refresh");
-    assert_eq!(reference["enabled"], true);
-    let lms = tasks
-        .iter()
-        .find(|task| task["id"] == "builtin:lms-background-refresh")
-        .unwrap();
-    assert_eq!(lms["action"], "lms-refresh");
-    assert_eq!(lms["enabled"], false);
-
-    store
-        .delete_user_record("scheduled_tasks", "builtin:reference-subscriptions")
-        .unwrap();
-    // The next launch writes defaults again; a deleted built-in stays deleted.
+    assert_eq!(workspace["scheduledTasks"], json!([]));
+    // A store of an older release still holds them, beside a task of the
+    // person's own.
+    let task = |id: &str, action: &str| {
+        json!({"id":id,"name":id,"action":action,"schedule":"RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=0","enabled":true})
+    };
+    for (id, action) in [
+        ("builtin:reference-subscriptions", "reference-refresh"),
+        ("builtin:lms-background-refresh", "lms-refresh"),
+        ("school", "school-refresh"),
+        ("backup", "export"),
+    ] {
+        store.put_user_record("scheduled_tasks", task(id, action)).unwrap();
+    }
     let directory = store.directory().to_path_buf();
     drop(store);
     let store = DataStore::initialize_dir(directory).unwrap().0;
     let workspace = store.load_workspace().unwrap();
-    let tasks = workspace["scheduledTasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), 2);
-    assert!(tasks
+    let live: Vec<_> = workspace["scheduledTasks"]
+        .as_array()
+        .unwrap()
         .iter()
+        .filter(|task| task["deletedAt"].is_null())
+        .map(|task| task["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(live, ["backup"]);
+    // Deleted as a tombstone with a new revision, so other devices take it.
+    let retired = store
+        .user_rows("scheduled_tasks")
+        .unwrap()
+        .into_iter()
         .find(|task| task["id"] == "builtin:reference-subscriptions")
-        .unwrap()["deletedAt"]
-        .is_string());
+        .unwrap();
+    assert!(retired["deletedAt"].is_string());
+    assert!(retired["rev"].as_u64().unwrap() > 1);
     let _ = fs::remove_dir_all(store.directory());
 }
 

@@ -181,10 +181,6 @@ export function workspaceFixture(
   workspace.terms = [TERM];
   // Suites test their own screens; the first-run notice has its own case.
   workspace.settings.dataNoticeAcknowledgedAt = UPDATED_AT;
-  for (const task of workspace.scheduledTasks) {
-    task.updatedAt = UPDATED_AT;
-    task.updatedBy = DEVICE;
-  }
   workspace.courses.push(...(rows.courses ?? []));
   workspace.planItems.push(...(rows.planItems ?? []));
   return workspace;

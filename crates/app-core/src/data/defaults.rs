@@ -109,7 +109,7 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
         "importantDates": [],
         "scheduleOverrides": [],
         "subscriptions": [],
-        "scheduledTasks": [reference_refresh_task(device_id), lms_background_refresh_task(device_id)],
+        "scheduledTasks": [],
         "settings": {
             "appearance": "system",
             "agentAccess": {"enabled": false, "lmsWrites": false},
@@ -169,28 +169,3 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
     workspace
 }
 
-pub(super) fn reference_refresh_task(device_id: &str) -> Value {
-    json!({
-        "id": "builtin:reference-subscriptions",
-        "rev": 1,
-        "updatedAt": now(),
-        "updatedBy": device_id,
-        "name": "Reference subscriptions",
-        "action": "reference-refresh",
-        "schedule": "RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=0",
-        "enabled": true
-    })
-}
-
-pub(super) fn lms_background_refresh_task(device_id: &str) -> Value {
-    json!({
-        "id": "builtin:lms-background-refresh",
-        "rev": 1,
-        "updatedAt": now(),
-        "updatedBy": device_id,
-        "name": "LMS background refresh",
-        "action": "lms-refresh",
-        "schedule": "RRULE:FREQ=HOURLY;INTERVAL=4;BYMINUTE=0",
-        "enabled": false
-    })
-}

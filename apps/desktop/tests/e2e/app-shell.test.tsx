@@ -1602,6 +1602,7 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
         },
         runs,
         sources,
+        references: [],
       }),
     );
   const hints = () =>

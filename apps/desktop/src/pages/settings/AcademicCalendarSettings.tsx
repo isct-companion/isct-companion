@@ -8,7 +8,6 @@ import {
 import { useClock } from "../../platform/use-clock";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
-import { runsFor } from "../../platform/sync";
 import { labelText } from "../../lib/sync-text";
 import { notify as appNotify } from "../../components/notifications/notify";
 import { confirmAction } from "../../components/confirm";
@@ -114,8 +113,10 @@ export function AcademicCalendarSettings({
     (a, b) => b - a,
   );
 
-  // Core runs the check; the button only follows the reference run.
-  const busy = runsFor(sync, ["reference"]).some((run) => !run.held);
+  // Core decides the calendar's status; the button follows its check.
+  const calendar = sync.references.find((row) => row.kind === "calendar");
+  const state = calendar?.status.state ?? { kind: "never-checked" as const };
+  const busy = state.kind === "checking";
   const checkNow = () => refresh({ kind: "references" });
   const checkButton = refreshReferences && year === followedYear && (
     <UiButton className="textButton" disabled={busy} onClick={checkNow}>
@@ -124,9 +125,6 @@ export function AcademicCalendarSettings({
         : t("settings.academicCalendar.checkNow")}
     </UiButton>
   );
-  const subscriptionState = subscription?.state ?? {
-    state: "pending" as const,
-  };
   // Only problems are worth a line; a healthy official calendar says nothing.
   const status =
     year !== followedYear ? (
@@ -135,16 +133,16 @@ export function AcademicCalendarSettings({
           {t("settings.academicCalendar.noOfficialCalendarSavedFor", { year })}
         </Status>
       )
-    ) : subscriptionState.state === "error" ? (
+    ) : state.kind === "failed" ? (
       <Status tone="error" action={checkButton}>
         {t("settings.academicCalendar.couldNotUpdateTheOfficial")}{" "}
-        <small>{labelText(subscriptionState.reason)}</small>
+        <small>{labelText(state.failure.reason)}</small>
       </Status>
     ) : (
       !view.published &&
-      subscriptionState.state !== "off" && (
+      state.kind !== "off" && (
         <Status tone="warn" action={checkButton}>
-          {subscriptionState.state === "current"
+          {state.kind === "current"
             ? t("settings.academicCalendar.theOfficialCalendarForYear", {
                 year,
               })

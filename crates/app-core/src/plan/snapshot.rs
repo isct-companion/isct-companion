@@ -8,8 +8,9 @@
 use super::{
     planner::{Candidate, Inputs},
     runner::{Batch, FailedKey},
-    AccountWait, Held, Label, Priority, RetryPlan, RunView, Scope, SourceView, SyncAttention,
-    SyncAttentionProblem, SyncFailure, SyncSnapshot, SyncWork,
+    status::{decide, StatusFacts},
+    AccountWait, Held, Label, Priority, ReferenceStatus, RetryPlan, RunView, Scope, SourceView,
+    SyncAttention, SyncAttentionProblem, SyncFailure, SyncSnapshot, SyncWork,
 };
 use crate::{
     lifecycle::SchoolSite,
@@ -310,10 +311,9 @@ fn source_view(source: &Source, parts: &Parts<'_>) -> SourceView {
             .iter()
             .filter(|(key, _)| source.datasets.contains(&key.dataset))
     };
-    let last_updated = states()
-        .filter(|(key, _)| source.updated_by.contains(&key.dataset))
-        .filter_map(|(_, state)| state.fetched_at)
-        .max();
+    let updated_by = || states().filter(|(key, _)| source.updated_by.contains(&key.dataset));
+    let last_updated = updated_by().filter_map(|(_, state)| state.fetched_at).max();
+    let last_changed = updated_by().filter_map(|(_, state)| state.changed_at).max();
     let running = parts
         .leased
         .iter()
@@ -339,25 +339,33 @@ fn source_view(source: &Source, parts: &Parts<'_>) -> SourceView {
                 .filter(|held| *held != Held::Prerequisite)
         })
     };
-    let backing_off = |state: &&KeyState| {
-        state.failures > 0 && state.next_eligible.is_some_and(|at| at > parts.now)
-    };
     let failure = failure(
         states()
             .map(|(_, state)| state)
-            .filter(backing_off)
-            .map(|state| {
-                (
-                    state.last_error.as_deref().unwrap_or("failed"),
-                    state.next_eligible,
-                )
-            }),
+            .filter(|state| backing_off(state, parts.now))
+            .map(failed_read),
     );
     let mut failed_keys: Vec<_> = states()
-        .filter(|(_, state)| backing_off(state))
+        .filter(|(_, state)| backing_off(state, parts.now))
         .map(|(key, _)| key)
         .collect();
     failed_keys.sort_unstable();
+    let shown = source
+        .profile
+        .and_then(|profile| parts.sessions.get(&profile));
+    let session = shown.map(|shown| shown.state);
+    let maintenance = shown.and_then(|shown| shown.maintenance.clone());
+    let status = decide(&StatusFacts {
+        resetting: parts.resetting,
+        checking: running || ready,
+        maintenance: maintenance.as_deref(),
+        session,
+        held: held.as_ref(),
+        failure: failure.as_ref(),
+        checked_at: last_updated,
+        changed_at: last_changed,
+        ..StatusFacts::default()
+    });
     SourceView {
         source: source.name.into(),
         last_updated,
@@ -369,14 +377,60 @@ fn source_view(source: &Source, parts: &Parts<'_>) -> SourceView {
                 .into_iter()
                 .filter_map(|key| retry_scope(key, None)),
         ),
-        session: source
-            .profile
-            .and_then(|profile| parts.sessions.get(&profile))
-            .map(|shown| shown.state),
-        maintenance: source
-            .profile
-            .and_then(|profile| parts.sessions.get(&profile))
-            .and_then(|shown| shown.maintenance.clone()),
+        session,
+        maintenance,
+        status,
+    }
+}
+
+/// A failed read still waiting for its retry.
+fn backing_off(state: &KeyState, now: DateTime<Utc>) -> bool {
+    state.failures > 0 && state.next_eligible.is_some_and(|at| at > now)
+}
+
+fn failed_read(state: &KeyState) -> (&str, Option<DateTime<Utc>>) {
+    (
+        state.last_error.as_deref().unwrap_or("failed"),
+        state.next_eligible,
+    )
+}
+
+/// Each official dataset's row: its own key's freshness and plan.
+fn reference_status(
+    subscription: &crate::reference_refresh::Subscription,
+    parts: &Parts<'_>,
+) -> ReferenceStatus {
+    let key = subscription.key();
+    let state = key.as_ref().and_then(|key| parts.inputs.states.get(key));
+    let planned = || {
+        parts
+            .plan
+            .iter()
+            .filter(|candidate| Some(&candidate.key) == key.as_ref())
+    };
+    let checking = key.as_ref().is_some_and(|key| parts.leased.contains(key))
+        || planned().any(|candidate| candidate.held.is_none());
+    let held = planned().find_map(|candidate| candidate.held.clone());
+    let failure = failure(
+        state
+            .filter(|state| backing_off(state, parts.now))
+            .map(failed_read)
+            .into_iter(),
+    );
+    ReferenceStatus {
+        kind: subscription.kind.into(),
+        year: subscription.year,
+        status: decide(&StatusFacts {
+            followed: subscription.enabled,
+            has_year: subscription.year.is_some(),
+            resetting: parts.resetting,
+            checking,
+            held: held.as_ref(),
+            failure: failure.as_ref(),
+            checked_at: state.and_then(|state| state.fetched_at),
+            changed_at: state.and_then(|state| state.changed_at),
+            ..StatusFacts::default()
+        }),
     }
 }
 
@@ -500,11 +554,18 @@ pub(super) fn build(parts: Parts<'_>) -> SyncSnapshot {
         .map(|source| source_view(source, &parts))
         .collect();
     let attention = attention(&parts, &runs, &sources);
+    let references = parts
+        .inputs
+        .subscriptions
+        .iter()
+        .map(|subscription| reference_status(subscription, &parts))
+        .collect();
     SyncSnapshot {
         generation: parts.generation,
         resetting: parts.resetting,
         runs,
         sources,
+        references,
         attention,
     }
 }

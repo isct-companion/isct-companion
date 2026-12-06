@@ -772,6 +772,7 @@ const snapshot = (generation: number, done: number): SyncSnapshot => ({
     },
   ],
   sources: [],
+  references: [],
 });
 
 describe("Tauri bridge contract", () => {
@@ -1091,6 +1092,7 @@ const syncOf = (
   attention: { primary, problem: null, busy: primary?.kind === "active" },
   runs,
   sources: [],
+  references: [],
 });
 
 describe("sync snapshot surfaces", () => {
