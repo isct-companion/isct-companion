@@ -542,8 +542,6 @@ pub struct CloudObject {
 #[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait NativeCloud: Send + Sync {
-    /// The name cloud version lists show for this device, if the OS gives one.
-    fn device_name(&self) -> Option<String>;
     fn disconnect(&self, provider: CloudProvider) -> Result<(), SdkError>;
     async fn read(&self, provider: CloudProvider) -> Result<Option<CloudObject>, SdkError>;
     /// `expected` is the tag of the object last read, or none when nothing
@@ -822,8 +820,8 @@ impl DriveAuthorization for SharedDrive {
 pub(crate) fn cloud_stores(
     native: Option<Arc<dyn NativeCloud>>,
     drive: Option<Arc<DriveAuth>>,
+    name: Option<String>,
 ) -> Result<DocumentCloud<Providers>, SdkError> {
-    let name = native.as_ref().and_then(|native| native.device_name());
     let mut stores = Providers::default();
     if let Some(native) = native {
         stores = stores.with(

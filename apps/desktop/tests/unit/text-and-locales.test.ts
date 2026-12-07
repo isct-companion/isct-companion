@@ -6,11 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import i18n, { intlLocale, lookup, relativeTimeAgo, t } from "@app/i18n";
 import { EMPTY_WORKSPACE } from "@app/generated/persistence";
-import {
-  LMS_BACKGROUND_REFRESH_TASK_ID,
-  REFERENCE_REFRESH_TASK_ID,
-  seedWorkspace,
-} from "@app/lib/model";
+import { seedWorkspace } from "@app/lib/model";
 import { decodeEntities } from "@app/lib/text";
 import { readRepoFile, repositoryRoot } from "@tests/harness";
 
@@ -74,7 +70,15 @@ const SOURCE_FILE = /\.(tsx?|rs|swift|kt)$|^resources\/otp-guide\/.*\.json$/;
 function sources(): { file: string; text: string }[] {
   const listed = execFileSync(
     "git",
-    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...SOURCE_ROOTS],
+    [
+      "ls-files",
+      "-z",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--",
+      ...SOURCE_ROOTS,
+    ],
     { cwd: repositoryRoot, encoding: "utf8" },
   )
     .split("\0")
@@ -186,7 +190,10 @@ function readGroup(language: string, group: string): Record<string, string> {
 }
 
 function loadLocale(language: string): Record<string, string> {
-  return Object.assign({}, ...groups.map((group) => readGroup(language, group)));
+  return Object.assign(
+    {},
+    ...groups.map((group) => readGroup(language, group)),
+  );
 }
 
 const en = loadLocale("en");
@@ -247,7 +254,7 @@ describe("workspace seeding", () => {
     "subscriptions",
   ] as const;
 
-  it("keeps the Core seed schema, term, empty rows and scheduled-task defaults", () => {
+  it("keeps the Core seed schema, term and empty rows", () => {
     const workspace = seedWorkspace();
     expect(workspace.schemaVersion).toBe(3);
     for (const key of EMPTY_COLLECTIONS) {
@@ -257,38 +264,15 @@ describe("workspace seeding", () => {
     expect(workspace.selectedTerm).toMatch(/^\d{4}-[1-4]Q$/);
     expect(workspace.currentTerm).toBe(workspace.selectedTerm);
     expect(workspace.terms).toEqual([workspace.selectedTerm]);
-    expect(workspace.scheduledTasks).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: REFERENCE_REFRESH_TASK_ID,
-          action: "reference-refresh",
-          enabled: true,
-        }),
-        expect.objectContaining({
-          id: LMS_BACKGROUND_REFRESH_TASK_ID,
-          action: "lms-refresh",
-          enabled: false,
-        }),
-      ]),
-    );
+    // The planner reads school and official data; no built-in task does.
+    expect(workspace.scheduledTasks).toEqual([]);
   });
 
-  it("gives the workspace a launch-local device identity stamped on every default task", () => {
-    const workspace = seedWorkspace();
-    expect(workspace.deviceId).toBeTruthy();
-    expect(workspace.deviceId).not.toBe(EMPTY_WORKSPACE.deviceId);
-    expect(workspace.scheduledTasks.length).toBeGreaterThan(0);
-    for (const task of workspace.scheduledTasks) {
-      expect(task.updatedBy, task.id).toBe(workspace.deviceId);
-      const stampedAt = Date.parse(task.updatedAt);
-      expect(Number.isFinite(stampedAt), task.id).toBe(true);
-      expect(Math.abs(Date.now() - stampedAt), task.id).toBeLessThan(60_000);
-    }
-  });
-
-  it("gives each seed its own identity and its own copy of the defaults", () => {
+  it("gives each seed its own launch-local identity and its own copy of the defaults", () => {
     const first = seedWorkspace();
     const second = seedWorkspace();
+    expect(first.deviceId).toBeTruthy();
+    expect(first.deviceId).not.toBe(EMPTY_WORKSPACE.deviceId);
     expect(second.deviceId).not.toBe(first.deviceId);
 
     first.courses.push({ id: "mutated" } as (typeof first.courses)[number]);
@@ -311,7 +295,9 @@ describe("Chinese translation catalogue", () => {
         .filter((key) => (owner[key.split(".")[0]!] ?? "") === group)
         .sort();
       for (const language of ["en", "ja", "zh"]) {
-        expect(Object.keys(readGroup(language, group)).sort()).toEqual(expected);
+        expect(Object.keys(readGroup(language, group)).sort()).toEqual(
+          expected,
+        );
       }
     }
   });

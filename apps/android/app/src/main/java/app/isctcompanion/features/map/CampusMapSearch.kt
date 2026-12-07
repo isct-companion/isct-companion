@@ -98,7 +98,7 @@ internal fun Results(query: String, answer: Result<CampusMapSearch>?, pick: (Cam
         found.results.isEmpty() -> Text(
             t("campusMap.noResults"),
             style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted,
-            modifier = Modifier.padding(start = Theme.cardPadding, end = Theme.cardPadding, bottom = Theme.cardPadding),
+            modifier = Modifier.padding(Theme.cardPadding),
         )
         // About three rows: the map stays in view above the keyboard.
         else -> LazyColumn(Modifier.heightIn(max = 200.dp)) {

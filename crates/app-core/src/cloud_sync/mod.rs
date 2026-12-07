@@ -74,6 +74,26 @@ pub struct CloudVersion {
     pub version: String,
 }
 
+/// One row of the restore list: a version every cloud holding it shares, so
+/// the same copy on iCloud and Google Drive is listed once.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudHistoryEntry {
+    /// Restores this version (from the newest cloud copy that listed it).
+    pub id: String,
+    pub saved_at: String,
+    /// The device that saved it: its name, or its kind (`Mac`, `Windows`,
+    /// `iPhone`, `Android`) for a device that gave none.
+    pub device: String,
+    pub providers: Vec<CloudProvider>,
+    /// Shown only after "Show older versions": the list opens on the newest
+    /// `RECENT_HISTORY` entries.
+    pub older: bool,
+}
+
+/// How many restore versions the list shows before "Show older versions".
+const RECENT_HISTORY: usize = 5;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
@@ -119,8 +139,64 @@ pub struct SyncState {
     pub local_version: String,
     pub providers: Vec<ProviderState>,
     pub versions: Vec<CloudVersion>,
+    /// The restore list, newest first: `versions` merged across clouds and
+    /// thinned by the history retention rule. Derived for readers only.
+    #[serde(default)]
+    pub history: Vec<CloudHistoryEntry>,
     #[serde(default)]
     pub tasks: Vec<Task>,
+}
+
+/// Merges each version the clouds list into one entry, newest first, and
+/// leaves out what `backup::retention` would drop at `now`, so the list
+/// already matches what the next upload keeps.
+pub(crate) fn history(
+    versions: &[CloudVersion],
+    now: chrono::DateTime<chrono::Utc>,
+) -> Vec<CloudHistoryEntry> {
+    let saved =
+        |version: &CloudVersion| chrono::DateTime::parse_from_rfc3339(&version.saved_at).ok();
+    let mut sorted = versions.iter().collect::<Vec<_>>();
+    sorted.sort_by_key(|version| std::cmp::Reverse(saved(version)));
+    let mut entries: Vec<(&str, CloudHistoryEntry)> = Vec::new();
+    for version in sorted {
+        let key = if version.version.is_empty() {
+            version.id.as_str()
+        } else {
+            version.version.as_str()
+        };
+        match entries.iter_mut().find(|(seen, _)| *seen == key) {
+            Some((_, entry)) => {
+                if !entry.providers.contains(&version.provider) {
+                    entry.providers.push(version.provider);
+                }
+            }
+            None => entries.push((
+                key,
+                CloudHistoryEntry {
+                    id: version.id.clone(),
+                    saved_at: version.saved_at.clone(),
+                    device: document::device_label(&version.device),
+                    providers: vec![version.provider],
+                    older: false,
+                },
+            )),
+        }
+    }
+    let expired = crate::backup::retention::expired(
+        entries.iter().map(|(_, entry)| entry.saved_at.as_str()),
+        now,
+    );
+    entries
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| expired.binary_search(index).is_err())
+        .enumerate()
+        .map(|(shown, (_, (_, entry)))| CloudHistoryEntry {
+            older: shown >= RECENT_HISTORY,
+            ..entry
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
@@ -498,15 +574,7 @@ impl CloudSync {
             *services = None;
         }
         let _ = self.0.journal.change(|journal| {
-            journal.state.syncing = false;
-            for job in &mut journal.jobs {
-                for delivery in &mut job.task.deliveries {
-                    if delivery.status == DeliveryStatus::Running {
-                        delivery.status = DeliveryStatus::Pending;
-                        delivery.retry_at = 0;
-                    }
-                }
-            }
+            journal.recover();
             Ok(())
         });
     }
@@ -665,15 +733,7 @@ impl CloudSync {
                 Err(error) => Err(CloudSyncError::Task(error.into())),
             };
         let settled = self.0.journal.change(|journal| {
-            journal.state.syncing = false;
-            for job in &mut journal.jobs {
-                for delivery in &mut job.task.deliveries {
-                    if delivery.status == DeliveryStatus::Running {
-                        delivery.status = DeliveryStatus::Pending;
-                        delivery.retry_at = 0;
-                    }
-                }
-            }
+            journal.recover();
             Ok(())
         });
         // An idle pass writes nothing (no-op journal changes are skipped) and

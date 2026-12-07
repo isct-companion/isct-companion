@@ -77,6 +77,36 @@ fn to_background(app: &AppHandle) {
     }
     #[cfg(target_os = "windows")]
     platform::show_tray(app);
+    say_once_where_it_went(app);
+}
+
+/// A window that closes but keeps the app running is easy to take for a quit
+/// app, so the first time it happens a notification says where it went.
+fn say_once_where_it_went(app: &AppHandle) {
+    let core = core_ports::core(app);
+    let shown = core
+        .store
+        .device_preference("/backgroundNoticeShown")
+        .unwrap_or_else(|error| {
+            log::warn!("[window] background notice state is unreadable: {error}");
+            None
+        });
+    if shown.as_ref().and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    let saved = core.workspace.mutate_commit(WorkspaceIntent::UpdateSettings {
+        shown: None,
+        edited: serde_json::json!({ "backgroundNoticeShown": true }),
+    });
+    if let Err(error) = saved {
+        log::warn!("[window] could not remember the background notice: {error}");
+        return;
+    }
+    let body = native_text::current(app).window.background.to_owned();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        crate::commands::notifications::show_text(&app, "IsctCompanion".into(), body).await;
+    });
 }
 
 /// Brings the hidden window back: the Dock icon, the tray icon or a second

@@ -59,6 +59,10 @@ export type CourseOverrides = {
   instructor?: string;
   color?: string;
   lessonLog?: Array<LessonMark>;
+  /**
+   * Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
+   */
+  extraClasses?: Array<string>;
 };
 
 export type Course = {
@@ -454,6 +458,12 @@ export type ScheduleOverride = {
    */
   base?: ExamBase;
   /**
+   * On a session marked as an exam or quiz: where and when the exam
+   * takes place, kept apart from the class's own corrections above so
+   * removing the mark leaves the class as it was.
+   */
+  exam?: SessionExam;
+  /**
    * Core's opaque form baseline, present on editable views only.
    */
   editVersion?: string;
@@ -462,6 +472,13 @@ export type ScheduleOverride = {
   updatedAt: string;
   updatedBy: string;
   deletedAt?: string;
+};
+
+export type SessionExam = {
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  room?: string;
 };
 
 export type ExamBase = {
@@ -534,6 +551,7 @@ export type CourseOverride = {
   instructor?: string;
   color?: string;
   lessonLog?: Array<LessonMark>;
+  extraClasses?: Array<string>;
   /**
    * Core's opaque form baseline, present on editable views only.
    */
@@ -670,6 +688,11 @@ export type Settings = {
    * When the user acknowledged the one-time notice on data accuracy.
    */
   dataNoticeAcknowledgedAt?: string;
+  /**
+   * Whether this desktop has said once, on closing its window, that the
+   * app keeps running in the tray or the Dock.
+   */
+  backgroundNoticeShown?: boolean;
 };
 
 export type GradePathEntry = { grade: string; academicYear: number };
@@ -1052,6 +1075,49 @@ export type SourceView = {
    * The school's maintenance notice for the source's site.
    */
   maintenance: string | null;
+  /**
+   * The one line a data-updates row shows for the source.
+   */
+  status: DataStatus;
+};
+
+export type DataStatus = {
+  state: DataState;
+  /**
+   * The newest complete read; `None` for a row that follows nothing.
+   */
+  checkedAt: string | null;
+  /**
+   * When a complete read last changed the stored data.
+   */
+  changedAt: string | null;
+};
+
+export type DataState =
+  | { kind: "off" }
+  | { kind: "needs-year" }
+  | { kind: "resetting" }
+  | { kind: "checking" }
+  | { kind: "maintenance"; note: string | null }
+  | { kind: "not-connected" }
+  | { kind: "needs-you" }
+  | { kind: "offline" }
+  | { kind: "failed"; failure: SyncFailure }
+  | { kind: "waiting"; held: SyncHeld }
+  | { kind: "never-checked" }
+  | { kind: "current" };
+
+export type ReferenceStatus = {
+  /**
+   * One of `reference_refresh::REFERENCE_KINDS`.
+   */
+  kind: string;
+  /**
+   * The year its file is chosen by: admission year for the study guide,
+   * academic year otherwise.
+   */
+  year: number | null;
+  status: DataStatus;
 };
 
 export type SyncWork =
@@ -1092,6 +1158,11 @@ export type SyncSnapshot = {
   attention: SyncAttention;
   runs: Array<RunView>;
   sources: Array<SourceView>;
+  /**
+   * Each official dataset the person can follow, in
+   * `REFERENCE_KINDS` order.
+   */
+  references: Array<ReferenceStatus>;
 };
 
 export type ExamSubject = { code: string; name: string };
@@ -1789,6 +1860,11 @@ export type Preferences = {
   allowCellular: boolean;
   notifications: NotificationChoices;
   reminderLeadOptions: ReminderLeadOptions;
+  /**
+   * Experimental (slotledger `hwaekz`): the person's CSS and script for
+   * each kind of school page, and whether this device applies them.
+   */
+  siteStyles: Array<SiteStyle>;
 };
 
 export type NotificationChoices = {
@@ -1820,7 +1896,21 @@ export type Preference =
   | { name: "quizzes"; on: boolean }
   | { name: "assignments"; on: boolean }
   | { name: "assignmentLeadMinutes"; minutes: Array<number> }
-  | { name: "notificationPermission"; state: string };
+  | { name: "notificationPermission"; state: string }
+  | { name: "siteStylesOn"; site: StyledSite; on: boolean }
+  | { name: "siteStyles"; site: StyledSite; css: string; js: string };
+
+export type StyledSite = "portal" | "lms" | "syllabus";
+
+export type SiteStyle = {
+  site: StyledSite;
+  /**
+   * This device applies them; off by default.
+   */
+  on: boolean;
+  css: string;
+  js: string;
+};
 
 export type StudyProfileView = {
   admissionYear: number | null;
@@ -2006,20 +2096,41 @@ export type CourseContent = {
    */
   otherAssignmentIds: Array<string>;
   /**
-   * Where the course is, as the lesson rail marks it: the lesson the
-   * person last marked for a class, or the one after it once a later
-   * class has begun. Without a mark, the last numbered lesson with
-   * material (teachers post around class, so a cancelled class does not
-   * advance it); in a course without numbered lessons, the last section
+   * Where the course is, as the lesson rail marks it: the lesson of the
+   * last class that has begun (`classes`), or of the class `class_at`
+   * names once the person set its lesson. When no class that has begun
+   * has a lesson, the last numbered lesson with material (teachers post
+   * around class); in a course without numbered lessons, the last section
    * with any.
    */
   currentSection: number | null;
   /**
    * The class a "this class" mark is recorded against: the one in
    * progress or held earlier today, else the next one. `None` when the
-   * course has no meetings.
+   * course has no classes.
    */
   classAt: string | null;
+  /**
+   * `class_at` is today's class (in Japan), not the next one.
+   */
+  classAtToday: boolean;
+  /**
+   * Every class of the course's quarters in order, with the lesson each
+   * is (slotledger `3eb157`): what the lesson dates list shows
+   * and edits.
+   */
+  classes: Array<ClassLesson>;
+  /**
+   * The lessons the person set, as stored: what `SetLessonMarks` puts
+   * back to undo a change.
+   */
+  marks: Array<LessonAnchor>;
+  /**
+   * The first and last day a class date can be added (`AddClassDate`):
+   * the course's quarters.
+   */
+  classFrom: string | null;
+  classTo: string | null;
 };
 
 export type LessonContent = {
@@ -2047,6 +2158,11 @@ export type LessonContent = {
    */
   label: string;
   /**
+   * The label is a bare lesson number of the course's own count: shells
+   * word it in their language (第3回, Lesson 3) instead of showing it.
+   */
+  labelNumber: number | null;
+  /**
    * The section's own text (授業計画 and the like), made safe to render,
    * with its lesson schedule tables marked against the current lesson:
    * earlier rows `lmsRowPast`, its row `lmsRowNow`, cancelled rows
@@ -2071,6 +2187,139 @@ export type LessonContent = {
    */
   posted: boolean;
 };
+
+export type ClassLesson = {
+  /**
+   * The class's start (RFC 3339, JST): what `RecordLesson` and
+   * `RemoveLessonMark` name.
+   */
+  occurrence: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  /**
+   * The lesson's LMS section, when the class has one: a class past the
+   * course's last lesson, or before any anchor in a course that does not
+   * number its lessons, has none.
+   */
+  sectionId: number | null;
+  /**
+   * The lesson's rail label (`LessonContent.label`).
+   */
+  label: string | null;
+  /**
+   * The label as a bare lesson number (`LessonContent.label_number`).
+   */
+  labelNumber: number | null;
+  source: LessonSource | null;
+  /**
+   * The class has begun.
+   */
+  held: boolean;
+  status: ClassStatus;
+  /**
+   * The day is a lesson (`ClassStatus::takes_place`): only such a day can
+   * be a lesson's class.
+   */
+  takesPlace: boolean;
+  /**
+   * The class meets; false for a cancelled or closed day.
+   */
+  meets: boolean;
+  /**
+   * The type the day has, as the timetable's menu marks it.
+   */
+  mark: SessionMark;
+  /**
+   * In the class-days editor, the day differs from how it is saved.
+   */
+  edited: boolean;
+  /**
+   * The sessions of the day (`Occurrence.key`): what `SetClassCancelled`
+   * names.
+   */
+  keys: Array<string>;
+  /**
+   * The school calendar's name for a closed day.
+   */
+  closed: string | null;
+};
+
+export type ClassStatus =
+  "class" | "added" | "quiz" | "exam" | "cancelled" | "closed";
+
+export type ClassDayDraft = {
+  /**
+   * Sessions (`ClassLesson.keys`) and the type each takes, as the
+   * timetable's mark sets it.
+   */
+  marks: Array<DayMark>;
+  /**
+   * Dates (`YYYY-MM-DD`) to add a class on.
+   */
+  add: Array<string>;
+  /**
+   * Added dates to take away.
+   */
+  remove: Array<string>;
+};
+
+export type ClassDayEdit =
+  | { kind: "mark"; occurrences: Array<string>; mark: SessionMark }
+  | { kind: "toggle"; occurrence: string }
+  | { kind: "remove"; occurrence: string }
+  | { kind: "add"; date: string };
+
+export type DayMark = { key: string; mark: SessionMark };
+
+export type ClassDaysView = {
+  /**
+   * The draft this view shows, once the query's edit is made: what the
+   * editor keeps and saves.
+   */
+  draft: ClassDayDraft;
+  classes: Array<ClassLesson>;
+  /**
+   * Quick add's day: the next day the course meets after its last class
+   * day, inside its quarters; none past the last one.
+   */
+  quickAdd: string | null;
+  /**
+   * Where Add can pick a day: the course's quarters.
+   */
+  classFrom: string | null;
+  classTo: string | null;
+  /**
+   * How many lessons the course numbers, in a course that numbers them.
+   */
+  lessons: number | null;
+  /**
+   * How many class days take place.
+   */
+  held: number;
+  /**
+   * More class days take place than the course has lessons.
+   */
+  tooMany: boolean;
+  /**
+   * Dates that have a class already: Add cannot pick them.
+   */
+  takenDates: Array<string>;
+  /**
+   * The draft changes something: there is anything to save.
+   */
+  unsaved: boolean;
+};
+
+export type LessonAnchor = {
+  /**
+   * The class's start (RFC 3339), as `ClassLesson.occurrence` gives it.
+   */
+  occurrence: string;
+  sectionId: number;
+};
+
+export type LessonSource = "marked" | "plan" | "counted";
 
 export type LessonItem = {
   materialId: string;
@@ -2215,6 +2464,51 @@ export type LectureSearch = {
   examKeys: Array<string>;
 };
 
+export type CourseSearch = {
+  /**
+   * `LessonContent.section` of each section with something found, in
+   * course order.
+   */
+  sections: Array<number>;
+  /**
+   * The items to show, by `LessonItem.material_id`.
+   */
+  materialIds: Array<string>;
+  /**
+   * The assignments to show, in sections and outside any.
+   */
+  assignmentIds: Array<string>;
+};
+
+export type NewEventDraft = {
+  /**
+   * The quarter `date` falls in, else the workspace's current one.
+   */
+  termId: string | null;
+  /**
+   * 1 = Monday … 7 = Sunday.
+   */
+  days: Array<number>;
+  startTime: string;
+  endTime: string;
+};
+
+export type EventCheck = {
+  /**
+   * `None` when the event can be saved.
+   */
+  problem: EventProblem | null;
+};
+
+export type CourseCheck = {
+  problem: MeetingProblem | null;
+  meeting: number | null;
+};
+
+export type MeetingProblem = "times" | "periods";
+
+export type EventProblem = "title" | "days" | "order" | "color";
+
 export type TaskDeadlineView = {
   at: string;
   state: DeadlineState;
@@ -2231,7 +2525,13 @@ export type CountdownComponent = { unit: CountdownUnit; count: number };
 
 export type AssignmentGroups = {
   pinnedIds: Array<string>;
+  dueTodayIds: Array<string>;
+  dueTomorrowIds: Array<string>;
+  /**
+   * After tomorrow, through Sunday.
+   */
   dueThisWeekIds: Array<string>;
+  dueNextWeekIds: Array<string>;
   laterIds: Array<string>;
   undatedIds: Array<string>;
   /**
@@ -2375,26 +2675,27 @@ export type TodayView = {
   nextBoundary: string | null;
 };
 
-export type AnnouncementLevel = "info" | "important";
+export type AnnouncementSeverity = "info" | "warning" | "critical";
 
 export type AnnouncementLink = { url: string; label: string };
 
 export type AnnouncementView = {
   id: string;
-  level: AnnouncementLevel;
+  severity: AnnouncementSeverity;
   title: string;
   body: string;
-  link: AnnouncementLink | null;
+  closable: boolean;
+  action: AnnouncementLink | null;
 };
 
-export type AnnouncementsView = {
-  active: Array<AnnouncementView>;
-  pending: Array<AnnouncementView>;
-};
+export type AnnouncementsView = { items: Array<AnnouncementView> };
 
 export type DeadlineGroups = {
   pinned: Array<DeadlineItem>;
+  dueToday: Array<DeadlineItem>;
+  dueTomorrow: Array<DeadlineItem>;
   dueThisWeek: Array<DeadlineItem>;
+  dueNextWeek: Array<DeadlineItem>;
   later: Array<DeadlineItem>;
   undated: Array<DeadlineItem>;
   pastRecent: Array<DeadlineItem>;
@@ -2556,6 +2857,17 @@ export type WorkspaceQuery =
   | { kind: "assignmentBoard"; now: string; term: string | null }
   | { kind: "courseDetail"; courseId: string; now: string }
   | { kind: "courseContent"; courseId: string; now: string }
+  | {
+      kind: "classDays";
+      courseId: string;
+      now: string;
+      draft: ClassDayDraft;
+      /**
+       * A change to make to `draft` first; the view carries the result.
+       */
+      edit?: ClassDayEdit;
+    }
+  | { kind: "courseSearch"; courseId: string; query: string }
   | { kind: "deadlineDisplay"; at: string; now: string }
   | { kind: "assignmentDetail"; assignmentId: string }
   | { kind: "examAssociation"; examKey: string; courseId: string | null }
@@ -2589,6 +2901,24 @@ export type WorkspaceQuery =
     }
   | { kind: "validateAcademicProfile"; profile: AcademicProfile }
   | { kind: "academicTermForDate"; date: string; profile: AcademicProfile }
+  | {
+      kind: "newEventDraft";
+      date: string;
+      weekday: number | null;
+      periods: [number, number] | null;
+    }
+  | { kind: "courseCheck"; meetings: Array<Meeting> }
+  | {
+      kind: "eventCheck";
+      title: string;
+      days: Array<number>;
+      startTime: string;
+      endTime: string;
+      /**
+       * The colour the form picked, when it picks one.
+       */
+      color?: string;
+    }
   | { kind: "glance"; now: string }
   | {
       kind: "notificationPlan";
@@ -2617,6 +2947,11 @@ export type WorkspaceQueryResult =
   | { kind: "courseDetail"; value: CourseDetail }
   | { kind: "assignmentDetail"; value: AssignmentDetail | null }
   | { kind: "courseContent"; value: CourseContent | null }
+  | { kind: "classDays"; value: ClassDaysView | null }
+  | { kind: "courseSearch"; value: CourseSearch | null }
+  | { kind: "newEventDraft"; value: NewEventDraft }
+  | { kind: "eventCheck"; value: EventCheck }
+  | { kind: "courseCheck"; value: CourseCheck }
   | { kind: "examAssociation"; value: ExamAssociation }
   | { kind: "lectureSearch"; value: LectureSearch }
   | { kind: "lectureList"; value: LectureList }
@@ -2703,12 +3038,19 @@ export type WorkspaceIntent =
       startTime?: string;
       endTime?: string;
       room?: string;
+      /**
+       * Only when the values differ from what the exam shows: an unchanged
+       * form saved for another reason must not settle a published-timetable
+       * conflict as the person's own.
+       */
+      ifChanged?: boolean;
     }
   | {
       kind: "markSession";
       key: string;
       mark: "exam" | "quiz" | "cancelled" | "class";
     }
+  | { kind: "undoMarkSession"; key: string }
   | { kind: "linkExam"; examKey: string; courseId?: string }
   | { kind: "removeExam"; examKey: string }
   | { kind: "deleteScheduleOverride"; overrideId: string }
@@ -2739,11 +3081,15 @@ export type WorkspaceIntent =
       occurrence: string;
       sectionId: number;
     }
+  | { kind: "removeLessonMark"; courseId: string; occurrence: string }
+  | { kind: "setLessonMarks"; courseId: string; marks: Array<LessonAnchor> }
+  | { kind: "editClassDays"; courseId: string; draft: ClassDayDraft }
+  | { kind: "undoClassDays"; courseId: string }
   | { kind: "markTimetableReviewed" }
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }
   | { kind: "setClassGroup"; semester: string; group: ClassGroup | null }
-  | { kind: "answerAnnouncement"; id: string };
+  | { kind: "dismissAnnouncement"; id: string };
 
 export type EditedRow = { id: string; version: string };
 
@@ -2820,7 +3166,16 @@ export type FinderRowView = {
 export type Suggestion =
   | { kind: "category"; key: string; label: string }
   | { kind: "condition"; key: string; condition: Condition; count: number }
-  | { kind: "course"; row: FinderRowView }
+  | {
+      kind: "course";
+      row: FinderRowView;
+      /**
+       * The course misses a condition already chosen: a typed name finds
+       * a course in any quarter or department, listed after the ones that
+       * fit and shown as outside the filters.
+       */
+      outside: boolean;
+    }
   | { kind: "text"; key: string; count: number };
 
 export type FinderContext = {
@@ -3363,28 +3718,7 @@ export const EMPTY_WORKSPACE: Workspace = {
   planItems: [],
   recommendedCourses: [],
   scheduleOverrides: [],
-  scheduledTasks: [
-    {
-      action: "reference-refresh",
-      enabled: true,
-      id: "builtin:reference-subscriptions",
-      name: "Reference subscriptions",
-      rev: 1,
-      schedule: "RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=0",
-      updatedAt: "2026-04-01T00:00:00.000Z",
-      updatedBy: "preview-device",
-    },
-    {
-      action: "lms-refresh",
-      enabled: false,
-      id: "builtin:lms-background-refresh",
-      name: "LMS background refresh",
-      rev: 1,
-      schedule: "RRULE:FREQ=HOURLY;INTERVAL=4;BYMINUTE=0",
-      updatedAt: "2026-04-01T00:00:00.000Z",
-      updatedBy: "preview-device",
-    },
-  ],
+  scheduledTasks: [],
   schemaVersion: 3,
   selectedTerm: "2026-1Q",
   settings: {

@@ -24,18 +24,18 @@ fn days_ago(file: &mut CloudWorkspaceFile, days: i64) {
 }
 
 #[test]
-fn rapid_edits_thin_out_and_versions_older_than_30_days_go_once_four_are_newer() {
+fn rapid_edits_thin_out_and_versions_older_than_four_weeks_go_once_three_are_newer() {
     let mut file = make_workspace_file(json!({"old":true}), "Phone", Some("Phone"), None).unwrap();
     days_ago(&mut file, 60);
-    // Twenty edits within one hour two days ago: one copy stands for that
-    // day, besides the four newest.
+    // Twenty edits within one hour two days ago: only the three newest copies
+    // stay, since the newest already stands for that day and week.
     let base = (crate::clock::now() - chrono::Duration::days(2))
         .duration_trunc(chrono::Duration::hours(1))
         .unwrap();
     for edit in 1..=20 {
         file =
             make_workspace_file(json!({"edit":edit}), "Phone", Some("Phone"), Some(&file)).unwrap();
-        if edit < 4 {
+        if edit < 3 {
             assert!(file.previous.iter().any(|old| old.document["old"] == true));
         }
         file.updated_at = (base + chrono::Duration::seconds(edit)).to_rfc3339();
@@ -45,7 +45,7 @@ fn rapid_edits_thin_out_and_versions_older_than_30_days_go_once_four_are_newer()
         .iter()
         .map(|old| old.document["edit"].as_i64().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(kept, [19, 18, 17]);
+    assert_eq!(kept, [19, 18]);
     assert!(file
         .previous
         .iter()
@@ -55,11 +55,12 @@ fn rapid_edits_thin_out_and_versions_older_than_30_days_go_once_four_are_newer()
 #[test]
 fn retained_history_stays_flat_and_restore_rotates_current() {
     let mut file = make_workspace_file(json!({"value":1}), "Laptop", Some("Laptop"), None).unwrap();
-    days_ago(&mut file, 10);
+    // One copy a day within the last week: retention keeps every one.
+    days_ago(&mut file, 6);
     for value in 2..=6 {
         file = make_workspace_file(json!({"value":value}), "Phone", Some("Phone"), Some(&file))
             .unwrap();
-        days_ago(&mut file, 10 - value);
+        days_ago(&mut file, 7 - value);
         assert_eq!(file.previous.len(), (value - 1) as usize);
         assert!(file.previous.iter().all(|old| old.previous.is_empty()));
     }

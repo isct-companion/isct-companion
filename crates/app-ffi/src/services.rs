@@ -326,12 +326,15 @@ const APP_UPDATE_NOT_CHECKED: OperationResult = OperationResult::AppUpdate {
     prompt: false,
 };
 
-/// A newer release for this device: its version and where it comes from (the
-/// APK on Android, the App Store page on iOS and iPadOS).
+/// A newer release for this device: its version, where it comes from (the
+/// APK on Android, the App Store page on iOS and iPadOS) and the changes its
+/// release notes list, which the update prompt shows (empty when they could
+/// not be read).
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct AppRelease {
     pub version: String,
     pub url: String,
+    pub notes: Vec<String>,
 }
 
 #[uniffi::export]
@@ -377,6 +380,7 @@ impl Session {
                 release: found.map(|release| AppRelease {
                     version: release.version,
                     url: release.url,
+                    notes: release.notes,
                 }),
                 prompt,
             })

@@ -332,6 +332,7 @@ internal fun UploadSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!held) dismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !held }),
+        containerColor = Theme.colors.bg,
     ) {
         Column(
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Theme.gutter).padding(bottom = Theme.space10),

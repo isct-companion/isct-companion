@@ -240,20 +240,20 @@ fn corrected_session_override(
     let source = &view.source;
     let mut row = session_override_base(workspace, key);
     row.insert("mark".into(), view.kind.into());
-    for field in EXAM_SCHEDULE_FIELDS {
-        row.remove(field);
-    }
+    // The exam's own fields, never the class's: unmarking or deleting the
+    // exam must leave the class where it was.
+    let mut exam = Map::new();
     if let Some(date) = filled(correction.date).filter(|date| *date != source.date) {
         super::parse_civil_date(&date)?;
-        row.insert("date".into(), date.into());
+        exam.insert("date".into(), date.into());
     }
     match (filled(correction.start_time), filled(correction.end_time)) {
         (None, None) => {}
         (Some(start), Some(end)) => {
             if (Some(&start), Some(&end)) != (source.start_time.as_ref(), source.end_time.as_ref())
             {
-                row.insert("startTime".into(), start.into());
-                row.insert("endTime".into(), end.into());
+                exam.insert("startTime".into(), start.into());
+                exam.insert("endTime".into(), end.into());
             }
         }
         _ => {
@@ -263,9 +263,36 @@ fn corrected_session_override(
         }
     }
     if let Some(room) = filled(correction.room).filter(|room| *room != source.room) {
-        row.insert("room".into(), room.into());
+        exam.insert("room".into(), room.into());
     }
+    row.insert("exam".into(), Value::Object(exam));
     Ok(Some(Value::Object(row)))
+}
+
+/// Whether the form's values differ from the date, times and room the exam
+/// shows. Saving unchanged values is not nothing: it settles a conflict with
+/// the published timetable as the person's own, so a form saved for another
+/// reason (its course link) leaves them alone (`EditExam.if_changed`).
+pub(crate) fn correction_changes_exam(
+    workspace: &Value,
+    school: &SchoolReads,
+    key: &str,
+    correction: &ExamCorrection,
+) -> bool {
+    let Some(shown) = exam_terms(workspace, school)
+        .iter()
+        .flat_map(|term| exam_views(workspace, school, term))
+        .find(|view| view.key == key)
+    else {
+        return true;
+    };
+    let differs = |form: &Option<String>, shown: Option<&str>| {
+        filled(form.clone()) != filled(shown.map(str::to_owned))
+    };
+    differs(&correction.date, Some(&shown.date))
+        || differs(&correction.start_time, shown.start_time.as_deref())
+        || differs(&correction.end_time, shown.end_time.as_deref())
+        || differs(&correction.room, Some(&shown.room))
 }
 
 fn filled(value: Option<String>) -> Option<String> {
@@ -306,6 +333,16 @@ pub(crate) fn marked_session_override(
         return Ok(unmarked(row));
     }
     row.insert("mark".into(), mark.into());
+    if matches!(mark, "exam" | "quiz") {
+        // Always present on an exam mark, even empty, so a marked session is
+        // never read as one from before exams kept their own fields.
+        let exam = existing_override(workspace, key)
+            .and_then(|row| row.get("exam"))
+            .filter(|exam| exam.is_object())
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        row.insert("exam".into(), exam);
+    }
     Ok(Some(Value::Object(row)))
 }
 
@@ -346,6 +383,14 @@ fn unmarked(row: Map<String, Value>) -> Option<Value> {
 fn session_override_base(workspace: &Value, key: &str) -> Map<String, Value> {
     let mut row = Map::new();
     if let Some(existing) = existing_override(workspace, key).and_then(Value::as_object) {
+        // Before exams kept their own fields, the exam form wrote its date,
+        // time and room onto the session itself. On a marked session with no
+        // `exam` yet those fields are the exam's: they are left behind here,
+        // and the exam form writes them anew.
+        let legacy_exam = matches!(
+            existing.get("mark").and_then(Value::as_str),
+            Some("exam" | "quiz")
+        ) && !existing.contains_key("exam");
         for field in [
             "courseId",
             "date",
@@ -356,6 +401,9 @@ fn session_override_base(workspace: &Value, key: &str) -> Map<String, Value> {
             "title",
             "hidden",
         ] {
+            if legacy_exam && EXAM_SCHEDULE_FIELDS.contains(&field) {
+                continue;
+            }
             if let Some(value) = existing.get(field).filter(|value| !value.is_null()) {
                 row.insert(field.into(), value.clone());
             }
@@ -912,7 +960,8 @@ fn apply_override(
     if let Some(date) = filled("date") {
         view.date = date.into();
     }
-    let timed = if let (Some(start), Some(end)) = (clock_value("startTime"), clock_value("endTime")) {
+    let timed = if let (Some(start), Some(end)) = (clock_value("startTime"), clock_value("endTime"))
+    {
         view.start_time = Some(start);
         view.end_time = Some(end);
         view.periods = None;

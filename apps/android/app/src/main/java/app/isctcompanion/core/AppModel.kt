@@ -11,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import app.isctcompanion.widgets.WidgetStorage
 import androidx.compose.runtime.getValue
@@ -33,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** The shell's one owner of the Core session. It renders Core read models,
@@ -53,8 +55,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         private set
     val notices = app.isctcompanion.design.AppNotices()
     var announcements: AnnouncementsView? by mutableStateOf(null)
-        private set
-    var announcementsReady by mutableStateOf(false)
         private set
     var today: TodayView? by mutableStateOf(null)
         private set
@@ -94,7 +94,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** One source in Core's sync snapshot (`lms`, `kyomu`, `references`, `catalog`). */
     fun syncSource(source: String): SourceView? = syncSnapshot?.sources?.firstOrNull { it.source == source }
 
-    /** Undo for the last hide, built from the intent Core committed. */
+    /** Undo for the last change that offers one (a hide, a lesson change). */
     var undo: UndoAction? by mutableStateOf(null)
         private set
     /** One "needs you" banner (sync feedback level 3). */
@@ -205,6 +205,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
             initialNetwork = SyncNetwork.UNKNOWN, startSuspended = !inFront, cloudProviders = listOf(CloudProvider.GOOGLE_DRIVE),
             authorizedCloudProviders = emptyList(),
+            // The name the person gave the phone in Settings › About phone.
+            deviceName = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME),
         )
         val session = Session.open(
             config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,
@@ -243,7 +245,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             scheduleRefresh(force = true)
             scope.launch { checkForUpdate() }
         } else {
-            announcementsReady = false
             deadlineJob?.cancel()
             deadlineJob = null
             hint(Hint.Background)
@@ -430,7 +431,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         val session = session ?: return null
         contentRevision += 1
         if (force) {
-            announcementsReady = false
             answers.clear()
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
@@ -474,7 +474,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             }
         }
         dashboardHashes = result.hashes.take(result.values.size)
-        announcementsReady = true
         (overview?.values?.firstOrNull() as? WorkspaceQueryResult.WorkspaceOverview)?.v1?.let { view ->
             colors = view.colors
             currentTerm = view.currentTerm
@@ -565,6 +564,12 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** A course's LMS content lesson by lesson. */
     suspend fun courseContent(id: String): CourseContent? =
         (answer(WorkspaceQuery.CourseContent(id, Format.timestamp(Instant.now())), "courseContent/$id") as? WorkspaceQueryResult.CourseContent)?.v1
+
+    /** The class-days editor's preview: the course's class days as `draft`
+     * would leave them, numbered, without writing (Core's `ClassDays`). With
+     * `edit`, Core makes that change first and the view carries the next draft. */
+    suspend fun classDays(courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = null): ClassDaysView? =
+        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(Instant.now()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
 
     /** One assignment with its LMS text and files, for the in-app page. */
     suspend fun assignmentDetail(id: String): AssignmentDetail? =
@@ -683,26 +688,37 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (result as? OperationResult.Schedule)?.snapshot
     }
 
-    suspend fun answerAnnouncement(id: String) {
-        commit(WorkspaceIntent.AnswerAnnouncement(id))
+    /** Closes a closable alert on this device; Core keeps it closed. */
+    suspend fun dismissAnnouncement(id: String) {
+        commit(WorkspaceIntent.DismissAnnouncement(id))
     }
 
     // Intents
 
+    // Every status change offers Undo, which commits the opposite change.
     suspend fun setHidden(item: DeadlineItem, hidden: Boolean) {
-        if (mark(item.assignmentId, hidden = hidden, pinned = null) && hidden) {
-            undo = UndoAction(item.title, item.assignmentId)
+        if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
+            undo = UndoAction(
+                t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
+                WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
+            )
         }
     }
 
     suspend fun setPinned(item: DeadlineItem, pinned: Boolean) {
-        mark(item.assignmentId, hidden = null, pinned = pinned)
+        if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
+            undo = UndoAction(
+                t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
+                WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
+            )
+        }
     }
 
-    suspend fun undoHide(operation: UndoAction) {
+    /** Undo: commits the intent that puts back what the change replaced. */
+    suspend fun applyUndo(operation: UndoAction) {
         if (undo != operation) return
         undo = null
-        mark(operation.assignmentId, hidden = false, pinned = null)
+        commit(operation.intent)
     }
 
     fun dismissUndo(operation: UndoAction) {
@@ -731,15 +747,67 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * `class` (a plain class; Core clears the mark when that is the default).
      * The commit names `calendar`, which re-queries the week. */
     fun markSession(key: String, mark: String): Job = scope.launch {
-        // Marks commit one at a time, in the order they were tapped.
-        sessionMarks.withLock { commit(WorkspaceIntent.MarkSession(key, mark)) }
+        // Marks commit one at a time, in the order they were tapped. Undo
+        // puts back the record exactly as Core found it.
+        sessionMarks.withLock {
+            if (commit(WorkspaceIntent.MarkSession(key, mark))) {
+                undo = UndoAction(t(sessionMarkedText(mark)), WorkspaceIntent.UndoMarkSession(key))
+            }
+        }
     }
 
-    /** Records `sectionId` as the lesson of the class at `occurrence` (Core's
-     * `CourseContent.classAt`), as a double click on the desktop rail does.
-     * `false` when Core did not take it. */
-    suspend fun recordLesson(courseId: String, occurrence: String, sectionId: ULong): Boolean =
-        commit(WorkspaceIntent.RecordLesson(courseId, occurrence, sectionId))
+    private fun sessionMarkedText(mark: String) = when (mark) {
+        "exam" -> "app.markedExam"
+        "quiz" -> "app.markedQuiz"
+        "cancelled" -> "app.markedCancelled"
+        else -> "app.markedClass"
+    }
+
+    /** Commits a change to which lesson a course's classes are
+     * (`RecordLesson`, `RemoveLessonMark`, `SetLessonMarks`) and offers Undo
+     * with `text`, which commits `undoIntent`. `false` when Core did not
+     * take it. */
+    suspend fun editLessons(intent: WorkspaceIntent, text: String, undoIntent: WorkspaceIntent): Boolean {
+        if (!commit(intent)) return false
+        undo = UndoAction(text, undoIntent)
+        return true
+    }
+
+    /** What a search inside the course finds (Core's `CourseSearch`). Asked
+     * fresh each time: an answer held under the course alone would be
+     * another query's. */
+    suspend fun courseSearch(id: String, query: String): CourseSearch? {
+        val session = session ?: return null
+        val value = scheduleSnapshot(session, WorkspaceQuery.CourseSearch(id, query))?.values?.firstOrNull()
+        return (value as? WorkspaceQueryResult.CourseSearch)?.v1
+    }
+
+    /** What a new weekly event starts as (Core's `NewEventDraft`): the
+     * weekday and quarter of [day], at [periods] when a cell chose them,
+     * else 5–6限. */
+    /** Whether a weekly event's form can be saved, as saving judges it
+     * (Core's `EventCheck`). */
+    suspend fun eventCheck(title: String, days: List<Int>, startTime: String, endTime: String): EventCheck? =
+        (query(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)) as? WorkspaceQueryResult.EventCheck)?.v1
+
+    suspend fun newEventDraft(day: LocalDate, periods: ByteArray? = null): NewEventDraft? {
+        val session = session ?: return null
+        val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)
+        return (scheduleSnapshot(session, query)?.values?.firstOrNull() as? WorkspaceQueryResult.NewEventDraft)?.v1
+    }
+
+    /** Adds a weekly event to [termId] (`WorkspaceIntent.SaveEvent`), as the
+     * desktop's event editor does; Core gives it a colour. `false` when Core
+     * did not take it. */
+    suspend fun addEvent(termId: String, title: String, room: String, days: List<Int>, startTime: String, endTime: String): Boolean {
+        val draft = JSONObject()
+            .put("title", title)
+            .put("room", room)
+            .put("days", JSONArray(days))
+            .put("startTime", startTime)
+            .put("endTime", endTime)
+        return commit(WorkspaceIntent.SaveEvent(draft.toString(), termId, null))
+    }
 
     /** Commits one intent, then re-reads. A conflict (another device changed
      * the row the form showed) only re-reads, so the person can retry. */
@@ -829,7 +897,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         /** An account's site paused for maintenance (LMS for Science Tokyo,
          * 教務Web for Tokyo Tech), until when, with the school's notice. */
         fun maintenanceText(profile: SchoolAuthProfile, maintenance: SchoolMaintenance): String {
-            val source = if (profile == SchoolAuthProfile.SCIENCE) "LMS" else "教務Web"
+            val source = t(if (profile == SchoolAuthProfile.SCIENCE) "syncStatus.source.lms" else "syncStatus.source.kyomu")
             val line = if (Format.date(maintenance.until) != null) {
                 t("schoolSession.maintenance.until", "site" to source, "time" to Format.due(maintenance.until))
             } else {
@@ -876,7 +944,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 }
 
-data class UndoAction(val title: String, val assignmentId: String, val id: java.util.UUID = java.util.UUID.randomUUID())
+/** A change the snackbar offers to undo: what it says, and the intent that
+ * puts back what the change replaced. */
+data class UndoAction(val text: String, val intent: WorkspaceIntent, val id: java.util.UUID = java.util.UUID.randomUUID())
 
 /** What opening Core's campus map page answered. */
 sealed interface CampusMapOpening {

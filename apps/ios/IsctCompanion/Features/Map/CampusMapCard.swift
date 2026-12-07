@@ -126,8 +126,7 @@ struct CampusMapCardView: View {
         Label(title, systemImage: systemImage)
             .font(.subheadline.weight(.semibold))
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, Theme.space6)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity)
     }
 
     /// Each entrance lights on the map, on its floor, in this same card;

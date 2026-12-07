@@ -1,6 +1,6 @@
 use crate::locale::Localized;
-use adpt_isct::lms::ForumPost;
 use crate::schedule::ClassGroup;
+use adpt_isct::lms::ForumPost;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -90,6 +90,8 @@ contract!(CourseOverrides {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
+    /// Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
 });
 
 contract!(Course {
@@ -358,6 +360,16 @@ contract!(ScheduleOverride {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\""))] pub mark: Option<String>,
     /// On an exam correction: the published facts it was made against.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub base: Option<ExamBase>,
+    /// On a session marked as an exam or quiz: where and when the exam
+    /// takes place, kept apart from the class's own corrections above so
+    /// removing the mark leaves the class as it was.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub exam: Option<SessionExam>,
+});
+contract!(SessionExam {
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub date: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub start_time: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub end_time: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub room: Option<String>,
 });
 // The published exam a correction was made against: its schedule then, to
 // tell a later timetable change apart, and who the exam is, to follow it
@@ -439,6 +451,7 @@ contract!(CourseOverride {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
 });
 
 contract!(AgentAccess {
@@ -518,6 +531,9 @@ contract!(Settings {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub customization: Option<Customization>,
     /// When the user acknowledged the one-time notice on data accuracy.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub data_notice_acknowledged_at: Option<String>,
+    /// Whether this desktop has said once, on closing its window, that the
+    /// app keeps running in the tray or the Dock.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub background_notice_shown: Option<bool>,
 });
 contract!(GradePathEntry { pub grade: String, pub academic_year: i32, });
 contract!(QuarterStarts {
@@ -647,6 +663,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ClassSession::decl(cfg),
         ClassSchedule::decl(cfg),
         ScheduleOverride::decl(cfg),
+        SessionExam::decl(cfg),
         ExamBase::decl(cfg),
         Subscription::decl(cfg),
         ScheduledTask::decl(cfg),

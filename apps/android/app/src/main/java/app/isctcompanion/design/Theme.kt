@@ -177,29 +177,30 @@ fun IsctTheme(themeId: String = "warm", content: @Composable () -> Unit) {
         val (lightNeutrals, darkNeutrals) = IsctThemes[themeId] ?: IsctThemes.getValue("warm")
         if (darkMode) dark.with(darkNeutrals) else light.with(lightNeutrals)
     }
-    val scheme = if (darkMode) {
-        darkColorScheme(
-            primary = palette.accent, background = palette.bg, surface = palette.surface,
-            onBackground = palette.ink, onSurface = palette.ink, error = palette.danger,
-            // Navigation bar, chips and switches take the campus tint, not Material's purple.
-            secondaryContainer = palette.accentSoft, onSecondaryContainer = palette.accent,
-            inversePrimary = palette.accentSoft,
-            surfaceContainer = palette.surface, surfaceContainerLow = palette.surface,
-            surfaceContainerHigh = palette.surface2, surfaceContainerHighest = palette.surface2,
-            onSurfaceVariant = palette.muted, outline = palette.line, outlineVariant = palette.line,
-        )
-    } else {
-        lightColorScheme(
-            primary = palette.accent, background = palette.bg, surface = palette.surface,
-            onBackground = palette.ink, onSurface = palette.ink, error = palette.danger,
-            // Navigation bar, chips and switches take the campus tint, not Material's purple.
-            secondaryContainer = palette.accentSoft, onSecondaryContainer = palette.accent,
-            inversePrimary = palette.accentSoft,
-            surfaceContainer = palette.surface, surfaceContainerLow = palette.surface,
-            surfaceContainerHigh = palette.surface2, surfaceContainerHighest = palette.surface2,
-            onSurfaceVariant = palette.muted, outline = palette.line, outlineVariant = palette.line,
-        )
-    }
+    // Every role Material reads is mapped from the palette: one left out keeps
+    // Material's purple default (dark onPrimary #381E72 on a filled button).
+    val scheme = (if (darkMode) darkColorScheme() else lightColorScheme()).copy(
+        primary = palette.accent, onPrimary = palette.accentInk,
+        primaryContainer = palette.accentSoft, onPrimaryContainer = palette.accent,
+        // Navigation bar, chips and switches take the campus tint, not Material's purple.
+        secondary = palette.accent, onSecondary = palette.accentInk,
+        secondaryContainer = palette.accentSoft, onSecondaryContainer = palette.accent,
+        tertiary = palette.accent, onTertiary = palette.accentInk,
+        tertiaryContainer = palette.accentSoft, onTertiaryContainer = palette.accent,
+        background = palette.bg, onBackground = palette.ink,
+        surface = palette.surface, onSurface = palette.ink,
+        surfaceVariant = palette.surface2, onSurfaceVariant = palette.muted,
+        surfaceTint = palette.accent,
+        inverseSurface = palette.ink, inverseOnSurface = palette.surface, inversePrimary = palette.accentSoft,
+        // The danger fill takes the surface as its text, as `ActionButton(danger = true)` does.
+        error = palette.danger, onError = palette.surface,
+        errorContainer = palette.dangerSoft, onErrorContainer = palette.danger,
+        outline = palette.line, outlineVariant = palette.line,
+        surfaceBright = palette.surface2, surfaceDim = palette.bg,
+        surfaceContainerLowest = palette.surface,
+        surfaceContainer = palette.surface, surfaceContainerLow = palette.surface,
+        surfaceContainerHigh = palette.surface2, surfaceContainerHighest = palette.surface2,
+    )
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

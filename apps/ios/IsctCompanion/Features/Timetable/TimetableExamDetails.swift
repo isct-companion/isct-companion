@@ -30,25 +30,28 @@ struct TimetableExamDetails: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text(selection.block.title).font(.headline)
-                    Text("\(Format.dayTitle(selection.block.date)) · \(selection.time)")
-                        .monospacedDigit()
-                    if !selection.block.room.isEmpty {
-                        LabeledContent(t("common.room")) {
-                            Text(selection.block.room).multilineTextAlignment(.trailing)
+                Group {
+                    Section {
+                        Text(selection.block.title).font(.headline)
+                        Text("\(Format.dayTitle(selection.block.date)) · \(selection.time)")
+                            .monospacedDigit()
+                        if !selection.block.room.isEmpty {
+                            LabeledContent(t("common.room")) {
+                                Text(selection.block.room).multilineTextAlignment(.trailing)
+                            }
+                        }
+                        if let note = selection.roomNote {
+                            Text(note).foregroundStyle(Theme.warn)
+                        }
+                        if let note = selection.sourceNote {
+                            Text(note).foregroundStyle(Theme.warn)
                         }
                     }
-                    if let note = selection.roomNote {
-                        Text(note).foregroundStyle(Theme.warn)
-                    }
-                    if let note = selection.sourceNote {
-                        Text(note).foregroundStyle(Theme.warn)
+                    if let id = selection.block.courseId {
+                        Button(t("common.openCourse")) { openCourse(id) }
                     }
                 }
-                if let id = selection.block.courseId {
-                    Button(t("common.openCourse")) { openCourse(id) }
-                }
+                .themedRows()
             }
             .themedList()
             .navigationTitle(selection.kind)
@@ -59,5 +62,6 @@ struct TimetableExamDetails: View {
                 }
             }
         }
+        .appNoticeFlow()
     }
 }

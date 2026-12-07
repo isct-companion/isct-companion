@@ -244,9 +244,9 @@ internal fun Block(
 }
 
 /** 試験 above an exam block's title, solid in the course colour; a quiz's
- * 小テスト is outlined. */
+ * 小テスト is outlined. Also a class day's (`ClassDayChip`). */
 @Composable
-private fun ExamTag(quiz: Boolean, tint: Color) {
+internal fun ExamTag(quiz: Boolean, tint: Color) {
     if (quiz) {
         Tag(t("common.quiz"), color = tint, variant = TagVariant.Outline, ink = courseMix(tint, Theme.tintInk, Theme.colors.ink))
     } else {
@@ -258,8 +258,9 @@ private fun ExamTag(quiz: Boolean, tint: Color) {
 internal fun firstRoom(room: String): String =
     room.split(',', '、', '，').firstOrNull()?.trim() ?: room
 
-/** Diagonal stripes over a class that does not take place. */
-private fun Modifier.stripes(color: Color): Modifier = drawBehind {
+/** Diagonal stripes over a class that does not take place, in the
+ * timetable and on a class day (`ClassDayChip`). */
+internal fun Modifier.stripes(color: Color): Modifier = drawBehind {
     val step = 8.dp.toPx()
     var x = -size.height
     while (x < size.width) {

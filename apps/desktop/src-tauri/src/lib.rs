@@ -344,6 +344,8 @@ pub fn run() {
             commands::platform::application_logs,
             commands::platform::export_application_logs,
             commands::platform::open_feedback_form,
+            commands::platform::open_project_link,
+            commands::platform::device_description,
             commands::platform::copy_application_logs,
             commands::platform::application_error,
             lms_files::course_storage_info,
@@ -424,6 +426,7 @@ pub fn run() {
             commands::cloud::clear_cloud_credential_sync_password,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
+            commands::read_models::prepare_finder,
             commands::workspace::mutate_workspace,
             commands::workspace::run_scheduled_task,
             commands::reset::reset_caches,
@@ -539,6 +542,12 @@ pub fn run() {
                 let window = window
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true);
+                // Windows has no overlay title bar in Tauri, so the window
+                // drops its frame and the page draws the same top row with
+                // its own caption buttons (app/WindowControls.tsx). The
+                // frameless window keeps its resize edges and shadow.
+                #[cfg(target_os = "windows")]
+                let window = window.decorations(false).shadow(true);
                 window
                     .title("IsctCompanion")
                     .inner_size(1280.0, 820.0)

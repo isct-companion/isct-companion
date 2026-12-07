@@ -264,15 +264,7 @@ pub(crate) fn assignment_detail(
 ) -> Option<AssignmentDetail> {
     let assignment = super::visible_by_id(workspace, "assignments", assignment_id)?;
     let course_id = text(assignment, "courseId").unwrap_or_default();
-    let cmid = assignment.get("lmsCmid").and_then(Value::as_u64);
-    let source = cmid.and_then(|cmid| {
-        array(workspace, "materials")
-            .iter()
-            .find(|row| visible(row) && row.get("cmid").and_then(Value::as_u64) == Some(cmid))
-    });
-    let raw = source
-        .and_then(|row| text(row, "bodyHtml"))
-        .unwrap_or_default();
+    let raw = assignment_source_html(workspace, assignment);
     let owned = |key: &str| text(assignment, key).map(str::to_owned);
     let state = assignment_state(assignment, now);
     let html =
@@ -300,6 +292,20 @@ pub(crate) fn assignment_detail(
         original_body_html: html.original,
         details: text(assignment, "details").unwrap_or_default().into(),
     })
+}
+
+/// The LMS text of an assignment: the module row with the same cmid.
+pub(super) fn assignment_source_html<'a>(workspace: &'a Value, assignment: &Value) -> &'a str {
+    assignment
+        .get("lmsCmid")
+        .and_then(Value::as_u64)
+        .and_then(|cmid| {
+            array(workspace, "materials")
+                .iter()
+                .find(|row| visible(row) && row.get("cmid").and_then(Value::as_u64) == Some(cmid))
+        })
+        .and_then(|row| text(row, "bodyHtml"))
+        .unwrap_or_default()
 }
 
 /// LMS files the description links (`pluginfile.php`), once each, named by

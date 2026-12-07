@@ -3,13 +3,13 @@ import { t } from "../../i18n";
 import { errorText } from "../../lib/error-text";
 
 type Action = { label: string; run: () => void };
-const show = (message: string, action?: Action) =>
-  notifications.show({ id: "workspace-notice", message, action });
+const show = (message: string, action?: Action, tone?: "error") =>
+  notifications.show({ id: "workspace-notice", message, action, tone });
 
 let undoOperation = 0;
 
 export const notify = {
-  info: show,
+  info: (message: string, action?: Action) => show(message, action),
   undoable: (message: string, undo: () => void) =>
     notifications.show({
       id: `undo-${++undoOperation}`,
@@ -19,6 +19,10 @@ export const notify = {
     }),
   error: (error: unknown, retry?: () => void) => {
     const message = errorText(error) ?? t("common.unknownError");
-    show(message, retry && { label: t("app.retrySaving"), run: retry });
+    show(
+      message,
+      retry && { label: t("app.retrySaving"), run: retry },
+      "error",
+    );
   },
 };

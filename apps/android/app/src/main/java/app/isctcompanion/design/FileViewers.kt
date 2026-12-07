@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
@@ -269,6 +268,7 @@ fun PdfReader(file: File, fallback: @Composable () -> Unit) {
 @Composable
 private fun PdfPassword(wrong: Boolean, open: (String) -> Unit) {
     var typed by remember { mutableStateOf("") }
+    val reveal = rememberSecretReveal()
     Column(
         Modifier.fillMaxSize().padding(Theme.gutter),
         verticalArrangement = Arrangement.spacedBy(Theme.space6, Alignment.CenterVertically),
@@ -283,7 +283,8 @@ private fun PdfPassword(wrong: Boolean, open: (String) -> Unit) {
             typed, { typed = it },
             singleLine = true,
             label = { Text(t("lms.pdfPassword")) },
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = reveal.transformation,
+            trailingIcon = { reveal.Toggle() },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { if (typed.isNotEmpty()) open(typed) }),
         )

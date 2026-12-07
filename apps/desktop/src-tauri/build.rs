@@ -87,14 +87,15 @@ fn build_widget_bridge() {
 fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
     use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
-    let platform_fields = match os {
-        "macos" => [
+    let platform_fields: &[(&str, &str)] = match os {
+        "macos" => &[
             ("keep", "window.close.keepInDock"),
-            ("cancel", "common.cancel"),
+            ("background", "window.background.dock"),
         ],
-        "windows" => [
+        "windows" => &[
             ("keep", "window.close.minimizeToTray"),
             ("tray_show", "tray.show"),
+            ("background", "window.background.tray"),
         ],
         _ => return Ok(()),
     };
@@ -102,6 +103,7 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
         ("title", "window.close.prompt.title"),
         ("message", "window.close.prompt.message"),
         ("quit", "common.quit"),
+        ("cancel", "common.cancel"),
         ("remember", "window.close.prompt.remember"),
     ];
     let mut source = String::new();
@@ -116,7 +118,7 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
         }
         writeln!(source, "static {name}: NativeText = NativeText {{")?;
         writeln!(source, "    window: WindowText {{")?;
-        for (field, key) in fields.into_iter().chain(platform_fields) {
+        for &(field, key) in fields.iter().chain(platform_fields) {
             let value = catalog
                 .get(key)
                 .ok_or_else(|| format!("{language}: missing {key}"))?;

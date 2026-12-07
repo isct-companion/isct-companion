@@ -12,6 +12,12 @@ struct AssignmentScreen: View {
     let assignmentId: String
     @Environment(AppModel.self) private var model
     @State private var assignment: AssignmentDetail?
+    /// Core had no assignment for this id.
+    @State private var missing = false
+    /// Its title above has scrolled away; the bar shows it then.
+    @State private var titleAway = false
+    /// Bumped by every pin or hide from the menu, for its tap.
+    @State private var acted = 0
 
     var body: some View {
         ScrollView {
@@ -26,8 +32,14 @@ struct AssignmentScreen: View {
                     Text(assignment.title)
                         .font(.title.bold())
                         .foregroundStyle(Theme.ink)
+                        .titleScrolledAway($titleAway)
                     AssignmentBody(assignment: assignment)
                     if assignment.handInAvailability == .prepareDraft { HandInCard(assignment: assignment) }
+                } else if missing {
+                    ContentUnavailableView(t("courses.notFound"), systemImage: "doc.questionmark")
+                } else {
+                    // Shaped like what is coming, while Core reads it.
+                    SkeletonRows(rows: 3)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -35,13 +47,14 @@ struct AssignmentScreen: View {
             .padding(.bottom, Theme.space10)
         }
         .background(Theme.bg)
+        .navigationTitle(titleAway ? assignment?.title ?? "" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
             if let item = model.board?.record.item(assignmentId) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        AssignmentMarkButtons(item: item, hidden: item.hidden)
+                        AssignmentMarkButtons(item: item, hidden: item.hidden) { acted += 1 }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -49,9 +62,14 @@ struct AssignmentScreen: View {
                 }
             }
         }
+        // The same tap a list row's pin and hide answer with.
+        .sensoryFeedback(.impact(weight: .light), trigger: acted)
         .task(id: "\(assignmentId)-\(model.contentRevision)") {
             let loaded = await model.assignmentDetail(assignmentId)
-            guard !Task.isCancelled, let loaded else { return }
+            guard !Task.isCancelled else { return }
+            // A later read that fails keeps what is shown.
+            missing = loaded == nil && assignment == nil
+            guard let loaded else { return }
             // The text is ready before the page shows it, outside any view update.
             HTMLCache.warm([loaded.bodyHtml])
             assignment = loaded
@@ -98,7 +116,7 @@ struct AssignmentCard: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(16)
+        .padding(Theme.space8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
     }
@@ -142,7 +160,6 @@ struct AssignmentBody: View {
                     Label(t(assignment.handInAvailability == .openLms ? "common.openInLMS" : "common.submitInLMS"), systemImage: "arrow.up.forward.square")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, Theme.space6)
                 }
                 .buttonStyle(CapsuleButtonStyle())
             }

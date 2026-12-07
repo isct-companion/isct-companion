@@ -1,12 +1,15 @@
-import { Badge } from "../../components/ui";
 import { t } from "../../i18n";
-import { UiButton, UiTextarea } from "../../components/ui";
+import { Switch, UiTextarea } from "../../components/ui";
 import { desktopBridge } from "../../platform/native";
-import { customizationNames, type CustomizationSite } from "../../lib/school-sites";
+import {
+  customizationNames,
+  type CustomizationSite,
+} from "../../lib/school-sites";
 import type { Workspace } from "../../lib/model";
-import { SettingsHeader } from "../../components/forms";
+import { SettingsGroup, SettingsHeader } from "../../components/forms";
 
-/** Per-site CSS/JS injected into the school web view (styling only). */
+/** Experimental features (slotledger `hwaekz`), each off until the person
+ * turns it on: for now, per-site CSS/JS injected into the school web view. */
 export function ExtensionsSettings({
   data,
   update,
@@ -18,78 +21,77 @@ export function ExtensionsSettings({
   return (
     <>
       <SettingsHeader
-        title="settings.extensions.siteStylesScripts"
-        description="settings.extensions.yourOwnCSSAndJavaScript"
+        title="settings.experimental.title"
+        description="settings.experimental.description"
       />
-      <div className="extensionList" data-setting="sites">
-        {(Object.keys(custom.sites) as CustomizationSite[]).map((site) => {
-          const enabled = data.settings.siteConsents?.[site] ?? false;
-          return (
-            <details className="siteEditor" key={site}>
-              <summary>
-                <b>{t(customizationNames[site])}</b>
-                <Badge variant="light" color={enabled ? "green" : "gray"}>
-                  {t(enabled ? "settings.extensions.on" : "settings.main.off")}
-                </Badge>
-                <UiButton
-                  className="button small"
-                  disabled={!desktopBridge}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    update((draft) => {
-                      draft.settings.siteConsents ??= {
-                        portal: false,
-                        lms: false,
-                        syllabus: false,
-                      };
-                      draft.settings.siteConsents[site] = !enabled;
-                      return draft;
-                    });
-                  }}
-                >
-                  {t(
-                    enabled
-                      ? "settings.extensions.disable"
-                      : "settings.extensions.enable",
-                  )}
-                </UiButton>
-              </summary>
-              <div className="siteEditorBody">
-                <label>
-                  CSS
-                  <UiTextarea
-                    aria-label={`${site} CSS`}
-                    spellCheck={false}
-                    value={custom.sites[site].css}
-                    onChange={(event) =>
-                      update((d) => {
-                        d.settings.customization!.sites[site].css =
-                          event.target.value;
-                        return d;
+      <SettingsGroup
+        title="settings.extensions.siteStylesScripts"
+        description={t("settings.extensions.yourOwnCSSAndJavaScript")}
+      >
+        <div className="extensionList" data-setting="sites">
+          {(Object.keys(custom.sites) as CustomizationSite[]).map((site) => {
+            const enabled = data.settings.siteConsents?.[site] ?? false;
+            return (
+              <details className="siteEditor" key={site}>
+                <summary>
+                  <b>{t(customizationNames[site])}</b>
+                  {/* An interactive control inside <summary> does not fold the
+                    row, so the switch needs no preventDefault (which would
+                    also cancel Radix's own toggle). */}
+                  <Switch
+                    aria-label={t(customizationNames[site])}
+                    disabled={!desktopBridge}
+                    checked={enabled}
+                    onCheckedChange={(next) =>
+                      update((draft) => {
+                        draft.settings.siteConsents ??= {
+                          portal: false,
+                          lms: false,
+                          syllabus: false,
+                        };
+                        draft.settings.siteConsents[site] = next;
+                        return draft;
                       })
                     }
                   />
-                </label>
-                <label>
-                  JavaScript
-                  <UiTextarea
-                    aria-label={`${site} JavaScript`}
-                    spellCheck={false}
-                    value={custom.sites[site].js}
-                    onChange={(event) =>
-                      update((d) => {
-                        d.settings.customization!.sites[site].js =
-                          event.target.value;
-                        return d;
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            </details>
-          );
-        })}
-      </div>
+                </summary>
+                <div className="siteEditorBody">
+                  <label>
+                    CSS
+                    <UiTextarea
+                      aria-label={`${site} CSS`}
+                      spellCheck={false}
+                      value={custom.sites[site].css}
+                      onChange={(event) =>
+                        update((d) => {
+                          d.settings.customization!.sites[site].css =
+                            event.target.value;
+                          return d;
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    JavaScript
+                    <UiTextarea
+                      aria-label={`${site} JavaScript`}
+                      spellCheck={false}
+                      value={custom.sites[site].js}
+                      onChange={(event) =>
+                        update((d) => {
+                          d.settings.customization!.sites[site].js =
+                            event.target.value;
+                          return d;
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      </SettingsGroup>
     </>
   );
 }

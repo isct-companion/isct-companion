@@ -38,6 +38,7 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.SharedInbox
 import app.isctcompanion.design.DeadlineRow
+import app.isctcompanion.features.assignments.upcomingGroups
 import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
@@ -99,12 +100,11 @@ internal fun InboxSheet() {
         }
         val groups = model.board?.handIn
         val sections = groups?.let {
-            listOf(
-                t("common.pinned") to it.pinned,
-                t("common.thisWeek") to it.dueThisWeek,
-                t("assignments.nextWeekAndLater") to it.later,
-                t("common.noDeadline") to it.undated,
-                t("common.past") to it.pastRecent,
+            (
+                listOf(t("common.pinned") to it.pinned) + it.upcomingGroups() + listOf(
+                    t("common.noDeadline") to it.undated,
+                    t("common.past") to it.pastRecent,
+                )
             ).filter { (_, rows) -> rows.isNotEmpty() }
         }
         LazyColumn {

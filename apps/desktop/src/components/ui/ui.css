@@ -8,9 +8,6 @@ textarea {
 button {
   cursor: default;
 }
-button:disabled {
-  cursor: default;
-}
 /* Interaction states. A control's own hover rule sets its colour; pressing
    adds one ink layer over whatever it shows (darker in light, lighter in
    dark), drawn as an inset shadow so it never replaces a background. Text
@@ -50,13 +47,13 @@ button:disabled {
   justify-content: center;
   gap: var(--space-3);
   flex-shrink: 0;
-  min-height: 30px;
+  min-height: var(--workspace-control-height);
   padding: 0 var(--space-6);
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 0.75rem;
+  font-size: calc(var(--type-block-size) * var(--text));
   font-weight: 600;
   line-height: 1;
   text-decoration: none;
@@ -84,6 +81,22 @@ button:disabled {
 .uiButton[data-variant="subtle"]:not(:disabled):hover {
   background: var(--accent-soft);
 }
+/* A trigger whose menu or popover is open keeps its hover tint. */
+.uiButton:is([data-variant="default"], [data-variant="light"])[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--accent-soft));
+}
+.uiButton[data-variant="subtle"][aria-expanded="true"] {
+  background: var(--accent-soft);
+}
+.uiDisclosureChevron {
+  transition: transform var(--motion-duration-fast) var(--motion-easing-standard);
+}
+[aria-expanded="true"] > .uiDisclosureChevron {
+  transform: rotate(180deg);
+}
+.uiPopover:focus {
+  outline: none;
+}
 .uiButton[data-color="red"] {
   --accent: var(--danger);
   --accent-soft: var(--danger-soft);
@@ -99,7 +112,7 @@ button:disabled {
 }
 .uiButton[data-size^="compact"] {
   min-height: 22px;
-  padding: 0 7px;
+  padding: 0 var(--space-3);
 }
 .uiButton[data-size="compact-xs"] {
   font-size: calc(var(--type-note-size) * var(--text));
@@ -150,7 +163,6 @@ button:disabled {
   width: 28px;
   height: 28px;
   min-height: 28px;
-  font-size: 22px;
   color: var(--muted);
 }
 .uiGroup {
@@ -172,14 +184,14 @@ button:disabled {
   border-radius: var(--radius-surface);
 }
 .uiText {
-  font-size: 1rem;
+  font-size: calc(var(--type-row-size) * var(--text));
   line-height: 1.55;
 }
 .uiText[data-size="xs"] {
-  font-size: 0.75rem;
+  font-size: calc(var(--type-block-size) * var(--text));
 }
 .uiText[data-size="sm"] {
-  font-size: 0.875rem;
+  font-size: calc(var(--type-note-size) * var(--text));
 }
 [data-color="dimmed"] {
   color: var(--muted);
@@ -258,6 +270,46 @@ button.uiTag:not(:disabled):hover {
   border-radius: var(--radius-surface);
   font-size: calc(var(--type-row-size) * var(--text));
 }
+.uiAlert[data-role] {
+  --alert: var(--accent);
+  background: var(--alert-soft, var(--accent-soft));
+  color: var(--ink);
+}
+.uiAlert[data-role="warn"] {
+  --alert: var(--warn);
+  --alert-soft: var(--warn-soft);
+}
+.uiAlert[data-role="danger"] {
+  --alert: var(--danger);
+  --alert-soft: var(--danger-soft);
+}
+/* Icon, content and the closing action on one row; the action sits at the
+   far right and the icon lines up with the title's first line. */
+.uiAlertLaidOut {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+.uiAlertIcon {
+  display: flex;
+  flex: none;
+  color: var(--alert, currentColor);
+  padding-top: var(--space-1);
+}
+.uiAlertContent {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.uiAlertTitle {
+  font-weight: var(--type-section-weight);
+}
+.uiAlertLaidOut > .uiClose {
+  flex: none;
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0 0;
+}
 .uiField,
 .uiInputWrapper {
   min-width: 0;
@@ -265,13 +317,13 @@ button.uiTag:not(:disabled):hover {
 .uiFieldLabel {
   display: block;
   margin-bottom: var(--space-2);
-  font-size: 0.875rem;
+  font-size: calc(var(--type-note-size) * var(--text));
   font-weight: 500;
   line-height: 1.55;
 }
 .uiFieldDescription,
 .uiFieldError {
-  font-size: 0.75rem;
+  font-size: calc(var(--type-block-size) * var(--text));
   line-height: 1.4;
   margin-bottom: var(--space-2);
   color: var(--muted);
@@ -293,12 +345,12 @@ button.uiTag:not(:disabled):hover {
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--ink);
-  font-size: 0.875rem;
+  font-size: calc(var(--type-note-size) * var(--text));
   line-height: normal;
 }
 .uiInput[data-size="xs"] {
   height: 30px;
-  font-size: 0.75rem;
+  font-size: calc(var(--type-block-size) * var(--text));
 }
 .uiInput:focus {
   border-color: var(--accent);
@@ -328,6 +380,15 @@ button.uiTag:not(:disabled):hover {
 textarea.uiInput {
   height: auto;
   padding: var(--space-4) var(--space-6);
+}
+/* SearchInput draws its own clear button; the engine's would be a second. */
+.uiInput[type="search"]::-webkit-search-cancel-button,
+.uiInput[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.uiSearchGlyph {
+  color: var(--muted);
 }
 .uiInputWrapper:has(.uiInputSection) > .uiInput {
   padding-right: 34px;
@@ -369,7 +430,7 @@ textarea.uiInput {
   height: 20px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: calc(var(--radius-control) / 2);
   background: var(--surface);
   color: var(--accent-ink);
 }
@@ -389,7 +450,7 @@ textarea.uiInput {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: white;
+  background: var(--accent-ink);
 }
 .uiSwitch {
   display: inline-flex;
@@ -398,7 +459,7 @@ textarea.uiInput {
   height: 20px;
   padding: var(--space-1);
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: 999px;
   background: var(--surface-3);
   flex-shrink: 0;
 }
@@ -416,10 +477,11 @@ textarea.uiInput {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: white;
-  box-shadow: 0 1px 2px #0003;
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 .uiSwitchThumb[data-state="checked"] {
+  background: var(--accent-ink);
   transform: translateX(18px);
 }
 .uiSegments {
@@ -441,7 +503,7 @@ textarea.uiInput {
 .uiSegment[data-state="on"] {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 3px #0002;
+  box-shadow: var(--shadow);
 }
 .uiSegment:not([data-state="on"], :disabled):hover {
   background: var(--state-hover);
@@ -485,6 +547,20 @@ textarea.uiInput {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The one tooltip (Tooltip): a short name or hint, never interactive. */
+.uiTooltip {
+  z-index: 420;
+  max-width: min(280px, calc(100vw - 24px));
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: calc(var(--type-note-size) * var(--text));
+  line-height: 1.4;
+  white-space: pre-line;
+  pointer-events: none;
 }
 .uiSelectDropdown,
 .uiMenu,
@@ -601,7 +677,7 @@ textarea.uiInput {
 .uiProgress {
   overflow: hidden;
   height: 8px;
-  border-radius: 100px;
+  border-radius: 999px;
   background: var(--surface-3);
 }
 .uiProgressIndicator {
@@ -618,13 +694,14 @@ textarea.uiInput {
   background: var(--ok);
 }
 .uiProgressIndicator[data-animated] {
+  --stripe: color-mix(in srgb, var(--accent-ink) 13%, transparent);
   background-image: linear-gradient(
     45deg,
-    #fff2 25%,
+    var(--stripe) 25%,
     transparent 25%,
     transparent 50%,
-    #fff2 50%,
-    #fff2 75%,
+    var(--stripe) 50%,
+    var(--stripe) 75%,
     transparent 75%
   );
   background-size: 24px 24px;
@@ -639,7 +716,7 @@ textarea.uiInput {
   gap: var(--space-3);
 }
 .uiPageGap {
-  padding: 0 7px;
+  padding: 0 var(--space-3);
 }
 .uiDialogOverlay {
   position: fixed;
@@ -674,8 +751,8 @@ textarea.uiInput {
 }
 .uiDialogTitle {
   margin: 0;
-  font-size: 16px;
-  font-weight: 400;
+  font-size: calc(var(--type-title-size) * var(--text));
+  font-weight: var(--type-section-weight);
   line-height: 1.55;
 }
 .uiDialogBody {
@@ -704,7 +781,7 @@ textarea.uiInput {
    window, gone after 4 s (app/notify.ts). */
 .appNotifications {
   position: fixed;
-  bottom: 16px;
+  bottom: var(--space-8);
   left: 50%;
   z-index: 500;
   margin: 0;
@@ -738,14 +815,17 @@ textarea.uiInput {
   font: inherit;
   font-weight: 600;
 }
-.uiToastClose {
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: 20px;
+.uiToast > .uiClose {
+  flex: none;
+  margin-left: calc(-1 * var(--space-3));
 }
+/* An error keeps the one toast shape, marked in the danger role. */
 .uiToast[data-color="red"] {
+  --accent: var(--danger);
+  --accent-soft: color-mix(in srgb, var(--danger) 12%, var(--danger-soft));
   border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .uiToast[data-swipe="move"] {
   transform: translateX(var(--radix-toast-swipe-move-x));
@@ -755,7 +835,8 @@ textarea.uiInput {
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .uiProgressIndicator {
+  .uiProgressIndicator,
+  .uiDisclosureChevron {
     transition: none;
     animation: none;
   }

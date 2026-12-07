@@ -55,6 +55,7 @@ impl Fixture {
                 start_suspended: false,
                 cloud_providers: providers.clone(),
                 authorized_cloud_providers: providers,
+                device_name: Some("Test device".into()),
             },
             Arc::new(Vault::default()),
             None,
@@ -641,6 +642,18 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             }),
         }],
         sources: vec![],
+        // A status with data in its state, and its times as text.
+        references: vec![core::ReferenceStatus {
+            kind: "calendar".into(),
+            year: Some(2026),
+            status: core::DataStatus {
+                state: core::DataState::Waiting {
+                    held: core::Held::Cellular,
+                },
+                checked_at: Some(retry),
+                changed_at: None,
+            },
+        }],
     };
     let payload = serde_json::to_value(&snapshot).unwrap();
     let decoded = crate::decode_sync_snapshot(crate::JsonValue(payload.clone())).unwrap();
@@ -668,6 +681,11 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
         decoded.runs[0].failure.as_ref().unwrap().detail.as_deref(),
         Some("grades: parse")
     );
+    assert!(matches!(
+        &decoded.references[0].status.state,
+        DataState::Waiting { held: Held::Cellular }
+    ));
+    assert_eq!(payload["references"][0]["status"]["state"]["kind"], "waiting");
     assert_eq!(serde_json::to_value(&decoded).unwrap(), payload);
 
     let hint = Hint::Open {
@@ -824,6 +842,7 @@ async fn callback_errors_keep_their_category_and_last_session_drop_releases_port
             start_suspended: false,
             cloud_providers: vec![],
             authorized_cloud_providers: vec![],
+            device_name: None,
         },
         vault.clone(),
         None,
@@ -906,6 +925,7 @@ async fn shutdown_reports_native_failure_and_rejects_retained_browser_callbacks(
         start_suspended: false,
         cloud_providers: vec![],
         authorized_cloud_providers: vec![],
+        device_name: None,
     };
     let session = Session::open(
         config,
@@ -980,9 +1000,6 @@ struct SharedRecord {
 }
 #[async_trait::async_trait]
 impl NativeCloud for SharedRecord {
-    fn device_name(&self) -> Option<String> {
-        Some("Test device".into())
-    }
     fn disconnect(&self, _: CloudProvider) -> Result<(), SdkError> {
         Ok(())
     }
@@ -1198,6 +1215,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
                 start_suspended: false,
                 cloud_providers: vec![CloudProvider::GoogleDrive, CloudProvider::Icloud],
                 authorized_cloud_providers: vec![],
+                device_name: None,
             },
             vault.clone(),
             None,

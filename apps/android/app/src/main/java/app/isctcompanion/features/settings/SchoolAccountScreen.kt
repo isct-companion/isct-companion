@@ -53,6 +53,7 @@ import app.isctcompanion.core.SchoolCredentials
 import app.isctcompanion.core.SchoolProfileSession
 import app.isctcompanion.core.SchoolSessionState
 import app.isctcompanion.core.SchoolSite
+import app.isctcompanion.design.NoticeFlow
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.SectionLabel
@@ -175,6 +176,9 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
     var entries by remember { mutableIntStateOf(0) }
     val busy = saving || retrying || removing
     val saved = summary?.saved == true
+    // Signed in, Connect only has something to do once an entry changed.
+    val changed = password.isNotEmpty() || otpSecret.isNotEmpty() || matrix.isNotEmpty() ||
+        username != summary?.username.orEmpty()
     val session = if (profile == SchoolAuthProfile.SCIENCE) model.sessions?.science else model.sessions?.tokyoTech
     // The portal's start page as it is, where the person signs in and sets up
     // school OTP by hand.
@@ -187,6 +191,9 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         navigator.openTab("tab/web")
     }
     val finishingSignOut = session?.presentation?.recovery?.contains(SignInRecovery.FINISH_SIGN_OUT) == true
+    // The update prompt and other automatic messages never cover the form
+    // while the person signs in.
+    NoticeFlow()
     Page {
         if (session != null && finishingSignOut) {
             Footer(AppModel.sessionText(session), Theme.colors.danger)
@@ -250,6 +257,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                             otpSecret = ""
                             matrix = ""
                             entries++
+                            // Signed in: back to Settings, where the account shows connected.
+                            done()
                         }
                     } catch (failure: Exception) {
                         error = AppModel.describe(failure)
@@ -257,7 +266,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                     saving = false
                 }
             },
-            enabled = !busy && session?.signOutPending != true && username.isNotEmpty() && (password.isNotEmpty() || saved),
+            enabled = !busy && session?.signOutPending != true && username.isNotEmpty() &&
+                (password.isNotEmpty() || (saved && changed)),
             modifier = Modifier.fillMaxWidth().padding(top = Theme.space4),
         ) {
             if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(t("settings.main.saveAndConnect"))
@@ -265,19 +275,28 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         if (saved || finishingSignOut) {
             // Core stops the account's reads and clears the web sign-in
             // before this returns, which can take a moment.
+            fun remove() {
+                scope.launch {
+                    removing = true
+                    error = null
+                    try {
+                        model.deleteCredentials(profile)
+                        done()
+                    } catch (failure: Exception) {
+                        error = AppModel.describe(failure)
+                    }
+                    removing = false
+                }
+            }
             TextButton(
                 onClick = {
-                    scope.launch {
-                        removing = true
-                        error = null
-                        try {
-                            model.deleteCredentials(profile)
-                            done()
-                        } catch (failure: Exception) {
-                            error = AppModel.describe(failure)
-                        }
-                        removing = false
-                    }
+                    // Finishing an unfinished sign-out asks nothing: the person already chose it.
+                    if (finishingSignOut) remove()
+                    else model.notices.confirm(
+                        t("settings.schoolAccounts.forgetSavedTitleCredentialsOn", "title" to accountName(profile)),
+                        t("settings.schoolAccounts.forget"),
+                        destructive = true,
+                    ) { remove() }
                 },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),

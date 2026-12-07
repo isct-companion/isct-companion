@@ -165,16 +165,6 @@ export function NotificationSettings({
             </Row>
           </div>
         )}
-        <Row
-          id="quizzes"
-          title="settings.main.countQuizzesAsExams"
-          hint={t("settings.main.quizzesAppearInUpcomingExams")}
-        >
-          <Toggle
-            checked={settings.quizzes}
-            onChange={(value) => set((n) => (n.quizzes = value))}
-          />
-        </Row>
         <Row id="assignments" title="settings.notification.assignmentReminders">
           <Toggle
             checked={settings.assignments}

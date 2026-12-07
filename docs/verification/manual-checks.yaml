@@ -1905,7 +1905,7 @@ checks:
     persona: windows-snap-user
     preconditions: |
       macOS and Windows desktop builds of this commit with no close choice
-      remembered (Settings → Appearance → When closing the window: Ask every
+      remembered (Settings → General → When closing the window: Ask every
       time).
     steps:
       - action: |
@@ -1953,7 +1953,7 @@ checks:
       - apps/desktop/src-tauri/src/window_close_macos.rs
       - apps/desktop/src-tauri/src/window_close_windows.rs
       - apps/desktop/src-tauri/src/lib.rs
-      - apps/desktop/src/pages/settings/AppearanceSettings.tsx
+      - apps/desktop/src/pages/settings/GeneralSettings.tsx
     verified: null
 
   - id: DESKTOP-NARROW-WINDOW
@@ -4190,8 +4190,8 @@ checks:
     expected: |
       The open assignment keeps its draft hint and both buttons; View in LMS
       opens the plain LMS page without adding draft files. After the Finder
-      delete the card is replaced by "The workspace folder “…” is gone…", the
-      main button reads View in LMS and Create workspace is offered, and no
+      delete the card is replaced by "The assignment folder “…” is gone…", the
+      main button reads View in LMS and Create assignment folder is offered, and no
       "os error" text shows anywhere. Closed work shows only View in LMS and
       no notice. The late-allowed assignment shows Prepare in LMS; the one past
       cut-off shows only View in LMS.
@@ -4842,6 +4842,69 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt
     verified: null
 
+  - id: SCHOOL-WEB-RETURN-REOPENS
+    area: school
+    title: A school page back in sight after five minutes away is opened again, and an ended session recovers there
+    persona: undergraduate-senior
+    preconditions: |
+      A macOS desktop build from this source, an iPhone and an Android build
+      from this source, each with the Science Tokyo account connected and the
+      LMS open in the Web page on a course page.
+    steps:
+      - action: |
+          Clear the log. Switch to another app for about one minute, then come
+          back to the app's window.
+        reason: |
+          A glance away reloads nothing: the course page keeps its scroll
+          position. A reload here means the threshold or the focus fact is
+          wrong.
+      - action: |
+          Switch to another app for more than five minutes, then come back.
+        reason: |
+          The main window's focus is the lifecycle fact the planner already
+          gets; Core opens the same course page again with a GET, as Reload
+          does. No reload means the fact does not reach the school web.
+      - action: |
+          Open Today, delete the LMS session cookie (or wait for the session to
+          expire), wait more than five minutes, and open the Web page again.
+        reason: |
+          The site's own time off screen counts too. The reopened page lands on
+          the sign-in page, the view hides behind "Signing in to this page…",
+          and the course page comes back signed in without the person typing
+          anything. Extic's form left on screen means the recovery did not run.
+      - action: |
+          On the iPhone and on Android, leave the app for the home screen for
+          more than five minutes with the LMS on screen, then come back.
+        reason: |
+          The phones report the same fact from the scene phase and the process
+          lifecycle; the page must reopen the same way.
+      - action: |
+          Copy the log.
+        reason: |
+          One `reopening after time away` line per return longer than five
+          minutes, none for the short one, tells the rule ran on the real
+          lifecycle facts.
+    observe: |
+      The LMS view and its scroll position, the sign-in panel, and the copied
+      log.
+    expected: |
+      The one-minute absence leaves the page as it was. Each absence over five
+      minutes, with the app or with the Web page, reopens the same course page;
+      an ended session shows the sign-in panel and returns to the course page
+      signed in, on the desktop and on both phones.
+    why_manual: |
+      Needs real window focus, scene phase and process lifecycle events and a
+      real LMS session that ended; the threshold and the skip rules are in the
+      Core school browser suite.
+    covers:
+      - crates/app-core/src/school_browser/engine/mod.rs
+      - crates/app-core/src/facade.rs
+      - apps/desktop/src-tauri/src/lib.rs
+      - apps/ios/IsctCompanion/Core/AppModel.swift
+      - apps/android/app/src/main/java/app/isctcompanion/App.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt
+    verified: null
+
   - id: SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT
     area: school
     title: Signing one account out clears every school web sign-in, and the other account signs in again
@@ -5328,7 +5391,7 @@ checks:
           open a dated week in another quarter. Check that the week chip,
           今日 and the share icon share one row with the share icon at the
           trailing edge. Tap it and check the menu title against the week label. With VoiceOver
-          on, check that the icon is announced as ICSを書き出す. On a quarter with
+          on, check that the icon is announced as カレンダーアプリに書き出す. On a quarter with
           both classes and weekly events, export each scope to Files and
           open both files in Calendar. Visit a week marked 休み and check the
           export button there.
@@ -6569,7 +6632,9 @@ checks:
         reason: |
           The mark is Core's RecordLesson on CourseContent.classAt, so M/D is
           the class it attaches to; the dot moves and the desktop rail shows
-          the same lesson. Without class meetings the menu does not open.
+          the same lesson. The menu's other choice lists only the course's
+          class dates (CourseContent.classes); without class meetings it has
+          no M/D choice and that list says so.
       - action: |
           Tap the PDF, then expand the lesson's assignment and tap 提出.
         reason: |
@@ -9529,7 +9594,7 @@ checks:
           Today shows and edits weekly events but has no add entry; an add
           button or a dead click means the page kept or lost the wrong path.
       - action: |
-          Open 导出 ICS and verify that the menu names the selected academic
+          Open 导出到日历应用 and verify that the menu names the selected academic
           year and quarter. Choose 课程＋固定日程, save the file and import it
           into Apple Calendar.
         reason: |

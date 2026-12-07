@@ -14,6 +14,7 @@ struct BackupScreen: View {
     @State private var exporting: ExportFile?
     @State private var importing = false
     @State private var failure: String?
+    @State private var showOlder = false
 
     private var state: SyncState? { model.backup.state }
     private var providers: [ProviderState] { state?.providers ?? [] }
@@ -26,15 +27,23 @@ struct BackupScreen: View {
                     ProblemBanner(text: message)
                 }
                 syncSection
-                if let versions = state?.versions, !versions.isEmpty {
+                // Core merges the clouds' copies and thins them (cloud_sync::history).
+                if let history = state?.history, !history.isEmpty {
+                    let older = history.filter(\.older).count
                     Section {
-                        ForEach(versions.sorted { $0.savedAt > $1.savedAt }, id: \.id) { version in
-                            restoreRow(Format.due(version.savedAt), detail: version.device, id: version.id, savedAt: version.savedAt)
+                        ForEach(showOlder ? history : history.filter { !$0.older }, id: \.id) { version in
+                            restoreRow(
+                                Format.due(version.savedAt),
+                                detail: ([version.device] + version.providers.map(Self.name)).joined(separator: " · "),
+                                id: version.id, savedAt: version.savedAt)
+                        }
+                        if older > 0 && !showOlder {
+                            Button(t("settings.backup.showOlderVersions", ["count": older])) { showOlder = true }
                         }
                     } header: {
                         Text(t("settings.backup.earlierVersions"))
                     } footer: {
-                        Text(t("settings.backup.historyKeepsHourlyThenDaily"))
+                        Text(t("settings.backup.historyKeepsRecentDailyWeekly"))
                     }
                 }
                 Section {

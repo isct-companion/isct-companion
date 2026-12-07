@@ -9,6 +9,16 @@ export type CloudSyncVersion = {
   device: string;
   version?: string;
 };
+/** One restore-list row: a version merged across clouds (Core's history). */
+export type CloudSyncHistoryEntry = {
+  id: string;
+  savedAt: string;
+  /** The device's name, or its kind (Mac, Windows, iPhone, Android). */
+  device: string;
+  providers: CloudSyncProvider[];
+  /** Shown only after "Show older versions" (Core picks the newest few). */
+  older: boolean;
+};
 type CloudSyncTask = {
   id: string;
   direction: "upload" | "pull";
@@ -34,8 +44,10 @@ export type CloudSyncState = {
     syncedVersion?: string;
     error?: string;
   }[];
-  /** Earlier cloud copies, newest first. */
+  /** Earlier cloud copies as each cloud lists them. */
   versions: CloudSyncVersion[];
+  /** The restore list, newest first, merged and thinned by Core. */
+  history?: CloudSyncHistoryEntry[];
 };
 
 export interface CloudSyncBridge {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Menu } from "../../components/ui";
+import { Button, DisclosureChevron, Menu } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
 import type { CalendarExportScope } from "../../generated/persistence";
 import { t } from "../../i18n";
@@ -50,6 +50,7 @@ export function TimetableExportButton({
           aria-busy={exporting}
         >
           {title}
+          <DisclosureChevron />
         </Button>
       </Menu.Target>
       <Menu.Dropdown>

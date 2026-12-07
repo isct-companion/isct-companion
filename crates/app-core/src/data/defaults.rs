@@ -8,7 +8,7 @@ pub(super) fn now() -> String {
 /// starts intentionally override subscribed calendar boundaries. When no
 /// usable boundary exists, keep the user's selected term instead of guessing
 /// from hard-coded month ranges.
-pub(super) fn current_term_for(workspace: &Value, date: chrono::NaiveDate) -> Option<String> {
+pub(crate) fn current_term_for(workspace: &Value, date: chrono::NaiveDate) -> Option<String> {
     let mut starts: Vec<(chrono::NaiveDate, String, u8)> = Vec::new();
     let mut configured = HashSet::new();
     if let Some(years) = workspace
@@ -109,7 +109,7 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
         "importantDates": [],
         "scheduleOverrides": [],
         "subscriptions": [],
-        "scheduledTasks": [reference_refresh_task(device_id), lms_background_refresh_task(device_id)],
+        "scheduledTasks": [],
         "settings": {
             "appearance": "system",
             "agentAccess": {"enabled": false, "lmsWrites": false},
@@ -167,30 +167,4 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
         task["updatedAt"] = json!(updated_at);
     }
     workspace
-}
-
-pub(super) fn reference_refresh_task(device_id: &str) -> Value {
-    json!({
-        "id": "builtin:reference-subscriptions",
-        "rev": 1,
-        "updatedAt": now(),
-        "updatedBy": device_id,
-        "name": "Reference subscriptions",
-        "action": "reference-refresh",
-        "schedule": "RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=0",
-        "enabled": true
-    })
-}
-
-pub(super) fn lms_background_refresh_task(device_id: &str) -> Value {
-    json!({
-        "id": "builtin:lms-background-refresh",
-        "rev": 1,
-        "updatedAt": now(),
-        "updatedBy": device_id,
-        "name": "LMS background refresh",
-        "action": "lms-refresh",
-        "schedule": "RRULE:FREQ=HOURLY;INTERVAL=4;BYMINUTE=0",
-        "enabled": false
-    })
 }

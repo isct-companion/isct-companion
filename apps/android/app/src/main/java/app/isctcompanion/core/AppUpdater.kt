@@ -49,7 +49,7 @@ class AppUpdater(private val context: Context) {
         // What an earlier check found, unless this is that version now.
         val version = prefs.getString("version", null)
         val url = prefs.getString("url", null)
-        if (version != null && url != null && version != running) available = AppRelease(version, url)
+        if (version != null && url != null && version != running) available = AppRelease(version, url, emptyList())
     }
 
     /** Asks Core when a check is due; `manual` checks now. A `launch` always

@@ -798,21 +798,14 @@ impl SchoolWebController {
     pub(crate) async fn open(
         &self,
         site: SchoolSite,
-        css: String,
-        js: String,
+        customization: SchoolPageCustomization,
         bounds: Option<WebBounds>,
         surface: &str,
         entry: SchoolWebEntry,
     ) -> Result<SchoolWebResult, crate::CommandError> {
         self.native.visible(Some(site), bounds)?;
         self.engine
-            .set_customization(
-                site,
-                SchoolPageCustomization {
-                    css,
-                    javascript: js,
-                },
-            )
+            .set_customization(site, customization)
             .map_err(|e| e.to_string())?;
         let result = self.engine.open(site, surface, entry).await;
         if result.is_err() {

@@ -346,9 +346,9 @@ fn recognize(word: &str, ctx: &FinderContext, next: Option<&str>) -> Condition {
             .chain(&d.names.en)
             .any(|v| lower(v) == lw)
     }) {
-        let key = d.names.ja.as_ref().unwrap_or(&d.id);
-        let label = d.names.ja.as_ref().or(d.names.en.as_ref()).unwrap_or(&d.id);
-        return make("dept", key, label, json!(d.unit_code));
+        // Keyed by its English id, shown by its name in the content
+        // language; a Japanese or English name typed still finds it.
+        return make("dept", &d.id, &d.name, json!(d.unit_code));
     }
     make("text", w, w, json!(lw))
 }
@@ -492,7 +492,7 @@ pub(super) fn vocabulary(ctx: &FinderContext) -> Vec<(String, Vec<String>)> {
     ));
     for d in &ctx.departments {
         out.push((
-            d.names.ja.as_ref().unwrap_or(&d.id).clone(),
+            d.id.clone(),
             std::iter::once(&d.id)
                 .chain(&d.names.ja)
                 .chain(&d.names.en)

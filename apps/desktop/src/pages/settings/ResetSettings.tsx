@@ -8,6 +8,7 @@ import type { CloudSyncProvider } from "../../platform/desktop-bridge";
 import { workspaceActions } from "../../store/workspace";
 import { UiButton } from "../../components/ui";
 import { Row, SettingsGroup } from "../../components/forms";
+import { confirmAction } from "../../components/confirm";
 
 /** `app_core::plan::ResetScope`; Core decides what each one removes. */
 type ResetScope =
@@ -173,6 +174,30 @@ export function ResetSettings({
     }
   };
 
+  // Signing out or deleting downloads goes past what a cache clear takes, so
+  // it asks once more, naming them (as iOS and Android do).
+  const confirmReset = async () => {
+    const extras =
+      open === "school-caches"
+        ? [
+            ...only(signOutWeb, "webSession"),
+            ...only(deleteDownloads, "downloads"),
+          ]
+        : [];
+    if (
+      extras.length &&
+      !(await confirmAction(
+        t("settings.reset.caches.alsoDeletes", {
+          items: extras.map((item) => `• ${t(ITEM_KEYS[item])}`).join("\n"),
+        }),
+        t("settings.reset.caches.confirm"),
+        { title: t("settings.reset.caches.title") },
+      ))
+    )
+      return;
+    await reset();
+  };
+
   const deletes: ResetItem[] =
     open === "everything"
       ? [...SCHOOL_CACHES, "webSession", "userData", "settings", "logins"]
@@ -273,11 +298,19 @@ export function ResetSettings({
           onCheckedChange={(checked) => setAcknowledged(checked === true)}
         />
       )}
+      {/* Cancel left, the destructive action right. */}
       <div className="actions">
+        <UiButton
+          className="textButton"
+          disabled={resetting}
+          onClick={() => setOpen(undefined)}
+        >
+          {t("settings.reset.cancel")}
+        </UiButton>
         <UiButton
           className="button small danger"
           disabled={resetting || (open === "everything" && !acknowledged)}
-          onClick={() => void reset()}
+          onClick={() => void confirmReset()}
         >
           {t(
             resetting
@@ -286,13 +319,6 @@ export function ResetSettings({
                 ? "settings.reset.full.confirm"
                 : "settings.reset.caches.confirm",
           )}
-        </UiButton>
-        <UiButton
-          className="textButton"
-          disabled={resetting}
-          onClick={() => setOpen(undefined)}
-        >
-          {t("settings.reset.cancel")}
         </UiButton>
       </div>
     </div>

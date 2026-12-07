@@ -646,7 +646,7 @@ fn notification_plan_with_tracked(
                     .filter_map(|row| {
                         let key = text(row, "targetKey")?;
                         if class_keys.contains(key) {
-                            text(row, "date").map(str::to_owned)
+                            super::occurrence::session_date(row).map(str::to_owned)
                         } else {
                             None
                         }

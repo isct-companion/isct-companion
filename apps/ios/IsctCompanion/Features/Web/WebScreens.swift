@@ -174,7 +174,7 @@ struct WebTabScreen: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if let error = web.error {
-                ProblemNote(text: error).padding(.top, Theme.space6).frame(maxHeight: .infinity, alignment: .top)
+                WebProblem(text: error, dismiss: web.dismissError)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { PageBars(site: web.tabSite) }
@@ -313,14 +313,9 @@ struct WebPageScreen: View {
                 refresh: { web.reload(page.site) }
             )
             if let id = page.uploadId, inbox.failedUpload == id {
-                VStack(spacing: Theme.space4) {
-                    ProblemNote(text: t("failure.theDraftUploadFailed"))
-                    Button(t("common.retry")) { inbox.retryUpload(id) }
-                }
-                .padding(Theme.space6)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface))
+                WebProblem(text: t("failure.theDraftUploadFailed"), retry: { inbox.retryUpload(id) })
             } else if let error = web.error {
-                ProblemNote(text: error)
+                WebProblem(text: error, dismiss: web.dismissError)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { PageBars(site: page.site) }
@@ -506,13 +501,17 @@ private struct PageBars: View {
     }
 }
 
-private struct ProblemNote: View {
+/// A problem over the page: the app's problem banner, at the top edge under
+/// the page bars, where it covers the least of the page and can be closed.
+private struct WebProblem: View {
     let text: String
+    var dismiss: (() -> Void)? = nil
+    var retry: (() -> Void)? = nil
+
     var body: some View {
-        Text(text)
-            .font(.subheadline)
-            .padding(Theme.space6)
-            .background(Theme.dangerSoft, in: RoundedRectangle(cornerRadius: Theme.radiusSurface))
-            .padding()
+        ProblemBanner(text: text, dismiss: dismiss, retry: retry)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.top, Theme.space6)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 }

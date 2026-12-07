@@ -49,7 +49,8 @@ fn ios_is_offered_what_the_app_store_lists() {
         offered,
         MobileRelease {
             version: "1.3.2".into(),
-            url: page.into()
+            url: page.into(),
+            notes: Vec::new(),
         }
     );
     assert_eq!(
@@ -131,4 +132,34 @@ fn android_is_offered_a_newer_release_only_once_its_apk_is_attached() {
     let mut draft = release(vec![apk("1.2.0")]);
     draft["prerelease"] = Value::Bool(true);
     assert_eq!(android_release(&draft, "1.1.6").unwrap(), None);
+}
+
+#[test]
+fn the_update_prompt_lists_the_changes_the_release_notes_name() {
+    // The notes of a real release, as its tag serves them.
+    let notes = release_notes(include_str!("../../../../docs/releases/1.4.0.md"));
+    assert_eq!(notes.len(), 18);
+    assert_eq!(
+        notes[0],
+        "On Windows, campus print jobs no longer fail in the print spooler."
+    );
+    assert!(notes.iter().all(|item| !item.starts_with("- ")));
+    // An item wrapped over two lines is one change; a heading is none.
+    assert_eq!(
+        release_notes(
+            "## Fixes
+- One
+  continued
+
+- Two"
+        ),
+        ["One continued", "Two"]
+    );
+    // Only a release has a tag and notes to read.
+    assert_eq!(
+        notes_url("v1.4.2").as_deref(),
+        Some("https://raw.githubusercontent.com/isct-companion/isct-companion/v1.4.2/docs/releases/1.4.2.md")
+    );
+    assert_eq!(notes_url("1.4.2-dev.20261206"), None);
+    assert_eq!(notes_url("../main"), None);
 }
