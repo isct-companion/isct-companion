@@ -105,7 +105,7 @@ struct SettingsScreen: View {
                             SettingsIcon(symbol: "lightbulb", tint: Theme.muted)
                         }
                     }
-                    if let feedback = URL(string: feedbackFormUrl(version: Self.version, device: Self.device)) {
+                    if let feedback = URL(string: feedbackFormUrl(version: Self.version, device: Self.device, language: Localizer.shared.language)) {
                         Link(destination: feedback) {
                             Label { Text(t("about.feedback")) } icon: {
                                 SettingsIcon(symbol: "bubble.left.and.text.bubble.right", tint: Theme.muted)

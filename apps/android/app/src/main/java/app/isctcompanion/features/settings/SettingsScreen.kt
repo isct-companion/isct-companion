@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Widgets
+import app.isctcompanion.design.Localizer
 import app.isctcompanion.design.t
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -279,7 +280,7 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
             ActionRow(t("settings.main.showWelcomeAndTipsAgain"), Icons.Rounded.Lightbulb) { Guide.reset() }
             RowDivider(inset = ICON_ROW_INSET)
             ActionRow(t("about.feedback"), Icons.Rounded.Feedback) {
-                val url = feedbackFormUrl(appVersion(context), device())
+                val url = feedbackFormUrl(appVersion(context), device(), Localizer.language)
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             }
             GuideTip("feedback", "guide.feedbackHint")

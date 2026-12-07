@@ -274,7 +274,8 @@ export interface DesktopBridge
   getRuntimeCapabilities(): Promise<NativeCapabilitySnapshot>;
   openExternal(url: string): Promise<void>;
   /** Opens the feedback form in the system browser, this build filled in. */
-  openFeedbackForm(): Promise<void>;
+  /** Opens the feedback form in `language`, the UI language shown. */
+  openFeedbackForm(language: string): Promise<void>;
   notify(title: string, body: string): Promise<boolean>;
   requestNotificationPermission(): Promise<NotificationPermission>;
   getNotificationPermission(): Promise<NotificationPermission>;
@@ -336,8 +337,8 @@ export function createTauriDesktopBridge(
     openExternal: async (url) => {
       await invokeCommand("open_external", { url });
     },
-    openFeedbackForm: async () => {
-      await invokeCommand("open_feedback_form");
+    openFeedbackForm: async (language) => {
+      await invokeCommand("open_feedback_form", { language });
     },
     notify: (title, body) => booleanCommand("notify", { title, body }),
     requestNotificationPermission: async () => {

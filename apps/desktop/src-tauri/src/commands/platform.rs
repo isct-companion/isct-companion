@@ -139,15 +139,21 @@ fn application_logs_text(app: &tauri::AppHandle) -> Result<String, CommandError>
     app_core::diagnostics::export_text(&about).map_err(coded)
 }
 
-/// Opens the feedback form in the system browser, this build filled in.
+/// Opens the feedback form in the system browser, this build filled in, in the
+/// UI `language` the page shows.
 #[tauri::command]
 pub(crate) fn open_feedback_form(
     webview: tauri::Webview,
     app: tauri::AppHandle,
+    language: String,
 ) -> Result<(), CommandError> {
     use tauri_plugin_opener::OpenerExt;
     require_local_main(&webview)?;
-    let url = app_core::feedback::form_url(&app.package_info().version.to_string(), &device());
+    let url = app_core::feedback::form_url(
+        &app.package_info().version.to_string(),
+        &device(),
+        &language,
+    );
     Ok(app
         .opener()
         .open_url(url, None::<&str>)

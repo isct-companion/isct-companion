@@ -161,7 +161,11 @@ pub(super) fn axis_for_occurrences<'a>(
             latest = Some((end_minutes, end));
         }
     }
-    timetable_axis(periods, earliest.map(|(_, at)| at), latest.map(|(_, at)| at))
+    timetable_axis(
+        periods,
+        earliest.map(|(_, at)| at),
+        latest.map(|(_, at)| at),
+    )
 }
 
 /// Every period is one row; a block of two periods is two rows. A class
