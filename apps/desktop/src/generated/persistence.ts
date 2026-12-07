@@ -1851,6 +1851,11 @@ export type AgendaRequestOptions = {
 
 export type DatedAgenda = {
   date: string;
+  /**
+   * The quarter whose dates hold this day, which a weekly event created on
+   * it belongs to. None between quarters or when their dates are unknown.
+   */
+  term: string | null;
   occurrences: Array<Occurrence>;
   calendarState: unknown | null;
   importantDates: unknown[];

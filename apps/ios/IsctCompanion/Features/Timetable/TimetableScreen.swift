@@ -67,7 +67,7 @@ struct TimetableScreen: View {
                     atThisWeek: monday == thisWeek,
                     openPicker: { showsPicker = true },
                     toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } },
-                    addEvent: shownTerm.flatMap { slot($0, on: AppClock.now) }.map { slot in { newEvent = slot } }
+                    addEvent: newEventToday.map { slot in { newEvent = slot } }
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
@@ -343,7 +343,7 @@ struct TimetableScreen: View {
             }
             if let axis {
                 GeometryReader { column in
-                    if let term = shownTerm { emptyPeriods(day, term: term, rowHeight: rowHeight) }
+                    if let term = agenda?.term { emptyPeriods(day, term: term, rowHeight: rowHeight) }
                     ForEach(blocks, id: \.key) { block in
                         // Core's grid: a block timed inside periods fills the
                         // periods it touches, overlapping blocks share lanes.
@@ -370,12 +370,21 @@ struct TimetableScreen: View {
     /// The axis's period bands, which prefill a new event's time.
     private var periodRows: [AxisRow] { axis?.rows.filter { $0.periods != nil } ?? [] }
 
-    /// A new event on `date`'s weekday (Monday at the weekend) in the period
-    /// band `row`, or the first band; none before an axis is read.
+    /// The header's new event: today's weekday (Monday at the weekend) in the
+    /// shown week, in the quarter Core places that date in; none between
+    /// quarters or before the week is read.
+    private var newEventToday: NewEventSlot? {
+        let weekday = (Calendar.tokyo.component(.weekday, from: AppClock.now) + 5) % 7 + 1
+        let day = Calendar.tokyo.date(byAdding: .day, value: weekday > 5 ? 0 : weekday - 1, to: monday) ?? monday
+        return agenda(day, in: week)?.term.flatMap { slot($0, on: day) }
+    }
+
+    /// A new event in `term` on `date`'s weekday in the period band `row`, or
+    /// the first band; none before an axis is read.
     private func slot(_ term: String, on date: Date, row: AxisRow? = nil) -> NewEventSlot? {
         guard let band = row ?? periodRows.first else { return nil }
         let weekday = (Calendar.tokyo.component(.weekday, from: date) + 5) % 7 + 1
-        return NewEventSlot(term: term, day: weekday > 5 ? 1 : weekday, startTime: band.startTime, endTime: band.endTime)
+        return NewEventSlot(term: term, day: weekday, startTime: band.startTime, endTime: band.endTime)
     }
 
     /// Long-press targets on each period band, under the blocks so a block

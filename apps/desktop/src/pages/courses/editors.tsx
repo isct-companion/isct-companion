@@ -556,7 +556,7 @@ export function EventEditor({
             required
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            placeholder="研究室ゼミ"
+            placeholder={t("courses.eventTitleExample")}
           />
         </label>
         <label className="field wide">

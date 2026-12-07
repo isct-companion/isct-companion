@@ -15,6 +15,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -26,6 +27,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +47,15 @@ import org.json.JSONObject
 /** Where a new event starts: the weekday (1 = Monday … 5 = Friday, as Core
  * numbers them) and period band long-pressed on the timetable, or what `+`
  * picks. */
-data class NewEventSlot(val term: String, val day: Int, val startTime: String, val endTime: String)
+data class NewEventSlot(val term: String, val day: Int, val startTime: String, val endTime: String) {
+    companion object {
+        /** Keeps an open sheet through rotation or unfolding. */
+        val saver = Saver<NewEventSlot?, ArrayList<String>>(
+            save = { slot -> slot?.run { arrayListOf(term, "$day", startTime, endTime) } },
+            restore = { (term, day, start, end) -> NewEventSlot(term, day.toInt(), start, end) },
+        )
+    }
+}
 
 /** New weekly event: the one timetable editor on mobile
  * (`approach/course-editing-desktop-only`). It sends the desktop event
@@ -55,9 +66,10 @@ data class NewEventSlot(val term: String, val day: Int, val startTime: String, v
 internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: () -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf("") }
-    var room by remember { mutableStateOf("") }
-    var days by remember { mutableStateOf(setOf(slot.day)) }
+    // The draft outlives rotation and unfolding, as the time pickers do.
+    var title by rememberSaveable { mutableStateOf("") }
+    var room by rememberSaveable { mutableStateOf("") }
+    var days by rememberSaveable { mutableStateOf(listOf(slot.day)) }
     val start = rememberTimePickerState(hour(slot.startTime), minute(slot.startTime), is24Hour = true)
     val end = rememberTimePickerState(hour(slot.endTime), minute(slot.endTime), is24Hour = true)
     var busy by remember { mutableStateOf(false) }
@@ -80,8 +92,10 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
     }
 
     ModalBottomSheet(
+        // A save in flight keeps the sheet: the result closes it or shows why
+        // it failed.
         onDismissRequest = { if (!busy) done() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !busy }),
     ) {
         Column(
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
@@ -94,7 +108,7 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
             }
             OutlinedTextField(
                 title, { title = it }, singleLine = true, enabled = !busy,
-                label = { Text(t("courses.title")) }, placeholder = { Text("研究室ゼミ") },
+                label = { Text(t("courses.title")) }, placeholder = { Text(t("courses.eventTitleExample")) },
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -107,6 +121,7 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
                     FilterChip(
                         selected = day in days,
                         onClick = { days = if (day in days) days - day else days + day },
+                        enabled = !busy,
                         label = { Text(Format.weekday(day)) },
                     )
                 }
@@ -120,7 +135,8 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
                                 start.hour = hour(row.startTime); start.minute = minute(row.startTime)
                                 end.hour = hour(row.endTime); end.minute = minute(row.endTime)
                             },
-                            label = { Text(label(row)) },
+                            label = { Text(Format.periods(row.periods) ?: row.startTime) },
+                            enabled = !busy,
                         )
                     }
                 }
@@ -148,12 +164,6 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
 @Composable
 private fun Label(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-}
-
-/** "1–2" for a band of periods, "5" for one. */
-private fun label(row: AxisRow): String {
-    val periods = row.periods ?: return row.startTime
-    return if (periods[0] == periods[1]) "${periods[0]}" else "${periods[0]}–${periods[1]}"
 }
 
 private fun hour(clock: String) = clock.substringBefore(':').toInt()

@@ -58,7 +58,7 @@ struct WeeklyEventSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(t("courses.title"), text: $title, prompt: Text("研究室ゼミ"))
+                    TextField(t("courses.title"), text: $title, prompt: Text(t("courses.eventTitleExample")))
                     TextField(t("common.room"), text: $room)
                 } header: {
                     Text(slot.term.replacingOccurrences(of: "-", with: " "))
@@ -74,6 +74,9 @@ struct WeeklyEventSheet: View {
                     }
                 }
             }
+            // A save in flight keeps the sheet and its fields: the result
+            // closes it or shows why it failed.
+            .disabled(busy)
             .environment(\.timeZone, .tokyo)
             .navigationTitle(t("courses.newWeeklyEvent"))
             .navigationBarTitleDisplayMode(.inline)
@@ -87,6 +90,7 @@ struct WeeklyEventSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled(busy)
     }
 
     private var weekdays: some View {
@@ -116,7 +120,7 @@ struct WeeklyEventSheet: View {
                         start = Self.time(row.startTime)
                         end = Self.time(row.endTime)
                     } label: {
-                        Text(Self.label(row))
+                        Text(Format.periods(row.periods) ?? row.startTime)
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .padding(.horizontal, Theme.space4)
                             .padding(.vertical, Theme.space2)
@@ -137,12 +141,6 @@ struct WeeklyEventSheet: View {
             days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end)
         )
         if await model.addWeeklyEvent(draft, term: slot.term) { done() } else { failure = model.problem }
-    }
-
-    /// "1–2" for a band of periods, "5" for one.
-    private static func label(_ row: AxisRow) -> String {
-        guard let periods = row.periods else { return row.startTime }
-        return periods[0] == periods[1] ? "\(periods[0])" : "\(periods[0])–\(periods[1])"
     }
 
     /// `HH:mm` on today's Tokyo date, the way the time pickers hold it.

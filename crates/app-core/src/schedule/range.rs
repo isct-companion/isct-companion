@@ -161,6 +161,15 @@ pub(super) fn calendar_between_with_options(
         });
         let weekly_classes_stop =
             outside_teaching || matches!(state_kind, Some("holiday" | "no-class" | "break"));
+        let term = sources
+            .iter()
+            .find(|(sessions, _)| {
+                sessions
+                    .range
+                    .as_ref()
+                    .is_some_and(|range| range.contains(&date))
+            })
+            .map(|(sessions, _)| sessions.term.to_owned());
         let mut blocks = Vec::new();
         for (sessions, exams) in &sources {
             blocks.extend(sessions.blocks_on(
@@ -221,6 +230,7 @@ pub(super) fn calendar_between_with_options(
         agendas.push(DatedAgenda {
             occurrences,
             date,
+            term,
             calendar_state: state,
             important_dates,
             no_classes,

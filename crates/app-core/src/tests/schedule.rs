@@ -3173,6 +3173,54 @@ fn timetable_year_labels_every_week_with_its_quarter() {
         [("2026-1Q", "2026-04-06"), ("2026-2Q", "2026-06-08")]
     );
     assert!(calendar::timetable_year(&data, 9999).is_err());
+
+    // The week labelled 1Q holds 2Q's first days. A weekly event filed under
+    // the quarter Core gives a day appears on that day, not on the earlier
+    // quarter's same weekday.
+    let week_of = |data: &Value, monday: &str| {
+        let result = query(
+            data,
+            &SchoolReads::fixture(data),
+            WorkspaceQuery::TimetableWeeks {
+                monday: monday.into(),
+                reach: 0,
+                mode: TimetableMode::Classes,
+            },
+        )
+        .unwrap();
+        let WorkspaceQueryResult::TimetableWeeks(mut weeks) = result else {
+            panic!("expected timetable weeks")
+        };
+        weeks.remove(0)
+    };
+    let shared = week_of(&data, "2026-06-08");
+    let terms: Vec<_> = shared
+        .agendas
+        .iter()
+        .map(|day| day.term.as_deref())
+        .collect();
+    assert_eq!(
+        terms,
+        [
+            Some("2026-1Q"),
+            Some("2026-1Q"),
+            Some("2026-2Q"),
+            Some("2026-2Q"),
+            Some("2026-2Q")
+        ]
+    );
+    data["events"] = json!([{"id":"seminar","termId":shared.agendas[2].term,"days":[3],"title":"Seminar","room":"","startTime":"18:00","endTime":"19:00"}]);
+    let has_seminar = |page: &TimetablePage, date: &str| {
+        page.agendas
+            .iter()
+            .find(|day| day.date == date)
+            .unwrap()
+            .occurrences
+            .iter()
+            .any(|block| block.id == "seminar")
+    };
+    assert!(has_seminar(&week_of(&data, "2026-06-08"), "2026-06-10"));
+    assert!(!has_seminar(&week_of(&data, "2026-06-01"), "2026-06-03"));
 }
 
 #[test]

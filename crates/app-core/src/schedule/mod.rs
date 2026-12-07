@@ -513,6 +513,9 @@ pub(crate) fn reads_of<'a>(
 #[serde(rename_all = "camelCase")]
 pub struct DatedAgenda {
     pub date: String,
+    /// The quarter whose dates hold this day, which a weekly event created on
+    /// it belongs to. None between quarters or when their dates are unknown.
+    pub term: Option<String>,
     pub occurrences: Vec<Occurrence>,
     #[cfg_attr(feature = "ts", ts(type = "unknown | null"))]
     pub calendar_state: Option<Value>,

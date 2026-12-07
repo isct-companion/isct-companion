@@ -128,7 +128,7 @@ fun TimetableScreen() {
     val axis = week?.axis ?: model.lastTimetableAxis
     var yearSnapshot by remember { mutableStateOf<TimetableYearSnapshot?>(null) }
     var picker by remember { mutableStateOf(false) }
-    var newEvent by remember { mutableStateOf<NewEventSlot?>(null) }
+    var newEvent by rememberSaveable(stateSaver = NewEventSlot.saver) { mutableStateOf<NewEventSlot?>(null) }
     // The grid's fade for a jump, and for every week change when the system
     // asks for less motion (slotledger `approach/motion-week-swipe`).
     val fade = remember { Animatable(1f) }
@@ -197,12 +197,18 @@ fun TimetableScreen() {
     val shownWeek = year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }
     val exportTerm = shownWeek?.term?.takeIf { yearSnapshot?.revision == weekRevision }
     val periodRows = axis?.rows.orEmpty().filter { it.periods != null }
-    // A new event on the date's weekday (Monday at the weekend) in the period
-    // band `row`, or the first band; none before an axis is read.
+    // A new event in `term` on the date's weekday in the period band `row`,
+    // or the first band; none before an axis is read.
     fun slot(term: String, date: LocalDate, row: AxisRow? = null): NewEventSlot? {
         val band = row ?: periodRows.firstOrNull() ?: return null
-        val day = date.dayOfWeek.value.takeIf { it <= 5 } ?: 1
-        return NewEventSlot(term, day, band.startTime, band.endTime)
+        return NewEventSlot(term, date.dayOfWeek.value, band.startTime, band.endTime)
+    }
+    // The header's new event: today's weekday (Monday at the weekend) in the
+    // shown week, in the quarter Core places that date in; none between
+    // quarters or before the week is read.
+    val newEventToday = run {
+        val day = monday.plusDays((Format.today().dayOfWeek.value.takeIf { it <= 5 } ?: 1) - 1L)
+        week?.agendas?.firstOrNull { it.date == Format.civil(day) }?.term?.let { slot(it, day) }
     }
 
     // No pull to refresh: opening the page renews the grid's data, and a
@@ -220,7 +226,7 @@ fun TimetableScreen() {
                 monday, year, exportTerm,
                 openPicker = { picker = true },
                 toToday = { go(thisWeek()) },
-                addEvent = exportTerm?.let { slot(it, Format.today()) }?.let { picked -> { newEvent = picked } },
+                addEvent = newEventToday?.let { picked -> { newEvent = picked } },
             )
             GuideTip("timetable-marks", "timetable.longPressAClassTo")
         }
@@ -262,7 +268,7 @@ fun TimetableScreen() {
                 Grid(
                     start, data, pageAxis, rowHeight,
                     step = if (start == monday) ({ weeks -> turn(weeks.toInt()) }) else null,
-                    addAt = exportTerm?.takeIf { start == monday }?.let { term -> { day: LocalDate, row: AxisRow -> newEvent = slot(term, day, row) } },
+                    addAt = if (start == monday) ({ term: String, day: LocalDate, row: AxisRow -> newEvent = slot(term, day, row) }) else null,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             }
@@ -291,7 +297,7 @@ fun monday(date: LocalDate): LocalDate = when (date.dayOfWeek) {
 @Composable
 private fun Grid(
     monday: LocalDate, week: TimetablePage?, axis: TimetableAxis?, rowHeight: Dp, step: ((Long) -> Unit)?,
-    addAt: ((LocalDate, AxisRow) -> Unit)?, modifier: Modifier,
+    addAt: ((String, LocalDate, AxisRow) -> Unit)?, modifier: Modifier,
 ) {
     val model = LocalModel.current
     val days = (0L until 5L).map { monday.plusDays(it) }
@@ -328,7 +334,9 @@ private fun Grid(
                 val agenda = week?.agendas?.firstOrNull { it.date == Format.civil(day) }
                 DayColumn(
                     agenda, day == today, week, axis, rowHeight, current,
-                    addAt?.let { add -> { row: AxisRow -> add(day, row) } },
+                    // A press files the event under the quarter Core places
+                    // this date in; days between quarters take none.
+                    agenda?.term?.let { term -> addAt?.let { add -> { row: AxisRow -> add(term, day, row) } } },
                     Modifier.weight(1f).height(height),
                 )
             }

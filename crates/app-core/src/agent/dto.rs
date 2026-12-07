@@ -236,6 +236,7 @@ impl Day {
     pub(crate) fn from_agenda(agenda: crate::schedule::DatedAgenda) -> Result<Self, AgentError> {
         let crate::schedule::DatedAgenda {
             date,
+            term: _,
             occurrences,
             calendar_state,
             important_dates,
