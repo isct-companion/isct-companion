@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import { CalendarPlus } from "lucide-react";
 import {
   COURSE_PALETTE,
+  type CourseCheck,
   type EventCheck,
   type EventProblem,
+  type MeetingProblem,
   type NewEventDraft,
 } from "../../generated/persistence";
 import { t, type MessageKey } from "../../i18n";
@@ -233,24 +235,28 @@ export function CourseEditor({
     );
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const meetings: Meeting[] = [];
-    for (const row of rows) {
-      if (!row.days.length) continue;
-      if (row.startTime >= row.endTime)
-        return setError(t("courses.aMeetingMustEndAfter"));
-      meetings.push({
+    // A row without weekdays is an unused row of the form, not a meeting.
+    const meetings: Meeting[] = rows
+      .filter((row) => row.days.length)
+      .map((row) => ({
         days: row.days,
         periods: [...row.periods],
         startTime: row.startTime,
         endTime: row.endTime,
         room: row.room.trim(),
-      });
-    }
+      }));
     const timetableChange =
       timetable?.kind === "lms" ? timetableChoice : onTimetable;
-    void submission.run(() =>
-      onSave({ ...values, meetings, onTimetable: timetableChange }),
-    );
+    void submission.run(async () => {
+      // Core judges the meetings as saving would (`CourseCheck`); saving
+      // checks again, so a form Core has not answered for still saves.
+      const check = await scheduleQuery<CourseCheck | null>({
+        kind: "courseCheck",
+        meetings,
+      });
+      if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
+      await onSave({ ...values, meetings, onTimetable: timetableChange });
+    });
   };
   return (
     <EditorDrawer
@@ -514,6 +520,12 @@ export type EventDraft = Pick<
   PersonalEvent,
   "title" | "room" | "days" | "startTime" | "endTime" | "color"
 >;
+
+/** What the course form says for each problem Core finds (`MeetingProblem`). */
+const MEETING_PROBLEMS: Record<MeetingProblem, MessageKey> = {
+  times: "courses.aMeetingMustEndAfter",
+  periods: "courses.aMeetingsPeriodsMustRun",
+};
 
 /** What the form says for each problem Core finds (`EventProblem`). */
 const EVENT_PROBLEMS: Record<EventProblem, MessageKey> = {

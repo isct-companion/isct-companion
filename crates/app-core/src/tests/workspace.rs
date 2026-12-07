@@ -933,6 +933,46 @@ fn course_batch_validation_happens_before_any_row_is_changed() {
     assert_eq!(service.read_back().unwrap().seq, original.seq);
 }
 
+/// The course form asks Core what saving would refuse (`CourseCheck`): the
+/// first meeting at fault and why, by the rule saving applies.
+#[test]
+fn a_course_form_is_judged_as_saving_judges_it() {
+    let service = service("course-check");
+    let original = service.read_back().unwrap();
+    let meeting = |periods: Value, start: &str, end: &str| json!({"days":[1],"periods":periods,"startTime":start,"endTime":end,"room":""});
+    let check = |meetings: Vec<Value>| {
+        crate::schedule::course_check(&serde_json::from_value::<Vec<_>>(json!(meetings)).unwrap())
+    };
+    let save = |meetings: Vec<Value>| {
+        service.apply(WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":meetings}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        })
+    };
+    let fine = vec![
+        meeting(json!([1, 2]), "08:50", "10:30"),
+        meeting(json!([]), "18:00", "19:00"),
+    ];
+    assert_eq!(check(fine.clone()).problem, None);
+    for (meetings, problem) in [
+        (
+            vec![fine[0].clone(), meeting(json!([]), "19:00", "18:00")],
+            crate::schedule::MeetingProblem::Times,
+        ),
+        (
+            vec![fine[0].clone(), meeting(json!([1, 3]), "08:50", "12:25")],
+            crate::schedule::MeetingProblem::Periods,
+        ),
+    ] {
+        let judged = check(meetings.clone());
+        assert_eq!((judged.problem, judged.meeting), (Some(problem), Some(1)));
+        assert!(save(meetings).is_err());
+        assert_eq!(service.read_back().unwrap().seq, original.seq);
+    }
+    assert!(save(fine).is_ok());
+}
+
 pub(crate) fn mutate(service: &WorkspaceService, intent: WorkspaceIntent) -> ReadBack {
     try_mutate(service, intent).unwrap()
 }

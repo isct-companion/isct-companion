@@ -117,6 +117,7 @@
   "course.status.onTimetable": "on timetable",
   "courses.aLeadershipWorkshopGradeOf": "A Leadership Workshop grade of 80 or higher must be confirmed",
   "courses.aMeetingMustEndAfter": "A meeting must end after it starts.",
+  "courses.aMeetingsPeriodsMustRun": "A meeting’s periods must run one after another.",
   "courses.aSeparateCourseApplicationMust": "A separate course application must be confirmed",
   "courses.academicSummary": "Academic summary",
   "courses.add": "＋ Add",

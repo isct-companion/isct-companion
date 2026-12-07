@@ -2500,6 +2500,13 @@ export type EventCheck = {
   problem: EventProblem | null;
 };
 
+export type CourseCheck = {
+  problem: MeetingProblem | null;
+  meeting: number | null;
+};
+
+export type MeetingProblem = "times" | "periods";
+
 export type EventProblem = "title" | "days" | "order" | "color";
 
 export type TaskDeadlineView = {
@@ -2900,6 +2907,7 @@ export type WorkspaceQuery =
       weekday: number | null;
       periods: [number, number] | null;
     }
+  | { kind: "courseCheck"; meetings: Array<Meeting> }
   | {
       kind: "eventCheck";
       title: string;
@@ -2943,6 +2951,7 @@ export type WorkspaceQueryResult =
   | { kind: "courseSearch"; value: CourseSearch | null }
   | { kind: "newEventDraft"; value: NewEventDraft }
   | { kind: "eventCheck"; value: EventCheck }
+  | { kind: "courseCheck"; value: CourseCheck }
   | { kind: "examAssociation"; value: ExamAssociation }
   | { kind: "lectureSearch"; value: LectureSearch }
   | { kind: "lectureList"; value: LectureList }

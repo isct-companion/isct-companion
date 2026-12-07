@@ -117,6 +117,7 @@
   "course.status.onTimetable": "時間割に追加済み",
   "courses.aLeadershipWorkshopGradeOf": "リーダーシップ道場の成績が80点以上であることを確認してください",
   "courses.aMeetingMustEndAfter": "終了時刻は開始時刻より後にしてください。",
+  "courses.aMeetingsPeriodsMustRun": "時限は続けて選んでください。",
   "courses.aSeparateCourseApplicationMust": "別途必要な履修申請を確認してください",
   "courses.academicSummary": "成績・単位",
   "courses.add": "＋ 追加",

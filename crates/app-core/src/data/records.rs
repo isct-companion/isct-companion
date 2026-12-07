@@ -36,32 +36,14 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
         "manual_courses" => {
             let course = serde_json::from_value::<crate::contracts::Course>(value.clone())
                 .map_err(|error| invalid(&error))?;
-            for meeting in course.meetings {
-                if meeting.periods.is_empty() {
-                    let clock = chrono::NaiveTime::parse_from_str;
-                    let valid = clock(&meeting.start_time, "%H:%M")
-                        .ok()
-                        .zip(clock(&meeting.end_time, "%H:%M").ok())
-                        .is_some_and(|(start, end)| start < end);
-                    if !valid {
-                        return Err(invalid(&"custom meeting times are invalid"));
-                    }
-                    continue;
+            match crate::schedule::course_check(&course.meetings).problem {
+                None => {}
+                Some(crate::schedule::MeetingProblem::Times) => {
+                    return Err(invalid(&"custom meeting times are invalid"))
                 }
-                if meeting
-                    .periods
-                    .windows(2)
-                    .any(|pair| pair[1] != pair[0].saturating_add(1))
-                {
-                    return Err(invalid(
-                        &"meeting periods must be a contiguous ascending range",
-                    ));
-                }
-                crate::schedule::validate_period_range([
-                    meeting.periods[0],
-                    *meeting.periods.last().unwrap_or(&meeting.periods[0]),
-                ])
-                .map_err(|error| invalid(&error))?;
+                Some(crate::schedule::MeetingProblem::Periods) => return Err(invalid(
+                    &"meeting periods must be a contiguous ascending range in the teaching periods",
+                )),
             }
             Ok(())
         }

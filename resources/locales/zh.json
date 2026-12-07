@@ -117,6 +117,7 @@
   "course.status.onTimetable": "已排入课表",
   "courses.aLeadershipWorkshopGradeOf": "须确认领导力道场成绩达到 80 分或以上",
   "courses.aMeetingMustEndAfter": "结束时间必须晚于开始时间。",
+  "courses.aMeetingsPeriodsMustRun": "上课节次需要连续。",
   "courses.aSeparateCourseApplicationMust": "须确认已另行提交课程申请",
   "courses.academicSummary": "学业概览",
   "courses.add": "＋ 添加",

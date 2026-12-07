@@ -109,7 +109,8 @@ pub(crate) use tasks::assignment_submitted;
 pub use tasks::TaskView;
 #[cfg(test)]
 use timing::timetable_axis;
-pub(crate) use timing::{clock_for_periods, validate_period_range};
+pub(crate) use timing::{clock_for_periods, course_check, validate_period_range};
+pub use timing::{CourseCheck, MeetingProblem};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
@@ -342,6 +343,10 @@ pub enum WorkspaceQuery {
         #[serde(default)]
         periods: Option<[u8; 2]>,
     },
+    /// Whether a course's meetings can be saved, as saving judges them.
+    CourseCheck {
+        meetings: Vec<crate::contracts::Meeting>,
+    },
     /// Whether a weekly event's form can be saved, as saving judges it.
     EventCheck {
         title: String,
@@ -437,6 +442,7 @@ impl WorkspaceQuery {
             Self::Records { .. } | Self::Preferences | Self::StudyProfile => &[Settings],
             Self::DisplayColor { .. }
             | Self::EventCheck { .. }
+            | Self::CourseCheck { .. }
             | Self::ValidateAcademicProfile { .. }
             | Self::AcademicTermForDate { .. } => &[],
             Self::TeachingPeriods
@@ -675,6 +681,7 @@ pub enum WorkspaceQueryResult {
     CourseSearch(Option<CourseSearch>),
     NewEventDraft(NewEventDraft),
     EventCheck(EventCheck),
+    CourseCheck(CourseCheck),
     ExamAssociation(ExamAssociation),
     LectureSearch(LectureSearch),
     LectureList(LectureList),
@@ -863,6 +870,9 @@ pub fn query(
         } => Ok(WorkspaceQueryResult::NewEventDraft(
             event_draft::new_event_draft(workspace, &date, weekday, periods)?,
         )),
+        WorkspaceQuery::CourseCheck { meetings } => {
+            Ok(WorkspaceQueryResult::CourseCheck(course_check(&meetings)))
+        }
         WorkspaceQuery::EventCheck {
             title,
             days,
@@ -1278,6 +1288,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         CourseSearch::decl(cfg),
         NewEventDraft::decl(cfg),
         EventCheck::decl(cfg),
+        CourseCheck::decl(cfg),
+        MeetingProblem::decl(cfg),
         EventProblem::decl(cfg),
         TaskDeadlineView::decl(cfg),
         tasks::DeadlineState::decl(cfg),
