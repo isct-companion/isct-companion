@@ -94,10 +94,12 @@ fn say_once_where_it_went(app: &AppHandle) {
     if shown.as_ref().and_then(Value::as_bool) == Some(true) {
         return;
     }
-    let saved = core.workspace.mutate_commit(WorkspaceIntent::UpdateSettings {
-        shown: None,
-        edited: serde_json::json!({ "backgroundNoticeShown": true }),
-    });
+    let saved = core
+        .workspace
+        .mutate_commit(WorkspaceIntent::UpdateSettings {
+            shown: None,
+            edited: serde_json::json!({ "backgroundNoticeShown": true }),
+        });
     if let Err(error) = saved {
         log::warn!("[window] could not remember the background notice: {error}");
         return;
