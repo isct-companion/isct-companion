@@ -252,8 +252,13 @@ final class AppModel {
         guard let session, let directive, let at = directive.at else { return }
         let revision = directive.revision
         deadlineTask = Task {
-            guard let wait = try? wakeDelayMs(at: at) else { return }
-            if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+            do {
+                while !Task.isCancelled {
+                    let wait = try wakeDelayMs(at: at)
+                    if wait == 0 { break }
+                    try await Task.sleep(for: .milliseconds(wait))
+                }
+            } catch { return }
             guard !Task.isCancelled else { return }
             _ = try? session.deadlineReached(revision: revision)
         }

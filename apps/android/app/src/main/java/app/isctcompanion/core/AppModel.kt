@@ -325,8 +325,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         val directive = directive ?: return
         val at = directive.at ?: return
         deadlineJob = scope.launch {
-            val wait = wakeDelayMs(at)
-            if (wait > 0) delay(wait)
+            while (true) {
+                val wait = wakeDelayMs(at)
+                if (wait == 0L) break
+                delay(wait)
+            }
             runCatching { session.deadlineReached(directive.revision) }
         }
     }

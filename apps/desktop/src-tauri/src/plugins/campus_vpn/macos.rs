@@ -101,7 +101,8 @@ fn connect_error(error: std::io::Error) -> VpnError {
 /// the record (`sfltool resetbtm`, then a restart).
 pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
     let service = daemon();
-    if unsafe { service.status() } != SMAppServiceStatus::NotRegistered {
+    let replacing = unsafe { service.status() } != SMAppServiceStatus::NotRegistered;
+    if replacing {
         let (done, completion) = std::sync::mpsc::channel();
         let callback = RcBlock::new(move |error: *mut NSError| {
             if let Some(error) = unsafe { error.as_ref() } {
@@ -112,7 +113,6 @@ pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
             }
             let _ = done.send(());
         });
-        // ServiceManagement calls back once it is safe to register this copy.
         unsafe { service.unregisterWithCompletionHandler(&callback) };
         if completion.recv_timeout(Duration::from_secs(5)).is_err()
             || unsafe { service.status() } != SMAppServiceStatus::NotRegistered
@@ -120,19 +120,33 @@ pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
             return Ok(Install::Stuck);
         }
     }
-    let registered = unsafe { service.registerAndReturnError() };
-    match unsafe { service.status() } {
-        SMAppServiceStatus::Enabled => Ok(Install::Ready),
-        SMAppServiceStatus::RequiresApproval => {
-            unsafe { SMAppService::openSystemSettingsLoginItems() };
-            Ok(Install::NeedsApproval)
+    let started = std::time::Instant::now();
+    loop {
+        let registered = unsafe { service.registerAndReturnError() };
+        match unsafe { service.status() } {
+            SMAppServiceStatus::Enabled => return Ok(Install::Ready),
+            SMAppServiceStatus::RequiresApproval => {
+                unsafe { SMAppService::openSystemSettingsLoginItems() };
+                return Ok(Install::NeedsApproval);
+            }
+            // After replacing a helper, launchd can still return EPERM for a
+            // few seconds even though its status already reads NotRegistered.
+            SMAppServiceStatus::NotRegistered
+                if replacing
+                    && registered.is_err()
+                    && started.elapsed() < Duration::from_secs(5) =>
+            {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            _ => {
+                return Err(match registered {
+                    Err(error) => format!(
+                        "the campus VPN helper could not be registered: {}",
+                        error.localizedDescription()
+                    ),
+                    Ok(()) => "the campus VPN helper could not be registered".into(),
+                })
+            }
         }
-        _ => Err(match registered {
-            Err(error) => format!(
-                "the campus VPN helper could not be registered: {}",
-                error.localizedDescription()
-            ),
-            Ok(()) => "the campus VPN helper could not be registered".into(),
-        }),
     }
 }

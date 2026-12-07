@@ -626,8 +626,8 @@ impl Core {
     }
 
     /// The shell's timer for directive `revision` fired. Never blocks.
-    pub fn deadline_reached(&self, revision: u64) {
-        self.sync.deadline_reached(revision);
+    pub fn deadline_reached(&self, revision: u64) -> bool {
+        self.sync.deadline_reached(revision)
     }
 
     /// An OS background opportunity (iOS BGTask, Android WorkManager) of at

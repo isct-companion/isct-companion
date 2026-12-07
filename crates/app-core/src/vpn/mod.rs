@@ -373,6 +373,9 @@ pub fn project(report: HelperReport, own_helper: Option<&Path>) -> VpnState {
 pub struct VpnService {
     port: Arc<dyn VpnPort>,
     state: Mutex<VpnState>,
+    // A split tunnel can end at the helper without changing the Mac's default network path.
+    #[cfg(target_os = "macos")]
+    status_due: Mutex<Option<DateTime<Utc>>>,
     /// The end the ending reminder was given for, so it comes once.
     warned: Mutex<Option<DateTime<Utc>>>,
     /// The end a check at or after it already looked at: a tunnel the helper
@@ -398,6 +401,8 @@ impl VpnService {
         Self {
             port,
             state: Mutex::new(VpnState::Disconnected),
+            #[cfg(target_os = "macos")]
+            status_due: Mutex::new(None),
             warned: Mutex::new(None),
             end_checked: Mutex::new(None),
             changed: std::sync::OnceLock::new(),
@@ -602,21 +607,23 @@ impl VpnService {
             .map(crate::net::Host::name)
     }
 
-    /// When the tunnel's session next needs a look: the reminder before its
-    /// end, then its end. `None` without a tunnel whose end is known.
     pub fn next_due(&self) -> Option<DateTime<Utc>> {
-        let VpnState::Connected {
-            expires_at: Some(end),
-            ..
-        } = self.state()
-        else {
-            return None;
+        let session = match self.state() {
+            VpnState::Connected {
+                expires_at: Some(end),
+                ..
+            } => {
+                if *lock(&self.warned) != Some(end) && crate::clock::now() < end {
+                    Some(end - Duration::minutes(ENDING_NOTICE_MINUTES))
+                } else {
+                    (*lock(&self.end_checked) != Some(end)).then_some(end)
+                }
+            }
+            _ => None,
         };
-        let notice_at = end - Duration::minutes(ENDING_NOTICE_MINUTES);
-        if *lock(&self.warned) != Some(end) && crate::clock::now() < end {
-            return Some(notice_at);
-        }
-        (*lock(&self.end_checked) != Some(end)).then_some(end)
+        #[cfg(target_os = "macos")]
+        let session = session.into_iter().chain(*lock(&self.status_due)).min();
+        session
     }
 
     pub(crate) fn on_change(&self, changed: Box<dyn Fn() + Send + Sync>) {
@@ -707,7 +714,15 @@ impl VpnService {
     }
 
     fn store(&self, next: VpnState) -> VpnState {
-        *self.lock() = next.clone();
+        {
+            let mut state = self.lock();
+            #[cfg(target_os = "macos")]
+            {
+                *lock(&self.status_due) = matches!(next, VpnState::Connected { .. })
+                    .then(|| crate::clock::now() + Duration::seconds(15));
+            }
+            *state = next.clone();
+        }
         if let Some(changed) = self.changed.get() {
             changed();
         }

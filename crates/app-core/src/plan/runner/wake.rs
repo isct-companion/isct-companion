@@ -9,13 +9,13 @@ use tokio::sync::watch;
 
 impl PlanEngine {
     /// Ignore early callbacks from a timer the shell has since rearmed.
-    pub(crate) fn deadline_reached(&self, revision: u64) {
+    pub(crate) fn deadline_reached(&self, revision: u64) -> bool {
         self.ensure_started();
         {
             let mut state = guard(&self.0.state);
             let now = crate::clock::now();
             if self.0.directive.borrow().at.is_none_or(|at| at > now) {
-                return;
+                return false;
             }
             state.last_deadline_wake = Some(now);
             if state
@@ -29,6 +29,7 @@ impl PlanEngine {
         }
         log::debug!(target: "app_core::plan", "deadline {revision} reached");
         self.0.wake.notify_one();
+        true
     }
 
     pub(crate) fn wake_directive(&self) -> WakeDirective {

@@ -186,8 +186,9 @@ async fn deadline_timer(
             }
             () = woke.notified() => {}
             () = sleep => {
-                reported = Some(directive.revision);
-                core.deadline_reached(directive.revision);
+                if core.deadline_reached(directive.revision) {
+                    reported = Some(directive.revision);
+                }
             }
         }
     }

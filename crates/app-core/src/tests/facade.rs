@@ -221,10 +221,22 @@ async fn joined_update_checks_publish_one_answer() {
 
     let events = Arc::new(RecordedEvents::default());
     let store = store("shared-update");
-    let checks = UpdateChecks::new(store.clone(), Some(events.clone()));
+    let checks = Arc::new(UpdateChecks::new(store.clone(), Some(events.clone())));
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     checks.use_fixture(format!("http://{}/release", server.local_addr().unwrap()));
     checks.start("1.0.0".into(), false);
+    store
+        .put_workspace_setting("appUpdateChecks", json!(false))
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), checks.clone().run())
+        .await
+        .unwrap();
+    assert_eq!(checks.next_due(), None);
+    store
+        .put_workspace_setting("appUpdateChecks", json!(true))
+        .unwrap();
+    checks.settings_changed();
+    assert_eq!(checks.next_due(), Some(chrono::DateTime::UNIX_EPOCH));
     let launch = checks.current().unwrap();
     let serve = async move {
         let (mut socket, _) = server.accept().await.unwrap();
@@ -249,6 +261,12 @@ async fn joined_update_checks_publish_one_answer() {
     let reopened = UpdateChecks::new(store, None);
     reopened.start("1.0.0".into(), false);
     assert!(reopened.next_due().unwrap() > crate::clock::now());
+    let before = crate::clock::now();
+    assert!(checks.check(false).await.is_err());
+    let retry = checks.next_due().unwrap();
+    assert!((before + chrono::Duration::hours(1)
+        ..=crate::clock::now() + chrono::Duration::hours(1))
+        .contains(&retry));
 }
 
 type Published = (WorkspaceChangeSource, Vec<WorkspaceChange>);

@@ -108,6 +108,7 @@ windows-version = "0.1"
 windows = { version = "0.62", features = [
     "ApplicationModel_DataTransfer",
     "Foundation_Collections",
+    "Networking_Connectivity",
     "Graphics_Imaging",
     "Storage",
     "Storage_Streams",

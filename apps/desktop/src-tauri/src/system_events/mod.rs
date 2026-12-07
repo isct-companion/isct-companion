@@ -39,7 +39,6 @@ pub(crate) fn online() -> bool {
 
 /// Switching between two Wi-Fi networks can unblock a host even when the network kind stays the same.
 fn network_changed(network: Network) {
-    let Some(app) = APP.get() else { return };
     let kind_changed = LAST
         .lock()
         .map(|mut last| last.replace(network) != Some(network))
@@ -49,6 +48,11 @@ fn network_changed(network: Network) {
     } else {
         Hint::NetworkPath
     };
+    report_path(hint);
+}
+
+fn report_path(hint: Hint) {
+    let Some(app) = APP.get() else { return };
     core_ports::core(app).sync_hint(hint);
     #[cfg(tool = "campus-vpn")]
     crate::plugins::campus_vpn::network_changed(app);

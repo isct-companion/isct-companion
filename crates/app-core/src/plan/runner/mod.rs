@@ -871,10 +871,9 @@ impl PlanEngine {
     }
 
     #[cfg(any(test, target_os = "ios", target_os = "android"))]
-    /// Whether the shell last reported its app in front and running.
+    /// Foreground is reported synchronously; a process resume can still be in flight.
     pub(crate) fn in_front(&self) -> bool {
-        let state = guard(&self.0.state);
-        state.facts.foreground && !state.facts.suspended
+        guard(&self.0.state).facts.foreground
     }
 
     /// Evaluates once more, then waits until no key is leased, none the

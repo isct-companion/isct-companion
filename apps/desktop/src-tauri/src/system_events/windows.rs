@@ -1,13 +1,13 @@
 use app_core::plan::Network;
 use std::ffi::c_void;
+use windows::Networking::Connectivity::{
+    NetworkConnectivityLevel, NetworkCostType, NetworkInformation, NetworkStatusChangedEventHandler,
+};
 use windows::Win32::Foundation::{HANDLE, NO_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
-    GetNetworkConnectivityHint, NotifyIpInterfaceChange, MIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE,
+    NotifyIpInterfaceChange, MIB_IPINTERFACE_ROW, MIB_NOTIFICATION_TYPE,
 };
-use windows::Win32::Networking::WinSock::{
-    NetworkConnectivityCostHintUnrestricted, NetworkConnectivityLevelHintConstrainedInternetAccess,
-    NetworkConnectivityLevelHintInternetAccess, AF_UNSPEC, NL_NETWORK_CONNECTIVITY_HINT,
-};
+use windows::Win32::Networking::WinSock::AF_UNSPEC;
 use windows::Win32::System::Power::{
     PowerRegisterSuspendResumeNotification, DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS,
 };
@@ -32,14 +32,22 @@ pub(super) fn watch() {
     if power != NO_ERROR {
         log::error!("[power] suspend and resume are not reported: {power:?}");
     }
+    // Connectivity can settle after an interface has already come up.
+    let status = NetworkStatusChangedEventHandler::new(|_| {
+        report_network();
+        Ok(())
+    });
+    if let Err(error) = NetworkInformation::NetworkStatusChanged(&status) {
+        log::error!("[network] connectivity changes are not reported: {error}");
+    }
     let mut handle = HANDLE::default();
-    // SAFETY: a plain callback with no context; the initial notification
-    // reports the network once at start.
+    // SAFETY: the callback has process lifetime and no borrowed context.
     let network =
-        unsafe { NotifyIpInterfaceChange(AF_UNSPEC, Some(interfaces), None, true, &mut handle) };
+        unsafe { NotifyIpInterfaceChange(AF_UNSPEC, Some(interfaces), None, false, &mut handle) };
     if network != NO_ERROR {
         log::error!("[network] interface changes are not reported: {network:?}");
     }
+    report_network();
 }
 
 unsafe extern "system" fn power(
@@ -60,26 +68,32 @@ unsafe extern "system" fn interfaces(
     _row: *const MIB_IPINTERFACE_ROW,
     _kind: MIB_NOTIFICATION_TYPE,
 ) {
-    super::network_changed(connectivity());
+    super::report_path(app_core::plan::Hint::NetworkPath);
 }
 
-fn connectivity() -> Network {
-    let mut hint = NL_NETWORK_CONNECTIVITY_HINT::default();
-    // SAFETY: writes one plain struct.
-    if unsafe { GetNetworkConnectivityHint(&mut hint) } != NO_ERROR {
-        return Network::Unknown;
-    }
-    let online = [
-        NetworkConnectivityLevelHintInternetAccess,
-        NetworkConnectivityLevelHintConstrainedInternetAccess,
-    ]
-    .contains(&hint.ConnectivityLevel);
-    match (
-        online,
-        hint.ConnectivityCost == NetworkConnectivityCostHintUnrestricted,
-    ) {
-        (false, _) => Network::Offline,
-        (true, true) => Network::Wifi,
-        (true, false) => Network::Cellular,
-    }
+fn report_network() {
+    super::network_changed(connectivity().unwrap_or(Network::Unknown));
+}
+
+fn connectivity() -> windows::core::Result<Network> {
+    let profile = match NetworkInformation::GetInternetConnectionProfile() {
+        Ok(profile) => profile,
+        // WinRT returns a null profile when disconnected.
+        Err(error) if error.code() == windows::core::Error::empty().code() => {
+            return Ok(Network::Offline)
+        }
+        Err(error) => return Err(error),
+    };
+    Ok(match profile.GetNetworkConnectivityLevel()? {
+        NetworkConnectivityLevel::None => Network::Offline,
+        NetworkConnectivityLevel::InternetAccess
+        | NetworkConnectivityLevel::ConstrainedInternetAccess => {
+            match profile.GetConnectionCost()?.NetworkCostType()? {
+                NetworkCostType::Unrestricted => Network::Wifi,
+                NetworkCostType::Fixed | NetworkCostType::Variable => Network::Cellular,
+                _ => Network::Unknown,
+            }
+        }
+        _ => Network::Unknown,
+    })
 }

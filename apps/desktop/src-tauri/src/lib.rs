@@ -627,17 +627,16 @@ pub fn run() {
             if let tauri::RunEvent::Reopen { .. } = &event {
                 window_close::show_main(app);
             }
-            let foreground = match &event {
-                tauri::RunEvent::Resumed => Some(true),
-                tauri::RunEvent::WindowEvent {
-                    label,
-                    event: tauri::WindowEvent::Focused(focused),
-                    ..
-                } if label == "main" => Some(*focused),
-                _ => None,
-            };
-            if let Some(foreground) = foreground {
-                core_ports::core(app).sync_hint(core_ports::lifecycle_hint(foreground));
+            if let tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Focused(foreground),
+                ..
+            } = &event
+            {
+                if label != "main" {
+                    return;
+                }
+                core_ports::core(app).sync_hint(core_ports::lifecycle_hint(*foreground));
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     cloud_sync::CloudSync::changed(&app).await;
