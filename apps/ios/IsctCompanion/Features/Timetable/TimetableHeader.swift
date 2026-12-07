@@ -13,7 +13,8 @@ struct TimetableHeader: View {
     let atThisWeek: Bool
     let openPicker: () -> Void
     let toToday: () -> Void
-    let addEvent: () -> Void
+    /// Opens a new weekly event; none for a week outside a quarter.
+    let addEvent: (() -> Void)?
     @Environment(\.exportCalendar) private var exportCalendar
 
     var body: some View {
@@ -63,11 +64,12 @@ struct TimetableHeader: View {
             .background(Theme.accentSoft, in: Capsule())
     }
 
-    /// "2026年度 · 3Q 第 2 週", from Core's week list; between quarters, 休み.
+    /// "3Q 第 2 週", from Core's week list; between quarters, 休み. The year
+    /// shows only for a week the calendar does not name, so the chip is never
+    /// empty; the picker's title names the year.
     private func chipTitle(_ week: TimetableWeek?) -> String {
         guard let year else { return t("common.timetable") }
-        let label = week.flatMap { WeekPicker.label($0, in: year) }
-        return [t("timetable.academicYear", ["year": String(year.year)]), label].compactMap { $0 }.joined(separator: " · ")
+        return week.flatMap { WeekPicker.label($0, in: year) } ?? t("timetable.academicYear", ["year": String(year.year)])
     }
 
     private var actions: some View {
@@ -82,13 +84,14 @@ struct TimetableHeader: View {
             .disabled(atThisWeek)
             .opacity(atThisWeek ? 0.35 : 1)
             .accessibilityLabel(t("timetable.backToThisWeek"))
-            Button(action: addEvent) {
+            Button { addEvent?() } label: {
                 Image(systemName: "plus")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(addEvent == nil ? Theme.muted : Theme.accent)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
+            .disabled(addEvent == nil)
             .accessibilityLabel(t("courses.newWeeklyEvent"))
             // Shown but disabled for a week outside a quarter, so its place
             // stays and 今日 never moves.

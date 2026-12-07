@@ -5,8 +5,8 @@ import SwiftUI
 /// Monday–Friday, whatever quarter the week is in; the title opens a picker
 /// that names each week's quarter (`TimetableYear`). A long press marks one
 /// session as an exam, a quiz or 休講 (choosing the checked mark again makes
-/// it a plain class); long-pressing an empty slot or tapping `+` adds a
-/// personal event (weekly or one-time) or manual course.
+/// it a plain class). A long press on an empty period, or `+`, adds a weekly
+/// personal event; adding and planning courses stay on desktop.
 struct TimetableScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
@@ -15,8 +15,7 @@ struct TimetableScreen: View {
     @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
-    @State private var eventSheet: TimetableEventDraft?
-    @State private var longPressTick = 0
+    @State private var newEvent: NewEventSlot?
     @State private var dragOffset: CGFloat = 0
     /// The turn whose strip is still gliding, numbered so that a turn landed
     /// early never lands again when its animation ends.
@@ -68,7 +67,7 @@ struct TimetableScreen: View {
                     atThisWeek: monday == thisWeek,
                     openPicker: { showsPicker = true },
                     toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } },
-                    addEvent: { openNewEvent(date: AppModel.civil(monday), day: 1, start: "13:30", end: "15:10") }
+                    addEvent: shownTerm.flatMap { slot($0, on: AppClock.now) }.map { slot in { newEvent = slot } }
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
@@ -92,7 +91,6 @@ struct TimetableScreen: View {
         .scrollBounceBehavior(.basedOnSize, axes: .vertical)
         .background(Theme.bg)
         .sensoryFeedback(.selection, trigger: ticks.count)
-        .sensoryFeedback(.impact(weight: .medium), trigger: longPressTick)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: navigator.timetableDate, initial: true) { _, date in
             if let date, let day = AppModel.date(date + "T00:00:00+09:00") {
@@ -130,11 +128,8 @@ struct TimetableScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .sheet(item: $eventSheet) { draft in
-            TimetableEventSheet(initial: draft, periodPresets: periodPresets) {
-                eventSheet = nil
-            }
-            .presentationDetents([.large])
+        .sheet(item: $newEvent) { slot in
+            WeeklyEventSheet(slot: slot, periods: periodRows) { newEvent = nil }
         }
     }
 
@@ -348,7 +343,7 @@ struct TimetableScreen: View {
             }
             if let axis {
                 GeometryReader { column in
-                    emptySlotTargets(day: day, axis: axis, rowHeight: rowHeight)
+                    if let term = shownTerm { emptyPeriods(day, term: term, rowHeight: rowHeight) }
                     ForEach(blocks, id: \.key) { block in
                         // Core's grid: a block timed inside periods fills the
                         // periods it touches, overlapping blocks share lanes.
@@ -356,15 +351,9 @@ struct TimetableScreen: View {
                         let bottom = axis.offset(block.grid?.endTime ?? block.endTime) * rowHeight
                         let lanes = CGFloat(block.grid?.lanes ?? 1)
                         let width = column.size.width / lanes
-                        blockView(
-                            block, height: max(bottom - top - 4, 24), narrow: lanes > 1,
-                            isLocked: model.isLockedCourse(block.courseId),
-                            openExam: { examDetails = TimetableExamSelection(block: $0) },
-                            editEvent: { target in Task { await openEditEvent(target, in: week) } },
-                            deleteEvent: { target in Task { _ = await model.deleteWeeklyEvent(target.id) } },
-                            editCourse: { courseId in Task { await openEditCourse(courseId) } },
-                            deleteCourse: { courseId in Task { _ = await model.deleteManualCourse(courseId) } }
-                        )
+                        blockView(block, height: max(bottom - top - 4, 24), narrow: lanes > 1) {
+                            examDetails = TimetableExamSelection(block: $0)
+                        }
                             .frame(width: width)
                             // Placed by layout, not by offset, so where a block
                             // is drawn is where it answers a tap.
@@ -375,6 +364,31 @@ struct TimetableScreen: View {
                 }
                 if today { NowLine(axis: axis, rowHeight: rowHeight) }
             }
+        }
+    }
+
+    /// The axis's period bands, which prefill a new event's time.
+    private var periodRows: [AxisRow] { axis?.rows.filter { $0.periods != nil } ?? [] }
+
+    /// A new event on `date`'s weekday (Monday at the weekend) in the period
+    /// band `row`, or the first band; none before an axis is read.
+    private func slot(_ term: String, on date: Date, row: AxisRow? = nil) -> NewEventSlot? {
+        guard let band = row ?? periodRows.first else { return nil }
+        let weekday = (Calendar.tokyo.component(.weekday, from: date) + 5) % 7 + 1
+        return NewEventSlot(term: term, day: weekday > 5 ? 1 : weekday, startTime: band.startTime, endTime: band.endTime)
+    }
+
+    /// Long-press targets on each period band, under the blocks so a block
+    /// keeps its own tap and menu; a press opens a new event in that slot.
+    private func emptyPeriods(_ day: Date, term: String, rowHeight: CGFloat) -> some View {
+        ForEach(periodRows, id: \.top) { row in
+            Color.clear
+                .contentShape(.rect)
+                .frame(height: (row.bottom - row.top) * rowHeight)
+                .onLongPressGesture { newEvent = slot(term, on: day, row: row) }
+                .accessibilityHidden(true)
+                .padding(.top, row.top * rowHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -394,140 +408,6 @@ struct TimetableScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .transition(.opacity)
         .accessibilityHidden(true)
-    }
-
-    /// Transparent long-press targets for each period band in a day column,
-    /// drawn beneath `ForEach(blocks)` so existing blocks keep their own tap
-    /// and context-menu gestures.
-    @ViewBuilder
-    private func emptySlotTargets(day: Date, axis: TimetableAxis, rowHeight: CGFloat) -> some View {
-        let isoWeekday = AppModel.isoWeekday(of: day)
-        ForEach(axis.rows.filter { $0.periods != nil }, id: \.top) { row in
-            let top = row.top * rowHeight
-            let slotHeight = max((row.bottom - row.top) * rowHeight, 24)
-            Color.clear
-                .contentShape(Rectangle())
-                .frame(maxWidth: .infinity)
-                .frame(height: slotHeight)
-                .onLongPressGesture(minimumDuration: 0.35) {
-                    longPressTick += 1
-                    openNewEvent(date: AppModel.civil(day), day: isoWeekday, start: row.startTime, end: row.endTime)
-                }
-                .padding(.top, top)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-    }
-
-    private var periodPresets: [(label: String, start: String, end: String)] {
-        guard let axis else {
-            return [
-                ("1–2", "08:50", "10:30"), ("3–4", "10:45", "12:25"),
-                ("5–6", "13:30", "15:10"), ("7–8", "15:25", "17:05"),
-                ("9–10", "17:15", "18:55"),
-            ]
-        }
-        return axis.rows.compactMap { row in
-            guard let p = row.periods, p.count == 2 else { return nil }
-            let label = p[0] == p[1] ? "\(p[0])" : "\(p[0])–\(p[1])"
-            return (label, row.startTime, row.endTime)
-        }
-    }
-
-    private func resolveTermId() -> String {
-        shownTerm ?? model.currentTerm ?? year?.quarters.first?.term
-            ?? "\(Calendar.tokyo.component(.year, from: monday))-1Q"
-    }
-
-    private func openNewEvent(date: String, day: Int, start: String, end: String) {
-        eventSheet = TimetableEventDraft(
-            kind: .event,
-            existingId: nil,
-            termId: resolveTermId(),
-            title: "",
-            room: "",
-            days: [min(max(day, 1), 5)],
-            date: date,
-            eventRepeat: .weekly,
-            courseScheduleMode: .weekly,
-            datedSessions: [],
-            startTime: start,
-            endTime: end,
-            color: nil
-        )
-    }
-
-    private func openEditEvent(_ block: Occurrence, in week: TimetablePage?) async {
-        let record = await model.eventRecord(block.id)
-        let isOneTime = record?.date != nil
-        let matchedDays: [Int]
-        if let record, !record.days.isEmpty {
-            matchedDays = record.days
-        } else {
-            matchedDays = (week?.agendas ?? []).compactMap { agenda in
-                guard agenda.occurrences.contains(where: { $0.kind == .event && $0.id == block.id }),
-                      let date = AppModel.date(agenda.date + "T00:00:00+09:00")
-                else { return nil }
-                return AppModel.isoWeekday(of: date)
-            }
-        }
-        let fallbackDay = AppModel.date(block.date + "T00:00:00+09:00").map(AppModel.isoWeekday(of:)) ?? 1
-        let termId = record?.termId ?? block.termId ?? resolveTermId()
-        eventSheet = TimetableEventDraft(
-            kind: .event,
-            existingId: block.id,
-            termId: termId,
-            title: block.title,
-            room: block.room,
-            days: Set(matchedDays.isEmpty ? [fallbackDay] : matchedDays),
-            date: record?.date ?? block.date,
-            eventRepeat: isOneTime ? .oneTime : .weekly,
-            courseScheduleMode: .weekly,
-            datedSessions: [],
-            startTime: block.startTime,
-            endTime: block.endTime,
-            color: block.color
-        )
-    }
-
-    private func openEditCourse(_ courseId: String) async {
-        guard let record = await model.manualCourseRecord(courseId) else { return }
-        let termId = record.termId.isEmpty ? resolveTermId() : record.termId
-        let mode: TimetableEventDraft.CourseScheduleMode
-        var days: Set<Int> = [1]
-        var start = "13:30"
-        var end = "15:10"
-        var dated: [AppModel.DatedCourseSession] = []
-        switch record.schedule {
-        case let .weekly(d, s, e):
-            mode = .weekly
-            days = Set(d.isEmpty ? [1] : d)
-            start = s
-            end = e
-        case let .dated(sessions):
-            mode = .dated
-            dated = sessions
-            if let first = sessions.first {
-                start = first.startTime
-                end = first.endTime
-            }
-        case .unscheduled:
-            mode = .unscheduled
-        }
-        eventSheet = TimetableEventDraft(
-            kind: .course,
-            existingId: courseId,
-            termId: termId,
-            title: record.title,
-            room: record.room,
-            days: days,
-            date: dated.first?.date ?? AppModel.civil(monday),
-            eventRepeat: .weekly,
-            courseScheduleMode: mode,
-            datedSessions: dated,
-            startTime: start,
-            endTime: end,
-            color: record.color
-        )
     }
 
     func isCurrent(_ block: Occurrence) -> Bool {

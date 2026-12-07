@@ -741,6 +741,12 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun recordLesson(courseId: String, occurrence: String, sectionId: ULong): Boolean =
         commit(WorkspaceIntent.RecordLesson(courseId, occurrence, sectionId))
 
+    /** Adds a weekly personal event (the desktop event editor's fields as
+     * JSON) in `term` through the desktop's `saveEvent`; Core validates it
+     * and picks its colour. */
+    suspend fun addWeeklyEvent(draft: String, term: String): Boolean =
+        commit(WorkspaceIntent.SaveEvent(draft, term, null))
+
     /** Commits one intent, then re-reads. A conflict (another device changed
      * the row the form showed) only re-reads, so the person can retry. */
     private suspend fun commit(intent: WorkspaceIntent): Boolean {

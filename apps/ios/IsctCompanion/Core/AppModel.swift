@@ -28,9 +28,6 @@ final class AppModel {
     private(set) var periods: [TeachingPeriod] = []
     /// Course id → Core's display colour, identical on every surface.
     private(set) var colors: [String: String] = [:]
-    /// Course ids synced from school/LMS/Kyomu (`source.provider != "manual"`),
-    /// locked on the timetable so they cannot be deleted by mistake.
-    private(set) var lockedCourseIds: Set<String> = []
     /// The settings the screens show, typed (`WorkspaceQuery.preferences`).
     private(set) var preferences: Preferences? {
         didSet { Localizer.shared.use(preferences?.locale) }
@@ -456,20 +453,6 @@ final class AppModel {
             newOverview = view
             result.reads.append(contentsOf: overview.reads)
         }
-        var newLocked: Set<String>?
-        if case let .schedule(coursesSnapshot)? = try? await session.scheduleQuery(queries: [.records(fields: ["courses"])]).value(),
-           case let .records(json)? = coursesSnapshot.values.first,
-           let root = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
-           let rows = root["courses"] as? [[String: Any]] {
-            var locked = Set<String>()
-            for row in rows {
-                guard let id = row["id"] as? String, row["deletedAt"] == nil else { continue }
-                let provider = (row["source"] as? [String: Any])?["provider"] as? String
-                if provider != "manual" { locked.insert(id) }
-            }
-            newLocked = locked
-            result.reads.append(contentsOf: coursesSnapshot.reads)
-        }
         if let boundary = result.values.compactMap({ value -> Date? in
             guard case let .today(view) = value, let raw = view.nextBoundary else { return nil }
             return Self.date(raw)
@@ -505,7 +488,6 @@ final class AppModel {
             currentTerm = newOverview.currentTerm
             allTerms = newOverview.allTerms
         }
-        if let newLocked { lockedCourseIds = newLocked }
         scheduleBoundary()
     }
 
@@ -963,230 +945,16 @@ extension AppModel {
         await markTask.value
     }
 
-    nonisolated static func isoWeekday(of date: Date) -> Int {
-        let w = Calendar.tokyo.component(.weekday, from: date)
-        return w == 1 ? 7 : w - 1
-    }
-
-    /// Commits a user-authored timetable mutation with one retry on optimistic
-    /// revision conflict, then schedules a background cloud push when automatic
-    /// cloud sync is enabled. Returns `nil` on success or an error description.
-    private func commitTimetableEdit(_ intent: WorkspaceIntent) async -> String? {
-        for attempt in 0..<2 {
-            do {
-                try await commit(intent)
-                if backup.state?.automatic == true {
-                    Task { await backup.sync(.upload) }
-                }
-                return nil
-            } catch SdkError.Conflict where attempt == 0 {
-                continue
-            } catch {
-                return Self.describe(error)
-            }
+    /// Adds a weekly personal event in `term` through the desktop's
+    /// `saveEvent`; Core validates it and picks its colour.
+    func addWeeklyEvent(_ draft: WeeklyEventDraft, term: String) async -> Bool {
+        do {
+            let json = String(decoding: try JSONEncoder().encode(draft), as: UTF8.self)
+            return await editWorkspace(.saveEvent(draft: json, termId: term, editing: nil))
+        } catch {
+            problem = Self.describe(error)
+            return false
         }
-        return nil
-    }
-
-    private static func jsonString(_ object: [String: Any]) -> JsonValue? {
-        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    private func recordRows(_ field: String) async -> [[String: Any]]? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [.records(fields: [field])]).value(),
-            case let .records(json)? = result.values.first,
-            let root = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
-        else { return nil }
-        return root[field] as? [[String: Any]]
-    }
-
-    /// Looks up the row's current `editVersion` for optimistic concurrency
-    /// when editing or deleting an existing personal event or manual course.
-    private func editedRow(field: String, id: String) async -> EditedRow? {
-        guard let row = await recordRows(field)?.first(where: { ($0["id"] as? String) == id }),
-            let version = row["editVersion"] as? String
-        else { return nil }
-        return EditedRow(id: id, version: version)
-    }
-
-    func isLockedCourse(_ courseId: String?) -> Bool {
-        courseId.map { lockedCourseIds.contains($0) } ?? false
-    }
-
-    struct EventRecord {
-        let days: [Int]
-        let date: String?
-        let termId: String?
-    }
-
-    struct DatedCourseSession: Identifiable, Equatable {
-        var id = UUID()
-        var date: String
-        var startTime: String
-        var endTime: String
-        var room: String
-    }
-
-    enum CourseScheduleInput: Equatable {
-        case weekly(days: [Int], startTime: String, endTime: String)
-        case dated(sessions: [DatedCourseSession])
-        case unscheduled
-    }
-
-    struct ManualCourseRecord {
-        let title: String
-        let room: String
-        let color: String?
-        let termId: String
-        let schedule: CourseScheduleInput
-    }
-
-    /// Reads an existing personal event record so editing preserves whether it
-    /// is a weekly recurring event or a one-time dated event.
-    func eventRecord(_ eventId: String) async -> EventRecord? {
-        guard let row = await recordRows("events")?.first(where: { ($0["id"] as? String) == eventId }) else {
-            return nil
-        }
-        let days = (row["days"] as? [NSNumber])?.map { $0.intValue } ?? []
-        let rawDate = (row["date"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return EventRecord(days: days, date: rawDate?.isEmpty == false ? rawDate : nil, termId: row["termId"] as? String)
-    }
-
-    /// Reads an existing manual course record for editing on the timetable.
-    /// Returns `nil` for school-synced (locked) courses.
-    func manualCourseRecord(_ courseId: String) async -> ManualCourseRecord? {
-        guard let row = await recordRows("courses")?.first(where: { ($0["id"] as? String) == courseId }),
-            ((row["source"] as? [String: Any])?["provider"] as? String) == "manual"
-        else { return nil }
-        let meetings = (row["meetings"] as? [[String: Any]]) ?? []
-        let schedule: CourseScheduleInput
-        if meetings.isEmpty {
-            schedule = .unscheduled
-        } else if meetings.allSatisfy({
-            let vf = ($0["validFrom"] as? String) ?? ""
-            return !vf.isEmpty && vf == (($0["validTo"] as? String) ?? "")
-        }) {
-            schedule = .dated(sessions: meetings.map { m in
-                DatedCourseSession(
-                    date: (m["validFrom"] as? String) ?? "",
-                    startTime: (m["startTime"] as? String) ?? "13:30",
-                    endTime: (m["endTime"] as? String) ?? "15:10",
-                    room: (m["room"] as? String) ?? ""
-                )
-            })
-        } else {
-            let first = meetings[0]
-            schedule = .weekly(
-                days: (first["days"] as? [NSNumber])?.map { $0.intValue } ?? [],
-                startTime: (first["startTime"] as? String) ?? "13:30",
-                endTime: (first["endTime"] as? String) ?? "15:10"
-            )
-        }
-        return ManualCourseRecord(
-            title: (row["title"] as? String) ?? "",
-            room: (meetings.first?["room"] as? String) ?? "",
-            color: row["color"] as? String,
-            termId: (row["termId"] as? String) ?? "",
-            schedule: schedule
-        )
-    }
-
-    func saveWeeklyEvent(
-        title: String, room: String, days: [Int], date: String? = nil,
-        startTime: String, endTime: String,
-        color: String?, termId: String, existingId: String? = nil
-    ) async -> String? {
-        let trimmedDate = date?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isOneTime = trimmedDate?.isEmpty == false
-        var draft: [String: Any] = [
-            "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
-            "room": room.trimmingCharacters(in: .whitespacesAndNewlines),
-            "days": isOneTime ? [Int]() : Array(Set(days)).sorted(),
-            "startTime": startTime,
-            "endTime": endTime,
-            "color": color.flatMap { $0.isEmpty ? nil : $0 } ?? NSNull(),
-        ]
-        if let trimmedDate, !trimmedDate.isEmpty { draft["date"] = trimmedDate }
-        guard let json = Self.jsonString(draft) else { return t("error.internal") }
-        let editing: EditedRow?
-        if let existingId {
-            guard let row = await editedRow(field: "events", id: existingId) else {
-                return t("error.internal")
-            }
-            editing = row
-        } else {
-            editing = nil
-        }
-        return await commitTimetableEdit(.saveEvent(draft: json, termId: termId, editing: editing))
-    }
-
-    func deleteWeeklyEvent(_ eventId: String) async -> String? {
-        guard let row = await editedRow(field: "events", id: eventId) else {
-            return t("error.internal")
-        }
-        return await commitTimetableEdit(.deleteEvent(event: row))
-    }
-
-    func saveManualCourse(
-        title: String, room: String, schedule: CourseScheduleInput,
-        color: String?, termId: String, existingId: String? = nil
-    ) async -> String? {
-        let trimmedRoom = room.trimmingCharacters(in: .whitespacesAndNewlines)
-        let meetings: [[String: Any]]
-        switch schedule {
-        case let .weekly(days, startTime, endTime):
-            meetings = [[
-                "days": Array(Set(days)).sorted(),
-                "periods": [Int](),
-                "startTime": startTime,
-                "endTime": endTime,
-                "room": trimmedRoom,
-            ]]
-        case let .dated(sessions):
-            meetings = sessions.compactMap { session in
-                guard let parsed = Self.date(session.date + "T00:00:00+09:00") else { return nil }
-                let sessionRoom = session.room.trimmingCharacters(in: .whitespacesAndNewlines)
-                return [
-                    "days": [Self.isoWeekday(of: parsed)],
-                    "periods": [Int](),
-                    "startTime": session.startTime,
-                    "endTime": session.endTime,
-                    "room": sessionRoom.isEmpty ? trimmedRoom : sessionRoom,
-                    "validFrom": session.date,
-                    "validTo": session.date,
-                ]
-            }
-        case .unscheduled:
-            meetings = []
-        }
-        var draft: [String: Any] = [
-            "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
-            "meetings": meetings,
-            "onTimetable": true,
-        ]
-        if let color, !color.isEmpty { draft["color"] = color }
-        guard let json = Self.jsonString(draft) else { return t("error.internal") }
-        let editing: EditedRow?
-        if let existingId {
-            guard !isLockedCourse(existingId),
-                  let row = await editedRow(field: "courses", id: existingId)
-            else {
-                return t("error.internal")
-            }
-            editing = row
-        } else {
-            editing = nil
-        }
-        return await commitTimetableEdit(.saveCourse(draft: json, termId: termId, editing: editing))
-    }
-
-    func deleteManualCourse(_ courseId: String) async -> String? {
-        guard !isLockedCourse(courseId),
-              let row = await editedRow(field: "courses", id: courseId)
-        else { return t("error.internal") }
-        return await commitTimetableEdit(.deleteCourseBatch(courses: [row]))
     }
 }
 

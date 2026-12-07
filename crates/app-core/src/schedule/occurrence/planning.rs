@@ -69,11 +69,7 @@ pub(crate) fn planning_week(workspace: &Value, term: &str) -> Result<PlanningWee
     let courses = scheduled_courses(workspace, term);
     let events: Vec<_> = array(workspace, "events")
         .iter()
-        .filter(|row| {
-            visible(row)
-                && text(row, "termId") == Some(term)
-                && text(row, "date").is_none_or(str::is_empty)
-        })
+        .filter(|row| visible(row) && text(row, "termId") == Some(term))
         .collect();
     let mut days = Vec::new();
     let mut conflict_count = 0;
@@ -162,10 +158,7 @@ pub(crate) fn planning_week(workspace: &Value, term: &str) -> Result<PlanningWee
     }
     let carry_over = if events.is_empty() {
         let mut earlier = std::collections::BTreeMap::<&str, usize>::new();
-        for event in array(workspace, "events")
-            .iter()
-            .filter(|row| visible(row) && text(row, "date").is_none_or(str::is_empty))
-        {
+        for event in array(workspace, "events").iter().filter(|row| visible(row)) {
             if let Some(from) = text(event, "termId").filter(|from| *from < term) {
                 *earlier.entry(from).or_default() += 1;
             }
