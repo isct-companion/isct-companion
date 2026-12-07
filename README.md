@@ -10,7 +10,7 @@ Free · Open source · No ads · No account
 **[isctcomp.app](https://isctcomp.app/en/)** ·
 [Download](https://isctcomp.app/en/#download) ·
 [Exams & calendar](https://isctcomp.app/en/data/) ·
-[Send feedback](https://docs.google.com/forms/d/e/1FAIpQLSdv-AVezMP1aiFZWsOBHIlZErWGUVLniKB53Lr5V1afq4l5mA/viewform) ·
+[Send feedback](https://forms.isctcomp.app/feedback) ·
 [Contribute](CONTRIBUTING.md) ·
 [爱发电 Afdian](https://afdian.com/a/gliese129)
 
@@ -107,7 +107,7 @@ the [release workflow](docs/desktop-release.md).
 
 Anyone can take part on GitHub; there is no club to join.
 
-- **Bugs and ideas:** send them through the [feedback form](https://docs.google.com/forms/d/e/1FAIpQLSdv-AVezMP1aiFZWsOBHIlZErWGUVLniKB53Lr5V1afq4l5mA/viewform):
+- **Bugs and ideas:** send them through the [feedback form](https://forms.isctcomp.app/feedback):
   no GitHub account needed, and what you send stays private. Opened from the
   app's Settings (About on desktop), it fills in your version and device. To
   discuss in public, open an [issue](https://github.com/isct-companion/isct-companion/issues)
