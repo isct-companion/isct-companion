@@ -959,8 +959,10 @@ impl Inner {
                 }
             }
             // The account counted as saved, but the vault holds no credentials
-            // for it: it is not configured until they are saved again, or sync
-            // would admit it and sign in again at once, forever.
+            // for it: it is not configured in this process until they are
+            // saved again, or sync would admit it and sign in again at once,
+            // forever. The saved metadata stays, so the next process reads
+            // the vault once more (`SchoolAuthService::status`).
             (Err(Ended::NotConfigured), _) => {
                 log::info!(target: "app_core::school_session", "sign-in found no saved credentials profile={profile:?}");
                 identity.set_configured(self.auth.configured(profile));
