@@ -677,6 +677,33 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
         external
     );
 
+    // Back on a school page, the person's CSS arrives with the page marked
+    // by its site, which is how one CSS kind scopes rules per site.
+    listener.page_loaded(PageLoaded {
+        page: PageId {
+            browser: id,
+            sequence: 3,
+        },
+        cause: None,
+        url: Url::parse(official).unwrap(),
+    });
+    let styled = || {
+        browser.commands.lock().unwrap().iter().any(|command| {
+            matches!(
+                &command.command,
+                BrowserAction::Eval(script)
+                    if script.contains(r#"p="science-lms""#) && script.contains("body{color:red}")
+            )
+        })
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        while !styled() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the customization arrives with its site marker");
+
     engine.shutdown().await;
 }
 

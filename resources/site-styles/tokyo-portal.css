@@ -1,0 +1,318 @@
+/* Tokyo Tech Portal resource menu (portal.nap.gsic.titech.ac.jp/GetAccess).
+ * Scoped to `data-isct-site="tokyo-portal"`; part of the "portal"
+ * customization. The page is one table: a category row (icon + name) then a
+ * row holding that category's links, repeated. Here every pair becomes a
+ * card, in the page's own single centred column and order. Its blue
+ * (#6091d3) stays as the accent. No link, icon or text goes away. */
+
+:root[data-isct-site="tokyo-portal"] {
+  --tp-blue: #6091d3;
+  --tp-deep: #24538f;
+  --tp-ink: #1f2a37;
+  --tp-bg: #f2f5fa;
+  --tp-line: color-mix(in oklab, var(--tp-blue) 22%, #e6ebf2);
+  --tp-shadow: 0 1px 2px #0000000a, 0 8px 24px #0000000d;
+  --tp-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  -webkit-text-size-adjust: 100%;
+
+  & body {
+    margin: 0;
+    background: var(--tp-bg);
+    color: var(--tp-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  & a {
+    color: var(--tp-deep);
+    text-decoration: none;
+    transition: color 0.15s var(--tp-ease);
+    &:hover {
+      color: var(--tp-blue);
+    }
+  }
+
+  /* ---------- Top: banner, language, sign-out ---------- */
+  & body > center {
+    display: block;
+    max-width: 1100px;
+    margin: 0 auto;
+    /* Room above the banner for the fixed "dynamic menu", which would
+     * otherwise sit on top of the banner's text. */
+    padding: 56px clamp(12px, 3vw, 32px) 40px;
+    text-align: start;
+  }
+  & body > center > img.banner {
+    display: block;
+    margin: 0 auto 8px;
+    border-radius: 12px;
+  }
+  & body > center > div[align="right"] {
+    text-align: end;
+    & a {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--tp-line);
+      background: #fff;
+      font-weight: 600;
+    }
+  }
+  & body > center > a:has(> img) {
+    display: table;
+    margin: 6px auto 0;
+    border-radius: 8px;
+    transition: filter 0.15s var(--tp-ease);
+    &:hover {
+      filter: brightness(1.08);
+    }
+  }
+  & body > center > br {
+    display: none;
+  }
+
+  /* ---------- Categories as cards in columns ---------- */
+  & table.all {
+    display: block;
+    width: 100%;
+    margin-top: 18px;
+    background: transparent !important;
+    & > tbody,
+    & > tbody > tr,
+    & > tbody > tr > td {
+      display: block;
+    }
+    /* The first row is an empty spacer cell. */
+    & > tbody > tr:first-child {
+      display: none;
+    }
+  }
+  & table.category {
+    display: block;
+    width: 100%;
+    & > tbody {
+      display: block;
+      max-width: 560px;
+      margin: 0 auto;
+    }
+    & > tbody > tr {
+      display: block;
+      break-inside: avoid;
+      background: #fff;
+    }
+    /* Category row: the card's header. */
+    & > tbody > tr:nth-child(odd) {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px 10px;
+      border: 1px solid var(--tp-line);
+      border-bottom: 0;
+      border-radius: 12px 12px 0 0;
+      break-after: avoid;
+      & td {
+        display: block;
+        padding: 0;
+      }
+      & img {
+        display: block;
+        width: 22px;
+        height: auto;
+      }
+      & font {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--tp-ink);
+        letter-spacing: 0.02em;
+      }
+    }
+    /* Links row: the card's body. */
+    & > tbody > tr:nth-child(even) {
+      margin-bottom: 18px;
+      padding: 0 8px 10px;
+      border: 1px solid var(--tp-line);
+      border-top: 0;
+      border-radius: 0 0 12px 12px;
+      box-shadow: var(--tp-shadow);
+      & > td:first-child {
+        display: none;
+      }
+      & > td.resource {
+        display: block;
+        padding: 0 !important;
+        border-top: 1px solid var(--tp-line);
+      }
+    }
+  }
+  & table.simple {
+    display: block;
+    width: 100%;
+    margin-top: 6px !important;
+    background: transparent !important;
+    & > tbody {
+      display: block;
+    }
+    & tr {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 8px;
+      border-radius: 10px;
+      transition: background-color 0.15s var(--tp-ease);
+      &:hover {
+        background: color-mix(in oklab, var(--tp-blue) 9%, #fff);
+      }
+    }
+    & td {
+      display: block;
+      padding: 0 !important;
+    }
+    & td:first-child img {
+      display: block;
+      width: 18px;
+      height: auto;
+      opacity: 0.85;
+    }
+    & a {
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    /* A line break after each link only added an empty line. */
+    & td > br {
+      display: none;
+    }
+  }
+
+  /* ---------- The floating "dynamic menu" ---------- */
+  & #DynamicMenu {
+    top: 12px;
+    left: 12px;
+    border: 1px solid var(--tp-line) !important;
+    border-radius: 14px !important;
+    padding: 6px 14px 6px 10px !important;
+    background: rgb(255 255 255 / 0.92) !important;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: var(--tp-shadow);
+    font-size: 13px;
+    /* Its own states (inline <style>): .Item-Down turns the arrow when a
+     * group is open, .Item-Appear shows the group, li.Explain is a note.
+     * They stay; rows take the app's hover tint. */
+    & .Item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-weight: 600;
+      transition: background-color 0.15s var(--tp-ease);
+      &:hover {
+        background: color-mix(in oklab, var(--tp-blue) 10%, #fff);
+      }
+      &::before {
+        margin-right: 0 !important;
+        color: color-mix(in srgb, var(--tp-ink) 55%, transparent) !important;
+        font-size: 10px;
+        transition: transform 0.15s var(--tp-ease);
+      }
+    }
+    & ul.Nested > li {
+      margin: 2px 0 2px 18px !important;
+      & > a {
+        display: inline-block;
+        padding: 3px 8px;
+        border-radius: 6px;
+        &:hover {
+          background: color-mix(in oklab, var(--tp-blue) 10%, #fff);
+        }
+      }
+    }
+    & .Nested > li.Explain {
+      color: color-mix(in srgb, var(--tp-ink) 60%, transparent);
+      line-height: 1.6;
+    }
+  }
+
+  /* Open, the menu is the same side column as the 教務 menu: full height
+   * at the left, the page's background, and the page moves over to make
+   * room (on windows wide enough to share; narrower, it covers). The
+   * site's own script still opens and closes it (click, 500ms hover,
+   * double click); the open state is its .Nested.Item-Appear. */
+  & #DynamicMenu:has(> li > .Nested.Item-Appear) {
+    inset: 0 auto 0 0 !important;
+    width: 300px;
+    max-height: none !important;
+    overflow-y: auto !important;
+    padding: 14px 10px 24px !important;
+    border: 0 !important;
+    border-right: 1px solid var(--tp-line) !important;
+    border-radius: 0 !important;
+    background: var(--tp-bg) !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    white-space: normal;
+    animation: tp-fade 0.2s var(--tp-ease) both;
+    & > li > .Item {
+      display: flex;
+      margin-bottom: 6px;
+    }
+    & ul.Nested {
+      padding: 0;
+    }
+    & ul.Nested > li {
+      margin: 1px 0 1px 8px !important;
+    }
+    & ul.Nested .Item {
+      display: flex;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 6px 10px;
+    }
+    /* A link row is its icon and its link on one line. */
+    & ul.Nested ul.Nested > li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: 22px !important;
+      & > img {
+        height: 16px !important;
+        padding: 0 !important;
+      }
+      & > a {
+        flex: 1;
+        padding: 4px 8px;
+      }
+    }
+  }
+  & body > center {
+    transition: padding-left 0.25s var(--tp-ease);
+  }
+  @media (width >= 700px) {
+    & body:has(#DynamicMenu > li > .Nested.Item-Appear) > center {
+      padding-left: calc(300px + clamp(12px, 3vw, 32px));
+    }
+  }
+
+  & :focus-visible {
+    outline: 2px solid var(--tp-blue);
+    outline-offset: 2px;
+  }
+  & table.category {
+    animation: tp-fade 0.35s var(--tp-ease) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+@keyframes tp-fade {
+  from {
+    opacity: 0;
+  }
+}

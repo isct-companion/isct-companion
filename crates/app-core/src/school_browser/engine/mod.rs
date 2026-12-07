@@ -1125,8 +1125,15 @@ impl Inner {
             return;
         }
         if !customization.css.trim().is_empty() {
-            if let Ok(css) = serde_json::to_string(&customization.css) {
-                let _ = self.dispatch_eval(event.page.browser, format!("(()=>{{const s=document.createElement('style');s.textContent={css};document.documentElement.appendChild(s)}})()"), false);
+            // One customization kind covers several sites (`portal` is six of
+            // them), so the page carries the site it belongs to and the CSS
+            // scopes its rules with `[data-isct-site="kyomu"]`.
+            let page_site = SchoolSite::for_url(&safe_loaded);
+            if let (Ok(css), Ok(page_site)) = (
+                serde_json::to_string(&customization.css),
+                serde_json::to_string(&page_site),
+            ) {
+                let _ = self.dispatch_eval(event.page.browser, format!("(()=>{{const d=document.documentElement,p={page_site};if(p)d.dataset.isctSite=p;const s=document.createElement('style');s.textContent={css};d.appendChild(s)}})()"), false);
             }
         }
         if !customization.javascript.trim().is_empty() {
