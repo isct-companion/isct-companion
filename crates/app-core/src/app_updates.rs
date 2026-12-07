@@ -38,10 +38,10 @@ pub const DESKTOP_LISTING: &str =
 const ANDROID_LISTING: &str =
     "https://github.com/isct-companion/isct-companion/releases/latest/download/android.json";
 
-/// The version App Store Connect reports ready for distribution, kept by the
-/// website; iPhone and iPad share it.
+/// The API Worker serves the version App Store Connect reports ready for
+/// distribution. iPhone and iPad share it.
 #[cfg(target_os = "ios")]
-const IOS_LISTING: &str = "https://isctcomp.app/api/app-version/ios";
+const IOS_LISTING: &str = "https://api.isctcomp.app/version/ios";
 
 #[cfg(any(test, target_os = "ios"))]
 const APP_STORE: &str = "https://apps.apple.com/";

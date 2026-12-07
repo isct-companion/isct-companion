@@ -88,8 +88,8 @@ pub(crate) fn scene() -> Result<&'static Scene, String> {
         .map_err(Clone::clone)
 }
 
-/// Hosts the demo's HTTP clients may resolve: public Isct-Data only.
-const PUBLIC_HOSTS: [&str; 1] = [crate::net::Host::IsctData.name()];
+/// Hosts the demo's HTTP clients may resolve for public data.
+const PUBLIC_HOSTS: [&str; 2] = [crate::net::Host::IsctData.name(), crate::announcements::HOST];
 
 /// Every client `crate::net::client_builder` makes in a demo build gets a
 /// resolver that refuses every name but [`PUBLIC_HOSTS`]. The demo never

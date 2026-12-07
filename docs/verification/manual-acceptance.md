@@ -6803,7 +6803,7 @@ its app_updates suite.
 **Preconditions**
 
 A desktop build and an iPhone or iPad build older than the latest
-release (on iOS, the version isctcomp.app/api/app-version/ios reports);
+release (on iOS, the version api.isctcomp.app/version/ios reports);
 automatic update checks on (the default) and automatic updates off on the
 desktop. Start with both apps closed.
 

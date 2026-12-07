@@ -25,6 +25,9 @@ pub(crate) const URL: &str =
 const FORMAT: u32 = 1;
 /// The longest file Core accepts.
 const LIMIT: usize = 256 * 1024;
+/// The public API host shared by announcements and iOS version metadata.
+#[cfg(feature = "demo")]
+pub(crate) const HOST: &str = "api.isctcomp.app";
 /// Hosts a link may open: the school's and the app's own sites.
 const LINK_HOSTS: [&str; 2] = ["isct.ac.jp", "isctcomp.app"];
 /// The settings row that keeps the ids the person closed on this device.

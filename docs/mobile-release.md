@@ -118,11 +118,11 @@ writer:
 - Android reads `android.json` on the latest GitHub release. The Android
   release workflow attaches it after the signed APK it names, so a release
   whose APK is still building offers nothing.
-- iPhone and iPad read `https://isctcomp.app/api/app-version/ios`. App Store
-  Connect's webhook tells the website when a version changes state, and the
-  website stores the version Apple's API reports ready for distribution (the
-  Homepage repository's `functions/_lib/app-store.ts`). An app may not install
-  its own updates there: the offer opens the App Store.
+- iPhone and iPad read `https://api.isctcomp.app/version/ios`. App Store
+  Connect sends version state changes to
+  `https://api.isctcomp.app/app-store/webhook`. The API Worker stores the
+  version Apple reports ready for distribution. Configure its secrets on the
+  `isct-companion-api` Worker. The update offer opens the App Store.
 
 On Android 今日 offers the newer version. 「アップデート」 downloads it
 with the system's download manager and opens the system installer, where the
