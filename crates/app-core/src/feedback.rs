@@ -1,27 +1,25 @@
 //! The feedback form: a Google Form for bug reports and suggestions, opened in
 //! the system browser from Settings on every platform.
 //!
-//! Respondents sign in to Google (the form collects verified email
-//! addresses), so every response names its sender and anonymous spam has no
-//! way in. The form belongs to a maintainer's Google account. To hand it over,
-//! add the next maintainer as an editor and transfer ownership in Forms: the
-//! address below stays the same, so released apps keep working. Never delete
-//! the form, since every released build opens this address. A replacement
-//! form needs its own `entry.` ids here (Forms › Get pre-filled link).
+//! The app opens `forms.isctcomp.app/feedback`, a link registered in
+//! isct-data-ops. That link decides which form sits behind it and which
+//! questions `version` and `device` fill in, so the form or its questions can
+//! change without a release. Respondents sign in to Google (the form collects
+//! verified email addresses), so every response names its sender.
+//!
+//! Builds up to 1.4.2 open the form's own address and fill entries
+//! 1396003434 and 2128236758; keep that form and those two questions while
+//! those builds are in use.
 
 use url::form_urlencoded;
 
-const FORM: &str = "https://docs.google.com/forms/d/e/1FAIpQLSdv-AVezMP1aiFZWsOBHIlZErWGUVLniKB53Lr5V1afq4l5mA/viewform";
-/// The "App version" and "Device" questions, filled in for the person.
-const VERSION_ENTRY: &str = "entry.1396003434";
-const DEVICE_ENTRY: &str = "entry.2128236758";
+const FORM: &str = "https://forms.isctcomp.app/feedback";
 
-/// The form's address with this build's version and device filled in.
+/// The feedback link with this build's version and device filled in.
 pub fn form_url(version: &str, device: &str) -> String {
     let query = form_urlencoded::Serializer::new(String::new())
-        .append_pair("usp", "pp_url")
-        .append_pair(VERSION_ENTRY, version)
-        .append_pair(DEVICE_ENTRY, device)
+        .append_pair("version", version)
+        .append_pair("device", device)
         .finish();
     format!("{FORM}?{query}")
 }

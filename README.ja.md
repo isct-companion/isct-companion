@@ -10,7 +10,7 @@
 **[isctcomp.app](https://isctcomp.app/)** ·
 [ダウンロード](https://isctcomp.app/#download) ·
 [試験と校暦](https://isctcomp.app/data/) ·
-[フィードバック](https://docs.google.com/forms/d/e/1FAIpQLSdv-AVezMP1aiFZWsOBHIlZErWGUVLniKB53Lr5V1afq4l5mA/viewform) ·
+[フィードバック](https://forms.isctcomp.app/feedback) ·
 [開発に参加](CONTRIBUTING.md) ·
 [爱发电 Afdian](https://afdian.com/a/gliese129)
 
@@ -93,7 +93,7 @@
 
 誰でも GitHub から参加できます。サークルへの加入や選考はありません。
 
-- **不具合・提案：** [フィードバックフォーム](https://docs.google.com/forms/d/e/1FAIpQLSdv-AVezMP1aiFZWsOBHIlZErWGUVLniKB53Lr5V1afq4l5mA/viewform)から送れます。GitHub のアカウントは要らず、内容は公開されません。アプリの設定（パソコン版は「このアプリについて」）から開くと、バージョンと端末が自動で入ります。公開の場で話したいときは [Issue](https://github.com/isct-companion/isct-companion/issues) へ。アプリのバージョン、OS、再現手順、期待した動作を書き、スクリーンショットのアカウント情報は隠してください。日本語で構いません。
+- **不具合・提案：** [フィードバックフォーム](https://forms.isctcomp.app/feedback)から送れます。GitHub のアカウントは要らず、内容は公開されません。アプリの設定（パソコン版は「このアプリについて」）から開くと、バージョンと端末が自動で入ります。公開の場で話したいときは [Issue](https://github.com/isct-companion/isct-companion/issues) へ。アプリのバージョン、OS、再現手順、期待した動作を書き、スクリーンショットのアカウント情報は隠してください。日本語で構いません。
 - **コード：** 何を変えたか、どう確認したかを書いた Pull Request を送ってください。先に [CONTRIBUTING.md](CONTRIBUTING.md)（英語）と[テストガイド](apps/desktop/tests/README.md)を読んでください。
 - **試験日程や校暦の誤り：** [Isct-Data の Issue](https://github.com/isct-companion/Isct-Data/issues) で教えてください。
 
