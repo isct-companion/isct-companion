@@ -8756,8 +8756,7 @@ account. ScienceTokyoExam accepts the app's OAuth client.
 4. With an LMS course whose shortname pairs two codes (e.g.
    ENT.B101(LAS.F101)) and a timetable course stored under the alias, open
    過去問's course list.
-   - *Why:* It is listed once under the primary code; the Core test on a hand-built
-     LMS shortname was removed.
+   - *Why:* The two sources must identify one course under its primary code.
 
 **Where to look**
 

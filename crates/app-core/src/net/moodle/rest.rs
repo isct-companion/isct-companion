@@ -4,7 +4,7 @@ use super::{
     envelope::{form_fields, has_warnings, rest_result},
     lms_url,
     mapping::{
-        assign_state, attachment_links, folder_tree, forum_article, plain_html, quiz_state,
+        assign_state, attachment_links, folder_tree, forum_post, plain_html, quiz_state,
         structure_from_contents, BodyBudget, ModuleInfo, DETAIL_MODULES,
     },
     reader::{remove_detail, set_detail, MAX_STATES, WORKERS},
@@ -314,7 +314,7 @@ pub(super) async fn read_course(
             forum_reads.push((forum, cmid, count));
         }
     }
-    let posts: Vec<Result<(u64, String), KeyError>> = stream::iter(forum_reads)
+    let posts: Vec<Result<_, KeyError>> = stream::iter(forum_reads)
         .map(move |(forum, cmid, count)| async move {
             let function = MoodleFunction::ForumGetForumDiscussions;
             let args = json!({"forumid": forum, "sortorder": -1, "page": 0, "perpage": count});
@@ -325,19 +325,16 @@ pub(super) async fn read_course(
             if has_warnings(&value) {
                 return Err(KeyError::new(function.name(), MoodleError::Partial));
             }
-            let articles: Vec<String> = records(&value, "discussions")
+            let posts: Vec<_> = records(&value, "discussions")
                 .take(count)
-                .filter_map(forum_article)
+                .filter_map(forum_post)
                 .collect();
-            Ok::<_, KeyError>((cmid, articles.join("\n")))
+            Ok::<_, KeyError>((cmid, posts))
         })
         .buffer_unordered(WORKERS)
         .collect()
         .await;
-    for post in posts {
-        let (cmid, articles) = post?;
-        bodies.entry(cmid).or_default().push_str(&articles);
-    }
+    let mut posts: HashMap<_, _> = posts.into_iter().collect::<Result<_, _>>()?;
 
     // Bodies and links onto the outline. An unchanged module whose getter
     // was not called keeps its stored body: the outline's description must
@@ -346,7 +343,20 @@ pub(super) async fn read_course(
         if !(module.uservisible && DETAIL_MODULES.contains(&module.module.as_str())) {
             continue;
         }
-        match bodies.get(cmid).and_then(|body| budget.take(body)) {
+        let body = if let Some(entries) = posts.remove(cmid) {
+            budget
+                .forum(
+                    bodies.get(cmid).map(String::as_str).unwrap_or_default(),
+                    entries,
+                )
+                .map(|(intro, posts)| {
+                    set_detail(&mut state, "cm", *cmid, "forumPosts", json!(posts));
+                    intro
+                })
+        } else {
+            bodies.get(cmid).and_then(|body| budget.take(body))
+        };
+        match body {
             Some(body) => set_detail(&mut state, "cm", *cmid, "bodyHtml", body.into()),
             None if unchanged(cmid, module) => remove_detail(&mut state, "cm", *cmid, "bodyHtml"),
             None => {}

@@ -15,6 +15,7 @@ mod library;
 mod model;
 mod remote;
 mod sets;
+mod subjects;
 mod upload;
 mod upload_file;
 pub use model::*;
@@ -505,12 +506,11 @@ impl ExamShare {
                     ExamAnswer::Subjects(self.search(session, &query, language).await?)
                 }
                 ExamAction::Subject { code, class_id } => {
-                    self.resolve_subjects(session, vec![code], class_id, language)
-                        .await?
+                    ExamAnswer::Subject(self.subject(session, &code, class_id, language).await?)
                 }
                 ExamAction::CourseSubject { course_id } => {
                     let (codes, class_id) = course_subject(store, &course_id)?;
-                    self.resolve_subjects(session, codes, class_id, language)
+                    self.resolve_course(session, &codes, class_id, language)
                         .await?
                 }
                 ExamAction::Open { id, download } => {

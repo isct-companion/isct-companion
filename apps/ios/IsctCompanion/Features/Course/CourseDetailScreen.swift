@@ -270,7 +270,7 @@ struct CourseDetailScreen: View {
     }
 
     private static func html(of lesson: LessonContent) -> [String] {
-        [lesson.summaryHtml] + lesson.items.compactMap(\.bodyHtml)
+        [lesson.summaryHtml] + lesson.items.compactMap(\.bodyHtml) + lesson.items.flatMap { $0.posts.map { $0.body.preferred } }
     }
 
     /// Items in LMS order: text shown in place stands on its own; runs of
@@ -278,7 +278,7 @@ struct CourseDetailScreen: View {
     static func groups(_ items: [LessonItem]) -> [[LessonItem]] {
         var groups: [[LessonItem]] = []
         for item in items {
-            if item.bodyHtml != nil || groups.last?.last?.bodyHtml != nil || groups.isEmpty {
+            if item.hasInlineContent || groups.last?.last?.hasInlineContent == true || groups.isEmpty {
                 groups.append([item])
             } else {
                 groups[groups.count - 1].append(item)
@@ -475,7 +475,7 @@ private struct LessonPage: View {
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
             }
             ForEach(CourseDetailScreen.groups(items), id: \.first?.materialId) { group in
-                if let item = group.first, group.count == 1, item.bodyHtml != nil {
+                if let item = group.first, group.count == 1, item.hasInlineContent {
                     InlineItem(item: item, courseId: courseId)
                 } else {
                     Card {
@@ -523,6 +523,10 @@ private struct LinkChip: View {
     }
 }
 
+private extension LessonItem {
+    var hasInlineContent: Bool { bodyHtml != nil || !posts.isEmpty }
+}
+
 /// A page, label or announcement shown in place, as on the desktop.
 private struct InlineItem: View {
     let item: LessonItem
@@ -539,6 +543,14 @@ private struct InlineItem: View {
                 EmptyView()
             }
             if let html = item.bodyHtml { HTMLText(html: html, courseId: courseId, originalHTML: item.originalBodyHtml) }
+            ForEach(item.posts, id: \.id) { post in
+                Text(post.title.isEmpty ? t("lms.announcement") : post.title).font(.headline)
+                if let date = Format.date(post.postedAt) {
+                    Text("\(Format.shownDate(date)) \(Format.time(date))")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                }
+                HTMLText(html: post.body.preferred, courseId: courseId, originalHTML: post.body.original)
+            }
         }
         .padding(Theme.space8)
         .frame(maxWidth: .infinity, alignment: .leading)

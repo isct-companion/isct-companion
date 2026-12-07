@@ -1,4 +1,5 @@
 use crate::locale::Localized;
+use adpt_isct::lms::ForumPost;
 use crate::schedule::ClassGroup;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
@@ -159,6 +160,7 @@ contract!(Material {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub visible: Option<bool>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub body_html: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub resource_url: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub forum_posts: Option<Vec<ForumPost>>,
     /// A folder's files, kept from its last successful read.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub folder_files: Option<Vec<FolderFile>>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub url: Option<String>,
@@ -642,6 +644,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Course::decl(cfg),
         Membership::decl(cfg),
         Assignment::decl(cfg),
+        ForumPost::decl(cfg),
         FolderFile::decl(cfg),
         Material::decl(cfg),
         PersonalEvent::decl(cfg),

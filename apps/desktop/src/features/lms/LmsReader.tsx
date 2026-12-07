@@ -9,7 +9,8 @@ import {
 import { lazy, Suspense, type ReactNode } from "react";
 import type { Course, Material } from "../../lib/model";
 import { t } from "../../i18n";
-import { announcements, formatLmsDate, safeUrl } from "./content";
+import { safeUrl } from "./content";
+import { formatTimestamp } from "../../lib/civil-date";
 import { OfficialLmsView } from "./OfficialLmsView";
 import { SyllabusFrame } from "../../components/courses/syllabus-frame";
 import type { useLmsReader } from "./useLmsReader";
@@ -46,7 +47,7 @@ export function LmsReader({
   viewerActive: boolean;
   course: Course;
   locale: string;
-  announcement?: ReturnType<typeof announcements>[number];
+  announcement?: { html: string; postedAt: string | null };
   files: FileAccess;
   linkedFolders: LinkedFolders;
   material?: Material;
@@ -81,7 +82,7 @@ export function LmsReader({
         "announcement" ? (
         <div className="lmsDocument">
           <div className="lmsDocumentHeading">
-            <small>{formatLmsDate(announcement?.date || "", locale)}</small>
+            <small>{formatTimestamp(announcement?.postedAt, locale)}</small>
             <h2>{opened.title}</h2>
           </div>
           {announcement && (

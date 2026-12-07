@@ -150,6 +150,14 @@ export type Assignment = {
   deletedAt?: string;
 };
 
+export type ForumPost = {
+  id: string;
+  title: string;
+  sourceUrl: string;
+  postedAt: string | null;
+  bodyHtml: string;
+};
+
 export type FolderFile = { name: string; url: string };
 
 export type Material = {
@@ -168,6 +176,7 @@ export type Material = {
   visible?: boolean;
   bodyHtml?: string;
   resourceUrl?: string;
+  forumPosts?: Array<ForumPost>;
   /**
    * A folder's files, kept from its last successful read.
    */
@@ -2076,7 +2085,11 @@ export type CourseContent = {
    * numbers its lessons, in section order.
    */
   lessons: Array<LessonContent>;
-  materialReaderHtml: { [key in string]: LocalizedLmsHtml };
+  materialReaderHtml: { [key in string]: LmsTextVariants };
+  /**
+   * Plain text indexed by section, activity, post or unsectioned assignment for the desktop outline.
+   */
+  searchText?: { [key in string]: LmsTextVariants };
   /**
    * The course's assignments set outside any section (their LMS activity
    * is not among the materials).
@@ -2265,6 +2278,7 @@ export type LessonItem = {
    */
   bodyHtml: string | null;
   originalBodyHtml: string | null;
+  posts?: Array<CoursePost>;
   /**
    * The LMS page or file Core resolves and downloads.
    */
@@ -2279,7 +2293,15 @@ export type LessonItem = {
 export type LessonItemKind =
   "file" | "link" | "folder" | "page" | "label" | "forum" | "other";
 
-export type LocalizedLmsHtml = {
+export type CoursePost = {
+  id: string;
+  title: string;
+  postedAt: string | null;
+  sourceUrl: string;
+  body: LmsTextVariants;
+};
+
+export type LmsTextVariants = {
   preferred: string;
   /**
    * Present when filtering changed what the reader sees.

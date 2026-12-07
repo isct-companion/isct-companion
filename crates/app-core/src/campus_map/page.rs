@@ -420,6 +420,7 @@ impl Page {
             return;
         }
         match hit {
+            CampusMapStackHit::Amenity => {}
             CampusMapStackHit::Label { unit_id } => {
                 self.select(&CampusMapPlace::Unit { id: unit_id })
             }

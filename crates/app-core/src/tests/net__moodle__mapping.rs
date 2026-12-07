@@ -106,7 +106,7 @@ fn capture(function: &str) -> Value {
 /// module once and keeps no web-service file path or credential. A month
 /// lists only assignment and quiz deadlines, each keyed by its activity. An
 /// assignment status reads as one of the page's states, and announcements
-/// become articles with no credential.
+/// retain their IDs and credential-free source links.
 #[test]
 #[cfg(moodle_ws_captures)]
 fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
@@ -170,8 +170,18 @@ fn captured_rest_answers_map_to_what_the_trust_boundaries_take() {
     let posts = discussions["discussions"].as_array().unwrap();
     assert!(!posts.is_empty(), "the captured forum has an announcement");
     for post in posts {
-        let article = forum_article(post).unwrap();
-        assert!(!article.contains("/webservice/pluginfile.php/") && !article.contains("token="));
+        let record = forum_post(post).unwrap();
+        assert!(
+            !record.body_html.contains("/webservice/pluginfile.php/")
+                && !record.body_html.contains("token=")
+        );
+        assert_eq!(
+            record.id,
+            format!("announcement-p{}", id_of(post.get("id")).unwrap())
+        );
+        assert!(record
+            .source_url
+            .ends_with(&format!("?d={}", id_of(post.get("discussion")).unwrap())));
     }
 }
 

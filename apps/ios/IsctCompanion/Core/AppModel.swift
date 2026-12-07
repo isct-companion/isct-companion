@@ -22,6 +22,8 @@ final class AppModel {
     let notices = AppNotices()
     private(set) var announcements: AnnouncementsView?
     private(set) var board: AssignmentBoard?
+    private(set) var currentTerm: String?
+    private(set) var allTerms: [String] = []
     private(set) var periods: [TeachingPeriod] = []
     /// Course id → Core's display colour, identical on every surface.
     private(set) var colors: [String: String] = [:]
@@ -443,10 +445,10 @@ final class AppModel {
               ]).value() else { throw SdkError.Unavailable(detail: "dashboard") }
 
         // A new install may have no term for an overview yet.
-        var newColors: [String: String]?
+        var newOverview: WorkspaceOverview?
         if case let .schedule(overview)? = try? await session.scheduleQuery(queries: [.workspaceOverview(term: "")]).value(),
            case let .workspaceOverview(view)? = overview.values.first {
-            newColors = view.colors
+            newOverview = view
             result.reads.append(contentsOf: overview.reads)
         }
         if let boundary = result.values.compactMap({ value -> Date? in
@@ -478,7 +480,11 @@ final class AppModel {
                 sharedChoices = choices
             }
         }
-        if let newColors { colors = newColors }
+        if let newOverview {
+            colors = newOverview.colors
+            currentTerm = newOverview.currentTerm
+            allTerms = newOverview.allTerms
+        }
         scheduleBoundary()
     }
 

@@ -102,6 +102,8 @@ export function BrowseList({
   /** A course opened from elsewhere that this quarter's list lacks. */
   const [extra, setExtra] = useState<string>();
   const searchSeq = useRef(0);
+  // Opening from the timetable can coincide with preloading the same course.
+  const resolvingCourses = useRef(new Set<string>());
 
   useEffect(() => {
     if (!debounced) return setHits(undefined);
@@ -124,9 +126,14 @@ export function BrowseList({
   const load = useCallback(
     async (key: string, action: Entry["action"]) => {
       if (!action) return;
+      if (action.kind === "courseSubject") {
+        if (resolvingCourses.current.has(key)) return;
+        resolvingCourses.current.add(key);
+      }
       // A refresh keeps what is shown until the new answer arrives.
       setPages((all) => ({ ...all, [key]: all[key]?.page ? all[key] : {} }));
       const answer = await call(action);
+      if (action.kind === "courseSubject") resolvingCourses.current.delete(key);
       setPages((all) => ({
         ...all,
         [key]:
@@ -293,7 +300,7 @@ export function BrowseList({
                   if (!opened) return;
                   setExpanded(opened);
                   const entry = entries.find((e) => e.key === opened);
-                  if (entry && !pages[opened]?.page)
+                  if (entry && (!pages[opened] || pages[opened].failed))
                     void load(opened, entry.action);
                 }}
                 className="examPanels"

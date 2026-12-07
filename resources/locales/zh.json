@@ -501,7 +501,7 @@
   "examShare.pickDocument": "选择一份资料",
   "examShare.partner": "与 ScienceTokyoExam 合作",
   "examShare.opening": "正在打开…",
-  "examShare.noSubjects": "没有匹配的科目",
+  "examShare.noSubjects": "未找到对应科目",
   "examShare.noOwnTeacher": "你的任课教师还没有资料",
   "examShare.noOpenRequests": "没有募集中的请求",
   "examShare.noMyRequests": "你还没有发过请求",

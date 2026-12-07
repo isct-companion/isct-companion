@@ -199,7 +199,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "notes.rs",
         "../../adpt-isct/src/lms.rs",
     ];
-    let mut output = quote! { use crate::json::JsonValue; use serde::{Serialize, Deserialize}; use std::collections::HashMap; };
+    // Serde predicates keep Core's map name after ForeignTypes projects the field to HashMap.
+    let mut output = quote! {
+        use crate::json::JsonValue;
+        use serde::{Serialize, Deserialize};
+        use std::collections::{HashMap, HashMap as BTreeMap};
+    };
     // The map's read models exist only in builds that have the map.
     let campus_map = env::var_os("CARGO_FEATURE_CAMPUS_MAP").map(|_| "campus_map/mod.rs");
     for name in files.into_iter().chain(campus_map) {

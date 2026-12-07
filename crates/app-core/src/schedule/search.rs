@@ -55,13 +55,8 @@ fn course_code_parts(code: &str) -> Option<regex::Captures<'_>> {
         .captures(code)
 }
 
-/// The ScienceTokyoExam subject codes to look a local course up by. A
-/// syllabus code written `PRIMARY(ALIAS)` names its primary code outside the
-/// brackets, and the site files the subject under that code, so the alias is
-/// never looked up: it may be another, older subject's own code. A lone code
-/// that another source of this course names as its alias is dropped for the
-/// same reason. A lone code of unknown standing stays; the site answers an
-/// alias with `course.not_found` and the lookup falls back to search.
+/// In `PRIMARY(ALIAS)`, the alias may be a different historical subject's
+/// own code. Exclude it even if another local source lists it on its own.
 pub(crate) fn subject_codes(
     workspace: &Value,
     school: &SchoolReads,
@@ -187,8 +182,10 @@ pub(super) fn course_search(
     workspace: &Value,
     course_id: &str,
     query: &str,
-) -> Option<CourseSearch> {
-    let layout = super::course_content::course_layout(workspace, course_id)?;
+) -> Result<Option<CourseSearch>, super::ScheduleError> {
+    let Some(layout) = super::course_content::course_layout(workspace, course_id)? else {
+        return Ok(None);
+    };
     let assignment_hit = |id: &str| {
         super::visible_by_id(workspace, "assignments", id).is_some_and(|assignment| {
             matches(
@@ -236,6 +233,16 @@ pub(super) fn course_search(
                         ],
                         query,
                     )
+                    // A forum is found by any of its posts.
+                    || item.posts.iter().any(|post| {
+                        matches(
+                            &[
+                                Value::String(post.title.clone()),
+                                html_field(&post.body.preferred, post.body.original.as_deref()),
+                            ],
+                            query,
+                        )
+                    })
                 }
             })
             .map(|item| item.material_id.as_str())
@@ -262,7 +269,7 @@ pub(super) fn course_search(
             .filter(|id| assignment_hit(id))
             .cloned(),
     );
-    Some(result)
+    Ok(Some(result))
 }
 
 pub(super) fn lecture_search(

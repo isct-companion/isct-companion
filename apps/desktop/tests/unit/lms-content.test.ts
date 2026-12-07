@@ -1,15 +1,4 @@
 // @vitest-environment jsdom
-/**
- * The LMS reading surface, grouped by behaviour: how a course file is
- * classified, how its address is rewritten for the desktop shell, how notes
- * survive an autosave, how lessons are numbered and marked on the schedule
- * table, what an assignment workspace is told, how the outline settles, and
- * what the Matrix scanner sends to the native recognizer.
- *
- * jsdom is needed for three real things: `DOMParser` (lesson summaries,
- * schedule tables, assignment briefs), the `window` the scripted Tauri host
- * installs itself on, and the `File`/`Blob`-based OCR input path.
- */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   COURSE_FILE_POLICY,

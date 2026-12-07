@@ -85,7 +85,7 @@ pub struct CampusMapLevel {
     pub plan: Option<CampusMapFloorPlan>,
 }
 
-/// The same interior layers and room labels as the flat map, registered to this floor.
+/// The interior layers, room labels and amenities of the flat map, registered to this floor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusMapFloorPlan {
@@ -141,9 +141,17 @@ pub enum CampusMapPlace {
     rename_all_fields = "camelCase"
 )]
 pub enum CampusMapStackHit {
-    Label { unit_id: String },
-    Floor { point: CampusMapPoint },
-    Ground { point: CampusMapPoint },
+    /// An informational badge consumes the tap and preserves the selection.
+    Amenity,
+    Label {
+        unit_id: String,
+    },
+    Floor {
+        point: CampusMapPoint,
+    },
+    Ground {
+        point: CampusMapPoint,
+    },
     Covered,
 }
 
@@ -250,7 +258,7 @@ pub enum CampusMapMarkKind {
     },
     /// An amenity's icon. `key` is stable lowercase (`restroom-male`):
     /// shells name the icon and the spoken name after it. `tone` colours
-    /// its badge and decides which marks give way first as the map zooms out.
+    /// its badge.
     Amenity {
         key: String,
         tone: CampusMapAmenityTone,
@@ -267,8 +275,7 @@ pub enum CampusMapMarkKind {
 }
 
 /// The class of an amenity, which colours its badge (slotledger
-/// `approach/campus-map-icons`). Listed most important first: as marks
-/// collide, a later tone gives way to an earlier one.
+/// `approach/campus-map-icons`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CampusMapAmenityTone {
@@ -389,7 +396,7 @@ pub struct CampusMapScene {
     pub data_hash: String,
     /// Bottom to top: the footprints, then the floor shown, if any.
     pub layers: Vec<CampusMapLayer>,
-    /// Bottom to top. Shell map APIs resolve collisions between these marks.
+    /// Marks anchored to the flat map.
     pub marks: Vec<CampusMapMark>,
     /// The focused building's floors, top floor first; empty when no floor
     /// is shown.
