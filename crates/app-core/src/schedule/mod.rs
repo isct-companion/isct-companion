@@ -255,6 +255,7 @@ pub enum WorkspaceQuery {
         draft: ClassDayDraft,
         /// A change to make to `draft` first; the view carries the result.
         #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
         edit: Option<ClassDayEdit>,
     },
     /// What a search inside one course's content finds.
@@ -349,6 +350,7 @@ pub enum WorkspaceQuery {
         end_time: String,
         /// The colour the form picked, when it picks one.
         #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
         color: Option<String>,
     },
     Glance {

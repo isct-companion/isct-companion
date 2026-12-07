@@ -2858,7 +2858,7 @@ export type WorkspaceQuery =
       /**
        * A change to make to `draft` first; the view carries the result.
        */
-      edit: ClassDayEdit | null;
+      edit?: ClassDayEdit;
     }
   | { kind: "courseSearch"; courseId: string; query: string }
   | { kind: "deadlineDisplay"; at: string; now: string }
@@ -2909,7 +2909,7 @@ export type WorkspaceQuery =
       /**
        * The colour the form picked, when it picks one.
        */
-      color: string | null;
+      color?: string;
     }
   | { kind: "glance"; now: string }
   | {

@@ -560,7 +560,7 @@ export function EventEditor({
         days: draft.days,
         startTime: draft.startTime,
         endTime: draft.endTime,
-        color: draft.color ?? null,
+        color: draft.color,
       });
       if (check?.problem) return setError(t(EVENT_PROBLEMS[check.problem]));
       await onSave({
