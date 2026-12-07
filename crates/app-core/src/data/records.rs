@@ -93,7 +93,21 @@ pub(super) fn current_shape(table: &str, row: Value) -> Result<Value, DataError>
             object.remove("deletedAt");
         }
     }
+    migrate_subscription_url(table, &mut row);
     Ok(row)
+}
+
+/// Older devices and backups can still supply the original public index.
+pub(super) fn migrate_subscription_url(table: &str, row: &mut Value) -> bool {
+    use crate::reference_refresh::{LEGACY_PUBLIC_INDEX, PUBLIC_INDEX};
+    if table != "subscriptions"
+        || !row["deletedAt"].is_null()
+        || row["url"].as_str() != Some(LEGACY_PUBLIC_INDEX)
+    {
+        return false;
+    }
+    row["url"] = Value::String(PUBLIC_INDEX.into());
+    true
 }
 
 pub(super) fn validate_user_record(table: &str, value: &Value) -> Result<(), DataError> {

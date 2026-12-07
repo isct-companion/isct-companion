@@ -609,6 +609,11 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
     }
     settings::migrate_legacy_preferences(transaction)?;
     retire_builtin_refresh_tasks(transaction, device_id)?;
+    for mut row in read_rows(transaction, "subscriptions")? {
+        if migrate_subscription_url("subscriptions", &mut row) {
+            put_user_record_in_transaction(transaction, "subscriptions", row, device_id, None)?;
+        }
+    }
     Ok(())
 }
 

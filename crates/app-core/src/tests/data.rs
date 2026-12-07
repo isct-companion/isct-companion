@@ -80,6 +80,59 @@ fn store(name: &str) -> DataStore {
 }
 
 #[test]
+fn old_public_subscriptions_move_to_pages_on_open_and_restore() {
+    use crate::reference_refresh::{LEGACY_PUBLIC_INDEX, PUBLIC_INDEX};
+
+    let path = std::env::temp_dir().join(format!("isct-companion-subscription-{}", Uuid::new_v4()));
+    let legacy = json!({
+        "id": "subscription:public:exams",
+        "kind": "exams",
+        "url": LEGACY_PUBLIC_INDEX,
+        "enabled": false,
+        "rev": 1,
+        "updatedAt": "2026-01-01T00:00:00Z",
+        "updatedBy": "old-device",
+        "source": {"provider": "manual"}
+    });
+    let mut custom = legacy.clone();
+    custom["id"] = json!("subscription:public:calendar");
+    custom["kind"] = json!("calendar");
+    custom["url"] = json!("https://example.org/calendar/index.json");
+    let mut deleted = legacy.clone();
+    deleted["id"] = json!("removed-subscription");
+    deleted["deletedAt"] = json!("2026-01-02T00:00:00Z");
+    {
+        let (store, _) = DataStore::initialize_dir(path.clone()).unwrap();
+        store
+            .write::<_, DataError>(None, |transaction| {
+                for row in [&legacy, &custom, &deleted] {
+                    upsert_row(transaction, "subscriptions", row, true)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    let (store, _) = DataStore::initialize_dir(path).unwrap();
+    let rows = store.user_rows("subscriptions").unwrap();
+    assert_eq!(rows[0], deleted);
+    assert_eq!(rows[1], custom);
+    assert_eq!(rows[2]["url"], PUBLIC_INDEX);
+    assert_eq!(rows[2]["enabled"], false);
+    assert_eq!(rows[2]["rev"], 2);
+
+    let mut backup = store.export_document().unwrap();
+    backup["tables"]["subscriptions"][2]["url"] = json!(LEGACY_PUBLIC_INDEX);
+    store
+        .restore_records(&backup, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert_eq!(
+        store.user_rows("subscriptions").unwrap()[2]["url"],
+        PUBLIC_INDEX
+    );
+}
+
+#[test]
 fn configured_clock_fills_legacy_rows_without_retiming_explicit_meetings() {
     let mut teaching_periods = crate::schedule::default_teaching_periods();
     teaching_periods[2].start_time = "13:00".into();

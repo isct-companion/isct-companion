@@ -77,6 +77,7 @@ impl DataStore {
                 for incoming in cloud_merge::document_rows(old, table) {
                     validate_user_record(table, incoming)?;
                     let mut row = incoming.clone();
+                    migrate_subscription_url(table, &mut row);
                     course_keys::from_synced(transaction, table, &mut row)?;
                     restored.push(row);
                 }
@@ -186,9 +187,10 @@ fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<
         let local = synced_rows(transaction, table)?;
         for incoming in cloud_merge::document_rows(remote, table) {
             validate_user_record(table, incoming)?;
-            let old = local.iter().find(|row| row["id"] == incoming["id"]);
-            if old.is_none_or(|old| cloud_merge::compare(incoming, old).is_gt()) {
-                let mut stored = incoming.clone();
+            let mut stored = incoming.clone();
+            migrate_subscription_url(table, &mut stored);
+            let old = local.iter().find(|row| row["id"] == stored["id"]);
+            if old.is_none_or(|old| cloud_merge::compare(&stored, old).is_gt()) {
                 course_keys::from_synced(transaction, table, &mut stored)?;
                 upsert_row(transaction, table, &stored, true)?;
             }
