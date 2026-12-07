@@ -225,16 +225,20 @@ async fn joined_update_checks_publish_one_answer() {
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     checks.use_fixture(format!("http://{}/release", server.local_addr().unwrap()));
     checks.start("1.0.0".into(), false);
-    store
-        .put_workspace_setting("appUpdateChecks", json!(false))
-        .unwrap();
+    let workspace = crate::workspace::WorkspaceService::new(store.clone());
+    let enable = |on| {
+        workspace
+            .mutate_commit(WorkspaceIntent::SetPreferences {
+                changes: vec![crate::schedule::Preference::AppUpdateChecks { on }],
+            })
+            .unwrap();
+    };
+    enable(false);
     tokio::time::timeout(Duration::from_secs(2), checks.clone().run())
         .await
         .unwrap();
     assert_eq!(checks.next_due(), None);
-    store
-        .put_workspace_setting("appUpdateChecks", json!(true))
-        .unwrap();
+    enable(true);
     checks.settings_changed();
     assert_eq!(checks.next_due(), Some(chrono::DateTime::UNIX_EPOCH));
     let launch = checks.current().unwrap();
