@@ -4,6 +4,7 @@ import {
   EmptyState,
   Modal,
   Popover,
+  Tag,
   UiButton,
   UiInput,
   cx,
@@ -46,6 +47,11 @@ const dateDay = (date: string, locale: string) =>
 
 const takesPlace = (status: ClassStatus) =>
   status === "class" || status === "added" || status === "quiz";
+
+/** A day without its class: struck through and striped, as the timetable
+ * draws a class not held. An exam is held, only not a lesson. */
+const notHeld = (status: ClassStatus) =>
+  status === "cancelled" || status === "closed";
 
 /** A class day's types, worded as the timetable's menu words its marks. */
 const DAY_TYPES: [SessionMark, MessageKey][] = [
@@ -254,7 +260,7 @@ export function LessonDatesDialog({
       ) : (
         <ul className="classDayChips">
           {classes.map((day) => {
-            const runs = takesPlace(day.status);
+            const off = notHeld(day.status);
             const edited = savedStatus.get(day.occurrence) !== day.status;
             const current = markOf(day.status);
             return (
@@ -270,7 +276,8 @@ export function LessonDatesDialog({
                   <li
                     className={cx(
                       "classDayChip",
-                      !runs && "off",
+                      off && "off",
+                      day.status === "exam" && "exam",
                       day.status === "added" && "added",
                       edited && "edited",
                       picked.has(day.occurrence) && "picked",
@@ -296,7 +303,24 @@ export function LessonDatesDialog({
                         })}
                       </span>
                       <span className="classDayChipLesson">
-                        {day.label ? lessonName(day.label) : statusText(day)}
+                        {/* The timetable's tags: an exam solid, a quiz
+                          outlined before its lesson. */}
+                        {day.status === "exam" ? (
+                          <Tag variant="solid" tone="accent">
+                            {t("common.exam")}
+                          </Tag>
+                        ) : day.status === "quiz" ? (
+                          <>
+                            <Tag variant="outline" tone="accent">
+                              {t("common.quiz")}
+                            </Tag>
+                            {day.label && lessonName(day.label)}
+                          </>
+                        ) : day.label ? (
+                          lessonName(day.label)
+                        ) : (
+                          statusText(day)
+                        )}
                       </span>
                     </UiButton>
                     {day.status === "added" && (

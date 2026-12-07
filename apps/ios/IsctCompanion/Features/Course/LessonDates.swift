@@ -290,10 +290,15 @@ struct LessonDatesSheet: View {
     }
 }
 
-/// One class day: the day over its lesson. A cancelled, closed or exam day
-/// is struck through or muted; an added day takes the accent and a remove
-/// button; an unsaved change takes the ink border, a picked day the accent.
-/// Touch and hold opens the timetable's type menu.
+/// One class day: the day over its lesson, in the timetable's terms
+/// (`TimetableBlock`): an exam takes the deeper fill and a solid tag, a quiz
+/// an outlined tag, a cancelled or closed day is grey, striped and struck
+/// through. An added day takes the accent and a remove button; an unsaved
+/// change takes the ink border, a picked day the accent.
+/// Touch and hold opens the timetable's type menu. The chips share one List
+/// row, which takes a `.contextMenu` of any view in it for the whole row (the
+/// panel lifted, the first chip's actions run), so each chip is a `Menu`:
+/// its own control, the tap its primary action.
 private struct ClassDayChip: View {
     let day: ClassLesson
     let edited: Bool
@@ -303,47 +308,73 @@ private struct ClassDayChip: View {
     let remove: () -> Void
 
     var body: some View {
-        let off = !day.takesPlace
+        // An exam is held, only not a lesson.
+        let off = day.status == .cancelled || day.status == .closed
+        let exam = day.status == .exam
         let added = day.status == .added
-        HStack(spacing: Theme.space2) {
-            Button(action: tap) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(Format.dayTitle(day.date))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(Theme.muted)
-                        .strikethrough(off)
-                    Text(day.label.map(lessonName) ?? statusText(day))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(off ? Theme.muted : Theme.ink)
-                        .strikethrough(off)
-                        .lineLimit(1)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+        Menu {
+            ForEach(dayTypes, id: \.1) { mark, label in
+                Button {
+                    setType(mark)
+                } label: {
+                    if day.mark == mark { Label(t(label), systemImage: "checkmark") } else { Text(t(label)) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .contextMenu {
-                ForEach(dayTypes, id: \.1) { mark, label in
-                    Button {
-                        setType(mark)
-                    } label: {
-                        if day.mark == mark { Label(t(label), systemImage: "checkmark") } else { Text(t(label)) }
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(Format.dayTitle(day.date))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(Theme.muted)
+                    .strikethrough(off)
+                HStack(spacing: Theme.space2) {
+                    if exam || day.status == .quiz {
+                        ExamTag(quiz: !exam, tint: Theme.accent)
+                    }
+                    if !exam, let text = day.label.map(lessonName) ?? (day.status == .quiz ? nil : statusText(day)) {
+                        Text(text)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(off ? Theme.muted : Theme.ink)
+                            .strikethrough(off)
+                            .lineLimit(1)
                     }
                 }
             }
-            .accessibilityHint(t(day.takesPlace ? "lessonDates.markCancelled" : "lessonDates.markHeld"))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Room for the remove button laid over the trailing edge.
+            .padding(.trailing, added ? Theme.space7 : 0)
+            .padding(.horizontal, Theme.space4)
+            .padding(.vertical, Theme.space2)
+            .background {
+                if added || picked {
+                    shape.fill(Theme.accentSoft)
+                } else if off {
+                    shape.fill(Theme.mix(Theme.muted, 0.10, into: Theme.surface))
+                        .overlay { Stripes().clipShape(shape) }
+                } else if exam {
+                    shape.fill(Theme.mix(Theme.accent, Theme.tintExam, into: Theme.surface))
+                } else {
+                    shape.fill(Theme.surface)
+                }
+            }
+            .overlay(shape.strokeBorder(picked ? Theme.accent : edited ? Theme.ink : added ? Theme.accent : Theme.line))
+            .contentShape(.contextMenuPreview, shape)
+        } primaryAction: {
+            tap()
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityHint(t(day.takesPlace ? "lessonDates.markCancelled" : "lessonDates.markHeld"))
+        .overlay(alignment: .trailing) {
             if added {
                 Button(t("lessonDates.removeDate", ["date": Format.dayTitle(day.date)]), systemImage: "xmark", action: remove)
                     .labelStyle(.iconOnly)
                     .font(.caption)
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.accent)
+                    .padding(.trailing, Theme.space4)
             }
         }
-        .padding(.horizontal, Theme.space4)
-        .padding(.vertical, Theme.space2)
-        .background(added || picked ? Theme.accentSoft : Theme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(picked ? Theme.accent : edited ? Theme.ink : added ? Theme.accent : Theme.line))
     }
 }
 

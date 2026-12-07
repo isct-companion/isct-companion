@@ -579,11 +579,15 @@ summary,
 /* A class not held: grey, striped and struck through; stripes mean nothing
    else. A holiday column is flat grey and draws its classes this way. Last
    of the block styles, so it wins over the kind and the selection. */
-.ttBlock.cancelled {
-  --course: var(--muted) !important;
-  background:
+:root {
+  /* A class not held, wherever one is drawn (also .classDayChip.off). */
+  --not-held-fill:
     repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 8px),
     color-mix(in srgb, var(--muted) 10%, var(--surface));
+}
+.ttBlock.cancelled {
+  --course: var(--muted) !important;
+  background: var(--not-held-fill);
   color: var(--muted);
   box-shadow: none;
 }

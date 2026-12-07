@@ -66,8 +66,11 @@ import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.courseMix
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
+import app.isctcompanion.features.timetable.ExamTag
+import app.isctcompanion.features.timetable.stripes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -327,9 +330,11 @@ internal fun LessonDatesSheet(
     }
 }
 
-/** One class day: the day over its lesson. A cancelled, closed or exam day
- * is struck through or muted; an added day takes the accent and a remove
- * button; an unsaved change takes the ink border, a picked day the accent.
+/** One class day: the day over its lesson, in the timetable's terms
+ * (`TimetableBlock`): an exam takes the deeper fill and a solid tag, a quiz
+ * an outlined tag, a cancelled or closed day is grey, striped and struck
+ * through. An added day takes the accent and a remove button; an unsaved
+ * change takes the ink border, a picked day the accent.
  * Touch and hold opens the timetable's type menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -341,14 +346,22 @@ private fun ClassDayChip(
     setType: (SessionMark) -> Unit,
     remove: () -> Unit,
 ) {
-    val off = !day.takesPlace()
+    // An exam is held, only not a lesson.
+    val off = day.status == ClassStatus.CANCELLED || day.status == ClassStatus.CLOSED
+    val exam = day.status == ClassStatus.EXAM
+    val quiz = day.status == ClassStatus.QUIZ
     val decoration = if (off) TextDecoration.LineThrough else null
     val added = day.status == ClassStatus.ADDED
     var menu by remember { mutableStateOf(false) }
     Box {
         Surface(
             shape = RoundedCornerShape(Theme.radiusChip),
-            color = if (added || picked) Theme.colors.accentSoft else Theme.colors.surface,
+            color = when {
+                added || picked -> Theme.colors.accentSoft
+                off -> courseMix(Theme.colors.muted, 0.10f, Theme.colors.surface)
+                exam -> courseMix(Theme.colors.accent, Theme.tintExam, Theme.colors.surface)
+                else -> Theme.colors.surface
+            },
             border = BorderStroke(
                 Dp.Hairline,
                 when {
@@ -360,7 +373,8 @@ private fun ClassDayChip(
             ),
         ) {
             Row(
-                Modifier.combinedClickable(onClick = tap, onLongClick = { menu = true })
+                Modifier.then(if (off && !picked) Modifier.stripes(Theme.colors.line) else Modifier)
+                    .combinedClickable(onClick = tap, onLongClick = { menu = true })
                     .padding(horizontal = Theme.space4, vertical = Theme.space2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -369,11 +383,17 @@ private fun ClassDayChip(
                         classDay(day), style = MaterialTheme.typography.labelSmall.tabular(),
                         color = Theme.colors.muted, textDecoration = decoration,
                     )
-                    Text(
-                        day.label?.let(::lessonName) ?: statusText(day),
-                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                        color = if (off) Theme.colors.muted else Theme.colors.ink, textDecoration = decoration,
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(Theme.space2), verticalAlignment = Alignment.CenterVertically) {
+                        if (exam || quiz) ExamTag(quiz = quiz, tint = Theme.colors.accent)
+                        val text = if (exam) null else day.label?.let(::lessonName) ?: if (quiz) null else statusText(day)
+                        if (text != null) {
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                                color = if (off) Theme.colors.muted else Theme.colors.ink, textDecoration = decoration,
+                            )
+                        }
+                    }
                 }
                 if (added) {
                     Icon(
