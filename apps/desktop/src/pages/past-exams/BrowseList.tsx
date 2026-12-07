@@ -13,7 +13,7 @@ import {
   Button,
   EmptyState,
   ErrorBanner,
-  Input,
+  SearchInput,
   Skeleton,
 } from "../../components/ui";
 import { notify } from "../../components/notifications/notify";
@@ -239,6 +239,7 @@ export function BrowseList({
     )
     .map((entry) => entry.key);
 
+  const subjectOpen = openKeys.length > 0;
   const shownUrl = pages[expanded]?.page?.webUrl;
   useEffect(() => setViewUrl(shownUrl), [shownUrl, setViewUrl]);
   // Open panels read again; the others load when next opened.
@@ -261,13 +262,11 @@ export function BrowseList({
   return (
     <Workspace>
       <div className="examPane">
-        <Input
-          type="search"
+        <SearchInput
           value={query}
-          onChange={(e) => setQuery(e.currentTarget.value)}
+          onChange={setQuery}
           placeholder={t("examShare.search")}
           aria-label={t("examShare.search")}
-          rightSection={<Search size={14} strokeWidth={1.75} aria-hidden />}
         />
         <div className="scroll">
           {!searching && timetable.error ? (
@@ -379,8 +378,12 @@ export function BrowseList({
       </div>
       <div className="examPane examDetail">
         {pane || (
-          <EmptyState icon={expanded ? FileText : BookOpen}>
-            {t(expanded ? "examShare.pickDocument" : "examShare.pickSubject")}
+          // A panel that opened by itself counts too: its files are already
+          // on the left, so the prompt asks for one of them.
+          <EmptyState icon={subjectOpen ? FileText : BookOpen}>
+            {t(
+              subjectOpen ? "examShare.pickDocument" : "examShare.pickSubject",
+            )}
           </EmptyState>
         )}
       </div>

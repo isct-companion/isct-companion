@@ -6,7 +6,8 @@ import TipKit
 /// its lessons (一般, 1, 2, 演習 1, …) one at a time, each with its own text (授業
 /// 計画), its files, the pages, labels and announcements shown in place, and
 /// the assignments set in it, which open in place. Content comes from Core's
-/// `CourseContent`; links and the files folder from `CourseDetail`.
+/// `CourseContent`; links and the files folder from `CourseDetail`. A search
+/// lists what Core's `CourseSearch` finds, lesson by lesson.
 struct CourseDetailScreen: View {
     let courseId: String
     @Environment(AppModel.self) private var model
@@ -17,8 +18,18 @@ struct CourseDetailScreen: View {
     /// The way the last page turn went, which sets the pages' transition.
     @State private var step: PageStep = .next
     @State private var opened: Set<String> = []
-    /// Bumped when a lesson mark is recorded, for its haptic.
+    /// Bumped when a lesson change is recorded, for its haptic.
     @State private var marks = 0
+    /// The list of the course's classes and their lessons is open.
+    @State private var aligning = false
+    /// The lesson whose class date is being chosen.
+    @State private var picking: LessonContent?
+    /// The title above has scrolled away; the bar shows it then.
+    @State private var titleAway = false
+    @State private var query = ""
+    /// Core's answer for `searched`; nil until it comes.
+    @State private var found: CourseSearch?
+    @State private var searched = ""
 
     var body: some View {
         let title = detail?.title ?? ""
@@ -28,6 +39,7 @@ struct CourseDetailScreen: View {
                     Text(title)
                         .font(.largeTitle.bold())
                         .foregroundStyle(Theme.ink)
+                        .titleScrolledAway($titleAway)
                     Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(Theme.muted)
@@ -35,14 +47,19 @@ struct CourseDetailScreen: View {
                     links(title: title)
                     roomLinks
                 }
-                if !lessons.isEmpty {
+                if !lessons.isEmpty, !searching.isEmpty {
+                    results
+                } else if !lessons.isEmpty {
                     LessonChips(
                         lessons: lessons,
                         selection: lesson,
                         current: content?.currentSection.map(Int.init),
                         classAt: content?.classAt.flatMap(AppModel.date),
                         select: select,
-                        mark: mark)
+                        mark: { lesson in
+                            if let classAt = content?.classAt { edit { await $0.set(classAt, lesson) } }
+                        },
+                        choose: { picking = $0 })
                     pages
                 } else if detail != nil {
                     ContentUnavailableView(t("course.noMaterialsYet"), systemImage: "doc.text")
@@ -57,9 +74,43 @@ struct CourseDetailScreen: View {
         .refreshable {
             if let id = lmsCourseId { model.syncHint(.refresh(scope: .course(lmsCourseId: id))) }
         }
+        .navigationTitle(titleAway ? title : "")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: t("lms.searchThisCourse"))
+        // Asked once typing pauses, and again when the course's content changes.
+        .task(id: "\(searching)-\(model.contentRevision)") {
+            let asked = searching
+            guard !asked.isEmpty else { found = nil; return }
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            let answer = await model.courseSearch(courseId, query: asked)
+            guard !Task.isCancelled else { return }
+            found = answer
+            searched = asked
+        }
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if content != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    // An icon alone: a calendar on a course reads as its dates.
+                    Button(t("lessonDates.title"), systemImage: "calendar") { aligning = true }
+                        .labelStyle(.iconOnly)
+                }
+            }
+        }
         .sensoryFeedback(.success, trigger: marks)
+        .sheet(isPresented: $aligning) {
+            if let content {
+                LessonDatesSheet(courseId: content.courseId, edit: edit)
+            }
+        }
+        .sheet(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })) {
+            if let picking, let content {
+                ClassDatePickerSheet(lesson: picking, classes: content.classes.filter(\.takesPlace)) { item in
+                    edit { await $0.set(item.occurrence, picking) }
+                }
+            }
+        }
         .task(id: "\(courseId)-\(model.contentRevision)") {
             guard let loaded = await model.courseDetail(courseId), !Task.isCancelled else { return }
             detail = loaded
@@ -90,6 +141,48 @@ struct CourseDetailScreen: View {
     }
 
     private var lmsCourseId: UInt64? { detail?.lmsCourseId }
+
+    // MARK: Search
+
+    private var searching: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The lessons with something found, each with only what was found (all
+    /// of it when the lesson's own text matched); assignments outside any
+    /// lesson last. Nothing found says so.
+    @ViewBuilder
+    private var results: some View {
+        if let found {
+            let items = Set(found.materialIds)
+            let work = Set(found.assignmentIds)
+            let shown = lessons.filter { found.sections.contains($0.section) }
+            let loose = assignments.filter {
+                work.contains($0.assignmentId) && content?.otherAssignmentIds.contains($0.assignmentId) == true
+            }
+            if shown.isEmpty && loose.isEmpty {
+                ContentUnavailableView(
+                    t("lms.nothingInThisCourseMatches", ["query": searched]), systemImage: "magnifyingglass")
+            } else {
+                VStack(alignment: .leading, spacing: Theme.space10) {
+                    ForEach(shown, id: \.section) { lesson in
+                        LessonPage(
+                            lesson: lesson,
+                            work: assignments.filter {
+                                lesson.assignmentIds.contains($0.assignmentId) && work.contains($0.assignmentId)
+                            },
+                            courseId: courseId,
+                            opened: $opened,
+                            caption: lesson.name,
+                            only: items)
+                    }
+                    if !loose.isEmpty {
+                        LessonPage(lesson: nil, work: loose, courseId: courseId, opened: $opened)
+                    }
+                }
+            }
+        } else {
+            SkeletonRows(rows: 3)
+        }
+    }
 
     // MARK: Lessons
 
@@ -150,14 +243,15 @@ struct CourseDetailScreen: View {
         }
     }
 
-    /// Records the lesson as the one for Core's `classAt`, as the desktop's
-    /// double click on the rail does, then re-reads where the course is.
-    private func mark(_ marked: LessonContent) {
-        guard let classAt = content?.classAt, let sectionId = marked.sectionId else { return }
+    /// Sends a lesson change (confirmed with Undo), then re-reads which
+    /// lesson each class is and where the course is.
+    private func edit(_ change: @escaping (LessonEdits) async -> Bool) {
+        guard let content else { return }
+        let edits = LessonEdits(model: model, courseId: courseId, content: content)
         Task {
-            guard await model.recordLesson(courseId: courseId, occurrence: classAt, sectionId: sectionId) else { return }
+            guard await change(edits) else { return }
             marks += 1
-            if let reread = await model.courseContent(courseId) { content = reread }
+            if let reread = await model.courseContent(courseId) { self.content = reread }
         }
     }
 
@@ -274,8 +368,8 @@ struct CourseDetailScreen: View {
 
 /// Core's rail labels (一般, 1, 2, 演習 1, …), as on the desktop lesson rail;
 /// the chosen one stays in view. A dot marks where the course is (Core's
-/// `currentSection`); a long press marks a lesson as the one for the coming
-/// (or today's) class.
+/// `currentSection`); a long press makes a lesson the one of the coming (or
+/// today's) class, or of a class date the person chooses.
 private struct LessonChips: View {
     let lessons: [LessonContent]
     let selection: Int?
@@ -283,6 +377,7 @@ private struct LessonChips: View {
     let classAt: Date?
     let select: (Int) -> Void
     let mark: (LessonContent) -> Void
+    let choose: (LessonContent) -> Void
 
     private var classDay: String? {
         classAt.map { Format.shownDate($0) }
@@ -305,7 +400,7 @@ private struct LessonChips: View {
 
     private func chip(_ lesson: LessonContent) -> some View {
         let selected = Int(lesson.section) == selection
-        return VStack(spacing: 3) {
+        return VStack(spacing: Theme.space2) {
             Button {
                 select(Int(lesson.section))
             } label: {
@@ -314,15 +409,18 @@ private struct LessonChips: View {
                     .lineLimit(1)
                     .frame(minWidth: 34, maxWidth: 160)
                     .padding(.horizontal, Theme.space5)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, Theme.space4)
                     .foregroundStyle(selected ? Theme.accentInk : Theme.ink)
                     .background(selected ? Theme.accent : Theme.surface, in: Capsule())
                     .contentShape(.contextMenuPreview, Capsule())
             }
             .buttonStyle(PressableStyle())
             .contextMenu {
-                if let classDay, lesson.sectionId != nil {
-                    Button(t("course.makeThisTheDayClass", ["day": classDay]), systemImage: "checkmark.circle") { mark(lesson) }
+                if lesson.sectionId != nil {
+                    if let classDay {
+                        Button(t("course.makeThisTheDayClass", ["day": classDay]), systemImage: "checkmark.circle") { mark(lesson) }
+                    }
+                    Button(t("lessonDates.chooseClassDate"), systemImage: "calendar") { choose(lesson) }
                 }
             }
             Circle()
@@ -342,9 +440,22 @@ private struct LessonPage: View {
     let work: [AssignmentDetail]
     let courseId: String
     @Binding var opened: Set<String>
+    /// Above the heading: which lesson this is, for a search's list.
+    var caption: String?
+    /// The items to show, by material id; all when nil.
+    var only: Set<String>?
+
+    private var items: [LessonItem] {
+        (lesson?.items ?? []).filter { only?.contains($0.materialId) ?? true }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space7) {
+            if let caption {
+                Text(caption)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+            }
             // Headed by the plan's first line, as a desktop lesson is, else
             // by its title.
             if let heading = lesson.flatMap({ $0.summary.isEmpty ? $0.title : .some($0.summary) }), !heading.isEmpty {
@@ -354,11 +465,11 @@ private struct LessonPage: View {
             }
             if let summary = lesson?.summaryHtml, !summary.isEmpty {
                 HTMLText(html: summary, courseId: courseId, originalHTML: lesson?.originalSummaryHtml)
-                    .padding(16)
+                    .padding(Theme.space8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
             }
-            ForEach(CourseDetailScreen.groups(lesson?.items ?? []), id: \.first?.materialId) { group in
+            ForEach(CourseDetailScreen.groups(items), id: \.first?.materialId) { group in
                 if let item = group.first, group.count == 1, item.hasInlineContent {
                     InlineItem(item: item, courseId: courseId)
                 } else {
@@ -385,7 +496,7 @@ private struct LessonPage: View {
                             set: { if $0 { opened.insert(assignment.assignmentId) } else { opened.remove(assignment.assignmentId) } }))
                 }
             }
-            if lesson?.items.isEmpty != false && lesson?.summaryHtml.isEmpty != false && work.isEmpty {
+            if items.isEmpty && lesson?.summaryHtml.isEmpty != false && work.isEmpty {
                 ContentUnavailableView(t("course.noMaterialsForThisLesson"), systemImage: "doc.text")
             }
         }
@@ -436,7 +547,7 @@ private struct InlineItem: View {
                 HTMLText(html: post.body.preferred, courseId: courseId, originalHTML: post.body.original)
             }
         }
-        .padding(16)
+        .padding(Theme.space8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
     }

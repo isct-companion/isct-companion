@@ -1678,3 +1678,293 @@ async fn a_panic_while_state_was_locked_does_not_stop_the_engine() {
     });
     engine.shutdown().await;
 }
+
+/// A wall clock the case moves by hand, for the engine's time away.
+#[derive(Clone)]
+struct HandClock(Arc<Mutex<chrono::DateTime<chrono::Utc>>>);
+
+impl HandClock {
+    fn new() -> Self {
+        Self(Arc::new(Mutex::new(crate::clock::now())))
+    }
+
+    fn pass(&self, by: std::time::Duration) {
+        *self.0.lock().unwrap() += chrono::TimeDelta::from_std(by).unwrap();
+    }
+
+    fn engine(
+        &self,
+        sessions: SchoolSessions,
+        browser: Arc<FakeBrowser>,
+    ) -> Arc<SchoolBrowserEngine> {
+        let now = self.0.clone();
+        SchoolBrowserEngine::with_clock(
+            sessions,
+            Arc::new(Events::default()),
+            browser,
+            Arc::new(move || *now.lock().unwrap()),
+        )
+        .unwrap()
+    }
+}
+
+// The school may end a session while its page is out of the person's sight.
+// A page back in sight after REFRESH_AFTER_AWAY, with the app (the shells'
+// Foreground/Background) or with its site (desktop's Resume, the phones'
+// visibility fact), is opened again as the app's Reload opens it, so an
+// ended session shows on return and recovers there, not when the person
+// sends a form. A shorter absence, a clock set back, or an entry that opens
+// a page anyway opens nothing more.
+#[tokio::test]
+async fn a_page_back_in_sight_after_time_away_is_opened_again() {
+    use super::engine::REFRESH_AFTER_AWAY;
+    const SITE: SchoolSite = SchoolSite::ScienceLms;
+    const HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
+    const COURSE: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=1";
+    let clock = HandClock::new();
+    let browser = Arc::new(FakeBrowser::default());
+    let engine = clock.engine(
+        SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault))),
+        browser.clone(),
+    );
+    let second = std::time::Duration::from_secs(1);
+    engine
+        .open(SITE, "web", SchoolWebEntry::Go { url: HOME.into() })
+        .await
+        .unwrap();
+    let id = *browser.current.lock().unwrap().keys().next().unwrap();
+    browser.listener().page_loaded(PageLoaded {
+        page: PageId {
+            browser: id,
+            sequence: 2,
+        },
+        cause: None,
+        url: Url::parse(HOME).unwrap(),
+    });
+    drain().await;
+    let mut seen = navigations(&browser).len();
+    let mut opened = || {
+        let all = navigations(&browser);
+        let new = all[seen..].iter().map(Url::to_string).collect::<Vec<_>>();
+        seen = all.len();
+        new
+    };
+
+    engine.app_focus(false);
+    clock.pass(REFRESH_AFTER_AWAY - second);
+    engine.app_focus(true);
+    drain().await;
+    assert_eq!(opened(), Vec::<String>::new(), "a short absence");
+
+    engine.app_focus(false);
+    clock.pass(REFRESH_AFTER_AWAY);
+    engine.app_focus(true);
+    drain().await;
+    assert_eq!(opened(), [HOME], "Reload's GET of the last page");
+    engine.app_focus(true);
+    drain().await;
+    assert_eq!(opened(), Vec::<String>::new(), "focus without leaving");
+
+    engine.app_focus(false);
+    *clock.0.lock().unwrap() -= chrono::TimeDelta::hours(1);
+    engine.app_focus(true);
+    drain().await;
+    assert_eq!(opened(), Vec::<String>::new(), "a clock set back");
+
+    // The site left the screen while the app stayed in front.
+    engine.user_browsing(None).unwrap();
+    clock.pass(REFRESH_AFTER_AWAY);
+    engine
+        .open(SITE, "web", SchoolWebEntry::Resume)
+        .await
+        .unwrap();
+    assert_eq!(opened(), [HOME], "the desktop's Resume");
+    engine.user_browsing(None).unwrap();
+    clock.pass(REFRESH_AFTER_AWAY);
+    engine.user_browsing(Some(SITE)).unwrap();
+    assert_eq!(opened(), [HOME], "the phones' visibility fact");
+
+    // Time away counts from when the page left sight, whichever went first.
+    engine.user_browsing(None).unwrap();
+    clock.pass(REFRESH_AFTER_AWAY);
+    engine.app_focus(false);
+    engine.app_focus(true);
+    engine.user_browsing(Some(SITE)).unwrap();
+    drain().await;
+    assert_eq!(opened(), [HOME]);
+
+    engine.user_browsing(None).unwrap();
+    clock.pass(REFRESH_AFTER_AWAY);
+    engine
+        .open(SITE, "web", SchoolWebEntry::Go { url: COURSE.into() })
+        .await
+        .unwrap();
+    assert_eq!(opened(), [COURSE], "an App link opens only its page");
+    engine.shutdown().await;
+}
+
+// Time away reopens nothing where a reload would take something from the
+// person or from Core, or has no session to check: the sign-in page itself
+// (its own recovery and "I'll sign in myself" decide), a failed load (Retry
+// is the person's), popups over the page (their pages work through it), a
+// site without an account, an OTP enrollment (the person went to their
+// authenticator app), and a web operation still writing the identity.
+#[tokio::test]
+async fn time_away_reopens_nothing_the_person_or_core_is_in_the_middle_of() {
+    use super::engine::REFRESH_AFTER_AWAY;
+    const HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
+    const COURSE: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=1";
+    const SIGN_IN: &str = "https://isct.ex-tic.com/auth/session";
+    let clock = HandClock::new();
+    let away = |engine: &SchoolBrowserEngine| {
+        engine.app_focus(false);
+        clock.pass(REFRESH_AFTER_AWAY);
+        engine.app_focus(true);
+    };
+    let browser = Arc::new(FakeBrowser::default());
+    let engine = clock.engine(
+        SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault))),
+        browser.clone(),
+    );
+    let listener = browser.listener();
+    let sequence = AtomicU64::new(1);
+    let land = |id: BrowserId, raw: &str| {
+        listener.page_loaded(PageLoaded {
+            page: PageId {
+                browser: id,
+                sequence: sequence.fetch_add(1, Ordering::Relaxed) + 1,
+            },
+            cause: None,
+            url: Url::parse(raw).unwrap(),
+        });
+    };
+    let go = |url: &str| SchoolWebEntry::Go { url: url.into() };
+    let view = |site: SchoolSite| {
+        *browser
+            .current
+            .lock()
+            .unwrap()
+            .keys()
+            .find(|id| id.site == site)
+            .unwrap()
+    };
+
+    engine
+        .open(SchoolSite::ScienceLms, "web", go(HOME))
+        .await
+        .unwrap();
+    let lms = view(SchoolSite::ScienceLms);
+    land(lms, SIGN_IN);
+    drain().await;
+    let before = navigations(&browser).len();
+    away(&engine);
+    drain().await;
+    assert_eq!(navigations(&browser).len(), before, "the sign-in page");
+
+    land(lms, HOME);
+    drain().await;
+    listener.load_failed(LoadFailed {
+        page: PageId {
+            browser: lms,
+            sequence: sequence.fetch_add(1, Ordering::Relaxed) + 1,
+        },
+        cause: None,
+        url: Some(Url::parse(COURSE).unwrap()),
+        reason: LoadFailure::Offline,
+        message: "The Internet connection appears to be offline.".into(),
+    });
+    away(&engine);
+    drain().await;
+    assert_eq!(navigations(&browser).len(), before, "a failed load");
+
+    land(lms, HOME);
+    drain().await;
+    let opener = PageId {
+        browser: lms,
+        sequence: sequence.load(Ordering::Relaxed),
+    };
+    let NewWindowDecision::Popup(popup) = listener.new_window(window(opener, COURSE)) else {
+        panic!("no popup");
+    };
+    away(&engine);
+    drain().await;
+    assert_eq!(navigations(&browser).len(), before, "a popup");
+    listener.closed(popup);
+    away(&engine);
+    drain().await;
+    assert_eq!(
+        navigations(&browser).len(),
+        before + 1,
+        "the same page reopens once nothing is in the way"
+    );
+
+    engine
+        .open(
+            SchoolSite::Syllabus,
+            "web",
+            go(SchoolSite::Syllabus.start_url()),
+        )
+        .await
+        .unwrap();
+    let syllabus = view(SchoolSite::Syllabus);
+    land(syllabus, SchoolSite::Syllabus.start_url());
+    drain().await;
+    away(&engine);
+    drain().await;
+    assert_eq!(navigations(&browser).len(), before + 1, "no account");
+
+    engine
+        .open(
+            SchoolSite::SciencePortal,
+            "settings",
+            SchoolWebEntry::OtpSetup {
+                username: "student".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let portal = browser.navigation(before + 1).await.browser;
+    land(portal, "https://isct.ex-tic.com/idm/user/mfa_setting/");
+    drain().await;
+    assert!(engine.page(SchoolSite::SciencePortal).otp.is_some());
+    away(&engine);
+    drain().await;
+    assert_eq!(navigations(&browser).len(), before + 2, "an OTP enrollment");
+    engine.shutdown().await;
+
+    // An App link whose identity write the platform has not answered.
+    let store = GatedWebStore::new();
+    let browser = Arc::new(FakeBrowser::default());
+    let engine = clock.engine(verified_sessions(store.clone()), browser.clone());
+    engine
+        .open(SchoolSite::ScienceLms, "web", go(HOME))
+        .await
+        .unwrap();
+    let lms = browser.navigation(0).await.browser;
+    browser.listener().page_loaded(PageLoaded {
+        page: PageId {
+            browser: lms,
+            sequence: 2,
+        },
+        cause: None,
+        url: Url::parse(HOME).unwrap(),
+    });
+    drain().await;
+    store.gate.send_replace(false);
+    engine
+        .open(SchoolSite::ScienceLms, "web", go(COURSE))
+        .await
+        .unwrap();
+    store.handed(2).await;
+    away(&engine);
+    drain().await;
+    store.gate.send_replace(true);
+    assert_eq!(
+        browser.navigation(1).await.command,
+        BrowserAction::Navigate(Url::parse(COURSE).unwrap()),
+        "the operation keeps its page"
+    );
+    drain().await;
+    assert_eq!(navigations(&browser).len(), 2);
+    engine.shutdown().await;
+}

@@ -18,6 +18,7 @@ export type SectionDefinition = {
 };
 
 const SECTIONS: SectionDefinition[] = [
+  { id: "general", label: "settings.general.title", tier: "basic" },
   { id: "accounts", label: "settings.main.schoolAccounts", tier: "basic" },
   { id: "study", label: "settings.academicCalendar.study", tier: "basic" },
   { id: "notifications", label: "common.notifications", tier: "basic" },
@@ -33,8 +34,8 @@ const SECTIONS: SectionDefinition[] = [
   },
   {
     id: "extensions",
-    label: "settings.extensions.siteStylesScripts",
-    tier: "developer",
+    label: "settings.experimental.title",
+    tier: "advanced",
   },
   {
     id: "diagnostics",
@@ -157,6 +158,18 @@ export const SETTING_ENTRIES: SettingEntry[] = [
   },
   {
     section: "notifications",
+    id: "exams",
+    title: "settings.notification.examReminders",
+    terms: "exam test 試験 考试 提醒 リマインダー",
+  },
+  {
+    section: "notifications",
+    id: "exam-lead",
+    title: "settings.main.remindMe",
+    terms: "exam minutes hours days before lead time 試験 分前 考试 提前",
+  },
+  {
+    section: "notifications",
     id: "assignments",
     title: "settings.notification.assignmentReminders",
     terms: "deadline due 課題 締切",
@@ -166,6 +179,27 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     id: "assignment-lead",
     title: "settings.notification.assignmentReminderTimes",
     terms: "deadline minutes hours days before 提前 作业 提醒 締切",
+  },
+  {
+    section: "notifications",
+    id: "test-notification",
+    title: "settings.main.testNotification",
+    terms: "test send banner try テスト 通知 测试 通知",
+  },
+  {
+    section: "general",
+    id: "close-window",
+    title: "settings.appearance.closeWindow.title",
+    terms:
+      "close quit tray dock background keep running 关闭 退出 托盘 後台 閉じる 終了 トレイ",
+    // Only the macOS and Windows shells keep running after the window closes.
+    available: () => nativeOs() === "macos" || nativeOs() === "windows",
+  },
+  {
+    section: "study",
+    id: "quizzes",
+    title: "settings.main.countQuizzesAsExams",
+    terms: "quiz quizzes exams upcoming 小テスト 試験 小测验 考试",
   },
   {
     section: "calendar",
@@ -186,15 +220,15 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "events festival 行事 重要",
   },
   {
-    section: "appearance",
+    section: "general",
     id: "language",
     title: "common.language",
     terms: "english japanese 日本語 英語 locale",
   },
   {
-    section: "appearance",
+    section: "general",
     id: "content-language",
-    title: "settings.main.schoolContentLanguage",
+    title: "common.courseAndSyllabusLanguage",
     terms: "course name syllabus lms 授業名 シラバス 言語",
   },
   {
@@ -214,14 +248,6 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     id: "text-size",
     title: "common.textSize",
     terms: "font zoom 文字",
-  },
-  {
-    section: "appearance",
-    id: "close-window",
-    title: "settings.appearance.closeWindow.title",
-    terms: "close quit tray dock background 关闭 退出 托盘 閉じる 終了 トレイ",
-    // Only the macOS and Windows shells keep running after the window closes.
-    available: () => nativeOs() === "macos" || nativeOs() === "windows",
   },
   {
     section: "appearance",
@@ -254,7 +280,7 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     terms: "workspace clean delete vscode submit 課題 作業 フォルダ 削除",
   },
   {
-    section: "appearance",
+    section: "general",
     id: "bilingual",
     title: "settings.appearance.showOneLanguageInBilingual",
     terms: "translation 二言語",
@@ -339,7 +365,7 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     section: "extensions",
     id: "sites",
     title: "settings.extensions.siteStylesScripts",
-    terms: "css javascript js userscript customize カスタマイズ",
+    terms: "experimental css javascript js userscript customize カスタマイズ 実験 实验",
   },
   {
     section: "diagnostics",

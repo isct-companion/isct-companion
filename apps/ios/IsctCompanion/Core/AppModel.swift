@@ -21,7 +21,6 @@ final class AppModel {
     private(set) var today: TodayView?
     let notices = AppNotices()
     private(set) var announcements: AnnouncementsView?
-    private(set) var announcementsReady = false
     private(set) var board: AssignmentBoard?
     private(set) var currentTerm: String?
     private(set) var allTerms: [String] = []
@@ -39,7 +38,7 @@ final class AppModel {
     /// Core's sync planner: what runs, waits or failed, and when each source
     /// was last read. Rendered as is; Core decides what is due and when.
     private(set) var syncSnapshot: SyncSnapshot?
-    /// Undo for the last hide, built from the intent Core committed.
+    /// Undo for the last change that offers one (a hide, a lesson change).
     private(set) var undo: UndoAction?
     /// One "needs you" banner (sync feedback level 3).
     private(set) var problem: String?
@@ -161,7 +160,8 @@ final class AppModel {
                 dataDirectory: data.path, filesDirectory: files.path,
                 appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                 initialNetwork: .unknown, startSuspended: !inFront,
-                cloudProviders: icloud + [.googleDrive], authorizedCloudProviders: icloud)
+                cloudProviders: icloud + [.googleDrive], authorizedCloudProviders: icloud,
+                deviceName: UIDevice.current.name)
             let session = try await Session.open(
                 config: config, vault: KeychainVault(), browser: browser, cloud: cloud,
                 webCookies: WebCookieSeed(),
@@ -223,7 +223,6 @@ final class AppModel {
             scheduleRefresh(force: true)
             Task { await checkForUpdate() }
         case .background:
-            announcementsReady = false
             deadlineTask?.cancel()
             deadlineTask = nil
             syncHint(.background)
@@ -424,7 +423,6 @@ final class AppModel {
         guard let session else { return nil }
         contentRevision += 1
         if force {
-            announcementsReady = false
             answers = [:]
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
@@ -482,7 +480,6 @@ final class AppModel {
                 sharedChoices = choices
             }
         }
-        announcementsReady = true
         if let newOverview {
             colors = newOverview.colors
             currentTerm = newOverview.currentTerm
@@ -614,6 +611,20 @@ final class AppModel {
         return detail
     }
 
+    /// The class-days editor's preview: the course's class days as `draft`
+    /// would leave them, numbered, without writing (Core's `ClassDays`).
+    /// With `edit`, Core makes that change first and the view carries the
+    /// next draft.
+    func classDays(_ courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = nil) async -> ClassDaysView? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+                .classDays(courseId: courseId, now: Self.timestamp(AppClock.now), draft: draft, edit: edit)
+            ]).value(),
+            case let .classDays(view)? = result.values.first
+        else { return nil }
+        return view
+    }
+
     func deadlineDisplay(at: String) async -> TaskDeadlineView? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [
@@ -697,26 +708,35 @@ final class AppModel {
     }
 
 
-    func answerAnnouncement(_ id: String) async {
-        await editWorkspace(.answerAnnouncement(id: id))
+    /// Closes a closable alert on this device; Core keeps it closed.
+    func dismissAnnouncement(_ id: String) async {
+        await editWorkspace(.dismissAnnouncement(id: id))
     }
 
     // MARK: Intents
 
+    // Every status change offers Undo, which commits the opposite change.
     func setHidden(_ item: DeadlineItem, _ hidden: Bool) async {
-        if await mark(item.assignmentId, hidden: hidden, pinned: nil), hidden {
-            undo = UndoAction(title: item.title, assignmentId: item.assignmentId)
+        if await mark(item.assignmentId, hidden: hidden, pinned: nil) {
+            undo = UndoAction(
+                text: t(hidden ? "app.hidTitle" : "app.shownTitle", ["title": item.title]),
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: !hidden, pinned: nil, completedAt: nil))
         }
     }
 
     func setPinned(_ item: DeadlineItem, _ pinned: Bool) async {
-        await mark(item.assignmentId, hidden: nil, pinned: pinned)
+        if await mark(item.assignmentId, hidden: nil, pinned: pinned) {
+            undo = UndoAction(
+                text: t(pinned ? "app.pinnedTitle" : "app.unpinnedTitle", ["title": item.title]),
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: nil, pinned: !pinned, completedAt: nil))
+        }
     }
 
-    func undoHide(_ operation: UndoAction) async {
+    /// Undo: commits the intent that puts back what the change replaced.
+    func applyUndo(_ operation: UndoAction) async {
         guard undo == operation else { return }
         undo = nil
-        await mark(operation.assignmentId, hidden: false, pinned: nil)
+        _ = await editWorkspace(operation.intent)
     }
 
     func dismissUndo(_ operation: UndoAction) {
@@ -864,10 +884,14 @@ final class AppModel {
     }
 }
 
+/// A change the feedback capsule offers to undo: what it says, and the intent
+/// that puts back what the change replaced.
 struct UndoAction: Equatable {
     let id = UUID()
-    let title: String
-    let assignmentId: String
+    let text: String
+    let intent: WorkspaceIntent
+
+    static func == (a: UndoAction, b: UndoAction) -> Bool { a.id == b.id }
 }
 
 extension TimeZone {
@@ -939,21 +963,88 @@ extension AppModel {
         let previous = pendingSessionMark
         let markTask = Task {
             await previous?.value
-            await editWorkspace(.markSession(key: key, mark: mark))
+            // Undo puts back the record exactly as Core found it.
+            if await editWorkspace(.markSession(key: key, mark: mark)) {
+                undo = UndoAction(text: t(Self.sessionMarkedText(mark)), intent: .undoMarkSession(key: key))
+            }
         }
         pendingSessionMark = markTask
         await markTask.value
     }
+
+    private static func sessionMarkedText(_ mark: String) -> String {
+        switch mark {
+        case "exam": "app.markedExam"
+        case "quiz": "app.markedQuiz"
+        case "cancelled": "app.markedCancelled"
+        default: "app.markedClass"
+        }
+    }
 }
 
-// MARK: Course page: lesson marks
+// MARK: Course page: which lesson each class is
 
 extension AppModel {
-    /// Records `sectionId` as the lesson of the class at `occurrence` (Core's
-    /// `CourseContent.classAt`), as a double click on the desktop rail does.
-    /// `false` when Core did not take it.
-    func recordLesson(courseId: String, occurrence: String, sectionId: UInt64) async -> Bool {
-        await editWorkspace(.recordLesson(courseId: courseId, occurrence: occurrence, sectionId: sectionId))
+    /// Commits a change to which lesson a course's classes are
+    /// (`recordLesson`, `removeLessonMark`, `setLessonMarks`) and offers Undo
+    /// with `text`, which commits `undo`. `false` when Core did not take it.
+    func editLessons(_ intent: WorkspaceIntent, text: String, undo: WorkspaceIntent) async -> Bool {
+        guard await editWorkspace(intent) else { return false }
+        self.undo = UndoAction(text: text, intent: undo)
+        return true
+    }
+
+    /// What a search inside the course finds (Core's `CourseSearch`). Asked
+    /// fresh each time: an answer held under the course alone would be
+    /// another query's.
+    func courseSearch(_ id: String, query: String) async -> CourseSearch? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(
+                queries: [.courseSearch(courseId: id, query: query)]).value(),
+            case let .courseSearch(found)? = result.values.first
+        else { return nil }
+        return found
+    }
+}
+
+// MARK: Timetable: weekly events
+
+extension AppModel {
+    /// What a new weekly event starts as (Core's `NewEventDraft`): the
+    /// weekday and quarter of `day`, at `periods` when a cell chose them,
+    /// else 5–6限.
+    func newEventDraft(on day: Date, periods: Data? = nil) async -> NewEventDraft? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(
+                queries: [.newEventDraft(date: Self.civil(day), weekday: nil, periods: periods)]).value(),
+            case let .newEventDraft(draft)? = result.values.first
+        else { return nil }
+        return draft
+    }
+
+    /// Whether a weekly event's form can be saved, as saving judges it
+    /// (Core's `EventCheck`).
+    func eventCheck(title: String, days: [UInt8], startTime: String, endTime: String) async -> EventCheck? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+                .eventCheck(title: title, days: Data(days), startTime: startTime, endTime: endTime, color: nil)
+            ]).value(),
+            case let .eventCheck(check)? = result.values.first
+        else { return nil }
+        return check
+    }
+
+    /// Adds a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
+    /// desktop's event editor does; Core gives it a colour. `false` when Core
+    /// did not take it.
+    func addEvent(termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String) async -> Bool {
+        let draft: [String: Any] = [
+            "title": title, "room": room, "days": days.map(Int.init), "startTime": startTime, "endTime": endTime,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: draft),
+            let json = String(data: data, encoding: .utf8)
+        else { return false }
+        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: nil))
     }
 }
 

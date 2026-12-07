@@ -82,7 +82,8 @@ struct AccountScreen: View {
                     } label: {
                         if saving { ProgressView() } else { Text(t("settings.main.saveAndConnect")) }
                     }
-                    .disabled(saving || session?.signOutPending == true || username.isEmpty || (password.isEmpty && summary?.saved != true))
+                    .disabled(saving || session?.signOutPending == true || username.isEmpty
+                        || (password.isEmpty && !(summary?.saved == true && changed)))
                 }
                 if summary?.saved == true || session?.presentation.recovery.contains(.finishSignOut) == true {
                     Section {
@@ -102,6 +103,9 @@ struct AccountScreen: View {
         .themedList()
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        // The update prompt and other automatic messages never cover the form
+        // while the person signs in.
+        .appNoticeFlow()
         .onAppear { if username.isEmpty { username = summary?.username ?? "" } }
         .onChange(of: summary?.username) { _, owner in
             if username.isEmpty { username = owner ?? "" }
@@ -201,6 +205,11 @@ struct AccountScreen: View {
         }
     }
 
+    /// Signed in, Connect only has something to do once an entry changed.
+    private var changed: Bool {
+        !password.isEmpty || !otpSecret.isEmpty || !matrix.isEmpty || username != (summary?.username ?? "")
+    }
+
     private func save() async {
         saving = true
         defer { saving = false }
@@ -215,6 +224,8 @@ struct AccountScreen: View {
                 password = ""
                 otpSecret = ""
                 matrix = ""
+                // Signed in: back to Settings, where the account shows connected.
+                dismiss()
             }
         } catch {
             self.error = AppModel.describe(error)

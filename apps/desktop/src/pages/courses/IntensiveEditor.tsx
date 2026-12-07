@@ -99,8 +99,16 @@ export function IntensiveEditor({
         <Button variant="default" onClick={() => void quickSet()}>
           {t("courses.setEveryDayInRange")}
         </Button>
-        {error && <div role="alert">{error}</div>}
-        {submission.error && <div role="alert">{submission.error}</div>}
+        {error && (
+          <p className="formError" role="alert">
+            {error}
+          </p>
+        )}
+        {submission.error && (
+          <p className="formError" role="alert">
+            {submission.error}
+          </p>
+        )}
         {days.map((day) => (
           <Group key={day.date} justify="space-between">
             <span>

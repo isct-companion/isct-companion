@@ -1,7 +1,13 @@
 import { Minus, Plus, Search } from "lucide-react";
 import { UiButton, UiInput, UiSelect } from "../ui";
 import { ReaderTools } from "./ReaderPane";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -12,6 +18,12 @@ import {
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import "./reader.css";
 import { t } from "../../i18n";
+import {
+  anchorAt,
+  restoreAnchor,
+  visibleCentre,
+  type ZoomAnchor,
+} from "./zoom-anchor";
 GlobalWorkerOptions.workerSrc = workerUrl;
 // Copied beside the bundle by vite.config.ts. Without CMaps, text in
 // non-embedded Japanese fonts (common in LMS handouts) silently disappears.
@@ -72,7 +84,7 @@ function PdfPage({
     // Draw off-screen and swap in when done, so resizing never flashes blank.
     const canvas = document.createElement("canvas");
     canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", `Page ${number}`);
+    canvas.setAttribute("aria-label", `${t("lms.page")} ${number}`);
     void pdf
       .getPage(number)
       .then(async (sheet) => {
@@ -177,6 +189,49 @@ export function PdfDocument({
   const [searchOpen, setSearchOpen] = useState(false);
   const zoomValue = useRef(1);
   zoomValue.current = zoom;
+  // The spot a zoom keeps in place, applied once the new size is laid out.
+  const anchor = useRef<ZoomAnchor | undefined>(undefined);
+  const searchToggle = useRef<HTMLButtonElement>(null);
+  /** The page at client height `y`, or the nearest one. */
+  const pageAt = (y: number) => {
+    let best: HTMLElement | undefined;
+    let gap = Infinity;
+    for (const page of host.current?.querySelectorAll<HTMLElement>(
+      "[data-pdf-page]",
+    ) ?? []) {
+      const box = page.getBoundingClientRect();
+      const distance =
+        y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0;
+      if (distance < gap) {
+        gap = distance;
+        best = page;
+      }
+      if (box.top > y) break;
+    }
+    return best;
+  };
+  /** Zoom from the toolbar, around the middle of what is shown. */
+  const zoomTo = (value: number) => {
+    const next = Math.max(0.5, Math.min(3, value));
+    const viewport = host.current;
+    if (!viewport || next === zoomValue.current) return;
+    const centre = visibleCentre(viewport);
+    const page = pageAt(centre.y);
+    if (page) anchor.current = anchorAt(page, centre.x, centre.y);
+    setZoom(next);
+  };
+  // Before paint: drop the pinch preview's transform and scroll the anchored
+  // spot back under the pointer, so a zoom never jumps.
+  useLayoutEffect(() => {
+    const surface = host.current?.querySelector<HTMLElement>(".lmsPdfPages");
+    if (surface) {
+      surface.style.transform = "";
+      surface.style.transformOrigin = "";
+    }
+    const point = anchor.current;
+    anchor.current = undefined;
+    if (point) restoreAnchor(point);
+  }, [zoom]);
   const [finding, setFinding] = useState(false);
   const [searchStatus, setSearchStatus] = useState("");
   const searchTask = useRef(0);
@@ -284,20 +339,33 @@ export function PdfDocument({
       gesturing = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let touchDistance = 0;
+    // Where the pointer was at the last gesture step.
+    let pointerX = 0,
+      pointerY = 0;
     const pages = () => viewport.querySelector<HTMLElement>(".lmsPdfPages");
     const commit = () => {
       clearTimeout(timer);
       timer = undefined;
-      const surface = pages();
-      if (surface) {
-        surface.style.transform = "";
-        surface.style.transformOrigin = "";
+      if (pending === zoomValue.current) {
+        const surface = pages();
+        if (surface) {
+          surface.style.transform = "";
+          surface.style.transformOrigin = "";
+        }
+      } else {
+        // Measured with the preview transform still on, so the spot the
+        // person sees under the pointer is the one kept there; the layout
+        // effect removes the transform and scrolls.
+        const page = pageAt(pointerY);
+        if (page) anchor.current = anchorAt(page, pointerX, pointerY);
+        zoomValue.current = pending;
+        setZoom(pending);
       }
-      zoomValue.current = pending;
-      setZoom(pending);
       base = pending;
     };
     const preview = (value: number, x: number, y: number) => {
+      pointerX = x;
+      pointerY = y;
       pending = Math.max(0.5, Math.min(3, value));
       const surface = pages();
       if (surface) {
@@ -402,7 +470,14 @@ export function PdfDocument({
     setPage(number);
     setPageInput(String(number));
   }
-  async function findNext() {
+  function closeSearch() {
+    searchTask.current++;
+    setFinding(false);
+    setSearchOpen(false);
+    searchToggle.current?.focus();
+  }
+  /** Finds the next (1) or previous (-1) page with the term, wrapping. */
+  async function find(step: 1 | -1) {
     const term = search.trim().toLocaleLowerCase();
     if (!term || !pdf) return;
     const task = ++searchTask.current;
@@ -410,8 +485,9 @@ export function PdfDocument({
     setSearchStatus("");
     try {
       for (let offset = 0; offset < pdf.numPages; offset++) {
-        const number =
-          ((page - 1 + offset + (searchStatus ? 1 : 0)) % pdf.numPages) + 1;
+        const count = pdf.numPages;
+        const away = step * (offset + (searchStatus ? 1 : 0));
+        const number = ((((page - 1 + away) % count) + count) % count) + 1;
         const sheet = await pdf.getPage(number);
         // WKWebView supports stream readers but not ReadableStream async iteration.
         const reader = sheet.streamTextContent().getReader();
@@ -481,7 +557,7 @@ export function PdfDocument({
                 aria-label={t("common.zoomOut")}
                 title={t("common.zoomOut")}
                 disabled={zoom <= 0.5}
-                onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}
+                onClick={() => zoomTo(zoom - 0.25)}
               >
                 <Minus
                   size={14}
@@ -493,7 +569,7 @@ export function PdfDocument({
               <UiSelect
                 aria-label={t("lms.zoom")}
                 value={zoom}
-                onChange={(value) => setZoom(Number(value))}
+                onChange={(value) => zoomTo(Number(value))}
                 data={[...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, 3, zoom])]
                   .sort((a, b) => a - b)
                   .map((value) => ({
@@ -508,7 +584,7 @@ export function PdfDocument({
                 aria-label={t("common.zoomIn")}
                 title={t("common.zoomIn")}
                 disabled={zoom >= 3}
-                onClick={() => setZoom((value) => Math.min(3, value + 0.25))}
+                onClick={() => zoomTo(zoom + 0.25)}
               >
                 <Plus
                   size={14}
@@ -519,6 +595,7 @@ export function PdfDocument({
               </button>
             </div>
             <button
+              ref={searchToggle}
               className="lmsPdfFindToggle"
               aria-label={t("lms.findInDocument")}
               title={t("lms.findInDocument")}
@@ -542,10 +619,20 @@ export function PdfDocument({
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
-            void findNext();
+            void find(1);
           }}
         >
           <input
+            autoFocus
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                closeSearch();
+              } else if (event.key === "Enter" && event.shiftKey) {
+                event.preventDefault();
+                void find(-1);
+              }
+            }}
             aria-label={t("lms.findInDocument")}
             placeholder={t("lms.findInDocument")}
             value={search}
@@ -557,13 +644,20 @@ export function PdfDocument({
             }}
           />
           <span role="status">{searchStatus}</span>
+          <button
+            type="button"
+            disabled={finding || !pdf || !search.trim()}
+            onClick={() => void find(-1)}
+          >
+            {t("lms.findPrevious")}
+          </button>
           <button disabled={finding || !pdf || !search.trim()}>
             {t(finding ? "lms.searching" : "lms.findNext")}
           </button>
           <button
             type="button"
             aria-label={t("lms.closeSearch")}
-            onClick={() => setSearchOpen(false)}
+            onClick={closeSearch}
           >
             ×
           </button>

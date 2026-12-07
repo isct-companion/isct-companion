@@ -103,8 +103,8 @@ async fn show(app: &tauri::AppHandle, content: &NotificationContent) -> Result<(
 }
 
 /// A notification the shell raises itself, for work nobody has a window
-/// open on (the campus printer's background delivery). Failures are logged.
-#[cfg(target_os = "windows")]
+/// open on (the campus printer's background delivery, the closed window's
+/// one-time background notice). Failures are logged.
 pub(crate) async fn show_text(app: &tauri::AppHandle, title: String, body: String) {
     let shown = match NotificationContent::new(title, body) {
         Ok(content) => show(app, &content).await,

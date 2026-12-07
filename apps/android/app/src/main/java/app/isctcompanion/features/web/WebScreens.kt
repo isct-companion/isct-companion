@@ -1,6 +1,7 @@
 package app.isctcompanion.features.web
 
 import app.isctcompanion.design.NoticeBanner
+import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.t
 import android.content.ActivityNotFoundException
@@ -49,7 +50,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.TextButton
@@ -361,6 +361,7 @@ private fun SignInDialog(host: SchoolBrowserHost) {
     key(request) {
         var user by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
+        val reveal = rememberSecretReveal()
         DisposableEffect(Unit) { onDispose { request.answer(null, null) } }
         AlertDialog(
             onDismissRequest = { request.answer(null, null) },
@@ -379,7 +380,8 @@ private fun SignInDialog(host: SchoolBrowserHost) {
                         password, { password = it },
                         singleLine = true,
                         label = { Text(t("schoolWeb.signIn.password")) },
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = reveal.transformation,
+                        trailingIcon = { reveal.Toggle() },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )

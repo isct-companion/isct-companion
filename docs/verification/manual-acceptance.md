@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 172 checks must be re-run before the next release.**
+**5 of 173 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**167 checks have never been run or could not be run:**
+**168 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -100,6 +100,7 @@ an unverified area becomes an assumed-good one.
 - `SCHOOL-SESSION-RESTART` — never verified
 - `SCHOOL-WEB-RESTORED-IDENTITY` — never verified
 - `SCHOOL-WEB-RELOAD-SIGN-IN` — never verified
+- `SCHOOL-WEB-RETURN-REOPENS` — never verified
 - `SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT` — never verified
 - `DESKTOP-SCHOOL-COOKIES-WINDOWS` — never verified
 - `IOS-CREDENTIAL-SOURCE-TILES` — never verified
@@ -226,7 +227,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-SCHOOL-HTTP-EXTERNAL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-SCHOOL-PRINT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
-| `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/AppearanceSettings.tsx |
+| `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/GeneralSettings.tsx |
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
 | `DESKTOP-WINDOWS-SNAP-LAYOUT` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/features/lms/LmsWorkspace.tsx<br>apps/desktop/src/features/lms/lms.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/features/lms/LmsReader.tsx<br>apps/desktop/src-tauri/src/lib.rs |
@@ -277,6 +278,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-SESSION-RESTART` | school | Two devices, interrupted work | —<br>not run | crates/app-core/src/school_session/store.rs<br>crates/app-core/src/school_session/mod.rs<br>crates/app-core/src/school_session/presentation.rs<br>crates/app-core/src/school_auth/mod.rs<br>crates/app-core/src/school_auth/matrix.rs<br>crates/app-core/src/school_auth/otp_setup.rs |
 | `SCHOOL-WEB-RESTORED-IDENTITY` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_session/identity.rs<br>crates/app-core/src/school_session/mod.rs<br>crates/app-core/src/school_session/presentation.rs<br>crates/app-core/src/school_session/store.rs<br>crates/app-core/src/school_browser/engine/operation.rs<br>apps/desktop/src-tauri/src/school_cookies.rs |
 | `SCHOOL-WEB-RELOAD-SIGN-IN` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/operation.rs<br>crates/app-core/src/school_browser/engine/mod.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src/features/school-web/SchoolWebControls.tsx<br>apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
+| `SCHOOL-WEB-RETURN-REOPENS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/mod.rs<br>crates/app-core/src/facade.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt |
 | `SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT` | school | Two devices, interrupted work | —<br>not run | crates/app-core/src/school_session/web.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift |
 | `DESKTOP-SCHOOL-COOKIES-WINDOWS` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_windows.rs |
 | `IOS-CREDENTIAL-SOURCE-TILES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift |
@@ -2365,7 +2367,7 @@ headless suite runs.
 **Preconditions**
 
 macOS and Windows desktop builds of this commit with no close choice
-remembered (Settings → Appearance → When closing the window: Ask every
+remembered (Settings → General → When closing the window: Ask every
 time).
 
 **Steps**
@@ -2415,7 +2417,7 @@ headless suite drives.
 - `apps/desktop/src-tauri/src/window_close_macos.rs`
 - `apps/desktop/src-tauri/src/window_close_windows.rs`
 - `apps/desktop/src-tauri/src/lib.rs`
-- `apps/desktop/src/pages/settings/AppearanceSettings.tsx`
+- `apps/desktop/src/pages/settings/GeneralSettings.tsx`
 
 **Last recorded** never run
 
@@ -4817,8 +4819,8 @@ The assignment card footer in the course workspace and the right-hand official L
 
 The open assignment keeps its draft hint and both buttons; View in LMS
 opens the plain LMS page without adding draft files. After the Finder
-delete the card is replaced by "The workspace folder “…” is gone…", the
-main button reads View in LMS and Create workspace is offered, and no
+delete the card is replaced by "The assignment folder “…” is gone…", the
+main button reads View in LMS and Create assignment folder is offered, and no
 "os error" text shows anywhere. Closed work shows only View in LMS and
 no notice. The late-allowed assignment shows Prepare in LMS; the one past
 cut-off shows only View in LMS.
@@ -5566,6 +5568,73 @@ page Reload reopens are in the Core web operation suite.
 
 **Last recorded** never run
 
+### A school page back in sight after five minutes away is opened again, and an ended session recovers there (`SCHOOL-WEB-RETURN-REOPENS`)
+
+**Area** school · **Persona** 理工学系 3年生・履修計画期 · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A macOS desktop build from this source, an iPhone and an Android build
+from this source, each with the Science Tokyo account connected and the
+LMS open in the Web page on a course page.
+
+**Steps**
+
+1. Clear the log. Switch to another app for about one minute, then come
+   back to the app's window.
+   - *Why:* A glance away reloads nothing: the course page keeps its scroll
+     position. A reload here means the threshold or the focus fact is
+     wrong.
+2. Switch to another app for more than five minutes, then come back.
+   - *Why:* The main window's focus is the lifecycle fact the planner already
+     gets; Core opens the same course page again with a GET, as Reload
+     does. No reload means the fact does not reach the school web.
+3. Open Today, delete the LMS session cookie (or wait for the session to
+   expire), wait more than five minutes, and open the Web page again.
+   - *Why:* The site's own time off screen counts too. The reopened page lands on
+     the sign-in page, the view hides behind "Signing in to this page…",
+     and the course page comes back signed in without the person typing
+     anything. Extic's form left on screen means the recovery did not run.
+4. On the iPhone and on Android, leave the app for the home screen for
+   more than five minutes with the LMS on screen, then come back.
+   - *Why:* The phones report the same fact from the scene phase and the process
+     lifecycle; the page must reopen the same way.
+5. Copy the log.
+   - *Why:* One `reopening after time away` line per return longer than five
+     minutes, none for the short one, tells the rule ran on the real
+     lifecycle facts.
+
+**Where to look**
+
+The LMS view and its scroll position, the sign-in panel, and the copied
+log.
+
+**Expected**
+
+The one-minute absence leaves the page as it was. Each absence over five
+minutes, with the app or with the Web page, reopens the same course page;
+an ended session shows the sign-in panel and returns to the course page
+signed in, on the desktop and on both phones.
+
+**Why this is manual**
+
+Needs real window focus, scene phase and process lifecycle events and a
+real LMS session that ended; the threshold and the skip rules are in the
+Core school browser suite.
+
+**Covers**
+
+- `crates/app-core/src/school_browser/engine/mod.rs`
+- `crates/app-core/src/facade.rs`
+- `apps/desktop/src-tauri/src/lib.rs`
+- `apps/ios/IsctCompanion/Core/AppModel.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/App.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt`
+
+**Last recorded** never run
+
 ### Signing one account out clears every school web sign-in, and the other account signs in again (`SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT`)
 
 **Area** school · **Persona** Two devices, interrupted work · **Result** —
@@ -6081,7 +6150,7 @@ between the first period's start and the last period's end (Tokyo time).
    open a dated week in another quarter. Check that the week chip,
    今日 and the share icon share one row with the share icon at the
    trailing edge. Tap it and check the menu title against the week label. With VoiceOver
-   on, check that the icon is announced as ICSを書き出す. On a quarter with
+   on, check that the icon is announced as カレンダーアプリに書き出す. On a quarter with
    both classes and weekly events, export each scope to Files and
    open both files in Calendar. Visit a week marked 休み and check the
    export button there.
@@ -7446,7 +7515,9 @@ desktop app on the same workspace.
    open the course on the desktop Lecture Desk.
    - *Why:* The mark is Core's RecordLesson on CourseContent.classAt, so M/D is
      the class it attaches to; the dot moves and the desktop rail shows
-     the same lesson. Without class meetings the menu does not open.
+     the same lesson. The menu's other choice lists only the course's
+     class dates (CourseContent.classes); without class meetings it has
+     no M/D choice and that list says so.
 4. Tap the PDF, then expand the lesson's assignment and tap 提出.
    - *Why:* Core downloads the file with the LMS session and a viewer app opens
      it; a sign-in failure says so instead of opening a browser. The
@@ -10842,7 +10913,7 @@ on Wednesday afternoon, and a later quarter with no weekly events.
    any way to add an event there.
    - *Why:* Today shows and edits weekly events but has no add entry; an add
      button or a dead click means the page kept or lost the wrong path.
-6. Open 导出 ICS and verify that the menu names the selected academic
+6. Open 导出到日历应用 and verify that the menu names the selected academic
    year and quarter. Choose 课程＋固定日程, save the file and import it
    into Apple Calendar.
    - *Why:* The export used to skip events entirely. 组会 missing on the

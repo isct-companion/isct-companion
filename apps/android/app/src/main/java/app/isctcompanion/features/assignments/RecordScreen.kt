@@ -65,8 +65,7 @@ fun RecordScreen() {
                 item { EmptyState(Icons.Rounded.CheckCircle, t("lectures.noAssignments")) }
             } else {
                 assignmentGroup(t("common.pinned"), record.pinned, now)
-                assignmentGroup(t("common.thisWeek"), record.dueThisWeek, now)
-                assignmentGroup(t("assignments.nextWeekAndLater"), record.later, now)
+                record.upcomingGroups().forEach { (title, rows) -> assignmentGroup(title, rows, now) }
                 assignmentGroup(t("common.noDeadline"), record.undated, now)
                 assignmentGroup(t("common.past"), record.pastRecent, now)
                 if (record.pastEarlier.isNotEmpty()) {

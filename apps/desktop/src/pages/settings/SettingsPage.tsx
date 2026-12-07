@@ -17,11 +17,12 @@ import type { Platform } from "../../platform/capabilities";
 import { performAction } from "../../platform/actions";
 import { resolveCapabilities } from "../../platform/capabilities";
 import { workspaceActions } from "../../store/workspace";
-import { UiButton, UiInput } from "../../components/ui";
+import { SearchInput, UiButton } from "../../components/ui";
 import { SettingsHeader } from "../../components/forms";
 import { AcademicCalendarSettings } from "./AcademicCalendarSettings";
 import { AgentSettings } from "./AgentSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { GeneralSettings } from "./GeneralSettings";
 import { AutomationSettings } from "./AutomationSettings";
 import { BackupSettings } from "./BackupSettings";
 import { DataUpdatesSettings } from "./DataUpdatesSettings";
@@ -200,7 +201,9 @@ function SettingsBody({
   };
 
   const page =
-    current === "accounts" ? (
+    current === "general" ? (
+      <GeneralSettings data={data} update={update} />
+    ) : current === "accounts" ? (
       <>
         <SettingsHeader title="settings.main.schoolAccounts" />
         <SchoolAccounts notify={notify} showLoginPage={showLoginPage} />
@@ -276,17 +279,15 @@ function SettingsBody({
           className="settingsNav pageBody"
           aria-label={t("settings.main.settingsSections")}
         >
-          <UiInput
+          <SearchInput
             className="settingsSearch"
-            type="search"
             value={query}
             placeholder={t("settings.main.searchSettings")}
             aria-label={t("settings.main.searchSettings")}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={setQuery}
             onKeyDown={(event) => {
               if (event.key === "Enter" && results[0])
                 open(results[0].section, results[0].id);
-              if (event.key === "Escape") setQuery("");
             }}
           />
           {query.trim() ? (

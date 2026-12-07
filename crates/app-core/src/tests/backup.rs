@@ -66,6 +66,57 @@ fn backup_roundtrip_preserves_records_identity_and_later_edits() {
     assert_eq!(target.events().len(), 2);
 }
 
+#[test]
+fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
+    let root =
+        std::env::temp_dir().join(format!("core-legacy-preferences-{}", uuid::Uuid::new_v4()));
+    let (original, _) = DataStore::initialize_dir(root.clone()).unwrap();
+    let legacy = json!({
+        "theme": "moss", "notifications": {"classes": false, "classLeadMinutes": 25}
+    });
+    original
+        .test_connection()
+        .execute(
+            "INSERT INTO settings (key, value, hash, updated_at, updated_by, rev, source)
+             VALUES ('userPreferences', ?1, 'old', '2026-10-01T00:00:00Z', 'old-device', 30, 'user')",
+            [legacy.to_string()],
+        )
+        .unwrap();
+    crate::workspace::WorkspaceService::new(original.clone())
+        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+            shown: None,
+            edited: json!({"theme": "warm"}),
+        })
+        .unwrap();
+    drop(original);
+
+    let (store, _) = DataStore::initialize_dir(root.clone()).unwrap();
+    let settings = &store.load_workspace().unwrap()["settings"];
+    assert_eq!(settings["theme"], "warm");
+    assert_eq!(settings["notifications"]["classes"], false);
+    assert_eq!(settings["notifications"]["exams"], false);
+    assert_eq!(settings["notifications"]["examLeadMinutes"], 25);
+    let original_value: String = store
+        .test_connection()
+        .query_row(
+            "SELECT value FROM settings WHERE key='userPreferences'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&original_value).unwrap(),
+        legacy
+    );
+    let first = BackupService::new(store).snapshot().unwrap();
+    let (store, _) = DataStore::initialize_dir(root.clone()).unwrap();
+    assert_eq!(
+        BackupService::new(store).snapshot().unwrap()["tables"],
+        first["tables"]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// A restore is the newest edit: it wins over the deletion and the addition
 /// it undoes, on this device and on one that merges it, while that device's
 /// own offline edit to another record survives.

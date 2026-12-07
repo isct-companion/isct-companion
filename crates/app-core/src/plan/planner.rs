@@ -91,6 +91,8 @@ pub(crate) struct Inputs {
     pub(crate) tokyo_configured: bool,
     pub(crate) allow_cellular: bool,
     pub(crate) references: Vec<ReferenceWatch>,
+    /// Every official dataset the person can follow, for its status row.
+    pub(crate) subscriptions: Vec<crate::reference_refresh::Subscription>,
 }
 
 impl Inputs {

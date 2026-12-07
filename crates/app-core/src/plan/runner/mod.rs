@@ -2150,6 +2150,7 @@ fn load_inputs(
     let science_configured = auth.configured(SchoolAuthProfile::Science);
     let tokyo_configured = auth.configured(SchoolAuthProfile::TokyoTech);
     let followed = crate::reference_refresh::followed(&workspace);
+    let subscriptions = crate::reference_refresh::subscriptions(&workspace);
     store.write(None, |transaction| {
         let states = sync_state::list(transaction, None)?
             .into_iter()
@@ -2185,6 +2186,7 @@ fn load_inputs(
             tokyo_configured,
             allow_cellular,
             references,
+            subscriptions,
         })
     })
 }

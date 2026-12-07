@@ -11,6 +11,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import { notify } from "../../components/notifications/notify";
@@ -35,6 +36,7 @@ import {
   type LmsFileReason,
   type Material,
 } from "./files";
+import { Tooltip } from "../../components/ui";
 const revealLabel: MessageKey =
   nativeOs() === "macos" ? "web.showInFinder" : "web.showInFolder";
 // Only macOS and Windows have a system Copy and Share for a file (file_share.rs).
@@ -264,66 +266,82 @@ function FileActions({
   // In the reader panel these collapse to icons; the label stays as tooltip
   // and name. As menu rows the visible label is both.
   const label = (text: MessageKey) =>
-    menu
-      ? { className: "uiMenuItem" }
-      : { "aria-label": t(text), title: t(text) };
+    menu ? { className: "uiMenuItem" } : { "aria-label": t(text) };
+  const tip = (text: MessageKey, control: ReactElement) =>
+    menu ? control : <Tooltip label={t(text)}>{control}</Tooltip>;
   return (
     <div className="lmsFileActions" data-layout={menu ? "menu" : undefined}>
       {/* A file card offers it as its primary action instead. */}
-      {local && !menu && (
-        <button
-          type="button"
-          {...label("lms.openWithDefaultApp")}
-          onClick={() => void reveal(true)}
-        >
-          <LmsIcon name="open" size={15} />
-          <span className="lmsToolLabel">{t("lms.openWithDefaultApp")}</span>
-        </button>
-      )}
-      {local && (
-        <button
-          type="button"
-          {...label(revealLabel)}
-          onClick={() => void reveal()}
-        >
-          <LmsIcon name="folder" size={15} />
-          <span className="lmsToolLabel">{t(revealLabel)}</span>
-        </button>
-      )}
+      {local &&
+        !menu &&
+        tip(
+          "lms.openWithDefaultApp",
+          <button
+            type="button"
+            {...label("lms.openWithDefaultApp")}
+            onClick={() => void reveal(true)}
+          >
+            <LmsIcon name="open" size={15} />
+            <span className="lmsToolLabel">{t("lms.openWithDefaultApp")}</span>
+          </button>,
+        )}
+      {local &&
+        tip(
+          revealLabel,
+          <button
+            type="button"
+            {...label(revealLabel)}
+            onClick={() => void reveal()}
+          >
+            <LmsIcon name="folder" size={15} />
+            <span className="lmsToolLabel">{t(revealLabel)}</span>
+          </button>,
+        )}
       {local && systemShare && (
         <>
-          <button
-            type="button"
-            {...label("lms.copyFile")}
-            onClick={() => void copy()}
-          >
-            <LmsIcon name="copy" size={15} />
-            <span className="lmsToolLabel">{t("lms.copyFile")}</span>
-          </button>
-          <button
-            type="button"
-            {...label("common.share")}
-            onClick={(event) => void share(event.currentTarget)}
-          >
-            <LmsIcon name="share" size={15} />
-            <span className="lmsToolLabel">{t("common.share")}</span>
-          </button>
+          {tip(
+            "lms.copyFile",
+            <button
+              type="button"
+              {...label("lms.copyFile")}
+              onClick={() => void copy()}
+            >
+              <LmsIcon name="copy" size={15} />
+              <span className="lmsToolLabel">{t("lms.copyFile")}</span>
+            </button>,
+          )}
+          {tip(
+            "common.share",
+            <button
+              type="button"
+              {...label("common.share")}
+              onClick={(event) => void share(event.currentTarget)}
+            >
+              <LmsIcon name="share" size={15} />
+              <span className="lmsToolLabel">{t("common.share")}</span>
+            </button>,
+          )}
         </>
       )}
-      {page && (
-        <button
-          type="button"
-          {...label("common.openInLMS")}
-          onClick={() => openPage(page)}
-        >
-          <LmsIcon name="page" size={15} />
-          <span className="lmsToolLabel">{t("common.openInLMS")}</span>
-        </button>
+      {page &&
+        tip(
+          "common.openInLMS",
+          <button
+            type="button"
+            {...label("common.openInLMS")}
+            onClick={() => openPage(page)}
+          >
+            <LmsIcon name="page" size={15} />
+            <span className="lmsToolLabel">{t("common.openInLMS")}</span>
+          </button>,
+        )}
+      {tip(
+        "common.openInBrowser",
+        <ExternalLink href={url} {...label("common.openInBrowser")}>
+          <LmsIcon name="external" size={15} />
+          <span className="lmsToolLabel">{t("common.openInBrowser")}</span>
+        </ExternalLink>,
       )}
-      <ExternalLink href={url} {...label("common.openInBrowser")}>
-        <LmsIcon name="external" size={15} />
-        <span className="lmsToolLabel">{t("common.openInBrowser")}</span>
-      </ExternalLink>
     </div>
   );
 }
@@ -357,6 +375,8 @@ function FileCard({
 }) {
   const { url, view, limit } = course;
   const size = view.state === "tooLarge" ? megabytes(view.bytes) : "";
+  // A downloaded file's own name knows its type; the LMS URL may not.
+  const type = extension(view.state === "ready" ? byName(view.name) : url);
   const page = pageOf(view);
   const primary =
     view.state === "failed" && view.reason === "login" && page ? (
@@ -417,7 +437,7 @@ function FileCard({
       <div className="lmsFileCardText">
         <h3>{title}</h3>
         <small>
-          {[extension(url).toUpperCase(), size].filter(Boolean).join(" · ")}
+          {[type.toUpperCase(), size].filter(Boolean).join(" · ")}
         </small>
       </div>
       <p role={view.state === "failed" ? "alert" : undefined}>{note}</p>

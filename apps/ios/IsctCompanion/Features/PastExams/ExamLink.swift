@@ -21,7 +21,7 @@ struct ExamLinkButton<Label: View>: View {
             .accessibilityAction { openURL(url) }
             .accessibilityAction(named: t("common.share")) { sharing = true }
             .sheet(isPresented: $sharing) {
-                ShareSheet(url: url).presentationDetents([.medium, .large])
+                ShareSheet(url: url).presentationDetents([.medium, .large]).appNoticeFlow()
             }
     }
 }

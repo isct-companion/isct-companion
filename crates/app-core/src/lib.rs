@@ -11,6 +11,7 @@
     )
 )]
 
+pub mod about;
 #[cfg(feature = "agent")]
 pub mod agent;
 pub mod announcements;
@@ -50,7 +51,6 @@ pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
-#[cfg(feature = "desktop-workspaces")]
 pub(crate) mod html_text;
 pub mod kyomu_guide;
 pub(crate) mod kyomu_ingest;

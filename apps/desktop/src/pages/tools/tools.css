@@ -45,6 +45,19 @@
   font-size: calc(var(--type-row-size) * var(--text));
   overflow-wrap: anywhere;
 }
+/* The state as text colour, not a badge. */
+.toolCardStatus[data-tone="ok"] {
+  color: var(--ok);
+}
+.toolCardStatus[data-tone="accent"] {
+  color: var(--accent);
+}
+.toolCardStatus[data-tone="warn"] {
+  color: var(--warn);
+}
+.toolCardStatus[data-tone="danger"] {
+  color: var(--danger);
+}
 /* A setting beside the card's press, pushed to the left edge. */
 .toolCardOption {
   margin-right: auto;
@@ -67,25 +80,10 @@
   padding-top: var(--space-2);
 }
 
-/* Signed in or connected: the button stays green. */
-.button.toolConnected,
-.button.toolConnected:disabled {
-  background: var(--ok-soft);
-  border-color: transparent;
-  color: var(--ok);
-  opacity: 1;
-}
-.button.toolConnected:disabled {
-  cursor: default;
-}
 .toolProgress {
   margin-top: var(--space-3);
 }
 
-/* The state in a word, at the end of the card's header. */
-.toolCardBadge {
-  margin-left: auto;
-}
 /* Facts as icon-led rows: what a tool covers, how long it has left. */
 .toolCardFacts {
   display: grid;

@@ -104,6 +104,13 @@ extension View {
             .overlay { shape.strokeBorder(tint.opacity(Theme.tintFill), lineWidth: 0.5) }
     }
 
+    /// A pushed page's own title, drawn large in its content: reports when
+    /// it has mostly scrolled out of sight, so the inline bar can take the
+    /// title over then and stay empty while the content shows it.
+    func titleScrolledAway(_ away: Binding<Bool>) -> some View {
+        onScrollVisibilityChange(threshold: 0.5) { visible in away.wrappedValue = !visible }
+    }
+
     /// Figures that count (minutes left, the ring's percentage) roll instead
     /// of jumping; with Reduce Motion they jump.
     func countingFigure<Value: Equatable>(_ value: Value, down: Bool = true) -> some View {

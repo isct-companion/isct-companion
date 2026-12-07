@@ -307,6 +307,59 @@ pub(crate) fn clock_for_periods(
     }
 }
 
+/// What keeps a course meeting from being saved: every course form asks
+/// (`WorkspaceQuery::CourseCheck`) and saving checks the same.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum MeetingProblem {
+    /// A meeting without periods does not end after it starts (`HH:MM`).
+    Times,
+    /// Its periods do not count up by one, or leave the teaching periods.
+    Periods,
+}
+
+/// A course's meetings as Core judges them: the first meeting that cannot
+/// be saved, by its index, and why.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CourseCheck {
+    pub problem: Option<MeetingProblem>,
+    pub meeting: Option<u32>,
+}
+
+pub(crate) fn meeting_problem(meeting: &crate::contracts::Meeting) -> Option<MeetingProblem> {
+    let (Some(first), Some(last)) = (meeting.periods.first(), meeting.periods.last()) else {
+        let clock = |time| NaiveTime::parse_from_str(time, "%H:%M").ok();
+        let ordered = clock(&meeting.start_time)
+            .zip(clock(&meeting.end_time))
+            .is_some_and(|(start, end)| start < end);
+        return (!ordered).then_some(MeetingProblem::Times);
+    };
+    let counts = meeting
+        .periods
+        .windows(2)
+        .all(|pair| pair[1] == pair[0].saturating_add(1));
+    (!counts || validate_period_range([*first, *last]).is_err()).then_some(MeetingProblem::Periods)
+}
+
+pub(crate) fn course_check(meetings: &[crate::contracts::Meeting]) -> CourseCheck {
+    meetings
+        .iter()
+        .enumerate()
+        .find_map(|(index, meeting)| {
+            Some(CourseCheck {
+                problem: Some(meeting_problem(meeting)?),
+                meeting: u32::try_from(index).ok(),
+            })
+        })
+        .unwrap_or(CourseCheck {
+            problem: None,
+            meeting: None,
+        })
+}
+
 pub(crate) fn validate_period_range(periods: [u8; 2]) -> Result<(), ScheduleError> {
     clock_for_periods(&default_teaching_periods(), periods).map(|_| ())
 }

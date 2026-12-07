@@ -17,18 +17,6 @@ const RESULT_KEYS: Record<string, MessageKey> = {
 const TASKS: Partial<
   Record<ScheduledTask["action"], { title: MessageKey; hint: MessageKey }>
 > = {
-  "reference-refresh": {
-    title: "settings.automation.checkForOfficialDataUpdates",
-    hint: "settings.automation.calendarExamsAndStudyGuide",
-  },
-  "lms-refresh": {
-    title: "settings.automation.refreshLMSInTheBackground",
-    hint: "settings.automation.every4HoursOnWi",
-  },
-  "school-refresh": {
-    title: "settings.automation.refreshSchoolRecords",
-    hint: "settings.automation.lmsAndWeb",
-  },
   export: {
     title: "settings.automation.saveABackupFile",
     hint: "settings.automation.writesABackupInThe",

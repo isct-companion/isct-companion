@@ -185,6 +185,8 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
         onDismissRequest = { finish(null) },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        // The camera's own chrome: black under the preview, white marks and
+        // dark scrims over it, the same in either theme.
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView({ preview }, Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures { at ->
@@ -192,6 +194,7 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
                     focusAt = at
                 }
             })
+            val danger = Theme.colors.danger
             Canvas(Modifier.fillMaxSize()) {
                 val frame = shown
                 if (frame != null && frame.outline.size == 4) {
@@ -207,12 +210,12 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
                         if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
                     path.close()
-                    drawPath(path, Color(0xFFFF4545), style = Stroke(width = 3.dp.toPx()))
+                    drawPath(path, danger, style = Stroke(width = 3.dp.toPx()))
                 }
                 focusAt?.let { at ->
                     val half = 40.dp.toPx()
                     drawRect(
-                        Color(0xFFFFD60A),
+                        Color.White,
                         topLeft = Offset(at.x - half, at.y - half),
                         size = androidx.compose.ui.geometry.Size(half * 2, half * 2),
                         style = Stroke(width = 1.5.dp.toPx()),
@@ -222,21 +225,21 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 IconButton(
                     onClick = { finish(null) },
-                    modifier = Modifier.padding(12.dp).size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+                    modifier = Modifier.padding(Theme.space6).size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
                 ) {
                     Icon(Icons.Rounded.Close, t("common.cancel"), tint = Color.White)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     // Where to hold the card: an ID-1 card's outline.
                     Box(
-                        Modifier.padding(horizontal = 24.dp).widthIn(max = 480.dp).fillMaxWidth()
+                        Modifier.padding(horizontal = Theme.space10).widthIn(max = 480.dp).fillMaxWidth()
                             .aspectRatio(85.6f / 53.98f)
                             .border(2.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
                     )
                 }
                 Column(
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(Theme.space7),
+                    Modifier.padding(horizontal = Theme.space6, vertical = Theme.space4).fillMaxWidth()
+                        .clip(RoundedCornerShape(Theme.radiusSurface)).background(Color.Black.copy(alpha = 0.55f)).padding(Theme.space7),
                     verticalArrangement = Arrangement.spacedBy(Theme.space5),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -277,7 +280,8 @@ private fun LiveGrid(cells: List<MatrixCell>) {
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (stable) Color.Black else Color.White.copy(alpha = 0.6f),
+                            // The ok role on its soft fill reads in both themes; black did not on dark.
+                            color = if (stable) Theme.colors.ok else Color.White.copy(alpha = 0.6f),
                         )
                     }
                 }

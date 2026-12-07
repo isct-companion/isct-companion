@@ -348,9 +348,6 @@
 .lmsFolderList { display: grid; gap: var(--space-4); }
 .lmsFolderList a.lmsItemRow { color: inherit; text-decoration: none; }
 
-/* Quiet overlay-width scrollbars, even where the system always shows them. */
-.lmsWorkspace *, .lectureList { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-
 /* ---------- Outline items: typed rows, not one card for everything ----------
    Files are list rows marked by their type's icon and colour; tasks carry a
    state bar, announcements read as quotes, tables are hairline grids. */
@@ -468,3 +465,42 @@
 
 .lmsPullControls { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
 
+/* ---------- Lesson dates: which lesson each class is ---------- */
+.lessonDatesIntro { margin: 0 0 var(--space-6); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
+/* Class days as chips, lettered and bordered as the filter chips (.uiChip):
+   the day over its lesson, in the timetable's terms (.ttBlock): an exam
+   takes the deeper fill and a solid tag, a quiz an outlined tag, a
+   cancelled or closed day is grey, striped and struck through. An added day
+   takes the accent and a remove button, an unsaved change the ink border. */
+.lessonDates { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.classDayChips { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.classDayChip { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius-chip); background: var(--surface); }
+.classDayChip:hover { border-color: var(--line-strong); }
+.classDayChip.exam { background: color-mix(in srgb, var(--accent) var(--course-tint-exam), var(--surface)); }
+.classDayChip.added { border-color: var(--accent); background: var(--accent-soft); }
+.classDayChip.edited { border-color: var(--ink); }
+.classDayChip.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* The type menu is the timetable's right-click menu (.uiMenu), opened by a click. */
+.classDayMenu { padding: var(--space-2); }
+.lessonDatesPicked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-5); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
+.classDayChipMain { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-chip); background: none; color: var(--ink); text-align: start; }
+.classDayChipDate { font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; color: var(--muted); }
+.classDayChipLesson { display: inline-flex; align-items: center; gap: var(--space-2); font-size: calc(var(--type-block-size) * var(--text)); font-weight: var(--type-block-weight); }
+.classDayChip.off { background: var(--not-held-fill); }
+.classDayChip.off .classDayChipMain { color: var(--muted); }
+.classDayChip.off .classDayChipDate, .classDayChip.off .classDayChipLesson { text-decoration: line-through; }
+.classDayChipRemove { display: inline-flex; align-items: center; padding: 0 var(--space-3) 0 0; border: 0; background: none; color: var(--accent); }
+.lessonDatesWarning { margin: var(--space-5) 0 0; color: var(--warn); font-size: calc(var(--type-note-size) * var(--text)); }
+.lessonDatesAdd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-7); }
+.lessonDatesActions { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-7); }
+.lessonDatesStep { display: inline-flex; align-items: center; padding: var(--space-3); border: 0; border-radius: var(--radius-control); background: none; color: var(--ink); }
+.lessonDatesStep:disabled { color: var(--muted); }
+.lessonDatesSpacer { flex: 1; }
+.lessonDates.picking { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.lessonDates.picking > li { display: block; }
+.lessonDatesWhen { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.lessonDatesWhen small, .lessonDatesSource { color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); }
+.lessonDates > li.held .lessonDatesWhen { color: var(--muted); }
+.lessonDates > li.now .lessonDatesWhen { color: var(--accent); font-weight: 600; }
+.lessonDatesPick { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); width: 100%; padding: var(--space-4) var(--space-5); border: 0; border-radius: var(--radius-control); background: none; color: inherit; text-align: start; }
+.lessonDatesPick:hover { background: var(--accent-soft); }

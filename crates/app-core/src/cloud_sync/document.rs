@@ -108,10 +108,12 @@ impl CloudWorkspaceFile {
         Some(copies.fold(first, |a, b| cloud_merge::merge(&a, b)))
     }
 
+    fn history(&self) -> impl Iterator<Item = &Self> {
+        self.previous.iter().chain(&self.checkpoints)
+    }
+
     pub(crate) fn version_document(&self, revision: u64) -> Option<&Value> {
-        self.previous
-            .iter()
-            .chain(self.checkpoints.iter())
+        self.history()
             .find(|old| old.revision == revision)
             .map(|old| &old.document)
     }
@@ -253,15 +255,12 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
         device: &'a str,
     ) -> CloudFuture<'a, Value> {
         Box::pin(async move {
-            // Version lists name the writer; an unnamed device is labelled by
-            // its OS and the start of its device id.
-            let device_name = self.device_name.clone().unwrap_or_else(|| {
-                format!(
-                    "{} · {}",
-                    std::env::consts::OS,
-                    device.chars().take(8).collect::<String>()
-                )
-            });
+            // Version lists name the writer; an unnamed device by its kind.
+            let device_name = self
+                .device_name
+                .clone()
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| device_kind(std::env::consts::OS).to_owned());
             merge_and_push(
                 &self.transport,
                 provider,
@@ -406,9 +405,7 @@ pub(crate) fn parse_cloud_workspace(bytes: &[u8]) -> Result<CloudWorkspaceFile, 
 
 pub fn versions(provider: CloudProvider, file: &CloudWorkspaceFile) -> Vec<CloudVersion> {
     let mut seen = std::collections::BTreeSet::new();
-    file.previous
-        .iter()
-        .chain(file.checkpoints.iter())
+    file.history()
         .filter(|old| seen.insert(old.revision))
         .map(|old| CloudVersion {
             id: format!("{}:{}", provider_key(provider), old.revision),
@@ -421,6 +418,33 @@ pub fn versions(provider: CloudProvider, file: &CloudWorkspaceFile) -> Vec<Cloud
                 .unwrap_or_else(|| old.updated_by.clone()),
         })
         .collect()
+}
+
+/// What a person calls a device with this `std::env::consts::OS`.
+fn device_kind(os: &str) -> &str {
+    match os {
+        "macos" => "Mac",
+        "windows" => "Windows",
+        "ios" => "iPhone",
+        "android" => "Android",
+        other => other,
+    }
+}
+
+/// How the restore list names the device that saved a version. Earlier
+/// builds labelled an unnamed device `<os> · <start of its id>`, which reads
+/// as a code; those show as the device's kind.
+pub(crate) fn device_label(device: &str) -> String {
+    match device.split_once(" · ") {
+        Some((os, id))
+            if matches!(os, "macos" | "windows" | "ios" | "android")
+                && !id.is_empty()
+                && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') =>
+        {
+            device_kind(os).to_owned()
+        }
+        _ => device.to_owned(),
+    }
 }
 
 /// Re-read before committing so a conditional-write conflict always merges
@@ -521,8 +545,7 @@ fn rotate_versions(current: Option<&CloudWorkspaceFile>) -> Vec<CloudWorkspaceFi
     };
     let mut seen = std::collections::HashSet::new();
     let history = std::iter::once(current)
-        .chain(current.previous.iter())
-        .chain(current.checkpoints.iter())
+        .chain(current.history())
         .filter(|old| seen.insert(old.revision))
         .map(flatten_history)
         .collect::<Vec<_>>();

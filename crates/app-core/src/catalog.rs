@@ -12,7 +12,6 @@ pub enum CatalogError {
     InvalidInput(String),
 }
 
-#[cfg(any(test, not(feature = "demo")))]
 pub(crate) use adpt_isct::urls::syllabus_url;
 pub(crate) use adpt_isct::urls::KYOMU_SEARCH_PATH;
 #[cfg(not(feature = "demo"))]

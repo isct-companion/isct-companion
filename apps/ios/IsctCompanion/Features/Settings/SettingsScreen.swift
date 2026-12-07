@@ -13,6 +13,9 @@ enum SettingsRoute: Hashable {
     case studyProfile
     case dataUpdates
     case backup
+    case experimental
+    case about
+    case aboutPage(AboutPage)
     case reset(ResetKind)
 }
 
@@ -33,6 +36,12 @@ struct SettingsDestination: View {
             DataUpdatesScreen()
         case .backup:
             BackupScreen()
+        case .experimental:
+            ExperimentalScreen()
+        case .about:
+            AboutScreen()
+        case let .aboutPage(page):
+            AboutPageScreen(page: page)
         case let .reset(kind):
             ResetScreen(kind: kind)
         }
@@ -41,17 +50,19 @@ struct SettingsDestination: View {
 
 /// 設定: the desktop settings sections that apply on a phone — school
 /// accounts, reminders, study profile, data updates, backup, language, the
-/// ウェブ tab and reset.
+/// ウェブ tab, About and reset.
 /// Planning, calendars, folders and developer settings stay on desktop.
 struct SettingsScreen: View {
-    @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var model
     @Environment(WebRouter.self) private var web
     @AppStorage(SchoolBrowserHost.textScaleKey) private var textScale = 115
     @State private var firstSite = WebRouter.firstSite
-    @State private var logFile: ExportFile?
 
     var body: some View {
+        // The title at the content's gutter as the other tabs draw theirs,
+        // so it does not jump sideways when the iPad rail switches pages.
+        VStack(spacing: 0) {
+        PageHeader(t("common.settings"))
         List {
             Group {
                 Section(t("settings.main.schoolAccounts")) {
@@ -92,51 +103,20 @@ struct SettingsScreen: View {
                     }
                 }
                 Section {
-                    LabeledContent {
-                        Text(Self.version)
-                    } label: {
-                        Label { Text("IsctCompanion") } icon: { SettingsIcon(symbol: "info", tint: Theme.muted) }
+                    NavigationLink(value: SettingsRoute.experimental) {
+                        row(t("settings.experimental.title"), nil, icon: "flask.fill", tint: Theme.muted)
                     }
-                    updateRows
-                    Button {
-                        Guide.showAgain()
-                    } label: {
-                        Label { Text(t("settings.main.showWelcomeAndTipsAgain")).foregroundStyle(Theme.ink) } icon: {
-                            SettingsIcon(symbol: "lightbulb", tint: Theme.muted)
+                }
+                // As the system Settings: one row for the app, whose page
+                // holds the version, updates, tips, links and the logs.
+                Section {
+                    NavigationLink(value: SettingsRoute.about) {
+                        LabeledContent {
+                            Text(AppBuild.version)
+                        } label: {
+                            Label { Text("IsctCompanion") } icon: { SettingsIcon(symbol: "info", tint: Theme.muted) }
                         }
                     }
-                    if let feedback = URL(string: feedbackFormUrl(version: Self.version, device: Self.device, language: Localizer.shared.language)) {
-                        Link(destination: feedback) {
-                            Label { Text(t("about.feedback")) } icon: {
-                                SettingsIcon(symbol: "bubble.left.and.text.bubble.right", tint: Theme.muted)
-                            }
-                        }
-                        .popoverTip(FeedbackTip(), arrowEdge: .bottom)
-                    }
-                    if let policy = URL(string: "https://github.com/isct-companion/isct-companion/blob/main/docs/legal/PRIVACY.md") {
-                        Link(destination: policy) {
-                            Label { Text(t("settings.main.privacyPolicy")) } icon: {
-                                SettingsIcon(symbol: "hand.raised", tint: Theme.muted)
-                            }
-                        }
-                    }
-                    // List gives a Menu no row treatment: its hit area and menu
-                    // preview are the label's own frame. So the label fills the
-                    // row, padded into the row insets (taken back outside, keeping
-                    // the row's height) so the preview holds the whole icon.
-                    Menu {
-                        Button(t("settings.main.saveToFile"), systemImage: "square.and.arrow.down") { saveLogs() }
-                        Button(t("settings.schoolAccounts.copy"), systemImage: "doc.on.doc") { copyLogs() }
-                    } label: {
-                        Label { Text(t("settings.main.applicationLogs")).foregroundStyle(Theme.ink) } icon: {
-                            SettingsIcon(symbol: "doc.text", tint: Theme.muted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, Theme.space3)
-                        .contentShape(.rect)
-                        .contentShape(.contextMenuPreview, .rect(cornerRadius: 10))
-                    }
-                    .padding(.vertical, -6)
                 } header: {
                     Text(t("settings.main.about"))
                 } footer: {
@@ -157,93 +137,14 @@ struct SettingsScreen: View {
             .themedRows()
         }
         .themedList()
+        .pageListMargins()
+        }
+        .background(Theme.bg)
+        // Names the back button of the pages it pushes; the bar itself is hidden.
         .navigationTitle(t("common.settings"))
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: textScale) { _, percent in web.browser.setTextScale(percent) }
         .onChange(of: firstSite) { _, site in WebRouter.firstSite = site }
-        .fileExporter(
-            isPresented: Binding(get: { logFile != nil }, set: { if !$0 { logFile = nil } }),
-            document: logFile, contentType: .plainText,
-            defaultFilename: "IsctCompanion-logs-\(Self.today).txt"
-        ) { _ in logFile = nil }
-        .appNoticeFlow(logFile != nil)
-    }
-
-    /// The update check: what it found (opening the App Store), or a check
-    /// now, and whether this device checks on its own (Core reads
-    /// `appUpdateChecks`; absent is on).
-    @ViewBuilder private var updateRows: some View {
-        if let release = model.availableUpdate {
-            HStack {
-                Label {
-                    Text(t("appUpdate.prompt.available", ["version": release.version])).foregroundStyle(Theme.ink)
-                } icon: {
-                    SettingsIcon(symbol: "arrow.down.app", tint: Theme.accent)
-                }
-                Spacer()
-                if let button = OpenReleaseButton(release: release, openURL: openURL) {
-                    button
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                }
-            }
-        } else {
-            Button {
-                Task { await model.checkForUpdate(manual: true) }
-            } label: {
-                Label {
-                    Text(model.upToDate ? t("appUpdate.upToDate") : t("settings.about.checkForUpdates"))
-                        .foregroundStyle(Theme.ink)
-                } icon: {
-                    SettingsIcon(symbol: "arrow.down.app", tint: Theme.muted)
-                }
-            }
-            .disabled(model.checkingUpdate)
-        }
-        Toggle(isOn: Binding(
-            get: { model.preferences?.appUpdateChecks ?? true },
-            set: { on in Task { await model.setPreference(.appUpdateChecks(on: on)) } }
-        )) {
-            Label { Text(t("appUpdate.checkAutomatically")) } icon: {
-                SettingsIcon(symbol: "arrow.triangle.2.circlepath", tint: Theme.muted)
-            }
-        }
-    }
-
-    private static var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    }
-
-    private static var today: String {
-        AppModel.civil(AppClock.now)
-    }
-
-    /// The system this build runs on, as the log and the feedback form name
-    /// it. `systemName` tells iOS from iPadOS, which share this binary.
-    private static var device: String {
-        let device = UIDevice.current
-        return "\(device.systemName) \(device.systemVersion) · \(device.model)"
-    }
-
-    /// Core formats and redacts the log; the shell only names its build.
-    private static func logText() throws -> String {
-        try exportApplicationLogs(about: "IsctCompanion \(version) · \(device)")
-    }
-
-    private func saveLogs() {
-        do {
-            logFile = ExportFile(data: Data(try Self.logText().utf8))
-        } catch {
-            model.notices.show(t("settings.main.exportFailedReason", ["reason": AppModel.describe(error)]))
-        }
-    }
-
-    private func copyLogs() {
-        do {
-            UIPasteboard.general.string = try Self.logText()
-            model.notices.show(t("settings.credentialImport.copied"))
-        } catch {
-            model.notices.show(t("settings.otp.copyFailed"))
-        }
     }
 
     private func row(_ title: String, _ detail: String?, icon: String, tint: Color) -> some View {
@@ -326,13 +227,16 @@ struct SettingsScreen: View {
 struct SettingsIcon: View {
     let symbol: String
     let tint: Color
+    /// The system Settings icon's square, grown with Dynamic Type as the
+    /// symbol in it does.
+    @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 29
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 15, weight: .medium))
+            .font(.subheadline.weight(.medium))
             .symbolVariant(.fill)
             .foregroundStyle(tint)
-            .frame(width: 29, height: 29)
-            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(width: side, height: side)
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous))
     }
 }

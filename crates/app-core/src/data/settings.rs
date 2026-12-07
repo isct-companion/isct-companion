@@ -1,6 +1,8 @@
 use super::*;
 use crate::study_profile::ADMISSION_YEARS;
 
+const LEGACY_PREFERENCES: &str = "userPreferences";
+
 /// Each preference that follows the person to every device is a settings
 /// record of its own, so two devices that change different preferences both
 /// keep their change (`approach/cloud-record-merge`): its key, and where it
@@ -81,6 +83,60 @@ pub(super) fn synced_preference(key: &str) -> Option<&'static str> {
         .map(|(_, pointer)| *pointer)
 }
 
+/// Old releases carried every synced preference in a single settings row.
+pub(super) fn legacy_preference_rows(row: &Value) -> impl Iterator<Item = Value> + '_ {
+    SYNCED_PREFERENCES.iter().filter_map(move |(key, pointer)| {
+        if row["key"] != LEGACY_PREFERENCES {
+            return None;
+        }
+        let settings = &row["value"];
+        let value = settings.pointer(pointer).cloned().or_else(|| {
+            let notifications = settings["notifications"].as_object()?;
+            // The old reader made exams follow class reminders until they
+            // acquired independent settings.
+            match *pointer {
+                "/notifications/exams" => {
+                    Some(notifications.get("classes").cloned().unwrap_or(json!(true)))
+                }
+                "/notifications/examLeadMinutes" => Some(
+                    notifications
+                        .get("classLeadMinutes")
+                        .cloned()
+                        .unwrap_or(json!(10)),
+                ),
+                _ => None,
+            }
+        })?;
+        let hash = content_hash(&value).ok()?;
+        // The old revision counted edits across all preferences. Start each
+        // field at its first revision and retain the old edit time and writer.
+        Some(json!({
+            "key": key,
+            "value": value,
+            "hash": hash,
+            "rev": 1,
+            "updatedAt": row["updatedAt"],
+            "updatedBy": row["updatedBy"],
+            "source": row["source"],
+            "deletedAt": row["deletedAt"]
+        }))
+    })
+}
+
+pub(super) fn migrate_legacy_preferences(transaction: &Transaction<'_>) -> Result<(), DataError> {
+    if read_setting(transaction, LEGACY_PREFERENCES)?.is_none() {
+        return Ok(());
+    }
+    let local = read_settings_export(transaction)?;
+    // Keep the old row readable in a downgrade and fill only missing fields.
+    for row in local.iter().flat_map(legacy_preference_rows) {
+        if !local.iter().any(|existing| existing["key"] == row["key"]) {
+            import_setting(transaction, &row)?;
+        }
+    }
+    Ok(())
+}
+
 /// `value` placed at `pointer` in `target`, replacing what was there.
 pub(super) fn set_at(target: &mut Value, pointer: &str, value: Value) {
     let mut parts = pointer.trim_start_matches('/').split('/').peekable();
@@ -142,6 +198,7 @@ pub(super) fn settings_parts(
         })),
         // A per-device acknowledgement; it does not sync.
         "dataNoticeAcknowledgedAt": settings.get("dataNoticeAcknowledgedAt"),
+        "backgroundNoticeShown": settings.get("backgroundNoticeShown"),
         "notifications": {"localPermission": settings.pointer("/notifications/localPermission")}
     });
     let cloud = settings

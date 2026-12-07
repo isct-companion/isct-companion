@@ -23,6 +23,7 @@ mod views;
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
 pub(crate) use catalog_store::known_course_files;
 pub(crate) use course_keys::settle as settle_courses;
+pub(crate) use defaults::current_term_for;
 pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
@@ -450,13 +451,13 @@ impl WorkspaceWrite<'_, '_> {
         read_rows(self.transaction, table)
     }
 
-    pub(crate) fn answer_announcement(&self, id: &str) -> Result<(), DataError> {
-        let key = crate::announcements::ANSWERED;
+    pub(crate) fn dismiss_announcement(&self, id: &str) -> Result<(), DataError> {
+        let key = crate::announcements::DISMISSED;
         let current = read_setting(self.transaction, key)?.unwrap_or(Value::Null);
-        if let Some(answered) =
-            crate::announcements::answering(self.transaction, &current, id, crate::clock::now())?
+        if let Some(dismissed) =
+            crate::announcements::dismissing(self.transaction, &current, id, crate::clock::now())?
         {
-            self.save_setting(key, &answered)?;
+            self.save_setting(key, &dismissed)?;
         }
         Ok(())
     }
@@ -476,7 +477,7 @@ impl WorkspaceWrite<'_, '_> {
                 | "cloud"
                 | "importStatus"
                 | "recentSeen"
-                | crate::announcements::ANSWERED
+                | crate::announcements::DISMISSED
                 | "syncStatus"
                 | "logs"
         ) && settings::synced_preference(key).is_none()
@@ -606,18 +607,34 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
         save_setting(transaction, "devicePreferences", &device, device_id)?;
         save_setting(transaction, "cloud", &cloud, device_id)?;
     }
-    upsert_row(
-        transaction,
-        "scheduled_tasks",
-        &reference_refresh_task(device_id),
-        false,
-    )?;
-    upsert_row(
-        transaction,
-        "scheduled_tasks",
-        &lms_background_refresh_task(device_id),
-        false,
-    )?;
+    settings::migrate_legacy_preferences(transaction)?;
+    retire_builtin_refresh_tasks(transaction, device_id)?;
+    Ok(())
+}
+
+/// The built-in reference, LMS and school refresh tasks retired: the
+/// planner reads that data on its own (`crate::scheduler`). A stored one
+/// would show a switch and a last run that nothing behind it changes, so it
+/// is deleted, as a tombstone other devices take too.
+fn retire_builtin_refresh_tasks(
+    transaction: &Transaction<'_>,
+    device_id: &str,
+) -> Result<(), DataError> {
+    for mut task in read_rows(transaction, "scheduled_tasks")? {
+        let retired = matches!(
+            task["action"].as_str(),
+            Some("reference-refresh" | "lms-refresh" | "school-refresh")
+        );
+        if !retired || task["deletedAt"].is_string() {
+            continue;
+        }
+        let now = defaults::now();
+        task["rev"] = json!(task["rev"].as_u64().unwrap_or(0) + 1);
+        task["updatedAt"] = json!(now);
+        task["updatedBy"] = json!(device_id);
+        task["deletedAt"] = json!(now);
+        upsert_row(transaction, "scheduled_tasks", &task, false)?;
+    }
     Ok(())
 }
 
@@ -942,6 +959,29 @@ impl DataStore {
         let connection = self.open()?;
         Ok(read_setting(&connection, "devicePreferences")?
             .and_then(|value| value.pointer(pointer).cloned()))
+    }
+
+    /// The CSS and script the person wrote for one kind of school page
+    /// (`portal`, `lms` or `syllabus`): empty unless this device's switch for
+    /// it is on (slotledger `hwaekz`, an experimental setting, off by default).
+    pub fn school_page_customization(&self, kind: &str) -> Result<(String, String), DataError> {
+        let connection = self.open()?;
+        let allowed = read_setting(&connection, "devicePreferences")?
+            .and_then(|value| value.pointer(&format!("/siteConsents/{kind}")).cloned())
+            .and_then(|value| value.as_bool())
+            == Some(true);
+        if !allowed {
+            return Ok((String::new(), String::new()));
+        }
+        let text = |field: &str| -> Result<String, DataError> {
+            Ok(read_setting(
+                &connection,
+                &format!("preference.customization.sites.{kind}.{field}"),
+            )?
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default())
+        };
+        Ok((text("css")?, text("js")?))
     }
 
     pub fn agent_access_enabled(&self) -> Result<bool, DataError> {

@@ -94,7 +94,7 @@ internal fun LanguageCard() {
                 listOf("en" to "English", "ja" to "日本語", "zh" to "中文"),
                 preferences?.locale ?: "en",
             ) { set(Preference.Locale(it)) }
-            IconHeading(t("settings.main.schoolContentLanguage"), Icons.AutoMirrored.Rounded.MenuBook, Theme.colors.accent, Modifier.padding(top = Theme.space3))
+            IconHeading(t("common.courseAndSyllabusLanguage"), Icons.AutoMirrored.Rounded.MenuBook, Theme.colors.accent, Modifier.padding(top = Theme.space3))
             Choices(
                 listOf("auto" to t("common.automatic"), "en" to "English", "ja" to "日本語"),
                 preferences?.contentLanguage ?: "auto",

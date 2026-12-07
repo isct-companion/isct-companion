@@ -1,11 +1,10 @@
-import { formatDay } from "../../lib/civil-date";
 import { workspaceActions } from "../../store/workspace";
 import { notify as appNotify } from "../../components/notifications/notify";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
-import { runsFor } from "../../platform/sync";
-import { labelText } from "../../lib/sync-text";
+import { networkHint } from "../../platform/sync";
+import { dataStatusText } from "../../lib/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
 import { UiButton, UiInput } from "../../components/ui";
@@ -15,12 +14,10 @@ import {
   SettingsHeader,
   Toggle,
 } from "../../components/forms";
-import {
-  PUBLIC_DATA_INDEX,
-  REFERENCE_KINDS,
-} from "../../generated/persistence";
+import { REFERENCE_KINDS } from "../../generated/persistence";
 import type { Platform } from "../../platform/capabilities";
-import { subscriptionRow, useSubscriptionViews } from "./subscription-status";
+import { useSubscriptionViews } from "./subscription-status";
+import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
 
@@ -62,14 +59,18 @@ export function DataUpdatesSettings({
   const subscriptions = useSubscriptionViews();
   const locale = data.settings.locale;
   const editable = platform === "native-desktop";
-  // Core's planner decides whether the check runs now or waits for Wi-Fi.
-  const busy = runsFor(sync, ["reference"]).some((run) => !run.held);
+  // Core decides each row's one status: the official data as a whole and
+  // each dataset (`DataStatus`).
   const references = sync.sources.find(
     (source) => source.source === "references",
   );
-  const waitingForWifi = references?.held?.kind === "cellular";
-  // When the reference data was last read in full (Core's freshness).
-  const lastChecked = references?.lastUpdated;
+  const busy = references?.status.state.kind === "checking";
+  // A computer has no mobile data plan: the switch only matters on a metered
+  // link (a phone's hotspot), so it shows only there.
+  const state = references?.status.state;
+  const metered =
+    (state?.kind === "waiting" && state.held.kind === "cellular") ||
+    networkHint() === "cellular";
   const checkNow = () => refresh({ kind: "references" });
   return (
     <>
@@ -94,39 +95,37 @@ export function DataUpdatesSettings({
         title="settings.dataUpdates.officialData"
         footer={
           <>
-            {lastChecked
-              ? t("settings.dataUpdates.lastCheckedDate", {
-                  date: formatDay(lastChecked, locale, {
-                    time: true,
-                  }),
-                })
+            {references
+              ? dataStatusText(
+                  references.status,
+                  t("settings.dataUpdates.officialData"),
+                  locale,
+                )
               : t("settings.dataUpdates.notCheckedYet")}
             {" · "}
-            <a
-              href="https://github.com/isct-companion/Isct-Data"
-              target="_blank"
-              rel="noreferrer"
-            >
+            <ExternalLink href="https://github.com/isct-companion/Isct-Data">
               isct-companion/Isct-Data
-            </a>
+              <ExternalCue />
+            </ExternalLink>
           </>
         }
       >
         {REFERENCE_KINDS.map((kind) => {
           const definition = DATASETS[kind];
           const view = subscriptions.value?.[kind];
-          const year = view?.year;
-          const state = view?.state ?? { state: "pending" as const };
+          const row = sync.references.find((row) => row.kind === kind);
+          const year = row?.year;
+          const yearText =
+            year == null || row?.status.state.kind === "off"
+              ? ""
+              : definition.follows === "admission"
+                ? t("settings.dataUpdates.yearEntry", { year })
+                : t("timetable.academicYear", { year });
           const hint =
-            state.state === "off"
-              ? t("settings.main.off")
-              : state.state === "no-year"
-                ? t("settings.dataUpdates.setTheYearYouStarted")
-                : state.state === "error"
-                  ? labelText(state.reason)
-                  : state.state === "current"
-                    ? `${definition.follows === "admission" ? t("settings.dataUpdates.yearEntry", { year }) : t("timetable.academicYear", { year })} · ${t("syncStatus.updatedDate", { date: formatDay(state.fetchedAt, locale) })}`
-                    : `${definition.follows === "admission" ? t("settings.dataUpdates.yearEntry", { year }) : t("timetable.academicYear", { year })} · ${t("settings.dataUpdates.waitingForTheNextCheck")}`;
+            row &&
+            [yearText, dataStatusText(row.status, t(definition.title), locale)]
+              .filter(Boolean)
+              .join(" · ");
           return (
             <Row key={kind} id={kind} title={definition.title} hint={hint}>
               <Toggle
@@ -146,27 +145,21 @@ export function DataUpdatesSettings({
           );
         })}
       </SettingsGroup>
-      <SettingsGroup>
-        <Row
-          id="cellular"
-          title="settings.main.updateOnCellularData"
-          hint={
-            waitingForWifi
-              ? t("settings.dataUpdates.pausedUntilWiFiIs")
-              : undefined
-          }
-        >
-          <Toggle
-            checked={data.settings.subscriptionRefresh.allowCellular}
-            onChange={(enabled) =>
-              update((draft) => {
-                draft.settings.subscriptionRefresh.allowCellular = enabled;
-                return draft;
-              })
-            }
-          />
-        </Row>
-      </SettingsGroup>
+      {metered && (
+        <SettingsGroup>
+          <Row id="cellular" title="settings.main.updateOnCellularData">
+            <Toggle
+              checked={data.settings.subscriptionRefresh.allowCellular}
+              onChange={(enabled) =>
+                update((draft) => {
+                  draft.settings.subscriptionRefresh.allowCellular = enabled;
+                  return draft;
+                })
+              }
+            />
+          </Row>
+        </SettingsGroup>
+      )}
       {!editable && (
         <p className="settingsNote">
           {refreshReferences
@@ -179,18 +172,53 @@ export function DataUpdatesSettings({
 }
 
 /** Developer option: where each dataset reads its index from. */
-export function DataSourceUrls({ data }: { data: Workspace }) {
+export function DataSourceUrls() {
   const [urls, setUrls] = useState<Record<string, string>>({});
+  // Fields whose last Save was refused, so the reason shows beside them.
+  const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState(false);
   // Where each file was last read from is Core's freshness of its key.
   const views = useSubscriptionViews().value;
+  // The address in use is Core's: a saved one, else the public index.
+  const current = (kind: Subscription["kind"]) => views?.[kind]?.url ?? "";
+  const changed = REFERENCE_KINDS.filter(
+    (kind) => urls[kind] !== undefined && urls[kind] !== current(kind),
+  );
+  // One explicit Save, as the academic profile above it. Core takes only
+  // an https address; one it refuses stays in its field with the reason
+  // instead of rolling back.
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    const refused: string[] = [];
+    try {
+      for (const kind of changed) {
+        try {
+          await workspaceActions.mutate({
+            kind: "setSubscription",
+            subscriptionKind: kind,
+            url: urls[kind]!,
+          });
+        } catch {
+          refused.push(kind);
+        }
+      }
+      setInvalid(new Set(refused));
+      setUrls((prior) =>
+        Object.fromEntries(
+          Object.entries(prior).filter(([kind]) => refused.includes(kind)),
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
-    <>
+    <form onSubmit={(event) => void save(event)}>
       {REFERENCE_KINDS.map((kind) => {
-        const row = subscriptionRow(data, kind);
-        const current = row?.url.startsWith("https://")
-          ? row.url
-          : PUBLIC_DATA_INDEX;
-        const url = urls[kind] ?? current;
+        const url = urls[kind] ?? current(kind);
+        const refused = invalid.has(kind);
         return (
           <Fragment key={kind}>
             <label className="configField">
@@ -199,31 +227,53 @@ export function DataSourceUrls({ data }: { data: Workspace }) {
                 value={url}
                 type="url"
                 spellCheck={false}
-                onChange={(event) =>
-                  setUrls((prior) => ({ ...prior, [kind]: event.target.value }))
-                }
-                onBlur={() => {
-                  if (urls[kind] === undefined || url === row?.url) return;
-                  if (!url.startsWith("https://"))
-                    return setUrls((prior) => ({ ...prior, [kind]: current }));
-                  void workspaceActions
-                    .mutate({
-                      kind: "setSubscription",
-                      subscriptionKind: kind,
-                      url,
-                    })
-                    .catch(appNotify.error);
+                disabled={saving}
+                aria-invalid={refused || undefined}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setUrls((prior) => ({ ...prior, [kind]: next }));
+                  if (refused)
+                    setInvalid((prior) => {
+                      const rest = new Set(prior);
+                      rest.delete(kind);
+                      return rest;
+                    });
                 }}
               />
+              {refused && (
+                <small className="formError" role="alert">
+                  {t("settings.developer.useAnHttpsAddress")}
+                </small>
+              )}
               {views?.[kind]?.dataUrl && (
-                <a href={views[kind].dataUrl} target="_blank" rel="noreferrer">
+                <ExternalLink href={views[kind].dataUrl}>
                   {views[kind].dataUrl}
-                </a>
+                  <ExternalCue />
+                </ExternalLink>
               )}
             </label>
           </Fragment>
         );
       })}
-    </>
+      <div className="actions end">
+        <UiButton
+          className="textButton"
+          disabled={saving || !Object.keys(urls).length}
+          onClick={() => {
+            setUrls({});
+            setInvalid(new Set());
+          }}
+        >
+          {t("common.cancel")}
+        </UiButton>
+        <UiButton
+          type="submit"
+          className="button primary"
+          disabled={saving || !changed.length}
+        >
+          {t("common.save")}
+        </UiButton>
+      </div>
+    </form>
   );
 }

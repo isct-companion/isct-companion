@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { getDesktopBridge } from "../../platform/desktop-bridge";
 import { useWindowActive } from "../../platform/use-window-active";
 
-const useModals = create(() => ({ app: 0, native: 0 }));
+const useModals = create(() => ({ app: 0, native: 0, held: 0 }));
 
 export const useAppModalOpen = () => useModals(({ app }) => app > 0);
 
@@ -13,6 +13,20 @@ export function useSurfaceBlocked() {
   const modal = useModals(({ app, native }) => app > 0 || native > 0);
   const active = useWindowActive();
   return modal || !active;
+}
+
+/** True while a form the person is filling in, such as signing in, asks
+ * automatic dialogs (the update prompt, notices) to wait. */
+export const useAutomaticDialogsHeld = () => useModals(({ held }) => held > 0);
+
+/** Holds automatic dialogs while the calling form is shown. */
+export function useHoldAutomaticDialogs(open = true) {
+  useLayoutEffect(() => {
+    if (!open) return;
+    useModals.setState((state) => ({ ...state, held: state.held + 1 }));
+    return () =>
+      useModals.setState((state) => ({ ...state, held: state.held - 1 }));
+  }, [open]);
 }
 
 export function useAppModalLayer(open: boolean) {

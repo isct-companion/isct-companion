@@ -18,6 +18,7 @@ const _: () = assert!(
     app_core::DEMO == cfg!(feature = "demo"),
     "app-core's `demo` feature must match app-ffi's"
 );
+mod about;
 #[cfg(target_os = "android")]
 mod android_tls;
 mod campus_print;
@@ -30,6 +31,7 @@ mod json;
 pub mod types {
     include!(concat!(env!("OUT_DIR"), "/contracts.rs"));
 }
+pub use about::{project_link_url, ProjectLink};
 pub use campus_print::{
     campus_printer_capabilities, CampusPrintColor, CampusPrintJob, CampusPrintMedia,
     CampusPrintMessage, CampusPrintReport, CampusPrintSides, CampusPrinterCapabilities,

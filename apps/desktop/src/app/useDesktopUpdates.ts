@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { createElement, useEffect } from "react";
 import { notify } from "../components/notifications/notify";
 import { desktopBridge } from "../platform/native";
 import type { NoticeDialog } from "../components/confirm";
@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import type { AppUpdateStatus } from "../platform/desktop-bridge";
 import { useAppUpdate } from "../store/app-update";
 import { lastInstallText } from "../lib/app-update-text";
+import { UpdateMessage } from "../components/ReleaseNotes";
 
 let installReported = false;
 
@@ -52,10 +53,13 @@ export function useDesktopUpdates(
   return {
     id: `update:${version}`,
     title: t("appUpdate.prompt.title"),
-    message: t(
-      downloaded ? "appUpdate.prompt.ready" : "appUpdate.prompt.available",
-      { version },
-    ),
+    message: createElement(UpdateMessage, {
+      message: t(
+        downloaded ? "appUpdate.prompt.ready" : "appUpdate.prompt.available",
+        { version },
+      ),
+      notes: status.notes,
+    }),
     choices: [
       { id: "off", label: t("appUpdate.prompt.turnOff") },
       { id: "skip", label: t("appUpdate.prompt.skip") },
