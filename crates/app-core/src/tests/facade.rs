@@ -347,9 +347,10 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         retry_at: None,
         maintenance,
     };
+    let revision = 42;
     relay
         .emit(CoreEvent::SchoolSession(SchoolSessionSnapshot {
-            revision: 1,
+            revision,
             profiles: SchoolSessionProfiles {
                 science: session(SchoolSessionState::Normal, None),
                 tokyo_tech: session(
@@ -386,9 +387,15 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     })
     .await
     .unwrap();
-    let (name, session) = recorded.0.lock().unwrap().first().unwrap().clone();
-    assert_eq!(name, "school-session");
-    assert_eq!(session["revision"], 1);
+    let session = recorded
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|(name, payload)| {
+            (*name == "school-session" && payload["revision"] == revision).then(|| payload.clone())
+        })
+        .unwrap();
     assert_eq!(session["profiles"]["science"]["state"], "normal");
     let maintenance = &session["profiles"]["tokyoTech"]["maintenance"];
     assert_eq!(maintenance["notice"], "閉局中");
