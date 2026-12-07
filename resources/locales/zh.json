@@ -1665,8 +1665,6 @@
   "tools.campusWifi.vpnOnCampusBody": "现在连着校园网，不需要 VPN 也能访问校内服务。仍要连接吗？",
   "tools.campusWifi.vpnOnCampusTitle": "你在校园网内",
   "tools.campusWifi.vpnDemandStoppedTitle": "校园 VPN 已停止自动连接",
-  "tools.campusWifi.vpnUnusedBody": "仍经由它的连接（如 SSH）已被断开。需要时请重新连接。",
-  "tools.campusWifi.vpnUnusedTitle": "校园 VPN 闲置 30 分钟，已断开",
   "lms.openPdf": "打开",
   "lms.pdfNeedsPassword": "此 PDF 受密码保护，请输入密码后打开。",
   "lms.pdfPassword": "PDF 密码",

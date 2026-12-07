@@ -15,7 +15,6 @@ export type CampusWifiStatus =
 export type VpnNotice =
   | { kind: "ending"; minutes: number }
   | { kind: "ended" }
-  | { kind: "unused" }
   | { kind: "demandStopped"; code: string };
 /** Campus VPN as the helper reports it; `error` is a code the UI keys on. */
 export type VpnStatus = {

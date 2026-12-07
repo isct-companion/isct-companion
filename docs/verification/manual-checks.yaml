@@ -2578,21 +2578,15 @@ checks:
           only the held connection being dialled again through the tunnel lets
           them succeed without a retry.
       - action: |
-          Leave the tunnel unused for more than 5 minutes, then use ssh again.
-          Once, with on-demand off, press Connect and leave it unused too.
+          Leave an ssh session at its prompt with ServerAliveInterval 30 for
+          more than 15 minutes without typing, then use ssh again. Once, with
+          on-demand off, press Connect and leave the tunnel unused too.
         reason: |
           The school asks for disconnecting as soon as possible: the helper
-          must end any unused tunnel, a demanded one without a notice, and
-          standby must take the routes back so the next use reconnects.
-      - action: |
-          Keep an ssh session open at its prompt for more than 5 minutes, once
-          with ServerAliveInterval 30 for more than 30 minutes, without typing.
-        reason: |
-          An open connection must keep the tunnel past the idle time, or an
-          SSH dies mid-session; but keepalives alone must not hold one of the
-          school's few VPN ports past half an hour, which ends with a notice.
-          The connection check reads the system's TCP table, which only a
-          real tunnel address fills.
+          must end a tunnel without real traffic after 15 minutes, a demanded
+          one without a notice, and standby must take the routes back so the
+          next use reconnects. Only a real tunnel's interface counters show
+          that an SSH's keepalives stay under what counts as use.
       - action: |
           On ScienceTokyo or ScienceTokyoX with automatic management on, open
           the card, check the routes, and reach a campus host; then press
@@ -2630,10 +2624,9 @@ checks:
       The VPN card's state, the system notifications, the ssh and browser
       results, `netstat -rn -f inet` or `route print`, and the helper log.
     expected: |
-      First use connects within the sign-in time and succeeds, an idle tunnel
-      ends after 5 minutes (quietly when it was demanded), an open ssh keeps
-      it until 30 minutes without real traffic and then ends with the unused
-      notice, a subscribed paper opens in full through the tunnel and an added
+      First use connects within the sign-in time and succeeds, a tunnel with
+      only ssh keepalives or nothing at all ends after 15 minutes (quietly
+      when it was demanded), a subscribed paper opens in full through the tunnel and an added
       publisher works too, on campus the card says no VPN is needed with campus routes on
       the physical interface and a press asks first, a refused password
       stops it once, and no standby route or

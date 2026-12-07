@@ -1665,8 +1665,6 @@
   "tools.campusWifi.vpnOnCampusBody": "Campus services are reachable without the VPN on this network. Connect anyway?",
   "tools.campusWifi.vpnOnCampusTitle": "You're on the campus network",
   "tools.campusWifi.vpnDemandStoppedTitle": "Campus VPN stopped connecting when needed",
-  "tools.campusWifi.vpnUnusedBody": "Connections still open through it, such as SSH, were closed. Connect again when you need it.",
-  "tools.campusWifi.vpnUnusedTitle": "Campus VPN disconnected after 30 minutes unused",
   "lms.openPdf": "Open",
   "lms.pdfNeedsPassword": "This PDF is protected. Enter its password to open it.",
   "lms.pdfPassword": "PDF password",

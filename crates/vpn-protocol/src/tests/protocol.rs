@@ -77,9 +77,4 @@ fn reply_state_serializes_as_lowercase_names() {
     let error = serde_json::to_value(Reply::error("boom")).unwrap();
     assert_eq!(error["state"], "error");
     assert_eq!(error["detail"], "boom");
-    let unused = Reply {
-        ended: Some(Ending::Unused),
-        ..Reply::disconnected()
-    };
-    assert_eq!(serde_json::to_value(unused).unwrap()["ended"], "unused");
 }

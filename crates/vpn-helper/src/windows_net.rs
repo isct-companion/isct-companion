@@ -12,15 +12,12 @@ use std::fs;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::Command;
-use windows::Win32::Foundation::{
-    ERROR_INSUFFICIENT_BUFFER, ERROR_OBJECT_ALREADY_EXISTS, NO_ERROR, WIN32_ERROR,
-};
+use windows::Win32::Foundation::{ERROR_OBJECT_ALREADY_EXISTS, NO_ERROR, WIN32_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
     CreateIpForwardEntry2, CreateUnicastIpAddressEntry, DeleteIpForwardEntry2, FreeMibTable,
-    GetBestRoute2, GetIfEntry2, GetIpForwardTable2, GetIpInterfaceEntry, GetTcpTable,
-    InitializeIpForwardEntry, InitializeIpInterfaceEntry, InitializeUnicastIpAddressEntry,
-    SetIpInterfaceEntry, MIB_IF_ROW2, MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
-    MIB_IPINTERFACE_ROW, MIB_TCPTABLE, MIB_TCP_STATE_ESTAB, MIB_UNICASTIPADDRESS_ROW,
+    GetBestRoute2, GetIfEntry2, GetIpForwardTable2, GetIpInterfaceEntry, InitializeIpForwardEntry,
+    InitializeIpInterfaceEntry, InitializeUnicastIpAddressEntry, SetIpInterfaceEntry, MIB_IF_ROW2,
+    MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2, MIB_IPINTERFACE_ROW, MIB_UNICASTIPADDRESS_ROW,
 };
 use windows::Win32::Networking::WinSock::{
     setsockopt, IpDadStatePreferred, IpPrefixOriginManual, IpSuffixOriginManual, AF_INET, IN_ADDR,
@@ -229,36 +226,6 @@ pub(crate) fn traffic(index: u32) -> Option<u64> {
         ..Default::default()
     };
     (unsafe { GetIfEntry2(&mut row) } == NO_ERROR).then(|| row.InOctets.wrapping_add(row.OutOctets))
-}
-
-/// Whether an established TCP connection has `address`, the tunnel's own,
-/// as its local end: one going through the tunnel, such as an open SSH.
-pub(crate) fn has_connections(address: Ipv4Addr) -> bool {
-    let mut size = 0u32;
-    unsafe { GetTcpTable(None, &mut size, false) };
-    // The table may grow between asking its size and reading it.
-    for _ in 0..3 {
-        // u32 cells keep the table's alignment.
-        let mut buffer = vec![0u32; (size as usize).div_ceil(4).max(1)];
-        let table = buffer.as_mut_ptr().cast::<MIB_TCPTABLE>();
-        let result = unsafe { GetTcpTable(Some(table), &mut size, false) };
-        if result == ERROR_INSUFFICIENT_BUFFER.0 {
-            continue;
-        }
-        if result != NO_ERROR.0 {
-            return false;
-        }
-        let rows = unsafe {
-            std::slice::from_raw_parts((*table).table.as_ptr(), (*table).dwNumEntries as usize)
-        };
-        return rows.iter().any(|row| {
-            let state = unsafe { row.Anonymous.State };
-            state == MIB_TCP_STATE_ESTAB
-                // The address is in network byte order.
-                && Ipv4Addr::from(row.dwLocalAddr.to_ne_bytes()) == address
-        });
-    }
-    false
 }
 
 /// `IP_UNICAST_IF`: the socket's packets leave through `index` only. For

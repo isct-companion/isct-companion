@@ -3093,26 +3093,22 @@ Run once on macOS and once on Windows.
    - *Why:* The first packets carry the standby address, not the one F5 assigns;
      only the held connection being dialled again through the tunnel lets
      them succeed without a retry.
-3. Leave the tunnel unused for more than 5 minutes, then use ssh again.
-   Once, with on-demand off, press Connect and leave it unused too.
+3. Leave an ssh session at its prompt with ServerAliveInterval 30 for
+   more than 15 minutes without typing, then use ssh again. Once, with
+   on-demand off, press Connect and leave the tunnel unused too.
    - *Why:* The school asks for disconnecting as soon as possible: the helper
-     must end any unused tunnel, a demanded one without a notice, and
-     standby must take the routes back so the next use reconnects.
-4. Keep an ssh session open at its prompt for more than 5 minutes, once
-   with ServerAliveInterval 30 for more than 30 minutes, without typing.
-   - *Why:* An open connection must keep the tunnel past the idle time, or an
-     SSH dies mid-session; but keepalives alone must not hold one of the
-     school's few VPN ports past half an hour, which ends with a notice.
-     The connection check reads the system's TCP table, which only a
-     real tunnel address fills.
-5. On ScienceTokyo or ScienceTokyoX with automatic management on, open
+     must end a tunnel without real traffic after 15 minutes, a demanded
+     one without a notice, and standby must take the routes back so the
+     next use reconnects. Only a real tunnel's interface counters show
+     that an SSH's keepalives stay under what counts as use.
+4. On ScienceTokyo or ScienceTokyoX with automatic management on, open
    the card, check the routes, and reach a campus host; then press
    Connect with automatic management off.
    - *Why:* On campus the school's network reaches campus hosts already: standby
      must let the routes go and sign in for nothing, and a press must ask
      before taking one of the few VPN ports. Leaving the campus network
      must bring standby back within seconds.
-6. Off campus, with automatic management on and no tunnel up, open
+5. Off campus, with automatic management on and no tunnel up, open
    https://www.sciencedirect.com/ and a paper the library subscribes
    to; then add nature.com from the card's pencil and open a Nature
    article. On macOS check `route -n get www.sciencedirect.com` (the
@@ -3124,10 +3120,10 @@ Run once on macOS and once on Windows.
      refused so a browser on an IPv6 network falls back to the tunnel.
      Windows leaves IPv6 alone, so there an IPv6 network may still go
      around the tunnel.
-7. Save a wrong password in the school account, then reach a campus host.
+6. Save a wrong password in the school account, then reach a campus host.
    - *Why:* A refused password must turn on-demand off with one notice, not post
      the password again on every connection.
-8. Quit the app (and once, force-quit it), then check the routes again.
+7. Quit the app (and once, force-quit it), then check the routes again.
    - *Why:* Standby lives only on the app's connection to the helper; a route
      left behind sends campus traffic into an interface nobody serves.
 
@@ -3138,10 +3134,9 @@ results, `netstat -rn -f inet` or `route print`, and the helper log.
 
 **Expected**
 
-First use connects within the sign-in time and succeeds, an idle tunnel
-ends after 5 minutes (quietly when it was demanded), an open ssh keeps
-it until 30 minutes without real traffic and then ends with the unused
-notice, a subscribed paper opens in full through the tunnel and an added
+First use connects within the sign-in time and succeeds, a tunnel with
+only ssh keepalives or nothing at all ends after 15 minutes (quietly
+when it was demanded), a subscribed paper opens in full through the tunnel and an added
 publisher works too, on campus the card says no VPN is needed with campus routes on
 the physical interface and a press asks first, a refused password
 stops it once, and no standby route or
