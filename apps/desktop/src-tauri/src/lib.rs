@@ -627,11 +627,6 @@ pub fn run() {
             if let tauri::RunEvent::Reopen { .. } = &event {
                 window_close::show_main(app);
             }
-            if matches!(&event, tauri::RunEvent::Resumed) {
-                tauri::async_runtime::block_on(core_ports::runtime(app).resume());
-                core_ports::core(app).sync_hint(app_core::plan::Hint::Resume);
-            }
-
             let foreground = match &event {
                 tauri::RunEvent::Resumed => Some(true),
                 tauri::RunEvent::WindowEvent {
