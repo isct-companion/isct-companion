@@ -764,13 +764,14 @@ final class AppModel {
         updateOffer = update.prompt ? update.release : nil
     }
 
-    /// This device stops offering `version`; Core skips it in later checks.
+    /// "Later": Core stops offering `version` until the next launch.
     func closeUpdate(_ version: String) {
         if updateOffer?.version == version { updateOffer = nil }
+        try? session?.setAppUpdateAside(version: version)
     }
 
     func skipUpdate(_ version: String) async {
-        closeUpdate(version)
+        if updateOffer?.version == version { updateOffer = nil }
         await setPreference(.skippedAppVersion(version: version))
     }
 

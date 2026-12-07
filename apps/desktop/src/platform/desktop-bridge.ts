@@ -251,6 +251,8 @@ export interface DesktopBridge
   recordApplicationError?(message: string): Promise<void>;
   /** The person's check; Core checks on its own schedule otherwise. */
   checkAppUpdate?(): Promise<void>;
+  /** The prompt for `version` was closed without a choice. */
+  setAppUpdateAside?(version: string): Promise<void>;
   /** Fetches and verifies the signed bundle of `version`, the release Core found. */
   downloadAppUpdate?(version: string): Promise<boolean>;
   /** Every change of phase or download progress. */
@@ -315,6 +317,8 @@ export function createTauriDesktopBridge(
     runtime: "tauri",
     os: nativeOs(),
     checkAppUpdate: () => invokeCommand<void>("check_app_update"),
+    setAppUpdateAside: (version) =>
+      invokeCommand<void>("set_app_update_aside", { version }),
     downloadAppUpdate: (version) =>
       booleanCommand("download_app_update", { version }),
     onAppUpdateStatus: (callback) =>

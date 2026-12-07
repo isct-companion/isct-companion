@@ -161,3 +161,12 @@ jobs:
             assets+=("$mapping")
           fi
           bash scripts/release/attach-mobile-assets.sh "$RELEASE_TAG" "${assets[@]}"
+          # The app offers this version once the listing appears, so it is
+          # written only after the signed APK it names is attached.
+          if [[ "$SIGNED" == true ]]; then
+            listing="$RUNNER_TEMP/android.json"
+            jq -n --arg version "$VERSION" \
+              --arg url "https://github.com/$GH_REPO/releases/download/$RELEASE_TAG/$(basename "${assets[0]}")" \
+              '{version: $version, url: $url}' > "$listing"
+            bash scripts/release/attach-mobile-assets.sh "$RELEASE_TAG" "$listing"
+          fi

@@ -208,14 +208,15 @@ impl EventSink for RecordedEvents {
     }
 }
 
-// A foreground request joining an automatic check must receive manual feedback
-// from the same publication, including when the release source has no newer build.
+/// Every launch checks at once and again 12 hours after an answer. A version
+/// the person set aside is not offered again by later checks in the same run,
+/// and a check they start while one is reading shares its single answer.
 #[cfg(all(
     debug_assertions,
     not(any(feature = "demo", target_os = "ios", target_os = "android"))
 ))]
 #[tokio::test]
-async fn joined_update_checks_publish_one_answer() {
+async fn update_checks_offer_a_version_once_per_run() {
     use crate::{app_updates::UpdateChecks, plan::Duty};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -223,8 +224,12 @@ async fn joined_update_checks_publish_one_answer() {
     let store = store("shared-update");
     let checks = Arc::new(UpdateChecks::new(store.clone(), Some(events.clone())));
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    checks.use_fixture(format!("http://{}/release", server.local_addr().unwrap()));
-    checks.start("1.0.0".into(), false);
+    checks.use_fixture(format!("http://{}/latest.json", server.local_addr().unwrap()));
+    // Nothing runs before a shell says which version it is.
+    assert_eq!(checks.next_due(), None);
+    checks.start("1.0.0".into());
+    assert_eq!(checks.next_due(), Some(chrono::DateTime::UNIX_EPOCH));
+
     let workspace = crate::workspace::WorkspaceService::new(store.clone());
     let enable = |on| {
         workspace
@@ -241,35 +246,60 @@ async fn joined_update_checks_publish_one_answer() {
     enable(true);
     checks.settings_changed();
     assert_eq!(checks.next_due(), Some(chrono::DateTime::UNIX_EPOCH));
-    let launch = checks.current().unwrap();
-    let serve = async move {
-        let (mut socket, _) = server.accept().await.unwrap();
-        drop(server);
-        let mut request = [0; 2048];
-        assert!(socket.read(&mut request).await.unwrap() > 0);
-        socket
-            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-            .await
-            .unwrap();
+
+    // The listing as the release publishes it, one answer per request.
+    let serve = |answer: &'static str| {
+        let server = &server;
+        async move {
+            let (mut socket, _) = server.accept().await.unwrap();
+            let mut request = [0; 2048];
+            assert!(socket.read(&mut request).await.unwrap() > 0);
+            socket.write_all(answer.as_bytes()).await.unwrap();
+        }
     };
-    let (automatic, manual, ()) =
-        tokio::join!(biased; checks.check(false), checks.check(true), serve);
-    automatic.unwrap();
-    manual.unwrap();
-    let answer = checks.current().unwrap();
-    assert!(answer.up_to_date);
+    const NEWER: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\nConnection: close\r\n\r\n{\"version\":\"1.1.0\"}";
+    const NONE: &str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let published = || events.0.lock().unwrap().len();
+
+    let before = crate::clock::now();
+    let (found, ()) = tokio::join!(checks.check(false), serve(NEWER));
+    found.unwrap();
+    let offered = checks.current().unwrap();
+    assert_eq!(offered.release.as_ref().unwrap().version, "1.1.0");
+    assert!(offered.prompt);
+    assert!(checks.next_due().unwrap() >= before + chrono::Duration::hours(12));
+
+    // "Later" withdraws the prompt at once, and the next check keeps it withdrawn.
+    checks.set_aside("1.1.0".into()).unwrap();
+    let (again, ()) = tokio::join!(checks.check(false), serve(NEWER));
+    again.unwrap();
+    let aside = checks.current().unwrap();
+    assert_eq!(aside.release, offered.release);
+    assert!(!aside.prompt);
     assert_eq!(
         *events.0.lock().unwrap(),
-        vec![("app-update", json!(launch)), ("app-update", json!(answer))]
+        vec![
+            ("app-update", json!(offered)),
+            ("app-update", json!(aside)),
+            ("app-update", json!(aside)),
+        ]
     );
-    let reopened = UpdateChecks::new(store, None);
-    reopened.start("1.0.0".into(), false);
-    assert!(reopened.next_due().unwrap() > crate::clock::now());
+
+    // The person's check joins the automatic one: one read, one answer.
+    let (automatic, manual, ()) =
+        tokio::join!(biased; checks.check(false), checks.check(true), serve(NONE));
+    automatic.unwrap();
+    manual.unwrap();
+    assert!(checks.current().unwrap().up_to_date);
+    assert_eq!(published(), 4);
+
+    // A failed read is retried after the shared backoff's first step.
+    drop(server);
     let before = crate::clock::now();
     assert!(checks.check(false).await.is_err());
     let retry = checks.next_due().unwrap();
-    assert!((before + chrono::Duration::hours(1)
-        ..=crate::clock::now() + chrono::Duration::hours(1))
+    assert!((before + chrono::Duration::minutes(5)
+        ..=crate::clock::now() + chrono::Duration::minutes(5))
         .contains(&retry));
 }
 

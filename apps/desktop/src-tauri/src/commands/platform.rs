@@ -73,6 +73,15 @@ pub(crate) async fn check_app_update(
         .map_err(coded)??)
 }
 #[tauri::command]
+pub(crate) fn set_app_update_aside(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    version: String,
+) -> Result<(), CommandError> {
+    crate::require_local_main(&webview)?;
+    Ok(crate::desktop_updates::set_aside(&app, version)?)
+}
+#[tauri::command]
 pub(crate) async fn download_app_update(
     webview: tauri::Webview,
     app: tauri::AppHandle,

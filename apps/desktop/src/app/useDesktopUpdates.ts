@@ -66,6 +66,8 @@ export function useDesktopUpdates(
       },
     ],
     onChoice: (choice) => {
+      if (choice === null)
+        void desktopBridge?.setAppUpdateAside?.(version).catch(notify.error);
       if (choice === "update")
         void install(status, version).catch(notify.error);
       if (choice === "skip" || choice === "off")

@@ -43,7 +43,7 @@ class AppUpdater(private val context: Context) {
         }
     }
 
-    /** The prompt was answered (or closed): it is not shown again this time. */
+    /** The prompt was answered; Core's next event confirms it. */
     fun answered(version: String) {
         if (offer?.version == version) offer = null
     }

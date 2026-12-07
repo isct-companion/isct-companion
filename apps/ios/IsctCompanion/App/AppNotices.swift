@@ -74,9 +74,6 @@ struct AppNoticeLayer: ViewModifier {
     private var busy: Bool { blocked || !model.notices.flows.isEmpty || welcome }
     private var interactive: Bool { scenePhase == .active }
     private var activeIds: [String] { model.announcements?.active.map(\.id) ?? [] }
-    private var updateCandidate: AppRelease? {
-        (model.preferences?.appUpdateChecks ?? true) ? model.updateOffer : nil
-    }
     private var pendingAnnouncements: [AnnouncementView] {
         model.announcementsReady ? model.announcements?.pending ?? [] : []
     }
@@ -92,7 +89,7 @@ struct AppNoticeLayer: ViewModifier {
         Eligibility(
             interactive: interactive, busy: busy, welcomed: welcomed, undo: model.undo?.id,
             current: dialog?.id, user: model.notices.requests.first?.id,
-            update: updateCandidate?.version, active: activeIds, pending: pendingAnnouncements.map(\.id)
+            update: model.updateOffer?.version, active: activeIds, pending: pendingAnnouncements.map(\.id)
         )
     }
 
@@ -157,7 +154,7 @@ struct AppNoticeLayer: ViewModifier {
             welcome = true
             return
         }
-        if let release = updateCandidate, offered.insert("update:\(release.version)").inserted {
+        if let release = model.updateOffer {
             let done = { model.closeUpdate(release.version) }
             var actions: [AppNotices.Dialog.Action] = [
                 .init(label: t("common.later"), role: .cancel, run: done),

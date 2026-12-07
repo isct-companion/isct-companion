@@ -111,10 +111,20 @@ instead of opening CloudKit, which would trap.
 
 ## Updates
 
-iPhone and iPad update through TestFlight or the App Store; an app may not
-install its own updates there. Android checks GitHub's latest release when it
-comes to the front, at most every 12 hours (Core's `check_android`), and once a
-newer release has its APK attached, 今日 offers it. 「アップデート」 downloads it
+Core checks for a newer version on every launch and every 12 hours after that
+(`app_updates`). Each platform reads its own listing, written once by one
+writer:
+
+- Android reads `android.json` on the latest GitHub release. The Android
+  release workflow attaches it after the signed APK it names, so a release
+  whose APK is still building offers nothing.
+- iPhone and iPad read `https://isctcomp.app/api/app-version/ios`. App Store
+  Connect's webhook tells the website when a version changes state, and the
+  website stores the version Apple's API reports ready for distribution (the
+  Homepage repository's `functions/_lib/app-store.ts`). An app may not install
+  its own updates there: the offer opens the App Store.
+
+On Android 今日 offers the newer version. 「アップデート」 downloads it
 with the system's download manager and opens the system installer, where the
 person confirms; Android refuses an APK signed by another key.
 

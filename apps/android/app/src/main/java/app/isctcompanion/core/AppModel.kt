@@ -625,6 +625,12 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         updater.check(session)
     }
 
+    /** "Later": Core stops offering [version] until the next launch. */
+    fun setUpdateAside(version: String) {
+        updater.answered(version)
+        session?.let { runCatching { it.setAppUpdateAside(version) } }
+    }
+
     /** The syllabus departments, as the desktop's course finder lists them. */
     suspend fun departments(): List<FinderDepartment> {
         val session = session ?: return emptyList()

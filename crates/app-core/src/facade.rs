@@ -591,23 +591,25 @@ impl Core {
     }
 
     pub fn start_app_updates(&self, running: String) {
-        #[cfg(any(target_os = "ios", target_os = "android"))]
-        let check_on_launch = self.sync.in_front();
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        let check_on_launch = false;
-        self.app_updates.start(running, check_on_launch);
+        self.app_updates.start(running);
         self.sync.duties_changed();
     }
 
-    /// A debug desktop build reads a loopback fixture's release record
-    /// instead of GitHub's, for checking the native updater by hand.
+    /// A debug desktop build reads a loopback fixture's manifest instead of
+    /// the published one, for checking the native updater by hand.
     #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
-    pub fn use_app_update_fixture(&self, release_api: String) {
-        self.app_updates.use_fixture(release_api);
+    pub fn use_app_update_fixture(&self, listing: String) {
+        self.app_updates.use_fixture(listing);
     }
 
     pub fn app_update(&self) -> Result<crate::app_updates::AppUpdate, crate::data::DataError> {
         self.app_updates.current()
+    }
+
+    /// The person closed the prompt for `version` without choosing: it stays
+    /// available in Settings and is offered again on the next launch.
+    pub fn set_app_update_aside(&self, version: String) -> Result<(), crate::data::DataError> {
+        self.app_updates.set_aside(version)
     }
 
     /// A manual check bypasses the automatic schedule.

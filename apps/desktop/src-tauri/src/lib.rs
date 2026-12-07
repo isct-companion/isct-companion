@@ -339,6 +339,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             widgets_macos::widget_frontend_ready,
             commands::platform::check_app_update,
+            commands::platform::set_app_update_aside,
             commands::platform::download_app_update,
             commands::platform::app_update_state,
             commands::platform::install_app_update,

@@ -11,7 +11,7 @@ use tauri_plugin_updater::Update;
 use tauri_plugin_updater::UpdaterExt;
 
 #[cfg(not(feature = "demo"))]
-const REPOSITORY: &str = "isct-companion/isct-companion";
+const DOWNLOADS: &str = "/isct-companion/isct-companion/releases/download/";
 const RELEASES: &str = "https://github.com/isct-companion/isct-companion/releases/latest";
 const INSTALL_RECORD: &str = "updater-install-result.json";
 const STATUS_EVENT: &str = "app-update-status";
@@ -39,9 +39,7 @@ impl UpdateSource {
                 fixture_origin: Some(url),
             },
             None => Self {
-                manifest: format!(
-                    "https://github.com/{REPOSITORY}/releases/latest/download/latest.json"
-                ),
+                manifest: app_core::app_updates::DESKTOP_LISTING.into(),
                 fixture_origin: None,
             },
         })
@@ -52,9 +50,7 @@ impl UpdateSource {
         }
         url.scheme() == "https"
             && url.host_str() == Some("github.com")
-            && url
-                .path()
-                .starts_with(&format!("/{REPOSITORY}/releases/download/"))
+            && url.path().starts_with(DOWNLOADS)
     }
 }
 
@@ -90,13 +86,11 @@ fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, String> {
 
 pub(crate) fn start(app: &AppHandle, core: &app_core::Core) {
     #[cfg(all(debug_assertions, not(feature = "demo")))]
-    match fixture_origin(app).and_then(|origin| {
-        origin
-            .map(|url| url.join("release.json").map_err(|e| e.to_string()))
-            .transpose()
-    }) {
-        Ok(Some(release)) => core.use_app_update_fixture(release.to_string()),
-        Ok(None) => {}
+    match UpdateSource::current(app) {
+        Ok(source) if source.fixture_origin.is_some() => {
+            core.use_app_update_fixture(source.manifest);
+        }
+        Ok(_) => {}
         Err(error) => log::error!("[updater] {error}"),
     }
     core.start_app_updates(app.package_info().version.to_string());
@@ -129,8 +123,8 @@ pub(crate) struct UpdateStatus {
     signed_updates: bool,
     progress: Option<DownloadProgress>,
     last_install: Option<LastInstall>,
-    /// Whether Core offers this version in the update prompt
-    /// (`app_updates::prompts`); kept while it downloads and waits to install.
+    /// Whether Core offers this version in the update prompt; kept while it
+    /// downloads and waits to install.
     prompt: bool,
 }
 #[derive(Clone, Copy, Serialize)]
@@ -273,6 +267,16 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
             }
         });
     }
+}
+
+/// The person closed the prompt without choosing.
+pub(crate) fn set_aside(app: &AppHandle, version: String) -> Result<(), String> {
+    core_ports::core(app)
+        .set_app_update_aside(version)
+        .map_err(|error| error.to_string())?;
+    // Core's event does not reach a download in progress or waiting to install.
+    change(app, |status| std::mem::take(&mut status.prompt))?;
+    Ok(())
 }
 
 pub(crate) async fn check(app: AppHandle) -> Result<(), String> {

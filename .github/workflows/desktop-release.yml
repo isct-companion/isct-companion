@@ -387,11 +387,11 @@ jobs:
               cp "$dir"/*.exe release-assets/
             fi
           done
-          # Only publish a manifest when every desktop target has a signed update.
+          # The app learns of a desktop release from this manifest alone, so
+          # a release without all three signed updates would reach no one.
           signed_count=$(find installers -name '*.sig' | wc -l | tr -d '[:space:]')
-          if [[ "$signed_count" != 0 ]]; then
-            test "$signed_count" = 3 || { echo 'Incomplete signed update set'; exit 1; }
-            python3 - <<'PYUPDATE'
+          test "$signed_count" = 3 || { echo "Desktop release needs 3 signed updates, found $signed_count"; exit 1; }
+          python3 - <<'PYUPDATE'
           import json, pathlib, datetime, os
           platforms = {}
           for target, platform in [('aarch64-apple-darwin','darwin-aarch64'),('x86_64-apple-darwin','darwin-x86_64'),('x86_64-pc-windows-msvc','windows-x86_64')]:
@@ -411,7 +411,6 @@ jobs:
           manifest = {'version':version, 'notes':'IsctCompanion desktop update', 'pub_date':datetime.datetime.now(datetime.timezone.utc).isoformat(), 'platforms':platforms}
           pathlib.Path('release-assets/latest.json').write_text(json.dumps(manifest, indent=2) + '\n')
           PYUPDATE
-          fi
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             test "$GITHUB_REF" = "refs/tags/v$version" || { echo 'Release tag must match artifact version'; exit 1; }
           fi
@@ -437,18 +436,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          packages=(updater-assets/*.app.tar.gz)
-          if [[ "${#packages[@]}" != 0 ]]; then
-            if ! gh release view "$UPDATER_TAG" > /dev/null 2>&1; then
-              # This persistent storage release is separate from version tags.
-              gh release create "$UPDATER_TAG" --target main \
-                --title 'Automatic desktop update packages' \
-                --notes 'For the in-app updater only. To install IsctCompanion, use the DMG, EXE or APK from the latest version release.' \
-                --prerelease --latest=false
-            fi
-            gh release upload "$UPDATER_TAG" "${packages[@]}" --clobber
+          if ! gh release view "$UPDATER_TAG" > /dev/null 2>&1; then
+            # This persistent storage release is separate from version tags.
+            gh release create "$UPDATER_TAG" --target main \
+              --title 'Automatic desktop update packages' \
+              --notes 'For the in-app updater only. To install IsctCompanion, use the DMG, EXE or APK from the latest version release.' \
+              --prerelease --latest=false
           fi
+          gh release upload "$UPDATER_TAG" updater-assets/*.app.tar.gz --clobber
       - name: Write the notes, upload and publish the release
         shell: bash
         run: |

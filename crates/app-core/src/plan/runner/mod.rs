@@ -870,7 +870,7 @@ impl PlanEngine {
         }
     }
 
-    #[cfg(any(test, target_os = "ios", target_os = "android"))]
+    #[cfg(test)]
     /// Foreground is reported synchronously; a process resume can still be in flight.
     pub(crate) fn in_front(&self) -> bool {
         guard(&self.0.state).facts.foreground

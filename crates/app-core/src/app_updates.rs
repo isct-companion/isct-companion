@@ -7,7 +7,6 @@ use crate::{
     ports::EventSink,
 };
 use chrono::{DateTime, Duration, Utc};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -23,56 +22,78 @@ pub enum AppUpdateError {
     NotStarted,
 }
 
-#[cfg(any(test, not(target_os = "ios")))]
-pub(crate) const RELEASE_API: &str =
-    "https://api.github.com/repos/isct-companion/isct-companion/releases/latest";
+/// Where each platform's newest installable version is listed. Each listing
+/// has one writer and is complete when it appears (decision `k24p46`).
+#[cfg(any(test, target_os = "android"))]
+const DOWNLOADS: &str = "https://github.com/isct-companion/isct-companion/releases/download/";
 
-/// The App Store's record of this app in the Japanese storefront, where it
-/// is listed (`approach/app-store-github-release`); iPhone and iPad share it.
+/// The signed manifest the desktop release publishes with its bundles; the
+/// native updater reads the same file to install.
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
+pub const DESKTOP_LISTING: &str =
+    "https://github.com/isct-companion/isct-companion/releases/latest/download/latest.json";
+
+/// Written by the Android release once its APK is attached.
+#[cfg(target_os = "android")]
+const ANDROID_LISTING: &str =
+    "https://github.com/isct-companion/isct-companion/releases/latest/download/android.json";
+
+/// The version App Store Connect reports ready for distribution, kept by the
+/// website; iPhone and iPad share it.
 #[cfg(target_os = "ios")]
-pub(crate) const APP_STORE_LOOKUP: &str =
-    "https://itunes.apple.com/lookup?bundleId=app.isctcompanion&country=jp";
+const IOS_LISTING: &str = "https://isctcomp.app/api/app-version/ios";
+
+#[cfg(any(test, target_os = "ios"))]
+const APP_STORE: &str = "https://apps.apple.com/";
 
 #[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 const RELEASES_PAGE: &str = "https://github.com/isct-companion/isct-companion/releases/";
 
 const CHECK_EVERY: Duration = Duration::hours(12);
-const CHECK_RETRY: Duration = Duration::hours(1);
-const RECORD_FILE: &str = "app-update.json";
 
 mod model;
 pub use model::{AppRelease, AppUpdate};
 
-#[derive(Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Record {
-    checked_at: Option<DateTime<Utc>>,
-    release: Option<AppRelease>,
-}
-
 #[derive(Default)]
 struct Checks {
     running: Option<String>,
-    record: Record,
+    release: Option<AppRelease>,
+    /// Kept for this run only: every launch checks again.
+    checked_at: Option<DateTime<Utc>>,
+    failures: u32,
+    retry_at: Option<DateTime<Utc>>,
     /// Cleared when preferences change so a disabled duty can run again.
     off: bool,
-    retry_at: Option<DateTime<Utc>>,
-    manual: bool,
-    manual_pending: bool,
+    /// The person asked and the running version was current.
+    up_to_date: bool,
+    /// The version the person saw and set aside; not offered again this run.
+    set_aside: Option<String>,
+    /// The person asked while a check was already reading.
+    asked: bool,
     answered: u64,
+    published: AppUpdate,
     #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
     fixture: Option<String>,
 }
 
 impl Checks {
     fn view(&self, workspace: &Value) -> AppUpdate {
-        let release = self.record.release.clone();
+        let release = self.release.clone();
         AppUpdate {
-            up_to_date: self.manual && release.is_none(),
-            prompt: release
-                .as_ref()
-                .is_some_and(|release| prompts(workspace, &release.version, self.manual)),
+            up_to_date: self.up_to_date && release.is_none(),
+            prompt: release.as_ref().is_some_and(|release| {
+                self.set_aside.as_deref() != Some(&release.version)
+                    && prompts(workspace, &release.version)
+            }),
             release,
+        }
+    }
+
+    /// The person saw this answer where they asked for it.
+    fn show_where_asked(&mut self) {
+        self.up_to_date = self.release.is_none();
+        if let Some(release) = &self.release {
+            self.set_aside = Some(release.version.clone());
         }
     }
 }
@@ -100,59 +121,42 @@ impl UpdateChecks {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn save(&self, record: &Record) -> std::io::Result<()> {
-        std::fs::create_dir_all(self.store.paths().local(""))?;
-        std::fs::write(self.record_path(), serde_json::to_vec(record)?)
+    /// Enables the checks for this build; the first is due at once.
+    pub(crate) fn start(&self, running: String) {
+        self.state().running.get_or_insert(running);
     }
 
-    fn record_path(&self) -> std::path::PathBuf {
-        self.store.paths().local(RECORD_FILE)
-    }
-
-    /// Restore the last offer and enable scheduled checks for this build.
-    pub(crate) fn start(&self, running: String, check_on_launch: bool) {
-        // All replies, including the cached launch reply, are published in order.
-        let Ok(_flight) = self.flight.try_lock() else {
-            return;
+    fn publish(&self) -> Result<(), crate::data::DataError> {
+        let workspace = self.store.load_fields(&[])?;
+        let update = {
+            let mut state = self.state();
+            let update = state.view(&workspace);
+            state.published = update.clone();
+            update
         };
-        if self.state().running.is_some() {
-            return;
-        }
-        let mut record: Record = std::fs::read(self.record_path())
-            .ok()
-            .and_then(|raw| serde_json::from_slice(&raw).ok())
-            .unwrap_or_default();
-        let mut state = self.state();
-        record.release = record
-            .release
-            .filter(|release| newer_release(&running, &release.version).unwrap_or(false));
-        // Opening the mobile app in front checks for a new release even when
-        // the previous launch checked recently. Keep its cached offer visible.
-        if check_on_launch {
-            record.checked_at = None;
-        }
-        state.running = Some(running);
-        state.record = record;
-        drop(state);
-        match self.current() {
-            Ok(update) => self.publish(update),
-            Err(error) => crate::diagnostics::report("app-update", &error),
-        }
-    }
-
-    fn publish(&self, update: AppUpdate) {
         if let Some(events) = &self.events {
             let _ = events.emit(CoreEvent::AppUpdate(update));
         }
+        Ok(())
     }
 
     #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
-    pub(crate) fn use_fixture(&self, release_api: String) {
-        self.state().fixture = Some(release_api);
+    pub(crate) fn use_fixture(&self, listing: String) {
+        self.state().fixture = Some(listing);
     }
 
+    /// A preference can withdraw the prompt (checks off, version skipped).
     pub(crate) fn settings_changed(&self) {
         self.state().off = false;
+        match self.current() {
+            Ok(update) if update != self.state().published => {
+                if let Err(error) = self.publish() {
+                    crate::diagnostics::report("app-update", &error);
+                }
+            }
+            Ok(_) => {}
+            Err(error) => crate::diagnostics::report("app-update", &error),
+        }
     }
 
     pub(crate) fn current(&self) -> Result<AppUpdate, crate::data::DataError> {
@@ -160,12 +164,19 @@ impl UpdateChecks {
         Ok(self.state().view(&workspace))
     }
 
-    /// Concurrent checks share a result. Manual-only checks suppress the prompt.
+    /// "Later": `version` is not offered again until the next launch.
+    pub(crate) fn set_aside(&self, version: String) -> Result<(), crate::data::DataError> {
+        self.state().set_aside = Some(version.trim_start_matches('v').to_owned());
+        self.publish()
+    }
+
+    /// Concurrent checks share one read. A check the person started shows its
+    /// answer where they asked, so it never opens the prompt.
     pub(crate) async fn check(&self, manual: bool) -> Result<(), AppUpdateError> {
         let (running, source, seen) = {
             let mut state = self.state();
             let running = state.running.clone().ok_or(AppUpdateError::NotStarted)?;
-            state.manual_pending |= manual;
+            state.asked |= manual;
             #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
             let source = state.fixture.clone();
             #[cfg(not(all(debug_assertions, not(any(target_os = "ios", target_os = "android")))))]
@@ -176,42 +187,33 @@ impl UpdateChecks {
         if self.state().answered != seen {
             return Ok(());
         }
-        let found = fetch(&running, source).await.and_then(|release| {
-            let workspace = self.store.load_fields(&[])?;
-            Ok((release, workspace))
-        });
+        let found = fetch(&running, source).await;
         let now = crate::clock::now();
-        let (release, workspace) = match found {
-            Ok(answer) => answer,
-            Err(error) => {
-                let mut state = self.state();
-                state.manual_pending = false;
-                if !manual {
-                    state.retry_at = Some(now + CHECK_RETRY);
-                }
-                return Err(error);
-            }
-        };
-        let record = Record {
-            checked_at: Some(now),
-            release,
-        };
-        if let Err(error) = self.save(&record) {
-            crate::diagnostics::report("app-update", &error);
-        }
-        let update = {
+        {
             let mut state = self.state();
-            let asked = std::mem::take(&mut state.manual_pending);
-            // A manual caller joining an automatic check needs a “current” result
-            // when empty; an available release still follows the automatic prompt policy.
-            state.manual = manual || (asked && record.release.is_none());
-            state.record = record;
-            state.retry_at = None;
-            state.answered += 1;
-            state.view(&workspace)
-        };
-        self.publish(update);
-        Ok(())
+            let asked = std::mem::take(&mut state.asked);
+            match found {
+                Ok(release) => {
+                    state.release = release;
+                    state.checked_at = Some(now);
+                    state.failures = 0;
+                    state.retry_at = None;
+                    state.up_to_date = false;
+                    state.answered += 1;
+                    if asked {
+                        state.show_where_asked();
+                    }
+                }
+                Err(error) => {
+                    if !manual {
+                        state.failures += 1;
+                        state.retry_at = Some(now + crate::sync_state::backoff(state.failures));
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(self.publish()?)
     }
 }
 
@@ -233,7 +235,6 @@ impl Duty for UpdateChecks {
         }
         state.retry_at.or(Some(
             state
-                .record
                 .checked_at
                 .map_or(DateTime::UNIX_EPOCH, |at| at + CHECK_EVERY),
         ))
@@ -248,7 +249,10 @@ impl Duty for UpdateChecks {
                 Ok(_) => {}
                 Err(error) => {
                     crate::diagnostics::report("app-update", &error);
-                    self.state().retry_at = Some(crate::clock::now() + CHECK_RETRY);
+                    let mut state = self.state();
+                    state.failures += 1;
+                    state.retry_at =
+                        Some(crate::clock::now() + crate::sync_state::backoff(state.failures));
                     return;
                 }
             }
@@ -273,110 +277,69 @@ async fn fetch(
     _source: Option<String>,
 ) -> Result<Option<AppRelease>, AppUpdateError> {
     #[cfg(target_os = "ios")]
-    let (url, accept, select) = (APP_STORE_LOOKUP, "application/json", app_store_release);
+    let (url, select) = (IOS_LISTING, |listing: &Value, running: &str| {
+        mobile_release(listing, running, APP_STORE)
+    });
     #[cfg(target_os = "android")]
-    let (url, accept, select) = (RELEASE_API, "application/vnd.github+json", android_release);
+    let (url, select) = (ANDROID_LISTING, |listing: &Value, running: &str| {
+        mobile_release(listing, running, DOWNLOADS)
+    });
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    let (url, accept, select) = (
-        _source.as_deref().unwrap_or(RELEASE_API),
-        "application/vnd.github+json",
+    let (url, select) = (
+        _source.as_deref().unwrap_or(DESKTOP_LISTING),
         desktop_release,
     );
-    match read_json(url, accept).await? {
-        Some(record) => select(&record, running),
+    match read_json(url).await? {
+        Some(listing) => select(&listing, running),
         None => Ok(None),
     }
 }
 
-#[cfg(any(test, not(target_os = "ios")))]
-fn published_version<'a>(
-    release: &'a Value,
-    running: &str,
-) -> Result<Option<&'a str>, AppUpdateError> {
-    let Some(version) = release.get("tag_name").and_then(Value::as_str) else {
+/// The listed version when it is newer than `running`.
+fn listed<'a>(listing: &'a Value, running: &str) -> Result<Option<&'a str>, AppUpdateError> {
+    let Some(version) = listing.get("version").and_then(Value::as_str) else {
         return Ok(None);
     };
-    let flag = |key: &str| release.get(key).and_then(Value::as_bool) == Some(true);
-    if flag("draft") || flag("prerelease") || !newer_release(running, version)? {
-        return Ok(None);
-    }
-    Ok(Some(version))
+    Ok(newer_release(running, version)?.then(|| version.trim_start_matches('v')))
 }
 
-/// GitHub's latest release for the desktop: a published release newer than
-/// `running`. Its signed bundle is the native updater's to fetch and check.
+/// The desktop manifest's version, offered with its release page. The signed
+/// bundle it names is the native updater's to fetch and check.
 #[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 pub(crate) fn desktop_release(
-    release: &Value,
+    listing: &Value,
     running: &str,
 ) -> Result<Option<AppRelease>, AppUpdateError> {
-    let Some(version) = published_version(release, running)? else {
-        return Ok(None);
-    };
-    Ok(Some(AppRelease {
-        version: version.trim_start_matches('v').to_owned(),
-        url: format!("{RELEASES_PAGE}tag/{version}"),
+    Ok(listed(listing, running)?.map(|version| AppRelease {
+        version: version.to_owned(),
+        url: format!("{RELEASES_PAGE}tag/v{version}"),
     }))
 }
 
-/// Android builds attach the APK after the release is published.
-#[cfg(any(test, target_os = "android"))]
-pub(crate) fn android_release(
-    release: &Value,
+/// A phone's listing names where to get the version: the APK on this
+/// repository's releases, or the App Store page. Anywhere else is not offered.
+#[cfg(any(test, target_os = "ios", target_os = "android"))]
+pub(crate) fn mobile_release(
+    listing: &Value,
     running: &str,
+    source: &str,
 ) -> Result<Option<AppRelease>, AppUpdateError> {
-    let Some(version) = published_version(release, running)? else {
+    let Some(version) = listed(listing, running)? else {
         return Ok(None);
     };
-    let apk = release
-        .get("assets")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|asset| {
-            asset
-                .get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|name| {
-                    name.starts_with("IsctCompanion_") && name.ends_with("_android.apk")
-                })
-        })
-        .filter_map(|asset| asset.get("browser_download_url").and_then(Value::as_str))
-        .find(|url| {
-            url.starts_with("https://github.com/isct-companion/isct-companion/releases/download/")
-        });
-    Ok(apk.map(|url| AppRelease {
-        version: version.trim_start_matches('v').to_owned(),
-        url: url.to_owned(),
-    }))
+    Ok(listing
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|url| url.starts_with(source))
+        .map(|url| AppRelease {
+            version: version.to_owned(),
+            url: url.to_owned(),
+        }))
 }
 
-#[cfg(any(test, target_os = "ios"))]
-pub(crate) fn app_store_release(
-    lookup: &Value,
-    running: &str,
-) -> Result<Option<AppRelease>, AppUpdateError> {
-    let Some(app) = lookup.pointer("/results/0") else {
-        return Ok(None);
-    };
-    let (Some(version), Some(url)) = (
-        app.get("version").and_then(Value::as_str),
-        app.get("trackViewUrl").and_then(Value::as_str),
-    ) else {
-        return Ok(None);
-    };
-    if !url.starts_with("https://apps.apple.com/") || !newer_release(running, version)? {
-        return Ok(None);
-    }
-    Ok(Some(AppRelease {
-        version: version.trim_start_matches('v').to_owned(),
-        url: url.to_owned(),
-    }))
-}
-
-/// A JSON record, or `None` where there is none (404: nothing published).
+/// A listing, or `None` where there is none yet (404).
 #[cfg(not(feature = "demo"))]
-async fn read_json(url: &str, accept: &str) -> Result<Option<Value>, AppUpdateError> {
+async fn read_json(url: &str) -> Result<Option<Value>, AppUpdateError> {
     let network = |error: reqwest::Error| AppUpdateError::Network(error.to_string());
     let response = crate::net::client_builder()
         .timeout(std::time::Duration::from_secs(20))
@@ -384,7 +347,7 @@ async fn read_json(url: &str, accept: &str) -> Result<Option<Value>, AppUpdateEr
         .build()
         .map_err(network)?
         .get(url)
-        .header("Accept", accept)
+        .header("Accept", "application/json")
         .send()
         .await
         .map_err(network)?;
@@ -428,10 +391,9 @@ pub(crate) fn skipped_version(workspace: &Value) -> Option<&str> {
         .map(|version| version.trim_start_matches('v'))
 }
 
-/// Manual checks show the result in Settings. Only automatic checks can open a prompt.
-pub fn prompts(workspace: &Value, version: &str, manual: bool) -> bool {
-    !manual
-        && update_checks(workspace)
+/// Whether the person's preferences let this version open the prompt.
+pub fn prompts(workspace: &Value, version: &str) -> bool {
+    update_checks(workspace)
         && skipped_version(workspace) != Some(version.trim_start_matches('v'))
 }
 

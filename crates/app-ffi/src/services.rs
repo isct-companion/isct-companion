@@ -311,6 +311,15 @@ impl Session {
         crate::json::project_input(update)
     }
 
+    /// "Later" on the update prompt: Core stops offering `version` for this
+    /// run and says so in an `app-update` event.
+    pub fn set_app_update_aside(&self, version: String) -> Result<(), SdkError> {
+        self.inner
+            .core
+            .set_app_update_aside(version)
+            .map_err(|error| crate::error::coded(&error))
+    }
+
     /// The person's update check: now, whatever the settings say. Its
     /// release shows where they asked, not in the prompt.
     pub fn check_app_update(&self) -> Result<Arc<Operation>, SdkError> {
