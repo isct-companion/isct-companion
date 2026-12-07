@@ -433,7 +433,9 @@ impl<'a> CourseSessions<'a> {
                         })
                         .or_else(|| meetings.first())
                 });
-                if let Some(meeting) = usual.filter(|_| !meets && only.is_none_or(|only| only == key)) {
+                if let Some(meeting) =
+                    usual.filter(|_| !meets && only.is_none_or(|only| only == key))
+                {
                     if let Ok((start, end)) = meeting_clock(meeting, &self.periods) {
                         blocks.push(course_occurrence(
                             course,
@@ -653,7 +655,11 @@ fn occurs_on_weekday(row: &Value, day: u8) -> bool {
         .is_some_and(|days| days.iter().any(|v| v.as_u64() == Some(u64::from(day))))
 }
 
-fn personal_occurrence(event: &Value, date: &str, key: impl std::fmt::Display) -> Option<Occurrence> {
+fn personal_occurrence(
+    event: &Value,
+    date: &str,
+    key: impl std::fmt::Display,
+) -> Option<Occurrence> {
     let id = text(event, "id").unwrap_or_default();
     let start_time = super::timing::canonical_clock(text(event, "startTime")?)?;
     let end_time = super::timing::canonical_clock(text(event, "endTime")?)?;
@@ -937,10 +943,18 @@ fn apply_override(
     teaching_periods: &[TeachingPeriod],
 ) -> Result<(), ScheduleError> {
     let clock = override_clock(row, teaching_periods)?;
-    let canonical = |raw| super::timing::canonical_clock(raw)
-        .ok_or_else(|| ScheduleError::InvalidInput("Override time is invalid.".into()));
-    let start = text(row, "startTime").or_else(|| clock.map(|v| v.0)).map(canonical).transpose()?;
-    let end = text(row, "endTime").or_else(|| clock.map(|v| v.1)).map(canonical).transpose()?;
+    let canonical = |raw| {
+        super::timing::canonical_clock(raw)
+            .ok_or_else(|| ScheduleError::InvalidInput("Override time is invalid.".into()))
+    };
+    let start = text(row, "startTime")
+        .or_else(|| clock.map(|v| v.0))
+        .map(canonical)
+        .transpose()?;
+    let end = text(row, "endTime")
+        .or_else(|| clock.map(|v| v.1))
+        .map(canonical)
+        .transpose()?;
     if let Some(v) = text(row, "date") {
         block.date = v.into()
     }
@@ -1006,7 +1020,10 @@ fn meeting_clock(
                 "Meeting start and end times are invalid.".into(),
             ));
         };
-        Ok((start.format("%H:%M").to_string(), end.format("%H:%M").to_string()))
+        Ok((
+            start.format("%H:%M").to_string(),
+            end.format("%H:%M").to_string(),
+        ))
     };
     let Some(values) = meeting.get("periods").and_then(Value::as_array) else {
         return stored();

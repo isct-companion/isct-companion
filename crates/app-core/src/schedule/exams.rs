@@ -934,7 +934,8 @@ fn apply_override(
     if let Some(date) = filled("date") {
         view.date = date.into();
     }
-    let timed = if let (Some(start), Some(end)) = (clock_value("startTime"), clock_value("endTime")) {
+    let timed = if let (Some(start), Some(end)) = (clock_value("startTime"), clock_value("endTime"))
+    {
         view.start_time = Some(start);
         view.end_time = Some(end);
         view.periods = None;

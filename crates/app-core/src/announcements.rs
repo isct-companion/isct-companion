@@ -307,8 +307,7 @@ pub(crate) fn parse(body: &str, format: Format) -> Result<Vec<Announcement>, Str
             (file.format_version, 2, file.announcements)
         }
         Format::Legacy => {
-            let file: LegacyFile =
-                serde_json::from_str(body).map_err(|error| error.to_string())?;
+            let file: LegacyFile = serde_json::from_str(body).map_err(|error| error.to_string())?;
             let items = file.announcements.into_iter().map(Into::into).collect();
             (file.format_version, 1, items)
         }
@@ -542,10 +541,7 @@ async fn fetch_alerts(
             Ok(Fetched::Unchanged) => return Err(KeyEnd::failed("http-304", url)),
             Ok(Fetched::File { etag, body }) => {
                 return match parse(&body, format) {
-                    Ok(alerts) => Ok((
-                        Some(alerts),
-                        etag.map(|etag| validator(format, &etag)),
-                    )),
+                    Ok(alerts) => Ok((Some(alerts), etag.map(|etag| validator(format, &etag)))),
                     Err(reason) => Err(KeyEnd::failed_because("parse", url, &reason)),
                 };
             }

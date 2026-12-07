@@ -304,15 +304,15 @@ pub(super) fn edit_class_days(
         .ok_or_else(|| "course was not found".to_string())?;
     if !draft.add.is_empty() || !draft.remove.is_empty() {
         let span = crate::schedule::class_day_span(current, course_id).map_err(schedule)?;
-        let classes = crate::schedule::course_classes(current, school, course_id).map_err(schedule)?;
+        let classes =
+            crate::schedule::course_classes(current, school, course_id).map_err(schedule)?;
         for date in &draft.add {
             if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
                 return Err("class date must be YYYY-MM-DD".into());
             }
-            if !span
-                .as_ref()
-                .is_some_and(|(from, to)| from.as_str() <= date.as_str() && date.as_str() <= to.as_str())
-            {
+            if !span.as_ref().is_some_and(|(from, to)| {
+                from.as_str() <= date.as_str() && date.as_str() <= to.as_str()
+            }) {
                 return Err(DataError::InvalidInput(
                     "the date is outside the course's quarters".into(),
                 ));
@@ -340,11 +340,16 @@ pub(super) fn edit_class_days(
         remove: draft.remove.clone(),
         ..Default::default()
     };
-    let preview =
-        crate::schedule::with_class_draft(current, school, course_id, &dates_only).map_err(schedule)?;
+    let preview = crate::schedule::with_class_draft(current, school, course_id, &dates_only)
+        .map_err(schedule)?;
     for mark in &draft.marks {
-        let row = crate::schedule::marked_session_override(&preview, school, &mark.key, mark.mark.as_str())
-            .map_err(schedule)?;
+        let row = crate::schedule::marked_session_override(
+            &preview,
+            school,
+            &mark.key,
+            mark.mark.as_str(),
+        )
+        .map_err(schedule)?;
         super::save_exam_override(write, current, school, &mark.key, row)?;
     }
     Ok(())

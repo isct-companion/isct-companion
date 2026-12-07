@@ -415,8 +415,10 @@ fn catalog_filters_work_with_published_course_levels_and_no_department() {
     let outside = |quarter: &str| {
         let page = finder_page(
             &workspace,
-            vec![json!({"id":"physics","year":2026,"code":"PHY.Q201","quarters":["3Q"],
-                "title":{"ja":"物理学演習"},"format":{"kinds":[]}})],
+            vec![
+                json!({"id":"physics","year":2026,"code":"PHY.Q201","quarters":["3Q"],
+                "title":{"ja":"物理学演習"},"format":{"kinds":[]}}),
+            ],
             SubjectIndex::default(),
             request(json!([quarter]), "物理"),
         )

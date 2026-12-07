@@ -17,9 +17,9 @@ use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
+use super::calendar::calendar_state;
 use super::course_scope::course_terms;
 use super::exams::published_exam_views;
-use super::calendar::calendar_state;
 use super::occurrence::{AgendaOptions, CourseSessions, OccurrenceKind, SessionMark};
 use super::{array, text, visible, ScheduleError, SchoolReads};
 
@@ -501,23 +501,25 @@ pub(crate) fn align(
                 .iter()
                 .filter(|anchor| anchor.local <= local)
                 .max_by(|a, b| a.local.cmp(&b.local).then(a.rank.cmp(&b.rank)));
-            let lesson = anchor.filter(|_| class.status.takes_place()).and_then(|anchor| {
-                // Classes after the anchor's time up to this one; a class at
-                // the anchor's time is the anchor's lesson.
-                let after = held
-                    .iter()
-                    .filter(|other| {
-                        let other = other.local();
-                        anchor.local < other && other <= local
-                    })
-                    .count();
-                let source = if anchor.local == local {
-                    anchor.source
-                } else {
-                    LessonSource::Counted
-                };
-                Some((rail.get(anchor.rail + after)?, source))
-            });
+            let lesson = anchor
+                .filter(|_| class.status.takes_place())
+                .and_then(|anchor| {
+                    // Classes after the anchor's time up to this one; a class at
+                    // the anchor's time is the anchor's lesson.
+                    let after = held
+                        .iter()
+                        .filter(|other| {
+                            let other = other.local();
+                            anchor.local < other && other <= local
+                        })
+                        .count();
+                    let source = if anchor.local == local {
+                        anchor.source
+                    } else {
+                        LessonSource::Counted
+                    };
+                    Some((rail.get(anchor.rail + after)?, source))
+                });
             ClassLesson {
                 occurrence: class.occurrence(),
                 date: class.date.clone(),

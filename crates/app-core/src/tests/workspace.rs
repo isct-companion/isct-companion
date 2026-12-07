@@ -203,8 +203,8 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
 /// this device's switch for its kind is on, which it is not by default.
 #[test]
 fn site_styles_reach_a_school_page_only_while_switched_on() {
-    use crate::schedule::StyledSite;
     use crate::schedule::Preference;
+    use crate::schedule::StyledSite;
     let service = service("site-styles");
     let read = |service: &WorkspaceService| {
         crate::schedule::phone_preferences(&service.read_back().unwrap().workspace)
@@ -233,7 +233,10 @@ fn site_styles_reach_a_school_page_only_while_switched_on() {
             }],
         },
     );
-    let lms = read(&service).into_iter().find(|style| style.site == StyledSite::Lms).unwrap();
+    let lms = read(&service)
+        .into_iter()
+        .find(|style| style.site == StyledSite::Lms)
+        .unwrap();
     assert!(lms.on && lms.css == "body{zoom:1.1}" && lms.js == "void 0");
     assert_eq!(
         customization(crate::school_browser::customization_kind(
@@ -812,9 +815,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     );
     let undone = mutate(
         &service,
-        WorkspaceIntent::UndoMarkSession {
-            key: second.into(),
-        },
+        WorkspaceIntent::UndoMarkSession { key: second.into() },
     );
     let exam = view(&undone, second);
     assert_eq!(
@@ -823,9 +824,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     );
     // Only the last mark can be undone, and only once.
     assert!(service
-        .mutate_commit(WorkspaceIntent::UndoMarkSession {
-            key: second.into()
-        })
+        .mutate_commit(WorkspaceIntent::UndoMarkSession { key: second.into() })
         .is_err());
     mutate(
         &service,
@@ -1558,7 +1557,6 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
     })
 }
 
-
 #[test]
 fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     let service = service("class-days");
@@ -1601,8 +1599,7 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     // Class days (slotledger `3eb157`), edited as a draft and saved at once.
     use crate::schedule::ClassStatus;
     let classes = |snapshot: &ReadBack| {
-        crate::schedule::course_classes(&snapshot.workspace, &snapshot.school, &course_id)
-            .unwrap()
+        crate::schedule::course_classes(&snapshot.workspace, &snapshot.school, &course_id).unwrap()
     };
     let status_on = |snapshot: &ReadBack, date: &str| {
         classes(snapshot)
@@ -1669,7 +1666,10 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
         draft,
     };
     let saved = mutate(&service, save(draft.clone()));
-    assert_eq!(course(&saved, &course_id)["overrides"]["extraClasses"], json!([free]));
+    assert_eq!(
+        course(&saved, &course_id)["overrides"]["extraClasses"],
+        json!([free])
+    );
     assert_eq!(status_on(&saved, &free), Some(ClassStatus::Cancelled));
     assert_eq!(status_on(&saved, &first.date), Some(ClassStatus::Exam));
     let undo = || WorkspaceIntent::UndoClassDays {

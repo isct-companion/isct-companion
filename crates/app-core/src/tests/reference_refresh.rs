@@ -709,7 +709,10 @@ fn subscription_views_follow_the_selected_year_and_its_source() {
     assert!(views["calendar"].get("state").is_none());
     // Another year has no read of its own yet.
     workspace["selectedTerm"] = json!("2025-3Q");
-    assert_eq!(subscription_views(&workspace)["calendar"]["dataUrl"], json!(null));
+    assert_eq!(
+        subscription_views(&workspace)["calendar"]["dataUrl"],
+        json!(null)
+    );
     workspace["subscriptions"][0]["enabled"] = json!(false);
     let views = subscription_views(&workspace);
     assert_eq!(views["calendar"]["enabled"], false);

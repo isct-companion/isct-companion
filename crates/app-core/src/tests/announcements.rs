@@ -147,7 +147,11 @@ fn format_two_says_whether_an_alert_closes_and_format_one_reads_as_closable() {
     assert!(!parsed[0].closable);
     assert!(parsed[0].action.is_some());
     // Closing is the publisher's choice: a format 2 alert must say it.
-    assert!(parse(&current.replace(r#""closable": false,"#, ""), Format::Current).is_err());
+    assert!(parse(
+        &current.replace(r#""closable": false,"#, ""),
+        Format::Current
+    )
+    .is_err());
     // Each format is read only from its own file.
     assert!(parse(current, Format::Legacy).is_err());
     assert!(parse(
@@ -172,7 +176,10 @@ fn format_two_says_whether_an_alert_closes_and_format_one_reads_as_closable() {
     let upgraded = parse(legacy, Format::Legacy).unwrap();
     assert_eq!(upgraded[0].severity, AnnouncementSeverity::Warning);
     assert!(upgraded[0].closable);
-    assert_eq!(upgraded[0].ends_at.to_rfc3339(), "2026-12-08T09:00:00+09:00");
+    assert_eq!(
+        upgraded[0].ends_at.to_rfc3339(),
+        "2026-12-08T09:00:00+09:00"
+    );
     assert_eq!(
         upgraded[0].action.as_ref().map(|link| link.url.as_str()),
         Some("https://isctcomp.app/")

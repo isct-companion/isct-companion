@@ -89,9 +89,7 @@ fn every_row_of_the_table_wins_over_the_rows_below_it() {
             DataState::NotConnected,
             DataState::NeedsYou,
             DataState::Offline,
-            DataState::Failed {
-                failure: timeout()
-            },
+            DataState::Failed { failure: timeout() },
             DataState::Waiting {
                 held: Held::Cellular
             },

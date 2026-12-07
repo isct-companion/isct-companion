@@ -3,8 +3,8 @@
 //! forms edit the whole `Settings` contract (`WorkspaceIntent::UpdateSettings`);
 //! the phones read and set these fields only (slotledger ezxjfn).
 use super::{
-    assignment_lead_minutes, notification_preferences, reminder_lead_options,
-    ReminderLeadOptions, ScheduleError,
+    assignment_lead_minutes, notification_preferences, reminder_lead_options, ReminderLeadOptions,
+    ScheduleError,
 };
 use crate::study_profile::StudyEnrollment;
 use serde::{Deserialize, Serialize};
@@ -94,30 +94,73 @@ pub struct NotificationChoices {
     rename_all_fields = "camelCase"
 )]
 pub enum Preference {
-    Locale { value: String },
-    ContentLanguage { value: String },
-    Theme { value: String },
-    MapsApp { value: String },
-    CampusMapRoomView { value: String },
-    LmsBilingualFilter { on: bool },
-    AppUpdateChecks { on: bool },
-    SkippedAppVersion { version: String },
+    Locale {
+        value: String,
+    },
+    ContentLanguage {
+        value: String,
+    },
+    Theme {
+        value: String,
+    },
+    MapsApp {
+        value: String,
+    },
+    CampusMapRoomView {
+        value: String,
+    },
+    LmsBilingualFilter {
+        on: bool,
+    },
+    AppUpdateChecks {
+        on: bool,
+    },
+    SkippedAppVersion {
+        version: String,
+    },
     /// `None` clears the chosen department.
-    DepartmentId { id: Option<String> },
-    AllowCellular { on: bool },
-    Classes { on: bool },
-    ClassLeadMinutes { minutes: u32 },
-    Exams { on: bool },
-    ExamLeadMinutes { minutes: u32 },
-    Quizzes { on: bool },
-    Assignments { on: bool },
-    AssignmentLeadMinutes { minutes: Vec<u32> },
-    NotificationPermission { state: String },
+    DepartmentId {
+        id: Option<String>,
+    },
+    AllowCellular {
+        on: bool,
+    },
+    Classes {
+        on: bool,
+    },
+    ClassLeadMinutes {
+        minutes: u32,
+    },
+    Exams {
+        on: bool,
+    },
+    ExamLeadMinutes {
+        minutes: u32,
+    },
+    Quizzes {
+        on: bool,
+    },
+    Assignments {
+        on: bool,
+    },
+    AssignmentLeadMinutes {
+        minutes: Vec<u32>,
+    },
+    NotificationPermission {
+        state: String,
+    },
     /// Whether this device applies the person's CSS and script to a kind of
     /// school page (experimental, off by default).
-    SiteStylesOn { site: StyledSite, on: bool },
+    SiteStylesOn {
+        site: StyledSite,
+        on: bool,
+    },
     /// The person's CSS and script for a kind of school page.
-    SiteStyles { site: StyledSite, css: String, js: String },
+    SiteStyles {
+        site: StyledSite,
+        css: String,
+        js: String,
+    },
 }
 
 impl Preference {
@@ -222,7 +265,8 @@ pub(crate) fn preferences(workspace: &Value) -> Result<Preferences, ScheduleErro
                 };
                 SiteStyle {
                     site,
-                    on: settings.pointer(&format!("/siteConsents/{}", site.key()))
+                    on: settings
+                        .pointer(&format!("/siteConsents/{}", site.key()))
                         .and_then(Value::as_bool)
                         == Some(true),
                     css: text("css"),
@@ -245,6 +289,8 @@ pub(crate) fn study_profile(workspace: &Value) -> Result<StudyProfileView, Sched
                 .cloned()
                 .unwrap_or_else(|| json!([])),
         )
-        .map_err(|error| ScheduleError::InvalidInput(format!("study stages are invalid: {error}")))?,
+        .map_err(|error| {
+            ScheduleError::InvalidInput(format!("study stages are invalid: {error}"))
+        })?,
     })
 }

@@ -974,11 +974,12 @@ impl DataStore {
             return Ok((String::new(), String::new()));
         }
         let text = |field: &str| -> Result<String, DataError> {
-            Ok(
-                read_setting(&connection, &format!("preference.customization.sites.{kind}.{field}"))?
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .unwrap_or_default(),
-            )
+            Ok(read_setting(
+                &connection,
+                &format!("preference.customization.sites.{kind}.{field}"),
+            )?
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default())
         };
         Ok((text("css")?, text("js")?))
     }

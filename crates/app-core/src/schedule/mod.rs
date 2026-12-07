@@ -1,8 +1,8 @@
 //! Calendar and schedule read models shared by every application shell.
 
 mod agenda_layout;
-mod assignment_board;
 pub(crate) mod alternation;
+mod assignment_board;
 mod calendar;
 mod civil;
 mod colors;
@@ -31,13 +31,15 @@ pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
 mod lecture_list;
 mod lesson_plan;
-pub use course_content::ClassDaysView;
 #[cfg(test)]
 pub(crate) use course_content::class_days as preview_class_days;
-pub use lesson_plan::{ClassDayDraft, ClassLesson, ClassStatus, DayMark, LessonAnchor, LessonSource};
+pub use course_content::ClassDaysView;
 pub(crate) use lesson_plan::{
     class_day_span, course_classes, drafted_extra_dates, same_class as same_lesson_class,
     stored_marks as stored_lesson_marks, with_class_draft,
+};
+pub use lesson_plan::{
+    ClassDayDraft, ClassLesson, ClassStatus, DayMark, LessonAnchor, LessonSource,
 };
 mod requests;
 mod school;
@@ -88,6 +90,8 @@ pub(crate) use occurrence::occurrences_on_date;
 pub use occurrence::PlanningWeek;
 pub(crate) use range::{calendar_between, TimetablePage};
 // Named by callers building a `WorkspaceQuery::TimetableWeeks`.
+pub(crate) use assignment_board::assignment_board;
+pub use assignment_board::AssignmentBoard;
 #[cfg(any(test, feature = "agent"))]
 pub(crate) use occurrence::schedule_problems;
 #[cfg(feature = "agent")]
@@ -108,8 +112,6 @@ use timing::timetable_axis;
 pub(crate) use timing::{clock_for_periods, validate_period_range};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;
-pub use assignment_board::AssignmentBoard;
-pub(crate) use assignment_board::assignment_board;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
 pub(crate) use today_agenda::TodayAgenda;
 pub(crate) use {
@@ -160,8 +162,7 @@ pub(crate) use {
     timing::teaching_periods, timing::validate_teaching_periods, timing::TimetableAxis,
 };
 pub(crate) use {
-    today::today_view, today::RecentKind, today::TodayClass,
-    today::TodayPhase, today::TodayView,
+    today::today_view, today::RecentKind, today::TodayClass, today::TodayPhase, today::TodayView,
 };
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]

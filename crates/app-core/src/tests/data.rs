@@ -260,16 +260,16 @@ fn retires_the_built_in_refresh_tasks_and_keeps_the_persons_own() {
     assert_eq!(workspace["scheduledTasks"], json!([]));
     // A store of an older release still holds them, beside a task of the
     // person's own.
-    let task = |id: &str, action: &str| {
-        json!({"id":id,"name":id,"action":action,"schedule":"RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=0","enabled":true})
-    };
+    let task = |id: &str, action: &str| json!({"id":id,"name":id,"action":action,"schedule":"RRULE:FREQ=HOURLY;INTERVAL=1;BYMINUTE=0","enabled":true});
     for (id, action) in [
         ("builtin:reference-subscriptions", "reference-refresh"),
         ("builtin:lms-background-refresh", "lms-refresh"),
         ("school", "school-refresh"),
         ("backup", "export"),
     ] {
-        store.put_user_record("scheduled_tasks", task(id, action)).unwrap();
+        store
+            .put_user_record("scheduled_tasks", task(id, action))
+            .unwrap();
     }
     let directory = store.directory().to_path_buf();
     drop(store);

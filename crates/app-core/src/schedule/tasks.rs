@@ -185,7 +185,9 @@ fn monday_of(day: NaiveDate) -> NaiveDate {
 }
 
 fn start_of(day: NaiveDate, zone: FixedOffset) -> Option<DateTime<FixedOffset>> {
-    day.and_time(NaiveTime::MIN).and_local_timezone(zone).single()
+    day.and_time(NaiveTime::MIN)
+        .and_local_timezone(zone)
+        .single()
 }
 
 #[derive(Clone, Copy)]

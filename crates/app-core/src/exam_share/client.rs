@@ -202,9 +202,7 @@ impl Client {
             Some(
                 "TOKEN_EXPIRED" | "USER_DISABLED" | "USER_NOT_FOUND" | "INVALID_REFRESH_TOKEN",
             ) => Err(ExamError::Expired),
-            _ if crate::net::host_failing(status.as_u16()) => {
-                Err(ExamError::Unavailable)
-            }
+            _ if crate::net::host_failing(status.as_u16()) => Err(ExamError::Unavailable),
             Some(message)
                 if message.starts_with("TOO_MANY_ATTEMPTS_TRY_LATER")
                     || message.starts_with("QUOTA_EXCEEDED") =>

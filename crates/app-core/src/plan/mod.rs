@@ -314,17 +314,23 @@ pub enum DataState {
     /// A read runs or is about to.
     Checking,
     /// The school's site is under maintenance, with its notice.
-    Maintenance { note: Option<String> },
+    Maintenance {
+        note: Option<String>,
+    },
     /// No credentials are saved for the source's account.
     NotConnected,
     /// The school refused the account or wants the person on its page.
     NeedsYou,
     Offline,
     /// The last read failed and waits for its retry.
-    Failed { failure: SyncFailure },
+    Failed {
+        failure: SyncFailure,
+    },
     /// Due reads wait: for Wi-Fi, the power saver, the app in front, a
     /// paused school host or a pause after a sign-in.
-    Waiting { held: Held },
+    Waiting {
+        held: Held,
+    },
     /// Nothing was read yet and nothing holds the first read.
     NeverChecked,
     /// The last read succeeded.

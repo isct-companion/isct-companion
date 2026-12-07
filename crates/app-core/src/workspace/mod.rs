@@ -207,7 +207,9 @@ pub enum WorkspaceIntent {
     /// Puts back the session's record exactly as the last `MarkSession` on
     /// it found it, an exam's own date, time and room included. Like the
     /// shells' Undo toast it lasts for this session only.
-    UndoMarkSession { key: String },
+    UndoMarkSession {
+        key: String,
+    },
     /// Links an exam to a course of its quarter, or to none. Choosing the
     /// course matching would pick returns the exam to automatic matching.
     LinkExam {
@@ -287,7 +289,9 @@ pub enum WorkspaceIntent {
     /// Puts the course's class days back exactly as the last `EditClassDays`
     /// on it found them. Like the shells' Undo toast it lasts for this
     /// session only.
-    UndoClassDays { course_id: String },
+    UndoClassDays {
+        course_id: String,
+    },
     MarkTimetableReviewed,
     /// Opening an item of Today's recent list: it stops being new until it
     /// changes again.
@@ -485,10 +489,7 @@ impl WorkspaceService {
         // The receipt and database change are one operation. A second caller
         // can see the new database state before this call returns; keep it
         // from copying the preceding receipt or overwriting the new one.
-        let mut receipt = self
-            .undo
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut receipt = self.undo.lock().unwrap_or_else(PoisonError::into_inner);
         let mut undo = receipt.clone();
         let reads = intent.reads();
         let ((), seq, tables) = self.store.workspace_write(
@@ -766,7 +767,9 @@ fn apply_intent(
             let receipt = undo
                 .session
                 .take_if(|receipt| receipt.key == key)
-                .ok_or_else(|| DataError::InvalidInput("nothing to undo for this session".into()))?;
+                .ok_or_else(|| {
+                    DataError::InvalidInput("nothing to undo for this session".into())
+                })?;
             save_exam_override(write, current, school, &key, receipt.row)
         }
         WorkspaceIntent::LinkExam {

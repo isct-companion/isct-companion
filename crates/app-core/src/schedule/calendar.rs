@@ -177,9 +177,9 @@ pub(crate) fn timetable_year(workspace: &Value, year: i32) -> Result<TimetableYe
         // count Today shows from the start day on.
         let found = (0..7).rev().find_map(|offset| {
             let day = monday + Duration::days(offset);
-            ranges.iter().find_map(|(term, range)| {
-                teaching_week(range, day).map(|week| (term, week))
-            })
+            ranges
+                .iter()
+                .find_map(|(term, range)| teaching_week(range, day).map(|week| (term, week)))
         });
         // The previous quarter's exams can fall in the week the next one
         // starts in, so every quarter's exam days count.
@@ -244,12 +244,22 @@ fn official_label(row: &Value, language: ContentLanguage) -> Option<String> {
     if let Some(day) = weekday {
         return Some(match language {
             ContentLanguage::Ja => {
-                format!("{}曜日の授業", ["月", "火", "水", "木", "金", "土", "日"][day - 1])
+                format!(
+                    "{}曜日の授業",
+                    ["月", "火", "水", "木", "金", "土", "日"][day - 1]
+                )
             }
             ContentLanguage::En => format!(
                 "{} timetable",
-                ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-                    [day - 1]
+                [
+                    "Monday",
+                    "Tuesday",
+                    "Wednesday",
+                    "Thursday",
+                    "Friday",
+                    "Saturday",
+                    "Sunday"
+                ][day - 1]
             ),
         });
     }

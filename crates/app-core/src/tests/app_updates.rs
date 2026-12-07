@@ -146,11 +146,13 @@ fn the_update_prompt_lists_the_changes_the_release_notes_name() {
     assert!(notes.iter().all(|item| !item.starts_with("- ")));
     // An item wrapped over two lines is one change; a heading is none.
     assert_eq!(
-        release_notes("## Fixes
+        release_notes(
+            "## Fixes
 - One
   continued
 
-- Two"),
+- Two"
+        ),
         ["One continued", "Two"]
     );
     // Only a release has a tag and notes to read.

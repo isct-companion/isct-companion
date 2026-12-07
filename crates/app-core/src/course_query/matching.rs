@@ -337,11 +337,13 @@ pub(crate) fn suggest(
             .map(|c| (c, !matches(c, &chosen, ctx, "")))
             .collect();
         // Courses that fit the chosen conditions first, then code matches.
-        matching.sort_by_key(|(c, outside)| {
-            (*outside, !text(&c.course, "code").starts_with(&upper))
-        });
+        matching
+            .sort_by_key(|(c, outside)| (*outside, !text(&c.course, "code").starts_with(&upper)));
         for (c, outside) in matching.into_iter().take(6) {
-            out.push(Suggestion::Course { row: row(c), outside });
+            out.push(Suggestion::Course {
+                row: row(c),
+                outside,
+            });
         }
     }
     let key = if exclude {

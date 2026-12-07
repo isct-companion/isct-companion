@@ -450,15 +450,17 @@ impl IndexProbes {
 /// public index, always, the subject registry, the course catalog of the
 /// academic year being viewed and the campus map.
 pub(crate) fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
-    let followed = subscriptions(workspace).into_iter().filter_map(|subscription| {
-        let key = subscription.key()?;
-        let (_, scope) = parse_key(&key.key)?;
-        let index_url = subscription_row(workspace, subscription.kind)
-            .and_then(|row| row["url"].as_str())
-            .and_then(normalized_index)
-            .unwrap_or_else(|| PUBLIC_INDEX.to_string());
-        Some((subscription.kind.to_string(), scope, index_url))
-    });
+    let followed = subscriptions(workspace)
+        .into_iter()
+        .filter_map(|subscription| {
+            let key = subscription.key()?;
+            let (_, scope) = parse_key(&key.key)?;
+            let index_url = subscription_row(workspace, subscription.kind)
+                .and_then(|row| row["url"].as_str())
+                .and_then(normalized_index)
+                .unwrap_or_else(|| PUBLIC_INDEX.to_string());
+            Some((subscription.kind.to_string(), scope, index_url))
+        });
     let public = |kind: &str, scope| (kind.to_string(), scope, PUBLIC_INDEX.to_string());
     let followed = followed
         .chain(std::iter::once(public(SUBJECTS_KIND, FileScope::Subjects)))
