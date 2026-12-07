@@ -5,7 +5,7 @@ import type { NoticeDialog } from "../components/confirm";
 import { workspaceActions, workspaceStore } from "../store/workspace";
 import { t } from "../i18n";
 import type { AppUpdateStatus } from "../platform/desktop-bridge";
-import { followAppUpdate, useAppUpdate } from "../store/app-update";
+import { useAppUpdate } from "../store/app-update";
 import { lastInstallText } from "../lib/app-update-text";
 
 let installReported = false;
@@ -29,10 +29,11 @@ export function useDesktopUpdates(
   automatic = false,
 ): NoticeDialog | undefined {
   const status = useAppUpdate((state) => state.status);
-  // Core checks on its own schedule; this only listens.
   useEffect(() => {
     if (!ready) return;
-    return followAppUpdate();
+    return desktopBridge?.onAppUpdateStatus?.((status) =>
+      useAppUpdate.setState({ status }),
+    );
   }, [ready]);
 
   useEffect(() => {

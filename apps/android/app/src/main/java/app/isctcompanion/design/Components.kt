@@ -100,7 +100,6 @@ fun AssignmentDeadlineTag(deadline: TaskDeadlineView?, submitted: Boolean, grade
     val model = LocalModel.current
     var visible by remember { mutableStateOf(false) }
     var current by remember(deadline) { mutableStateOf(deadline) }
-    // Core words the label again when it says it changes.
     LaunchedAt(current?.nextChangeAt?.takeIf { visible && !submitted }) {
         current?.let { model.deadlineDisplay(it.at) }?.let { current = it }
     }

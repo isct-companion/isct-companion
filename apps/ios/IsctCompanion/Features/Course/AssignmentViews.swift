@@ -56,7 +56,6 @@ struct AssignmentScreen: View {
             HTMLCache.warm([loaded.bodyHtml])
             assignment = loaded
         }
-        // The page reads again once the deadline passes.
         .onDeadline(assignment?.deadline.flatMap { $0.state == .remaining ? $0.at : nil }) {
             guard let loaded = await model.assignmentDetail(assignmentId), !Task.isCancelled else { return }
             assignment = loaded

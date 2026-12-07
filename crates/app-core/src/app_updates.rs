@@ -1,6 +1,4 @@
-//! The update checks of every platform: when one is due, where this build's
-//! newer releases come from, and whether the update prompt offers one.
-//! Native ports only show what Core found and install it.
+//! Release discovery, check scheduling and update prompts.
 use crate::{
     data::DataStore,
     events::CoreEvent,
@@ -25,8 +23,6 @@ pub enum AppUpdateError {
     NotStarted,
 }
 
-/// GitHub's record of the newest published release, which the desktop and
-/// Android read to learn whether there is a newer version.
 #[cfg(any(test, not(target_os = "ios")))]
 pub(crate) const RELEASE_API: &str =
     "https://api.github.com/repos/isct-companion/isct-companion/releases/latest";
@@ -37,21 +33,16 @@ pub(crate) const RELEASE_API: &str =
 pub(crate) const APP_STORE_LOOKUP: &str =
     "https://itunes.apple.com/lookup?bundleId=app.isctcompanion&country=jp";
 
-/// Where the desktop's releases are listed, for a release without its page.
 #[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 const RELEASES_PAGE: &str = "https://github.com/isct-companion/isct-companion/releases/";
 
-/// An automatic check runs this long after the last one that got an answer.
 const CHECK_EVERY: Duration = Duration::hours(12);
-/// A check that got no answer is tried again this much later.
 const CHECK_RETRY: Duration = Duration::hours(1);
-/// Under `local/`: the last check and what it found, this device's own.
 const RECORD_FILE: &str = "app-update.json";
 
 mod model;
 pub use model::{AppRelease, AppUpdate};
 
-/// What is kept between launches.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
@@ -61,19 +52,14 @@ struct Record {
 
 #[derive(Default)]
 struct Checks {
-    /// The running version, once a shell started the checks.
     running: Option<String>,
     record: Record,
-    /// The settings had automatic checks off when last read; a settings
-    /// change reads them again.
+    /// Cleared when preferences change so a disabled duty can run again.
     off: bool,
-    /// When a check that got no answer is tried again.
     retry_at: Option<DateTime<Utc>>,
-    /// The last check was the person's.
     manual: bool,
     manual_pending: bool,
     answered: u64,
-    /// A debug desktop build's loopback fixture instead of GitHub.
     #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
     fixture: Option<String>,
 }
@@ -91,13 +77,10 @@ impl Checks {
     }
 }
 
-/// The update checks as a duty of the `PlanEngine`: one every 12 hours while
-/// the settings allow it, and the person's own whenever they ask.
 pub(crate) struct UpdateChecks {
     store: DataStore,
     events: Option<Arc<dyn EventSink>>,
     state: Mutex<Checks>,
-    /// One check at a time: the person's and the duty's never ask together.
     flight: tokio::sync::Mutex<()>,
 }
 
@@ -126,8 +109,7 @@ impl UpdateChecks {
         self.store.paths().local(RECORD_FILE)
     }
 
-    /// The shell runs `running`: checks may start, from the record of the
-    /// last launch. A record that cannot be read counts as no check yet.
+    /// Restore the last offer and enable scheduled checks for this build.
     pub(crate) fn start(&self, running: String, check_on_launch: bool) {
         // All replies, including the cached launch reply, are published in order.
         let Ok(_flight) = self.flight.try_lock() else {
@@ -169,21 +151,16 @@ impl UpdateChecks {
         self.state().fixture = Some(release_api);
     }
 
-    /// The settings changed: whether checks are on is read again.
     pub(crate) fn settings_changed(&self) {
         self.state().off = false;
     }
 
-    /// What the checks know now, judged against the running version and the
-    /// settings.
     pub(crate) fn current(&self) -> Result<AppUpdate, crate::data::DataError> {
         let workspace = self.store.load_fields(&[])?;
         Ok(self.state().view(&workspace))
     }
 
-    /// Asks this platform's source for a newer release now and publishes the
-    /// answer. `manual`: the person asked, so the answer is not prompted.
-    /// Concurrent callers share the publication. Their operation only acknowledges completion.
+    /// Concurrent checks share a result. Manual-only checks suppress the prompt.
     pub(crate) async fn check(&self, manual: bool) -> Result<(), AppUpdateError> {
         let (running, source, seen) = {
             let mut state = self.state();
@@ -225,6 +202,8 @@ impl UpdateChecks {
         let update = {
             let mut state = self.state();
             let asked = std::mem::take(&mut state.manual_pending);
+            // A manual caller joining an automatic check needs a “current” result
+            // when empty; an available release still follows the automatic prompt policy.
             state.manual = manual || (asked && record.release.is_none());
             state.record = record;
             state.retry_at = None;
@@ -280,13 +259,11 @@ impl Duty for UpdateChecks {
     }
 }
 
-/// This build's source of releases, fixed at build time.
 #[cfg(feature = "demo")]
 async fn fetch(
     _running: &str,
     _source: Option<String>,
 ) -> Result<Option<AppRelease>, AppUpdateError> {
-    // The demo scene never offers an update.
     Ok(None)
 }
 
@@ -342,10 +319,7 @@ pub(crate) fn desktop_release(
     }))
 }
 
-/// Reads GitHub's latest-release record for Android: a published release newer
-/// than `running` whose APK is attached. A release still waiting for its APK
-/// (the Android build attaches it after the release is published) is not
-/// offered yet, so nobody is sent to a download that does not exist.
+/// Android builds attach the APK after the release is published.
 #[cfg(any(test, target_os = "android"))]
 pub(crate) fn android_release(
     release: &Value,
@@ -377,10 +351,6 @@ pub(crate) fn android_release(
     }))
 }
 
-/// The App Store's listing, when it names a version newer than `running`
-/// and links to its page on the App Store. No listing (not yet released in
-/// the storefront) offers nothing. The listing changes only once Apple
-/// releases the version, so nobody is sent to a page still on the old one.
 #[cfg(any(test, target_os = "ios"))]
 pub(crate) fn app_store_release(
     lookup: &Value,
@@ -451,7 +421,6 @@ pub(crate) fn update_checks(workspace: &Value) -> bool {
         != Some(false)
 }
 
-/// The release the person chose to skip.
 pub(crate) fn skipped_version(workspace: &Value) -> Option<&str> {
     workspace
         .pointer("/settings/skippedAppVersion")
@@ -459,10 +428,7 @@ pub(crate) fn skipped_version(workspace: &Value) -> Option<&str> {
         .map(|version| version.trim_start_matches('v'))
 }
 
-/// Whether a newer `version` a check found is offered in the update prompt:
-/// only a check of its own found it, checks are on and the person did not
-/// skip it. What a check the person started finds shows where they started
-/// it, prompt or not.
+/// Manual checks show the result in Settings. Only automatic checks can open a prompt.
 pub fn prompts(workspace: &Value, version: &str, manual: bool) -> bool {
     !manual
         && update_checks(workspace)

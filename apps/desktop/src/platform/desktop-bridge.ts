@@ -5,7 +5,7 @@ import type {
 } from "../lib/workspace-intents";
 import type { FinderRequest } from "./finder-contract";
 import type { Localized } from "../lib/model";
-import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { Channel, Resource, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   FinderPage,
@@ -21,7 +21,6 @@ import {
   quietly,
   requireString,
   subscribe,
-  subscribeResource,
   type InvokeNative,
   type ListenNative,
 } from "./desktop-bridge/helpers";
@@ -203,7 +202,6 @@ export type AgentConnection =
 export interface AppUpdateStatus {
   phase:
     | "idle"
-    | "checking"
     | "current"
     | "available"
     | "downloading"
@@ -232,7 +230,6 @@ export type ApplicationLog = {
 };
 export type ApplicationLogSnapshot = {
   entries: ApplicationLog[];
-  cursor: number;
   dropped: boolean;
 };
 
@@ -296,7 +293,6 @@ export interface DesktopBridge
   syncSnapshot?(): Promise<SyncSnapshot>;
   /** The current snapshot, then every `sync-snapshot` event. */
   onSyncSnapshot?(callback: (snapshot: SyncSnapshot) => void): () => void;
-  /** Saves a validated workspace export under app-owned local storage. */
   /** Asks where to save an exported file; false when the person cancels. */
   saveFile(name: string, contents: string): Promise<boolean>;
   /** Local MCP server state; reconciles the listener with the setting first. */
@@ -329,8 +325,25 @@ export function createTauriDesktopBridge(
         callback,
         () => result<AppUpdateStatus>("app_update_state"),
       ),
-    watchApplicationLogs: (receive, failed) =>
-      subscribeResource(invoke, "watch_application_logs", {}, receive, failed),
+    watchApplicationLogs: (receive, failed) => {
+      let closed = false;
+      const updates = new Channel<ApplicationLogSnapshot>((page) => {
+        if (!closed) receive(page);
+      });
+      const registration = invokeCommand<number>("watch_application_logs", {
+        updates,
+      });
+      void registration.catch(() => {
+        if (!closed) failed();
+        closed = true;
+      });
+      // The view can close before the native resource ID arrives.
+      return () => {
+        if (closed) return;
+        closed = true;
+        quietly(() => registration.then((id) => new Resource(id).close()));
+      };
+    },
     exportApplicationLogs: async () =>
       requireString(
         "export_application_logs",

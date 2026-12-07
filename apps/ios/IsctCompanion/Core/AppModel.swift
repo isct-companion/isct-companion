@@ -190,7 +190,6 @@ final class AppModel {
             if let directive = try? session.wakeDirective() { apply(directive) }
             if foreground && !inFront { _ = try? session.resume() }
             if !foreground && inFront { _ = try? session.suspend() }
-            // The subscribed stream receives the cached release, then each check.
             session.startAppUpdates()
         } catch {
             status = .failed(Self.describe(error))
@@ -491,8 +490,6 @@ final class AppModel {
         }
     }
 
-    /// Re-query once Core's `nextBoundary` passes, where the phase or hero
-    /// changes; the root view's screen clock calls it (`RootView`).
     func todayBoundaryReached() async {
         dashboardReads.invalidate()
         await scheduleRefresh()?.value
@@ -750,8 +747,6 @@ final class AppModel {
         syncHint(.refresh(scope: .everything))
     }
 
-    /// The person's check: Core asks the App Store now. What it finds shows
-    /// in Settings › About with the App Store beside it, not in the prompt.
     func checkForUpdate() async {
         guard let session, !checkingUpdate else { return }
         checkingUpdate = true
@@ -759,9 +754,6 @@ final class AppModel {
         _ = try? await session.checkAppUpdate().value()
     }
 
-    /// What Core's update checks know: the release for Settings, and the
-    /// offer over the page when Core prompts it. An offer of a release Core
-    /// no longer has, or has replaced, goes away.
     private func apply(_ update: AppUpdate) {
         self.update = update
         updateOffer = update.prompt ? update.release : nil

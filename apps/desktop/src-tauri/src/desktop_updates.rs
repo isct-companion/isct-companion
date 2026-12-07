@@ -1,9 +1,4 @@
-//! Native updater port. Core checks for a newer release on its own
-//! schedule (`app_updates::UpdateChecks`) and decides version ordering, the
-//! automatic preference and which version the update prompt offers; Tauri
-//! fetches the signed manifest, verifies and downloads the bundle, and
-//! installs it. Every change of phase or progress reaches the webview as
-//! `app-update-status`.
+//! Desktop download, signature verification and installation of releases selected by Core.
 use crate::core_ports;
 use app_core::app_updates::{AppUpdate, InstallPhase, InstallRecord, LastInstall};
 use serde::Serialize;
@@ -24,7 +19,6 @@ const STATUS_EVENT: &str = "app-update-status";
 // the download only fails once no bytes have arrived for this long.
 #[cfg(not(feature = "demo"))]
 const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
-/// Download progress reaches the webview at most this often.
 #[cfg(not(feature = "demo"))]
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
@@ -94,8 +88,6 @@ fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, String> {
     Ok(None)
 }
 
-/// Starts Core's checks for the running version; a debug build with a
-/// loopback fixture has Core read its release record instead of GitHub's.
 pub(crate) fn start(app: &AppHandle, core: &app_core::Core) {
     #[cfg(all(debug_assertions, not(feature = "demo")))]
     match fixture_origin(app).and_then(|origin| {
@@ -211,7 +203,6 @@ fn change(app: &AppHandle, apply: impl FnOnce(&mut UpdateStatus) -> bool) -> Res
     Ok(true)
 }
 
-/// The status as the webview hears it without asking.
 fn publish(app: &AppHandle, status: &UpdateStatus) {
     if let Err(error) = app.emit_to("main", STATUS_EVENT, status) {
         log::warn!("[updater] status was not delivered: {error}");
@@ -243,9 +234,6 @@ async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u
         .map_err(|e| e.to_string())
 }
 
-/// What Core's checks found: a newer release is offered, none means this
-/// version is current. A download already under way or done is left as it
-/// is. With automatic updates on, an offered release is fetched at once.
 pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     let release = update.release;
     let changed = change(app, |status| {
@@ -287,7 +275,6 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     }
 }
 
-/// The check command acknowledges completion; Core's event carries the release.
 pub(crate) async fn check(app: AppHandle) -> Result<(), String> {
     if let Err(error) = core_ports::core(&app).check_app_update().await {
         change(&app, |status| {

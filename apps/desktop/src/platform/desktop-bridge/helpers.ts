@@ -1,4 +1,3 @@
-import { Channel, Resource } from "@tauri-apps/api/core";
 import { nativeError } from "../native-error";
 
 /** A file saved to Downloads by any desktop source. */
@@ -94,31 +93,3 @@ export function createBridgeCommands(invoke: InvokeNative) {
 }
 
 export type BridgeCommands = ReturnType<typeof createBridgeCommands>;
-
-/** A webview resource owns a native subscription. Closing it works even if
- * the view disappears before the registration reply returns. */
-export function subscribeResource<T>(
-  invoke: InvokeNative,
-  command: string,
-  args: Record<string, unknown>,
-  receive: (value: T) => void,
-  failed?: () => void,
-): () => void {
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    quietly(() => registered.then((id) => new Resource(id as number).close()));
-  };
-  const updates = new Channel<T>((value) => {
-    if (!closed) receive(value);
-  });
-  const registered = Promise.resolve().then(() =>
-    invoke(command, { ...args, updates }),
-  );
-  void registered.catch(() => {
-    if (!closed) failed?.();
-    closed = true;
-  });
-  return close;
-}

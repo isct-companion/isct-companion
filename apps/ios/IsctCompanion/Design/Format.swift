@@ -164,8 +164,6 @@ struct AssignmentDeadlineTag: View {
     let grade: String?
     @Environment(AppModel.self) private var model
     @State private var visible = true
-    /// Core's label read again at its `nextChangeAt`, until a newer read
-    /// brings another deadline.
     @State private var display: TaskDeadlineView?
 
     var body: some View {

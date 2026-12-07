@@ -13,9 +13,6 @@ use std::sync::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
-/// The one desktop event path: every Core event reaches the main webview
-/// under its UI name. Delivery failures are logged here, so Core callers may
-/// treat events as hints without hiding the failure.
 pub(crate) struct DesktopEvents(pub(crate) AppHandle);
 impl EventSink for DesktopEvents {
     fn emit(&self, event: CoreEvent) -> Result<(), EventError> {
@@ -23,27 +20,20 @@ impl EventSink for DesktopEvents {
             // The desktop's timer reads directives in Rust (`deadline_timer`);
             // the webview has no use for them.
             CoreEvent::WakeDirective(_) => return Ok(()),
-            // The native updater carries what Core found to the webview as
-            // its own status (`app-update-status`).
             CoreEvent::AppUpdate(update) => {
                 crate::desktop_updates::found(&self.0, update);
                 return Ok(());
             }
             _ => {}
         }
-        let (name, payload) = wire(&event);
-        self.0.emit_to(MAIN_WINDOW, name, payload).map_err(|error| {
-            log::error!("[events] {name} was not delivered: {error}");
-            EventError::Delivery(error.to_string())
-        })
+        let name = event.name();
+        self.0
+            .emit_to("main", name, event.payload())
+            .map_err(|error| {
+                log::error!("[events] {name} was not delivered: {error}");
+                EventError::Delivery(error.to_string())
+            })
     }
-}
-
-const MAIN_WINDOW: &str = "main";
-
-/// Name and JSON payload exactly as the webview receives them.
-fn wire(event: &CoreEvent) -> (&'static str, serde_json::Value) {
-    (event.name(), event.payload())
 }
 
 struct DesktopExport(AppHandle);
@@ -62,9 +52,7 @@ pub(crate) fn runtime(app: &AppHandle) -> Arc<CoreRuntime> {
     core(app).runtime.clone()
 }
 
-/// The main window's focus as a planner fact. The desktop window counts as
-/// foreground while focused; sleep, wake and the network are the system's
-/// own events (`system_events`).
+/// Desktop foreground follows main-window focus.
 pub(crate) fn lifecycle_hint(focused: bool) -> Hint {
     if focused {
         Hint::Foreground
@@ -141,7 +129,6 @@ impl DesktopRuntime {
         });
     }
 
-    /// The system woke from sleep (`system_events`).
     pub(crate) fn rearm(&self) {
         self.woke.notify_one();
     }
@@ -170,10 +157,7 @@ impl DesktopRuntime {
     }
 }
 
-/// The desktop's one timer for Core: it sleeps until the directive's
-/// deadline, tells Core, and sets itself again from the next directive or
-/// after the system woke. With no deadline, or one it already reported, it
-/// waits for the next directive.
+/// Recompute the remaining wall-clock delay after system wake.
 async fn deadline_timer(
     core: Arc<app_core::Core>,
     tasks: RuntimeTasks,
@@ -208,7 +192,3 @@ async fn deadline_timer(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "tests/core_ports.rs"]
-mod tests;

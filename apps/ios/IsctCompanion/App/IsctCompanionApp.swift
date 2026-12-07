@@ -260,8 +260,6 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { inbox.refresh() }
         }
-        // Core's Today view changes phase or hero at `nextBoundary`, for
-        // every page that shows it (Today, the timetable's current class).
         .onDeadline(model.today?.nextBoundary) { await model.todayBoundaryReached() }
         .task(id: widgetURL) {
             guard let url = widgetURL else { return }

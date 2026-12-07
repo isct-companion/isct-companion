@@ -176,7 +176,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             runCatching { session.wakeDirective() }.onSuccess(::applyDirective)
             if (foreground && !openedInFront) runCatching { session.resume() }
             if (!foreground && openedInFront) runCatching { session.suspend() }
-            // The subscribed stream receives the cached release, then each check.
             session.startAppUpdates()
         } catch (error: CancellationException) {
             throw error
@@ -487,8 +486,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         scheduleBoundary()
     }
 
-    /** Re-query when Core says the phase or hero changes next, once the app
-     * is in front. */
     private fun scheduleBoundary() {
         boundaryJob?.cancel()
         if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
@@ -620,7 +617,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (result as? OperationResult.Material)?.material
     }
 
-    /** The person's update check: Core asks GitHub now. */
     suspend fun checkForUpdate() {
         val session = session ?: return
         updater.check(session)

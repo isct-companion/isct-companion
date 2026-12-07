@@ -1,7 +1,6 @@
 import AppKit
 import Network
 
-// The process-wide monitor and observers are registered once by the desktop host.
 private let network = NWPathMonitor()
 
 @_cdecl("isct_watch_system_events")

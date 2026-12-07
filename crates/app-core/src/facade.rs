@@ -52,7 +52,6 @@ pub struct Core {
     pub(crate) reset_lease: crate::reset::ResetLease,
     finder: crate::course_query::FinderCache,
     pub(crate) widgets: Arc<crate::widgets::Publisher>,
-    /// The update checks of every platform, a duty of the engine.
     app_updates: Arc<crate::app_updates::UpdateChecks>,
     /// Campus print sends wait here for the one before them
     /// (`Core::campus_print`).
@@ -577,9 +576,7 @@ impl Core {
         self.sync.duties_changed();
     }
 
-    /// The desktop's campus VPN: Core runs a check of the tunnel at its
-    /// session's deadlines and hands it to `listener`. The service stays the
-    /// shell's, over its helper socket; Core only keeps the deadlines.
+    /// Schedule VPN session deadlines after the shell attaches the helper port.
     #[cfg(feature = "campus-vpn")]
     pub fn attach_vpn(
         &self,
@@ -593,8 +590,6 @@ impl Core {
         self.sync.duties_changed();
     }
 
-    /// The shell runs version `running`: Core's update checks start
-    /// (`app_updates::UpdateChecks`).
     pub fn start_app_updates(&self, running: String) {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         let check_on_launch = self.sync.in_front();
@@ -611,13 +606,11 @@ impl Core {
         self.app_updates.use_fixture(release_api);
     }
 
-    /// What the update checks know, as last published (`app-update`).
     pub fn app_update(&self) -> Result<crate::app_updates::AppUpdate, crate::data::DataError> {
         self.app_updates.current()
     }
 
-    /// The person's update check: now, whatever the settings and the last
-    /// check say; its answer is not offered in the prompt.
+    /// A manual check bypasses the automatic schedule.
     pub async fn check_app_update(&self) -> Result<(), crate::app_updates::AppUpdateError> {
         self.app_updates.check(true).await
     }

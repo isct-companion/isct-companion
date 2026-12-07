@@ -4,10 +4,7 @@ import { sendHint } from "../platform/sync-intents";
 import { everythingChanged } from "../platform/query-client";
 import { resyncClock } from "../platform/use-clock";
 
-/** Shell facts for Core: the page's visibility. The native side reports
- * window focus, system sleep and wake, and the network itself. Coming back to
- * the foreground also resyncs the shell clock, whose timer may not have fired
- * while hidden. */
+/** Refresh the UI clock on return because hidden webviews throttle timers. */
 export function useCoreLifecycle() {
   useEffect(() => {
     const bridged = Boolean(desktopBridge?.syncHint);

@@ -32,9 +32,7 @@ pub struct SchoolDownloadEvent {
     pub path: Option<String>,
 }
 
-/// Every event a shell forwards to its UI. Events are hints: the UI queries
-/// what it shows (`Core::schedule_query`, `sync_snapshot`, `cloud_sync_state`)
-/// on load, so a delivery that happens before a window exists is not lost state.
+/// Shells can read the current snapshot if an event arrives before the UI opens.
 #[derive(Clone, Debug)]
 pub enum CoreEvent {
     WorkspaceChanged {
@@ -89,7 +87,6 @@ pub enum CoreEvent {
 }
 
 impl CoreEvent {
-    /// The event name the desktop UI listens for.
     pub fn name(&self) -> &'static str {
         match self {
             Self::WorkspaceChanged { .. } => "workspace-changed",
@@ -108,7 +105,6 @@ impl CoreEvent {
         }
     }
 
-    /// The existing desktop event payload is also the portable event contract.
     pub fn payload(&self) -> Value {
         match self {
             Self::WorkspaceChanged {

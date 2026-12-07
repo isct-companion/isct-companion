@@ -1,6 +1,3 @@
-//! The system's own events the desktop passes on: sleep and wake, and the
-//! network path changing. Each platform's file turns its OS notifications
-//! into these calls; nothing here polls (`approach/core-deadline-plan`).
 use crate::core_ports;
 use app_core::plan::{Hint, Network};
 use std::sync::{Mutex, OnceLock};
@@ -34,17 +31,13 @@ extern "C" fn power_changed(asleep: bool) {
     }
 }
 
-// The macOS school web view also uses the last path to classify load failures.
 #[cfg(target_os = "macos")]
 pub(crate) fn online() -> bool {
     LAST.lock()
         .is_ok_and(|last| matches!(*last, Some(Network::Wifi | Network::Cellular)))
 }
 
-/// The network path changed: Core hears the new kind when the kind changed,
-/// and otherwise that the way changed within it (home Wi-Fi to campus
-/// Wi-Fi), so a paused school host is probed again. The campus VPN looks
-/// again at the tunnel and at whether it is on campus.
+/// Switching between two Wi-Fi networks can unblock a host even when the network kind stays the same.
 fn network_changed(network: Network) {
     let Some(app) = APP.get() else { return };
     let kind_changed = LAST

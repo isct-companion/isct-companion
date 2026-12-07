@@ -56,7 +56,6 @@ fn os_version() -> String {
     format!("Windows {}.{}.{}", v.major, v.minor, v.build)
 }
 
-/// The system this build runs on, as the log and the feedback form name it.
 fn device() -> String {
     format!("{} · {}", os_version(), std::env::consts::ARCH)
 }
@@ -70,7 +69,6 @@ fn application_logs_text(app: &tauri::AppHandle) -> Result<String, CommandError>
     app_core::diagnostics::export_text(&about).map_err(coded)
 }
 
-/// Opens the feedback form in the system browser, this build filled in.
 #[tauri::command]
 pub(crate) fn open_feedback_form(
     webview: tauri::Webview,
@@ -85,7 +83,6 @@ pub(crate) fn open_feedback_form(
         .map_err(|_| "The feedback form could not be opened.".to_string())?)
 }
 
-/// The retained log as text, for the Save dialog.
 #[tauri::command]
 pub(crate) fn export_application_logs(
     webview: tauri::Webview,

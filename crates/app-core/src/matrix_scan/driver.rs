@@ -30,8 +30,6 @@ pub struct MatrixPhotoScan {
 pub struct MatrixCameraDriver {
     vision: Arc<dyn MatrixVision>,
     scanner: Mutex<MatrixCameraScanner>,
-    /// Signalled after every change of the scanner, for the consumer waiting
-    /// for work (`process`).
     changed: Condvar,
     geometry: Mutex<Geometry>,
     inspector: Option<Inspector>,
@@ -257,9 +255,7 @@ impl MatrixCameraDriver {
         result
     }
 
-    /// A batch, or else a wait for the next frame, the next audit or the
-    /// session's deadline, whichever comes first. Reserving and waiting hold
-    /// one lock, so no frame lands unseen between them.
+    /// Reserve and wait under the same lock so a frame arriving between them cannot be missed.
     fn reserve_or_wait(&self, id: &str) -> Result<Option<MatrixCameraBatch>, MatrixScanError> {
         let mut scanner = self.scanner.lock().map_err(|_| unavailable())?;
         if let Some(batch) = scanner.batch(id, (self.clock)())? {

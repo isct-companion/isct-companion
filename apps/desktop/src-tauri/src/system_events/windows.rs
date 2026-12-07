@@ -1,6 +1,3 @@
-//! Windows: power-management's suspend and resume callbacks, and IP Helper's
-//! interface changes (an adapter or a tunnel's interface coming, going or
-//! changing), each read with the system's connectivity hint.
 use app_core::plan::Network;
 use std::ffi::c_void;
 use windows::Win32::Foundation::{HANDLE, NO_ERROR};
@@ -19,8 +16,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 pub(super) fn watch() {
-    // Both registrations live for the life of the process and are never
-    // released, so their parameters and handles may leak.
     let parameters = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
         Callback: Some(power),
         Context: std::ptr::null_mut(),
@@ -68,9 +63,6 @@ unsafe extern "system" fn interfaces(
     super::network_changed(connectivity());
 }
 
-/// The system's own reading of the network: offline without internet
-/// access, and metered connections (cellular, a set data limit) like
-/// cellular.
 fn connectivity() -> Network {
     let mut hint = NL_NETWORK_CONNECTIVITY_HINT::default();
     // SAFETY: writes one plain struct.

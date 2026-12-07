@@ -8,8 +8,7 @@ use std::time::Instant;
 use tokio::sync::watch;
 
 impl PlanEngine {
-    /// The shell's timer for `revision` fired. A stale revision only costs
-    /// one look; the plan is evaluated again only when its own time came.
+    /// Ignore early callbacks from a timer the shell has since rearmed.
     pub(crate) fn deadline_reached(&self, revision: u64) {
         self.ensure_started();
         {
@@ -32,12 +31,10 @@ impl PlanEngine {
         self.0.wake.notify_one();
     }
 
-    /// The directive as last published.
     pub(crate) fn wake_directive(&self) -> WakeDirective {
         self.0.directive.borrow().clone()
     }
 
-    /// Every directive from now on, for a shell timer in this process.
     pub(crate) fn wake_directives(&self) -> watch::Receiver<WakeDirective> {
         self.0.directive.subscribe()
     }

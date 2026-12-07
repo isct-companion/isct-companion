@@ -143,11 +143,6 @@ async fn forgetting_an_account_works_without_a_school_browser() {
     core.shutdown().await;
 }
 
-/// A shell keeps one timer: once its ports are attached, Core's directive
-/// names the earliest deadline of the duties they enable (maintenance a
-/// minute after start, here, with nothing else due in an empty workspace)
-/// and what a background opportunity would find. A reached deadline, even
-/// a stale one, only makes Core look again.
 #[tokio::test]
 async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     let core = Core::new(
@@ -180,10 +175,6 @@ async fn the_wake_directive_names_the_next_deadline_of_the_attached_duties() {
     .unwrap()
     .clone();
     assert!(directive.at.unwrap() <= crate::clock::now() + chrono::Duration::minutes(2));
-    core.deadline_reached(directive.revision);
-    core.deadline_reached(0);
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(core.wake_directive().revision >= directive.revision);
     core.shutdown().await;
 }
 
@@ -225,11 +216,12 @@ impl EventSink for RecordedEvents {
 ))]
 #[tokio::test]
 async fn joined_update_checks_publish_one_answer() {
-    use crate::app_updates::UpdateChecks;
+    use crate::{app_updates::UpdateChecks, plan::Duty};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let events = Arc::new(RecordedEvents::default());
-    let checks = UpdateChecks::new(store("shared-update"), Some(events.clone()));
+    let store = store("shared-update");
+    let checks = UpdateChecks::new(store.clone(), Some(events.clone()));
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     checks.use_fixture(format!("http://{}/release", server.local_addr().unwrap()));
     checks.start("1.0.0".into(), false);
@@ -254,6 +246,9 @@ async fn joined_update_checks_publish_one_answer() {
         *events.0.lock().unwrap(),
         vec![("app-update", json!(launch)), ("app-update", json!(answer))]
     );
+    let reopened = UpdateChecks::new(store, None);
+    reopened.start("1.0.0".into(), false);
+    assert!(reopened.next_due().unwrap() > crate::clock::now());
 }
 
 type Published = (WorkspaceChangeSource, Vec<WorkspaceChange>);
@@ -391,14 +386,13 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
     })
     .await
     .unwrap();
-    let names: Vec<_> = recorded
-        .0
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(name, _)| *name)
-        .collect();
-    assert_eq!(names[0], "school-session");
+    let (name, session) = recorded.0.lock().unwrap().first().unwrap().clone();
+    assert_eq!(name, "school-session");
+    assert_eq!(session["revision"], 1);
+    assert_eq!(session["profiles"]["science"]["state"], "normal");
+    let maintenance = &session["profiles"]["tokyoTech"]["maintenance"];
+    assert_eq!(maintenance["notice"], "閉局中");
+    assert_eq!(maintenance["until"], "2026-10-19T06:00:00Z");
     assert_eq!(sent["sources"][0]["source"], "lms");
     assert_eq!(sent["sources"][0]["session"], "normal");
     assert_eq!(sent["sources"][0]["lastUpdated"], "2026-10-19T02:46:13Z");

@@ -18,8 +18,6 @@ mod standby;
 #[cfg(target_os = "windows")]
 mod windows;
 
-/// The system's network path changed (`system_events`): standby rereads
-/// whether it is on campus, and a tunnel that is up is checked.
 pub(crate) fn network_changed(app: &tauri::AppHandle) {
     standby::changed();
     helper::check(app);

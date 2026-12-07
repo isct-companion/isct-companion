@@ -3,14 +3,10 @@ import { create } from "zustand";
 import { desktopBridge } from "../platform/native";
 import type { AppUpdateStatus } from "../platform/desktop-bridge";
 
-// Transport state only: Core schedules the checks, the native updater owns
-// verified bytes and install, and every change arrives as `app-update-status`.
 export const useAppUpdate = create<{
   status?: AppUpdateStatus;
   pending: boolean;
-  /** The person's check. */
   check: () => Promise<void>;
-  /** Fetches the signed bundle of the release Core found. */
   download: (version: string) => Promise<boolean>;
 }>((set, get) => {
   const run = async <T>(command: () => Promise<T> | undefined) => {
@@ -33,12 +29,3 @@ export const useAppUpdate = create<{
       (await run(() => desktopBridge?.downloadAppUpdate?.(version))) ?? false,
   };
 });
-
-/** Follows the native updater for the life of the window. */
-export function followAppUpdate(): () => void {
-  return (
-    desktopBridge?.onAppUpdateStatus?.((status) =>
-      useAppUpdate.setState({ status }),
-    ) ?? (() => {})
-  );
-}

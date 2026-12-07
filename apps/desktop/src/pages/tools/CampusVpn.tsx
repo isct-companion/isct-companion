@@ -73,7 +73,6 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   const [vpn, setVpn] = useState<VpnStatus>();
   const [vpnBusy, setVpnBusy] = useState(false);
   const vpnConnected = vpn?.state === "connected";
-  // The countdown moves with the shell clock while the tunnel is up.
   useClock(vpnConnected && Boolean(vpn?.expiresAt));
 
   useEffect(() => {
@@ -82,7 +81,6 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       ?.vpnStatus?.()
       .catch(() => undefined)
       .then((next) => current && setVpn(next));
-    // A tunnel that ended while the page is open is reported as it ends.
     const stop = desktopBridge?.onVpnStatus?.(setVpn);
     return () => {
       current = false;

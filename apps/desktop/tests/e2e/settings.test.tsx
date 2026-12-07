@@ -702,7 +702,7 @@ describe("Matrix input", () => {
 });
 
 it(
-  "keeps the application log bounded, pauses following while reading older entries, and exports it",
+  "virtualizes the application log, pauses following while scrolling back, and exports it",
   async () => {
     const entries = Array.from({ length: 1500 }, (_, index) => ({
       id: index + 1,

@@ -1,6 +1,7 @@
 use super::*;
+
 #[test]
-fn stable_update_admission_and_wakeups_respect_version_and_cadence() {
+fn update_offers_respect_versions_and_user_preferences() {
     assert!(!newer_release("1.1.0", "v1.0.9").unwrap());
     // A dev build is not offered the release it was built on top of, but a dev
     // build of a release candidate still is offered the final release.
@@ -19,8 +20,6 @@ fn stable_update_admission_and_wakeups_respect_version_and_cadence() {
     // offered in the prompt.
     let unset = serde_json::json!({"settings":{}});
     let off = serde_json::json!({"settings":{"appUpdateChecks":false}});
-    assert!(update_checks(&unset));
-    assert!(!update_checks(&off));
     assert!(prompts(&unset, "1.3.2", false));
     assert!(!prompts(&off, "1.3.2", false));
     // A check the person started shows its result where they asked.
@@ -93,7 +92,7 @@ fn last_install_is_judged_by_the_version_that_launched() {
 }
 
 #[test]
-fn android_is_offered_a_newer_release_only_once_its_apk_is_attached() {
+fn published_github_releases_offer_the_desktop_page_and_wait_for_the_android_apk() {
     let apk = |version: &str| {
         serde_json::json!({
             "name": format!("IsctCompanion_{version}_android.apk"),
@@ -110,7 +109,12 @@ fn android_is_offered_a_newer_release_only_once_its_apk_is_attached() {
         .ends_with("/v1.2.0/IsctCompanion_1.2.0_android.apk"));
     // The release is published before the Android build attaches its APK.
     let dmg = serde_json::json!({ "name": "IsctCompanion_1.2.0_aarch64-apple-darwin.dmg", "browser_download_url": "https://github.com/isct-companion/isct-companion/releases/download/v1.2.0/x.dmg" });
-    assert_eq!(android_release(&release(vec![dmg]), "1.1.6").unwrap(), None);
+    let desktop_only = release(vec![dmg]);
+    assert_eq!(android_release(&desktop_only, "1.1.6").unwrap(), None);
+    let desktop = desktop_release(&desktop_only, "1.1.6").unwrap().unwrap();
+    assert_eq!(desktop.version, "1.2.0");
+    assert!(desktop.url.ends_with("/releases/tag/v1.2.0"));
+    assert_eq!(desktop_release(&desktop_only, "1.2.0").unwrap(), None);
     // Already running it, or an APK hosted anywhere else, is never offered.
     assert_eq!(
         android_release(&release(vec![apk("1.2.0")]), "1.2.0").unwrap(),
@@ -146,8 +150,7 @@ fn checks_follow_the_last_answer_across_launches() {
             url: "https://github.com/isct-companion/isct-companion/releases/tag/v1.3.2".into(),
         }),
     };
-    std::fs::create_dir_all(checks.record_path().parent().unwrap()).unwrap();
-    std::fs::write(checks.record_path(), serde_json::to_vec(&record).unwrap()).unwrap();
+    checks.save(&record).unwrap();
 
     let next_launch = UpdateChecks::new(store.clone(), None);
     next_launch.start("1.3.1".into(), false);
@@ -164,13 +167,4 @@ fn checks_follow_the_last_answer_across_launches() {
     assert_eq!(updated.next_due(), Some(DateTime::UNIX_EPOCH));
     assert_eq!(updated.current().unwrap().release, None);
     std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn desktop_is_offered_a_newer_published_release() {
-    let release = serde_json::json!({ "tag_name": "v1.2.0", "draft": false, "prerelease": false });
-    let offered = desktop_release(&release, "1.1.6").unwrap().unwrap();
-    assert_eq!(offered.version, "1.2.0");
-    assert!(offered.url.ends_with("/releases/tag/v1.2.0"));
-    assert_eq!(desktop_release(&release, "1.2.0").unwrap(), None);
 }

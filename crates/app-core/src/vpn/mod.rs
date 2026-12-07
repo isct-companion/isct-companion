@@ -623,8 +623,6 @@ impl VpnService {
         let _ = self.changed.set(changed);
     }
 
-    /// A check of a tunnel that is up: the helper's state and the reminder
-    /// due at `now`.
     pub fn watch(&self, now: DateTime<Utc>) -> VpnCheck {
         let before = self.state();
         if let VpnState::Connected {
@@ -721,14 +719,10 @@ impl VpnService {
     }
 }
 
-/// The shell's side of a check Core ran: it shows the state and the notice.
 pub trait VpnListener: Send + Sync {
     fn checked(&self, check: VpnCheck);
 }
 
-/// The tunnel session's deadlines: the reminder before its end and its end.
-/// Every other change (the tunnel ending early, a connect or a disconnect)
-/// is an event the shell passes on.
 pub(crate) struct VpnDeadlines {
     pub(crate) service: Arc<VpnService>,
     pub(crate) listener: Arc<dyn VpnListener>,

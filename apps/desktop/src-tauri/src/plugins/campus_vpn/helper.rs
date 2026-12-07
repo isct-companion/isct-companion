@@ -1,10 +1,4 @@
-//! The helper's local socket behind app-core's `VpnPort`, and the checks of
-//! a tunnel that is up: Core runs one at the session's deadlines
-//! (`VpnListener`), and the network's events and the helper's standby run
-//! one when the tunnel may have changed. Decisions and the APM sign-in stay
-//! in app-core; this file and its platform halves (`macos.rs`: launchd and a
-//! Unix socket, `windows.rs`: a service and a named pipe) do the IO.
-//! Blocking calls run under `spawn_blocking`.
+//! Blocking IPC to the VPN helper over a Unix socket or Windows named pipe.
 use app_core::vpn::{
     HelperReport, VpnCheck, VpnError, VpnListener, VpnNotice, VpnPort, VpnService, VpnState,
 };
@@ -194,7 +188,6 @@ pub(crate) fn tell(
     }
 }
 
-/// Core's checks at the session's deadlines reach the main window here.
 struct Tell(tauri::AppHandle);
 
 impl VpnListener for Tell {

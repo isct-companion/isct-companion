@@ -1,12 +1,4 @@
-//! On-demand connecting's side of the helper: while Core has it on, one
-//! thread holds the helper's standby connection open and turns each demand
-//! into a sign-in. The helper keeps the campus routes on standby only while
-//! this connection lives, so the app quitting or crashing takes them away.
-//! Whether a demand signs in is Core's (`VpnService::demanded`), and so is
-//! whether standby is wanted at all: on the campus network it is not
-//! (`VpnService::wants_standby`), so this thread rereads the network when the
-//! system says it changed and lets standby go or takes it back. Nothing here
-//! polls: the thread waits for a change of on-demand or of the network.
+//! The helper retains campus routes only while its standby connection stays open.
 use super::helper::{self, standby_stream};
 use app_core::vpn::{VpnError, VpnService};
 use std::io::{BufRead, BufReader, Write};
@@ -25,8 +17,6 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// between the helper's lines and waits on it between connections.
 static CHANGES: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 
-/// Turns on-demand connecting on or off: the one place that does, so the
-/// thread hears it at once.
 pub(crate) fn set(app: &tauri::AppHandle, service: &VpnService, on: bool) {
     service.set_on_demand(on);
     changed();
@@ -35,7 +25,6 @@ pub(crate) fn set(app: &tauri::AppHandle, service: &VpnService, on: bool) {
     }
 }
 
-/// The network or on-demand changed.
 pub(crate) fn changed() {
     CHANGES.send_modify(|count| *count = count.wrapping_add(1));
 }
@@ -44,8 +33,6 @@ fn changes() -> u64 {
     *CHANGES.borrow()
 }
 
-/// Starts the standby thread unless it runs already. It ends by itself once
-/// Core turns on-demand off.
 fn ensure(app: tauri::AppHandle) {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;

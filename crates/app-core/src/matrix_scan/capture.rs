@@ -495,7 +495,6 @@ impl MatrixCameraScanner {
         }
         Ok(s.snapshot(now))
     }
-    /// Reserves one batch. A second consumer cannot process the same observations.
     /// How long until `batch` could find work without a new frame or reading:
     /// the next audit of a cell that holds a candidate, or the session's
     /// deadline.
@@ -519,6 +518,7 @@ impl MatrixCameraScanner {
             .saturating_duration_since(now))
     }
 
+    /// Reserves one batch. A second consumer cannot process the same observations.
     pub fn batch(
         &mut self,
         id: &str,

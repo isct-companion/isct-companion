@@ -15,38 +15,23 @@ import androidx.core.content.FileProvider
 import app.isctcompanion.design.t
 import java.io.File
 
-/**
- * Android's update from GitHub Releases. Core checks when one is due (the
- * device's `appUpdateChecks`), keeps when it last checked and what it found,
- * and says whether the release is offered in the update prompt, skipping the
- * version the person skipped (`app-update` events). This shows what Core
- * found, downloads the APK with the system's download manager and hands it
- * to the system installer, where the person confirms. Android itself refuses
- * an APK signed by another key.
- */
+/** Downloads Core's selected APK and hands it to the system installer. */
 class AppUpdater(private val context: Context) {
-    /** A newer release, shown in Settings until it is installed. */
     private var update: AppUpdate? by mutableStateOf(null)
     val available: AppRelease? get() = update?.release
-    /** The release Core offers in the update prompt, until it is answered. */
     var offer: AppRelease? by mutableStateOf(null)
         private set
-    /** A check the person started found nothing newer. */
     val upToDate: Boolean get() = update?.upToDate == true
     var checking: Boolean by mutableStateOf(false)
         private set
     var downloading: Boolean by mutableStateOf(false)
         private set
 
-    /** What Core's checks know: the release for Settings, and the offer when
-     * Core prompts it. An offer of a release Core no longer has, or has
-     * replaced, goes away. */
     fun apply(update: AppUpdate) {
         this.update = update
         offer = update.release.takeIf { update.prompt }
     }
 
-    /** The person's check, now. */
     suspend fun check(session: Session) {
         checking = true
         try {
