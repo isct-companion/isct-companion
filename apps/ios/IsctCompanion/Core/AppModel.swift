@@ -944,6 +944,18 @@ extension AppModel {
         pendingSessionMark = markTask
         await markTask.value
     }
+
+    /// Adds a weekly personal event in `term` through the desktop's
+    /// `saveEvent`; Core validates it and picks its colour.
+    func addWeeklyEvent(_ draft: WeeklyEventDraft, term: String) async -> Bool {
+        do {
+            let json = String(decoding: try JSONEncoder().encode(draft), as: UTF8.self)
+            return await editWorkspace(.saveEvent(draft: json, termId: term, editing: nil))
+        } catch {
+            problem = Self.describe(error)
+            return false
+        }
+    }
 }
 
 // MARK: Course page: lesson marks

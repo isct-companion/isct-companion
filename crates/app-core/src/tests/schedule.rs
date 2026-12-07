@@ -50,6 +50,7 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
         {"id":"calendar:2026:quarter-end:3Q","academicYear":2026,"quarter":"3Q","date":"2026-12-02","type":"quarter-end","label":{"en":"3Q ends"}},
         {"id":"festival","academicYear":2026,"date":"2026-10-09","type":"no-class","label":{"en":"No classes due to Campus Festival","ja":"工大祭のため授業休み"}}
     ]);
+    data["events"] = json!([{"id":"seminar","termId":"2026-3Q","days":[1],"title":"Seminar","room":"","startTime":"18:00","endTime":"19:00"}]);
 
     let template = planning_week(&data, "2026-3Q").unwrap();
     assert_eq!(template.days[4].blocks.len(), 1);
@@ -66,6 +67,8 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
     let WorkspaceQueryResult::TimetableWeeks(weeks) = view else {
         panic!("expected schedule view")
     };
+    // The phones' class timetable shows the weekly events added there.
+    assert!(weeks[0].agendas[0].occurrences.iter().any(|b| b.id == "seminar"));
     let friday = weeks[0]
         .agendas
         .iter()

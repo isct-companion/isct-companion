@@ -33,7 +33,8 @@ pub struct TimetablePage {
 pub enum TimetableMode {
     /// The calendar shows classes and personal events for all seven days.
     Calendar,
-    /// The class timetable shows courses and exams from Monday to Friday.
+    /// The class timetable shows courses, exams and personal events from
+    /// Monday to Friday.
     Classes,
 }
 
@@ -53,11 +54,11 @@ pub(super) fn timetable_weeks(
     let first = super::add_days(monday, -reach)?;
     let last = super::add_days(monday, reach + 6)?;
     let periods = teaching_periods(workspace)?;
-    let (days_per_page, include_personal) = match mode {
-        TimetableMode::Calendar => (7, true),
-        TimetableMode::Classes => (5, false),
+    let days_per_page = match mode {
+        TimetableMode::Calendar => 7,
+        TimetableMode::Classes => 5,
     };
-    let agendas = calendar_between_with_personal(workspace, school, &first, &last, include_personal)?;
+    let agendas = calendar_between(workspace, school, &first, &last)?;
     agendas
         .chunks(7)
         .map(|week| {

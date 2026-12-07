@@ -5,7 +5,8 @@ import SwiftUI
 /// Monday–Friday, whatever quarter the week is in; the title opens a picker
 /// that names each week's quarter (`TimetableYear`). A long press marks one
 /// session as an exam, a quiz or 休講 (choosing the checked mark again makes
-/// it a plain class); adding and planning courses stay on desktop.
+/// it a plain class). A long press on an empty period, or `+`, adds a weekly
+/// personal event; adding and planning courses stay on desktop.
 struct TimetableScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
@@ -14,6 +15,7 @@ struct TimetableScreen: View {
     @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
+    @State private var newEvent: NewEventSlot?
     @State private var dragOffset: CGFloat = 0
     /// The turn whose strip is still gliding, numbered so that a turn landed
     /// early never lands again when its animation ends.
@@ -64,7 +66,8 @@ struct TimetableScreen: View {
                     exportTerm: shownTerm,
                     atThisWeek: monday == thisWeek,
                     openPicker: { showsPicker = true },
-                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } }
+                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } },
+                    addEvent: shownTerm.flatMap { slot($0, on: AppClock.now) }.map { slot in { newEvent = slot } }
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
@@ -124,6 +127,9 @@ struct TimetableScreen: View {
                 navigator.push(CourseRoute(id: id, zoom: selection.block.key))
             }
             .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $newEvent) { slot in
+            WeeklyEventSheet(slot: slot, periods: periodRows) { newEvent = nil }
         }
     }
 
@@ -337,6 +343,7 @@ struct TimetableScreen: View {
             }
             if let axis {
                 GeometryReader { column in
+                    if let term = shownTerm { emptyPeriods(day, term: term, rowHeight: rowHeight) }
                     ForEach(blocks, id: \.key) { block in
                         // Core's grid: a block timed inside periods fills the
                         // periods it touches, overlapping blocks share lanes.
@@ -357,6 +364,31 @@ struct TimetableScreen: View {
                 }
                 if today { NowLine(axis: axis, rowHeight: rowHeight) }
             }
+        }
+    }
+
+    /// The axis's period bands, which prefill a new event's time.
+    private var periodRows: [AxisRow] { axis?.rows.filter { $0.periods != nil } ?? [] }
+
+    /// A new event on `date`'s weekday (Monday at the weekend) in the period
+    /// band `row`, or the first band; none before an axis is read.
+    private func slot(_ term: String, on date: Date, row: AxisRow? = nil) -> NewEventSlot? {
+        guard let band = row ?? periodRows.first else { return nil }
+        let weekday = (Calendar.tokyo.component(.weekday, from: date) + 5) % 7 + 1
+        return NewEventSlot(term: term, day: weekday > 5 ? 1 : weekday, startTime: band.startTime, endTime: band.endTime)
+    }
+
+    /// Long-press targets on each period band, under the blocks so a block
+    /// keeps its own tap and menu; a press opens a new event in that slot.
+    private func emptyPeriods(_ day: Date, term: String, rowHeight: CGFloat) -> some View {
+        ForEach(periodRows, id: \.top) { row in
+            Color.clear
+                .contentShape(.rect)
+                .frame(height: (row.bottom - row.top) * rowHeight)
+                .onLongPressGesture { newEvent = slot(term, on: day, row: row) }
+                .accessibilityHidden(true)
+                .padding(.top, row.top * rowHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
