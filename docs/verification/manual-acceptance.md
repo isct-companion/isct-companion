@@ -6743,16 +6743,16 @@ actual LMS draft require Android and a Science Tokyo account.
 **Preconditions**
 
 An Android build older than the latest published GitHub release, whose
-APK is attached to that release, signed with the release key; automatic
+release-signed APK and `android.json` are attached to that release; automatic
 update checks on in 設定 › 情報 (the default). Start with the app closed.
 
 **Steps**
 
 1. Open the app (or bring it to the front).
-   - *Why:* Core finds the newer release with its APK and offers it: a dialog
-     「アップデートがあります」 with 「アップデート」「このバージョンをスキップ」
-     「自動で確認しない」. No dialog while the release still lacks its APK
-     means Core waits for it, as it should.
+   - *Why:* Core reads the release's android.json and offers its version: a
+     dialog 「アップデートがあります」 with 「アップデート」「このバージョンをスキップ」
+     「自動で確認しない」. No dialog while the release still lacks
+     android.json means Core waits for the APK, as it should.
 2. Tap 「アップデート」; allow installing from this app if the system asks,
    then tap 設定 › 情報's update row.
    - *Why:* The APK downloads with the system's download manager (its
@@ -6761,7 +6761,7 @@ update checks on in 設定 › 情報 (the default). Start with the app closed.
      package means the release APK was signed with another key.
 3. On a second older install, answer the dialog with
    「このバージョンをスキップ」, clear the app from recents and open it
-   again after 12 hours (or change the device clock).
+   again.
    - *Why:* A skipped version is a device setting Core reads: the dialog must not
      come back for it, while 設定 › 情報 still names the version.
 4. Turn 「アップデートを自動で確認」 off in 設定 › 情報, then tap the update
@@ -6775,7 +6775,7 @@ The dialog, 設定 › 情報's update rows, the download notification and the s
 
 **Expected**
 
-A newer release is offered once its APK is attached, downloads, and
+A newer release is offered once its android.json is attached, downloads, and
 installs through the system installer after the person confirms; a
 skipped version and turned-off checks stop the dialog, and Settings turns
 the checks on again.
@@ -6803,9 +6803,9 @@ its app_updates suite.
 **Preconditions**
 
 A desktop build and an iPhone or iPad build older than the latest
-release (on iOS, the version the App Store lists in Japan); automatic
-update checks on (the default) and automatic updates off on the desktop;
-no desktop check in the last 12 hours. Start with the iOS app closed.
+release (on iOS, the version isctcomp.app/api/app-version/ios reports);
+automatic update checks on (the default) and automatic updates off on the
+desktop. Start with both apps closed.
 
 **Steps**
 
