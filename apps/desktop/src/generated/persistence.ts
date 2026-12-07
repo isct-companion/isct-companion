@@ -2111,6 +2111,10 @@ export type CourseContent = {
    */
   classAt: string | null;
   /**
+   * `class_at` is today's class (in Japan), not the next one.
+   */
+  classAtToday: boolean;
+  /**
    * Every class of the course's quarters in order, with the lesson each
    * is (slotledger `3eb157`): what the lesson dates list shows
    * and edits.
@@ -2153,6 +2157,11 @@ export type LessonContent = {
    * own title.
    */
   label: string;
+  /**
+   * The label is a bare lesson number of the course's own count: shells
+   * word it in their language (第3回, Lesson 3) instead of showing it.
+   */
+  labelNumber: number | null;
   /**
    * The section's own text (授業計画 and the like), made safe to render,
    * with its lesson schedule tables marked against the current lesson:
@@ -2198,12 +2207,33 @@ export type ClassLesson = {
    * The lesson's rail label (`LessonContent.label`).
    */
   label: string | null;
+  /**
+   * The label as a bare lesson number (`LessonContent.label_number`).
+   */
+  labelNumber: number | null;
   source: LessonSource | null;
   /**
    * The class has begun.
    */
   held: boolean;
   status: ClassStatus;
+  /**
+   * The day is a lesson (`ClassStatus::takes_place`): only such a day can
+   * be a lesson's class.
+   */
+  takesPlace: boolean;
+  /**
+   * The class meets; false for a cancelled or closed day.
+   */
+  meets: boolean;
+  /**
+   * The type the day has, as the timetable's menu marks it.
+   */
+  mark: SessionMark;
+  /**
+   * In the class-days editor, the day differs from how it is saved.
+   */
+  edited: boolean;
   /**
    * The sessions of the day (`Occurrence.key`): what `SetClassCancelled`
    * names.
@@ -2234,9 +2264,20 @@ export type ClassDayDraft = {
   remove: Array<string>;
 };
 
+export type ClassDayEdit =
+  | { kind: "mark"; occurrences: Array<string>; mark: SessionMark }
+  | { kind: "toggle"; occurrence: string }
+  | { kind: "remove"; occurrence: string }
+  | { kind: "add"; date: string };
+
 export type DayMark = { key: string; mark: SessionMark };
 
 export type ClassDaysView = {
+  /**
+   * The draft this view shows, once the query's edit is made: what the
+   * editor keeps and saves.
+   */
+  draft: ClassDayDraft;
   classes: Array<ClassLesson>;
   /**
    * Quick add's day: the next day the course meets after its last class
@@ -2256,6 +2297,18 @@ export type ClassDaysView = {
    * How many class days take place.
    */
   held: number;
+  /**
+   * More class days take place than the course has lessons.
+   */
+  tooMany: boolean;
+  /**
+   * Dates that have a class already: Add cannot pick them.
+   */
+  takenDates: Array<string>;
+  /**
+   * The draft changes something: there is anything to save.
+   */
+  unsaved: boolean;
 };
 
 export type LessonAnchor = {
@@ -2439,6 +2492,15 @@ export type NewEventDraft = {
   startTime: string;
   endTime: string;
 };
+
+export type EventCheck = {
+  /**
+   * `None` when the event can be saved.
+   */
+  problem: EventProblem | null;
+};
+
+export type EventProblem = "title" | "days" | "order" | "color";
 
 export type TaskDeadlineView = {
   at: string;
@@ -2788,7 +2850,16 @@ export type WorkspaceQuery =
   | { kind: "assignmentBoard"; now: string; term: string | null }
   | { kind: "courseDetail"; courseId: string; now: string }
   | { kind: "courseContent"; courseId: string; now: string }
-  | { kind: "classDays"; courseId: string; now: string; draft: ClassDayDraft }
+  | {
+      kind: "classDays";
+      courseId: string;
+      now: string;
+      draft: ClassDayDraft;
+      /**
+       * A change to make to `draft` first; the view carries the result.
+       */
+      edit: ClassDayEdit | null;
+    }
   | { kind: "courseSearch"; courseId: string; query: string }
   | { kind: "deadlineDisplay"; at: string; now: string }
   | { kind: "assignmentDetail"; assignmentId: string }
@@ -2829,6 +2900,17 @@ export type WorkspaceQuery =
       weekday: number | null;
       periods: [number, number] | null;
     }
+  | {
+      kind: "eventCheck";
+      title: string;
+      days: Array<number>;
+      startTime: string;
+      endTime: string;
+      /**
+       * The colour the form picked, when it picks one.
+       */
+      color: string | null;
+    }
   | { kind: "glance"; now: string }
   | {
       kind: "notificationPlan";
@@ -2860,6 +2942,7 @@ export type WorkspaceQueryResult =
   | { kind: "classDays"; value: ClassDaysView | null }
   | { kind: "courseSearch"; value: CourseSearch | null }
   | { kind: "newEventDraft"; value: NewEventDraft }
+  | { kind: "eventCheck"; value: EventCheck }
   | { kind: "examAssociation"; value: ExamAssociation }
   | { kind: "lectureSearch"; value: LectureSearch }
   | { kind: "lectureList"; value: LectureList }
@@ -2946,6 +3029,12 @@ export type WorkspaceIntent =
       startTime?: string;
       endTime?: string;
       room?: string;
+      /**
+       * Only when the values differ from what the exam shows: an unchanged
+       * form saved for another reason must not settle a published-timetable
+       * conflict as the person's own.
+       */
+      ifChanged?: boolean;
     }
   | {
       kind: "markSession";

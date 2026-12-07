@@ -695,6 +695,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             start_time: exam.start_time.clone(),
             end_time: exam.end_time.clone(),
             room: Some("Personal room".into()),
+            if_changed: false,
         },
     );
     let row = &stored(&edited)[0];
@@ -718,6 +719,23 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         ("2026-08-05", "Personal room", true)
     );
     assert_eq!(refreshed.source.room, "Updated source room");
+    // The form saved again with what it shows, for another reason (its
+    // course link), is no edit: the published change is not settled as the
+    // person's own. Changed values still save.
+    let shown = |room: &str| WorkspaceIntent::EditExam {
+        exam_key: second.into(),
+        date: Some(refreshed.date.clone()),
+        start_time: refreshed.start_time.clone(),
+        end_time: refreshed.end_time.clone(),
+        room: Some(room.into()),
+        if_changed: true,
+    };
+    let before = service.read_back().unwrap();
+    let same = mutate(&service, shown("Personal room"));
+    assert_eq!(stored(&same), stored(&before));
+    let moved = mutate(&service, shown("Another room"));
+    assert_eq!(view(&moved, second).room, "Another room");
+    mutate(&service, shown("Personal room"));
 
     let original = service.read_back().unwrap();
     for (date, start, end) in [
@@ -733,6 +751,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
                 start_time: start.map(Into::into),
                 end_time: end.map(Into::into),
                 room: None,
+                if_changed: false,
             })
             .is_err());
         assert_eq!(service.read_back().unwrap().seq, original.seq);
@@ -747,6 +766,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             start_time: None,
             end_time: None,
             room: None,
+            if_changed: false,
         },
     );
     let exam = view(&reset, second);
@@ -801,6 +821,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             start_time: None,
             end_time: None,
             room: Some("Mark room".into()),
+            if_changed: false,
         },
     );
     assert_eq!(view(&edited, second).mark.as_deref(), Some("cancelled"));
@@ -834,6 +855,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             start_time: None,
             end_time: None,
             room: None,
+            if_changed: false,
         },
     );
     let restored = mutate(
@@ -1640,6 +1662,7 @@ fn class_days_take_added_dates_and_cancel_like_the_timetable() {
             &snapshot.school,
             &course_id,
             draft,
+            None,
             now,
         )
         .unwrap()

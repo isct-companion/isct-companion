@@ -39,7 +39,7 @@ pub(crate) use lesson_plan::{
     stored_marks as stored_lesson_marks, with_class_draft,
 };
 pub use lesson_plan::{
-    ClassDayDraft, ClassLesson, ClassStatus, DayMark, LessonAnchor, LessonSource,
+    ClassDayDraft, ClassDayEdit, ClassLesson, ClassStatus, DayMark, LessonAnchor, LessonSource,
 };
 mod requests;
 mod school;
@@ -73,11 +73,13 @@ pub use course_detail::CourseDetail;
 pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
 pub(crate) use credits::declared_term_credits;
-pub use event_draft::NewEventDraft;
+pub(crate) use event_draft::event_problem;
+pub use event_draft::{EventCheck, EventProblem, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
-    adopted_exam_override, corrected_exam_override, exam_association, exam_views,
-    linked_exam_override, marked_session_override, removed_exam_override, ExamCorrection,
+    adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
+    exam_views, linked_exam_override, marked_session_override, removed_exam_override,
+    ExamCorrection,
 };
 pub(crate) use exams::{ExamAssociation, ExamView};
 pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
@@ -251,6 +253,9 @@ pub enum WorkspaceQuery {
         now: String,
         #[serde(default)]
         draft: ClassDayDraft,
+        /// A change to make to `draft` first; the view carries the result.
+        #[serde(default)]
+        edit: Option<ClassDayEdit>,
     },
     /// What a search inside one course's content finds.
     CourseSearch {
@@ -336,6 +341,16 @@ pub enum WorkspaceQuery {
         #[serde(default)]
         periods: Option<[u8; 2]>,
     },
+    /// Whether a weekly event's form can be saved, as saving judges it.
+    EventCheck {
+        title: String,
+        days: Vec<u8>,
+        start_time: String,
+        end_time: String,
+        /// The colour the form picked, when it picks one.
+        #[serde(default)]
+        color: Option<String>,
+    },
     Glance {
         now: String,
     },
@@ -419,6 +434,7 @@ impl WorkspaceQuery {
         match self {
             Self::Records { .. } | Self::Preferences | Self::StudyProfile => &[Settings],
             Self::DisplayColor { .. }
+            | Self::EventCheck { .. }
             | Self::ValidateAcademicProfile { .. }
             | Self::AcademicTermForDate { .. } => &[],
             Self::TeachingPeriods
@@ -656,6 +672,7 @@ pub enum WorkspaceQueryResult {
     ClassDays(Option<ClassDaysView>),
     CourseSearch(Option<CourseSearch>),
     NewEventDraft(NewEventDraft),
+    EventCheck(EventCheck),
     ExamAssociation(ExamAssociation),
     LectureSearch(LectureSearch),
     LectureList(LectureList),
@@ -823,11 +840,13 @@ pub fn query(
             course_id,
             now,
             draft,
+            edit,
         } => Ok(WorkspaceQueryResult::ClassDays(course_content::class_days(
             workspace,
             school,
             &course_id,
             &draft,
+            edit.as_ref(),
             parse_timestamp(&now)?,
         )?)),
         WorkspaceQuery::CourseSearch { course_id, query } => {
@@ -842,6 +861,15 @@ pub fn query(
         } => Ok(WorkspaceQueryResult::NewEventDraft(
             event_draft::new_event_draft(workspace, &date, weekday, periods)?,
         )),
+        WorkspaceQuery::EventCheck {
+            title,
+            days,
+            start_time,
+            end_time,
+            color,
+        } => Ok(WorkspaceQueryResult::EventCheck(EventCheck {
+            problem: event_problem(&title, &days, &start_time, &end_time, color.as_deref()),
+        })),
         WorkspaceQuery::AssignmentDetail { assignment_id } => {
             Ok(WorkspaceQueryResult::AssignmentDetail(assignment_detail(
                 workspace,
@@ -1227,6 +1255,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         ClassLesson::decl(cfg),
         ClassStatus::decl(cfg),
         ClassDayDraft::decl(cfg),
+        ClassDayEdit::decl(cfg),
         DayMark::decl(cfg),
         ClassDaysView::decl(cfg),
         LessonAnchor::decl(cfg),
@@ -1246,6 +1275,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         LectureSearch::decl(cfg),
         CourseSearch::decl(cfg),
         NewEventDraft::decl(cfg),
+        EventCheck::decl(cfg),
+        EventProblem::decl(cfg),
         TaskDeadlineView::decl(cfg),
         tasks::DeadlineState::decl(cfg),
         tasks::CountdownUnit::decl(cfg),

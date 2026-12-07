@@ -240,6 +240,8 @@
   "courses.period": "Period",
   "courses.physicsGroup": "Physics group",
   "courses.pickAtLeastOneWeekday": "Pick at least one weekday.",
+  "courses.eventNeedsATitle": "Give the event a title.",
+  "courses.eventColorIsInvalid": "Pick one of the listed colours.",
   "courses.planCoursesForThisQuarter": "Plan courses for this quarter",
   "courses.previousFetch": "Last update",
   "courses.readOnly": "Read only",

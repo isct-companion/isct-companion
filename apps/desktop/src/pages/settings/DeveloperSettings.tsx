@@ -93,7 +93,7 @@ export function DeveloperSettings({
             footer={t("settings.developer.eachURLPointsToAn")}
           >
             <div data-setting="sources">
-              <DataSourceUrls data={data} />
+              <DataSourceUrls />
             </div>
           </SettingsGroup>
         </>

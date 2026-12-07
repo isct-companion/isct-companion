@@ -25,6 +25,9 @@ struct NewEventSheet: View {
     @State private var end = Date()
     @State private var ready = false
     @State private var busy = false
+    /// Core's answer for the form as it is (`EventCheck`); none yet until
+    /// it has answered.
+    @State private var check: EventCheck?
 
     var body: some View {
         NavigationStack {
@@ -40,7 +43,7 @@ struct NewEventSheet: View {
                     Section {
                         DatePicker(t("courses.starts"), selection: $start, displayedComponents: .hourAndMinute)
                         DatePicker(t("courses.ends"), selection: $end, displayedComponents: .hourAndMinute)
-                        if ready, !ordered {
+                        if ready, check?.problem == .order {
                             Text(t("courses.theEventMustEndAfter")).foregroundStyle(Theme.danger)
                         }
                     } footer: {
@@ -79,11 +82,15 @@ struct NewEventSheet: View {
             }
             ready = true
         }
+        // Core says whether the form can be saved, as saving judges it.
+        .task(id: [title, Self.clock(start), Self.clock(end)] + days.sorted().map(String.init)) {
+            check = await model.eventCheck(
+                title: title, days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end))
+        }
     }
 
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var ordered: Bool { Self.clock(start) < Self.clock(end) }
-    private var canSave: Bool { ready && term != nil && !trimmedTitle.isEmpty && !days.isEmpty && ordered }
+    private var canSave: Bool { ready && term != nil && check != nil && check?.problem == nil }
 
     private func save() async {
         guard let term, canSave else { return }

@@ -22,6 +22,56 @@ pub struct NewEventDraft {
     pub end_time: String,
 }
 
+/// What keeps a weekly event from being saved, the first that applies:
+/// every shell's form asks (`WorkspaceQuery::EventCheck`) and saving checks
+/// the same.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum EventProblem {
+    /// The title is empty once trimmed.
+    Title,
+    /// No weekday, or one outside 1–7.
+    Days,
+    /// It does not end after it starts (`HH:MM`).
+    Order,
+    /// The colour is not `#rrggbb`.
+    Color,
+}
+
+/// A weekly event's form as Core judges it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EventCheck {
+    /// `None` when the event can be saved.
+    pub problem: Option<EventProblem>,
+}
+
+pub(crate) fn event_problem(
+    title: &str,
+    days: &[u8],
+    start_time: &str,
+    end_time: &str,
+    color: Option<&str>,
+) -> Option<EventProblem> {
+    let clock = |time| chrono::NaiveTime::parse_from_str(time, "%H:%M").ok();
+    if title.trim().is_empty() {
+        Some(EventProblem::Title)
+    } else if days.is_empty() || days.iter().any(|day| !(1..=7).contains(day)) {
+        Some(EventProblem::Days)
+    } else if !clock(start_time)
+        .zip(clock(end_time))
+        .is_some_and(|(start, end)| start < end)
+    {
+        Some(EventProblem::Order)
+    } else if color.is_some_and(|color| !super::is_hex_color(color)) {
+        Some(EventProblem::Color)
+    } else {
+        None
+    }
+}
+
 /// The period a new event starts at when no cell chose one: 5限, the
 /// afternoon's first block.
 const AFTERNOON: u8 = 5;

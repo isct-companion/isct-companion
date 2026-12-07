@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import app.isctcompanion.LocalModel
+import app.isctcompanion.core.EventCheck
+import app.isctcompanion.core.EventProblem
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -73,8 +75,14 @@ internal fun NewEventDialog(request: NewEventRequest, dismiss: () -> Unit) {
         }
         ready = true
     }
-    val ordered = clock(start) < clock(end)
-    val canSave = ready && !busy && term != null && title.isNotBlank() && days.isNotEmpty() && ordered
+    // Core says whether the form can be saved, as saving judges it.
+    var check by remember { mutableStateOf<EventCheck?>(null) }
+    val startTime = clock(start)
+    val endTime = clock(end)
+    LaunchedEffect(title, days, startTime, endTime) {
+        check = model.eventCheck(title, days.sorted(), startTime, endTime)
+    }
+    val canSave = ready && !busy && term != null && check != null && check?.problem == null
     AlertDialog(
         // Not while saving: the answer would land on a closed form.
         onDismissRequest = { if (!busy) dismiss() },
@@ -95,7 +103,7 @@ internal fun NewEventDialog(request: NewEventRequest, dismiss: () -> Unit) {
                 TimeInput(start)
                 Text(t("courses.ends"), style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
                 TimeInput(end)
-                if (ready && !ordered) Text(t("courses.theEventMustEndAfter"), color = Theme.colors.danger)
+                if (ready && check?.problem == EventProblem.ORDER) Text(t("courses.theEventMustEndAfter"), color = Theme.colors.danger)
                 term?.let { Text(it.replace("-", " "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted) }
             }
         },

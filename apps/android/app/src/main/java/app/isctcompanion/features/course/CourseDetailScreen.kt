@@ -227,7 +227,7 @@ private fun Lessons(
         choose = { picking = it },
     )
     picking?.let { lesson ->
-        ClassDatePickerSheet(lesson, content.classes.filter { it.takesPlace() }, pick = { item ->
+        ClassDatePickerSheet(lesson, content.classes.filter { it.takesPlace }, pick = { item ->
             picking = null
             edit { it.set(item.occurrence, lesson) }
         }) { picking = null }
@@ -298,17 +298,12 @@ private fun SearchResults(
                 lesson,
                 assignments.filter { it.assignmentId in lesson.assignmentIds && it.assignmentId in work },
                 courseId, expanded,
-                caption = caption(lesson), only = items, expand = expand,
+                caption = lesson.name, only = items, expand = expand,
             )
         }
         if (loose.isNotEmpty()) LessonPage(null, loose, courseId, expanded, expand = expand)
     }
 }
-
-/** The lesson's rail label: `第3回` for a number, else as Core labels it. */
-private fun caption(lesson: LessonContent): String =
-    if (lesson.label.isNotEmpty() && lesson.label.all(Char::isDigit)) t("lms.lessonNumber", "number" to lesson.label)
-    else lesson.label
 
 /** Core's rail labels (一般, 1, 2, 演習 1, …), as on the desktop lesson rail;
  * the chosen one stays in view. A dot marks where the course is (Core's

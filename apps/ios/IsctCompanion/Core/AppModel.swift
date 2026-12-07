@@ -613,10 +613,12 @@ final class AppModel {
 
     /// The class-days editor's preview: the course's class days as `draft`
     /// would leave them, numbered, without writing (Core's `ClassDays`).
-    func classDays(_ courseId: String, draft: ClassDayDraft) async -> ClassDaysView? {
+    /// With `edit`, Core makes that change first and the view carries the
+    /// next draft.
+    func classDays(_ courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = nil) async -> ClassDaysView? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .classDays(courseId: courseId, now: Self.timestamp(AppClock.now), draft: draft)
+                .classDays(courseId: courseId, now: Self.timestamp(AppClock.now), draft: draft, edit: edit)
             ]).value(),
             case let .classDays(view)? = result.values.first
         else { return nil }
@@ -1018,6 +1020,18 @@ extension AppModel {
             case let .newEventDraft(draft)? = result.values.first
         else { return nil }
         return draft
+    }
+
+    /// Whether a weekly event's form can be saved, as saving judges it
+    /// (Core's `EventCheck`).
+    func eventCheck(title: String, days: [UInt8], startTime: String, endTime: String) async -> EventCheck? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+                .eventCheck(title: title, days: Data(days), startTime: startTime, endTime: endTime, color: nil)
+            ]).value(),
+            case let .eventCheck(check)? = result.values.first
+        else { return nil }
+        return check
     }
 
     /// Adds a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the

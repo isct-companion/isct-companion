@@ -300,7 +300,7 @@ export function LmsWorkspaceBody({
   /** The shortcut: this lesson is the class `classAt` names. */
   const markThisClass = (sectionId: number) => {
     const lesson = lessons.find((l) => l.id === sectionId);
-    if (edits && classAt && lesson) edits.set(classAt, sectionId, lesson.label);
+    if (edits && classAt && lesson) edits.set(classAt, sectionId, lesson);
   };
   const lessonActions = (lesson: Section) =>
     edits

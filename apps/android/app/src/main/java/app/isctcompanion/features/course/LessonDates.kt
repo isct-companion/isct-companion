@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,11 +55,11 @@ import androidx.compose.ui.unit.Dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.ClassDayDraft
+import app.isctcompanion.core.ClassDayEdit
 import app.isctcompanion.core.ClassDaysView
 import app.isctcompanion.core.ClassLesson
 import app.isctcompanion.core.ClassStatus
 import app.isctcompanion.core.CourseContent
-import app.isctcompanion.core.DayMark
 import app.isctcompanion.core.LessonContent
 import app.isctcompanion.core.SessionMark
 import app.isctcompanion.core.WorkspaceIntent
@@ -74,25 +75,20 @@ import app.isctcompanion.features.timetable.stripes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
-/** A rail label as the shells word it: a bare number in the UI language,
- * another series (演習 3) as Core labels it. */
-internal fun lessonName(label: String): String =
-    if (label.isNotEmpty() && label.all(Char::isDigit)) t("lms.lessonNumber", "number" to label) else label
+/** A rail label as the shells word it: Core's lesson number (`labelNumber`)
+ * in the UI language, another series (演習 3) as Core labels it. */
+internal fun lessonName(label: String?, number: UInt?): String =
+    if (number != null) t("lms.lessonNumber", "number" to number) else label.orEmpty()
+
+internal val LessonContent.name: String get() = lessonName(label, labelNumber)
+
+/** The lesson's name, when the class has one. */
+internal val ClassLesson.lessonTitle: String? get() = label?.let { lessonName(it, labelNumber) }
 
 /** A class's day as the lists and messages name it: `2026/10/05 (Mon)`. */
 private fun classDay(lesson: ClassLesson): String = Format.dayTitle(lesson.date)
-
-internal fun ClassLesson.takesPlace(): Boolean =
-    status == ClassStatus.CLASS || status == ClassStatus.ADDED || status == ClassStatus.QUIZ
-
-/** The type a day has, as a mark: a closed day is a cancelled one. */
-private fun ClassLesson.mark(): SessionMark = when {
-    status == ClassStatus.EXAM -> SessionMark.EXAM
-    status == ClassStatus.QUIZ -> SessionMark.QUIZ
-    takesPlace() -> SessionMark.CLASS
-    else -> SessionMark.CANCELLED
-}
 
 /** A class day's types, worded as the timetable's menu words its marks. */
 private val dayTypes = listOf(
@@ -125,13 +121,13 @@ internal class LessonEdits(
     /** `lesson` is the lesson of the class at `occurrence`. */
     suspend fun set(occurrence: String, lesson: LessonContent): Boolean {
         val sectionId = lesson.sectionId ?: return false
-        val name = lessonName(lesson.label)
+        val name = lesson.name
         val at = Format.date(occurrence)
         val day = content.classes.firstOrNull { it.occurrence == occurrence }?.let(::classDay).orEmpty()
         // The shortcut's class says whether it is today's or the next one.
         val text = when {
             occurrence != content.classAt || at == null -> t("lessonDates.classSetTo", "date" to day, "lesson" to name)
-            Format.tokyo(at).toLocalDate() == Format.today() ->
+            content.classAtToday ->
                 t("app.todaysTimeClassIsRecorded", "time" to Format.time(at), "lesson" to name)
             else -> t("app.yourNextClassDateIs", "date" to "$day ${Format.time(at)}", "lesson" to name)
         }
@@ -154,7 +150,7 @@ internal class LessonEdits(
 
 @Composable
 private fun ClassWhen(lesson: ClassLesson, modifier: Modifier = Modifier) {
-    val off = !lesson.takesPlace()
+    val off = !lesson.takesPlace
     Column(modifier) {
         Text(
             classDay(lesson), style = MaterialTheme.typography.bodyLarge.tabular(),
@@ -170,33 +166,6 @@ private fun ClassWhen(lesson: ClassLesson, modifier: Modifier = Modifier) {
 }
 
 private val emptyDraft = ClassDayDraft(emptyList(), emptyList(), emptyList())
-
-private fun ClassDayDraft.isEmpty() = marks.isEmpty() && add.isEmpty() && remove.isEmpty()
-
-/** The draft once `days` take `mark`; a day set back to how it was saved
- * drops its change. */
-private fun ClassDayDraft.marked(days: List<ClassLesson>, mark: SessionMark, saved: ClassDaysView?): ClassDayDraft {
-    var marks = marks
-    for (day in days) {
-        marks = marks.filter { it.key !in day.keys }
-        val was = saved?.classes?.firstOrNull { it.occurrence == day.occurrence }?.mark() ?: SessionMark.CLASS
-        if (mark != was) marks = marks + day.keys.map { DayMark(it, mark) }
-    }
-    return copy(marks = marks)
-}
-
-/** A tap: a day that takes place is cancelled, any other is a class again. */
-private fun ClassDayDraft.toggled(day: ClassLesson, saved: ClassDaysView?): ClassDayDraft =
-    marked(listOf(day), if (day.takesPlace()) SessionMark.CANCELLED else SessionMark.CLASS, saved)
-
-/** The draft with an added day taken away again. */
-private fun ClassDayDraft.removed(day: ClassLesson): ClassDayDraft {
-    val rest = copy(marks = marks.filter { it.key !in day.keys })
-    return if (day.date in add) rest.copy(add = add - day.date) else rest.copy(remove = remove + day.date)
-}
-
-private fun ClassDayDraft.added(date: String): ClassDayDraft =
-    if (date in remove) copy(remove = remove - date) else copy(add = add + date)
 
 /** The course's class days as chips (slotledger `3eb157`): tap one to switch
  * it between class and cancelled, touch and hold for the timetable's type
@@ -214,20 +183,28 @@ internal fun LessonDatesSheet(
     var draft by remember { mutableStateOf(emptyDraft) }
     var undo by remember { mutableStateOf<ClassDayDraft?>(null) }
     var redo by remember { mutableStateOf<ClassDayDraft?>(null) }
-    var saved by remember { mutableStateOf<ClassDaysView?>(null) }
     var view by remember { mutableStateOf<ClassDaysView?>(null) }
     var adding by remember { mutableStateOf(false) }
     // Select mode and the days picked in it.
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    LaunchedEffect(courseId) { saved = model.classDays(courseId, emptyDraft) }
+    val scope = rememberCoroutineScope()
     // Core previews the draft; the last answer stays on screen meanwhile.
     LaunchedEffect(courseId, draft) { model.classDays(courseId, draft)?.let { view = it } }
-    val shown = view ?: saved
-    val change = { next: ClassDayDraft ->
-        undo = draft
-        redo = null
-        draft = next
+    val shown = view
+    // Core makes each change to the draft (`ClassDayEdit`); the sheet keeps
+    // the drafts it gets back for Undo and Redo.
+    val apply = { edit: ClassDayEdit ->
+        val from = draft
+        scope.launch {
+            val next = model.classDays(courseId, from, edit) ?: return@launch
+            if (draft != from) return@launch
+            undo = from
+            redo = null
+            draft = next.draft
+            view = next
+        }
+        Unit
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Theme.colors.bg) {
         Column(
@@ -245,7 +222,7 @@ internal fun LessonDatesSheet(
                 IconButton(enabled = redo != null, onClick = { redo?.let { undo = draft; draft = it; redo = null } }) {
                     Icon(Icons.AutoMirrored.Rounded.Redo, t("lessonDates.redo"))
                 }
-                TextButton(enabled = !draft.isEmpty(), onClick = {
+                TextButton(enabled = shown?.unsaved == true, onClick = {
                     val saving = draft
                     edit { it.saveDays(saving) }
                     onDismiss()
@@ -264,7 +241,6 @@ internal fun LessonDatesSheet(
             if (shown != null && classes.isEmpty()) {
                 EmptyState(Icons.Rounded.CalendarMonth, t("lessonDates.empty"))
             }
-            val savedStatus = saved?.classes.orEmpty().associate { it.occurrence to it.status }
             FlowRow(
                 Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false),
                 horizontalArrangement = Arrangement.spacedBy(Theme.space3),
@@ -273,17 +249,17 @@ internal fun LessonDatesSheet(
                 for (day in classes) {
                     ClassDayChip(
                         day,
-                        edited = savedStatus[day.occurrence] != day.status,
+                        edited = day.edited,
                         picked = day.occurrence in picked,
                         tap = {
                             if (selecting) {
                                 picked = if (day.occurrence in picked) picked - day.occurrence else picked + day.occurrence
                             } else {
-                                change(draft.toggled(day, saved))
+                                apply(ClassDayEdit.Toggle(day.occurrence))
                             }
                         },
-                        setType = { mark -> change(draft.marked(listOf(day), mark, saved)) },
-                        remove = { change(draft.removed(day)) },
+                        setType = { mark -> apply(ClassDayEdit.Mark(listOf(day.occurrence), mark)) },
+                        remove = { apply(ClassDayEdit.Remove(day.occurrence)) },
                     )
                 }
             }
@@ -295,7 +271,7 @@ internal fun LessonDatesSheet(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
                     for ((mark, label) in dayTypes) {
                         OutlinedButton(onClick = {
-                            change(draft.marked(classes.filter { it.occurrence in picked }, mark, saved))
+                            apply(ClassDayEdit.Mark(classes.filter { it.occurrence in picked }.map { it.occurrence }, mark))
                             picked = emptySet()
                         }) { Text(t(label)) }
                     }
@@ -303,7 +279,7 @@ internal fun LessonDatesSheet(
             }
             shown?.let { counts ->
                 val lessons = counts.lessons
-                if (lessons != null && counts.held > lessons) {
+                if (counts.tooMany && lessons != null) {
                     Text(
                         t("lessonDates.tooMany", "held" to counts.held, "lessons" to lessons),
                         style = MaterialTheme.typography.bodySmall, color = Theme.colors.warn,
@@ -316,7 +292,7 @@ internal fun LessonDatesSheet(
                     Text(t("lessonDates.addDate"), Modifier.padding(start = Theme.space2))
                 }
                 shown?.quickAdd?.let { next ->
-                    OutlinedButton(onClick = { change(draft.added(next)) }) {
+                    OutlinedButton(onClick = { apply(ClassDayEdit.Add(next)) }) {
                         Text(t("lessonDates.quickAdd", "date" to Format.dayTitle(next)))
                     }
                 }
@@ -325,7 +301,7 @@ internal fun LessonDatesSheet(
     }
     if (adding) {
         shown?.let { current ->
-            AddClassDateDialog(current, pick = { date -> adding = false; change(draft.added(date)) }) { adding = false }
+            AddClassDateDialog(current, pick = { date -> adding = false; apply(ClassDayEdit.Add(date)) }) { adding = false }
         }
     }
 }
@@ -346,8 +322,8 @@ private fun ClassDayChip(
     setType: (SessionMark) -> Unit,
     remove: () -> Unit,
 ) {
-    // An exam is held, only not a lesson.
-    val off = day.status == ClassStatus.CANCELLED || day.status == ClassStatus.CLOSED
+    // An exam meets, only not as a lesson (Core's `meets`).
+    val off = !day.meets
     val exam = day.status == ClassStatus.EXAM
     val quiz = day.status == ClassStatus.QUIZ
     val decoration = if (off) TextDecoration.LineThrough else null
@@ -385,7 +361,7 @@ private fun ClassDayChip(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(Theme.space2), verticalAlignment = Alignment.CenterVertically) {
                         if (exam || quiz) ExamTag(quiz = quiz, tint = Theme.colors.accent)
-                        val text = if (exam) null else day.label?.let(::lessonName) ?: if (quiz) null else statusText(day)
+                        val text = if (exam) null else day.lessonTitle ?: if (quiz) null else statusText(day)
                         if (text != null) {
                             Text(
                                 text,
@@ -408,7 +384,7 @@ private fun ClassDayChip(
             for ((mark, label) in dayTypes) {
                 DropdownMenuItem(
                     text = { Text(t(label)) },
-                    leadingIcon = { if (day.mark() == mark) Icon(Icons.Rounded.Check, null) },
+                    leadingIcon = { if (day.mark == mark) Icon(Icons.Rounded.Check, null) },
                     onClick = { menu = false; setType(mark) },
                 )
             }
@@ -422,7 +398,7 @@ private fun ClassDayChip(
 private fun AddClassDateDialog(view: ClassDaysView, pick: (String) -> Unit, onDismiss: () -> Unit) {
     val from = view.classFrom?.let(LocalDate::parse)
     val to = view.classTo?.let(LocalDate::parse)
-    val taken = view.classes.map { it.date }.toSet()
+    val taken = view.takenDates.toSet()
     val day = { millis: Long -> Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate() }
     val state = rememberDatePickerState(
         initialSelectedDateMillis = null,
@@ -460,7 +436,7 @@ internal fun ClassDatePickerSheet(
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Theme.colors.bg) {
         Text(
-            t("lessonDates.pickClass", "lesson" to lessonName(lesson.label)),
+            t("lessonDates.pickClass", "lesson" to lesson.name),
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = Theme.space8),
         )
@@ -477,7 +453,7 @@ internal fun ClassDatePickerSheet(
                 ) {
                     ClassWhen(item, Modifier.weight(1f))
                     Text(
-                        item.label?.let(::lessonName).orEmpty(),
+                        item.lessonTitle.orEmpty(),
                         style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
                     )
                 }

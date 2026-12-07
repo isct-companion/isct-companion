@@ -14,12 +14,9 @@ import {
   SettingsHeader,
   Toggle,
 } from "../../components/forms";
-import {
-  PUBLIC_DATA_INDEX,
-  REFERENCE_KINDS,
-} from "../../generated/persistence";
+import { REFERENCE_KINDS } from "../../generated/persistence";
 import type { Platform } from "../../platform/capabilities";
-import { subscriptionRow, useSubscriptionViews } from "./subscription-status";
+import { useSubscriptionViews } from "./subscription-status";
 import { ExternalCue, ExternalLink } from "../../components/ExternalLink";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
@@ -175,40 +172,44 @@ export function DataUpdatesSettings({
 }
 
 /** Developer option: where each dataset reads its index from. */
-export function DataSourceUrls({ data }: { data: Workspace }) {
+export function DataSourceUrls() {
   const [urls, setUrls] = useState<Record<string, string>>({});
   // Fields whose last Save was refused, so the reason shows beside them.
   const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState(false);
   // Where each file was last read from is Core's freshness of its key.
   const views = useSubscriptionViews().value;
-  const current = (kind: Subscription["kind"]) => {
-    const row = subscriptionRow(data, kind);
-    return row?.url.startsWith("https://") ? row.url : PUBLIC_DATA_INDEX;
-  };
+  // The address in use is Core's: a saved one, else the public index.
+  const current = (kind: Subscription["kind"]) => views?.[kind]?.url ?? "";
   const changed = REFERENCE_KINDS.filter(
     (kind) => urls[kind] !== undefined && urls[kind] !== current(kind),
   );
-  // One explicit Save, as the academic profile above it: an address that
-  // is not https stays in its field with the reason instead of rolling back.
+  // One explicit Save, as the academic profile above it. Core takes only
+  // an https address; one it refuses stays in its field with the reason
+  // instead of rolling back.
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    const refused = changed.filter(
-      (kind) => !urls[kind]!.startsWith("https://"),
-    );
-    setInvalid(new Set(refused));
-    if (refused.length || saving) return;
+    if (saving) return;
     setSaving(true);
+    const refused: string[] = [];
     try {
-      for (const kind of changed)
-        await workspaceActions.mutate({
-          kind: "setSubscription",
-          subscriptionKind: kind,
-          url: urls[kind]!,
-        });
-      setUrls({});
-    } catch (error) {
-      appNotify.error(error);
+      for (const kind of changed) {
+        try {
+          await workspaceActions.mutate({
+            kind: "setSubscription",
+            subscriptionKind: kind,
+            url: urls[kind]!,
+          });
+        } catch {
+          refused.push(kind);
+        }
+      }
+      setInvalid(new Set(refused));
+      setUrls((prior) =>
+        Object.fromEntries(
+          Object.entries(prior).filter(([kind]) => refused.includes(kind)),
+        ),
+      );
     } finally {
       setSaving(false);
     }

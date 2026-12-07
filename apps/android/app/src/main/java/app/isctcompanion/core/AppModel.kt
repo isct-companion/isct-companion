@@ -566,9 +566,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         (answer(WorkspaceQuery.CourseContent(id, Format.timestamp(Instant.now())), "courseContent/$id") as? WorkspaceQueryResult.CourseContent)?.v1
 
     /** The class-days editor's preview: the course's class days as `draft`
-     * would leave them, numbered, without writing (Core's `ClassDays`). */
-    suspend fun classDays(courseId: String, draft: ClassDayDraft): ClassDaysView? =
-        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(Instant.now()), draft)) as? WorkspaceQueryResult.ClassDays)?.v1
+     * would leave them, numbered, without writing (Core's `ClassDays`). With
+     * `edit`, Core makes that change first and the view carries the next draft. */
+    suspend fun classDays(courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = null): ClassDaysView? =
+        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(Instant.now()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
 
     /** One assignment with its LMS text and files, for the in-app page. */
     suspend fun assignmentDetail(id: String): AssignmentDetail? =
@@ -784,6 +785,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** What a new weekly event starts as (Core's `NewEventDraft`): the
      * weekday and quarter of [day], at [periods] when a cell chose them,
      * else 5–6限. */
+    /** Whether a weekly event's form can be saved, as saving judges it
+     * (Core's `EventCheck`). */
+    suspend fun eventCheck(title: String, days: List<Int>, startTime: String, endTime: String): EventCheck? =
+        (query(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)) as? WorkspaceQueryResult.EventCheck)?.v1
+
     suspend fun newEventDraft(day: LocalDate, periods: ByteArray? = null): NewEventDraft? {
         val session = session ?: return null
         val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)

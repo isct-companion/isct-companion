@@ -240,6 +240,8 @@
   "courses.period": "時限",
   "courses.physicsGroup": "物理学演習・実験の組",
   "courses.pickAtLeastOneWeekday": "曜日を1つ以上選んでください。",
+  "courses.eventNeedsATitle": "タイトルを入力してください。",
+  "courses.eventColorIsInvalid": "一覧の色から選んでください。",
   "courses.planCoursesForThisQuarter": "このクォーターの履修を計画",
   "courses.previousFetch": "前回の更新",
   "courses.readOnly": "閲覧のみ",

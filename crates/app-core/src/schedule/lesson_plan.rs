@@ -70,8 +70,26 @@ pub enum ClassStatus {
 }
 
 impl ClassStatus {
+    /// The day is a lesson: it counts in the course's lessons.
     pub(crate) fn takes_place(self) -> bool {
         matches!(self, Self::Class | Self::Added | Self::Quiz)
+    }
+
+    /// The class meets: an exam meets without being a lesson; a cancelled
+    /// or closed day does not.
+    pub(crate) fn meets(self) -> bool {
+        !matches!(self, Self::Cancelled | Self::Closed)
+    }
+
+    /// The type the timetable's menu checks for the day: a closed day is a
+    /// cancelled one, an added day a class.
+    pub(crate) fn mark(self) -> SessionMark {
+        match self {
+            Self::Exam => SessionMark::Exam,
+            Self::Quiz => SessionMark::Quiz,
+            status if status.takes_place() => SessionMark::Class,
+            _ => SessionMark::Cancelled,
+        }
     }
 }
 
@@ -93,10 +111,22 @@ pub struct ClassLesson {
     pub section_id: Option<u64>,
     /// The lesson's rail label (`LessonContent.label`).
     pub label: Option<String>,
+    /// The label as a bare lesson number (`LessonContent.label_number`).
+    pub label_number: Option<u32>,
     pub source: Option<LessonSource>,
     /// The class has begun.
     pub held: bool,
     pub status: ClassStatus,
+    /// The day is a lesson (`ClassStatus::takes_place`): only such a day can
+    /// be a lesson's class.
+    pub takes_place: bool,
+    /// The class meets; false for a cancelled or closed day.
+    pub meets: bool,
+    /// The type the day has, as the timetable's menu marks it.
+    pub mark: SessionMark,
+    /// In the class-days editor, the day differs from how it is saved.
+    #[serde(default)]
+    pub edited: bool,
     /// The sessions of the day (`Occurrence.key`): what `SetClassCancelled`
     /// names.
     pub keys: Vec<String>,
@@ -121,7 +151,7 @@ impl ClassTime {
         format!("{}T{}", self.date, self.start_time)
     }
 
-    fn occurrence(&self) -> String {
+    pub(crate) fn occurrence(&self) -> String {
         format!("{}:00+09:00", self.local())
     }
 }
@@ -251,6 +281,101 @@ pub struct ClassDayDraft {
     /// Added dates to take away.
     #[serde(default)]
     pub remove: Vec<String>,
+}
+
+/// One change to the class-days draft, as the editor makes it; Core applies
+/// it (`ClassDayDraft::edited`) and the preview carries the next draft.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ClassDayEdit {
+    /// Days (`ClassLesson.occurrence`) take one type.
+    Mark {
+        occurrences: Vec<String>,
+        mark: SessionMark,
+    },
+    /// A tap: a lesson day is cancelled, any other day becomes a class.
+    Toggle { occurrence: String },
+    /// An added day is taken away.
+    Remove { occurrence: String },
+    /// A class is added on a date (`YYYY-MM-DD`).
+    Add { date: String },
+}
+
+impl ClassDayDraft {
+    /// The draft once `edit` is made. `current` are the class days the draft
+    /// leaves, `saved` the ones without it: a day set back to how it is
+    /// saved drops its change. A date outside `span` or with a class already
+    /// is not added.
+    pub(crate) fn edited(
+        mut self,
+        edit: &ClassDayEdit,
+        current: &[ClassTime],
+        saved: &[ClassTime],
+        span: Option<&(String, String)>,
+    ) -> Self {
+        let day = |occurrence: &str| current.iter().find(|day| day.occurrence() == occurrence);
+        let mark = |draft: &mut Self, day: &ClassTime, mark: SessionMark| {
+            draft.marks.retain(|entry| !day.keys.contains(&entry.key));
+            let before = saved
+                .iter()
+                .find(|saved| saved.occurrence() == day.occurrence())
+                .map_or(SessionMark::Class, |saved| saved.status.mark());
+            if mark != before {
+                draft.marks.extend(day.keys.iter().map(|key| DayMark {
+                    key: key.clone(),
+                    mark,
+                }));
+            }
+        };
+        match edit {
+            ClassDayEdit::Mark {
+                occurrences,
+                mark: to,
+            } => {
+                for day in occurrences.iter().filter_map(|occurrence| day(occurrence)) {
+                    mark(&mut self, day, *to);
+                }
+            }
+            ClassDayEdit::Toggle { occurrence } => {
+                if let Some(day) = day(occurrence) {
+                    let to = if day.status.takes_place() {
+                        SessionMark::Cancelled
+                    } else {
+                        SessionMark::Class
+                    };
+                    mark(&mut self, day, to);
+                }
+            }
+            ClassDayEdit::Remove { occurrence } => {
+                if let Some(day) = day(occurrence) {
+                    self.marks.retain(|entry| !day.keys.contains(&entry.key));
+                    if let Some(index) = self.add.iter().position(|date| *date == day.date) {
+                        self.add.remove(index);
+                    } else if !self.remove.contains(&day.date) {
+                        self.remove.push(day.date.clone());
+                    }
+                }
+            }
+            ClassDayEdit::Add { date } => {
+                let inside = span.is_some_and(|(from, to)| from <= date && date <= to);
+                let taken = current.iter().any(|day| day.date == *date);
+                if inside && !taken {
+                    match self.remove.iter().position(|removed| removed == date) {
+                        Some(index) => {
+                            self.remove.remove(index);
+                        }
+                        None => self.add.push(date.clone()),
+                    }
+                }
+            }
+        }
+        self
+    }
 }
 
 /// One session of a class day and the type it takes.
@@ -405,6 +530,14 @@ pub(crate) fn class_day_span(
 }
 
 /// A lesson of the rail, as alignment reads it.
+/// A rail label that is only digits is a lesson of the course's own count
+/// (`rail_labels`), or a section known by its number.
+pub(crate) fn label_number(label: &str) -> Option<u32> {
+    (!label.is_empty() && label.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| label.parse().ok())
+        .flatten()
+}
+
 pub(crate) struct RailLesson<'a> {
     pub(crate) section_id: Option<u64>,
     pub(crate) label: &'a str,
@@ -527,9 +660,14 @@ pub(crate) fn align(
                 end_time: class.end_time.clone(),
                 section_id: lesson.and_then(|(lesson, _)| lesson.section_id),
                 label: lesson.map(|(lesson, _)| lesson.label.to_owned()),
+                label_number: lesson.and_then(|(lesson, _)| label_number(lesson.label)),
                 source: lesson.map(|(_, source)| source),
                 held: local <= now_local,
                 status: class.status,
+                takes_place: class.status.takes_place(),
+                meets: class.status.meets(),
+                mark: class.status.mark(),
+                edited: false,
                 keys: class.keys.clone(),
                 closed: class.closed.clone(),
             }

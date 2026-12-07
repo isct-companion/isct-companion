@@ -71,9 +71,10 @@ export function ExamEditor({
       onSaved,
     );
   };
-  /** The one Save: the course link first, then the schedule fields when they
-   * differ from what is shown (an unchanged form would otherwise settle a
-   * published-timetable conflict as "keep mine"). */
+  /** The one Save: the course link first, then the schedule fields, which
+   * Core saves only when they differ from what the exam shows (`ifChanged`):
+   * an unchanged form would otherwise settle a published-timetable conflict
+   * as "keep mine". */
   const save = (values: FormData) => {
     const field = (name: string) =>
       String(values.get(name) ?? "").trim() || undefined;
@@ -83,11 +84,6 @@ export function ExamEditor({
       endTime: field("endTime"),
       room: field("room"),
     };
-    const fieldsChanged =
-      schedule.date !== (exam.date || undefined) ||
-      schedule.startTime !== (exam.startTime || undefined) ||
-      schedule.endTime !== (exam.endTime || undefined) ||
-      schedule.room !== (exam.room || undefined);
     if (!linkChanged) return edit(values);
     setSaved(false);
     void submit(async () => {
@@ -97,12 +93,12 @@ export function ExamEditor({
         courseId: courseId || undefined,
       });
       setPendingCourse(undefined);
-      if (fieldsChanged)
-        await workspaceActions.mutate({
-          kind: "editExam",
-          examKey: exam.key,
-          ...schedule,
-        });
+      await workspaceActions.mutate({
+        kind: "editExam",
+        examKey: exam.key,
+        ...schedule,
+        ifChanged: true,
+      });
       setSaved(true);
       onSaved?.();
     });
@@ -222,7 +218,10 @@ export function ExamEditor({
         <p className="examEditorNote">
           {t("exam.thisCourseAlsoHasExams", {
             exams: conflicts
-              .map((other) => `${other.title || other.code} · ${shownDate(other.date)}`)
+              .map(
+                (other) =>
+                  `${other.title || other.code} · ${shownDate(other.date)}`,
+              )
               .join(", "),
           })}
         </p>

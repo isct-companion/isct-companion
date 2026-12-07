@@ -2,9 +2,12 @@ import type { ReactNode } from "react";
 import { CalendarPlus } from "lucide-react";
 import {
   COURSE_PALETTE,
+  type EventCheck,
+  type EventProblem,
   type NewEventDraft,
 } from "../../generated/persistence";
-import { t } from "../../i18n";
+import { t, type MessageKey } from "../../i18n";
+import { scheduleQuery } from "../../platform/core-query";
 import { UiButton, UiInput, UiSelect, EmptyState } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
@@ -308,9 +311,7 @@ export function CourseEditor({
               autoFocus
               required
               value={values.title}
-              onChange={(e) =>
-                setValues({ ...values, title: e.target.value })
-              }
+              onChange={(e) => setValues({ ...values, title: e.target.value })}
               placeholder={t("courses.titleExample")}
             />
           </label>
@@ -514,6 +515,14 @@ export type EventDraft = Pick<
   "title" | "room" | "days" | "startTime" | "endTime" | "color"
 >;
 
+/** What the form says for each problem Core finds (`EventProblem`). */
+const EVENT_PROBLEMS: Record<EventProblem, MessageKey> = {
+  title: "courses.eventNeedsATitle",
+  days: "courses.pickAtLeastOneWeekday",
+  order: "courses.theEventMustEndAfter",
+  color: "courses.eventColorIsInvalid",
+};
+
 export function EventEditor({
   event,
   defaults,
@@ -542,12 +551,24 @@ export function EventEditor({
   const [error, setError] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (draft.startTime >= draft.endTime)
-      return setError(t("courses.theEventMustEndAfter"));
-    if (!draft.days.length) return setError(t("courses.pickAtLeastOneWeekday"));
-    void submission.run(() =>
-      onSave({ ...draft, title: draft.title.trim(), room: draft.room.trim() }),
-    );
+    void submission.run(async () => {
+      // Core judges the form as saving would (`EventCheck`); saving checks
+      // again, so a form Core has not answered for still saves.
+      const check = await scheduleQuery<EventCheck | null>({
+        kind: "eventCheck",
+        title: draft.title,
+        days: draft.days,
+        startTime: draft.startTime,
+        endTime: draft.endTime,
+        color: draft.color ?? null,
+      });
+      if (check?.problem) return setError(t(EVENT_PROBLEMS[check.problem]));
+      await onSave({
+        ...draft,
+        title: draft.title.trim(),
+        room: draft.room.trim(),
+      });
+    });
   };
   return (
     <EditorDrawer

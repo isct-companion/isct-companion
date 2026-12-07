@@ -13,7 +13,7 @@ use ts_rs::TS;
 use super::course_detail::lms_record;
 use super::lesson_plan::{
     align, class_at, course_classes, next_class_date, stored_marks, with_class_draft,
-    ClassDayDraft, ClassLesson, LessonAnchor, LessonSource, RailLesson,
+    ClassDayDraft, ClassDayEdit, ClassLesson, LessonAnchor, LessonSource, RailLesson,
 };
 use super::lms_html::{
     image_only, lesson_summary, mark_schedule, preferred_language, project_html, schedule_dates,
@@ -51,6 +51,9 @@ pub struct CourseContent {
     /// progress or held earlier today, else the next one. `None` when the
     /// course has no classes.
     pub class_at: Option<String>,
+    /// `class_at` is today's class (in Japan), not the next one.
+    #[serde(default)]
+    pub class_at_today: bool,
     /// Every class of the course's quarters in order, with the lesson each
     /// is (slotledger `3eb157`): what the lesson dates list shows
     /// and edits.
@@ -84,6 +87,9 @@ pub struct LessonContent {
     /// whose numbers skip or repeat by its order; any other section by its
     /// own title.
     pub label: String,
+    /// The label is a bare lesson number of the course's own count: shells
+    /// word it in their language (第3回, Lesson 3) instead of showing it.
+    pub label_number: Option<u32>,
     /// The section's own text (授業計画 and the like), made safe to render,
     /// with its lesson schedule tables marked against the current lesson:
     /// earlier rows `lmsRowPast`, its row `lmsRowNow`, cancelled rows
@@ -290,6 +296,7 @@ fn place(lessons: &mut Vec<(Option<u64>, LessonContent)>, row: &Value) -> usize 
             title: text(row, "sectionTitle").map(str::to_owned),
             number: None,
             label: String::new(),
+            label_number: None,
             summary_html: String::new(),
             original_summary_html: None,
             summary: String::new(),
@@ -378,6 +385,7 @@ pub(super) fn course_layout<'a>(
                 title: text(section, "title").map(str::to_owned),
                 number: None,
                 label: String::new(),
+                label_number: None,
                 summary: lesson_summary(&html.preferred),
                 summary_html: html.preferred,
                 original_summary_html: html.original,
@@ -498,6 +506,7 @@ pub(super) fn course_layout<'a>(
                 .filter(|title| !title.is_empty())
                 .map_or_else(|| lesson.section.to_string(), str::to_owned)
         });
+        lesson.label_number = super::lesson_plan::label_number(&lesson.label);
     }
     lessons.retain(|lesson| {
         lesson.number.is_some()
@@ -521,6 +530,9 @@ pub(super) fn course_layout<'a>(
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ClassDaysView {
+    /// The draft this view shows, once the query's edit is made: what the
+    /// editor keeps and saves.
+    pub draft: ClassDayDraft,
     pub classes: Vec<ClassLesson>,
     /// Quick add's day: the next day the course meets after its last class
     /// day, inside its quarters; none past the last one.
@@ -532,6 +544,12 @@ pub struct ClassDaysView {
     pub lessons: Option<u32>,
     /// How many class days take place.
     pub held: u32,
+    /// More class days take place than the course has lessons.
+    pub too_many: bool,
+    /// Dates that have a class already: Add cannot pick them.
+    pub taken_dates: Vec<String>,
+    /// The draft changes something: there is anything to save.
+    pub unsaved: bool,
 }
 
 /// The class days `draft` would leave, numbered, without writing anything:
@@ -541,6 +559,7 @@ pub(crate) fn class_days(
     school: &SchoolReads,
     course_id: &str,
     draft: &ClassDayDraft,
+    edit: Option<&ClassDayEdit>,
     now: DateTime<FixedOffset>,
 ) -> Result<Option<ClassDaysView>, super::ScheduleError> {
     let Some(CourseLayout {
@@ -552,9 +571,22 @@ pub(crate) fn class_days(
     else {
         return Ok(None);
     };
-    let preview = with_class_draft(workspace, school, course_id, draft)?;
+    let span = super::class_day_span(workspace, course_id)?;
+    let saved = course_classes(workspace, school, course_id)?;
+    let draft = match edit {
+        Some(edit) => {
+            let current = course_classes(
+                &with_class_draft(workspace, school, course_id, draft)?,
+                school,
+                course_id,
+            )?;
+            draft.clone().edited(edit, &current, &saved, span.as_ref())
+        }
+        None => draft.clone(),
+    };
+    let preview = with_class_draft(workspace, school, course_id, &draft)?;
     let (rail, plan) = rail_and_plan(&lessons, lesson_course);
-    let classes = align(
+    let mut classes = align(
         &course_classes(&preview, school, course_id)?,
         &rail,
         &stored_marks(course),
@@ -562,16 +594,24 @@ pub(crate) fn class_days(
         lesson_course,
         now,
     );
-    let span = super::class_day_span(workspace, course_id)?;
+    for class in &mut classes {
+        class.edited = saved
+            .iter()
+            .find(|day| day.occurrence() == class.occurrence)
+            .is_none_or(|day| day.status != class.status);
+    }
+    let held = classes.iter().filter(|class| class.takes_place).count() as u32;
+    let lessons = lesson_course.then_some(rail.len() as u32);
     Ok(Some(ClassDaysView {
         quick_add: next_class_date(&preview, course_id, &classes, span.as_ref()),
-        held: classes
-            .iter()
-            .filter(|class| class.status.takes_place())
-            .count() as u32,
-        lessons: lesson_course.then_some(rail.len() as u32),
+        held,
+        too_many: lessons.is_some_and(|lessons| held > lessons),
+        lessons,
+        taken_dates: classes.iter().map(|class| class.date.clone()).collect(),
+        unsaved: draft != ClassDayDraft::default(),
         class_from: span.as_ref().map(|(from, _)| from.clone()),
         class_to: span.map(|(_, to)| to),
+        draft,
         classes,
     }))
 }
@@ -746,6 +786,7 @@ pub(crate) fn course_content(
         course_id: course_id.into(),
         current_section,
         class_at: at.map(|index| classes[index].occurrence.clone()),
+        class_at_today: at.is_some_and(|index| classes[index].date == super::tokyo_date(now)),
         classes,
         marks,
         class_from: span.as_ref().map(|(from, _)| from.clone()),

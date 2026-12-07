@@ -1,6 +1,6 @@
 use crate::locale::Localized;
-use adpt_isct::lms::ForumPost;
 use crate::schedule::ClassGroup;
+use adpt_isct::lms::ForumPost;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;

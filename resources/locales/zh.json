@@ -240,6 +240,8 @@
   "courses.period": "时段",
   "courses.physicsGroup": "物理演习・实验分组",
   "courses.pickAtLeastOneWeekday": "请至少选择一个星期几。",
+  "courses.eventNeedsATitle": "请填写活动标题。",
+  "courses.eventColorIsInvalid": "请从列表中选择颜色。",
   "courses.planCoursesForThisQuarter": "规划本学季的课程",
   "courses.previousFetch": "上次更新",
   "courses.readOnly": "只读",

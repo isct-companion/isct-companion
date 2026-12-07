@@ -977,6 +977,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
             start_time: times.map(|(start, _)| start.into()),
             end_time: times.map(|(_, end)| end.into()),
             room: room.map(str::to_owned),
+            if_changed: false,
         }
     }
     let store = store("marked-exams");

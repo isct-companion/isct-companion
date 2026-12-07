@@ -191,6 +191,12 @@ pub enum WorkspaceIntent {
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
         room: Option<String>,
+        /// Only when the values differ from what the exam shows: an unchanged
+        /// form saved for another reason must not settle a published-timetable
+        /// conflict as the person's own.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+        if_changed: bool,
     },
     /// Marks one calendar session (`Occurrence.key`) as an exam, a quiz,
     /// cancelled (休講) or a normal class. The mark outranks every published
@@ -742,18 +748,26 @@ fn apply_intent(
             start_time,
             end_time,
             room,
+            if_changed,
         } => {
-            let row = crate::schedule::corrected_exam_override(
-                current,
-                school,
-                &exam_key,
-                crate::schedule::ExamCorrection {
-                    date,
-                    start_time,
-                    end_time,
-                    room,
-                },
-            )?;
+            let correction = crate::schedule::ExamCorrection {
+                date,
+                start_time,
+                end_time,
+                room,
+            };
+            if if_changed
+                && !crate::schedule::correction_changes_exam(
+                    current,
+                    school,
+                    &exam_key,
+                    &correction,
+                )
+            {
+                return Ok(());
+            }
+            let row =
+                crate::schedule::corrected_exam_override(current, school, &exam_key, correction)?;
             save_exam_override(write, current, school, &exam_key, row)
         }
         WorkspaceIntent::MarkSession { key, mark } => {

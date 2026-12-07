@@ -1,29 +1,24 @@
 import IsctCore
 import SwiftUI
 
-/// A rail label as the shells word it: a bare number in the UI language,
-/// another series (演習 3) as Core labels it.
-func lessonName(_ label: String) -> String {
-    !label.isEmpty && label.allSatisfy(\.isASCII) && label.allSatisfy(\.isNumber)
-        ? t("lms.lessonNumber", ["number": label]) : label
+/// A rail label as the shells word it: Core's lesson number (`labelNumber`)
+/// in the UI language, another series (演習 3) as Core labels it.
+func lessonName(_ label: String?, number: UInt32?) -> String {
+    if let number { return t("lms.lessonNumber", ["number": number]) }
+    return label ?? ""
+}
+
+extension LessonContent {
+    var name: String { lessonName(label, number: labelNumber) }
+}
+
+extension ClassLesson {
+    /// The lesson's name, when the class has one.
+    var lessonTitle: String? { label.map { lessonName($0, number: labelNumber) } }
 }
 
 /// A class's day as the lists and messages name it: `2026/10/05 (Mon)`.
 private func classDay(_ lesson: ClassLesson) -> String { Format.dayTitle(lesson.date) }
-
-extension ClassLesson {
-    /// The day takes place, so it is a lesson.
-    var takesPlace: Bool { status == .class || status == .added || status == .quiz }
-
-    /// The type a day has, as a mark: a closed day is a cancelled one.
-    var mark: SessionMark {
-        switch status {
-        case .exam: .exam
-        case .quiz: .quiz
-        default: takesPlace ? .class : .cancelled
-        }
-    }
-}
 
 /// A class day's types, worded as the timetable's menu words its marks.
 private let dayTypes: [(SessionMark, String)] = [
@@ -56,12 +51,12 @@ struct LessonEdits {
     /// `lesson` is the lesson of the class at `occurrence`.
     func set(_ occurrence: String, _ lesson: LessonContent) async -> Bool {
         guard let sectionId = lesson.sectionId else { return false }
-        let name = lessonName(lesson.label)
+        let name = lesson.name
         let day = content.classes.first { $0.occurrence == occurrence }.map(classDay) ?? ""
         // The shortcut's class says whether it is today's or the next one.
         let text: String
         if occurrence == content.classAt, let at = Format.date(occurrence) {
-            text = Calendar.tokyo.isDate(at, inSameDayAs: AppClock.now)
+            text = content.classAtToday
                 ? t("app.todaysTimeClassIsRecorded", ["time": Format.time(at), "lesson": name])
                 : t("app.yourNextClassDateIs", ["date": "\(day) \(Format.time(at))", "lesson": name])
         } else {
@@ -105,39 +100,6 @@ private struct ClassWhen: View {
 
 extension ClassDayDraft {
     static let empty = ClassDayDraft(marks: [], add: [], remove: [])
-
-    var isEmpty: Bool { marks.isEmpty && add.isEmpty && remove.isEmpty }
-
-    /// The draft once `days` take `mark`; a day set back to how it was saved
-    /// drops its change.
-    func marked(_ days: [ClassLesson], _ mark: SessionMark, saved: ClassDaysView?) -> ClassDayDraft {
-        var marks = marks
-        for day in days {
-            marks.removeAll { day.keys.contains($0.key) }
-            let was = saved?.classes.first { $0.occurrence == day.occurrence }?.mark ?? .class
-            if mark != was { marks += day.keys.map { DayMark(key: $0, mark: mark) } }
-        }
-        return ClassDayDraft(marks: marks, add: add, remove: remove)
-    }
-
-    /// A tap: a day that takes place is cancelled, any other is a class again.
-    func toggled(_ day: ClassLesson, saved: ClassDaysView?) -> ClassDayDraft {
-        marked([day], day.takesPlace ? .cancelled : .class, saved: saved)
-    }
-
-    /// The draft with an added day taken away again.
-    func removed(_ day: ClassLesson) -> ClassDayDraft {
-        let marks = marks.filter { !day.keys.contains($0.key) }
-        return add.contains(day.date)
-            ? ClassDayDraft(marks: marks, add: add.filter { $0 != day.date }, remove: remove)
-            : ClassDayDraft(marks: marks, add: add, remove: remove + [day.date])
-    }
-
-    func added(_ date: String) -> ClassDayDraft {
-        remove.contains(date)
-            ? ClassDayDraft(marks: marks, add: add, remove: remove.filter { $0 != date })
-            : ClassDayDraft(marks: marks, add: add + [date], remove: remove)
-    }
 }
 
 /// The course's class days as chips (slotledger `3eb157`): tap one to switch
@@ -153,7 +115,6 @@ struct LessonDatesSheet: View {
     @State private var draft = ClassDayDraft.empty
     @State private var undo: ClassDayDraft?
     @State private var redo: ClassDayDraft?
-    @State private var saved: ClassDaysView?
     @State private var view: ClassDaysView?
     @State private var adding = Date()
     /// Select mode and the days picked in it.
@@ -169,7 +130,7 @@ struct LessonDatesSheet: View {
         return formatter
     }()
 
-    private var shown: ClassDaysView? { view ?? saved }
+    private var shown: ClassDaysView? { view }
 
     /// The days a class date can be added on: the course's quarters.
     private var span: ClosedRange<Date>? {
@@ -178,10 +139,17 @@ struct LessonDatesSheet: View {
         return from...to
     }
 
-    private func change(_ next: ClassDayDraft) {
-        undo = draft
-        redo = nil
-        draft = next
+    /// Core makes each change to the draft (`ClassDayEdit`); the sheet keeps
+    /// the drafts it gets back for Undo and Redo.
+    private func apply(_ edit: ClassDayEdit) {
+        let from = draft
+        Task {
+            guard let next = await model.classDays(courseId, draft: from, edit: edit), draft == from else { return }
+            undo = from
+            redo = nil
+            draft = next.draft
+            view = next
+        }
     }
 
     var body: some View {
@@ -191,29 +159,27 @@ struct LessonDatesSheet: View {
                     if let shown, shown.classes.isEmpty {
                         ContentUnavailableView(t("lessonDates.empty"), systemImage: "calendar")
                     }
-                    let savedStatus = Dictionary(
-                        (saved?.classes ?? []).map { ($0.occurrence, $0.status) }, uniquingKeysWith: { first, _ in first })
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: Theme.space3)], spacing: Theme.space3) {
                         ForEach(shown?.classes ?? [], id: \.occurrence) { day in
                             ClassDayChip(
                                 day: day,
-                                edited: savedStatus[day.occurrence] != day.status,
+                                edited: day.edited,
                                 picked: picked.contains(day.occurrence),
                                 tap: {
                                     if selecting {
                                         if picked.remove(day.occurrence) == nil { picked.insert(day.occurrence) }
                                     } else {
-                                        change(draft.toggled(day, saved: saved))
+                                        apply(.toggle(occurrence: day.occurrence))
                                     }
                                 },
-                                setType: { mark in change(draft.marked([day], mark, saved: saved)) },
-                                remove: { change(draft.removed(day)) })
+                                setType: { mark in apply(.mark(occurrences: [day.occurrence], mark: mark)) },
+                                remove: { apply(.remove(occurrence: day.occurrence)) })
                         }
                     }
                     .padding(.vertical, Theme.space2)
                 } footer: {
                     VStack(alignment: .leading, spacing: Theme.space2) {
-                        if let shown, let lessons = shown.lessons, shown.held > lessons {
+                        if let shown, shown.tooMany, let lessons = shown.lessons {
                             Text(t("lessonDates.tooMany", ["held": shown.held, "lessons": lessons]))
                                 .foregroundStyle(Theme.warn)
                         }
@@ -225,7 +191,7 @@ struct LessonDatesSheet: View {
                         ForEach(dayTypes, id: \.1) { mark, label in
                             Button(t(label)) {
                                 let days = (shown?.classes ?? []).filter { picked.contains($0.occurrence) }
-                                change(draft.marked(days, mark, saved: saved))
+                                apply(.mark(occurrences: days.map(\.occurrence), mark: mark))
                                 picked = []
                             }
                         }
@@ -236,12 +202,12 @@ struct LessonDatesSheet: View {
                         DatePicker(t("lessonDates.addDate"), selection: $adding, in: span, displayedComponents: .date)
                             .environment(\.timeZone, Calendar.tokyo.timeZone)
                         let date = Self.civil.string(from: adding)
-                        Button(t("lessonDates.addDate"), systemImage: "plus") { change(draft.added(date)) }
-                            .disabled(shown?.classes.contains { $0.date == date } ?? true)
+                        Button(t("lessonDates.addDate"), systemImage: "plus") { apply(.add(date: date)) }
+                            .disabled(shown?.takenDates.contains(date) ?? true)
                     }
                     if let next = shown?.quickAdd {
                         Button(t("lessonDates.quickAdd", ["date": Format.dayTitle(next)]), systemImage: "calendar.badge.plus") {
-                            change(draft.added(next))
+                            apply(.add(date: next))
                         }
                     }
                 }
@@ -279,10 +245,9 @@ struct LessonDatesSheet: View {
                         edit { await $0.saveDays(saving) }
                         dismiss()
                     }
-                    .disabled(draft.isEmpty)
+                    .disabled(!(shown?.unsaved ?? false))
                 }
             }
-            .task(id: courseId) { saved = await model.classDays(courseId, draft: .empty) }
             // Core previews the draft; the last answer stays on screen meanwhile.
             .task(id: draft) { if let next = await model.classDays(courseId, draft: draft) { view = next } }
             .onAppear { if let span, !span.contains(adding) { adding = span.lowerBound } }
@@ -308,8 +273,8 @@ private struct ClassDayChip: View {
     let remove: () -> Void
 
     var body: some View {
-        // An exam is held, only not a lesson.
-        let off = day.status == .cancelled || day.status == .closed
+        // An exam meets, only not as a lesson (Core's `meets`).
+        let off = !day.meets
         let exam = day.status == .exam
         let added = day.status == .added
         let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
@@ -331,7 +296,7 @@ private struct ClassDayChip: View {
                     if exam || day.status == .quiz {
                         ExamTag(quiz: !exam, tint: Theme.accent)
                     }
-                    if !exam, let text = day.label.map(lessonName) ?? (day.status == .quiz ? nil : statusText(day)) {
+                    if !exam, let text = day.lessonTitle ?? (day.status == .quiz ? nil : statusText(day)) {
                         Text(text)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(off ? Theme.muted : Theme.ink)
@@ -400,7 +365,7 @@ struct ClassDatePickerSheet: View {
                         HStack {
                             ClassWhen(lesson: item)
                             Spacer()
-                            Text(item.label.map(lessonName) ?? "")
+                            Text(item.lessonTitle ?? "")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.muted)
                         }
@@ -408,7 +373,7 @@ struct ClassDatePickerSheet: View {
                     .foregroundStyle(Theme.ink)
                 }
             }
-            .navigationTitle(t("lessonDates.pickClass", ["lesson": lessonName(lesson.label)]))
+            .navigationTitle(t("lessonDates.pickClass", ["lesson": lesson.name]))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

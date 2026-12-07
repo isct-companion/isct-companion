@@ -171,7 +171,7 @@ struct CourseDetailScreen: View {
                             },
                             courseId: courseId,
                             opened: $opened,
-                            caption: Self.caption(lesson),
+                            caption: lesson.name,
                             only: items)
                     }
                     if !loose.isEmpty {
@@ -182,11 +182,6 @@ struct CourseDetailScreen: View {
         } else {
             SkeletonRows(rows: 3)
         }
-    }
-
-    /// The lesson's rail label: `第3回` for a number, else as Core labels it.
-    private static func caption(_ lesson: LessonContent) -> String {
-        !lesson.label.isEmpty && lesson.label.allSatisfy(\.isNumber) ? t("lms.lessonNumber", ["number": lesson.label]) : lesson.label
     }
 
     // MARK: Lessons

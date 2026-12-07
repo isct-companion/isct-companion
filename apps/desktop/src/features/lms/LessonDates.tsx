@@ -12,16 +12,15 @@ import {
 import { CalendarDays, Check, Redo2, Undo2, X } from "lucide-react";
 import type {
   ClassDayDraft,
+  ClassDayEdit,
   ClassDaysView,
   ClassLesson,
-  ClassStatus,
   CourseContent,
   SessionMark,
 } from "../../generated/persistence";
-import { useScheduleQuery } from "../../platform/core-query";
+import { scheduleQuery, useScheduleQuery } from "../../platform/core-query";
 import type { WorkspaceIntent } from "../../lib/workspace-intents";
-import { formatJst, tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../platform/use-clock";
+import { formatJst } from "../../lib/civil-date";
 import { t, type MessageKey } from "../../i18n";
 
 /** Sends a lesson change; the page confirms it with `message` and an Undo
@@ -32,10 +31,16 @@ export type EditLessons = (
   undo: WorkspaceIntent,
 ) => void;
 
-/** A rail label as the desktop words it: a bare number in the UI language,
- * another series (演習 3) as Core labels it. */
-export const lessonName = (label: string) =>
-  /^\d+$/.test(label) ? t("lms.lessonNumber", { number: label }) : label;
+/** A rail label as the desktop words it: Core's lesson number in the UI
+ * language, another series (演習 3) as Core labels it. */
+export const lessonName = (label: Named) =>
+  label.labelNumber != null
+    ? t("lms.lessonNumber", { number: label.labelNumber })
+    : (label.label ?? "");
+
+/** A label and, when it is a bare lesson number, that number (Core's
+ * `labelNumber`). */
+type Named = { label: string | null; labelNumber: number | null };
 
 /** A class's day as the lists and messages name it: 2026/10/05 (Mon). */
 const classDay = (occurrence: string, locale: string) =>
@@ -45,14 +50,6 @@ const classDay = (occurrence: string, locale: string) =>
 const dateDay = (date: string, locale: string) =>
   classDay(`${date}T00:00:00+09:00`, locale);
 
-const takesPlace = (status: ClassStatus) =>
-  status === "class" || status === "added" || status === "quiz";
-
-/** A day without its class: struck through and striped, as the timetable
- * draws a class not held. An exam is held, only not a lesson. */
-const notHeld = (status: ClassStatus) =>
-  status === "cancelled" || status === "closed";
-
 /** A class day's types, worded as the timetable's menu words its marks. */
 const DAY_TYPES: [SessionMark, MessageKey][] = [
   ["class", "common.markAsClass"],
@@ -60,14 +57,6 @@ const DAY_TYPES: [SessionMark, MessageKey][] = [
   ["quiz", "common.markAsQuiz"],
   ["cancelled", "common.markAsCancelled"],
 ];
-
-/** The type a day has, as a mark: a closed day is a cancelled one. */
-const markOf = (status: ClassStatus): SessionMark =>
-  status === "exam" || status === "quiz"
-    ? status
-    : takesPlace(status)
-      ? "class"
-      : "cancelled";
 
 /** The class-day and lesson changes Core offers for one course, each
  * confirmed with Undo (slotledger `3eb157`). */
@@ -83,10 +72,10 @@ export function lessonEdits(
     courseId,
     marks: content.marks,
   };
-  const set = (occurrence: string, sectionId: number, label: string) => {
+  const set = (occurrence: string, sectionId: number, label: Named) => {
     // The shortcut's class says whether it is today's or the next one.
-    const today = occurrence.startsWith(tokyoDate(new Date(wallNow())));
     const shortcut = occurrence === content.classAt;
+    const today = shortcut && content.classAtToday;
     const lesson = lessonName(label);
     edit(
       { kind: "recordLesson", courseId, occurrence, sectionId },
@@ -128,7 +117,7 @@ export function lessonEdits(
   };
 }
 
-type Lesson = { id: number; label: string };
+type Lesson = Named & { id: number };
 type Edits = ReturnType<typeof lessonEdits>;
 
 /** What a class day's tag says, when it does not simply take place. */
@@ -150,47 +139,6 @@ function statusText(day: ClassLesson) {
 }
 
 const EMPTY_DRAFT: ClassDayDraft = { marks: [], add: [], remove: [] };
-
-const isEmptyDraft = (draft: ClassDayDraft) =>
-  !draft.marks.length && !draft.add.length && !draft.remove.length;
-
-const without = (list: string[], drop: string[]) =>
-  list.filter((item) => !drop.includes(item));
-
-/** The draft once `days` take `mark`; a day set back to how it was saved
- * drops its change. */
-function marked(
-  draft: ClassDayDraft,
-  days: ClassLesson[],
-  mark: SessionMark,
-  saved: ClassDaysView | undefined,
-): ClassDayDraft {
-  let marks = draft.marks;
-  for (const day of days) {
-    marks = marks.filter((entry) => !day.keys.includes(entry.key));
-    const before = saved?.classes.find((c) => c.occurrence === day.occurrence);
-    if (mark !== (before ? markOf(before.status) : "class"))
-      marks = [...marks, ...day.keys.map((key) => ({ key, mark }))];
-  }
-  return { ...draft, marks };
-}
-
-/** The draft with an added day taken away again. */
-function removed(draft: ClassDayDraft, day: ClassLesson): ClassDayDraft {
-  const rest = {
-    ...draft,
-    marks: draft.marks.filter((entry) => !day.keys.includes(entry.key)),
-  };
-  return draft.add.includes(day.date)
-    ? { ...rest, add: without(draft.add, [day.date]) }
-    : { ...rest, remove: [...draft.remove, day.date] };
-}
-
-function added(draft: ClassDayDraft, date: string): ClassDayDraft {
-  return draft.remove.includes(date)
-    ? { ...draft, remove: without(draft.remove, [date]) }
-    : { ...draft, add: [...draft.add, date] };
-}
 
 /** The course's class days as chips (slotledger `3eb157`): click one for
  * the timetable's type menu, Shift- or Ctrl-click to set several at once,
@@ -219,22 +167,32 @@ export function LessonDatesDialog({
   // The day whose type menu is open, and the days picked to set together.
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const saved = useScheduleQuery<ClassDaysView | null>(
-    { kind: "classDays", courseId, now, draft: EMPTY_DRAFT },
+  // Core previews the draft; the last answer stays on screen meanwhile.
+  const view = useScheduleQuery<ClassDaysView | null>(
+    { kind: "classDays", courseId, now, draft },
     opened,
   ).value;
-  const view =
-    useScheduleQuery<ClassDaysView | null>(
-      { kind: "classDays", courseId, now, draft },
-      opened,
-    ).value ?? saved;
-  const change = (next: ClassDayDraft) => {
-    setUndo(draft);
-    setRedo(null);
-    setDraft(next);
-  };
+  // Core makes each change to the draft (`ClassDayEdit`); the editor keeps
+  // the drafts it gets back for Undo and Redo.
+  const apply = (edit: ClassDayEdit) =>
+    void scheduleQuery<ClassDaysView | null>({
+      kind: "classDays",
+      courseId,
+      now,
+      draft,
+      edit,
+    }).then((next) => {
+      if (!next) return;
+      setUndo(draft);
+      setRedo(null);
+      setDraft(next.draft);
+    });
   const setType = (days: ClassLesson[], mark: SessionMark) =>
-    change(marked(draft, days, mark, saved ?? undefined));
+    apply({
+      kind: "mark",
+      occurrences: days.map((day) => day.occurrence),
+      mark,
+    });
   const close = () => {
     setPicked(new Set());
     setMenuFor(null);
@@ -245,11 +203,6 @@ export function LessonDatesDialog({
     onClose();
   };
   const classes = view?.classes ?? [];
-  const taken = new Set(classes.map((day) => day.date));
-  const savedStatus = new Map(
-    (saved?.classes ?? []).map((day) => [day.occurrence, day.status]),
-  );
-  const tooMany = view?.lessons != null && view.held > view.lessons;
   return (
     <Modal opened={opened} onClose={close} title={t("lessonDates.title")}>
       <p className="lessonDatesIntro">{t("lessonDates.intro")}</p>
@@ -260,9 +213,6 @@ export function LessonDatesDialog({
       ) : (
         <ul className="classDayChips">
           {classes.map((day) => {
-            const off = notHeld(day.status);
-            const edited = savedStatus.get(day.occurrence) !== day.status;
-            const current = markOf(day.status);
             return (
               <Popover
                 key={day.occurrence}
@@ -276,10 +226,10 @@ export function LessonDatesDialog({
                   <li
                     className={cx(
                       "classDayChip",
-                      off && "off",
+                      !day.meets && "off",
                       day.status === "exam" && "exam",
                       day.status === "added" && "added",
-                      edited && "edited",
+                      day.edited && "edited",
                       picked.has(day.occurrence) && "picked",
                     )}
                   >
@@ -314,10 +264,10 @@ export function LessonDatesDialog({
                             <Tag variant="outline" tone="accent">
                               {t("common.quiz")}
                             </Tag>
-                            {day.label && lessonName(day.label)}
+                            {lessonName(day)}
                           </>
                         ) : day.label ? (
-                          lessonName(day.label)
+                          lessonName(day)
                         ) : (
                           statusText(day)
                         )}
@@ -330,7 +280,9 @@ export function LessonDatesDialog({
                         aria-label={t("lessonDates.removeDate", {
                           date: dateDay(day.date, locale),
                         })}
-                        onClick={() => change(removed(draft, day))}
+                        onClick={() =>
+                          apply({ kind: "remove", occurrence: day.occurrence })
+                        }
                       >
                         <X size={12} aria-hidden />
                       </UiButton>
@@ -349,7 +301,7 @@ export function LessonDatesDialog({
                       }}
                     >
                       <span>
-                        {current === mark ? (
+                        {day.mark === mark ? (
                           <Check size={14} strokeWidth={1.75} aria-hidden />
                         ) : (
                           <span className="uiMenuGap" />
@@ -392,7 +344,7 @@ export function LessonDatesDialog({
           </UiButton>
         </div>
       )}
-      {tooMany && (
+      {view?.tooMany && (
         <p className="lessonDatesWarning" role="status">
           {t("lessonDates.tooMany", { held: view.held, lessons: view.lessons })}
         </p>
@@ -408,9 +360,9 @@ export function LessonDatesDialog({
         />
         <Button
           variant="subtle"
-          disabled={!date || taken.has(date)}
+          disabled={!date || view?.takenDates.includes(date)}
           onClick={() => {
-            change(added(draft, date));
+            apply({ kind: "add", date });
             setDate("");
           }}
         >
@@ -419,7 +371,7 @@ export function LessonDatesDialog({
         {view?.quickAdd && (
           <Button
             variant="subtle"
-            onClick={() => change(added(draft, view.quickAdd!))}
+            onClick={() => apply({ kind: "add", date: view.quickAdd! })}
           >
             {t("lessonDates.quickAdd", {
               date: dateDay(view.quickAdd, locale),
@@ -461,7 +413,7 @@ export function LessonDatesDialog({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={isEmptyDraft(draft)}
+          disabled={!view?.unsaved}
           onClick={() => {
             edits.saveDays(draft);
             close();
@@ -489,14 +441,13 @@ export function ClassDatePicker({
   edits: Edits;
   locale: string;
 }) {
-  const held = classes.filter((day) => takesPlace(day.status));
+  const held = classes.filter((day) => day.takesPlace);
   return (
     <Modal
       opened={lesson != null}
       onClose={onClose}
       title={
-        lesson &&
-        t("lessonDates.pickClass", { lesson: lessonName(lesson.label) })
+        lesson && t("lessonDates.pickClass", { lesson: lessonName(lesson) })
       }
     >
       {held.length === 0 ? (
@@ -512,7 +463,7 @@ export function ClassDatePicker({
                 className="lessonDatesPick"
                 onClick={() => {
                   if (!lesson) return;
-                  edits.set(item.occurrence, lesson.id, lesson.label);
+                  edits.set(item.occurrence, lesson.id, lesson);
                   onClose();
                 }}
               >
@@ -522,9 +473,7 @@ export function ClassDatePicker({
                     {item.startTime}–{item.endTime}
                   </small>
                 </span>
-                <span className="lessonDatesSource">
-                  {item.label ? lessonName(item.label) : ""}
-                </span>
+                <span className="lessonDatesSource">{lessonName(item)}</span>
               </UiButton>
             </li>
           ))}

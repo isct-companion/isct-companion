@@ -3542,6 +3542,47 @@ fn a_new_event_starts_on_its_day_periods_and_quarter() {
     assert_eq!(column.days, [2]);
     assert!(draft(json!({"kind":"newEventDraft","date":"2026-10-15","weekday":8})).is_err());
     assert!(draft(json!({"kind":"newEventDraft","date":"2026-10-15","periods":[13,14]})).is_err());
+
+    // The form saves what Core would save: the draft with a title can, and
+    // each missing piece is named, the first that applies.
+    let check = |title: &str, days: Value, start: &str, end: &str| {
+        let request: WorkspaceQuery = serde_json::from_value(json!({
+            "kind":"eventCheck","title":title,"days":days,"startTime":start,"endTime":end
+        }))
+        .unwrap();
+        match query(&data, &SchoolReads::fixture(&data), request).unwrap() {
+            WorkspaceQueryResult::EventCheck(check) => check.problem,
+            _ => panic!("eventCheck expected"),
+        }
+    };
+    let (start, end) = (today.start_time.as_str(), today.end_time.as_str());
+    assert_eq!(check("Club", json!(today.days), start, end), None);
+    assert_eq!(
+        check("  ", json!([4]), start, end),
+        Some(EventProblem::Title)
+    );
+    assert_eq!(
+        check("Club", json!([]), start, end),
+        Some(EventProblem::Days)
+    );
+    assert_eq!(
+        check("Club", json!([4]), end, start),
+        Some(EventProblem::Order)
+    );
+    assert_eq!(
+        check("Club", json!([4]), start, start),
+        Some(EventProblem::Order)
+    );
+    let request: WorkspaceQuery = serde_json::from_value(json!({
+        "kind":"eventCheck","title":"Club","days":[4],"startTime":start,"endTime":end,"color":"red"
+    }))
+    .unwrap();
+    assert!(matches!(
+        query(&data, &SchoolReads::fixture(&data), request).unwrap(),
+        WorkspaceQueryResult::EventCheck(EventCheck {
+            problem: Some(EventProblem::Color)
+        })
+    ));
 }
 
 /// Every class of the quarter that takes place is a lesson in order: a
@@ -3573,12 +3614,11 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
     );
     data["lmsCourses"] = json!([{"lmsId":9,"offeringId":"202610001","sections":sections}]);
     let now = DateTime::parse_from_rfc3339("2026-05-12T12:00:00+09:00").unwrap();
-    let read =
-        |data: &Value| {
-            course_content(data, &SchoolReads::fixture(data), "course", now)
-                .unwrap()
-                .unwrap()
-        };
+    let read = |data: &Value| {
+        course_content(data, &SchoolReads::fixture(data), "course", now)
+            .unwrap()
+            .unwrap()
+    };
     let lessons = |view: &CourseContent| -> Vec<(String, String, String)> {
         view.classes
             .iter()
@@ -3632,17 +3672,97 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
     // The editor's view counts the days that take place against the
     // course's lessons, and Quick add offers the first exam-week Monday:
     // the next day the course meets after its last class day.
-    let editor = crate::schedule::preview_class_days(
-        &data,
-        &SchoolReads::fixture(&data),
-        "course",
-        &Default::default(),
-        now,
-    )
-    .unwrap()
-    .unwrap();
+    let preview = |draft: &ClassDayDraft, edit: Option<ClassDayEdit>| {
+        crate::schedule::preview_class_days(
+            &data,
+            &SchoolReads::fixture(&data),
+            "course",
+            draft,
+            edit.as_ref(),
+            now,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let editor = preview(&Default::default(), None);
     assert_eq!((editor.held, editor.lessons), (6, Some(8)));
+    assert!(!editor.too_many);
     assert_eq!(editor.quick_add.as_deref(), Some("2026-06-01"));
+    assert!(editor.taken_dates.iter().any(|date| date == "2026-04-13"));
+    // Core says what each day is: a closed or cancelled day neither meets
+    // nor is a lesson, and both take the cancelled mark.
+    for index in [4, 6] {
+        let day = &editor.classes[index];
+        assert!(!day.meets && !day.takes_place && !day.edited);
+        assert_eq!(day.mark, SessionMark::Cancelled);
+    }
+    assert!(editor.classes[0].meets && editor.classes[0].takes_place);
+
+    // The editor's changes are Core's: a tap cancels a lesson day, and a tap
+    // back drops the change, so nothing is left to save.
+    let first = editor.classes[0].occurrence.clone();
+    let toggle = || {
+        Some(ClassDayEdit::Toggle {
+            occurrence: first.clone(),
+        })
+    };
+    let cancelled = preview(&Default::default(), toggle());
+    assert_eq!(cancelled.draft.marks.len(), 1);
+    assert_eq!(cancelled.classes[0].status, ClassStatus::Cancelled);
+    assert!(cancelled.classes[0].edited);
+    assert_eq!(cancelled.held, 5);
+    assert!(cancelled.unsaved && !editor.unsaved);
+    assert_eq!(
+        preview(&cancelled.draft, toggle()).draft,
+        ClassDayDraft::default()
+    );
+    // An exam meets without being a lesson.
+    let exam = preview(
+        &Default::default(),
+        Some(ClassDayEdit::Mark {
+            occurrences: vec![first.clone()],
+            mark: SessionMark::Exam,
+        }),
+    );
+    let day = &exam.classes[0];
+    assert!(day.meets && !day.takes_place);
+    assert_eq!(day.mark, SessionMark::Exam);
+    // Add takes a free day inside the quarters only; Remove takes an added
+    // day away again.
+    let add = |draft: &ClassDayDraft, date: &str| {
+        preview(
+            draft,
+            Some(ClassDayEdit::Add {
+                date: date.to_owned(),
+            }),
+        )
+        .draft
+    };
+    let added = add(&Default::default(), "2026-05-13");
+    assert_eq!(added.add, ["2026-05-13"]);
+    assert_eq!(
+        add(&Default::default(), "2026-04-13"),
+        ClassDayDraft::default()
+    );
+    assert_eq!(
+        add(&Default::default(), "2027-01-04"),
+        ClassDayDraft::default()
+    );
+    let with_added = preview(&added, None);
+    let new_day = with_added
+        .classes
+        .iter()
+        .find(|day| day.date == "2026-05-13")
+        .unwrap();
+    assert!(new_day.edited && new_day.takes_place);
+    let removed = preview(
+        &added,
+        Some(ClassDayEdit::Remove {
+            occurrence: new_day.occurrence.clone(),
+        }),
+    );
+    assert_eq!(removed.draft, ClassDayDraft::default());
+    assert!(!view.class_at_today);
     assert_eq!(view.class_at.as_deref(), Some("2026-05-25T08:50:00+09:00"));
     assert_eq!(view.current_section, Some(6));
     assert!(view.marks.is_empty());
@@ -3676,7 +3796,10 @@ fn lessons_count_on_from_the_quarter_start_and_from_each_anchor() {
     data["lmsCourses"][0]["sections"][0]["bodyHtml"] = json!("");
     let view = read(&data);
     assert_eq!(view.classes[3].label.as_deref(), Some("8"));
+    // A bare number is the course's own lesson count, which shells word.
+    assert_eq!(view.classes[3].label_number, Some(8));
     assert!(view.classes[5].section_id.is_none() && view.classes[5].source.is_none());
+    assert_eq!(view.classes[5].label_number, None);
     assert_eq!(view.current_section, Some(8));
 
     // A class date the person added is a lesson in its order (no table or

@@ -269,6 +269,32 @@ fn corrected_session_override(
     Ok(Some(Value::Object(row)))
 }
 
+/// Whether the form's values differ from the date, times and room the exam
+/// shows. Saving unchanged values is not nothing: it settles a conflict with
+/// the published timetable as the person's own, so a form saved for another
+/// reason (its course link) leaves them alone (`EditExam.if_changed`).
+pub(crate) fn correction_changes_exam(
+    workspace: &Value,
+    school: &SchoolReads,
+    key: &str,
+    correction: &ExamCorrection,
+) -> bool {
+    let Some(shown) = exam_terms(workspace, school)
+        .iter()
+        .flat_map(|term| exam_views(workspace, school, term))
+        .find(|view| view.key == key)
+    else {
+        return true;
+    };
+    let differs = |form: &Option<String>, shown: Option<&str>| {
+        filled(form.clone()) != filled(shown.map(str::to_owned))
+    };
+    differs(&correction.date, Some(&shown.date))
+        || differs(&correction.start_time, shown.start_time.as_deref())
+        || differs(&correction.end_time, shown.end_time.as_deref())
+        || differs(&correction.room, Some(&shown.room))
+}
+
 fn filled(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_owned())
