@@ -88,10 +88,11 @@ pub(crate) fn scene() -> Result<&'static Scene, String> {
         .map_err(Clone::clone)
 }
 
-/// Hosts the demo's HTTP clients may resolve: public Isct-Data, and GitHub's
-/// raw files, where the announcements and release notes are read for now.
-const PUBLIC_HOSTS: [&str; 2] = [
+/// Hosts the demo's HTTP clients may resolve: public Isct-Data, the
+/// announcements, and GitHub's raw files, where release notes are read.
+const PUBLIC_HOSTS: [&str; 3] = [
     crate::net::Host::IsctData.name(),
+    crate::announcements::HOST,
     "raw.githubusercontent.com",
 ];
 
