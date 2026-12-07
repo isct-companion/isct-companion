@@ -464,7 +464,6 @@ describe("the LMS view in the reader", () => {
       notice: null,
       access: null,
       signIn: false,
-      outside: false,
       otp: null,
     };
     let snapshot: Record<string, unknown> = page;
