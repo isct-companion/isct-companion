@@ -34,8 +34,6 @@ pub(crate) enum Dataset {
     LmsHistory,
     /// One approved 教務Web page. Key: page kind (`gpa`, `grades`, …).
     KyomuPage,
-    /// 教務Web course search for one department. Key: `{year}/{prefix}`.
-    CatalogOfficial,
     /// One Isct-Data file. Key: `{kind}/{year}`.
     Reference,
     /// The in-app announcements file Isct-Data serves outside its index.
@@ -44,14 +42,13 @@ pub(crate) enum Dataset {
 }
 
 impl Dataset {
-    pub(crate) const ALL: [Dataset; 9] = [
+    pub(crate) const ALL: [Dataset; 8] = [
         Self::LmsEnrolment,
         Self::LmsDeadlines,
         Self::LmsCourse,
         Self::LmsAssign,
         Self::LmsHistory,
         Self::KyomuPage,
-        Self::CatalogOfficial,
         Self::Reference,
         Self::Announcements,
     ];
@@ -64,7 +61,6 @@ impl Dataset {
             Self::LmsAssign => "lms.assign",
             Self::LmsHistory => "lms.history",
             Self::KyomuPage => "kyomu.page",
-            Self::CatalogOfficial => "catalog.official",
             Self::Reference => "reference",
             Self::Announcements => "announcements",
         }
@@ -104,7 +100,7 @@ pub(crate) fn ttl(key: &Key, term: Term) -> Option<Duration> {
         (Dataset::LmsCourse | Dataset::LmsAssign, Term::Past) => 30 * DAY,
         (Dataset::LmsHistory, _) => DAY,
         (Dataset::KyomuPage, _) if key.key == "profile" => 30 * DAY,
-        (Dataset::KyomuPage | Dataset::CatalogOfficial, _) => 7 * DAY,
+        (Dataset::KyomuPage, _) => 7 * DAY,
         (Dataset::Reference, _) => DAY,
         // Checked while the app is in the foreground only
         // (`plan::planner::automatic_keys`).
@@ -459,7 +455,11 @@ fn stored_marks(connection: &Connection, key: &Key) -> Result<Vec<DateTime<Utc>>
 
 /// Makes `key` due at `at`, beside any marks it already has: like `ZADD`,
 /// the set keeps every distinct time until a read answers it.
-pub(crate) fn mark_due(connection: &Connection, key: &Key, at: DateTime<Utc>) -> Result<(), DataError> {
+pub(crate) fn mark_due(
+    connection: &Connection,
+    key: &Key,
+    at: DateTime<Utc>,
+) -> Result<(), DataError> {
     let mut marks = stored_marks(connection, key)?;
     if !marks.contains(&at) {
         marks.push(at);

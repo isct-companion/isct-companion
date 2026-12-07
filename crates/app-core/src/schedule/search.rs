@@ -39,13 +39,8 @@ fn course_code_parts(code: &str) -> Option<regex::Captures<'_>> {
         .captures(code)
 }
 
-/// The ScienceTokyoExam subject codes to look a local course up by. A
-/// syllabus code written `PRIMARY(ALIAS)` names its primary code outside the
-/// brackets, and the site files the subject under that code, so the alias is
-/// never looked up: it may be another, older subject's own code. A lone code
-/// that another source of this course names as its alias is dropped for the
-/// same reason. A lone code of unknown standing stays; the site answers an
-/// alias with `course.not_found` and the lookup falls back to search.
+/// In `PRIMARY(ALIAS)`, the alias may be a different historical subject's
+/// own code. Exclude it even if another local source lists it on its own.
 pub(crate) fn subject_codes(
     workspace: &Value,
     school: &SchoolReads,
@@ -173,17 +168,28 @@ pub(super) fn lecture_search(
             }
         }
     }
+    let assignment_courses = match term {
+        Some(term) => super::term_courses(workspace, term),
+        None => array(workspace, "courses")
+            .iter()
+            .filter(|row| visible(row))
+            .collect(),
+    };
+    let assignment_courses: std::collections::HashMap<_, _> = assignment_courses
+        .into_iter()
+        .filter_map(|row| Some((text(row, "id")?, row)))
+        .collect();
     for assignment in array(workspace, "assignments")
         .iter()
         .filter(|row| visible(row))
     {
-        let Some(course) = courses
-            .iter()
-            .find(|course| text(course, "id") == text(assignment, "courseId"))
-        else {
+        let course = text(assignment, "courseId").and_then(|id| assignment_courses.get(id));
+        if term.is_some() && course.is_none() {
             continue;
-        };
-        let mut fields = course_fields(workspace, school, course);
+        }
+        let mut fields = course
+            .map(|course| course_fields(workspace, school, course))
+            .unwrap_or_default();
         fields.push(assignment["title"].clone());
         if matches(&fields, query) {
             if let Some(id) = text(assignment, "id") {

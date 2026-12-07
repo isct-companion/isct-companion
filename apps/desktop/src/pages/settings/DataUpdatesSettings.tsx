@@ -5,6 +5,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
 import { runsFor } from "../../platform/sync";
+import { labelText } from "../../lib/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
 import { UiButton, UiInput } from "../../components/ui";
@@ -19,10 +20,7 @@ import {
   REFERENCE_KINDS,
 } from "../../generated/persistence";
 import type { Platform } from "../../platform/capabilities";
-import {
-  subscriptionRow,
-  useSubscriptionViews,
-} from "./subscription-status";
+import { subscriptionRow, useSubscriptionViews } from "./subscription-status";
 
 type Update = (f: (d: Workspace) => Workspace) => void;
 
@@ -66,10 +64,12 @@ export function DataUpdatesSettings({
   const editable = platform === "native-desktop";
   // Core's planner decides whether the check runs now or waits for Wi-Fi.
   const busy = runsFor(sync, ["reference"]).some((run) => !run.held);
-  const waitingForWifi =
-    sync.sources.find((source) => source.source === "references")?.held
-      ?.kind === "cellular";
-  const lastChecked = data.settings.subscriptionRefresh.lastCheckedAt;
+  const references = sync.sources.find(
+    (source) => source.source === "references",
+  );
+  const waitingForWifi = references?.held?.kind === "cellular";
+  // When the reference data was last read in full (Core's freshness).
+  const lastChecked = references?.lastUpdated;
   const checkNow = () => refresh({ kind: "references" });
   return (
     <>
@@ -123,7 +123,7 @@ export function DataUpdatesSettings({
               : state.state === "no-year"
                 ? t("settings.dataUpdates.setTheYearYouStarted")
                 : state.state === "error"
-                  ? state.message
+                  ? labelText(state.reason)
                   : state.state === "current"
                     ? `${definition.follows === "admission" ? t("settings.dataUpdates.yearEntry", { year }) : t("timetable.academicYear", { year })} · ${t("syncStatus.updatedDate", { date: formatDay(state.fetchedAt, locale) })}`
                     : `${definition.follows === "admission" ? t("settings.dataUpdates.yearEntry", { year }) : t("timetable.academicYear", { year })} · ${t("settings.dataUpdates.waitingForTheNextCheck")}`;
@@ -138,7 +138,6 @@ export function DataUpdatesSettings({
                       kind: "setSubscription",
                       subscriptionKind: kind,
                       enabled,
-                      resetRemote: false,
                     })
                     .catch(appNotify.error)
                 }
@@ -182,6 +181,8 @@ export function DataUpdatesSettings({
 /** Developer option: where each dataset reads its index from. */
 export function DataSourceUrls({ data }: { data: Workspace }) {
   const [urls, setUrls] = useState<Record<string, string>>({});
+  // Where each file was last read from is Core's freshness of its key.
+  const views = useSubscriptionViews().value;
   return (
     <>
       {REFERENCE_KINDS.map((kind) => {
@@ -210,14 +211,13 @@ export function DataSourceUrls({ data }: { data: Workspace }) {
                       kind: "setSubscription",
                       subscriptionKind: kind,
                       url,
-                      resetRemote: true,
                     })
                     .catch(appNotify.error);
                 }}
               />
-              {row?.dataUrl && (
-                <a href={row.dataUrl} target="_blank" rel="noreferrer">
-                  {row.dataUrl}
+              {views?.[kind]?.dataUrl && (
+                <a href={views[kind].dataUrl} target="_blank" rel="noreferrer">
+                  {views[kind].dataUrl}
                 </a>
               )}
             </label>

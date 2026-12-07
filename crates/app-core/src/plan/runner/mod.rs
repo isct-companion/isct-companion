@@ -7,9 +7,7 @@
 //! an LMS worker keeps its transport open across keys; a one-off read
 //! queued for the lane takes the next free slot first.
 mod lease;
-mod waits;
 mod wake;
-pub use waits::DeadlineSubscription;
 
 use lease::{Gate, LeaseControl, LeaseWriter};
 pub(crate) use lease::{Gated, KeyEnd, Lease};
@@ -54,8 +52,6 @@ use tokio_util::sync::CancellationToken;
 /// over it fails as `timeout`; a reset waits at most this long for commits
 /// in progress.
 pub(crate) const KEY_DEADLINE: Duration = Duration::from_secs(3 * 60);
-/// A whole-department 教務 search is one GET and one 3 MB postback.
-const BULK_DEADLINE: Duration = Duration::from_secs(6 * 60);
 /// A second press of a refresh button within this time joins the first.
 const MANUAL_JOIN: Duration = Duration::from_secs(30);
 /// How long an opened page or a refresh press keeps its keys wanted while
@@ -63,14 +59,6 @@ const MANUAL_JOIN: Duration = Duration::from_secs(30);
 const INTENT_LIFETIME: Duration = Duration::from_secs(10 * 60);
 /// A failed run without a retry time stays visible this long.
 const FAILURE_SHOWN: Duration = Duration::from_secs(30 * 60);
-
-fn deadline(dataset: Dataset) -> Duration {
-    if dataset == Dataset::CatalogOfficial {
-        BULK_DEADLINE
-    } else {
-        KEY_DEADLINE
-    }
-}
 
 fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -234,11 +222,7 @@ struct State {
     background_next: Option<DateTime<Utc>>,
     announcement_boundary: Option<DateTime<Utc>>,
     duties: Vec<Slot>,
-    foreground_waits: waits::Waits,
-    operations: waits::Waits,
-    business_at: Option<DateTime<Utc>>,
-    business_background: Vec<BackgroundRequest>,
-    business_fired: Option<DateTime<Utc>>,
+    last_deadline_wake: Option<DateTime<Utc>>,
     /// One-off reads waiting for a slot of their lane.
     reads: VecDeque<Pending>,
     /// Every queued or running one-off read, by key, with its answer.
@@ -258,7 +242,6 @@ struct Shared {
     state: Mutex<State>,
     gate: Arc<Gate>,
     wake: Notify,
-    waits_changed: Notify,
     tasks: RuntimeTasks,
     runtime: OnceLock<tokio::runtime::Handle>,
     driving: AtomicBool,
@@ -407,11 +390,7 @@ impl PlanEngine {
                 background_next: None,
                 announcement_boundary: None,
                 duties: Vec::new(),
-                foreground_waits: Default::default(),
-                operations: Default::default(),
-                business_at: None,
-                business_background: Vec::new(),
-                business_fired: None,
+                last_deadline_wake: None,
                 reads: VecDeque::new(),
                 answers: HashMap::new(),
                 running: HashMap::new(),
@@ -420,7 +399,6 @@ impl PlanEngine {
             }),
             gate: Arc::new(Gate::default()),
             wake: Notify::new(),
-            waits_changed: Notify::new(),
             tasks: RuntimeTasks::default(),
             runtime: OnceLock::new(),
             driving: AtomicBool::new(false),
@@ -892,7 +870,7 @@ impl PlanEngine {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, target_os = "ios", target_os = "android"))]
     /// Whether the shell last reported its app in front and running.
     pub(crate) fn in_front(&self) -> bool {
         let state = guard(&self.0.state);
@@ -979,8 +957,6 @@ impl PlanEngine {
         {
             let mut state = guard(&self.0.state);
             state.stopped = true;
-            state.foreground_waits.clear();
-            state.operations.clear();
             for lease in state.leases.values() {
                 lease.cancel.cancel();
             }
@@ -999,10 +975,6 @@ impl PlanEngine {
     async fn drive(self) {
         loop {
             tokio::select! {
-                _ = self.0.waits_changed.notified() => {
-                    self.publish_wake();
-                    continue;
-                }
                 _ = self.0.wake.notified() => {}
                 _ = self.0.tasks.closed() => break,
             }
@@ -1339,7 +1311,7 @@ impl PlanEngine {
             None => uuid::Uuid::new_v4().to_string(),
         };
         let cancel = CancellationToken::new();
-        let deadline = tokio::time::Instant::now() + deadline(candidate.key.dataset);
+        let deadline = tokio::time::Instant::now() + KEY_DEADLINE;
         let control = Arc::new(LeaseControl::new(deadline, self.hints()));
         state.leases.insert(
             candidate.key.clone(),
@@ -1472,10 +1444,6 @@ impl PlanEngine {
                 Some(readers) => {
                     school::read_kyomu_page(&readers, self.0.events.get(), lease).await
                 }
-                None => unattached(),
-            },
-            Dataset::CatalogOfficial => match self.school() {
-                Some(readers) => crate::catalog::read_official(&readers.sessions, lease).await,
                 None => unattached(),
             },
             Dataset::Reference => {
@@ -2020,14 +1988,9 @@ fn load_inputs(
         .pointer("/settings/subscriptionRefresh/allowCellular")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let english =
-        crate::locale::ContentLanguage::of(&workspace) == crate::locale::ContentLanguage::En;
-    let year = crate::reference_refresh::academic_year(&workspace)
-        .and_then(|year| u16::try_from(year).ok());
     let science_configured = auth.configured(SchoolAuthProfile::Science);
     let tokyo_configured = auth.configured(SchoolAuthProfile::TokyoTech);
     let followed = crate::reference_refresh::followed(&workspace);
-    let own_prefix = own_department_prefix(&workspace);
     store.write(None, |transaction| {
         let states = sync_state::list(transaction, None)?
             .into_iter()
@@ -2062,19 +2025,9 @@ fn load_inputs(
             science_configured,
             tokyo_configured,
             allow_cellular,
-            year,
-            english,
             references,
-            own_prefix,
         })
     })
-}
-
-/// The catalog code prefix of the department the person chose in Settings
-/// (`settings.departmentId`).
-fn own_department_prefix(workspace: &Value) -> Option<String> {
-    let id = workspace.pointer("/settings/departmentId")?.as_str()?;
-    planner::department_prefix(id).map(str::to_owned)
 }
 
 /// Drives the engine by hand: no driver task runs, so nothing reads the

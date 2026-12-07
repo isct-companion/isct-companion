@@ -124,17 +124,9 @@ fn bursts_are_delivered_once_per_window_and_source() {
     let window = Duration::from_millis(400);
     let delivered = Arc::new(Mutex::new(Vec::new()));
     let sink = delivered.clone();
-    let trailing = Arc::new(Mutex::new(None));
-    let scheduled = trailing.clone();
-    let coalescer = Coalescer::new(
-        window,
-        move |_, action| {
-            *scheduled.lock().unwrap() = Some(action);
-        },
-        move |source, changes| {
-            sink.lock().unwrap().push((source, changes));
-        },
-    );
+    let coalescer = Coalescer::new(window, move |source, changes| {
+        sink.lock().unwrap().push((source, changes));
+    });
     let taken = || std::mem::take(&mut *delivered.lock().unwrap());
     use WorkspaceChangeSource::{ReferencePull, SchoolPull};
 
@@ -146,8 +138,7 @@ fn bursts_are_delivered_once_per_window_and_source() {
     coalescer.push(SchoolPull, [Courses, Freshness].into());
     assert!(taken().is_empty(), "held until the window ends");
 
-    let fire = trailing.lock().unwrap().take().unwrap();
-    fire();
+    std::thread::sleep(window * 2);
     assert_eq!(
         taken(),
         [
@@ -157,7 +148,7 @@ fn bursts_are_delivered_once_per_window_and_source() {
     );
 
     // The trailing delivery opened a window; once it passes quietly, the
-    // next change is not held.
+    // trailing thread has ended and the next change is not held.
     std::thread::sleep(window * 2);
     assert!(taken().is_empty());
     coalescer.push(SchoolPull, [Exams].into());

@@ -54,7 +54,7 @@ fn fixture(name: &str) -> Fixture {
 const KEYS: [(Dataset, &str); 4] = [
     (Dataset::LmsCourse, "7"),
     (Dataset::KyomuPage, "grades"),
-    (Dataset::CatalogOfficial, "2026/LAS"),
+    (Dataset::Reference, "courses/2026"),
     (Dataset::Reference, "calendar/2026"),
 ];
 
@@ -159,8 +159,7 @@ fn seed(fixture: &Fixture) {
         .put_user_record(
             "subscriptions",
             json!({"id":"subscription:public:calendar","kind":"calendar","enabled":false,
-                   "url":"https://example.test/index.json","fetchedAt":"2026-10-01T00:00:00Z",
-                   "dataUrl":"https://example.test/calendar-2026.json","year":2026}),
+                   "url":"https://example.test/index.json"}),
         )
         .unwrap();
     fixture
@@ -232,7 +231,11 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
     seed(&fixture);
     let core = &fixture.core;
     let store = &core.store;
-    let preferences = setting(store, "userPreferences");
+    store
+        .put_workspace_setting("preference.theme", serde_json::json!("moss"))
+        .unwrap();
+    let preferences = setting(store, "preference.theme");
+    assert!(preferences.is_some());
     let scope = ResetScope::SchoolCaches {
         sign_out_web: false,
         delete_downloads: false,
@@ -280,10 +283,7 @@ async fn school_cache_reset_keeps_user_data_and_leaves_every_key_missing() {
     let subscription: Value = store.user_rows("subscriptions").unwrap().remove(0);
     assert_eq!(subscription["enabled"], false);
     assert_eq!(subscription["url"], "https://example.test/index.json");
-    for field in ["fetchedAt", "dataUrl", "year"] {
-        assert!(subscription.get(field).is_none(), "{field}");
-    }
-    assert_eq!(setting(store, "userPreferences"), preferences);
+    assert_eq!(setting(store, "preference.theme"), preferences);
     assert!(fixture
         .auth
         .load(SchoolAuthProfile::TokyoTech)
@@ -418,7 +418,7 @@ async fn full_reset_returns_to_first_launch() {
     }
     assert!(setting(&core.store, "deviceId").is_some());
     assert_ne!(setting(&core.store, "deviceId"), device_id);
-    assert!(setting(&core.store, "userPreferences").is_some());
+    assert!(setting(&core.store, "devicePreferences").is_some());
     assert_eq!(setting(&core.store, "kyomuSearchOptions:2026"), None);
     assert!(fixture
         .auth

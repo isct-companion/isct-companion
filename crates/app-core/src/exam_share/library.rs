@@ -1,10 +1,9 @@
 use super::cache::{
     cache_file, downloads, erase, file_path, local, save_metadata, Cached, TempFile,
 };
-use super::remote::{has_class, present_all, RemoteDocument, RemoteSubject, SubjectRecords};
+use super::remote::{present_all, RemoteDocument, RemoteSubject};
 use super::*;
 use crate::locale::ContentLanguage;
-use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,38 +12,6 @@ struct RemoteExam {
     document: RemoteDocument,
     storage_path: String,
     updated_at: u64,
-}
-
-fn present_subject(
-    records: SubjectRecords,
-    class_id: Option<u32>,
-    language: ContentLanguage,
-) -> Result<ExamSubjectPage, ExamError> {
-    let web_url = url::Url::parse_with_params(
-        &client::site_page("search"),
-        [("course", &records.subject.code)],
-    )
-    .map_err(|_| ExamError::Response)?;
-    Ok(records.present(class_id, language, web_url.into()))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SubjectDetails {
-    #[serde(flatten)]
-    page: SubjectRecords,
-    current_teachers: Vec<ExamTeacher>,
-    past_teachers: Vec<ExamTeacher>,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum SubjectResponse {
-    Page(SubjectDetails),
-    Moved {
-        #[serde(rename = "movedTo")]
-        moved_to: Value,
-    },
 }
 
 #[derive(Deserialize)]
@@ -96,40 +63,6 @@ struct OneExam {
     exam: Option<RemoteExam>,
 }
 #[derive(Deserialize)]
-struct Subjects {
-    subjects: Vec<SubjectHit>,
-}
-
-#[derive(Deserialize)]
-struct SubjectHit {
-    #[serde(flatten)]
-    subject: RemoteSubject,
-    rows: Vec<ExamClass>,
-}
-
-struct SubjectCandidate {
-    subject: RemoteSubject,
-    class_matches: bool,
-    page: Option<SubjectRecords>,
-}
-
-fn course_candidates(candidates: BTreeMap<String, SubjectCandidate>) -> Vec<SubjectCandidate> {
-    let class_matches = candidates.values().any(|candidate| candidate.class_matches);
-    let direct_matches = candidates
-        .values()
-        .any(|candidate| candidate.page.is_some());
-    candidates
-        .into_values()
-        .filter(|candidate| {
-            if class_matches {
-                candidate.class_matches
-            } else {
-                !direct_matches || candidate.page.is_some()
-            }
-        })
-        .collect()
-}
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Saved {
     exam_ids: Vec<String>,
@@ -145,148 +78,6 @@ struct ReadUrl {
 }
 
 impl ExamShare {
-    async fn subject_details(
-        &self,
-        session: &mut Session,
-        code: &str,
-    ) -> Result<SubjectDetails, ExamError> {
-        let response: SubjectResponse = self
-            .call(
-                session,
-                self.service(Method::GET, &["subjects", code, "view"])?,
-            )
-            .await?;
-        match response {
-            SubjectResponse::Page(details) => Ok(details),
-            SubjectResponse::Moved {
-                moved_to: Value::String(code),
-            } => {
-                self.call(
-                    session,
-                    self.service(Method::GET, &["subjects", &code, "view"])?,
-                )
-                .await
-            }
-            SubjectResponse::Moved {
-                moved_to: Value::Null,
-            } => Err(ExamError::NotFound),
-            SubjectResponse::Moved { .. } => Err(ExamError::Response),
-        }
-    }
-
-    async fn search_subjects(
-        &self,
-        session: &mut Session,
-        query: &str,
-        limit: &str,
-    ) -> Result<Vec<SubjectHit>, ExamError> {
-        let answer: Subjects = self
-            .call(
-                session,
-                self.service(Method::GET, &["subjects", "search"])?
-                    .query(&[("q", query), ("limit", limit)]),
-            )
-            .await?;
-        Ok(answer.subjects)
-    }
-
-    pub(super) async fn resolve_subjects(
-        &self,
-        session: &mut Session,
-        codes: Vec<String>,
-        class_id: Option<u32>,
-        language: ContentLanguage,
-    ) -> Result<ExamAnswer, ExamError> {
-        let mut candidates = BTreeMap::new();
-        for code in codes {
-            match self.subject_details(session, &code).await {
-                Ok(found) => {
-                    let page = found.page;
-                    candidates.insert(
-                        page.subject.code.clone(),
-                        SubjectCandidate {
-                            subject: page.subject.clone(),
-                            class_matches: has_class(&page.rows, class_id),
-                            page: Some(page),
-                        },
-                    );
-                }
-                // The production contract points clients to search on this
-                // specific 404. Its ordering does not establish identity.
-                Err(ExamError::SubjectNotFound) => {
-                    for hit in self.search_subjects(session, &code, "50").await? {
-                        let matches = has_class(&hit.rows, class_id);
-                        candidates
-                            .entry(hit.subject.code.clone())
-                            .and_modify(|candidate| candidate.class_matches |= matches)
-                            .or_insert(SubjectCandidate {
-                                subject: hit.subject,
-                                page: None,
-                                class_matches: matches,
-                            });
-                    }
-                }
-                Err(ExamError::NotFound) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        let mut candidates = course_candidates(candidates);
-        if candidates.len() == 1 {
-            let candidate = candidates.pop().ok_or(ExamError::Response)?;
-            let page = match candidate.page {
-                Some(page) => page,
-                None => {
-                    self.subject_details(session, &candidate.subject.code)
-                        .await?
-                        .page
-                }
-            };
-            return present_subject(page, class_id, language).map(ExamAnswer::Subject);
-        }
-        Ok(ExamAnswer::Subjects(
-            candidates
-                .into_iter()
-                .map(|choice| choice.subject.present(language))
-                .collect(),
-        ))
-    }
-
-    pub(super) async fn search(
-        &self,
-        session: &mut Session,
-        query: &str,
-        language: ContentLanguage,
-    ) -> Result<Vec<ExamSubject>, ExamError> {
-        let query = query.trim();
-        if query.is_empty() {
-            return Ok(vec![]);
-        }
-        let matches = self.search_subjects(session, query, "20").await?;
-        Ok(matches
-            .into_iter()
-            .map(|hit| hit.subject.present(language))
-            .collect())
-    }
-
-    async fn upload_subject(
-        &self,
-        session: &mut Session,
-        code: &str,
-        language: ContentLanguage,
-    ) -> Result<ExamUploadSubject, ExamError> {
-        let details = self.subject_details(session, code).await?;
-        Ok(ExamUploadSubject {
-            removable: false,
-            subject: details.page.subject.present(language),
-            teachers: form::distinct_teachers(
-                details
-                    .current_teachers
-                    .iter()
-                    .chain(&details.past_teachers),
-            ),
-        })
-    }
-
     pub(super) async fn upload_form(
         &self,
         session: &mut Session,

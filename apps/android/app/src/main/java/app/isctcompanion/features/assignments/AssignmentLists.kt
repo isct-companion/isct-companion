@@ -8,29 +8,20 @@ import app.isctcompanion.core.SyncView
 import app.isctcompanion.design.t
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import app.isctcompanion.design.EmptyState
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -44,10 +35,10 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,9 +55,7 @@ import app.isctcompanion.core.DeadlineGroups
 import app.isctcompanion.core.DeadlineItem
 import app.isctcompanion.design.DeadlineLink
 import app.isctcompanion.design.DeadlineRow
-import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
-import app.isctcompanion.design.PageSubtitle
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
@@ -75,7 +64,7 @@ import app.isctcompanion.shared.rememberMinute
 import java.time.Instant
 import kotlinx.coroutines.launch
 
-/** 今日's 課題: what is left to do this quarter, in the groups of Core's task
+/** 今日's 課題: what is left to do across quarters, in the groups of Core's task
  * timeline (`AssignmentBoard.today`), as items of 今日's list. Swipe right
  * pins, swipe left hides; every assignment, submitted and hidden included,
  * sits behind すべて. */
@@ -92,35 +81,35 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
                 Text(t("common.assignments"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Theme.colors.ink)
             }
             Text(
-                t("assignments.quarterUnsubmittedOnly", "quarter" to Format.quarter(board.term)),
+                t("assignments.unsubmittedOnly"),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
-                modifier = Modifier.weight(1f).padding(bottom = 3.dp),
+                modifier = Modifier.weight(1f).padding(bottom = Theme.space2),
             )
             TextButton(onClick = openRecord) { Text(t("assignments.seeAll")) }
         }
     }
     val today = board.today
-    if (!today.isEmpty()) {
+    if (!today.isOpenEmpty()) {
         item(key = "assignments-tip") {
             GuideTip("assignment-swipe", "guide.pinOrHide", "guide.swipeRightToPinAn", Modifier.padding(top = Theme.space4))
         }
     }
-    group(t("common.pinned"), today.pinned, now)
-    group(t("common.thisWeek"), today.dueThisWeek, now)
-    group(t("assignments.nextWeekAndLater"), today.later, now)
-    group(t("common.overdue"), today.pastRecent, now)
-    if (today.isEmpty()) {
+    assignmentGroup(t("common.pinned"), today.pinned, now)
+    assignmentGroup(t("common.thisWeek"), today.dueThisWeek, now)
+    assignmentGroup(t("assignments.nextWeekAndLater"), today.later, now)
+    assignmentGroup(t("common.overdue"), today.pastRecent, now)
+    if (today.isOpenEmpty()) {
         item(key = "assignments-empty") {
             EmptyState(Icons.Rounded.CheckCircle, t("assignments.noUnsubmittedAssignments"))
         }
     }
 }
 
-private fun DeadlineGroups.isEmpty() =
+internal fun DeadlineGroups.isOpenEmpty() =
     pinned.isEmpty() && dueThisWeek.isEmpty() && later.isEmpty() && undated.isEmpty() && pastRecent.isEmpty()
 
 /** One titled card of rows; open rows pin and hide by swiping. */
-private fun LazyListScope.group(
+internal fun LazyListScope.assignmentGroup(
     title: String,
     items: List<DeadlineItem>,
     now: Instant,
@@ -142,11 +131,6 @@ private fun LazyListScope.group(
             }
         }
     }
-}
-
-@Composable
-private fun GroupCard(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Theme.radiusSurface)).background(Theme.colors.surface)) { content() }
 }
 
 /** Swipe right: pin (or unpin); swipe left: hide. The row always slides back;
@@ -250,51 +234,6 @@ fun AssignmentListScreen() {
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
             todayAssignments(model.board, now, titled = false, openRecord = navigator::openRecord)
-        }
-    }
-}
-
-/** Every assignment of the quarter whatever its state (`AssignmentBoard.record`);
- * older past work stays folded, hidden work comes back from here. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun RecordScreen() {
-    val model = LocalModel.current
-    val navigator = LocalNavigator.current
-    val now = rememberMinute()
-    var unfolded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
-    val record = model.board?.record
-    TabPage(
-        t("common.allAssignments"),
-        navigationIcon = { BackButton { navigator.back() } },
-        onRefresh = { model.refreshFromSchool() },
-    ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
-            if (record != null) {
-                group(t("common.pinned"), record.pinned, now)
-                group(t("common.thisWeek"), record.dueThisWeek, now)
-                group(t("assignments.nextWeekAndLater"), record.later, now)
-                group(t("common.noDeadline"), record.undated, now)
-                group(t("common.past"), record.pastRecent, now)
-                if (record.pastEarlier.isNotEmpty()) {
-                    if (unfolded) {
-                        group(t("common.earlier"), record.pastEarlier, now)
-                    } else {
-                        item {
-                            Box(Modifier.padding(top = Theme.space6)) {
-                                GroupCard {
-                                    Text(
-                                        t("assignments.showCountEarlier", "count" to record.pastEarlier.size), color = Theme.colors.accent,
-                                        modifier = Modifier.fillMaxWidth().clickable { unfolded = true }.padding(horizontal = Theme.rowX, vertical = 16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                group(t("assignments.hidden"), record.hidden, now, restores = true)
-            }
         }
     }
 }

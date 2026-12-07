@@ -383,7 +383,9 @@ coded!(RuntimeError, |e| match e {
 });
 coded!(CloudSyncError, |e| match e {
     CloudSyncError::Storage(_) => C::Storage,
-    CloudSyncError::Compatibility(_) => C::CloudFormat,
+    CloudSyncError::Compatibility(_)
+    | CloudSyncError::NewerFormat(_)
+    | CloudSyncError::OlderFormat => C::CloudFormat,
     CloudSyncError::Transport(_) => C::Network,
     CloudSyncError::Conflict(_) => C::CloudConflict,
     CloudSyncError::Interrupted | CloudSyncError::Task(_) | CloudSyncError::StorageTask(_) =>
@@ -394,6 +396,8 @@ coded!(CloudSyncError, |e| match e {
 coded!(DocumentError, |e| match e {
     DocumentError::InvalidJson
     | DocumentError::InvalidFormat
+    | DocumentError::NewerFormat { .. }
+    | DocumentError::OlderFormat
     | DocumentError::RevisionExhausted => C::CloudFormat,
     DocumentError::Conflict => C::CloudConflict,
     DocumentError::ConflictExhausted => C::CloudConflictExhausted,

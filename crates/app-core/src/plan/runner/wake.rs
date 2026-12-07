@@ -15,11 +15,10 @@ impl PlanEngine {
         {
             let mut state = guard(&self.0.state);
             let now = crate::clock::now();
-            if state.business_at.is_none_or(|at| at > now) {
-                self.0.waits_changed.notify_one();
+            if self.0.directive.borrow().at.is_none_or(|at| at > now) {
                 return;
             }
-            state.business_fired = Some(now);
+            state.last_deadline_wake = Some(now);
             if state
                 .plan_next
                 .into_iter()
@@ -48,7 +47,8 @@ impl PlanEngine {
     pub(super) fn publish_directive(&self) {
         let now = crate::clock::now();
         let (plan, background_plan, waiting, duties, failures, announcement, fired) = {
-            let state = guard(&self.0.state);
+            let mut state = guard(&self.0.state);
+            state.last_deadline_wake = state.last_deadline_wake.filter(|fired| *fired <= now);
             let instant = Instant::now();
             // A failed run without a retry time leaves the snapshot then.
             let failures = state
@@ -86,7 +86,7 @@ impl PlanEngine {
                 duties,
                 failures,
                 announcement,
-                state.business_fired.filter(|fired| *fired <= now),
+                state.last_deadline_wake,
             )
         };
         // Work waiting only for a lane slot needs no timer (a read ending
@@ -141,43 +141,6 @@ impl PlanEngine {
             })
         })
         .collect::<Vec<_>>();
-        {
-            let mut state = guard(&self.0.state);
-            if state.business_fired.is_some_and(|last| last > now) {
-                state.business_fired = None;
-            }
-            state.business_at = at;
-            state.business_background = background;
-        }
-        self.publish_wake();
-    }
-
-    /// A display-only wake never reads duties, storage or the sync plan.
-    pub(super) fn publish_wake(&self) {
-        let now = crate::clock::now();
-        let mut due = Vec::new();
-        let (at, background) = {
-            let mut state = guard(&self.0.state);
-            let display = state.facts.foreground && !state.facts.suspended;
-            let screen = display
-                .then(|| state.foreground_waits.collect_due(now, &mut due))
-                .flatten();
-            let operation = (!state.facts.suspended)
-                .then(|| state.operations.collect_due(now, &mut due))
-                .flatten();
-            (
-                state
-                    .business_at
-                    .into_iter()
-                    .chain(screen)
-                    .chain(operation)
-                    .min(),
-                state.business_background.clone(),
-            )
-        };
-        for action in due {
-            action();
-        }
         let mut published = None;
         self.0.directive.send_if_modified(|current| {
             // Only a move of the deadline or of what is asked of the OS is

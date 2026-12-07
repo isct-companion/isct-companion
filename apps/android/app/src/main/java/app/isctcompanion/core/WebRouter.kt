@@ -138,16 +138,15 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
         preferences.edit().putString(FIRST_SITE, wireName(site)).apply()
     }
 
-    /** Back to the site's own start page (Core's `schoolStartUrl`), as tapping
-     * the tab or the site again does. */
+    /** Tapping the bottom Web tab again opens the site's start page. */
     fun goHome(site: SchoolSite) {
         tabSite = site
         open(site, target = runCatching { schoolStartUrl(site) }.getOrNull())
     }
 
-    /** Picks a site in the switcher; picking the shown one returns it home. */
+    /** Re-selecting the open site uses the same action as the page menu’s Reload. */
     fun choose(site: SchoolSite) {
-        if (site == tabSite && site in opened) goHome(site) else showTab(site)
+        if (site == tabSite && site in opened) reload(site) else showTab(site)
         setVisible(site)
     }
 

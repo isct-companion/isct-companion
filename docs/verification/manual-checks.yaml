@@ -1455,11 +1455,11 @@ checks:
           another site's view, means the rule table or the site mapping is
           wrong.
       - action: |
-          On Science Tokyo Portal, open Password Change, then click Science
-          Tokyo Portal in the site list again. Repeat on 教務Web and LMS.
+          Open an LMS course page. Click LMS in the site list again and
+          watch the page reload. Follow a link and use Back to return.
         reason: |
-          Choosing the site already shown must load its start page, not only
-          rewrite the address bar while the view stays on the old page.
+          The selected site acts as a browser tab. Re-selecting it uses
+          Reload, and Back follows the history of that tab.
       - action: |
           Go Back and Forward with the app's buttons across a page reached by
           a 教務Web postback (a 学期 or page switch on the 成績 list).
@@ -1536,8 +1536,8 @@ checks:
       Forward, the download list, the OS file manager, the file panel as a
       sheet on the app window, and the draft area's file list.
     expected: |
-      Every link opens in the site's own view, choosing the shown site again
-      loads its start page, Back and Forward move through
+      Each site opens in its own view. Re-selecting LMS reloads the course
+      page. Back and Forward move through
       the pages without the 教務Web error page or a resent form, and the OS
       reveals the saved file. On macOS the LMS draft area accepts Finder
       files, in the main view and in a popup, before and after switching
@@ -3015,39 +3015,26 @@ checks:
     title: Today and Lecture Desk list the assignments Core's task view groups
     persona: undergraduate-senior
     preconditions: |
-      The desktop app signed in to a real LMS account with open, missed,
-      submitted and graded assignments in the current quarter.
+      A desktop workspace synced with LMS, with assignments in two quarters,
+      including a recent missed deadline and a submitted assignment.
     steps:
       - action: |
-          On Today, pin an assignment due next month, and have one missed (due in
-          the last week, not submitted) plus one submitted or graded; read the
-          assignments section.
+          Read the assignment rows on Today, then open All assignments.
         reason: |
-          Pinned work leads, is listed once and counted as active; a last-week
-          miss is styled as missed with its count; submitted, graded and
-          other-quarter work never shows.
+          Check that past-due styling is distinguishable from the countdown of
+          upcoming work, and that a submitted row in the archive reads as submitted.
       - action: |
-          Click All assignments.
+          Expand older work, then choose one quarter in Lecture Desk.
         reason: |
-          Lecture Desk shows the quarter record with This week and Past deadline
-          counts; submitted rows say Submitted instead of a countdown; open work
-          counts down in two units; a miss shows its deadline as "ago"; work older
-          than two weeks folds behind "N earlier, back to the quarter start" and
-          expands on click.
-      - action: |
-          In Assignments mode read a row's subtitle, open Hidden assignments,
-          switch to a quarter without work and back.
-        reason: |
-          Rows show course · state; a hidden row names its course and restores;
-          an empty quarter says so; nothing errors on the switch.
-    observe: The assignments section on Today and the Lecture Desk assignment list.
+          Verify that the archive's selected scope and the course and state on
+          each row remain legible when switching between the two lists.
+    observe: The Today assignment rows and the full and quarter-specific archives in Lecture Desk.
     expected: |
-      Each group holds what the reasons above say, with no submitted or
-      other-quarter work on Today and no error on a quarter switch.
+      The selected scope is visible. Course, submission status and deadline
+      can be distinguished on the native desktop at the user's display scale.
     why_manual: |
-      A glance check of what the screen draws; Core's task view decides the
-      groups and is tested in Core, and the e2e suite no longer asserts drawn
-      rows.
+      Legibility and visual distinction at native display scale require the
+      desktop shell. Core and shell tests cover inclusion, routing and restoring hidden work.
     covers:
       - apps/desktop/src/pages/today/TodayAssignments.tsx
       - apps/desktop/src/pages/lectures/LectureAssignments.tsx
@@ -3450,8 +3437,8 @@ checks:
     title: A timetable course and a search result open the same planning panel
     persona: undergraduate-senior
     preconditions: |
-      A desktop build with this quarter's courses on the timetable, signed in
-      to TokyoTech so course search returns results.
+      A desktop build with this quarter's courses on the timetable and the
+      year's course catalog downloaded, so course search returns results.
     steps:
       - action: |
           On Timetable, click a course block, then click a course search
@@ -3492,7 +3479,7 @@ checks:
     persona: undergraduate-first-term
     preconditions: |
       A desktop build with a fresh workspace (or after clearing the school
-      cache), signed in to TokyoTech.
+      cache), online; no school account is needed.
     steps:
       - action: |
           Open the timetable and click into the course search before the
@@ -3511,8 +3498,8 @@ checks:
           Clear the field and watch the stored count in the finder header
           while the download is still running.
         reason: |
-          Core commits one department at a time and tells the finder each
-          year that changed. The count and the rows must grow in steps,
+          Core commits one Isct-Data course file at a time and tells the
+          finder each year that changed. The count and the rows must grow in steps,
           several times before the download ends; rows that appear only once
           it finishes mean the catalog-changed event does not reach the
           finder. The rows must not flicker or jump back to the top more than
@@ -3534,11 +3521,11 @@ checks:
       The course finder header and empty state, and the app log for network
       requests while typing.
     expected: |
-      The download notice, then results that fill in department by
-      department without retyping, and instant results offline.
+      The download notice, then results that fill in file by file without
+      retyping, and instant results offline.
     why_manual: |
-      The first-download timing needs a real empty cache and the real 教務Web
-      catalog. The switch on a catalog-changed event is covered in
+      The first-download timing needs a real empty cache and the real
+      Isct-Data course files. The switch on a catalog-changed event is covered in
       tests/e2e/planner.test.tsx, the event's per-year coalescing in
       Core's facade tests and the shown year's first-read priority in the
       sync planner tests; how a real download fills the list is a glance
@@ -3548,6 +3535,7 @@ checks:
       - apps/desktop/src/pages/courses/useFinder.ts
       - apps/desktop/src/pages/courses/CoursePlanningPage.tsx
       - crates/app-core/src/catalog.rs
+      - crates/app-core/src/reference_refresh.rs
       - crates/app-core/src/facade.rs
     verified: null
 
@@ -3716,7 +3704,7 @@ checks:
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src/features/lms/useLmsReader.ts
       - crates/app-core/src/net/kyomu.rs
-      - crates/adpt-isct/src/kyomu/search.rs
+      - crates/adpt-isct/src/urls.rs
     verified: null
 
   - id: NATIVE-DEVICE-FLOWS
@@ -4264,8 +4252,8 @@ checks:
           delivers the selected times even when the settings page and the
           application window are inactive, within a minute of each time.
       - action: |
-          Arrange one more reminder ten minutes out, put the Mac to sleep
-          for five minutes, wake it and wait.
+          Arrange one more reminder two minutes out, put the Mac to sleep
+          for three minutes, then wake it.
         reason: |
           The timer runs on a clock that stops during system sleep; the
           system's wake notification sets it again from the wall clock, so
@@ -4392,7 +4380,7 @@ checks:
       Headless tests exercise the parser, shared projections and UI paging only.
     covers:
       - crates/app-core/src/plan/school.rs
-      - crates/adpt-isct/src/kyomu/search.rs
+      - crates/app-core/src/subscriptions/courses.rs
       - crates/adpt-isct/src/kyomu/pages.rs
       - crates/app-core/src/net/kyomu.rs
       - crates/app-core/src/catalog.rs
@@ -5931,8 +5919,7 @@ checks:
     preconditions: |
       An Android build older than the latest published GitHub release, whose
       APK is attached to that release, signed with the release key; automatic
-      update checks on in 設定 › 情報 (the default), and no check in the last
-      12 hours (Core's schedule; a fresh install has none).
+      update checks on in 設定 › 情報 (the default). Start with the app closed.
     steps:
       - action: Open the app (or bring it to the front).
         reason: |
@@ -5985,8 +5972,7 @@ checks:
       A desktop build and an iPhone or iPad build older than the latest
       release (on iOS, the version the App Store lists in Japan); automatic
       update checks on (the default) and automatic updates off on the desktop;
-      no check in the last 12 hours on either (Core's schedule; a fresh
-      install has none).
+      no desktop check in the last 12 hours. Start with the iOS app closed.
     steps:
       - action: Open the desktop app.
         reason: |
@@ -6865,9 +6851,8 @@ checks:
           the title; follow another link and tap the ウェブ tab in the bottom
           bar.
         reason: |
-          Re-picking the shown site or the tab returns it to Core's start page
-          (schoolStartUrl), as on iOS. Staying on the inner page means the tap
-          only restores the last page.
+          Re-selecting the site in the title menu uses Reload. Tapping the
+          bottom Web tab again opens the site's start page, as on iOS.
       - action: |
           At the top of a page, pull down; then scroll down a long page and
           pull again.
@@ -6885,8 +6870,8 @@ checks:
     observe: The ウェブ tab, a pushed school page and 設定 › ウェブ on the device.
     expected: |
       The bars match the iOS layout, the size and first site survive a
-      relaunch and match in both places, a re-pick goes to the site's start
-      page, and a pull at the top reloads.
+      relaunch and match in both places. Re-selecting the site and pulling
+      at the top both use Reload. Re-selecting the bottom Web tab goes home.
     why_manual: |
       A person sees the page, its text size and the pull spinner at a glance
       in the real WebView; the start URLs are Core's and covered by its
@@ -7691,8 +7676,7 @@ checks:
           ENT.B101(LAS.F101)) and a timetable course stored under the alias, open
           過去問's course list.
         reason: |
-          It is listed once under the primary code; the Core test on a hand-built
-          LMS shortname was removed.
+          The two sources must identify one course under its primary code.
     observe: |
       The system Google page and the account and Downloads sections in 过去問.
     expected: |

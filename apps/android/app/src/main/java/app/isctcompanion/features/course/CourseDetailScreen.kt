@@ -72,7 +72,6 @@ import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SyncScope
 import app.isctcompanion.core.SyncView
 import app.isctcompanion.core.WebRouter
-import app.isctcompanion.core.text
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
@@ -88,7 +87,6 @@ import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import app.isctcompanion.features.map.RoomMapButton
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /** The course page as the desktop Lecture Desk lays it out: the course, then
  * its lessons (一般, 1, 2, 演習 1, …) one at a time, each with its own text (授業
@@ -112,8 +110,7 @@ fun CourseDetailScreen(courseId: String) {
     // reads ahead while it is on screen.
     val lmsCourseId = detail?.lmsCourseId
     LaunchedEffect(lmsCourseId) { lmsCourseId?.let { model.open(SyncView.Course(it)) } }
-    val course = model.records.courses[courseId] ?: JSONObject()
-    val title = course.text("title").orEmpty()
+    val title = detail?.title.orEmpty()
     TabPage(
         title,
         navigationIcon = {
@@ -130,7 +127,7 @@ fun CourseDetailScreen(courseId: String) {
             verticalArrangement = Arrangement.spacedBy(Theme.space7),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(Theme.space3)) {
-                PageSubtitle(subtitle(course))
+                PageSubtitle(subtitle(detail))
                 for (exam in detail?.exams.orEmpty()) {
                     Text(
                         examLine(exam), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
@@ -140,7 +137,7 @@ fun CourseDetailScreen(courseId: String) {
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
                 Links(detail, title, courseId)
-                RoomLinks(course)
+                RoomLinks(detail)
             }
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
@@ -268,7 +265,7 @@ private fun LessonPage(
         if (lesson.summaryHtml.isNotEmpty()) Surface { HtmlText(lesson.summaryHtml, courseId, originalHtml = lesson.originalSummaryHtml) }
         for (group in groups(lesson.items)) {
             val item = group.first()
-            if (group.size == 1 && item.bodyHtml != null) {
+            if (group.size == 1 && item.hasInlineContent) {
                 InlineItem(item, courseId)
             } else {
                 Card {
@@ -294,12 +291,14 @@ private fun LessonPage(
     }
 }
 
+private val LessonItem.hasInlineContent get() = bodyHtml != null || posts.isNotEmpty()
+
 /** Items in LMS order: text shown in place stands on its own; runs of files
  * and links share one card. */
 private fun groups(items: List<LessonItem>): List<List<LessonItem>> {
     val groups = mutableListOf<MutableList<LessonItem>>()
     for (item in items) {
-        if (groups.isEmpty() || item.bodyHtml != null || groups.last().last().bodyHtml != null) {
+        if (groups.isEmpty() || item.hasInlineContent || groups.last().last().hasInlineContent) {
             groups.add(mutableListOf(item))
         } else {
             groups.last().add(item)
@@ -321,6 +320,15 @@ private fun InlineItem(item: LessonItem, courseId: String) {
             else -> Unit
         }
         item.bodyHtml?.let { HtmlText(it, courseId, originalHtml = item.originalBodyHtml) }
+        for (post in item.posts) {
+            Text(post.title.ifEmpty { t("lms.announcement") }, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, color = Theme.colors.ink)
+            Format.date(post.postedAt)?.let { date ->
+                Text("${Format.shownDate(Format.tokyo(date).toLocalDate())} ${Format.time(date)}",
+                    style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+            }
+            HtmlText(post.body.preferred, courseId, originalHtml = post.body.original)
+        }
     }
 }
 
@@ -333,19 +341,15 @@ private fun Surface(content: @Composable () -> Unit) {
 }
 
 /** `CSC.T273 · 月 3–4限 · W5-101`, `CSC.T273 · Mon Periods 3–4 · W5-101` */
-@Composable
-private fun subtitle(course: JSONObject): String {
-    val model = LocalModel.current
-    val parts = listOfNotNull(course.text("code")).toMutableList()
-    val meeting = course.optJSONArray("meetings")?.optJSONObject(0)
-    val start = meeting?.text("startTime")
-    val end = meeting?.text("endTime")
-    if (meeting != null && start != null && end != null) {
-        val first = model.periods.firstOrNull { it.startTime == start }?.periods?.firstOrNull()
-        val last = model.periods.firstOrNull { it.endTime == end }?.periods?.lastOrNull()
-        val periods = if (first != null && last != null) Format.periods(byteArrayOf(first, last)) else null
-        parts.add("${Format.weekday(meeting.optJSONArray("days")?.optInt(0) ?: 0)} ${periods ?: "$start–$end"}")
-        meeting.text("room")?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+private fun subtitle(detail: CourseDetail?): String {
+    val parts = listOfNotNull(detail?.code).toMutableList()
+    val meeting = detail?.meetings?.firstOrNull()
+    if (meeting != null) {
+        val periods = meeting.periods?.takeIf { it.isNotEmpty() }
+            ?.let { Format.periods(byteArrayOf(it.first(), it.last())) }
+        val day = meeting.days.firstOrNull()?.toInt() ?: 0
+        parts.add("${Format.weekday(day)} ${periods ?: "${meeting.startTime}–${meeting.endTime}"}")
+        meeting.room.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
     }
     return parts.joinToString(" · ")
 }
@@ -378,11 +382,8 @@ private fun Links(detail: CourseDetail?, title: String, courseId: String) {
 /** The way to the campus map, one chip per distinct room string in meeting
  * order; a chip shows only once Core can place its string. */
 @Composable
-private fun RoomLinks(course: JSONObject) {
-    val meetings = course.optJSONArray("meetings")
-    val rooms = (0 until (meetings?.length() ?: 0))
-        .mapNotNull { meetings?.optJSONObject(it)?.text("room")?.takeIf { room -> room.isNotEmpty() } }
-        .distinct()
+private fun RoomLinks(detail: CourseDetail?) {
+    val rooms = detail?.meetings.orEmpty().map { it.room }.filter { it.isNotEmpty() }.distinct()
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
         for (room in rooms) {
             RoomMapButton(room, Modifier.clip(CircleShape)) { LinkChip(room, Icons.Rounded.Map) }

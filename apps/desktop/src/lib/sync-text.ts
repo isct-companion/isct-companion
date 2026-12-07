@@ -26,7 +26,6 @@ const DATASET_NAMES: Record<string, MessageKey> = {
   "lms.assign": "syncStatus.dataset.assignmentStatus",
   "lms.history": "syncStatus.dataset.pastCourses",
   "kyomu.page": "syncStatus.dataset.kyomuPages",
-  "catalog.official": "syncStatus.dataset.courseCatalog",
   reference: "syncStatus.dataset.referenceData",
 };
 

@@ -235,6 +235,7 @@ fn linked_course(
         &lms_course.to_string(),
         year,
         offering,
+        stored.get("shortname").and_then(Value::as_str),
     )?)
 }
 
@@ -394,7 +395,14 @@ pub fn apply_lms_enrolment(
         changed += usize::from(upsert_versioned(tx, "lms_courses", &lms_course_id, &value)?);
         let lms_id = course.id.to_string();
         let academic_year = year.unwrap_or_else(|| crate::clock::now().year() as u32) as i32;
-        resolve_course_id(tx, "lms", &lms_id, academic_year, offering.as_deref())?;
+        resolve_course_id(
+            tx,
+            "lms",
+            &lms_id,
+            academic_year,
+            offering.as_deref(),
+            Some(&course.shortname),
+        )?;
     }
     changed += mark_missing(
         tx,
@@ -486,15 +494,21 @@ pub fn apply_lms_course(
         let body = cm
             .get("bodyHtml")
             .or_else(|| previous.as_ref().and_then(|v| v.get("bodyHtml")));
+        let posts = cm
+            .get("forumPosts")
+            .or_else(|| previous.as_ref().and_then(|v| v.get("forumPosts")));
         let resource_url = cm
             .get("resourceUrl")
             .or_else(|| previous.as_ref().and_then(|v| v.get("resourceUrl")));
         // A folder's files come from opening it, not from the crawl; keep them.
         let folder_files = previous.as_ref().and_then(|v| v.get("folderFiles"));
-        let item = json!({"id":item_id,"sourceKey":format!("lms:default:material:{cmid}"),"kind":"material","courseId":linked,"cmid":cmid,"lmsCourseId":course_id,"sectionNumber":section.1,
+        let mut item = json!({"id":item_id,"sourceKey":format!("lms:default:material:{cmid}"),"kind":"material","courseId":linked,"cmid":cmid,"lmsCourseId":course_id,"sectionNumber":section.1,
             "sectionId":id_of(cm.get("sectionid")),"bodyHtml":body,"resourceUrl":resource_url,"folderFiles":folder_files,"sectionTitle":section.0,"module":module,"name":name,
             "session":section.1,"title":name,"type":"link","url":url,"modified":cm.get("modified"),
             "visible":cm.get("visible").and_then(Value::as_bool).unwrap_or(false) && cm.get("uservisible").and_then(Value::as_bool).unwrap_or(false)});
+        if let Some(posts) = posts {
+            item["forumPosts"] = posts.clone();
+        }
         changed += usize::from(upsert_versioned(tx, "lms_items", &item_id, &item)?);
         if matches!(module, "assign" | "quiz") {
             let row = match Assignment::load(tx, cmid)? {
@@ -765,7 +779,12 @@ pub(crate) fn stored_modules(
                 id_of(item.get("cmid"))?,
                 StoredModule {
                     modified: item.get("modified").and_then(Value::as_i64),
-                    has_body: item.get("bodyHtml").is_some_and(|body| !body.is_null()),
+                    // A cached introduction alone does not include the forum's posts.
+                    has_body: if item["module"] == "forum" {
+                        item["forumPosts"].is_array()
+                    } else {
+                        !item["bodyHtml"].is_null()
+                    },
                 },
             ))
         })

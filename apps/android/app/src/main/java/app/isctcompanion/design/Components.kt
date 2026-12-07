@@ -80,6 +80,15 @@ fun BackButton(onBack: () -> Unit) {
 @Composable
 fun androidx.compose.ui.text.TextStyle.tabular() = merge(tabular)
 
+@Composable
+fun InlineDisclosure(label: String, content: @Composable () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) t("common.showLess") else label)
+    }
+    if (expanded) content()
+}
+
 /** Deadline chip: one per row, coloured by Core's tone. */
 @Composable
 fun DeadlineChip(item: DeadlineItem) {

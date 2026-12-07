@@ -7,25 +7,13 @@ import SwiftUI
 struct DataUpdatesScreen: View {
     @Environment(AppModel.self) private var model
 
-    private var refresh: [String: Any] {
-        model.records.settings["subscriptionRefresh"] as? [String: Any] ?? [:]
-    }
-
     var body: some View {
         Form {
             Group {
                 Section {
                     Toggle(t("settings.main.updateOnCellularData"), isOn: Binding(
-                        get: { refresh["allowCellular"] as? Bool ?? false },
-                        set: { on in
-                            Task {
-                                await model.updateSettings { settings in
-                                    var refresh = settings["subscriptionRefresh"] as? [String: Any] ?? [:]
-                                    refresh["allowCellular"] = on
-                                    settings["subscriptionRefresh"] = refresh
-                                }
-                            }
-                        }))
+                        get: { model.preferences?.allowCellular ?? false },
+                        set: { on in Task { await model.setPreference(.allowCellular(on: on)) } }))
                 } footer: {
                     Text(t("settings.main.whenOffAutomaticUpdatesWait"))
                 }

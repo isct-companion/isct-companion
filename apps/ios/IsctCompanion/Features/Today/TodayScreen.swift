@@ -19,14 +19,14 @@ struct TodayScreen: View {
     private static let margin = Theme.gutter
 
     var body: some View {
-        ScreenMinute { now in
+        TimelineView(.periodic(from: .now, by: 30)) { context in
             if columns {
                 VStack(alignment: .leading, spacing: 0) {
                     header.padding(.horizontal, Self.margin)
                     HStack(alignment: .top, spacing: 0) {
-                        page { overview(now) }
+                        page { overview(AppClock.at(context.date)) }
                         page {
-                            if model.today != nil { TodayAssignmentSections(now: now) }
+                            if model.today != nil { TodayAssignmentSections(now: AppClock.at(context.date)) }
                         }
                         .frame(width: 420)
                     }
@@ -38,9 +38,9 @@ struct TodayScreen: View {
                 .frame(maxWidth: .infinity)
             } else {
                 page {
-                    overview(now)
+                    overview(AppClock.at(context.date))
                     if model.today != nil {
-                        TodayAssignmentSections(now: now)
+                        TodayAssignmentSections(now: AppClock.at(context.date))
                     }
                 }
             }
@@ -171,9 +171,14 @@ private struct TodayContent: View {
         case .noClasses:
             UpcomingExams(exams: today.upcomingExams)
             ClassStack(items: today.upcoming, now: now, spread: spread)
-            if !today.recent.isEmpty {
-                RecentLabel()
-                RecentCard(items: today.recent)
+        }
+        if !today.recent.isEmpty {
+            RecentLabel()
+            RecentCard(items: today.recent)
+            if !today.moreRecent.isEmpty {
+                DisclosureGroup(t("common.countMore", ["count": today.moreRecent.count])) {
+                    RecentCard(items: today.moreRecent)
+                }
             }
         }
     }
@@ -689,7 +694,7 @@ private struct UpcomingExams: View {
     }
 }
 
-/// Day off: grades and materials that changed recently. Opening one tells
+/// Grades and materials that changed recently. Opening one tells
 /// Core it has been seen, so it leaves the list until it changes again.
 private struct RecentCard: View {
     let items: [RecentItem]

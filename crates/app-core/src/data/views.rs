@@ -1,5 +1,6 @@
 use super::*;
 use crate::schedule::{CatalogEntry, ExamTimetable, SchoolReads};
+use crate::workspace_changes::WorkspaceChange;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::PoisonError};
@@ -20,6 +21,14 @@ pub(crate) struct SharedExams {
 }
 
 impl SharedExams {
+    /// No exam rows: what a write that reads no exam is handed.
+    fn none() -> Self {
+        Self {
+            as_of: 0,
+            timetable: Arc::new(ExamTimetable::new(Vec::new())),
+        }
+    }
+
     /// `cached` when its table has not changed since it was read, otherwise
     /// read on `connection`, which sees at least commit `as_of`.
     fn read(
@@ -45,8 +54,8 @@ impl SharedExams {
     }
 }
 
-/// Every workspace field, with the school records queries evaluate with it:
-/// what an intent reads.
+/// Every workspace field, with the school records queries evaluate with it
+/// (`load_reads`).
 fn every_field() -> BTreeSet<&'static str> {
     COLLECTIONS
         .iter()
@@ -57,29 +66,9 @@ fn every_field() -> BTreeSet<&'static str> {
             "registrations",
             "grades",
             "lmsCourses",
+            EXAMS,
         ])
         .collect()
-}
-
-/// The overlay row (a course override, an assignment mark) a record reads:
-/// the latest written live row that `names` it. Several rows can name one
-/// record: each device creates its own, and cloud sync brings the others'
-/// in without their key columns, so a write here keys on the row it made
-/// and never finds them. Every write copies the overlay this returns, so
-/// the latest row holds the latest state; the first one by id was stale and
-/// hid every later mark.
-fn latest_overlay<'a>(rows: &'a [Value], names: impl Fn(&Value) -> bool) -> Option<&'a Value> {
-    let written = |row: &'a Value| {
-        (
-            row.get("updatedAt")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            row.get("id").and_then(Value::as_str).unwrap_or_default(),
-        )
-    };
-    rows.iter()
-        .filter(|row| row.get("deletedAt").is_none() && names(row))
-        .max_by_key(|row| written(row))
 }
 
 pub(super) struct ViewReader {
@@ -109,7 +98,27 @@ impl CachedView {
     fn holds(&self, versions: &TableVersions) -> bool {
         versions.latest(self.tables.iter().map(String::as_str)) <= self.as_of
     }
+
+    /// The settings keys to read again for the view to hold, when every
+    /// change since it was read wrote only keys a view copies as they are
+    /// (`COPIED_SETTINGS`); `None` when it must be read anew.
+    fn copied_settings_since(&self, versions: &TableVersions) -> Option<Vec<String>> {
+        let others = self.tables.iter().filter(|table| *table != "settings");
+        if versions.latest(others.map(String::as_str)) > self.as_of {
+            return None;
+        }
+        versions.settings_keys_since(self.as_of).filter(|keys| {
+            keys.iter()
+                .all(|key| COPIED_SETTINGS.contains(&key.as_str()))
+        })
+    }
 }
+
+/// Settings keys a view holds as they are stored: no projection reads them,
+/// so a commit that wrote only these refreshes them in the cached views
+/// instead of reading the views anew. The selected term also feeds
+/// current_term_for, so it requires the normal view rebuild.
+const COPIED_SETTINGS: [&str; 2] = ["recentSeen", "importStatus"];
 
 /// Distinct field sets kept; one per query group in use.
 const CACHED_VIEWS: usize = 8;
@@ -163,12 +172,6 @@ impl DataStore {
         Ok(self.view(&fields.iter().copied().collect())?.0)
     }
 
-    /// The user-intent revision a mutation is checked against, without the
-    /// workspace.
-    pub(crate) fn intent_revision(&self) -> Result<String, DataError> {
-        intent_revision(&*self.open()?)
-    }
-
     #[cfg(test)]
     /// Every workspace field, owned (`load_reads`).
     pub(crate) fn load_workspace(&self) -> Result<Value, DataError> {
@@ -176,14 +179,17 @@ impl DataStore {
     }
 
     /// Every workspace field and the school records read models evaluate
-    /// with it, from one read, shared with the view cache.
+    /// with it, from one read, shared with the view cache: for tests and the
+    /// read-model probe (`examples/trace_read_models.rs`), which check each
+    /// query's own fields against it.
     pub fn load_reads(&self) -> Result<(Arc<Value>, Arc<SchoolReads>), DataError> {
         self.view(&every_field())
             .map(|(workspace, school, _)| (workspace, school))
     }
 
     /// The workspace fields `fields` names (`view_from`), with the school
-    /// records queries evaluate it with, from one read. Cached per field set
+    /// records queries evaluate it with (the exam timetable when `fields`
+    /// names `exams`, `loaded_fields`), from one read. Cached per field set
     /// until a table it read changes or the day does. The view's revision
     /// names the latest change to those tables, for caches of what is
     /// computed from it.
@@ -221,15 +227,50 @@ impl DataStore {
             reader.views.push(view);
             return Ok(found);
         }
+        if let Some((index, keys)) = reader.views.iter().enumerate().find_map(|(index, view)| {
+            (view.fields == *fields && view.day == today)
+                .then(|| view.copied_settings_since(versions))
+                .flatten()
+                .map(|keys| (index, keys))
+        }) {
+            let view = reader.views.remove(index);
+            let mut workspace = Value::clone(&view.workspace);
+            let defaults = empty_workspace();
+            for key in &keys {
+                workspace[key.as_str()] = read_setting(&reader.connection, key)?
+                    .unwrap_or_else(|| defaults[key.as_str()].clone());
+            }
+            let workspace = Arc::new(workspace);
+            let found = (
+                workspace.clone(),
+                view.school.clone(),
+                revision(&view.tables),
+            );
+            reader.views.push(CachedView {
+                as_of,
+                workspace,
+                ..view
+            });
+            return Ok(found);
+        }
         reader.tracking();
         let cached_exams = reader.exams.clone();
         let transaction = reader.connection.transaction()?;
-        let shared = SharedExams::read(&transaction, cached_exams.as_ref(), versions, as_of)?;
-        let (workspace, school) = Self::view_with(&transaction, fields, &shared)?;
+        let shared = fields
+            .contains(EXAMS)
+            .then(|| SharedExams::read(&transaction, cached_exams.as_ref(), versions, as_of))
+            .transpose()?;
+        let (workspace, school) = Self::view_with(
+            &transaction,
+            fields,
+            shared.as_deref().unwrap_or(&SharedExams::none()),
+        )?;
         transaction.commit()?;
         let mut tables = reader.tracked();
-        tables.insert(EXAMS.to_string());
-        reader.exams = Some(shared);
+        if let Some(shared) = shared {
+            tables.insert(EXAMS.to_string());
+            reader.exams = Some(shared);
+        }
         let workspace = Arc::new(workspace);
         let school = Arc::new(school);
         let revision = revision(&tables);
@@ -306,75 +347,66 @@ impl DataStore {
         Ok(())
     }
 
-    /// Every workspace field (`every_field`) as `connection` sees it, for a
-    /// write that reads the workspace under its lock.
-    #[cfg(feature = "agent")]
-    pub(super) fn whole_view_from(connection: &Connection) -> Result<Value, DataError> {
-        let (mut workspace, _) = Self::view_from(connection, None)?;
-        Self::school_fields_into(connection, &every_field(), &mut workspace)?;
-        Ok(workspace)
-    }
-
-    /// Applies one user intent after checking the revision it was made
-    /// against, and returns its result with the revision the next intent is
-    /// made against and the tables the commit changed; that revision reaches
-    /// the observer. `operation` reads every workspace field (`load_reads`),
-    /// and the school records read with it, as of the write lock. Before the
-    /// commit, the fields the written tables feed are read back and
-    /// validated, so an intent cannot commit rows no view can read.
+    /// Applies one user intent and returns its result with the sequence of
+    /// its commit and the tables the commit changed. `operation` reads the
+    /// fields `reads` feed (`workspace_changes::loaded_fields`), and the exam
+    /// timetable when `reads` names exams, as of the write lock; a collection
+    /// it did not name is absent, so a workspace helper asked for it fails.
+    /// Before the commit, the fields the written tables feed are read back
+    /// and validated, so an intent cannot commit rows no view can read.
+    /// Queries do not wait for it: the view cache is held only to borrow and
+    /// return the shared exam timetable.
     pub(crate) fn workspace_write<T>(
         &self,
-        expected_revision: &str,
+        source: WorkspaceChangeSource,
+        reads: &[WorkspaceChange],
         operation: impl FnOnce(&WorkspaceWrite<'_, '_>, &Value, &SchoolReads) -> Result<T, DataError>,
-    ) -> Result<(T, String, u64, BTreeSet<String>), DataError> {
-        // Lock order: view reader, then the write connection.
-        let mut reader = self
-            .view_reader
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let today = crate::schedule::japan_today(crate::clock::now());
-        let every = every_field();
+    ) -> Result<(T, u64, BTreeSet<String>), DataError> {
+        let fields = crate::workspace_changes::loaded_fields(reads.iter().copied());
+        let exams = fields.contains(EXAMS);
+        let cached = exams
+            .then(|| {
+                self.view_reader
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .exams
+                    .clone()
+            })
+            .flatten();
         let mut writer = self.connections.writer();
-        let ((result, revision, shared), tables) = commit_then(
+        let ((result, shared), tables) = commit_then(
             &mut writer,
             |transaction| {
                 // Under the write lock every commit has moved its tables'
                 // versions (`committed_tables`), so this is the state the
-                // transaction starts from.
-                let as_of = self.commit_seq.get();
-                let versions = &self.table_versions;
-                let actual = intent_revision(transaction)?;
-                if actual != expected_revision {
-                    return Err(DataError::conflict(format!(
-                        "workspace revision conflict: expected {expected_revision}, actual {actual}"
-                    )));
+                // transaction starts from. No intent writes an exam row.
+                let shared = exams
+                    .then(|| {
+                        SharedExams::read(
+                            transaction,
+                            cached.as_ref(),
+                            &self.table_versions,
+                            self.commit_seq.get(),
+                        )
+                    })
+                    .transpose()?;
+                let (mut current, school) = Self::view_with(
+                    transaction,
+                    &fields,
+                    shared.as_deref().unwrap_or(&SharedExams::none()),
+                )?;
+                if let Some(object) = current.as_object_mut() {
+                    object.retain(|field, _| {
+                        !Self::collection(field) || fields.contains(field.as_str())
+                    });
                 }
-                // A user intent writes no exam row, so the timetable read
-                // here stays that of the commit.
-                let shared =
-                    SharedExams::read(transaction, reader.exams.as_ref(), versions, as_of)?;
-                // The whole view as `view` cached it, or read here.
-                let cached = reader
-                    .views
-                    .iter()
-                    .find(|view| view.fields == every && view.day == today && view.holds(versions))
-                    .map(|view| (view.workspace.clone(), view.school.clone()));
-                let (current, school) = match cached {
-                    Some(current) => current,
-                    None => {
-                        let (workspace, school) = Self::view_with(transaction, &every, &shared)?;
-                        (Arc::new(workspace), Arc::new(school))
-                    }
-                };
                 let write = WorkspaceWrite {
                     transaction,
-                    actor: WorkspaceChangeSource::UserIntent.actor(),
+                    actor: source.actor(),
                 };
-                let result = operation(&write, &current, &school)?;
-                drop((current, school));
-                Ok((result, shared))
+                Ok::<_, DataError>((operation(&write, &current, &school)?, shared))
             },
-            |transaction, (result, shared), tables| {
+            |transaction, value, tables| {
                 // Read after the courses the intent fed were merged again.
                 let fed = crate::workspace_changes::loaded_fields(
                     crate::workspace_changes::changes_for(tables),
@@ -382,21 +414,30 @@ impl DataStore {
                 let (written, _) = Self::view_from(transaction, Some(&fed))?;
                 crate::contracts::Workspace::deserialize(&written)
                     .map_err(|error| format!("workspace validation failed: {error}"))?;
-                Ok((result, intent_revision(transaction)?, shared))
+                Ok(value)
             },
         )?;
-        reader.exams = Some(shared);
         self.committed_tables(&tables);
         let seq = self.commit_seq();
         drop(writer);
-        drop(reader);
-        self.observer.committed(
-            WorkspaceChangeSource::UserIntent,
-            Some(revision.clone()),
-            seq,
-            &tables,
-        );
-        Ok((result, revision, seq, tables))
+        if let Some(shared) = shared {
+            self.view_reader
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .exams = Some(shared);
+        }
+        self.observer.committed(source, seq, &tables);
+        Ok((result, seq, tables))
+    }
+
+    /// A workspace field holding rows of a collection, which a write that
+    /// did not read it leaves out.
+    fn collection(field: &str) -> bool {
+        COLLECTIONS.iter().any(|(name, _)| *name == field)
+            || matches!(
+                field,
+                "courses" | "memberships" | "registrations" | "grades" | "lmsCourses"
+            )
     }
 
     /// The workspace fields `fields` names (every one when `None`), each read
@@ -443,19 +484,14 @@ impl DataStore {
             .and_then(Value::as_array_mut)
         {
             for assignment in assignments {
-                let Some(id) = assignment.get("id").and_then(Value::as_str) else {
+                let Some(mark) = overlays::effective_overlay(&marks, assignment, "assignmentId")
+                else {
                     continue;
                 };
-                let source_key = assignment
-                    .get("sourceKey")
-                    .and_then(Value::as_str)
-                    .unwrap_or(id);
-                let Some(mark) = latest_overlay(&marks, |mark| {
-                    mark.get("sourceKey").and_then(Value::as_str) == Some(source_key)
-                        || mark.get("assignmentId").and_then(Value::as_str) == Some(id)
-                }) else {
+                assignment["overlayId"] = mark["id"].clone();
+                if !mark["deletedAt"].is_null() {
                     continue;
-                };
+                }
                 if let Some(object) = assignment.as_object_mut() {
                     if mark.get("hidden").and_then(Value::as_bool) == Some(true) {
                         object.insert("hidden".into(), Value::Bool(true));
@@ -490,23 +526,14 @@ impl DataStore {
         }
         let catalog = school_projection::catalog_entries(connection, &workspace)?;
         let overrides = if wants("courses") {
-            read_rows(connection, "course_overrides")?
+            editable_rows(connection, "course_overrides", "", [])?
         } else {
             Vec::new()
         };
         if let Some(courses) = workspace.get_mut("courses").and_then(Value::as_array_mut) {
             for course in courses {
-                let Some(id) = course.get("id").and_then(Value::as_str) else {
-                    continue;
-                };
-                let source_key = course
-                    .get("sourceKey")
-                    .and_then(Value::as_str)
-                    .unwrap_or(id);
-                if let Some(overlay) = latest_overlay(&overrides, |row| {
-                    row.get("sourceKey").and_then(Value::as_str) == Some(source_key)
-                        || row.get("courseId").and_then(Value::as_str) == Some(id)
-                }) {
+                let overlay = overlays::effective_overlay(&overrides, course, "courseId");
+                if let Some(overlay) = overlay.filter(|row| row["deletedAt"].is_null()) {
                     if let Some(object) = course.as_object_mut() {
                         object.insert(
                             "overrides".into(),
@@ -518,6 +545,29 @@ impl DataStore {
                             }),
                         );
                     }
+                }
+                if course
+                    .pointer("/overrides/color")
+                    .and_then(Value::as_str)
+                    .is_none()
+                {
+                    if let Some(color) = overlays::subject_color(&overrides, course)? {
+                        if !course["overrides"].is_object() {
+                            course["overrides"] = json!({});
+                        }
+                        course["overrides"]["color"] = color.clone();
+                    }
+                }
+                if let Some(row) = overlay {
+                    course["overlayId"] = row["id"].clone();
+                }
+                // The course editor writes a catalog or LMS course's
+                // effective overlay, including its deletion or absence.
+                if course.pointer("/source/provider").and_then(Value::as_str) != Some("manual") {
+                    course["editVersion"] =
+                        overlay.map_or_else(|| json!("missing"), |row| row["editVersion"].clone());
+                    let rev = overlay.as_ref().and_then(|row| row["rev"].as_u64());
+                    course["rev"] = rev.unwrap_or(0).into();
                 }
             }
         }
@@ -534,7 +584,16 @@ impl DataStore {
             for field in ["title", "instructor"] {
                 let text = shown(course.pointer(&format!("/names/{field}")), &course[field]);
                 course[field] = adpt_isct::lms::decode_entities(&text).into();
+                // The person's own name for it wins; every shell shows this.
+                if let Some(renamed) = course
+                    .pointer(&format!("/overrides/{field}"))
+                    .and_then(Value::as_str)
+                    .filter(|renamed| !renamed.is_empty())
+                {
+                    course[field] = renamed.into();
+                }
             }
+            course["color"] = crate::schedule::display_color(course).into();
             for meeting in course["meetings"].as_array_mut().into_iter().flatten() {
                 meeting["room"] = shown(meeting.get("roomNames"), &meeting["room"]).into();
             }
@@ -559,7 +618,6 @@ impl DataStore {
             "deviceId",
             "selectedTerm",
             "terms",
-            "settings",
             "academicProfile",
             "classGroups",
             "importStatus",
@@ -571,30 +629,13 @@ impl DataStore {
                 workspace[key] = value;
             }
         }
-        for key in ["userPreferences", "devicePreferences"] {
-            if let Some(mut value) = read_setting(connection, key)? {
-                if key == "userPreferences" {
-                    if let Some(notifications) = value
-                        .get_mut("notifications")
-                        .and_then(Value::as_object_mut)
-                    {
-                        // Before independent exam preferences, exams followed
-                        // the class toggle and lead. Preserve that on upgrade.
-                        if !notifications.contains_key("exams") {
-                            let enabled =
-                                notifications.get("classes").cloned().unwrap_or(json!(true));
-                            notifications.insert("exams".into(), enabled);
-                        }
-                        if !notifications.contains_key("examLeadMinutes") {
-                            let lead = notifications
-                                .get("classLeadMinutes")
-                                .cloned()
-                                .unwrap_or(json!(10));
-                            notifications.insert("examLeadMinutes".into(), lead);
-                        }
-                    }
-                }
-                apply_preferences(&mut workspace["settings"], value);
+        if let Some(value) = read_setting(connection, "devicePreferences")? {
+            apply_preferences(&mut workspace["settings"], value);
+        }
+        // A preference without a record, or cleared, keeps its default.
+        for (key, pointer) in super::settings::SYNCED_PREFERENCES {
+            if let Some(value) = read_setting(connection, key)?.filter(|value| !value.is_null()) {
+                super::settings::set_at(&mut workspace["settings"], pointer, value);
             }
         }
         // Shells and reminders read one resolved value per preference.
@@ -645,6 +686,7 @@ impl DataStore {
                             "failures": state.failures,
                             "nextEligible": time(state.next_eligible),
                             "lastError": state.last_error,
+                            "source": crate::reference_refresh::source_of(state),
                         }),
                     )
                 })

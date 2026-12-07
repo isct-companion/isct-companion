@@ -3,8 +3,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
-fn publish(store: &DataStore, path: &str) {
-    let gz = std::fs::read(path).unwrap();
+fn publish(store: &DataStore, gz: Vec<u8>) {
     let hash = data_encoding::HEXLOWER.encode(&Sha256::digest(&gz));
     let file = CampusMapFile::read(gz, hash).unwrap();
     store
@@ -17,7 +16,10 @@ fn publish(store: &DataStore, path: &str) {
 fn with_map(run: impl FnOnce(&CampusMapService)) {
     let path = std::env::temp_dir().join(format!("campus-map-{}", uuid::Uuid::new_v4()));
     let (store, _) = DataStore::initialize_dir(path.clone()).unwrap();
-    publish(&store, env!("ISCT_CAMPUS_MAP_EXPORT"));
+    publish(
+        &store,
+        std::fs::read(env!("ISCT_CAMPUS_MAP_EXPORT")).unwrap(),
+    );
     run(&CampusMapService::new(store));
     std::fs::remove_dir_all(path).unwrap();
 }
@@ -83,8 +85,20 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         );
         assert_eq!(found.card, course.card);
         assert_eq!(found.level_id, course.level_id);
+        // The room picked stays across the switch: its card, and its
+        // highlight on the floor plan.
         let overview = send(service, &found, CampusMapIntent::Stack { on: true });
-        assert!(overview.stacked && overview.card.is_none());
+        assert!(overview.stacked);
+        assert_eq!(overview.card, found.card);
+        assert!(
+            overview
+                .levels
+                .iter()
+                .filter_map(|level| level.plan.as_ref())
+                .flat_map(|plan| &plan.layers)
+                .any(|layer| layer.role == CampusMapLayerRole::Highlight
+                    && !layer.polygons.is_empty())
+        );
         let drawings: Vec<_> = overview
             .levels
             .iter()
@@ -104,6 +118,18 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             assert_eq!(raised.polygons, flat.polygons);
             assert_eq!(raised.lines, flat.lines);
         }
+        let flat_icons: Vec<_> = found
+            .marks
+            .iter()
+            .filter(|mark| matches!(mark.kind, CampusMapMarkKind::Amenity { .. }))
+            .collect();
+        assert!(!flat_icons.is_empty(), "W9-324's floor has facilities");
+        // The raised floor draws the same icons first, then the room names over them.
+        let (icons, names) = plan.labels.split_at(flat_icons.len());
+        assert!(flat_icons.into_iter().all(|icon| icons.contains(icon)));
+        assert!(names
+            .iter()
+            .all(|mark| matches!(mark.kind, CampusMapMarkKind::Room { .. })));
         assert!(overview.marks.is_empty());
         assert!(!overview.stack_ground.is_empty());
         assert!(overview
@@ -119,15 +145,6 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .windows(2)
             .all(|pair| pair[0].base_m > pair[1].base_m));
         assert!(overview.levels.iter().filter(|l| l.entered).count() > 1);
-        let gap = overview.levels.iter().find(|l| !l.has_plan).unwrap();
-        assert!(service
-            .send(
-                overview.page,
-                &overview.data_hash,
-                CampusMapIntent::Level { id: gap.id.clone() }
-            )
-            .unwrap()
-            .is_none());
         let level_id = level.to_string();
         let label = plan
             .labels
@@ -140,6 +157,10 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             })
             .unwrap();
         for intent in [
+            CampusMapIntent::StackTap {
+                level_id: level_id.clone(),
+                hit: CampusMapStackHit::Amenity,
+            },
             CampusMapIntent::Level {
                 id: level_id.clone(),
             },
@@ -161,19 +182,17 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
                 longitude,
             },
         };
-        let mut picked = send(service, &overview, tap(floor(label.1)));
-        assert_eq!(picked.card, course.card);
-        assert!(picked.stacked);
-        assert!(picked
-            .levels
-            .iter()
-            .filter_map(|l| l.plan.as_ref())
-            .flat_map(|p| &p.layers)
-            .any(|layer| layer.role == CampusMapLayerRole::Highlight));
-        // W9-201 on 2F is inside the footprint but has no selectable unit above it on 3F.
+        // The room is still picked in the overview, so a tap on it changes
+        // nothing.
+        assert!(service
+            .send(overview.page, &overview.data_hash, tap(floor(label.1)))
+            .unwrap()
+            .is_none());
+        let mut picked = overview;
+        // W9-221 is selectable on 2F. The same location on 3F has no room to pick.
         let lower_room = CampusMapPoint {
-            latitude: 35.6057527,
-            longitude: 139.6825708,
+            latitude: 35.605974,
+            longitude: 139.6831135,
         };
         for (blank, pick) in [
             (
@@ -236,9 +255,13 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             },
         );
         assert!(by_search.stacked && by_search.card == another.card);
+        // A room picked by search shows in the view chosen for rooms, the
+        // flat map by default; the overview then keeps it.
         let searched = send(service, &by_search, CampusMapIntent::Select { place: room });
         assert_eq!(searched.card, course.card);
-        assert!(searched.stacked);
+        assert!(!searched.stacked);
+        let searched = send(service, &searched, CampusMapIntent::Stack { on: true });
+        assert!(searched.stacked && searched.card == course.card);
         let street = searched.levels.iter().find(|l| l.street).unwrap();
         let changed = send(
             service,
@@ -310,29 +333,71 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
         assert_eq!(again.level_id.as_deref(), Some(street.id.as_str()));
         assert_eq!(street.name, "2F");
         assert_eq!(again.card.unwrap().kind, CampusMapCardKind::Building);
+
+        let w3 = service.open(service.reserve(), Some("W3")).unwrap();
+        let w3 = send(service, &w3, CampusMapIntent::Stack { on: true });
+        let gap = w3.levels.iter().find(|l| !l.has_plan).unwrap();
+        assert!(service
+            .send(
+                w3.page,
+                &w3.data_hash,
+                CampusMapIntent::Level { id: gap.id.clone() }
+            )
+            .unwrap()
+            .is_none());
+
+        crate::workspace::WorkspaceService::new(service.store.clone())
+            .mutate_commit(crate::workspace::WorkspaceIntent::SetPreferences {
+                changes: vec![crate::schedule::Preference::CampusMapRoomView {
+                    value: "overview".into(),
+                }],
+            })
+            .unwrap();
+        let preferred = service.open(service.reserve(), Some("W9-324")).unwrap();
+        assert!(preferred.stacked);
+        assert_eq!(preferred.card, course.card);
+        assert_eq!(preferred.level_id, course.level_id);
+        let browse = service.open(service.reserve(), None).unwrap();
+        let room = find(service, browse.page, "W9-324");
+        let picked = send(service, &browse, CampusMapIntent::Select { place: room });
+        assert!(picked.stacked && picked.card == course.card);
     });
 }
 
-#[cfg(campus_map_update)]
 #[test]
-fn a_committed_export_replaces_the_active_geometry_search_and_hit_context() {
+fn a_reloaded_export_keeps_the_room_and_rejects_previous_hit_and_search_results() {
     with_map(|service| {
         let old = service.open(service.reserve(), Some("W9-324")).unwrap();
+        // The published syllabus names S6-305A; the map only knows its building.
+        let unlisted = CampusMapService::new(service.store.clone());
+        let before = unlisted.open(unlisted.reserve(), Some("S6-305A")).unwrap();
+        let card = before.card.as_ref().unwrap();
+        assert_eq!(card.title, "S6-305A");
+        assert!(card.room_unplaced);
         let search = |code| service.search(old.page, code).unwrap();
         let previous = search("W9-720");
-        assert!(!previous.results.iter().any(|r| r.title == "W9-720"));
-        let outline = |scene: &CampusMapScene| {
-            scene
-                .layers
-                .iter()
-                .find(|l| l.role == CampusMapLayerRole::LevelOutline)
-                .unwrap()
-                .polygons
-                .clone()
-        };
-        publish(&service.store, env!("ISCT_CAMPUS_MAP_UPDATE"));
-        let updated_search = search(&previous.query);
-        assert!(updated_search.results.iter().any(|r| r.title == "W9-720"));
+        let room = previous
+            .results
+            .iter()
+            .find(|r| r.title == "W9-720")
+            .unwrap()
+            .place
+            .clone();
+
+        // Stable IDs survive a new export even if every array index moves.
+        let file = std::fs::File::open(env!("ISCT_CAMPUS_MAP_EXPORT")).unwrap();
+        let mut export: serde_json::Value =
+            serde_json::from_reader(flate2::read::GzDecoder::new(file)).unwrap();
+        for field in ["buildings", "rooms", "units"] {
+            export[field].as_array_mut().unwrap().reverse();
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        serde_json::to_writer(&mut gz, &export).unwrap();
+        publish(&service.store, gz.finish().unwrap());
+        let after = send(&unlisted, &before, CampusMapIntent::Refresh);
+        assert_eq!(after.card, before.card);
+        assert_eq!(after.level_id, before.level_id);
+        let updated = search(&previous.query);
         // A delayed blank tap must neither close the selected room nor hit the new geometry.
         let new = send(
             service,
@@ -349,27 +414,30 @@ fn a_committed_export_replaces_the_active_geometry_search_and_hit_context() {
         );
         assert_ne!(old.data_hash, new.data_hash);
         assert_eq!(old.level_id, new.level_id);
-        assert_ne!(outline(&old), outline(&new));
-        assert_eq!(new.card.as_ref().unwrap().title, "W9-324");
-        let answer = updated_search;
-        assert_eq!(answer.data_hash, new.data_hash);
-        let added = answer
-            .results
-            .into_iter()
-            .find(|r| r.title == "W9-720")
-            .unwrap()
-            .place;
+        assert_eq!(old.card, new.card);
+        let highlight = |scene: &CampusMapScene| {
+            scene
+                .layers
+                .iter()
+                .find(|layer| layer.role == CampusMapLayerRole::Highlight)
+                .unwrap()
+                .polygons
+                .clone()
+        };
+        assert_eq!(highlight(&old), highlight(&new));
+        assert_eq!(updated.data_hash, new.data_hash);
+        assert_eq!(updated.results, previous.results);
         assert!(service
             .send(
                 old.page,
                 &previous.data_hash,
                 CampusMapIntent::Select {
-                    place: added.clone()
+                    place: room.clone()
                 }
             )
             .unwrap()
             .is_none());
-        let picked = send(service, &new, CampusMapIntent::Select { place: added });
+        let picked = send(service, &new, CampusMapIntent::Select { place: room });
         assert_eq!(picked.card.unwrap().title, "W9-720");
     });
 }

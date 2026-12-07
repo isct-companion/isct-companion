@@ -91,7 +91,8 @@ private struct SchoolOtpCodeSheet: View {
                     current = next
                 }
                 seconds = current.map { Int(ceil(remaining($0))) } ?? 0
-                guard let session = model.session, await session.awaitDeadline(.second) else { return }
+                let fraction = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1)
+                try await Task.sleep(for: .seconds(1 - fraction))
             }
         } catch {
             if !Task.isCancelled { unavailable = true }

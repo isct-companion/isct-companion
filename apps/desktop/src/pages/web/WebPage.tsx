@@ -41,6 +41,10 @@ const clamp = (value: number, minimum: number, maximum: number) =>
 
 /** This page's id as a presenter of the school views (`SchoolWebEntry`). */
 const surface = "web";
+/** View state the page keeps on this device, outside Core like the phones'
+ * own (slotledger k3s0kr): the site shown last and the zoom. */
+const ACTIVE_SITE = "isct-companion-active-school-site";
+const ZOOM = "isct-companion-school-web-zoom";
 
 const normalizeAddress = (raw: string) => {
   const trimmed = raw.trim();
@@ -56,7 +60,6 @@ const normalizeAddress = (raw: string) => {
 function WebBody({
   platform,
   data,
-  update,
   notify,
   schoolWebAvailable,
   requestedUrl,
@@ -70,7 +73,6 @@ function WebBody({
   active?: boolean;
   platform: Platform;
   data: Workspace;
-  update: (f: (d: Workspace) => Workspace) => void;
   notify: (s: string) => void;
   schoolWebAvailable: boolean;
   requestedUrl?: string;
@@ -81,9 +83,7 @@ function WebBody({
 }) {
   const [site, setSite] = useState<SchoolSite>(() => {
     if (requestedUrl) return "science-lms";
-    const active = sessionStorage.getItem("isct-companion-active-school-site");
-    if (active && active in official) return active as SchoolSite;
-    const saved = data.settings.activeSchoolSite;
+    const saved = localStorage.getItem(ACTIVE_SITE);
     return saved && saved in official
       ? (saved as SchoolSite)
       : "science-portal";
@@ -93,12 +93,13 @@ function WebBody({
   /** The address outside the embedded view (preview, separate window). */
   const [currentUrl, setCurrentUrl] = useState(initialUrl);
   const [address, setAddress] = useState(initialUrl);
-  const zoom = data.settings.schoolWebZoom ?? 1;
-  const setZoom = (value: number) =>
-    update((draft) => {
-      draft.settings.schoolWebZoom = value;
-      return draft;
-    });
+  const [zoom, setStoredZoom] = useState(
+    () => Number(localStorage.getItem(ZOOM)) || 1,
+  );
+  const setZoom = (value: number) => {
+    localStorage.setItem(ZOOM, String(value));
+    setStoredZoom(value);
+  };
   const resolvedZoom = clamp(zoom, 0.5, 2);
   const host = useRef<HTMLDivElement>(null);
   /** The site list folds away to give the page the window's width. */
@@ -229,26 +230,11 @@ function WebBody({
 
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
-    // Choosing the site already shown returns its view to the start page, as
-    // an app link: Core closes the popups over it first. The open effect only
-    // runs when `site` changes, so this opens it itself.
-    if (next === site && embedded && desktopBridge) {
-      const { css, js } = customization(next);
-      const start = official[next].url;
-      setAddress(start);
-      void desktopBridge
-        .openSchoolSite(next, css, js, boundsOf(host.current), surface, {
-          kind: "go",
-          url: start,
-        })
-        .catch(failed);
+    if (next === site && embedded) {
+      void desktopBridge?.reloadSchoolWeb?.(site).catch(failed);
       return;
     }
-    sessionStorage.setItem("isct-companion-active-school-site", next);
-    update((draft) => {
-      draft.settings.activeSchoolSite = next;
-      return draft;
-    });
+    localStorage.setItem(ACTIVE_SITE, next);
     const nextUrl = official[next].url;
     setCurrentUrl(nextUrl);
     setAddress(nextUrl);
@@ -290,11 +276,7 @@ function WebBody({
       }
     }
     if (destination !== site) {
-      sessionStorage.setItem("isct-companion-active-school-site", destination);
-      update((draft) => {
-        draft.settings.activeSchoolSite = destination;
-        return draft;
-      });
+      localStorage.setItem(ACTIVE_SITE, destination);
       setSite(destination);
     }
     setCurrentUrl(target);

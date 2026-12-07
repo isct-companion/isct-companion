@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -8,7 +8,7 @@ import {
   Search,
 } from "lucide-react";
 import { Accordion } from "radix-ui";
-import { desktopBridge } from "../../platform/native";
+import { useDebounceValue } from "usehooks-ts";
 import {
   Button,
   EmptyState,
@@ -19,7 +19,6 @@ import {
 import { notify } from "../../components/notifications/notify";
 import { useScheduleQuery } from "../../platform/core-query";
 import { t } from "../../i18n";
-import { EXAM_SEARCH_DELAY_MS } from "../../generated/persistence";
 import type {
   ExamAction,
   ExamChoices,
@@ -91,7 +90,7 @@ export function BrowseList({
   openUpload: OpenUpload;
 }) {
   const [query, setQuery] = useState("");
-  const trimmed = query.trim();
+  const [debounced] = useDebounceValue(query.trim(), 300);
   const [hits, setHits] = useState<{ query: string; items: ExamSubject[] }>();
   // The panel opened last: its page is what "Open on web" and a reload
   // follow. Panels open several at once (`manual` and `openKeys` below).
@@ -102,26 +101,21 @@ export function BrowseList({
   const [pages, setPages] = useState<Record<string, PanelState>>({});
   /** A course opened from elsewhere that this quarter's list lacks. */
   const [extra, setExtra] = useState<string>();
+  const searchSeq = useRef(0);
+  // Opening from the timetable can coincide with preloading the same course.
+  const resolvingCourses = useRef(new Set<string>());
+
   useEffect(() => {
-    if (!active || !trimmed) return setHits(undefined);
-    let current = true;
-    const stop = desktopBridge?.subscribeDeadline?.(
-      { after: EXAM_SEARCH_DELAY_MS },
-      () => {
-        void call({ kind: "search", query: trimmed }).then((answer) => {
-          if (current)
-            setHits({
-              query: trimmed,
-              items: answer?.kind === "subjects" ? answer.value : [],
-            });
-        });
-      },
-    );
-    return () => {
-      current = false;
-      stop?.();
-    };
-  }, [active, trimmed, call]);
+    if (!debounced) return setHits(undefined);
+    const seq = ++searchSeq.current;
+    void call({ kind: "search", query: debounced }).then((answer) => {
+      if (seq !== searchSeq.current) return;
+      setHits({
+        query: debounced,
+        items: answer?.kind === "subjects" ? answer.value : [],
+      });
+    });
+  }, [debounced, call]);
 
   const searching = !!query.trim();
   const timetable = useScheduleQuery<ExamCourseList>(
@@ -132,9 +126,14 @@ export function BrowseList({
   const load = useCallback(
     async (key: string, action: Entry["action"]) => {
       if (!action) return;
+      if (action.kind === "courseSubject") {
+        if (resolvingCourses.current.has(key)) return;
+        resolvingCourses.current.add(key);
+      }
       // A refresh keeps what is shown until the new answer arrives.
       setPages((all) => ({ ...all, [key]: all[key]?.page ? all[key] : {} }));
       const answer = await call(action);
+      if (action.kind === "courseSubject") resolvingCourses.current.delete(key);
       setPages((all) => ({
         ...all,
         [key]:
@@ -196,7 +195,7 @@ export function BrowseList({
       hasExam: true,
     });
   const entries: Entry[] | undefined = searching
-    ? hits?.query === trimmed
+    ? hits?.query === debounced && debounced === query.trim()
       ? hits.items.map((subject) => ({
           key: `search:${subject.code}`,
           title: subjectLabel(subject),
@@ -302,7 +301,7 @@ export function BrowseList({
                   if (!opened) return;
                   setExpanded(opened);
                   const entry = entries.find((e) => e.key === opened);
-                  if (entry && !pages[opened]?.page)
+                  if (entry && (!pages[opened] || pages[opened].failed))
                     void load(opened, entry.action);
                 }}
                 className="examPanels"

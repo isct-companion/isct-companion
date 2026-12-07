@@ -1,4 +1,4 @@
-import { createElement, type ComponentType } from "react";
+import { createElement, useMemo, type ComponentType } from "react";
 import {
   EMPTY_WORKSPACE,
   type ReminderLeadOptions,
@@ -9,8 +9,8 @@ import {
   scheduleAnswers,
   useScheduleQuery,
   type ScheduleQuery,
-  type WorkspaceOverview,
 } from "./core-query";
+import { isCancelledError } from "@tanstack/react-query";
 import { freshAnswer, queryClient } from "./query-client";
 
 /** What a page can ask Core for by name: workspace records, and the school
@@ -44,20 +44,28 @@ export async function fetchRecords(
   fields: readonly RecordField[],
 ): Promise<ShellRecords> {
   const query = recordsQuery(fields);
-  const answer = await queryClient.fetchQuery({
-    queryKey: ["schedule", [query]],
-    queryFn: ({ signal }) =>
-      freshAnswer(() => scheduleAnswers<[RecordsAnswer]>([query]), signal),
-  });
-  return complete(answer.value[0]);
+  for (;;) {
+    try {
+      const answer = await queryClient.fetchQuery({
+        queryKey: ["schedule", [query]],
+        queryFn: ({ signal }) =>
+          freshAnswer(() => scheduleAnswers<[RecordsAnswer]>([query]), signal),
+      });
+      return complete(answer.value[0]);
+    } catch (error) {
+      // A reload cancels every read in flight to start afresh; this one
+      // reads again rather than fail the edit or check waiting on it.
+      if (!isCancelledError(error)) throw error;
+    }
+  }
 }
 
 /**
  * The records a page shows, only `fields` (settings, the device, terms and
  * the current term always come along), cached until Core says what they
- * read changed. Courses come as the shell shows them: the colour Core
- * picked, and the title and instructor in the content language unless the
- * person renamed them.
+ * read changed. Courses come as every shell shows them: Core applies the
+ * person's own names and picks the colour. An answer Core reports unchanged
+ * keeps its object (`query-client`), so pages do not render again for it.
  */
 export function useRecords(
   fields: readonly RecordField[],
@@ -67,23 +75,7 @@ export function useRecords(
     recordsQuery(fields),
     enabled,
   ).value;
-  const overview = useScheduleQuery<WorkspaceOverview>(
-    { kind: "workspaceOverview", term: "" },
-    enabled && fields.includes("courses"),
-  ).value;
-  if (!answer) return undefined;
-  const records = complete(answer);
-  if (!fields.includes("courses")) return records;
-  // Core reads a course's title and instructor in the content language.
-  return {
-    ...records,
-    courses: records.courses.map((course) => ({
-      ...course,
-      color: overview?.colors[course.id] ?? course.color,
-      title: course.overrides?.title ?? course.title,
-      instructor: course.overrides?.instructor ?? course.instructor,
-    })),
-  };
+  return useMemo(() => answer && complete(answer), [answer]);
 }
 
 /** `Body` fed with its own records instead of the shell's: it renders once

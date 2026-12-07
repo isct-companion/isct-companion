@@ -1,4 +1,4 @@
-//! The campus map: Isct-Data's export (format 2, `campus-map/v2`), which room
+//! The campus map: Isct-Data's export (format 3, `campus-map/v3`), which room
 //! or building a course's room string points at, and the map page itself.
 //! Core downloads and stores the file (`reference_refresh`, the `campus_map`
 //! cache table). Browse offers the reference download before the first file arrives.
@@ -28,12 +28,11 @@ use page::Page;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The format this app reads, and its `index.json` key (`campusMap["2"]`).
-pub(crate) const FORMAT_VERSION: u32 = 2;
-pub(crate) const FORMAT_KEY: &str = "2";
+/// The format this app reads, and its `index.json` key (`campusMap["3"]`).
+pub(crate) const FORMAT_VERSION: u32 = 3;
 /// The `.gz` download is refused beyond this; the export aims at 0.5 MB.
 pub(crate) const MAX_COMPRESSED_BYTES: usize = 8 * 1024 * 1024;
-/// The decompressed JSON is refused beyond this (contract v2).
+/// The decompressed JSON is refused beyond this (contract v3).
 pub(crate) const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
 
 /// WGS84 degrees.
@@ -86,7 +85,7 @@ pub struct CampusMapLevel {
     pub plan: Option<CampusMapFloorPlan>,
 }
 
-/// The same interior layers and room labels as the flat map, registered to this floor.
+/// The interior layers, room labels and amenities of the flat map, registered to this floor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CampusMapFloorPlan {
@@ -142,9 +141,17 @@ pub enum CampusMapPlace {
     rename_all_fields = "camelCase"
 )]
 pub enum CampusMapStackHit {
-    Label { unit_id: String },
-    Floor { point: CampusMapPoint },
-    Ground { point: CampusMapPoint },
+    /// An informational badge consumes the tap and preserves the selection.
+    Amenity,
+    Label {
+        unit_id: String,
+    },
+    Floor {
+        point: CampusMapPoint,
+    },
+    Ground {
+        point: CampusMapPoint,
+    },
     Covered,
 }
 
@@ -230,7 +237,7 @@ pub struct CampusMapLayer {
     pub role: CampusMapLayerRole,
     pub polygons: Vec<CampusMapPolygon>,
     pub lines: Vec<Vec<CampusMapPoint>>,
-    /// Metres; zero for a polygon layer.
+    /// Metres for a line (zero for a hairline), unused for a polygon.
     pub width_m: f64,
 }
 
@@ -251,7 +258,7 @@ pub enum CampusMapMarkKind {
     },
     /// An amenity's icon. `key` is stable lowercase (`restroom-male`):
     /// shells name the icon and the spoken name after it. `tone` colours
-    /// its badge and decides which marks give way first as the map zooms out.
+    /// its badge.
     Amenity {
         key: String,
         tone: CampusMapAmenityTone,
@@ -268,8 +275,7 @@ pub enum CampusMapMarkKind {
 }
 
 /// The class of an amenity, which colours its badge (slotledger
-/// `approach/campus-map-icons`). Listed most important first: as marks
-/// collide, a later tone gives way to an earlier one.
+/// `approach/campus-map-icons`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CampusMapAmenityTone {
@@ -337,10 +343,12 @@ pub struct CampusMapCard {
     pub kind: CampusMapCardKind,
     /// The selection's building, never the camera's.
     pub building_name: String,
-    /// `ookayama` or `suzukakedai`; shells name it.
-    pub campus: String,
+    /// Campus name in the selected content language.
+    pub campus_name: String,
     /// The selection's floor, when it has one.
     pub level_name: Option<String>,
+    /// The target has no room geometry to highlight.
+    pub room_unplaced: bool,
     /// The selection's building has no floor plans at all.
     pub no_floor_plans: bool,
     /// The selection as a pin in the maps app the settings name
@@ -388,7 +396,7 @@ pub struct CampusMapScene {
     pub data_hash: String,
     /// Bottom to top: the footprints, then the floor shown, if any.
     pub layers: Vec<CampusMapLayer>,
-    /// Bottom to top. Shell map APIs resolve collisions between these marks.
+    /// Marks anchored to the flat map.
     pub marks: Vec<CampusMapMark>,
     /// The focused building's floors, top floor first; empty when no floor
     /// is shown.
@@ -420,12 +428,12 @@ pub struct CampusMapSearchResult {
     /// The room's code, or the building's name.
     pub title: String,
     pub building_name: String,
-    /// `ookayama` or `suzukakedai`.
-    pub campus: String,
-    /// The floor the room is on, when it is on the plans.
+    /// Campus name in the selected content language.
+    pub campus_name: String,
+    /// The room's drawn or directory floor, when known.
     pub level_name: Option<String>,
     /// Found, but not on the floor plans: a building without plans, or a
-    /// room with no unit drawn. Selecting it shows the building only.
+    /// room with no unit drawn. A directory entry can still supply its floor.
     pub no_floor_plan: bool,
 }
 
@@ -443,7 +451,7 @@ pub struct CampusMapSearch {
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum CampusMapError {
     /// Another format than the one this app reads; it is never stored.
-    #[error("The campus map file has format {0}; this app reads format 2.")]
+    #[error("The campus map file has format {0}; this app reads format {FORMAT_VERSION}.")]
     Format(String),
     #[error("The campus map file is invalid: {0}")]
     Invalid(String),

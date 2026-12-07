@@ -11,6 +11,7 @@ pub(crate) use course_merge::lms_terms;
 mod defaults;
 mod lms_store;
 pub(crate) mod lms_visibility;
+mod overlays;
 mod records;
 mod reset_store;
 mod schedule_overrides;
@@ -20,11 +21,14 @@ mod views;
 
 #[cfg(feature = "campus-map")]
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
+pub(crate) use catalog_store::known_course_files;
+pub(crate) use course_keys::settle as settle_courses;
 pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
 pub(crate) use records::{lms_course_code, offering_course_id, resolve_course_id};
 use settings::*;
+pub(crate) use settings::{apply_form_edit, apply_preferences};
 
 pub(crate) mod cloud_merge;
 mod error;
@@ -112,91 +116,17 @@ pub(crate) const USER_BACKUP_TABLES: &[&str] = &[
     "subscriptions",
 ];
 
-/// Core-owned bookkeeping that background work (scheduler, reference
-/// refresh) updates inside user-owned rows. Shells never supply it, so it is
-/// not part of the user-intent revision.
-const BOOKKEEPING_FIELDS: &[(&str, &[&str])] = &[
-    (
-        "scheduled_tasks",
-        &["lastOccurrenceAt", "lastRunAt", "lastResult"],
-    ),
-    (
-        "subscriptions",
-        &[
-            "fetchedAt",
-            "lastError",
-            "indexHash",
-            "remoteHash",
-            "dataUrl",
-            "sourceTs",
-            "year",
-        ],
-    ),
-];
-pub(crate) fn bookkeeping_fields(table: &str) -> &'static [&'static str] {
-    BOOKKEEPING_FIELDS
-        .iter()
-        .find(|(name, _)| *name == table)
-        .map_or(&[], |(_, fields)| fields)
+/// The settings a backup and cloud sync carry: the synced preferences, one
+/// record each, and the person's academic setup.
+pub(crate) fn is_backup_setting(key: &str) -> bool {
+    matches!(key, "academicProfile" | "terms" | "classGroups")
+        || settings::synced_preference(key).is_some()
 }
-
-/// Settings rows a user intent reads as its baseline.
-const INTENT_SETTINGS: &[&str] = &[
-    "selectedTerm",
-    "terms",
-    "academicProfile",
-    "classGroups",
-    "settings",
-    "userPreferences",
-    "devicePreferences",
-    "cloud",
-    "importStatus",
-    "recentSeen",
-    crate::announcements::ANSWERED,
-];
-
-/// Fingerprint of the user-owned state intents are checked against. School
-/// and reference caches and Core bookkeeping are excluded, so a background
-/// ingest does not turn a person's edit into a conflict.
-fn intent_revision(connection: &Connection) -> Result<String, DataError> {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    for table in USER_BACKUP_TABLES.iter().chain(&["scheduled_tasks"]) {
-        let bookkeeping = bookkeeping_fields(table);
-        hasher.update(table.as_bytes());
-        for row in read_rows(connection, table)? {
-            let mut content = content_value(&row);
-            if let Some(object) = content.as_object_mut() {
-                // `source` is stamped on a row's first Core write; real edits
-                // always change other content as well.
-                for field in bookkeeping.iter().chain(&["source"]) {
-                    object.remove(*field);
-                }
-            }
-            hasher.update(serde_json::to_vec(&(content, row.get("deletedAt")))?);
-        }
-    }
-    for key in INTENT_SETTINGS {
-        let mut value = read_setting(connection, key)?.unwrap_or(Value::Null);
-        if let Some(refresh) = value
-            .pointer_mut("/subscriptionRefresh")
-            .and_then(Value::as_object_mut)
-        {
-            refresh.remove("lastCheckedAt");
-        }
-        hasher.update(key.as_bytes());
-        hasher.update(serde_json::to_vec(&value)?);
-    }
-    Ok(data_encoding::HEXLOWER.encode(&hasher.finalize()))
-}
-
-pub(crate) const USER_BACKUP_SETTINGS: &[&str] =
-    &["userPreferences", "academicProfile", "terms", "classGroups"];
 const BACKUP_KIND: &str = "IsctCompanion.local-backup";
-const BACKUP_SCHEMA_VERSION: u64 = 7;
-/// Version 6 also carried local notes and restore generations. Reading it
-/// ignores both, so a copy written by an earlier release still opens.
-const READABLE_SCHEMA_VERSIONS: &[u64] = &[6, BACKUP_SCHEMA_VERSION];
+/// Schema 9 records a published course by its formal id; schemas 6 through
+/// 8 used external keys, which are resolved while importing.
+pub(crate) const BACKUP_SCHEMA_VERSION: u64 = 9;
+pub(crate) const MIN_BACKUP_SCHEMA_VERSION: u64 = 6;
 
 /// The one document shape for exports, cloud copies and restores.
 pub(crate) fn backup_document(exported_at: Value, tables: Value) -> Value {
@@ -258,10 +188,10 @@ pub fn parse_import(document: &str) -> Result<Value, DataError> {
         Some(version)
             if version
                 .as_u64()
-                .is_some_and(|version| READABLE_SCHEMA_VERSIONS.contains(&version)) => {}
+                .is_some_and(|version| (MIN_BACKUP_SCHEMA_VERSION..=BACKUP_SCHEMA_VERSION).contains(&version)) => {}
         Some(version) => {
             return Err(DataError::compatibility(format!(
-                "the backup uses schema version {version}; this app reads version {BACKUP_SCHEMA_VERSION}"
+                "the backup uses schema version {version}; this app reads versions {MIN_BACKUP_SCHEMA_VERSION} through {BACKUP_SCHEMA_VERSION}"
             )))
         }
         None => return Err("the backup has no schema version".into()),
@@ -295,6 +225,9 @@ pub fn parse_import(document: &str) -> Result<Value, DataError> {
                 setting_version(row)?;
             } else {
                 string_field(row, "id")?;
+                if matches!(name.as_str(), "course_overrides" | "assignment_marks") {
+                    overlays::updated_at(row)?;
+                }
                 row_version(row)?;
             }
         }
@@ -330,6 +263,8 @@ fn put_user_record_in_transaction(
     let object = value
         .as_object_mut()
         .ok_or_else(|| "record must be an object".to_string())?;
+    object.remove("editVersion");
+    object.remove("overlayId");
     if let Some(key) = offering_key {
         let own = object
             .get("id")
@@ -343,30 +278,11 @@ fn put_user_record_in_transaction(
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
         .map(str::to_string);
-    let source_key = object
-        .get("sourceKey")
-        .and_then(Value::as_str)
-        .map(str::to_string);
     let target_key = object
         .get("targetKey")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let overlay_id = if matches!(table, "assignment_marks" | "course_overrides") {
-        source_key
-            .as_deref()
-            .map(|source_key| {
-                transaction
-                    .query_row(
-                        &format!("SELECT id FROM {table} WHERE source_key=?1"),
-                        [source_key],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .optional()
-                    .map_err(DataError::from)
-            })
-            .transpose()?
-            .flatten()
-    } else if table == "schedule_overrides" && requested_id.is_none() {
+    let overlay_id = if table == "schedule_overrides" && requested_id.is_none() {
         target_key
             .as_deref()
             .map(|target_key| schedule_overrides::effective_id(transaction, target_key))
@@ -382,26 +298,29 @@ fn put_user_record_in_transaction(
         // Known everywhere by its own id (`course_keys`).
         course_keys::resolve_or(transaction, &[course_keys::manual_key(&id)], Some(&id))?;
     }
-    let previous: Option<(String, i64)> = transaction
+    let stored: Option<(String, u64)> = transaction
         .query_row(
             &format!("SELECT value, rev FROM {table} WHERE id=?1"),
             [&id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()
-        .map_err(DataError::from)?;
-    if let Some(expected) = expected_rev {
-        let actual = previous.as_ref().map(|(_, rev)| *rev as u64).unwrap_or(0);
-        if expected != actual {
-            return Err(DataError::conflict(format!(
-                "revision conflict: {table}/{id} expected {expected}, actual {actual}"
-            )));
-        }
+        .optional()?;
+    let (previous, actual) = match stored {
+        Some((raw, rev)) => (Some(serde_json::from_str::<Value>(&raw)?), rev),
+        None => (None, 0),
+    };
+    if let Some(expected) = expected_rev.filter(|rev| *rev != actual) {
+        return Err(DataError::conflict(format!(
+            "revision conflict: {table}/{id} expected {expected}, actual {actual}"
+        )));
     }
-    let revision = previous.as_ref().map_or(1, |(_, rev)| rev + 1);
     object.insert("id".into(), Value::String(id.clone()));
-    object.insert("rev".into(), Value::from(revision));
-    object.insert("updatedAt".into(), Value::String(now()));
+    object.insert("rev".into(), Value::from(actual + 1));
+    let updated_at = match (&previous, table) {
+        (Some(old), "course_overrides" | "assignment_marks") => overlays::edited_after(old)?,
+        _ => now(),
+    };
+    object.insert("updatedAt".into(), Value::String(updated_at));
     object.insert(
         "updatedBy".into(),
         read_setting(transaction, "deviceId")?.unwrap_or_else(|| Value::String(actor.to_string())),
@@ -415,56 +334,14 @@ fn put_user_record_in_transaction(
         json!({"provider":provider})
     });
     object.remove("deletedAt");
-    if let Some(source_key) = source_key {
-        if matches!(table, "assignment_marks" | "course_overrides") {
-            object.insert("sourceKey".into(), Value::String(source_key));
-        }
-    }
     normalize_optional_nulls(&mut value);
+    let value = current_shape(table, value)?;
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
-    let unchanged = previous
-        .as_ref()
-        .and_then(|(raw, _)| serde_json::from_str::<Value>(raw).ok())
-        .is_some_and(|old| {
-            content_value(&old) == content_value(&value)
-                && old.get("deletedAt") == value.get("deletedAt")
-        });
-    if unchanged || !upsert_row(transaction, table, &value, true)? {
-        // Unchanged content keeps the stored revision; returning the
-        // bumped copy would make the caller's next expected rev wrong.
-        let (raw, _) = previous.ok_or_else(|| "record vanished during save".to_string())?;
-        return serde_json::from_str(&raw)
-            .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")));
+    if let Some(old) = previous.filter(|old| cloud_merge::same_content(old, &value)) {
+        return Ok(old);
     }
-    match table {
-        "assignment_marks" => {
-            transaction.execute(
-                    "UPDATE assignment_marks SET source_key=?2,assignment_id=?3,hidden=?4,completed_at=?5 WHERE id=?1",
-                    params![
-                        id,
-                        value.get("sourceKey").and_then(Value::as_str),
-                        value.get("assignmentId").and_then(Value::as_str),
-                        value.get("hidden").and_then(Value::as_bool).unwrap_or(false),
-                        value.get("completedAt").and_then(Value::as_str),
-                    ],
-                ).map_err(DataError::from)?;
-        }
-        "course_overrides" => {
-            transaction.execute(
-                    "UPDATE course_overrides SET source_key=?2,course_id=?3,title=?4,instructor=?5,color=?6 WHERE id=?1",
-                    params![
-                        id,
-                        value.get("sourceKey").and_then(Value::as_str),
-                        value.get("courseId").and_then(Value::as_str),
-                        value.get("title").and_then(Value::as_str),
-                        value.get("instructor").and_then(Value::as_str),
-                        value.get("color").and_then(Value::as_str),
-                    ],
-                ).map_err(DataError::from)?;
-        }
-        _ => {}
-    }
+    upsert_row(transaction, table, &value, true)?;
     Ok(value)
 }
 
@@ -595,7 +472,6 @@ impl WorkspaceWrite<'_, '_> {
                 | "terms"
                 | "academicProfile"
                 | "classGroups"
-                | "userPreferences"
                 | "devicePreferences"
                 | "cloud"
                 | "importStatus"
@@ -603,7 +479,8 @@ impl WorkspaceWrite<'_, '_> {
                 | crate::announcements::ANSWERED
                 | "syncStatus"
                 | "logs"
-        ) {
+        ) && settings::synced_preference(key).is_none()
+        {
             return Err("setting key is not writable".into());
         }
         let retired;
@@ -622,8 +499,21 @@ impl WorkspaceWrite<'_, '_> {
 
     pub(crate) fn save_settings(&self, settings: &Value) -> Result<(), DataError> {
         validate_settings(settings)?;
-        let (user, device, cloud) = settings_parts(settings);
-        self.save_setting("userPreferences", &user)?;
+        let (synced, device, cloud) = settings_parts(settings);
+        // Only a preference that changed gets a new revision: an unchanged
+        // one must not outrank another device's edit of it in a merge.
+        let defaults = empty_workspace();
+        for (key, pointer, value) in synced {
+            let stored = read_setting(self.transaction, key)?.unwrap_or_else(|| {
+                defaults["settings"]
+                    .pointer(pointer)
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            });
+            if value != stored {
+                self.save_setting(key, &value)?;
+            }
+        }
         self.save_setting("devicePreferences", &device)?;
         self.save_setting("cloud", &cloud)
     }
@@ -669,17 +559,16 @@ fn catalog_offering_in(connection: &Connection, id: &str) -> Result<Option<Value
 /// "Allow AI agents to write to LMS": off unless agent access itself is on.
 #[cfg(feature = "agent")]
 fn lms_writes_enabled_in(connection: &Connection) -> Result<bool, DataError> {
-    Ok(read_setting(connection, "devicePreferences")?
-        .or(read_setting(connection, "settings")?)
-        .is_some_and(|value| {
+    Ok(
+        read_setting(connection, "devicePreferences")?.is_some_and(|value| {
             value.pointer("/agentAccess/enabled") == Some(&Value::Bool(true))
                 && value.pointer("/agentAccess/lmsWrites") == Some(&Value::Bool(true))
-        }))
+        }),
+    )
 }
 
 fn agent_access_enabled_in(connection: &Connection) -> Result<bool, DataError> {
     Ok(read_setting(connection, "devicePreferences")?
-        .or(read_setting(connection, "settings")?)
         .and_then(|value| {
             value
                 .pointer("/agentAccess/enabled")
@@ -712,8 +601,8 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
                 save_setting(transaction, key, value, device_id)?;
             }
         }
-        let (user, device, cloud) = settings_parts(&workspace["settings"]);
-        save_setting(transaction, "userPreferences", &user, device_id)?;
+        // Synced preferences start as the defaults, with no record.
+        let (_, device, cloud) = settings_parts(&workspace["settings"]);
         save_setting(transaction, "devicePreferences", &device, device_id)?;
         save_setting(transaction, "cloud", &cloud, device_id)?;
     }
@@ -784,6 +673,26 @@ impl CommitSeq {
 pub(crate) struct TableVersions(Arc<RwLock<HashMap<String, u64>>>);
 
 impl TableVersions {
+    /// The settings keys commits after `as_of` wrote
+    /// (`connection::setting_table`), or `None` when one of them wrote
+    /// settings without naming its key.
+    pub(crate) fn settings_keys_since(&self, as_of: u64) -> Option<Vec<String>> {
+        let versions = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let settings = versions.get("settings").copied().unwrap_or(0);
+        let mut keys = Vec::new();
+        let mut newest = 0;
+        for (table, seq) in versions.iter().filter(|(_, seq)| **seq > as_of) {
+            if let Some(key) = table.strip_prefix("settings/") {
+                if key == "*" {
+                    return None;
+                }
+                keys.push(key.to_owned());
+                newest = newest.max(*seq);
+            }
+        }
+        (settings <= as_of || newest == settings).then_some(keys)
+    }
+
     /// The latest commit that changed any of `tables`; 0 when none has.
     pub(crate) fn latest<'a>(&self, tables: impl IntoIterator<Item = &'a str>) -> u64 {
         let versions = self.0.read().unwrap_or_else(PoisonError::into_inner);
@@ -814,6 +723,13 @@ impl DataStore {
             table_versions: TableVersions::default(),
         };
         store.write(None, ensure_defaults_in)?;
+        // Courses the registry named since the last start take their formal
+        // ids; the first start after an upgrade folds older ids too.
+        store.write(None, |transaction| {
+            // Rows a sync imported before every write kept these columns.
+            index_overlay_columns(transaction, None)?;
+            course_keys::settle(transaction)
+        })?;
         Ok((store, created))
     }
 
@@ -849,7 +765,7 @@ impl DataStore {
         let seq = self.commit_seq();
         drop(writer);
         self.observer
-            .committed(WorkspaceChangeSource::Scheduler, None, seq, &tables);
+            .committed(WorkspaceChangeSource::Scheduler, seq, &tables);
     }
 
     /// Core installs the one observer every clone of this store reports to.
@@ -875,15 +791,14 @@ impl DataStore {
         let seq = self.commit_seq();
         drop(writer);
         if let Some(source) = source {
-            self.observer.committed(source, None, seq, &tables);
+            self.observer.committed(source, seq, &tables);
         }
         Ok(value)
     }
 
     /// One commit to `year`'s catalog, which shells query on demand rather
-    /// than through the workspace. Once it changed the year's offerings or
-    /// its search form's choices (the only `settings` row a catalog commit
-    /// writes), the observer hears `catalog_changed`.
+    /// than through the workspace. Once it changed the year's offerings, the
+    /// observer hears `catalog_changed`.
     pub(crate) fn catalog_write<T, E: From<DataError>>(
         &self,
         year: u16,
@@ -893,7 +808,7 @@ impl DataStore {
         let (value, tables) = commit_on(&mut writer, operation)?;
         self.committed_tables(&tables);
         drop(writer);
-        if tables.contains("offerings") || tables.contains("settings") {
+        if tables.contains("offerings") {
             self.observer.catalog_changed(year, self.catalog_version());
         }
         Ok(value)
@@ -1026,7 +941,6 @@ impl DataStore {
     pub fn device_preference(&self, pointer: &str) -> Result<Option<Value>, DataError> {
         let connection = self.open()?;
         Ok(read_setting(&connection, "devicePreferences")?
-            .or(read_setting(&connection, "settings")?)
             .and_then(|value| value.pointer(pointer).cloned()))
     }
 
@@ -1041,47 +955,27 @@ impl DataStore {
     }
 
     /// One agent tool's writes, on the same rules and commit path as user
-    /// intents. Each row's revision is checked under this IMMEDIATE lock, and
-    /// `action` reads the workspace as of that lock, not a preflight read.
+    /// intents. `action` reads the fields `reads` feed as of the write lock,
+    /// not a preflight read; each row's revision is checked under that lock.
     #[cfg(feature = "agent")]
     pub(crate) fn agent_write<T>(
         &self,
+        reads: &[crate::workspace_changes::WorkspaceChange],
         action: impl FnOnce(&WorkspaceWrite<'_, '_>, &Value) -> Result<T, DataError>,
     ) -> Result<T, AgentWriteError> {
-        let source = WorkspaceChangeSource::Mcp;
-        self.write(Some(source), |transaction| {
-            if !agent_access_enabled_in(transaction)? {
-                return Err(AgentWriteError::Disabled);
-            }
-            let current = Self::whole_view_from(transaction)?;
-            let write = WorkspaceWrite {
-                transaction,
-                actor: source.actor(),
-            };
-            Ok(action(&write, &current)?)
-        })
-    }
-
-    /// Patch only the poll clock under the same SQL lock as local preferences.
-    pub(crate) fn record_reference_poll(&self) -> Result<(), DataError> {
-        self.write(Some(WorkspaceChangeSource::ReferencePoll), |transaction| {
-            let key = if read_setting(transaction, "devicePreferences")?.is_some() {
-                "devicePreferences"
-            } else {
-                "settings"
-            };
-            let mut settings = read_setting(transaction, key)?.unwrap_or_else(|| json!({}));
-            let refresh = settings
-                .as_object_mut()
-                .ok_or("settings must be an object")?
-                .entry("subscriptionRefresh")
-                .or_insert_with(|| json!({"frequency":"daily","allowCellular":false}));
-            refresh
-                .as_object_mut()
-                .ok_or("subscription refresh must be an object")?
-                .insert("lastCheckedAt".into(), json!(now()));
-            save_setting(transaction, key, &settings, "pull-coordinator").map(|_| ())
-        })
+        let disabled = std::cell::Cell::new(false);
+        let written =
+            self.workspace_write(WorkspaceChangeSource::Mcp, reads, |write, current, _| {
+                if !agent_access_enabled_in(write.transaction)? {
+                    disabled.set(true);
+                    return Err(DataError::InvalidInput("agent access is off".into()));
+                }
+                action(write, current)
+            });
+        match written {
+            Err(_) if disabled.get() => Err(AgentWriteError::Disabled),
+            written => Ok(written?.0),
+        }
     }
 
     /// Saves one workspace setting as a user write, under the same key

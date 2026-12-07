@@ -47,17 +47,20 @@ struct StackSight {
     }
 
     /// `nil` for a point at or above the camera, which no view shows.
-    func at(_ point: CampusMapPoint, height: Double) -> CGPoint? {
+    func ground(_ point: CampusMapPoint, height: Double) -> CLLocationCoordinate2D? {
         guard altitude > 0, height < altitude else { return nil }
         let x = (point.longitude - target.longitude) * eastMetres
         let y = (point.latitude - target.latitude) * CampusMapStack.metresPerDegreeLatitude
         let scale = altitude / (altitude - height)
         let groundX = cameraX + (x - cameraX) * scale
         let groundY = cameraY + (y - cameraY) * scale
-        let ground = CLLocationCoordinate2D(
+        return CLLocationCoordinate2D(
             latitude: target.latitude + groundY / CampusMapStack.metresPerDegreeLatitude,
             longitude: target.longitude + groundX / eastMetres)
-        return map.convert(ground, toPointTo: view)
+    }
+
+    func at(_ point: CampusMapPoint, height: Double) -> CGPoint? {
+        ground(point, height: height).map { map.convert($0, toPointTo: view) }
     }
 }
 

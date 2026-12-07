@@ -1,12 +1,15 @@
 import { primaryModifierName } from "../../lib/shortcuts";
-import { desktopBridge } from "../../platform/native";
 import { nativeOs } from "../../platform/desktop-bridge";
 import { TitleRow } from "../../components/TitleRow";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { t } from "../../i18n";
 import { useRef, useLayoutEffect, type ReactNode } from "react";
 import { Badge, Button, Paper, Tag } from "../../components/ui";
-import { useLocalStorage, useEventCallback } from "usehooks-ts";
+import {
+  useLocalStorage,
+  useDebounceCallback,
+  useEventCallback,
+} from "usehooks-ts";
 
 import {
   WeekTimetable,
@@ -96,23 +99,27 @@ function CoursesBody({
   /** GPA / credits summary opened from the top toolbar. */
   academic?: ReactNode;
 }) {
-  const stop = useRef<(() => void) | undefined>(undefined);
-  const pendingTerm = useRef<TermId | undefined>(undefined);
-  const flush = useEventCallback(() => {
-    stop.current?.();
-    stop.current = undefined;
-    const termId = pendingTerm.current;
-    pendingTerm.current = undefined;
-    if (termId)
+  const lastQuarterClick = useRef(-Infinity);
+  const commitTerm = useDebounceCallback(
+    useEventCallback((termId: TermId) => {
       void mutate({ kind: "selectTerm", termId }).catch(() => undefined);
-  });
-  useLayoutEffect(() => () => flush(), [flush]);
+    }),
+    100,
+  );
+  useLayoutEffect(
+    () => () => {
+      commitTerm.flush();
+    },
+    [commitTerm],
+  );
   const selectTerm = (termId: TermId) => {
     onSelectTerm(termId);
-    pendingTerm.current = termId;
-    if (!stop.current) flush();
-    else stop.current();
-    stop.current = desktopBridge?.subscribeDeadline?.({ after: 100 }, flush, flush);
+    const now = performance.now();
+    const first = now - lastQuarterClick.current >= 100;
+    lastQuarterClick.current = now;
+    commitTerm(termId);
+    // Flush the first click immediately; debounce the remaining burst.
+    if (first) commitTerm.flush();
   };
   const canEdit = !readOnly;
   const terms = overview?.allTerms ?? [currentTerm];

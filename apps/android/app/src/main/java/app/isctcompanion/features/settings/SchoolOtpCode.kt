@@ -56,8 +56,7 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import kotlinx.coroutines.currentCoroutineContext
-import app.isctcompanion.core.Deadline
-import app.isctcompanion.core.awaitDeadline
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 
@@ -106,7 +105,7 @@ private fun SchoolOtpCodeSheet(close: () -> Unit) {
                 current = next
             }
             seconds = ((current?.remainingMillis() ?: 0) + 999) / 1000
-            if (model.session?.awaitDeadline(Deadline.Second) != true) return@LaunchedEffect
+            delay(1000 - System.currentTimeMillis() % 1000)
         }
     }
 

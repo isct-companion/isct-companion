@@ -67,14 +67,7 @@ extension CampusMapScreen {
         var parts: [String] = []
         if result.buildingName != result.title { parts.append(result.buildingName) }
         if let level = result.levelName { parts.append(level) }
-        parts.append(campusName(result.campus))
+        parts.append(result.campusName)
         return parts.joined(separator: " · ")
-    }
-
-    static func campusName(_ campus: String) -> String {
-        switch campus {
-        case "suzukakedai": t("campusMap.suzukakedai")
-        default: t("campusMap.ookayama")
-        }
     }
 }

@@ -135,7 +135,7 @@ fn checks_follow_the_last_answer_across_launches() {
     let checks = UpdateChecks::new(store.clone(), None);
     // Nothing runs before a shell says which version it is.
     assert_eq!(checks.next_due(), None);
-    checks.start("1.3.1".into());
+    checks.start("1.3.1".into(), false);
     assert_eq!(checks.next_due(), Some(DateTime::UNIX_EPOCH));
 
     let checked = crate::clock::now() - Duration::hours(1);
@@ -150,7 +150,7 @@ fn checks_follow_the_last_answer_across_launches() {
     std::fs::write(checks.record_path(), serde_json::to_vec(&record).unwrap()).unwrap();
 
     let next_launch = UpdateChecks::new(store.clone(), None);
-    next_launch.start("1.3.1".into());
+    next_launch.start("1.3.1".into(), false);
     assert_eq!(next_launch.next_due(), Some(checked + Duration::hours(12)));
     let found = next_launch.current().unwrap();
     assert_eq!(
@@ -160,7 +160,8 @@ fn checks_follow_the_last_answer_across_launches() {
     assert!(found.prompt);
 
     let updated = UpdateChecks::new(store, None);
-    updated.start("1.3.2".into());
+    updated.start("1.3.2".into(), true);
+    assert_eq!(updated.next_due(), Some(DateTime::UNIX_EPOCH));
     assert_eq!(updated.current().unwrap().release, None);
     std::fs::remove_dir_all(root).unwrap();
 }

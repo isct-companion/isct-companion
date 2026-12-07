@@ -113,12 +113,7 @@ impl Fixture {
     /// Applies a workspace intent the way the app does.
     fn intent(&self, intent: crate::workspace::WorkspaceIntent) {
         let service = crate::workspace::WorkspaceService::new(self.store.clone());
-        service
-            .mutate_commit(crate::workspace::WorkspaceMutation {
-                expected_revision: service.revision().unwrap(),
-                intent,
-            })
-            .unwrap();
+        service.mutate_commit(intent).unwrap();
     }
 }
 
@@ -200,7 +195,7 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
     // Writers that bypass the shared save meet the same contract.
     let error = fixture
         .store
-        .agent_write(|write, _| {
+        .agent_write(&[], |write, _| {
             write.put(
                 "personal_events",
                 json!({"kind":"event","termId":"2026-3Q","title":"Raw","room":"","days":[],"startTime":"09:00","endTime":"10:00"}),
@@ -440,7 +435,7 @@ fn transaction_rechecks_revoked_access_before_running_the_write() {
         )
         .unwrap();
     let ran = std::cell::Cell::new(false);
-    let result = fixture.store.agent_write(|_, _| {
+    let result = fixture.store.agent_write(&[], |_, _| {
         ran.set(true);
         Ok(())
     });
@@ -594,7 +589,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
     let item = json!({
         "id":"lms-item:1", "kind":"material", "courseId":course, "session":0,
         "title":"Announcements", "type":"link", "module":"forum",
-        "bodyHtml":"<p>News</p>", "folderFiles":null, "resourceUrl":null,
+        "folderFiles":null, "resourceUrl":null,
         "visible":true, "source":{"provider":"lms"}
     });
     fixture
@@ -610,7 +605,7 @@ fn read_tools_answer_the_same_from_their_own_fields_as_from_every_field() {
         })
         .unwrap();
     let detail = service.call("course", json!({"id": course})).unwrap();
-    assert_eq!(detail["lmsItems"][0]["body"], "News");
+    assert_eq!(detail["lmsItems"][0]["id"], item["id"]);
     assert!(detail["lmsItems"][0].get("folderFiles").is_none());
     let every = || -> Result<View, AgentError> { Ok(fixture.store.load_reads()?) };
     for (name, args) in [
@@ -660,7 +655,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
         .unwrap();
     let assignment = json!({
         "id":"lms-assign:1", "kind":"assignment", "courseId":added["courseId"],
-        "title":"Report 1", "details":"<p>Write <b>two</b> pages.</p>",
+        "title":"Report 1", "details":"Write two pages.",
         "dueAt":"2026-10-20T14:59:00Z", "source":{"provider":"lms"}
     });
     fixture
@@ -694,7 +689,6 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
             .unwrap()
     };
     let read = call("assignment");
-    assert_eq!(read["notes"], "Write two pages.");
     assert!(read.get("workspace").is_none());
 
     let created = call("workspace_create");
@@ -702,9 +696,10 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
     let path = PathBuf::from(created["path"].as_str().unwrap());
     assert!(path.starts_with(fixture.root.join("files").canonicalize().unwrap()));
     let brief = std::fs::read_to_string(path.join("ASSIGNMENT.md")).unwrap();
-    assert!(brief.starts_with("# Report 1\n\n"), "{brief}");
+    assert_eq!(read["notes"], assignment["details"]);
+    assert!(brief.contains(read["notes"].as_str().unwrap()), "{brief}");
+    assert!(brief.contains("# Report 1"), "{brief}");
     assert!(brief.contains("- Due: 2026-10-20 23:59 JST\n"), "{brief}");
-    assert!(brief.contains("\n\nWrite two pages.\n"), "{brief}");
     assert_eq!(call("workspace_create")["path"], created["path"]);
     assert_eq!(call("assignment")["workspace"]["path"], created["path"]);
 
@@ -752,7 +747,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
     });
     fixture.intent(SaveScheduleOverride {
         draft: json!({"targetKey":key("2026-11-30"),"targetKind":"course","date":"2026-12-10","hidden":false}),
-        existing_id: None,
+        editing: None,
     });
     let raw = json!({"schemaVersion":1,"academicYear":2026,"timezone":"Asia/Tokyo",
     "source":[{"id":"official","title":"Exam notice","url":"https://example.com/exams.pdf"}],

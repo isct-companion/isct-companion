@@ -2,9 +2,6 @@
 // A demo build answers every action from its scene (`demo`), which leaves
 // this client unused there.
 #![cfg_attr(feature = "demo", allow(dead_code))]
-/// A subject search starts after typing has been quiet on any shell.
-pub const SEARCH_DELAY_MS: u32 = 300;
-
 mod account;
 mod cache;
 mod client;
@@ -18,6 +15,7 @@ mod library;
 mod model;
 mod remote;
 mod sets;
+mod subjects;
 mod upload;
 mod upload_file;
 pub use model::*;
@@ -508,12 +506,11 @@ impl ExamShare {
                     ExamAnswer::Subjects(self.search(session, &query, language).await?)
                 }
                 ExamAction::Subject { code, class_id } => {
-                    self.resolve_subjects(session, vec![code], class_id, language)
-                        .await?
+                    ExamAnswer::Subject(self.subject(session, &code, class_id, language).await?)
                 }
                 ExamAction::CourseSubject { course_id } => {
                     let (codes, class_id) = course_subject(store, &course_id)?;
-                    self.resolve_subjects(session, codes, class_id, language)
+                    self.resolve_course(session, &codes, class_id, language)
                         .await?
                 }
                 ExamAction::Open { id, download } => {
@@ -685,7 +682,6 @@ mod tests;
 pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     use ts_rs::TS;
     vec![
-        format!("const EXAM_SEARCH_DELAY_MS = {SEARCH_DELAY_MS};"),
         ExamSubject::decl(cfg),
         ExamTeacher::decl(cfg),
         ExamClass::decl(cfg),

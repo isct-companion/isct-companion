@@ -59,18 +59,14 @@ struct StudyProfileScreen: View {
     /// Core stores only ids of its department table, so the stored id is a
     /// picker value as it is.
     private var departmentId: String {
-        model.records.settings["departmentId"] as? String ?? ""
+        model.preferences?.departmentId ?? ""
     }
 
     private var departmentBinding: Binding<String> {
         Binding(
             get: { departmentId },
             set: { id in
-                Task {
-                    await model.updateSettings { settings in
-                        if id.isEmpty { settings.removeValue(forKey: "departmentId") } else { settings["departmentId"] = id }
-                    }
-                }
+                Task { await model.setPreference(.departmentId(id: id.isEmpty ? nil : id)) }
             })
     }
 

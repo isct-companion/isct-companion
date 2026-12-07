@@ -25,12 +25,13 @@ const BY_THE_SPORTS_CENTER: [f64; 2] = [139.6821654, 35.6057532];
 const PREFERENCES: Preferences = Preferences {
     language: ContentLanguage::Ja,
     maps: MapsApp::Apple,
+    rooms_in_overview: false,
 };
 
 fn map() -> Arc<Map> {
     let path = env!("ISCT_CAMPUS_MAP_EXPORT");
     let gz = std::fs::read(path).unwrap_or_else(|error| panic!("cannot read {path}: {error}"));
-    Arc::new(Map::new(export::read(&gz).expect("format 2"), String::new()).expect("a valid export"))
+    Arc::new(Map::new(export::read(&gz).expect("format 3"), String::new()).expect("a valid export"))
 }
 
 /// A view of `rect`, upright.
@@ -173,28 +174,68 @@ fn the_building_holding_a_point_wins_over_a_smaller_one_nearby() {
 }
 
 #[test]
-fn search_finds_buildings_by_the_codes_in_the_data() {
+fn search_and_course_rooms_open_the_places_named_by_the_export() {
     let map = map();
+    let preferences = Preferences {
+        language: ContentLanguage::En,
+        ..PREFERENCES
+    };
     let first = |query: &str| {
-        search(&map, ContentLanguage::Ja, query)
+        search(&map, preferences.language, query)
             .into_iter()
             .next()
-            .map(|result| result.place)
+            .expect(query)
     };
-    for code in ["MI1", "MI3", "W9"] {
+    let mut page = Page::open(map.clone(), preferences, None);
+    for code in ["MI1", "MI3", "W9", "CIC"] {
         let coded = map
             .export
             .buildings
             .iter()
-            .find(|record| record.codes.iter().any(|known| known == code));
-        assert_eq!(
-            first(code),
-            Some(building(&coded.expect(code).id)),
-            "{code}"
-        );
+            .find(|record| record.codes.iter().any(|known| known == code))
+            .expect(code);
+        let found = first(code);
+        assert_eq!(found.place, building(&coded.id));
+        let searched = select(&mut page, found.place).card.expect(code);
+        let course = Page::open(map.clone(), preferences, Some(code)).render(1);
+        assert_eq!(course.card, Some(searched));
     }
-    assert_eq!(first("w9-202"), Some(room(&map, "W9-202")));
-    assert!(!map.locate("MI1", ContentLanguage::Ja).is_empty());
+    assert_eq!(first("w9-202").place, room(&map, "W9-202"));
+
+    // The directory places 310 on 3F and 610 only in the CIC building.
+    for (code, floor) in [("CIC-310", Some("3F")), ("CIC-610", None)] {
+        let found = first(code);
+        assert_eq!(found.campus_name, "Tamachi");
+        assert_eq!(found.level_name.as_deref(), floor);
+        assert!(found.no_floor_plan);
+        let searched = select(&mut page, found.place);
+        let course = Page::open(map.clone(), preferences, Some(&code.replace('-', ""))).render(1);
+        assert_eq!(searched.card, course.card);
+        assert_eq!(searched.level_id, course.level_id);
+        let card = searched.card.expect(code);
+        assert_eq!(card.title, code);
+        assert_eq!(card.level_name.as_deref(), floor);
+        assert!(card.room_unplaced);
+        let marked = searched
+            .levels
+            .iter()
+            .find(|level| Some(&level.id) == searched.marked_level_id.as_ref());
+        assert_eq!(marked.map(|level| level.name.as_str()), floor);
+        if floor.is_some() {
+            assert_eq!(searched.level_id, searched.marked_level_id);
+            assert!(
+                searched
+                    .layers
+                    .iter()
+                    .any(|layer| layer.role == CampusMapLayerRole::WallLine
+                        && !layer.lines.is_empty())
+            );
+        }
+        assert!(!searched
+            .layers
+            .iter()
+            .any(|layer| layer.role == CampusMapLayerRole::Highlight));
+    }
 }
 
 #[test]
@@ -424,10 +465,6 @@ fn locate_picks_the_building_the_person_stands_in_or_near() {
     let map = map();
     let w9 = map.buildings[W9];
     let mut page = Page::open(map.clone(), PREFERENCES, None);
-    let point = |at: [f64; 2]| CampusMapPoint {
-        latitude: at[1],
-        longitude: at[0],
-    };
     // Inside W9: W9's card, its floor shown, the camera on it.
     let inside = send(
         &mut page,

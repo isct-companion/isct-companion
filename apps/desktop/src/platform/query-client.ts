@@ -1,29 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { WorkspaceChange } from "../generated/persistence";
 
-import { getDesktopBridge } from "./desktop-bridge";
-
-function waitForRetry(attempt: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const wait = getDesktopBridge()?.subscribeDeadline;
-    if (!wait) throw new Error("Core scheduler unavailable.");
-    const cancel = wait(
-      { retry: { firstMs: 50, factor: 2, maxMs: 250, attempt } },
-      () => finish(resolve),
-      () =>
-        finish(() => reject(new Error("Could not schedule a query retry."))),
-    );
-    function abort() {
-      cancel();
-      reject(signal?.reason);
-    }
-    function finish(done: () => void) {
-      signal?.removeEventListener("abort", abort);
-      done();
-    }
-    signal?.addEventListener("abort", abort, { once: true });
-  });
+class SupersededAnswer extends Error {
+  constructor() {
+    super("Core snapshot was superseded by a newer commit.");
+  }
 }
 
 /**
@@ -36,14 +17,20 @@ function waitForRetry(attempt: number, signal?: AbortSignal): Promise<void> {
  *    older than a change it reads is fetched again;
  * 3. a reload (startup, a lost race, an import) or the window coming back
  *    refetches every query;
- * 4. no answer is copied elsewhere, and nothing is updated optimistically.
+ * 4. no answer is copied elsewhere, and nothing is updated optimistically;
+ * 5. a value whose content digest Core reports unchanged keeps the object
+ *    already shown, so nothing renders again for it (`keepUnchanged`).
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: Infinity,
+      structuralSharing: (shown, next) => keepUnchanged(shown, next),
       gcTime: 5 * 60_000,
-      retry: false,
+      // TanStack owns the wait and cancellation; a burst must neither spin
+      // the UI thread nor turn a known-stale answer into an infinite cache hit.
+      retry: (_count, error) => error instanceof SupersededAnswer,
+      retryDelay: (attempt) => Math.min(50 * 2 ** attempt, 250),
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
     },
@@ -55,7 +42,35 @@ export type CoreAnswer<T> = {
   value: T;
   reads: readonly WorkspaceChange[];
   seq: number;
+  /** Core's digest of each value of a batch, in order. */
+  hashes?: readonly string[];
 };
+
+/** `next`, keeping each value of `shown` whose digest Core reports the same:
+ * Core decides what is unchanged, the shell compares nothing itself. An
+ * answer that differs in nothing is `shown` itself: TanStack shares every
+ * render's placeholder through this too, and a new object each time would
+ * render again forever. An answer without digests replaces the shown one. */
+function keepUnchanged(shown: unknown, next: unknown): unknown {
+  const before = shown as CoreAnswer<unknown[]> | undefined;
+  const after = next as CoreAnswer<unknown[]>;
+  if (!before?.hashes || !after?.hashes) return next;
+  let kept = before.hashes.length === after.hashes.length;
+  const value = after.value.map((item, index) => {
+    if (before.hashes?.[index] === after.hashes?.[index])
+      return before.value[index];
+    kept = false;
+    return item;
+  });
+  if (
+    kept &&
+    before.seq === after.seq &&
+    before.reads.length === after.reads.length &&
+    before.reads.every((read, index) => read === after.reads[index])
+  )
+    return before;
+  return { ...after, value: kept ? before.value : value };
+}
 
 const latest = new Map<WorkspaceChange, number>();
 
@@ -91,21 +106,18 @@ export function everythingChanged() {
   void queryClient.invalidateQueries();
 }
 
-/** A commit that overtook this read invalidates its answer. The query owns
- * the retry wait, so a view disappearing cancels its Core deadline too. */
+/** Accept only an answer no older than a change it reads. The query
+ * client's retry policy waits and reads again while the query is needed. */
 export async function freshAnswer<T>(
   load: () => Promise<CoreAnswer<T>>,
   signal?: AbortSignal,
-  wait = waitForRetry,
 ): Promise<CoreAnswer<T>> {
-  for (let attempt = 0; ; attempt++) {
-    signal?.throwIfAborted();
-    const answer = await load();
-    signal?.throwIfAborted();
-    if (answer.reads.every((name) => answer.seq >= (latest.get(name) ?? 0)))
-      return answer;
-    await wait(attempt, signal);
-  }
+  signal?.throwIfAborted();
+  const answer = await load();
+  signal?.throwIfAborted();
+  if (answer.reads.some((name) => answer.seq < (latest.get(name) ?? 0)))
+    throw new SupersededAnswer();
+  return answer;
 }
 
 /** Forget every answer and the sequence heard; a test starts afresh. */

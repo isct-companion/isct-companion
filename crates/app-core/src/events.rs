@@ -39,9 +39,6 @@ pub struct SchoolDownloadEvent {
 pub enum CoreEvent {
     WorkspaceChanged {
         source: WorkspaceChangeSource,
-        /// Present for user intents so the initiating shell can correlate the
-        /// event with the commit its mutation answered.
-        revision: Option<String>,
         /// What the commits behind this event changed, sorted. Background
         /// changes arrive merged, at most once per source and
         /// `workspace_changes::COALESCE_WINDOW`; a query reads again when
@@ -116,16 +113,9 @@ impl CoreEvent {
         match self {
             Self::WorkspaceChanged {
                 source,
-                revision,
                 changes,
                 seq,
-            } => {
-                let mut payload = json!({ "source": source, "changes": changes, "seq": seq });
-                if let Some(revision) = revision {
-                    payload["revision"] = json!(revision);
-                }
-                payload
-            }
+            } => json!({ "source": source, "changes": changes, "seq": seq }),
             Self::CatalogChanged { year, version } => {
                 json!({ "year": year, "version": version })
             }

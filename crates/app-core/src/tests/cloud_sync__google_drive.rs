@@ -78,7 +78,7 @@ async fn providers_route_each_provider_to_its_own_store() {
             &'a self,
             _: CloudProvider,
             _: &'a CloudWorkspaceFile,
-            _: Option<u64>,
+            _: Option<&'a CloudWorkspaceFile>,
         ) -> BoxFuture<'a, ()> {
             Box::pin(async { Ok(()) })
         }

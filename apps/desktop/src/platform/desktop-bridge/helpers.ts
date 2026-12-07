@@ -101,7 +101,7 @@ export function subscribeResource<T>(
   invoke: InvokeNative,
   command: string,
   args: Record<string, unknown>,
-  receive: (value: T, close: () => void) => void,
+  receive: (value: T) => void,
   failed?: () => void,
 ): () => void {
   let closed = false;
@@ -111,7 +111,7 @@ export function subscribeResource<T>(
     quietly(() => registered.then((id) => new Resource(id as number).close()));
   };
   const updates = new Channel<T>((value) => {
-    if (!closed) receive(value, close);
+    if (!closed) receive(value);
   });
   const registered = Promise.resolve().then(() =>
     invoke(command, { ...args, updates }),

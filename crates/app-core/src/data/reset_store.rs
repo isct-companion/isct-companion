@@ -97,31 +97,6 @@ fn estimate(connection: &Connection, everything: bool) -> Result<Cleared, DataEr
     Ok(cleared)
 }
 
-/// Reference refresh bookkeeping inside the person's subscription rows
-/// (`fetchedAt`, `dataUrl`, …) describes cache rows that are now gone. The
-/// subscription itself (kind, URL, on/off) stays.
-fn forget_reference_bookkeeping(transaction: &Transaction<'_>) -> Result<(), DataError> {
-    for mut row in read_rows(transaction, "subscriptions")? {
-        if row
-            .get("deletedAt")
-            .is_some_and(|deleted| !deleted.is_null())
-        {
-            continue;
-        }
-        let Some(object) = row.as_object_mut() else {
-            continue;
-        };
-        let mut touched = false;
-        for field in bookkeeping_fields("subscriptions") {
-            touched |= object.remove(*field).is_some();
-        }
-        if touched {
-            put_user_record_in_transaction(transaction, "subscriptions", row, "reset", None)?;
-        }
-    }
-    Ok(())
-}
-
 impl DataStore {
     /// What a reset of this scope would remove from the database now.
     pub(crate) fn reset_estimate(&self, everything: bool) -> Result<Cleared, DataError> {
@@ -156,8 +131,8 @@ impl DataStore {
         Ok(before.saturating_sub(cache_bytes(&writer)?))
     }
 
-    /// Empties the cache and sync tables, then deletes the cache settings rows
-    /// and the reference bookkeeping in the user tables. Plans, notes, marks,
+    /// Empties the cache and sync tables, then deletes the cache settings
+    /// rows. Plans, notes, marks,
     /// overrides, subscriptions, tasks and settings stay. Shells hear the change
     /// through [`DataStore::announce`] once admission reopens.
     pub(crate) fn clear_school_caches(&self) -> Result<Cleared, DataError> {
@@ -168,7 +143,6 @@ impl DataStore {
             transaction
                 .execute(&format!("DELETE FROM settings WHERE {CACHE_SETTINGS}"), [])
                 .map_err(DataError::from)?;
-            forget_reference_bookkeeping(transaction)?;
             Ok::<_, DataError>(settings)
         })?;
         Ok(Cleared {
@@ -219,6 +193,6 @@ impl DataStore {
         self.committed_tables(&tables);
         let seq = self.commit_seq();
         drop(writer);
-        self.observer.committed(source, None, seq, &tables);
+        self.observer.committed(source, seq, &tables);
     }
 }

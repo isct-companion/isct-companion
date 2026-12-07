@@ -7,6 +7,10 @@ export type InstructionLanguage = "ja" | "en" | "ja-en" | "other";
 export type Localized = { ja?: string; en?: string };
 
 export type SyncMeta = {
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -77,6 +81,10 @@ export type Course = {
   url?: string;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -93,6 +101,10 @@ export type Membership = {
   sourceKey?: string;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -123,11 +135,23 @@ export type Assignment = {
   source: SourceRef;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
   updatedBy: string;
   deletedAt?: string;
+};
+
+export type ForumPost = {
+  id: string;
+  title: string;
+  sourceUrl: string;
+  postedAt: string | null;
+  bodyHtml: string;
 };
 
 export type FolderFile = { name: string; url: string };
@@ -148,6 +172,7 @@ export type Material = {
   visible?: boolean;
   bodyHtml?: string;
   resourceUrl?: string;
+  forumPosts?: Array<ForumPost>;
   /**
    * A folder's files, kept from its last successful read.
    */
@@ -156,6 +181,10 @@ export type Material = {
   source: SourceRef;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -180,6 +209,10 @@ export type PersonalEvent = {
    * `#rrggbb`; Core gives a new event a palette colour when none is chosen.
    */
   color?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -193,6 +226,10 @@ export type PlanItem = {
   offeringId?: string;
   courseId?: string;
   state: "candidate" | "planned";
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -205,6 +242,10 @@ export type CalendarException = {
   type: "no-class" | "replacement" | "break";
   replacementDay?: number;
   label: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -237,6 +278,10 @@ export type IntensiveSchedule = {
   periods: [number, number];
   days?: Array<IntensiveDay>;
   room?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -258,6 +303,10 @@ export type AcademicCalendarDay = {
   label: Localized;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -274,6 +323,10 @@ export type GpaSummary = {
   sourceKey?: string;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -290,6 +343,10 @@ export type Department = {
   sourceKey?: string;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -313,6 +370,10 @@ export type RecommendedCourse = {
   sourceKey?: string;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -331,6 +392,10 @@ export type ImportantDate = {
   sourceKey?: string;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -356,6 +421,10 @@ export type ClassSchedule = {
   sourceKey?: string;
   lastSeenAt?: string;
   missingSince?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -384,6 +453,10 @@ export type ScheduleOverride = {
    * On an exam correction: the published facts it was made against.
    */
   base?: ExamBase;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -404,16 +477,13 @@ export type ExamBase = {
 };
 
 export type Subscription = {
-  dataUrl?: string;
   url: string;
   kind: (typeof REFERENCE_KINDS)[number];
   enabled: boolean;
-  indexHash?: string;
-  remoteHash?: string;
-  sourceTs?: string;
-  fetchedAt?: string;
-  lastError?: string;
-  year?: number;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -431,6 +501,10 @@ export type ScheduledTask = {
   lastOccurrenceAt?: string;
   lastRunAt?: string;
   lastResult?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -443,6 +517,10 @@ export type AssignmentMark = {
   hidden: boolean;
   pinned?: boolean;
   completedAt?: string;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -456,6 +534,10 @@ export type CourseOverride = {
   instructor?: string;
   color?: string;
   lessonLog?: Array<LessonMark>;
+  /**
+   * Core's opaque form baseline, present on editable views only.
+   */
+  editVersion?: string;
   id: string;
   rev: number;
   updatedAt: string;
@@ -499,7 +581,6 @@ export type CloudSettings = {
 export type SubscriptionRefreshSettings = {
   frequency: "daily";
   allowCellular: boolean;
-  lastCheckedAt?: string;
 };
 
 export type SiteCustomization = { css: string; js: string; enabled: boolean };
@@ -555,8 +636,6 @@ export type Settings = {
    * What closing the desktop window does; absent reads as `ask`.
    */
   closeWindow?: "ask" | "quit" | "background";
-  activeSchoolSite?: string;
-  schoolWebZoom?: number;
   showGrades?: boolean;
   /**
    * Whether this device connects the campus VPN when something uses the
@@ -577,6 +656,12 @@ export type Settings = {
    * reads as `apple`. Per device: what is installed differs.
    */
   mapsApp?: "apple" | "google";
+  /**
+   * How a room picked by name (a course's room, a search result) opens
+   * on the campus map: the flat floor or the building overview; absent
+   * reads as `flat`. Follows the user to every phone.
+   */
+  campusMapRoomView?: "flat" | "overview";
   notifications: Notifications;
   cloud: CloudSettings;
   subscriptionRefresh: SubscriptionRefreshSettings;
@@ -881,20 +966,6 @@ export type SyncHint =
   | { kind: "open"; view: SyncView }
   | { kind: "refresh"; scope: SyncScope };
 
-export type Deadline =
-  | "minute"
-  | "second"
-  | { at: string }
-  | { after: number }
-  | {
-      retry: {
-        firstMs: number;
-        factor: number;
-        maxMs: number;
-        attempt: number;
-      };
-    };
-
 export type SyncView =
   | { kind: "today" }
   | { kind: "assignments" }
@@ -1022,8 +1093,6 @@ export type SyncSnapshot = {
   runs: Array<RunView>;
   sources: Array<SourceView>;
 };
-
-export const EXAM_SEARCH_DELAY_MS = 300;
 
 export type ExamSubject = { code: string; name: string };
 
@@ -1705,6 +1774,59 @@ export type ReminderLeadOptions = {
   assignments: AssignmentLeadOptions;
 };
 
+export type Preferences = {
+  locale: string;
+  contentLanguage: string;
+  theme: string;
+  mapsApp: string;
+  campusMapRoomView: string;
+  lmsBilingualFilter: boolean;
+  appUpdateChecks: boolean;
+  departmentId: string | null;
+  /**
+   * Reference data may update on cellular data.
+   */
+  allowCellular: boolean;
+  notifications: NotificationChoices;
+  reminderLeadOptions: ReminderLeadOptions;
+};
+
+export type NotificationChoices = {
+  classes: boolean;
+  classLeadMinutes: number;
+  exams: boolean;
+  examLeadMinutes: number;
+  quizzes: boolean;
+  assignments: boolean;
+  assignmentLeadMinutes: Array<number>;
+  localPermission: NotificationPermission;
+};
+
+export type Preference =
+  | { name: "locale"; value: string }
+  | { name: "contentLanguage"; value: string }
+  | { name: "theme"; value: string }
+  | { name: "mapsApp"; value: string }
+  | { name: "campusMapRoomView"; value: string }
+  | { name: "lmsBilingualFilter"; on: boolean }
+  | { name: "appUpdateChecks"; on: boolean }
+  | { name: "skippedAppVersion"; version: string }
+  | { name: "departmentId"; id: string | null }
+  | { name: "allowCellular"; on: boolean }
+  | { name: "classes"; on: boolean }
+  | { name: "classLeadMinutes"; minutes: number }
+  | { name: "exams"; on: boolean }
+  | { name: "examLeadMinutes"; minutes: number }
+  | { name: "quizzes"; on: boolean }
+  | { name: "assignments"; on: boolean }
+  | { name: "assignmentLeadMinutes"; minutes: Array<number> }
+  | { name: "notificationPermission"; state: string };
+
+export type StudyProfileView = {
+  admissionYear: number | null;
+  studyEnrollments: Array<StudyEnrollment>;
+};
+
 export type AssignmentLeadOptions = {
   presets: Array<number>;
   minSelected: number;
@@ -1785,6 +1907,13 @@ export type ColorCourse = {
 export type ColorOverrides = { color?: string };
 
 export type CourseDetail = {
+  /**
+   * The course's name as every shell shows it: the person's own name for
+   * it, else the content language's.
+   */
+  title: string;
+  code: string | null;
+  meetings: Array<CourseMeeting>;
   materialIds: Array<string>;
   sections: Array<number>;
   assignmentIds: Array<string>;
@@ -1822,6 +1951,10 @@ export type CourseDetail = {
 export type AssignmentDetail = {
   assignmentId: string;
   courseId: string;
+  /**
+   * The course's name as every shell shows it (`CourseDetail::title`).
+   */
+  courseTitle: string;
   title: string;
   dueAt: string | null;
   deadline: TaskDeadlineView | null;
@@ -1862,7 +1995,11 @@ export type CourseContent = {
    * numbers its lessons, in section order.
    */
   lessons: Array<LessonContent>;
-  materialReaderHtml: { [key in string]: LocalizedLmsHtml };
+  materialReaderHtml: { [key in string]: LmsTextVariants };
+  /**
+   * Plain text indexed by section, activity, post or unsectioned assignment for the desktop outline.
+   */
+  searchText?: { [key in string]: LmsTextVariants };
   /**
    * The course's assignments set outside any section (their LMS activity
    * is not among the materials).
@@ -1945,6 +2082,7 @@ export type LessonItem = {
    */
   bodyHtml: string | null;
   originalBodyHtml: string | null;
+  posts?: Array<CoursePost>;
   /**
    * The LMS page or file Core resolves and downloads.
    */
@@ -1959,7 +2097,15 @@ export type LessonItem = {
 export type LessonItemKind =
   "file" | "link" | "folder" | "page" | "label" | "forum" | "other";
 
-export type LocalizedLmsHtml = {
+export type CoursePost = {
+  id: string;
+  title: string;
+  postedAt: string | null;
+  sourceUrl: string;
+  body: LmsTextVariants;
+};
+
+export type LmsTextVariants = {
   preferred: string;
   /**
    * Present when filtering changed what the reader sees.
@@ -1968,6 +2114,20 @@ export type LocalizedLmsHtml = {
 };
 
 export type AssignmentAttachment = { name: string; url: string };
+
+export type CourseMeeting = {
+  /**
+   * 1 = Monday … 7 = Sunday.
+   */
+  days: Array<number>;
+  /**
+   * The teaching periods it spans; none for a clock of its own.
+   */
+  periods: Array<number> | null;
+  startTime: string;
+  endTime: string;
+  room: string;
+};
 
 export type CourseKey = { term: string; course: string };
 
@@ -2075,32 +2235,14 @@ export type AssignmentGroups = {
   laterIds: Array<string>;
   undatedIds: Array<string>;
   /**
-   * Past deadlines shown at once: the recent window of the current
-   * quarter, or every past deadline of any other quarter.
+   * Past deadlines shown immediately, newest first.
    */
   pastRecentIds: Array<string>;
   /**
-   * Older past deadlines of the current quarter, back to its start; a list
-   * folds these until asked.
+   * Older deadlines folded in the global and current-quarter archives.
    */
   pastEarlierIds: Array<string>;
   hiddenIds: Array<string>;
-};
-
-export type TermTaskView = {
-  /**
-   * Unsubmitted work with a future deadline.
-   */
-  pendingIds: Array<string>;
-  /**
-   * What is left to do: unsubmitted upcoming or pinned work, and work
-   * missed during the last week.
-   */
-  today: AssignmentGroups;
-  /**
-   * Every assignment of the quarter, whatever its submission state.
-   */
-  record: AssignmentGroups;
 };
 
 export type TaskView = {
@@ -2108,7 +2250,22 @@ export type TaskView = {
   states: { [key in string]: AssignmentState };
   handInAvailability: { [key in string]: HandInAvailability };
   nearestByCourse: { [key in string]: string };
-  byTerm: { [key in string]: TermTaskView };
+  /**
+   * Upcoming unsubmitted assignments, in deadline order.
+   */
+  pendingIds: Array<string>;
+  /**
+   * Work to attend to across all quarters.
+   */
+  today: AssignmentGroups;
+  /**
+   * All visible assignment records, including hidden and submitted work.
+   */
+  record: AssignmentGroups;
+  /**
+   * Each quarter's record, scoped by the course's academic affiliation.
+   */
+  byTerm: { [key in string]: AssignmentGroups };
 };
 
 export type TodayPhase =
@@ -2204,9 +2361,14 @@ export type TodayView = {
    */
   deadlineHero: DeadlineItem | null;
   /**
-   * No classes: grades and materials that changed recently.
+   * Grades and materials that changed recently and are still unopened,
+   * in every phase and even when `class_materials` shows them too.
    */
   recent: Array<RecentItem>;
+  /**
+   * Remaining unopened items, in the same order, for inline expansion.
+   */
+  moreRecent: Array<RecentItem>;
   /**
    * When the phase or hero changes next; shells re-query then.
    */
@@ -2241,7 +2403,7 @@ export type DeadlineGroups = {
 };
 
 export type AssignmentBoard = {
-  term: string;
+  handIn: DeadlineGroups;
   today: DeadlineGroups;
   record: DeadlineGroups;
 };
@@ -2435,7 +2597,9 @@ export type WorkspaceQuery =
       locale: NotificationLocale | null;
     }
   | { kind: "classGroups"; today: string }
-  | { kind: "records"; fields: Array<string> };
+  | { kind: "records"; fields: Array<string> }
+  | { kind: "preferences" }
+  | { kind: "studyProfile" };
 
 export type WorkspaceQueryResult =
   | { kind: "teachingPeriods"; value: Array<TeachingPeriod> }
@@ -2472,27 +2636,28 @@ export type WorkspaceQueryResult =
   | { kind: "glance"; value: GlanceSnapshot }
   | { kind: "notificationPlan"; value: NotificationPlan }
   | { kind: "classGroups"; value: Array<ClassGroupChoice> }
-  | { kind: "records"; value: Record<string, unknown> };
+  | { kind: "records"; value: Record<string, unknown> }
+  | { kind: "preferences"; value: Preferences }
+  | { kind: "studyProfile"; value: StudyProfileView };
 
 export type WorkspaceCommit = {
   /**
    * As in a `workspace-changed` event of the same commit.
    */
   changes: Array<WorkspaceChange>;
-  revision: string;
   /**
    * `DataStore::commit_seq` after the commit.
    */
   seq: number;
 };
 
-export type WorkspaceMutation = {
-  expectedRevision: string;
-  intent: WorkspaceIntent;
-};
-
 export type WorkspaceIntent =
-  | { kind: "replaceSettings"; settings: Settings }
+  | { kind: "setPreferences"; changes: Array<Preference> }
+  | {
+      kind: "updateSettings";
+      shown?: Partial<Settings>;
+      edited: Partial<Settings>;
+    }
   | { kind: "setAdmissionYear"; admissionYear: number | null }
   | {
       kind: "setStudyProfile";
@@ -2500,15 +2665,15 @@ export type WorkspaceIntent =
       studyEnrollments: Array<StudyEnrollment>;
     }
   | {
-      kind: "editAcademicCalendar";
-      academicProfile: unknown;
-      exceptions: unknown[];
+      kind: "editAcademicProfile";
+      shown: AcademicProfile;
+      edited: AcademicProfile;
     }
   | { kind: "selectTerm"; termId: string }
   | { kind: "addTerm"; termId: string }
   | { kind: "removeTerm"; termId: string }
-  | { kind: "saveCourse"; draft: unknown; termId: string; existingId?: string }
-  | { kind: "deleteCourseBatch"; courseIds: Array<string> }
+  | { kind: "saveCourse"; draft: unknown; termId: string; editing?: EditedRow }
+  | { kind: "deleteCourseBatch"; courses: Array<EditedRow> }
   | { kind: "removeCatalogPlans"; courseIds: Array<string>; termId: string }
   | {
       kind: "editCourseBatch";
@@ -2518,21 +2683,19 @@ export type WorkspaceIntent =
   | { kind: "setCourseOnTimetable"; courseId: string; onTimetable: boolean }
   | { kind: "addCatalogCourses"; termId: string; offerings: unknown[] }
   | { kind: "undoCatalogCourses"; termId: string; offeringIds: Array<string> }
-  | { kind: "saveEvent"; draft: unknown; termId: string; existingId?: string }
-  | { kind: "deleteEvent"; eventId: string }
+  | { kind: "saveEvent"; draft: unknown; termId: string; editing?: EditedRow }
+  | { kind: "deleteEvent"; event: EditedRow }
   | { kind: "copyEvents"; fromTermId: string; termId: string }
-  | { kind: "saveCalendarException"; draft: unknown; existingId?: string }
-  | { kind: "deleteCalendarException"; exceptionId: string }
-  | { kind: "saveSubscription"; draft: unknown; existingId?: string }
+  | { kind: "saveCalendarException"; draft: unknown; editing?: EditedRow }
+  | { kind: "deleteCalendarException"; exception: EditedRow }
   | {
       kind: "setSubscription";
       subscriptionKind: string;
       enabled?: boolean;
       url?: string;
-      resetRemote: boolean;
     }
   | { kind: "deleteSubscription"; subscriptionId: string }
-  | { kind: "saveScheduleOverride"; draft: unknown; existingId?: string }
+  | { kind: "saveScheduleOverride"; draft: unknown; editing?: EditedRow }
   | {
       kind: "editExam";
       examKey: string;
@@ -2549,8 +2712,7 @@ export type WorkspaceIntent =
   | { kind: "linkExam"; examKey: string; courseId?: string }
   | { kind: "removeExam"; examKey: string }
   | { kind: "deleteScheduleOverride"; overrideId: string }
-  | { kind: "saveScheduledTask"; draft: unknown; existingId?: string }
-  | { kind: "deleteScheduledTask"; taskId: string }
+  | { kind: "setScheduledTaskEnabled"; taskId: string; enabled: boolean }
   | {
       kind: "recordScheduledTaskRun";
       taskId: string;
@@ -2558,7 +2720,12 @@ export type WorkspaceIntent =
       runAt: string;
       result: string;
     }
-  | { kind: "saveIntensiveSchedule"; courseId: string; draft: unknown }
+  | {
+      kind: "saveIntensiveSchedule";
+      courseId: string;
+      draft: unknown;
+      editing?: EditedRow;
+    }
   | {
       kind: "setAssignmentMark";
       assignmentId: string;
@@ -2576,8 +2743,9 @@ export type WorkspaceIntent =
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }
   | { kind: "setClassGroup"; semester: string; group: ClassGroup | null }
-  | { kind: "answerAnnouncement"; id: string }
-  | { kind: "setCloseWindow"; action: "ask" | "quit" | "background" };
+  | { kind: "answerAnnouncement"; id: string };
+
+export type EditedRow = { id: string; version: string };
 
 export type CourseBatchChanges = {
   language?: string;
@@ -2655,21 +2823,11 @@ export type Suggestion =
   | { kind: "course"; row: FinderRowView }
   | { kind: "text"; key: string; count: number };
 
-export type OfficialSelection = { id: string; value: string };
-
-export type OfficialFilterOption = {
-  id: string;
-  value: string;
-  label: string;
-  family: string;
-};
-
 export type FinderContext = {
   currentQuarter: number;
   recommended: { [key in string]: Recommendation };
   departments: Array<FinderDepartment>;
   busy: Array<BusySlot>;
-  officialOptions: Array<OfficialFilterOption>;
 };
 
 export type Recommendation = { group: string; mark?: string | null };
@@ -3275,7 +3433,6 @@ export const EMPTY_WORKSPACE: Workspace = {
       quizzes: true,
     },
     restoreSchoolPage: false,
-    schoolWebZoom: 1,
     showGrades: false,
     siteConsents: {
       lms: false,

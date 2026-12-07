@@ -1,16 +1,21 @@
 use super::*;
 use crate::data::{commit_on, migrations};
+use crate::subscriptions::feeds::RecommendationMark;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-pub(super) const FIXTURE_INDEX: &str =
-    include_str!("../../tests/fixtures/subscriptions/index.json");
-pub(super) const FIXTURE_ACADEMIC_CALENDAR_2026: &str =
-    include_str!("../../tests/fixtures/subscriptions/data/2026/academic-calendar.json");
-pub(super) const FIXTURE_DEPARTMENTS_2025: &str =
-    include_str!("../../tests/fixtures/subscriptions/data/2025/departments.json");
-pub(super) const FIXTURE_DEPARTMENTS_2026: &str =
-    include_str!("../../tests/fixtures/subscriptions/data/2026/departments.json");
+/// One file of Isct-Data as it publishes it, by its path in that
+/// repository (`subjects/v1/subjects.json`). The files are not in this
+/// repository: `ISCT_DATA_DIR` names a folder laid out like Isct-Data, the
+/// pinned files the `isct-data` workflow fetches, so the tests that read it
+/// carry `isct_data` in their names and run only with `--ignored`.
+pub(crate) fn isct_data(path: &str) -> String {
+    let root = std::env::var("ISCT_DATA_DIR").unwrap_or_else(|_| {
+        panic!("ISCT_DATA_DIR must name a folder laid out like Isct-Data, holding {path}")
+    });
+    std::fs::read_to_string(std::path::Path::new(&root).join(path))
+        .unwrap_or_else(|error| panic!("cannot read {path} in ISCT_DATA_DIR ({root}): {error}"))
+}
 
 fn source() -> Value {
     json!([{
@@ -163,23 +168,24 @@ fn fixture_selection(
     if academic_year != 2026 {
         return Err(format!("no fixture academic calendar for {academic_year}").into());
     }
-    let calendar = validate_academic_calendar(FIXTURE_ACADEMIC_CALENDAR_2026)?;
+    let calendar = validate_academic_calendar(&isct_data("academic-calendar/2026.json"))?;
     let departments = match admission_year {
-        2025 => validate_departments(FIXTURE_DEPARTMENTS_2025)?,
-        2026 => validate_departments(FIXTURE_DEPARTMENTS_2026)?,
+        2025 => validate_departments(&isct_data("departments-v2/2025.json"))?,
+        2026 => validate_departments(&isct_data("departments-v2/2026.json"))?,
         _ => return Err(format!("no fixture guide for admission year {admission_year}").into()),
     };
     Ok((calendar, departments))
 }
 
 #[test]
-fn accepts_legacy_calendar_subscriptions_and_rejects_invalid_calendar_data() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_calendar_validation_rejects_missing_fields_bad_dates_and_unknown_types() {
     validate_academic_calendar(include_str!(
         "../../tests/fixtures/subscriptions/academic-calendar-v1.json"
     ))
     .expect("v1 subscriptions still import");
     let official: Value =
-        serde_json::from_str(FIXTURE_ACADEMIC_CALENDAR_2026).expect("fixture JSON");
+        serde_json::from_str(&isct_data("academic-calendar/2026.json")).expect("fixture JSON");
 
     let mut missing = official.clone();
     missing.as_object_mut().unwrap().remove("quarters");
@@ -195,25 +201,110 @@ fn accepts_legacy_calendar_subscriptions_and_rejects_invalid_calendar_data() {
 }
 
 #[test]
-fn department_validation_rejects_a_missing_field_and_a_mismatched_cohort() {
-    let official: Value = serde_json::from_str(FIXTURE_DEPARTMENTS_2026).expect("fixture JSON");
-
-    let mut missing = official.clone();
-    missing["departments"][0]
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_department_validation_rejects_a_missing_required_field() {
+    let mut official: Value =
+        serde_json::from_str(&isct_data("departments-v2/2026.json")).expect("fixture JSON");
+    official["departments"][0]
         .as_object_mut()
         .unwrap()
         .remove("syllabusScope");
-    assert!(validate_departments(&missing.to_string()).is_err());
-
-    // A mismatched cohort label must not silently relabel the real 2026
-    // recommendations as 2025 recommendations.
-    let mut relabelled = official;
-    relabelled["admissionYear"] = 2025.into();
-    assert!(validate_departments(&relabelled.to_string()).is_err());
+    assert!(validate_departments(&official.to_string()).is_err());
 }
 
 #[test]
-fn stored_recommendations_are_namespaced_and_tagged_by_admission_cohort() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_department_guide_must_match_its_declared_admission_cohort() {
+    let mut official: Value = serde_json::from_str(&isct_data("departments-v2/2026.json"))
+        .expect("official 2026 guide data");
+    assert_eq!(official["admissionYear"], 2026);
+    assert!(official["source"][0]["url"]
+        .as_str()
+        .unwrap()
+        .contains("/guide/guide_2026/"));
+
+    // A mismatched cohort label must not silently relabel the real 2026
+    // recommendations as 2025 recommendations.
+    official["admissionYear"] = 2025.into();
+    let error = validate_departments(&official.to_string()).unwrap_err();
+    assert!(
+        error.to_string().contains("does not match admissionYear"),
+        "{error}"
+    );
+}
+
+#[test]
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_admission_year_2025_selects_only_the_real_guide_2025_dataset() {
+    let index: Value = serde_json::from_str(&isct_data("index.json")).unwrap();
+    assert_eq!(
+        index["admissionYears"]["2025"]["departmentsV2"]["source"],
+        "departments-v2/2025.json"
+    );
+    assert_ne!(
+        index["admissionYears"]["2025"]["departmentsV2"]["source"],
+        index["admissionYears"]["2026"]["departmentsV2"]["source"]
+    );
+
+    let (calendar, departments) = fixture_selection(2026, 2025).unwrap();
+    assert_eq!(calendar.academic_year, 2026);
+    assert_eq!(departments.admission_year, 2025);
+    assert_eq!(departments.departments.len(), 17);
+    for source in &departments.source {
+        let url = url::Url::parse(&source.url).unwrap();
+        assert_eq!(url.scheme(), "https");
+        assert_eq!(url.host_str(), Some("www.titech.ac.jp"));
+        assert!(url.path().starts_with("/guide/guide_2025/gakubu1/"));
+        assert!(!url.path().contains("guide_2026"));
+    }
+    for department in &departments.departments {
+        let url = url::Url::parse(&department.guide_pdf).unwrap();
+        assert_eq!(url.host_str(), Some("www.titech.ac.jp"));
+        assert!(url.path().starts_with("/guide/guide_2025/gakubu1/pdf/26-"));
+        assert!(url.path().ends_with(".pdf"));
+        assert!(!url.path().contains("guide_2026"));
+    }
+
+    let cs = departments
+        .departments
+        .iter()
+        .find(|department| department.id == "cs")
+        .unwrap();
+    assert_eq!(
+        cs.guide_pdf,
+        "https://www.titech.ac.jp/guide/guide_2025/gakubu1/pdf/26-13.pdf"
+    );
+    assert_eq!(cs.recommended.len(), 39);
+    assert!(cs.recommended.iter().any(|course| {
+        course.code == "CSC.Z399"
+            && course.group == "R"
+            && serde_json::to_value(&course.mark).unwrap() == "required"
+    }));
+
+    // The 2026 cohort's guide is its own, with the documented CS course.
+    let (_, departments_2026) = fixture_selection(2026, 2026).unwrap();
+    assert_eq!(departments_2026.admission_year, 2026);
+    assert_eq!(departments_2026.departments.len(), 17);
+    let cs_2026 = departments_2026
+        .departments
+        .iter()
+        .find(|department| department.id == "cs")
+        .unwrap();
+    assert!(cs_2026
+        .recommended
+        .iter()
+        .any(|course| course.code == "CSC.T241"
+            && course.group == "A"
+            && matches!(course.mark, Some(RecommendationMark::Recommended))));
+
+    // The published bytes themselves carry the same audited cohort.
+    let raw: Value = serde_json::from_str(&isct_data("departments-v2/2025.json")).unwrap();
+    assert_eq!(raw["admissionYear"], 2025);
+}
+
+#[test]
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_stored_recommendations_are_namespaced_and_tagged_by_admission_cohort() {
     let (calendar, departments_2025) = fixture_selection(2026, 2025).unwrap();
     let (_, departments_2026) = fixture_selection(2026, 2026).unwrap();
     let mut connection = migrations::open_in_memory().expect("both schemas");
@@ -256,7 +347,8 @@ fn stored_recommendations_are_namespaced_and_tagged_by_admission_cohort() {
 }
 
 #[test]
-fn subscription_update_is_idempotent_and_changes_only_the_edited_day() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_subscription_update_is_idempotent_and_changes_only_the_edited_day() {
     let (calendar, departments) = fixture_selection(2026, 2026).expect("official fixture data");
     let mut connection = migrations::open_in_memory().expect("both schemas");
 
@@ -298,17 +390,33 @@ fn subscription_update_is_idempotent_and_changes_only_the_edited_day() {
 }
 
 #[test]
-fn calendar_preserves_the_published_teaching_ranges_and_rejects_overlap() {
-    let calendar = validate_academic_calendar(FIXTURE_ACADEMIC_CALENDAR_2026).unwrap();
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_calendar_v2_preserves_disjoint_teaching_ranges_and_rejects_exam_overlap() {
+    let mut raw: Value = serde_json::from_str(&isct_data("academic-calendar/2026.json")).unwrap();
+    raw["schemaVersion"] = 2.into();
+    raw["teachingRanges"] = serde_json::json!({});
+    for q in ["1Q", "2Q", "3Q", "4Q"] {
+        raw["teachingRanges"][q] = serde_json::json!([raw["quarters"][q].clone()]);
+    }
+    raw["teachingRanges"]["1Q"] = serde_json::json!([
+        {"start":"2026-04-07","end":"2026-05-27"},
+        {"start":"2026-05-30","end":"2026-06-01"},
+        {"start":"2026-06-03","end":"2026-06-03"}
+    ]);
+    let calendar = validate_academic_calendar(&raw.to_string()).unwrap();
     assert_eq!(calendar.teaching_ranges["1Q"].len(), 3);
 
-    let mut raw: Value = serde_json::from_str(FIXTURE_ACADEMIC_CALENDAR_2026).unwrap();
+    let mut raw: Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/academic-calendar.json"
+    ))
+    .unwrap();
     raw["teachingRanges"]["1Q"][1]["start"] = raw["teachingRanges"]["1Q"][0]["end"].clone();
     assert!(validate_academic_calendar(&raw.to_string()).is_err());
 }
 
 #[test]
-fn independent_calendar_refresh_does_not_remove_guide_recommendations() {
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_independent_calendar_refresh_does_not_remove_guide_recommendations() {
     let (calendar, departments) = fixture_selection(2026, 2026).unwrap();
     let mut connection = migrations::open_in_memory().unwrap();
     commit_on(&mut connection, |tx| {
@@ -345,8 +453,9 @@ fn independent_calendar_refresh_does_not_remove_guide_recommendations() {
 }
 
 #[test]
-fn curriculum_map_courses_do_not_require_invented_groups_or_credits() {
-    let mut raw: Value = serde_json::from_str(FIXTURE_DEPARTMENTS_2026).unwrap();
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_curriculum_map_courses_do_not_require_invented_groups_or_credits() {
+    let mut raw: Value = serde_json::from_str(&isct_data("departments-v2/2026.json")).unwrap();
     raw["departments"][0]["recommended"] = serde_json::json!([{
         "category":{"ja":"科目体系図"}, "level":200, "code":"EXAMPLE.C201",
         "title":{"ja":"体系図掲載科目"}, "sourcePages":[3], "sourceKind":"curriculum-map"
@@ -360,4 +469,87 @@ fn curriculum_map_courses_do_not_require_invented_groups_or_credits() {
     assert_eq!(row.source_kind.as_deref(), Some("curriculum-map"));
     raw["departments"][0]["recommended"][0]["sourcePages"] = serde_json::json!([0]);
     assert!(validate_departments(&raw.to_string()).is_err());
+}
+
+/// Format 2's `codeAlias` (`d/ty6xqz`): the study guide of 地球惑星科学系
+/// prints 物理数学I as EPS.P201 and notes it is taught as PHY.M204. Format 1
+/// is not read (`d/vx44pa`), and an alias repeating the row's own code or
+/// not shaped like a code is refused.
+#[test]
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_study_guides_of_format_2_carry_the_code_a_course_is_taught_under() {
+    let guide = validate_departments(&isct_data("departments-v2/2025.json")).unwrap();
+    let eps = guide
+        .departments
+        .iter()
+        .find(|department| department.id == "eps")
+        .unwrap();
+    let row = eps
+        .recommended
+        .iter()
+        .find(|row| row.code == "EPS.P201")
+        .unwrap();
+    assert_eq!(row.code_alias, ["PHY.M204"]);
+    assert_eq!(row.group, "B");
+    assert!(matches!(row.mark, Some(RecommendationMark::Recommended)));
+    // Stored rows keep the alias for the finder.
+    assert_eq!(
+        serde_json::to_value(row).unwrap()["codeAlias"],
+        json!(["PHY.M204"])
+    );
+
+    let raw: Value = serde_json::from_str(&isct_data("departments-v2/2025.json")).unwrap();
+    let mut format_1 = raw.clone();
+    format_1["schemaVersion"] = 1.into();
+    assert!(validate_departments(&format_1.to_string()).is_err());
+    let (department, course) = raw["departments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .find_map(|(d, department)| {
+            let rows = department["recommended"].as_array()?;
+            let c = rows.iter().position(|row| row["code"] == "EPS.P201")?;
+            Some((d, c))
+        })
+        .unwrap();
+    for alias in [
+        json!(["EPS.P201"]),
+        json!(["PHY.M204", "PHY.M204"]),
+        json!(["PHY-M204"]),
+    ] {
+        let mut bad = raw.clone();
+        bad["departments"][department]["recommended"][course]["codeAlias"] = alias.clone();
+        assert!(validate_departments(&bad.to_string()).is_err(), "{alias}");
+    }
+}
+
+/// The registry as published: every code belongs to one subject, a merge
+/// points at a subject that exists, and a dangling or circular merge, a code
+/// in two subjects or a subject with neither codes nor a merge is refused.
+#[test]
+#[ignore = "needs Isct-Data in ISCT_DATA_DIR"]
+fn isct_data_the_subject_registry_validates_its_ids_codes_and_merges() {
+    let registry = validate_subjects(&isct_data("subjects/v1/subjects.json")).unwrap();
+    assert!(registry.subjects.len() > 4000);
+    let raw: Value = serde_json::from_str(&isct_data("subjects/v1/subjects.json")).unwrap();
+    let with = |subjects: Value| {
+        let mut changed = raw.clone();
+        changed["subjects"] = subjects;
+        validate_subjects(&changed.to_string())
+    };
+    assert!(with(json!([
+        {"id": "3f9a1c07", "codes": ["PHY.M204", "EPS.P201"]},
+        {"id": "0b22e4d1", "mergedInto": "3f9a1c07"}
+    ]))
+    .is_ok());
+    for bad in [
+        json!([{"id": "0b22e4d1", "mergedInto": "3f9a1c07"}]),
+        json!([{"id": "0b22e4d1", "mergedInto": "3f9a1c08"}, {"id": "3f9a1c08", "mergedInto": "0b22e4d1"}]),
+        json!([{"id": "3f9a1c07", "codes": ["PHY.M204"]}, {"id": "0b22e4d1", "codes": ["PHY.M204"]}]),
+        json!([{"id": "3f9a1c07"}]),
+        json!([{"id": "3F9A1C07", "codes": ["PHY.M204"]}]),
+    ] {
+        assert!(with(bad.clone()).is_err(), "{bad}");
+    }
 }

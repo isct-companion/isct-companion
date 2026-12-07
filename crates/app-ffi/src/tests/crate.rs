@@ -69,20 +69,6 @@ impl Fixture {
         .unwrap();
         Self { root, session }
     }
-    /// The revision the next intent is made against.
-    async fn revision(&self) -> String {
-        match self
-            .session
-            .workspace_revision()
-            .unwrap()
-            .await_result()
-            .await
-            .unwrap()
-        {
-            OperationResult::Text { value } => value,
-            _ => panic!("wrong result"),
-        }
-    }
     /// The workspace fields `fields` names, as a screen's `records` query
     /// reads them.
     async fn records(&self, fields: &[&str]) -> serde_json::Value {
@@ -103,8 +89,8 @@ impl Fixture {
             _ => panic!("wrong query result"),
         }
     }
-    async fn commit(&self, mutation: WorkspaceMutation) -> Result<WorkspaceCommit, SdkError> {
-        match self.session.mutate_commit(mutation)?.await_result().await? {
+    async fn commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, SdkError> {
+        match self.session.mutate_commit(intent)?.await_result().await? {
             OperationResult::Committed { commit } => Ok(commit),
             _ => panic!("wrong result"),
         }
@@ -116,18 +102,13 @@ impl Fixture {
     }
 }
 #[tokio::test]
-async fn revision_conflict_and_core_queries_cross_the_typed_boundary() {
+async fn commits_and_core_queries_cross_the_typed_boundary() {
     let f = Fixture::new().await;
     let events = f.session.subscribe().unwrap();
-    let first = f.revision().await;
-    let mutation = WorkspaceMutation {
-        expected_revision: first.clone(),
-        intent: WorkspaceIntent::SetAdmissionYear {
-            admission_year: Some(2026),
-        },
+    let mutation = WorkspaceIntent::SetAdmissionYear {
+        admission_year: Some(2026),
     };
     let committed = f.commit(mutation.clone()).await.unwrap();
-    assert_ne!(first, committed.revision);
     assert_eq!(
         f.records(&[]).await["academicProfile"]["admissionYear"],
         2026
@@ -143,7 +124,7 @@ async fn revision_conflict_and_core_queries_cross_the_typed_boundary() {
         }
     };
     assert_eq!(event.payload.0["source"], "user-intent");
-    assert_eq!(event.payload.0["revision"], json!(committed.revision));
+    assert_eq!(event.payload.0["seq"], json!(committed.seq));
     assert!(
         event.payload.0["changes"]
             .as_array()
@@ -157,12 +138,10 @@ async fn revision_conflict_and_core_queries_cross_the_typed_boundary() {
         serde_json::to_value(&committed.changes).unwrap(),
         event.payload.0["changes"]
     );
-    assert!(matches!(
-        f.commit(mutation).await,
-        Err(SdkError::Conflict { .. })
-    ));
-    // Independent sync progress may arrive after the mutation's event; a
-    // rejected write must emit no additional workspace change.
+    // The same intent again changes no row. Independent sync progress may
+    // arrive after the mutation's event; a write that changed nothing must
+    // emit no additional workspace change.
+    assert!(f.commit(mutation).await.unwrap().changes.is_empty());
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(20), async {
             loop {
@@ -195,26 +174,11 @@ async fn revision_conflict_and_core_queries_cross_the_typed_boundary() {
         panic!("wrong result")
     };
     assert_eq!(result.values.len(), 2);
-    // A shell that keeps no workspace reads the revision alone and hears a
-    // commit as its changes, next revision and sequence.
-    let OperationResult::Text { value: current } = f
-        .session
-        .workspace_revision()
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap()
-    else {
-        panic!("wrong result")
-    };
-    assert_eq!(current, committed.revision);
+    // A shell hears a commit as its changes and sequence.
     let OperationResult::Committed { commit } = f
         .session
-        .mutate_commit(WorkspaceMutation {
-            expected_revision: current,
-            intent: WorkspaceIntent::SetAdmissionYear {
-                admission_year: Some(2027),
-            },
+        .mutate_commit(WorkspaceIntent::SetAdmissionYear {
+            admission_year: Some(2027),
         })
         .unwrap()
         .await_result()
@@ -227,40 +191,24 @@ async fn revision_conflict_and_core_queries_cross_the_typed_boundary() {
         .changes
         .iter()
         .any(|change| matches!(change, WorkspaceChange::Settings)));
-    assert!(commit.seq >= event.payload.0["seq"].as_u64().unwrap());
-    let OperationResult::Text { value: next } = f
-        .session
-        .workspace_revision()
-        .unwrap()
-        .await_result()
-        .await
-        .unwrap()
-    else {
-        panic!("wrong result")
-    };
-    assert_eq!(commit.revision, next);
+    assert!(commit.seq > event.payload.0["seq"].as_u64().unwrap());
     f.finish().await;
 }
 
 #[tokio::test]
 async fn typed_study_profile_round_trips_and_rejects_invalid_terms_atomically() {
     let f = Fixture::new().await;
-    let first = f.revision().await;
-    let saved = f
-        .commit(WorkspaceMutation {
-            expected_revision: first,
-            intent: WorkspaceIntent::SetStudyProfile {
-                admission_year: Some(2026),
-                study_enrollments: vec![StudyEnrollment {
-                    stage: StudyStage::Master,
-                    entry_kind: StudyEntryKind::Regular,
-                    entry_grade: Some(1),
-                    admitted_term: "2026-3Q".into(),
-                }],
-            },
-        })
-        .await
-        .unwrap();
+    f.commit(WorkspaceIntent::SetStudyProfile {
+        admission_year: Some(2026),
+        study_enrollments: vec![StudyEnrollment {
+            stage: StudyStage::Master,
+            entry_kind: StudyEntryKind::Regular,
+            entry_grade: Some(1),
+            admitted_term: "2026-3Q".into(),
+        }],
+    })
+    .await
+    .unwrap();
     let committed_records = f.records(&[]).await;
     assert_eq!(committed_records["academicProfile"]["admissionYear"], 2026);
     assert_eq!(
@@ -273,21 +221,17 @@ async fn typed_study_profile_round_trips_and_rejects_invalid_terms_atomically() 
         }])
     );
     let invalid = f
-        .commit(WorkspaceMutation {
-            expected_revision: saved.revision.clone(),
-            intent: WorkspaceIntent::SetStudyProfile {
-                admission_year: Some(2027),
-                study_enrollments: vec![StudyEnrollment {
-                    stage: StudyStage::Doctoral,
-                    entry_kind: StudyEntryKind::Regular,
-                    entry_grade: Some(1),
-                    admitted_term: "2027-spring".into(),
-                }],
-            },
+        .commit(WorkspaceIntent::SetStudyProfile {
+            admission_year: Some(2027),
+            study_enrollments: vec![StudyEnrollment {
+                stage: StudyStage::Doctoral,
+                entry_kind: StudyEntryKind::Regular,
+                entry_grade: Some(1),
+                admitted_term: "2027-spring".into(),
+            }],
         })
         .await;
     assert!(matches!(invalid, Err(SdkError::InvalidInput { .. })));
-    assert_eq!(f.revision().await, saved.revision);
     assert_eq!(f.records(&[]).await, committed_records);
     f.finish().await;
 }
@@ -295,56 +239,45 @@ async fn typed_study_profile_round_trips_and_rejects_invalid_terms_atomically() 
 #[tokio::test]
 async fn graduate_teaching_calendar_crosses_ffi_and_invalid_tables_roll_back() {
     let f = Fixture::new().await;
-    let first = f.revision().await;
-    let saved = f
-        .commit(WorkspaceMutation {
-            expected_revision: first,
-            intent: WorkspaceIntent::SetStudyProfile {
-                admission_year: Some(2026),
-                study_enrollments: vec![StudyEnrollment {
-                    stage: StudyStage::Professional,
-                    entry_kind: StudyEntryKind::Regular,
-                    entry_grade: Some(1),
-                    admitted_term: "2026-3Q".into(),
-                }],
-            },
-        })
-        .await
-        .unwrap();
+    f.commit(WorkspaceIntent::SetStudyProfile {
+        admission_year: Some(2026),
+        study_enrollments: vec![StudyEnrollment {
+            stage: StudyStage::Professional,
+            entry_kind: StudyEntryKind::Regular,
+            entry_grade: Some(1),
+            admitted_term: "2026-3Q".into(),
+        }],
+    })
+    .await
+    .unwrap();
     let mut periods: Vec<TeachingPeriod> =
         crate::json::project(app_core::schedule::default_teaching_periods()).unwrap();
     assert_eq!(periods[5].periods, vec![11, 12]);
     periods[5].start_time = "20:00".into();
     periods[5].end_time = "21:40".into();
-    let mut profile = f.records(&[]).await["academicProfile"].clone();
+    let shown = f.records(&[]).await["academicProfile"].clone();
+    let mut profile = shown.clone();
     profile["teachingPeriods"] = serde_json::to_value(&periods).unwrap();
-    let saved = f
-        .commit(WorkspaceMutation {
-            expected_revision: saved.revision,
-            intent: WorkspaceIntent::EditAcademicCalendar {
-                academic_profile: JsonValue(profile.clone()),
-                exceptions: vec![],
-            },
-        })
-        .await
-        .unwrap();
+    f.commit(WorkspaceIntent::EditAcademicProfile {
+        shown: JsonValue(shown),
+        edited: JsonValue(profile.clone()),
+    })
+    .await
+    .unwrap();
     let saved_records = f.records(&["exceptions"]).await;
     assert_eq!(saved_records["academicProfile"], profile);
     assert_eq!(profile["studyEnrollments"][0]["stage"], "professional");
 
     // Foreign vectors can have a shape Core's fixed pair cannot represent.
+    let shown = profile.clone();
     profile["teachingPeriods"][5]["periods"] = json!([11, 12, 13]);
     let invalid = f
-        .commit(WorkspaceMutation {
-            expected_revision: saved.revision.clone(),
-            intent: WorkspaceIntent::EditAcademicCalendar {
-                academic_profile: JsonValue(profile),
-                exceptions: vec![],
-            },
+        .commit(WorkspaceIntent::EditAcademicProfile {
+            shown: JsonValue(shown),
+            edited: JsonValue(profile),
         })
         .await;
     assert!(matches!(invalid, Err(SdkError::InvalidInput { .. })));
-    assert_eq!(f.revision().await, saved.revision);
     assert_eq!(f.records(&["exceptions"]).await, saved_records);
     let OperationResult::Schedule { snapshot: queried } = f
         .session
@@ -368,23 +301,17 @@ async fn graduate_teaching_calendar_crosses_ffi_and_invalid_tables_roll_back() {
 #[tokio::test]
 async fn dropping_foreign_wait_does_not_abort_an_admitted_transaction() {
     let f = Fixture::new().await;
-    let first = f.revision().await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let release = gate.clone();
-    let revision = first;
     let op = f
         .session
         .start(false, move |i, _| async move {
             release.notified().await;
-            let commit =
-                i.core
-                    .workspace
-                    .mutate_commit(app_core::workspace::WorkspaceMutation {
-                        expected_revision: revision,
-                        intent: app_core::workspace::WorkspaceIntent::SetAdmissionYear {
-                            admission_year: Some(2025),
-                        },
-                    })?;
+            let commit = i.core.workspace.mutate_commit(
+                app_core::workspace::WorkspaceIntent::SetAdmissionYear {
+                    admission_year: Some(2025),
+                },
+            )?;
             Ok(OperationResult::Committed {
                 commit: crate::json::project(commit)?,
             })
@@ -423,7 +350,7 @@ async fn stream_lag_and_disposal_are_recoverable() {
         stream.next().await.unwrap(),
         StreamUpdate::SnapshotRequired { .. }
     ));
-    assert!(!f.revision().await.is_empty());
+    assert!(f.records(&[]).await.is_object());
     stream.unsubscribe().unwrap();
     assert!(matches!(stream.next().await, Err(SdkError::Closed)));
     f.finish().await;
@@ -433,20 +360,15 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     let f = Fixture::new().await;
     let gate = Arc::new(tokio::sync::Notify::new());
     let release = gate.clone();
-    let revision = f.revision().await;
     let write = f
         .session
         .start(false, move |i, _| async move {
             release.notified().await;
-            let commit =
-                i.core
-                    .workspace
-                    .mutate_commit(app_core::workspace::WorkspaceMutation {
-                        expected_revision: revision,
-                        intent: app_core::workspace::WorkspaceIntent::SetAdmissionYear {
-                            admission_year: Some(2024),
-                        },
-                    })?;
+            let commit = i.core.workspace.mutate_commit(
+                app_core::workspace::WorkspaceIntent::SetAdmissionYear {
+                    admission_year: Some(2024),
+                },
+            )?;
             Ok(OperationResult::Committed {
                 commit: crate::json::project(commit)?,
             })
@@ -480,7 +402,8 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     // Shutdown can be repeated, and the closed session refuses new work.
     f.session.shutdown().await.unwrap();
     assert!(matches!(
-        f.session.workspace_revision(),
+        f.session
+            .mutate_commit(WorkspaceIntent::MarkTimetableReviewed),
         Err(SdkError::Closed)
     ));
     assert!(matches!(f.session.subscribe(), Err(SdkError::Closed)));
@@ -499,7 +422,6 @@ async fn callback_failure_and_worker_panic_settle_without_killing_the_process() 
         bad.await_result().await,
         Err(SdkError::Internal { .. })
     ));
-    let _ = f.revision().await;
     // Core still answers after the worker's panic.
     assert!(matches!(
         f.session.school_session().unwrap().await_result().await,
@@ -511,15 +433,12 @@ async fn callback_failure_and_worker_panic_settle_without_killing_the_process() 
 async fn notes_parser_backup_and_disabled_ocr_share_the_real_core() {
     let f = Fixture::new().await;
     // A note belongs to a course Core knows; Core names its folder.
-    f.commit(WorkspaceMutation {
-        expected_revision: f.revision().await,
-        intent: WorkspaceIntent::SaveCourse {
-            draft: JsonValue(
-                json!({"code":"X.1","title":"Sample","instructor":"Me","credits":1,"meetings":[]}),
-            ),
-            term_id: "2026-3Q".into(),
-            existing_id: None,
-        },
+    f.commit(WorkspaceIntent::SaveCourse {
+        draft: JsonValue(
+            json!({"code":"X.1","title":"Sample","instructor":"Me","credits":1,"meetings":[]}),
+        ),
+        term_id: "2026-3Q".into(),
+        editing: None,
     })
     .await
     .unwrap();
@@ -587,7 +506,7 @@ async fn notes_parser_backup_and_disabled_ocr_share_the_real_core() {
 }
 #[test]
 fn generated_contract_preserves_intents_fixed_arrays_and_unknown_payloads() {
-    let value = json!({"kind":"saveEvent","draft":{"title":"future field","unknown":{"keep":true}},"termId":"2026-3Q","existingId":null});
+    let value = json!({"kind":"saveEvent","draft":{"title":"future field","unknown":{"keep":true}},"termId":"2026-3Q","editing":null});
     let ffi: WorkspaceIntent = serde_json::from_value(value.clone()).unwrap();
     let core: app_core::workspace::WorkspaceIntent = crate::json::project_input(ffi).unwrap();
     assert_eq!(serde_json::to_value(core).unwrap(), value);
@@ -1047,7 +966,6 @@ async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usab
     .await
     .expect("no progress event");
     assert_eq!(event.payload.0["operationId"], operation.id());
-    let _ = f.revision().await;
     f.finish().await;
 }
 

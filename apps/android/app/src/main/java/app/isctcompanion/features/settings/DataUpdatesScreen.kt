@@ -1,5 +1,7 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.Preferences
+import app.isctcompanion.core.Preference
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +19,6 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.features.schoolstatus.indicator
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /** データ更新: whether Core's automatic school reads may use cellular data
  * (`settings.subscriptionRefresh.allowCellular`), Core's sync sources and
@@ -26,17 +27,11 @@ import org.json.JSONObject
 internal fun DataUpdatesPage() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val cellular = model.records.settings.optJSONObject("subscriptionRefresh")?.optBoolean("allowCellular") == true
+    val cellular = model.preferences?.allowCellular == true
     Page {
         Card {
             SwitchRow(t("settings.main.updateOnCellularData"), cellular) { on ->
-                scope.launch {
-                    model.updateSettings { settings ->
-                        val refresh = settings.optJSONObject("subscriptionRefresh") ?: JSONObject()
-                        refresh.put("allowCellular", on)
-                        settings.put("subscriptionRefresh", refresh)
-                    }
-                }
+                scope.launch { model.setPreference(Preference.AllowCellular(on)) }
             }
         }
         Footer(t("settings.main.whenOffAutomaticUpdatesWait"))
@@ -53,8 +48,8 @@ internal fun DataUpdatesPage() {
     }
 }
 
-internal fun dataSummary(settings: JSONObject): String =
-    if (settings.optJSONObject("subscriptionRefresh")?.optBoolean("allowCellular") == true) {
+internal fun dataSummary(preferences: Preferences?): String =
+    if (preferences?.allowCellular == true) {
         t("settings.main.updateOnCellularData")
     } else {
         t("settings.main.updatesAutomaticallyOnWiFi")

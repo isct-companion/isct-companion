@@ -9,15 +9,24 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
     use SignInRecovery::*;
 
     let catalogs = [
-        include_str!("../../../../resources/locales/en.json"),
-        include_str!("../../../../resources/locales/ja.json"),
-        include_str!("../../../../resources/locales/zh.json"),
+        [
+            include_str!("../../../../resources/locales/en.json"),
+            include_str!("../../../../resources/locales/en.common.json"),
+        ],
+        [
+            include_str!("../../../../resources/locales/ja.json"),
+            include_str!("../../../../resources/locales/ja.common.json"),
+        ],
+        [
+            include_str!("../../../../resources/locales/zh.json"),
+            include_str!("../../../../resources/locales/zh.common.json"),
+        ],
     ]
-    .map(|catalog| serde_json::from_str::<serde_json::Value>(catalog).unwrap());
+    .map(|groups| groups.map(|json| serde_json::from_str::<serde_json::Value>(json).unwrap()));
     let in_catalogs = |presentation: &SignInPresentation| {
         for key in std::iter::once(&presentation.state_key).chain(&presentation.reason_key) {
             for catalog in &catalogs {
-                assert!(catalog[key].is_string(), "{key}");
+                assert!(catalog.iter().any(|group| group[key].is_string()), "{key}");
             }
         }
     };
@@ -36,6 +45,9 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
         assert!(presentation.reason_key.is_some(), "{reason:?}");
         in_catalogs(&presentation);
         assert_eq!(presentation.recovery, actions, "{reason:?}");
+    }
+    for state in [NotConfigured, SigningIn] {
+        in_catalogs(&SignInPresentation::for_profile(state, None, false, false));
     }
     let pending = SignInPresentation::for_profile(Normal, None, false, true);
     in_catalogs(&pending);

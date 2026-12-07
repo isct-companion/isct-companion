@@ -37,7 +37,6 @@ pub use campus_print::{
 pub use clock::{clock_offset_ms, wake_delay_ms};
 pub use diagnostics::{export_application_logs, feedback_form_url};
 pub use error::SdkError;
-pub use exam_share::exam_search_delay_ms;
 pub use json::JsonValue;
 
 mod events;

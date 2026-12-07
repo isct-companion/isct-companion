@@ -3,27 +3,34 @@ package app.isctcompanion.shared
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import app.isctcompanion.LocalModel
-import app.isctcompanion.core.Deadline
-import app.isctcompanion.core.awaitDeadline
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.isctcompanion.core.clockOffsetMs
+import app.isctcompanion.design.Format
+import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.delay
 
 private val clockOffset = clockOffsetMs()
 internal fun screenNow(): Instant = Instant.now().plusMillis(clockOffset)
 
+internal suspend fun waitUntil(at: Instant) {
+    val remaining = Duration.between(screenNow(), at)
+    if (!remaining.isNegative && !remaining.isZero) delay(remaining.toMillis() + 1)
+}
+
 @Composable
 fun rememberMinute(): Instant {
-    val session = LocalModel.current.session
-    var now by remember { mutableStateOf(screenNow()) }
-    LaunchedEffect(session) {
-        if (session != null) {
-            now = screenNow()
-            while (session.awaitDeadline(Deadline.Minute)) now = screenNow()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(screenNow(), lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = screenNow()
+                delay(60_000L - Math.floorMod(value.toEpochMilli(), 60_000L))
+            }
         }
     }
     return now
@@ -31,9 +38,13 @@ fun rememberMinute(): Instant {
 
 @Composable
 fun LaunchedAt(at: String?, block: suspend () -> Unit) {
-    val session = LocalModel.current.session
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val action by rememberUpdatedState(block)
-    LaunchedEffect(session, at) {
-        if (at != null && session?.awaitDeadline(Deadline.At(at)) == true) action()
+    LaunchedEffect(at, lifecycle) {
+        val deadline = Format.date(at) ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            waitUntil(deadline)
+            action()
+        }
     }
 }

@@ -3,21 +3,13 @@ use super::*;
 impl DataStore {
     #[cfg(any(test, feature = "demo"))]
     pub(crate) fn catalog_upsert_offerings(&self, offerings: &[Value]) -> Result<usize, DataError> {
-        for offering in offerings {
-            string_field(offering, "id")?;
-        }
         self.write(None, |transaction| {
-            let mut changed = 0;
-            for offering in offerings {
-                changed += usize::from(upsert_offering_in(transaction, offering)?);
-            }
-            Ok(changed)
+            Self::catalog_upsert_offerings_in(transaction, offerings)
         })
     }
 
-    /// Merges offerings inside the caller's transaction, with the same
-    /// official-field ownership as [`Self::catalog_upsert_offerings`], so a
-    /// `catalog.official` key commits its rows and its freshness together.
+    /// Merges offerings inside the caller's transaction, so a course file
+    /// commits its rows and its freshness together.
     pub(crate) fn catalog_upsert_offerings_in(
         transaction: &Transaction<'_>,
         offerings: &[Value],
@@ -28,42 +20,6 @@ impl DataStore {
         let mut changed = 0;
         for offering in offerings {
             changed += usize::from(upsert_offering_in(transaction, offering)?);
-        }
-        Ok(changed)
-    }
-
-    /// Adds the English title and instructor names of 教務's English page
-    /// to stored offerings, by offering id. A row not stored yet is skipped
-    /// (its Japanese read creates it); instructor names land only when the
-    /// two pages list as many.
-    pub(crate) fn catalog_merge_english_in(
-        transaction: &Transaction<'_>,
-        rows: &[Value],
-    ) -> Result<usize, DataError> {
-        let mut changed = 0;
-        for row in rows {
-            let id = string_field(row, "id")?;
-            let Some(mut offering) = catalog_offering_in(transaction, id)? else {
-                continue;
-            };
-            if let Some(object) = offering.as_object_mut() {
-                for field in ROW_METADATA {
-                    object.remove(field);
-                }
-            }
-            if let Some(title) = row.pointer("/title/en").filter(|title| title != &"") {
-                offering["title"]["en"] = title.clone();
-            }
-            let english = row["instructors"].as_array().cloned().unwrap_or_default();
-            if let Some(names) = offering["instructors"]
-                .as_array_mut()
-                .filter(|names| names.len() == english.len())
-            {
-                for (name, en) in names.iter_mut().zip(&english) {
-                    name["en"] = en["en"].clone();
-                }
-            }
-            changed += usize::from(upsert_offering_in(transaction, &offering)?);
         }
         Ok(changed)
     }
@@ -79,49 +35,51 @@ impl DataStore {
             .collect()
     }
 
-    /// The official search form's filter choices last captured for `year`,
-    /// or an empty list. Device-local public metadata, never backed up.
-    pub(crate) fn kyomu_search_options(&self, year: u16) -> Result<Value, DataError> {
-        Ok(read_setting(&*self.open()?, &search_options_setting(year))?
-            .unwrap_or_else(|| json!([])))
+    /// Which subject each code belongs to, merges followed
+    /// (`d/ty6xqz`); empty until the registry is read.
+    pub(crate) fn subject_index(&self) -> Result<crate::course_query::SubjectIndex, DataError> {
+        let mut connection = self.open()?;
+        let snapshot = connection.transaction()?;
+        let mut statement = snapshot.prepare("SELECT id, merged_into FROM subjects")?;
+        let merged = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut statement = snapshot.prepare("SELECT code, subject_id FROM subject_codes")?;
+        let codes = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(crate::course_query::SubjectIndex::new(merged, codes))
     }
 
-    /// Stores the captured filter choices of `year` and marks
-    /// `catalog.official/{year}/options` fresh; unchanged choices only renew it.
-    pub(crate) fn record_kyomu_search_options(
-        &self,
-        year: u16,
-        options: &Value,
-        now: DateTime<Utc>,
-    ) -> Result<(), DataError> {
-        let key = crate::sync_state::Key::new(
-            crate::sync_state::Dataset::CatalogOfficial,
-            format!("{year}/options"),
-        );
-        let setting = search_options_setting(year);
-        self.catalog_write(year, |transaction| {
-            if read_setting(transaction, &setting)?.as_ref() == Some(options)
-                && crate::sync_state::renew(transaction, &key, now)?
-            {
-                return Ok(());
-            }
-            save_setting(transaction, &setting, options, "catalog")?;
-            crate::sync_state::commit(
-                transaction,
-                &key,
-                crate::sync_state::Commit {
-                    validator: Some(&content_hash(options)?),
-                    outcome: crate::sync_state::Outcome::Complete,
-                    message: None,
-                },
-                now,
-            )
-        })
+    /// The latest commit to the subject registry, for caches built from it.
+    pub(crate) fn subject_version(&self) -> u64 {
+        self.table_versions.latest(["subjects", "subject_codes"])
     }
 }
 
-fn search_options_setting(year: u16) -> String {
-    format!("kyomuSearchOptions:{year}")
+/// The stored copy of each course file of `year`.
+pub(crate) fn known_course_files(
+    connection: &Connection,
+    year: i32,
+) -> Result<crate::subscriptions::KnownCourseFiles, DataError> {
+    let mut statement =
+        connection.prepare("SELECT source, hash, rows FROM catalog_files WHERE year=?1")?;
+    let files = statement
+        .query_map([year], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                (
+                    row.get::<_, String>(1)?,
+                    usize::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                ),
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(files)
 }
 
 /// Bookkeeping fields every write sets anew; they do not make a row differ.
@@ -154,38 +112,7 @@ fn upsert_offering_in(transaction: &Transaction<'_>, offering: &Value) -> Result
     let existing = existing
         .map(|raw| serde_json::from_str::<Value>(&raw))
         .transpose()?;
-    if let Some(existing) = &existing {
-        merge_official_fields(&mut offering, existing);
-    }
-    if offering.get("kyomu").is_some() {
-        let departments: Vec<Value> =
-            serde_json::from_str(include_str!("../course_query/departments.json"))?;
-        if let Some(department) = departments.iter().find(|d| {
-            offering["code"].as_str().is_some_and(|code| {
-                code.starts_with(&format!("{}.", d["codePrefix"].as_str().unwrap_or("?")))
-            })
-        }) {
-            offering["unitCode"] = department["unitCode"].clone();
-        }
-    }
     let timestamp = now();
-    let source_key = format!(
-        "kyomu:{}:offering:{}",
-        offering
-            .get("year")
-            .and_then(Value::as_i64)
-            .unwrap_or_default(),
-        offering
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-    );
-    let object = offering
-        .as_object_mut()
-        .ok_or_else(|| "offering must be an object".to_string())?;
-    object
-        .entry("sourceKey")
-        .or_insert(Value::String(source_key));
     // A source that lists a row again brings it back from missing; a row
     // whose content did not change is not written.
     let revived = transaction.execute(
@@ -321,35 +248,5 @@ impl DataStore {
     pub(crate) fn catalog_offering(&self, id: &str) -> Result<Option<Value>, DataError> {
         let connection = self.open()?;
         catalog_offering_in(&connection, id)
-    }
-}
-
-/// The 教務 Japanese page owns every field of an offering; the English
-/// page adds only the English title and instructor names, which a later
-/// Japanese read (a row without them) keeps.
-fn merge_official_fields(incoming: &mut Value, stored: &Value) {
-    if let Some(en) = stored
-        .pointer("/title/en")
-        .filter(|_| incoming.pointer("/title/en").is_none())
-    {
-        incoming["title"]["en"] = en.clone();
-    }
-    let stored_names = stored["instructors"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    for (index, name) in incoming["instructors"]
-        .as_array_mut()
-        .into_iter()
-        .flatten()
-        .enumerate()
-    {
-        if let Some(en) = stored_names
-            .get(index)
-            .filter(|stored| name.get("en").is_none() && stored["ja"] == name["ja"])
-            .and_then(|stored| stored.get("en"))
-        {
-            name["en"] = en.clone();
-        }
     }
 }

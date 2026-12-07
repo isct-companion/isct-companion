@@ -202,14 +202,17 @@ invalidated instead of leaving you to guess.
 
 ## Fixtures
 
-Committed school HTML lives in `crates/app-core/tests/fixtures/`, because Core's
-Rust tests embed it with `include_str!` and the frontend suites read the same
-bytes. `content-provenance.json` pins every public page's URL, capture date and
-SHA-256. Refresh a fixture by re-fetching the URL, replacing the file and
-updating its `bytes`/`sha256` — never by editing the HTML by hand.
+No Isct-Data file or school page is committed here. Core's tests that need
+Isct-Data read the published files from the folder `ISCT_DATA_DIR` names, laid
+out like that repository; their names carry `isct_data` and they run only with
+`--ignored`. The `isct-data` workflow fetches the files it pins, checks each
+SHA-256 and runs them:
 
-Fixtures contain only public catalogue text: no personal data, no grades, no
-names that are not already published.
+```sh
+ISCT_DATA_DIR=/path/to/isct-data cargo test -p app-core isct_data -- --ignored
+```
+
+Checks on the data itself (format, references, coverage) live in Isct-Data.
 
 ## Rust tests
 

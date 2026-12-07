@@ -128,7 +128,7 @@ impl UpdateChecks {
 
     /// The shell runs `running`: checks may start, from the record of the
     /// last launch. A record that cannot be read counts as no check yet.
-    pub(crate) fn start(&self, running: String) {
+    pub(crate) fn start(&self, running: String, check_on_launch: bool) {
         // All replies, including the cached launch reply, are published in order.
         let Ok(_flight) = self.flight.try_lock() else {
             return;
@@ -144,6 +144,11 @@ impl UpdateChecks {
         record.release = record
             .release
             .filter(|release| newer_release(&running, &release.version).unwrap_or(false));
+        // Opening the mobile app in front checks for a new release even when
+        // the previous launch checked recently. Keep its cached offer visible.
+        if check_on_launch {
+            record.checked_at = None;
+        }
         state.running = Some(running);
         state.record = record;
         drop(state);

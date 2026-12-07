@@ -1,5 +1,7 @@
 package app.isctcompanion.core
 
+import app.isctcompanion.shared.screenNow
+import app.isctcompanion.shared.waitUntil
 import app.isctcompanion.BackgroundWake
 import app.isctcompanion.design.lookup
 import app.isctcompanion.design.t
@@ -14,6 +16,7 @@ import android.os.PowerManager
 import android.util.Log
 import app.isctcompanion.widgets.WidgetStorage
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -59,6 +62,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         private set
     var board: AssignmentBoard? by mutableStateOf(null)
         private set
+    var currentTerm: String? by mutableStateOf(null)
+        private set
+    var allTerms: List<String> by mutableStateOf(emptyList())
+        private set
     var periods: List<TeachingPeriod> by mutableStateOf(emptyList())
         private set
     /** Course id → Core's display colour, identical on every surface. */
@@ -67,12 +74,13 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** Core has reminders for this device but it may not post them. */
     var notificationsBlocked: Boolean by mutableStateOf(false)
         private set
-    private var shownRecords by mutableStateOf(WorkspaceRecords())
-    var records: WorkspaceRecords
-        get() = shownRecords
+    private var shownPreferences by mutableStateOf<Preferences?>(null)
+    /** The settings the screens show, typed (`WorkspaceQuery.Preferences`). */
+    var preferences: Preferences?
+        get() = shownPreferences
         private set(value) {
-            shownRecords = value
-            Localizer.use(value.settings.optString("locale"))
+            shownPreferences = value
+            Localizer.use(value?.locale.orEmpty())
         }
     var credentials: SchoolCredentialStatus? by mutableStateOf(null)
         private set
@@ -102,21 +110,22 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * events and `Account` answers report it; null until the page reads it. */
     var examAccount: ExamAccount? by mutableStateOf(null)
         private set
-    /** Bumped whenever Core reports new content, so open screens re-query. */
-    var contentRevision: String by mutableStateOf("")
+    /** Bumped whenever a commit may have changed what a screen shows. Open
+     * screens then ask [answer], which reads Core again only when a commit
+     * touched what that screen read. */
+    var contentRevision: Int by mutableIntStateOf(0)
         private set
 
     val browser = SchoolBrowserHost(context)
     /** Google Drive sign-in; the activity in front attaches its consent screen. */
     val drive = DriveTokens(context)
     val web = WebRouter(browser, scope, context, notices::show)
-    internal var session: Session? by mutableStateOf(null)
+    internal var session: Session? = null
         private set
     internal val backup = CloudBackup(
         session = { session },
         refreshWorkspace = { refresh() },
     )
-    private var revision = ""
     private val dashboardReads = ScheduleReads()
     internal val timetableWeeks = TimetableWeeks()
     private val sessionMarks = Mutex()
@@ -124,7 +133,12 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** The one timer for Core's next deadline (`WakeDirective`). */
     private var deadlineJob: Job? = null
     private var directive: WakeDirective? = null
-    private val settingsWrite = Mutex()
+    /** Core's digests of the dashboard's views as shown, by query. */
+    private var dashboardHashes: List<String> = emptyList()
+    /** Core's answers to the screens' queries, until Core says what they read
+     * changed (`approach/query-cache-consistency`, as the desktop's query
+     * cache): a screen asks again only when one of its own reads moved. */
+    private val answers = mutableMapOf<String, Answer>()
     private val opening = Mutex()
     private var networkState = SyncNetwork.UNKNOWN
 
@@ -230,6 +244,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             scheduleRefresh(force = true)
         } else {
             announcementsReady = false
+            boundaryJob?.cancel()
             deadlineJob?.cancel()
             deadlineJob = null
             hint(Hint.Background)
@@ -400,7 +415,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                     "workspace-changed" -> scheduleRefresh()
                     else -> Unit
                 }
-                StreamUpdate.Due -> Unit
                 is StreamUpdate.SnapshotRequired -> {
                     runCatching { session?.refreshWidgets() }
                     scheduleRefresh(force = true)
@@ -418,8 +432,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     private fun scheduleRefresh(force: Boolean = false): Job? {
         val session = session ?: return null
+        contentRevision += 1
         if (force) {
             announcementsReady = false
+            answers.clear()
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
         } else {
@@ -431,12 +447,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun refresh() { scheduleRefresh(force = true)?.join() }
 
     private suspend fun readDashboard(session: Session, generation: Long) {
-        val instant = Instant.now()
+        val instant = screenNow()
         val now = instant.toString()
-        val previousRevision = revision
-        val current = (session.workspaceRevision().value() as OperationResult.Text).value
         val queries = listOf(
-            WorkspaceQuery.Records(listOf("courses", "assignments")), WorkspaceQuery.Today(now),
+            WorkspaceQuery.Preferences, WorkspaceQuery.Today(now),
             WorkspaceQuery.AssignmentBoard(now, null), WorkspaceQuery.TeachingPeriods, WorkspaceQuery.Announcements,
         )
         val result = (session.scheduleQuery(queries).value() as OperationResult.Schedule).snapshot
@@ -448,26 +462,28 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         }
         val snapshot = if (overview == null) result else result.copy(reads = (result.reads + overview.reads).distinct())
         val boundary = result.values.filterIsInstance<WorkspaceQueryResult.Today>().firstOrNull()?.v1?.nextBoundary
-        if (Format.date(boundary)?.let { !it.isAfter(Instant.now()) } == true) return
+        if (Format.date(boundary)?.let { !it.isAfter(screenNow()) } == true) return
         if (!dashboardReads.accept(snapshot, generation, session)) return
-        if (revision == previousRevision) revision = current
-        val key = "$generation-${result.seq}"
-        // Publish every view and its revision before the next suspension.
-        for (value in result.values) {
+        // Publish every view and its revision before the next suspension. A
+        // view whose digest Core reports unchanged is not set again.
+        result.values.forEachIndexed { index, value ->
+            if (dashboardHashes.getOrNull(index) == result.hashes[index]) return@forEachIndexed
             when (value) {
-                is WorkspaceQueryResult.Records -> records = WorkspaceRecords(value.v1)
+                is WorkspaceQueryResult.Preferences -> preferences = value.v1
                 is WorkspaceQueryResult.Today -> today = value.v1
                 is WorkspaceQueryResult.AssignmentBoard -> board = value.v1
                 is WorkspaceQueryResult.TeachingPeriods -> periods = value.v1
-                is WorkspaceQueryResult.Announcements -> {
-                    announcements = value.v1
-                    announcementsReady = true
-                }
+                is WorkspaceQueryResult.Announcements -> announcements = value.v1
                 else -> Unit
             }
         }
-        (overview?.values?.firstOrNull() as? WorkspaceQueryResult.WorkspaceOverview)?.let { colors = it.v1.colors }
-        contentRevision = key
+        dashboardHashes = result.hashes.take(result.values.size)
+        announcementsReady = true
+        (overview?.values?.firstOrNull() as? WorkspaceQueryResult.WorkspaceOverview)?.v1?.let { view ->
+            colors = view.colors
+            currentTerm = view.currentTerm
+            allTerms = view.allTerms
+        }
         scheduleBoundary()
     }
 
@@ -475,9 +491,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * is in front. */
     private fun scheduleBoundary() {
         boundaryJob?.cancel()
-        val at = today?.nextBoundary ?: return
+        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val at = Format.date(today?.nextBoundary) ?: return
         boundaryJob = scope.launch {
-            if (session?.awaitDeadline(Deadline.At(at)) != true) return@launch
+            waitUntil(at)
             dashboardReads.invalidate()
             scheduleRefresh()?.join()
         }
@@ -548,22 +565,25 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     /** A course's page as of now: exams already over are left out. */
     suspend fun courseDetail(id: String): CourseDetail? =
-        (query(WorkspaceQuery.CourseDetail(id, Format.timestamp(Instant.now()))) as? WorkspaceQueryResult.CourseDetail)?.v1
+        (answer(WorkspaceQuery.CourseDetail(id, Format.timestamp(screenNow())), "courseDetail/$id") as? WorkspaceQueryResult.CourseDetail)?.v1
 
     /** A course's LMS content lesson by lesson. */
     suspend fun courseContent(id: String): CourseContent? =
-        (query(WorkspaceQuery.CourseContent(id, Format.timestamp(Instant.now()))) as? WorkspaceQueryResult.CourseContent)?.v1
+        (answer(WorkspaceQuery.CourseContent(id, Format.timestamp(screenNow())), "courseContent/$id") as? WorkspaceQueryResult.CourseContent)?.v1
 
     /** One assignment with its LMS text and files, for the in-app page. */
     suspend fun assignmentDetail(id: String): AssignmentDetail? =
-        (query(WorkspaceQuery.AssignmentDetail(id)) as? WorkspaceQueryResult.AssignmentDetail)?.v1
+        (answer(WorkspaceQuery.AssignmentDetail(id), "assignmentDetail/$id") as? WorkspaceQueryResult.AssignmentDetail)?.v1
 
     suspend fun deadlineDisplay(at: String): TaskDeadlineView? =
-        (query(WorkspaceQuery.DeadlineDisplay(at, Instant.now().toString())) as? WorkspaceQueryResult.DeadlineDisplay)?.v1
+        (query(WorkspaceQuery.DeadlineDisplay(at, screenNow().toString())) as? WorkspaceQueryResult.DeadlineDisplay)?.v1
+
+    suspend fun board(term: String): AssignmentBoard? =
+        (answer(WorkspaceQuery.AssignmentBoard(screenNow().toString(), term), "board/$term") as? WorkspaceQueryResult.AssignmentBoard)?.v1
 
     /** The quarter's courses as Core lists them for the course list. */
     suspend fun lectureList(term: String): LectureList? =
-        (query(WorkspaceQuery.LectureList(term, Format.timestamp(Instant.now()))) as? WorkspaceQueryResult.LectureList)?.v1
+        (answer(WorkspaceQuery.LectureList(term, Format.timestamp(screenNow())), "lectureList/$term") as? WorkspaceQueryResult.LectureList)?.v1
 
     suspend fun examShare(action: ExamAction): ExamAnswer {
         val session = session ?: throw SdkException.Closed()
@@ -578,7 +598,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     suspend fun examCourses(): ExamCourseList? =
-        (query(WorkspaceQuery.ExamCourses) as? WorkspaceQueryResult.ExamCourses)?.v1
+        (answer(WorkspaceQuery.ExamCourses, "examCourses") as? WorkspaceQueryResult.ExamCourses)?.v1
 
     /** The last axis Core gave, so a timetable draws its rows at once. */
     var lastTimetableAxis: TimetableAxis? = null
@@ -586,7 +606,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** A quarter as an iCalendar file, written by Core as the desktop's export. */
     suspend fun quarterIcs(term: String, scope: CalendarExportScope): String {
         val session = session ?: throw SdkException.Unavailable("quarter calendar")
-        val query = WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(Instant.now()))
+        val query = WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(screenNow()))
         val value = (session.scheduleQuery(listOf(query)).value() as? OperationResult.Schedule)?.snapshot?.values?.firstOrNull()
         return (value as? WorkspaceQueryResult.QuarterIcs)?.v1 ?: throw SdkException.Unavailable("quarter calendar")
     }
@@ -621,6 +641,40 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     private suspend fun query(query: WorkspaceQuery): WorkspaceQueryResult? {
         val session = session ?: return null
         return scheduleSnapshot(session, query)?.values?.firstOrNull()
+    }
+
+    /** One of Core's answers a screen holds (`answers`). */
+    /** [validUntil]: when it changes with time alone (Core's `validUntil`). */
+    private class Answer(
+        val value: WorkspaceQueryResult,
+        val reads: List<WorkspaceChange>,
+        val seq: ULong,
+        val hash: String,
+        val validUntil: Instant?,
+    )
+
+    /** [query]'s answer: the one held under [key] while no commit since it
+     * was read touched what it read and its time has not come, else Core's;
+     * an answer whose digest is unchanged keeps the held value. [key] leaves
+     * out the moment a query carries; a forced refresh (a boundary, the app
+     * coming back) empties the answers. */
+    private suspend fun answer(query: WorkspaceQuery, key: String): WorkspaceQueryResult? {
+        val session = session ?: return null
+        val held = answers[key]
+        if (held != null &&
+            held.validUntil?.isAfter(screenNow()) != false &&
+            runCatching { session.readVersion(held.reads) }.getOrNull()
+                ?.let { it <= held.seq } == true
+        ) {
+            return held.value
+        }
+        val snapshot = scheduleSnapshot(session, query) ?: return null
+        val value = snapshot.values.firstOrNull() ?: return null
+        val hash = snapshot.hashes.firstOrNull() ?: return null
+        val shown = if (held?.hash == hash) held.value else value
+        val validUntil = snapshot.validUntil?.let(Format::date)
+        answers[key] = Answer(shown, snapshot.reads, snapshot.seq, hash, validUntil)
+        return shown
     }
 
     private suspend fun scheduleSnapshot(session: Session, query: WorkspaceQuery): ScheduleSnapshot? {
@@ -682,7 +736,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * `class` (a plain class; Core clears the mark when that is the default).
      * The commit names `calendar`, which re-queries the week. */
     fun markSession(key: String, mark: String): Job = scope.launch {
-        // Each mark uses the workspace revision returned by the preceding commit.
+        // Marks commit one at a time, in the order they were tapped.
         sessionMarks.withLock { commit(WorkspaceIntent.MarkSession(key, mark)) }
     }
 
@@ -693,14 +747,12 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         commit(WorkspaceIntent.RecordLesson(courseId, occurrence, sectionId))
 
     /** Commits one intent, then re-reads. A conflict (another device changed
-     * the workspace) only re-reads, so the person can retry. */
+     * the row the form showed) only re-reads, so the person can retry. */
     private suspend fun commit(intent: WorkspaceIntent): Boolean {
         val session = session ?: return false
         var committed = false
         try {
-            (session.mutateCommit(WorkspaceMutation(revision, intent)).value() as? OperationResult.Committed)
-                ?.let { revision = it.commit.revision }
-            committed = true
+            committed = session.mutateCommit(intent).value() is OperationResult.Committed
         } catch (error: SdkException.Conflict) {
             // Re-read below.
         } catch (error: Exception) {
@@ -714,43 +766,14 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     data class StudyProfile(val admissionYear: Int?, val enrollments: List<StudyEnrollment>)
 
     suspend fun studyProfile(): StudyProfile? {
-        val session = session ?: return null
-        val records = runCatching {
-            val result = session.scheduleQuery(listOf(WorkspaceQuery.Records(listOf("academicProfile")))).value()
-            (result as? OperationResult.Schedule)?.snapshot?.values?.firstOrNull() as? WorkspaceQueryResult.Records
-        }.getOrNull() ?: return null
-        val profile = runCatching { JSONObject(records.v1).optJSONObject("academicProfile") }.getOrNull() ?: JSONObject()
-        val rows = profile.optJSONArray("studyEnrollments")
-        return StudyProfile(
-            admissionYear = if (profile.has("admissionYear") && !profile.isNull("admissionYear")) profile.getInt("admissionYear") else null,
-            enrollments = (0 until (rows?.length() ?: 0)).mapNotNull { index ->
-                val row = rows?.optJSONObject(index) ?: return@mapNotNull null
-                StudyEnrollment(
-                    stage = when (row.optString("stage")) {
-                        "undergraduate" -> StudyStage.UNDERGRADUATE
-                        "master" -> StudyStage.MASTER
-                        "professional" -> StudyStage.PROFESSIONAL
-                        "doctoral" -> StudyStage.DOCTORAL
-                        else -> StudyStage.UNKNOWN
-                    },
-                    entryKind = when (row.optString("entryKind")) {
-                        "regular" -> StudyEntryKind.REGULAR
-                        "transfer" -> StudyEntryKind.TRANSFER
-                        else -> StudyEntryKind.UNKNOWN
-                    },
-                    entryGrade = if (row.has("entryGrade") && !row.isNull("entryGrade")) row.getInt("entryGrade").toUByte() else null,
-                    admittedTerm = row.optString("admittedTerm"),
-                )
-            },
-        )
+        val view = (answer(WorkspaceQuery.StudyProfile, "studyProfile") as? WorkspaceQueryResult.StudyProfile)?.v1
+            ?: return null
+        return StudyProfile(view.admissionYear, view.studyEnrollments)
     }
 
     /** Saves the cohort and degree history through the desktop's intent. */
     suspend fun setStudyProfile(profile: StudyProfile) {
-        val session = session ?: return
-        (session.mutateCommit(WorkspaceMutation(revision, WorkspaceIntent.SetStudyProfile(profile.admissionYear, profile.enrollments))).value() as? OperationResult.Committed)
-            ?.let { revision = it.commit.revision }
-        scheduleRefresh()?.join()
+        commit(WorkspaceIntent.SetStudyProfile(profile.admissionYear, profile.enrollments))
     }
 
     /** Pull to refresh: Core's planner decides what to read, and the sync
@@ -760,23 +783,13 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         refresh(SyncScope.Everything)
     }
 
-    /** Edits `settings.notifications` and replaces the settings object. */
-    suspend fun setNotifications(edit: (JSONObject) -> Unit) = updateSettings { settings ->
-        val notifications = settings.optJSONObject("notifications") ?: JSONObject()
-        edit(notifications)
-        settings.put("notifications", notifications)
+    /** Changes settings the screens show (`WorkspaceIntent.SetPreferences`);
+     * each names only its own field, so writes need no ordering. */
+    suspend fun setPreferences(changes: List<Preference>) {
+        commit(WorkspaceIntent.SetPreferences(changes))
     }
 
-    /** Edits the settings object and replaces it. Like the desktop store's
-     * `updateSettings`, edits run one at a time, each on the settings the
-     * previous one committed, so two quick toggles cannot both copy the same
-     * old object. */
-    suspend fun updateSettings(edit: (JSONObject) -> Unit): Unit = settingsWrite.withLock {
-        val settings = JSONObject(records.settings.toString())
-        edit(settings)
-        commit(WorkspaceIntent.ReplaceSettings(settings.toString()))
-        Unit
-    }
+    suspend fun setPreference(change: Preference) = setPreferences(listOf(change))
 
     /** Reports a change in the system's reminder settings. */
     fun resyncNotifications() {

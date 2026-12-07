@@ -10,6 +10,13 @@ pub struct ScheduleSnapshot {
     /// The commit sequence read before the values; drop the answer when a
     /// `workspace-changed` with a larger `seq` has been heard.
     pub seq: u64,
+    /// A digest of each value's content, in order: a value whose digest
+    /// equals the shown one's changed nothing, so it is not set again.
+    pub hashes: Vec<String>,
+    /// When the values change with time alone, with no commit to announce
+    /// it (an open assignment's deadline, an exam's end): a held answer is
+    /// read again from then.
+    pub valid_until: Option<String>,
 }
 #[derive(Clone, Debug, uniffi::Enum)]
 // UniFFI transports records by value and does not expose Box<T> in this ABI.

@@ -17,25 +17,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -70,7 +62,6 @@ import app.isctcompanion.core.ExamRequest
 import app.isctcompanion.core.ExamRequestCursor
 import app.isctcompanion.core.ExamRequestPage
 import app.isctcompanion.core.ExamSitePages
-import app.isctcompanion.core.ExamSubject
 import app.isctcompanion.core.ExamTeacher
 import app.isctcompanion.core.ExamUploadPhase
 import app.isctcompanion.core.SdkException
@@ -83,9 +74,6 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.lookup
 import app.isctcompanion.design.t
 import kotlinx.coroutines.CancellationException
-import app.isctcompanion.core.awaitDeadline
-import app.isctcompanion.core.examSearchDelayMs
-import app.isctcompanion.core.Deadline
 import kotlinx.coroutines.launch
 
 private enum class Tab(val key: String) {
@@ -460,49 +448,6 @@ internal fun requestFacts(item: ExamRequest): String = listOfNotNull(
     ExamLabels.occasion(item.occasion?.wire),
     ExamLabels.role(item.wantedRole?.wire),
 ).joinToString(" · ")
-
-/** This quarter's courses, or what a search finds; each opens its course. */
-@Composable
-private fun BrowseList(calls: ExamCalls) {
-    val navigator = LocalNavigator.current
-    var query by rememberSaveable { mutableStateOf("") }
-    var hits by remember { mutableStateOf<Pair<String, List<ExamSubject>>?>(null) }
-    val courses = rememberCurrentCourses()
-    val searchSession = LocalModel.current.session
-    LaunchedEffect(query, searchSession) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return@LaunchedEffect
-        if (searchSession?.awaitDeadline(Deadline.After(examSearchDelayMs())) != true) return@LaunchedEffect
-        (calls.call(ExamAction.Search(trimmed)) as? ExamAnswer.Subjects)?.v1?.let { hits = query to it }
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        item {
-            OutlinedTextField(
-                query, { query = it },
-                placeholder = { Text(t("examShare.search")) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Clear, t("common.clear")) }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(Theme.radiusControl),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (query.isNotBlank()) {
-            val found = hits?.takeIf { it.first == query }?.second
-            if (found != null) {
-                if (found.isEmpty()) item { Text(t("examShare.noItems"), color = Theme.colors.muted) }
-                else cardRows(found, { it.code }) { subject ->
-                    ExamRow(subject.name, subject.code, onClick = { navigator.openExamSubject(subject.code) })
-                }
-            }
-        } else {
-            currentCourses(courses) { navigator.openPastExams(it) }
-        }
-        item { ExamCredit() }
-    }
-}
 
 /** Requests from everyone, or the person's own; each opens its detail. */
 @OptIn(ExperimentalMaterial3Api::class)

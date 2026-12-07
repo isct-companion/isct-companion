@@ -26,27 +26,3 @@ pub(crate) async fn sync_snapshot(
     require_local_main(&webview)?;
     Ok(core_ports::core(&app).sync_snapshot().await)
 }
-
-struct Subscription(app_core::plan::DeadlineSubscription);
-impl tauri::Resource for Subscription {
-    fn close(self: std::sync::Arc<Self>) {
-        self.0.unsubscribe();
-    }
-}
-
-#[tauri::command]
-pub(crate) fn subscribe_deadline(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-    deadline: app_core::plan::Deadline,
-    foreground_only: bool,
-    updates: tauri::ipc::Channel<()>,
-) -> Result<u32, CommandError> {
-    use tauri::Manager;
-    require_local_main(&webview)?;
-    let subscription =
-        core_ports::core(&app).subscribe_deadline(deadline, foreground_only, move || {
-            let _ = updates.send(());
-        });
-    Ok(webview.resources_table().add(Subscription(subscription)))
-}

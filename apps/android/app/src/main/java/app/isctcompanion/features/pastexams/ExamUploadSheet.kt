@@ -96,9 +96,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import app.isctcompanion.core.awaitDeadline
-import app.isctcompanion.core.examSearchDelayMs
-import app.isctcompanion.core.Deadline
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -274,12 +272,11 @@ internal fun UploadSheet(
     }
 
     // Subjects to add, as the browse search finds them.
-    val searchSession = LocalModel.current.session
-    LaunchedEffect(query, searchSession) {
+    LaunchedEffect(query) {
         val trimmed = query.trim()
         hits = null
         if (trimmed.isEmpty()) return@LaunchedEffect
-        if (searchSession?.awaitDeadline(Deadline.After(examSearchDelayMs())) != true) return@LaunchedEffect
+        delay(300)
         hits = try {
             (model.examShare(ExamAction.Search(trimmed)) as ExamAnswer.Subjects).v1
                 .filterNot { it.code in current.draft.subjectCodes }

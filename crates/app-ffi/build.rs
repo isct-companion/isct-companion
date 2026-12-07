@@ -161,6 +161,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "schedule/timing.rs",
         "schedule/requests.rs",
         "schedule/course_detail.rs",
+        "schedule/preferences.rs",
         "schedule/course_content.rs",
         "schedule/lms_html.rs",
         "schedule/exam_courses.rs",
@@ -171,6 +172,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "schedule/occurrence/mod.rs",
         "schedule/alternation.rs",
         "schedule/tasks.rs",
+        "schedule/assignment_board.rs",
         "schedule/today.rs",
         "schedule/today_agenda.rs",
         "schedule/range.rs",
@@ -195,9 +197,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "storage.rs",
         "notes.rs",
         "../../adpt-isct/src/lms.rs",
-        "../../adpt-isct/src/kyomu/search.rs",
     ];
-    let mut output = quote! { use crate::json::JsonValue; use serde::{Serialize, Deserialize}; use std::collections::HashMap; };
+    // Serde predicates keep Core's map name after ForeignTypes projects the field to HashMap.
+    let mut output = quote! {
+        use crate::json::JsonValue;
+        use serde::{Serialize, Deserialize};
+        use std::collections::{HashMap, HashMap as BTreeMap};
+    };
     // The map's read models exist only in builds that have the map.
     let campus_map = env::var_os("CARGO_FEATURE_CAMPUS_MAP").map(|_| "campus_map/mod.rs");
     for name in files.into_iter().chain(campus_map) {
@@ -232,18 +238,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     && a.to_token_stream().to_string().contains("Deserialize")
                         }) =>
                 {
-                    if name == "course_query/contracts.rs"
-                        && item.ident != "FinderRowView"
-                        && item.ident != "OfficialSelection"
-                    {
+                    if name == "course_query/contracts.rs" && item.ident != "FinderRowView" {
                         continue;
                     }
                     if name == "../../adpt-isct/src/lms.rs" && item.ident != "ResolvedFile" {
-                        continue;
-                    }
-                    if name == "../../adpt-isct/src/kyomu/search.rs"
-                        && item.ident != "OfficialFilterOption"
-                    {
                         continue;
                     }
                     // Service handles and private implementation state never enter metadata.

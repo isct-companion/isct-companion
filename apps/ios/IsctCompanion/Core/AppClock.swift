@@ -11,8 +11,14 @@ enum AppClock {
 
     static var now: Date { Date(timeIntervalSinceNow: offset) }
 
+    /// A system clock reading, such as a `TimelineView`'s date, on this clock.
+    static func at(_ system: Date) -> Date { system.addingTimeInterval(offset) }
+
     /// The system clock's reading when this clock reaches `date`.
     static func system(_ date: Date) -> Date { date.addingTimeInterval(-offset) }
+
+    /// Seconds from now until `date`.
+    static func until(_ date: Date) -> TimeInterval { date.timeIntervalSince(now) }
 
     /// Whether `date` falls on this clock's day in Tokyo; `Calendar`'s own
     /// `isDateInToday` reads the system clock.

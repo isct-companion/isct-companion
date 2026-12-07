@@ -146,6 +146,11 @@ impl DesktopRuntime {
         self.woke.notify_one();
     }
 
+    #[cfg(any(tool = "campus-wifi", tool = "campus-vpn"))]
+    pub(crate) async fn closed(&self) {
+        self.tasks.closed().await;
+    }
+
     pub(crate) fn stopped(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
     }

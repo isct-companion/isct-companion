@@ -32,19 +32,46 @@ const SOURCES: &[&str] = &[
 ];
 
 /// The derivation saved in `merge_state`, rebuilt after the rules change.
-const PROJECTION_VERSION: i64 = 3;
+const PROJECTION_VERSION: i64 = 4;
 
-/// Settings that shape every merged course: content language and teaching
-/// periods.
-const MERGE_SETTINGS: &[&str] = &[
-    "settings",
-    "userPreferences",
-    "devicePreferences",
-    "academicProfile",
-];
+/// What every merged course is computed with from the settings rows: the
+/// stored content language and UI language it falls back to
+/// (`locale::ContentLanguage::of`), and the teaching periods. Read before and
+/// after a write that touched settings; only a change of these merges every
+/// course again.
+#[derive(PartialEq)]
+pub(super) struct Inputs(Vec<Value>);
 
-/// Merges again the courses `touched` rows feed, in the writing transaction.
-pub(super) fn refresh(transaction: &Transaction<'_>, touched: &[Touched]) -> Result<(), DataError> {
+impl Inputs {
+    pub(super) fn read(connection: &Connection) -> Result<Self, DataError> {
+        let mut inputs = Vec::new();
+        for (key, pointers) in [
+            ("settings", &["/contentLanguage", "/locale"][..]),
+            ("devicePreferences", &["/contentLanguage", "/locale"]),
+            ("academicProfile", &["/teachingPeriods"]),
+        ] {
+            let value = read_setting(connection, key)?;
+            for pointer in pointers {
+                inputs.push(
+                    value
+                        .as_ref()
+                        .and_then(|value| value.pointer(pointer))
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                );
+            }
+        }
+        Ok(Self(inputs))
+    }
+}
+
+/// Merges again the courses `touched` rows feed, in the writing transaction;
+/// `before` are the settings inputs the transaction started from.
+pub(super) fn refresh(
+    transaction: &Transaction<'_>,
+    touched: &[Touched],
+    before: &Inputs,
+) -> Result<(), DataError> {
     if !built(transaction)? {
         return rebuild(transaction);
     }
@@ -63,19 +90,11 @@ pub(super) fn refresh(transaction: &Transaction<'_>, touched: &[Touched]) -> Res
         }
         rows.entry(table.as_str()).or_default().push(*rowid);
     }
+    if rows.remove("settings").is_some() && Inputs::read(transaction)? != *before {
+        return rebuild(transaction);
+    }
     for (table, rowids) in rows {
         for rowid in rowids {
-            if table == "settings" {
-                let key: Option<String> = transaction
-                    .query_row("SELECT key FROM settings WHERE rowid=?1", [rowid], |row| {
-                        row.get(0)
-                    })
-                    .optional()?;
-                if key.is_some_and(|key| MERGE_SETTINGS.contains(&key.as_str())) {
-                    return rebuild(transaction);
-                }
-                continue;
-            }
             if table == "course_keys" {
                 let course: Option<String> = transaction
                     .query_row(
@@ -197,6 +216,7 @@ fn lms_course_id(transaction: &Transaction<'_>, lms: &Value) -> Result<Option<St
         &lms_id.to_string(),
         year,
         lms["offeringId"].as_str(),
+        lms["shortname"].as_str(),
     )
     .map(Some)
 }
@@ -215,7 +235,7 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
         .into_iter()
         .filter(|row| wanted(text(row, "id")))
         .collect();
-    let saved = read_rows(transaction, "manual_courses")?;
+    let saved = editable_rows(transaction, "manual_courses", "", [])?;
     let manual: Vec<_> = saved
         .iter()
         .filter(|row| {

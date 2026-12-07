@@ -425,8 +425,8 @@ private struct NowLine: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScreenMinute { now in
-            if let offset = axis.now(now) {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            if let offset = axis.now(AppClock.at(context.date)) {
                 HStack(spacing: 0) {
                     Circle().fill(Theme.danger).frame(width: 8, height: 8)
                     Rectangle().fill(Theme.danger).frame(height: 2)

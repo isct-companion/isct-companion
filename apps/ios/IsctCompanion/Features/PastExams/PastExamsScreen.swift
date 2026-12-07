@@ -169,7 +169,7 @@ struct PastExamsScreen: View {
         }
     }
     private struct CoursesRead: Equatable {
-        let revision: String
+        let revision: Int
         let retry: Int
     }
 
@@ -301,7 +301,8 @@ struct PastExamsScreen: View {
         // Results follow the typing, a moment after it stops.
         .task(id: trimmed) {
             guard !trimmed.isEmpty else { return }
-            guard let session = model.session, await session.awaitDeadline(.after(examSearchDelayMs())) else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
             if case let .subjects(found)? = await page.call(model, .search(query: trimmed)), !Task.isCancelled {
                 hits = (trimmed, found)
             }
@@ -572,7 +573,7 @@ struct ExamSubjectResults: View {
                 }
             }
         }
-        if subjects.isEmpty { Text(t("examShare.noItems")).foregroundStyle(Theme.muted) }
+        if subjects.isEmpty { Text(t("examShare.noSubjects")).foregroundStyle(Theme.muted) }
     }
 }
 

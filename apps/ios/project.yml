@@ -171,6 +171,7 @@ targets:
         createIntermediateGroups: false
       - path: ../../resources/locales
         buildPhase: resources
+        includes: ["*.widget.json"]
       - path: ../apple-widgets/Privacy/PrivacyInfo.xcprivacy
         createIntermediateGroups: false
         buildPhase: resources
@@ -220,6 +221,7 @@ targets:
       - path: IsctCompanion/Design/Localization.swift
       - path: ../../resources/locales
         buildPhase: resources
+        includes: ["*.share.json", "*.common.json"]
     dependencies:
       - package: IsctWidgets
     info:

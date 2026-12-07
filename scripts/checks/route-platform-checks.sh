@@ -19,7 +19,7 @@ for arg; do
 done
 
 selected=' '
-areas=(frontend apple windows rust core-contracts ios android-config android campus-map app-store-tools)
+areas=(frontend apple windows rust core-contracts ios android-config android campus-map isct-data app-store-tools)
 quick_areas=(frontend apple windows rust ios android-config app-store-tools)
 select_jobs() {
   selected+="$* "
@@ -68,6 +68,10 @@ else
         select_jobs rust core-contracts ios android-config campus-map ;;
       crates/app-ffi/*|scripts/bindings/*|.github/workflows/native-sdk.yml|.github/workflows/platform-checks.yml|scripts/checks/route-platform-checks.sh)
         select_jobs "${areas[@]}" ;;
+      .github/workflows/isct-data.yml)
+        select_jobs isct-data ;;
+      crates/app-core/src/subscriptions/*|crates/app-core/src/data/*|crates/app-core/src/course_query/*)
+        select_jobs "${quick_areas[@]}" core-contracts isct-data ;;
       crates/*|Cargo.lock|Cargo.toml|rust-toolchain.toml|.cargo/*)
         select_jobs "${quick_areas[@]}" core-contracts
         if [[ $path == Cargo.lock || $path == Cargo.toml || $path == */Cargo.toml ]]; then
@@ -114,4 +118,5 @@ printf '%s=%s\n' \
   native-sdk "$native_sdk" \
   native-ios "$native_ios" \
   native-android "$native_android" \
-  campus-map "$([[ $full == true ]] && has campus-map || echo false)"
+  campus-map "$([[ $full == true ]] && has campus-map || echo false)" \
+  isct-data "$(has isct-data)"

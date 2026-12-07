@@ -53,7 +53,6 @@ fn every_core_event_reaches_the_ui_under_its_listened_name_and_payload() {
         (
             CoreEvent::WorkspaceChanged {
                 source: WorkspaceChangeSource::CloudRestore,
-                revision: None,
                 changes: vec![WorkspaceChange::Plans, WorkspaceChange::ScheduledTasks],
                 seq: 3,
             },

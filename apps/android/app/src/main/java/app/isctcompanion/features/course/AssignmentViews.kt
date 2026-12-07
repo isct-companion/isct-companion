@@ -51,7 +51,6 @@ import app.isctcompanion.core.AssignmentState as CoreAssignmentState
 import app.isctcompanion.core.LessonItemKind
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.WebRouter
-import app.isctcompanion.core.text
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
 import app.isctcompanion.shared.LaunchedAt
@@ -90,7 +89,7 @@ fun AssignmentScreen(assignmentId: String) {
         ) {
             assignment?.let { detail ->
                 Text(
-                    model.records.courses[detail.courseId]?.text("title").orEmpty(),
+                    detail.courseTitle,
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Theme.colors.accent,
                     modifier = Modifier.clickable { navigator.openCourse(detail.courseId) },
                 )

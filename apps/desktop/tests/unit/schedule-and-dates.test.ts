@@ -132,11 +132,16 @@ describe("shell clock", () => {
     expect(minuteNow()).toBe("2026-10-23T00:30:00.000Z");
     expect(tokyoDate(new Date(minuteNow()))).toBe("2026-10-23");
 
+    // Coming back to the foreground re-renders at once, then the next minute
+    // boundary wakes subscribers again.
     resyncClock();
     expect(woke).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(50_000);
+    expect(woke).toHaveBeenCalledTimes(2);
+
+    // The last subscriber leaving stops the timer.
     stop();
-    resyncClock();
-    expect(woke).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

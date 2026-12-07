@@ -3,6 +3,7 @@ package app.isctcompanion.features.map
 import android.annotation.SuppressLint
 import android.graphics.PointF
 import android.graphics.RectF
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,14 +11,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import app.isctcompanion.core.CampusMapBounds
 import app.isctcompanion.core.CampusMapCamera
-import app.isctcompanion.core.CampusMapLayerRole
 import app.isctcompanion.core.CampusMapIntent
 import app.isctcompanion.core.CampusMapFraming
 import app.isctcompanion.core.CampusMapPlace
 import app.isctcompanion.core.CampusMapPoint
 import app.isctcompanion.core.CampusMapScene
-import app.isctcompanion.design.Palette
 import app.isctcompanion.design.Theme
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -27,6 +27,8 @@ import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** One MapLibre map: draws scenes on it (`SceneStyle`), moves its camera to
@@ -35,7 +37,8 @@ internal class FloorPainter(private val view: MapView) {
     var insets: () -> MapInsets = { MapInsets(0, 0, 0, 0) }
     var onCamera: (CampusMapCamera) -> Unit = {}
     var onTap: (CampusMapIntent) -> Unit = {}
-    var drawnStack: StackPicture? = null
+    var drawnStack by mutableStateOf<StackPicture?>(null)
+        private set
     private var labelSize = 0f
     /** The marks in the visible part and where they are, for a screen reader. */
     var onPlaced: (List<PlacedMark>) -> Unit = {}
@@ -47,7 +50,7 @@ internal class FloorPainter(private val view: MapView) {
     /** The view's size, which a framing needs. */
     private var size by mutableStateOf(IntSize.Zero)
     private var scene: CampusMapScene? = null
-    private var palette: Palette? = null
+    private var icons: FloorMapIcons? = null
     private var dark = false
     private var showsPosition = false
     private var chrome = MapInsets(0, 0, 0, 0)
@@ -59,7 +62,7 @@ internal class FloorPainter(private val view: MapView) {
     private var framed = false
     /** The theme the style was asked for, and the scene's content in the
      * style once it is loaded. */
-    private var appearance: Pair<Palette, Boolean>? = null
+    private var appearance: Pair<FloorMapIcons, Boolean>? = null
     private var scenery: SceneStyle? = null
     /** The style the blue dot was last attached to. */
     private var positionStyle: Style? = null
@@ -67,11 +70,11 @@ internal class FloorPainter(private val view: MapView) {
     private var tilted = false
     private var animates = false
     private var startZoom = 0.0
-    private var touchRevision: ULong? = null
+    private var touchScene: CampusMapScene? = null
     private var touchPlan: CampusMapIntent? = null
     private var doubleTap = false
-    private var planKey: Triple<String, String, String?>? = null
-    private var floorPlan: StackFloorPlan? = null
+    private var prepared: StackScene? = null
+    private var layout: StackLayout? = null
 
     init {
         val taps = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
@@ -83,11 +86,11 @@ internal class FloorPainter(private val view: MapView) {
         view.setOnTouchListener { _, event ->
             if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
                 val current = scene
-                touchRevision = current?.revision
+                touchScene = current
                 val drawn = drawnStack
                 val level = current?.levelId
                 touchPlan = if (current?.stacked == true && level != null && drawn != null &&
-                    drawn.revision == current.revision && drawn.hash == current.dataHash && drawn.level == level
+                    drawn.matches(current)
                 ) {
                     map?.let { CampusMapIntent.StackTap(level, drawn.hit(Offset(event.x, event.y), it)) }
                 } else null
@@ -118,8 +121,7 @@ internal class FloorPainter(private val view: MapView) {
                 startZoom = map.cameraPosition.zoom
             }
         }
-        // The stack follows the camera as it moves.
-        map.addOnCameraMoveListener { raise() }
+        view.addOnDidFinishRenderingFrameListener(frameDrawn)
         map.addOnCameraIdleListener {
             if (personMoving && !tilted && !doubleTap && (panned(map) || kotlin.math.abs(map.cameraPosition.zoom - startZoom) > 0.01)) report(map)
             personMoving = false
@@ -128,7 +130,7 @@ internal class FloorPainter(private val view: MapView) {
         // MapLibre invokes this only for a confirmed single tap.
         map.addOnMapClickListener { at ->
             val current = scene ?: return@addOnMapClickListener false
-            if (current.revision != touchRevision) return@addOnMapClickListener true
+            if (current !== touchScene) return@addOnMapClickListener true
             if (current.stacked) {
                 touchPlan?.let(onTap)
                 return@addOnMapClickListener true
@@ -151,15 +153,30 @@ internal class FloorPainter(private val view: MapView) {
         raise()
     }
 
+    /** The camera the stack was last projected for. Frames redrawn for
+     * tiles, with the camera still, need no new picture. */
+    private var raisedFor: CameraPosition? = null
+    private val frameDrawn = MapView.OnDidFinishRenderingFrameListener { _, _, _ ->
+        // MapLibre does not say on which thread a frame is reported.
+        if (Looper.myLooper() == Looper.getMainLooper()) followFrame() else view.post(::followFrame)
+    }
+
+    private fun followFrame() {
+        val camera = map?.cameraPosition ?: return
+        if (camera == raisedFor) return
+        raise()
+    }
+
     /** The view is destroyed with the page; nothing drawn outlives it. */
     fun detach() {
+        view.removeOnDidFinishRenderingFrameListener(frameDrawn)
         map = null
         scenery = null
     }
 
     fun show(
         scene: CampusMapScene?,
-        palette: Palette,
+        icons: FloorMapIcons,
         dark: Boolean,
         chrome: MapInsets,
         showsPosition: Boolean,
@@ -168,27 +185,46 @@ internal class FloorPainter(private val view: MapView) {
     ) {
         val layoutChanged = labelSize != fontPx || this.chrome != chrome
         labelSize = fontPx
-        val sceneChanged = this.scene !== scene
         this.animates = animates
         this.scene = scene
-        this.palette = palette
+        this.icons = icons
         this.dark = dark
         this.showsPosition = showsPosition
         this.chrome = chrome
         render()
-        if (sceneChanged || layoutChanged) {
-            val level = scene?.levels?.firstOrNull { it.plan != null }
-            val key = if (scene != null && level != null) {
-                val highlight = level.plan?.layers?.firstOrNull { it.role == CampusMapLayerRole.HIGHLIGHT }?.id
-                Triple(scene.dataHash, level.id, highlight)
-            } else null
-            if (key == null) drawnStack = null
-            if (key != planKey) {
-                floorPlan = level?.let { floor -> floor.plan?.let { StackFloorPlan(it, floor.outline) } }
-                planKey = key
-            }
+        if (layoutChanged) raise()
+    }
+
+    /** Launched by the scene effect. Cancellation discards a superseded floor
+     * before publication; the last prepared scene can still follow the camera. */
+    suspend fun prepareStack(scene: CampusMapScene?) {
+        val last = prepared
+        if (scene?.stacked != true) {
+            prepared = null
+            drawnStack = null
+            layout = null
+            onStack(null)
+            return
+        }
+        val next = withContext(Dispatchers.Default) { StackScene.prepare(scene, last) }
+        prepared = next
+        if (last?.sameFloor(scene) == true && layout != null && raisedFor == map?.cameraPosition) {
+            onStack(layout?.picture(scene, next.selection))
+        } else {
             raise()
         }
+    }
+
+    fun didDraw(picture: StackPicture) {
+        drawnStack = picture
+    }
+
+    fun canActivate(item: PlacedMark, source: CampusMapScene): Boolean {
+        if (scene !== source || item.hash != source.dataHash || item.level != source.levelId) return false
+        if (!source.stacked) return true
+        val drawn = drawnStack ?: return false
+        val plan = drawn.plan ?: return false
+        return drawn.matches(source) && plan.labels.any { plan.mark(it) == item.mark }
     }
 
     /** MapLibre's compass and attribution button sit clear of the page's
@@ -202,10 +238,10 @@ internal class FloorPainter(private val view: MapView) {
 
     private fun render() {
         val map = map ?: return
-        val palette = palette ?: return
+        val icons = icons ?: return
         layOut(map)
         tilt(map, scene?.stacked == true)
-        val next = palette to dark
+        val next = icons to dark
         if (next != appearance) {
             // Theme colours are layer content too; a rare theme change loads
             // the matching base map and draws everything again.
@@ -213,7 +249,7 @@ internal class FloorPainter(private val view: MapView) {
             scenery = null
             map.setStyle(Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)) { loaded ->
                 if (appearance == next && this.map != null) {
-                    scenery = SceneStyle(context, loaded, palette)
+                    scenery = SceneStyle(loaded, icons)
                     render()
                 }
             }
@@ -226,12 +262,14 @@ internal class FloorPainter(private val view: MapView) {
 
     private fun raise() {
         val map = map ?: return
-        val current = scene
-        onStack(if (current?.stacked == true && view.height > 0) {
-            val open = RectF(chrome.left.toFloat(), chrome.top.toFloat(),
-                (view.width - chrome.right).toFloat(), (view.height - chrome.bottom).toFloat())
-            StackPicture.project(current, map, view.height, open, floorPlan, density, labelSize)
-        } else null)
+        val stack = prepared ?: return
+        raisedFor = map.cameraPosition
+        val open = RectF(chrome.left.toFloat(), chrome.top.toFloat(),
+            (view.width - chrome.right).toFloat(), (view.height - chrome.bottom).toFloat())
+        layout = if (view.height > 0) {
+            StackLayout.project(stack.scene, map, view.height, open, stack.plan, density, labelSize)
+        } else null
+        onStack(layout?.picture(stack.scene, stack.selection))
     }
 
     /** The stack is seen at an angle and may be turned and tilted; a single

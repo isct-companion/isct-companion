@@ -7,6 +7,7 @@ import {
   TERM,
   click,
   chooseOption,
+  emptyTaskView,
   mountApp,
   DEFAULT_TIMETABLE_AXIS,
   overviewFor,
@@ -19,14 +20,7 @@ import {
   type MountedApp,
 } from "@tests/harness";
 import { paths } from "@app/app/routes";
-import type {
-  Assignment,
-  Course,
-  TaskView,
-  TermId,
-  Workspace,
-} from "@app/lib/model";
-import type { AssignmentGroups } from "@app/generated/persistence";
+import type { Assignment, Course, TaskView, Workspace } from "@app/lib/model";
 
 /**
  * Today and the lecture desk, driven through the real shell over a scripted
@@ -34,8 +28,6 @@ import type { AssignmentGroups } from "@app/generated/persistence";
  * intents the shell committed. Which assignments Core groups where is Core's
  * task view (`crates/app-core/src/tests/schedule.rs`); how the rows look is
  * the manual check DESKTOP-TODAY-LECTURE-ASSIGNMENTS.
- *
- * `taskViewFor` supplies the assignment views needed by these journeys.
  */
 
 let app: MountedApp | undefined;
@@ -130,76 +122,14 @@ function assignmentRow(
   };
 }
 
-/**
- * Core's task view for the fixtures here: Today's open work and recent
- * misses, the quarter's full record, and which rows count as submitted. The
- * shell only renders these decisions, so the test states them the way Core
- * would.
- */
-function taskViewFor(workspace: Workspace, term: TermId = TERM): TaskView {
-  const ids = new Set(
-    workspace.assignments.filter((row) => !row.deletedAt).map((row) => row.id),
-  );
-  const pick = (...candidates: string[]) =>
-    candidates.filter((id) => ids.has(id));
-  const overdue = pick("closed", "missed");
-  const groups = (
-    pinned: string[],
-    thisWeek: string[],
-    past: string[],
-    rest: Partial<AssignmentGroups> = {},
-  ): AssignmentGroups => ({
-    pinnedIds: pinned,
-    dueThisWeekIds: thisWeek,
-    laterIds: [],
-    undatedIds: [],
-    pastRecentIds: past,
-    pastEarlierIds: [],
-    hiddenIds: [],
-    ...rest,
-  });
-  return {
-    deadlines: Object.fromEntries(
-      workspace.assignments
-        .filter((row) => !row.deletedAt && row.dueAt)
-        .map((row) => [
-          row.id,
-          {
-            at: row.dueAt ?? "",
-            units: [{ unit: "days" as const, count: 1 }],
-            state: overdue.includes(row.id)
-              ? ("overdue" as const)
-              : ("remaining" as const),
-            countdownTone: "soon",
-            nextChangeAt: null,
-          },
-        ]),
-    ),
-    states: Object.fromEntries(
-      workspace.assignments.map((row) => [
-        row.id,
-        pick("closed", "handed-in").includes(row.id)
-          ? "submitted"
-          : overdue.includes(row.id)
-            ? "closed"
-            : "open",
-      ]),
-    ),
-    handInAvailability: {},
-    nearestByCourse: {},
-    byTerm: {
-      [term]: {
-        pendingIds: pick("upcoming"),
-        today: groups([], pick("upcoming", "a1"), pick("missed")),
-        record: groups(
-          [],
-          pick("upcoming", "handed-in", "a1"),
-          pick("missed", "closed"),
-          { hiddenIds: pick("a2") },
-        ),
-      },
-    },
-  };
+/** The scripted host's answer for the lecture workspace's single report. */
+function lectureTasks(): TaskView {
+  const view = emptyTaskView();
+  view.today.dueThisWeekIds = ["a1"];
+  view.record.dueThisWeekIds = ["a1"];
+  view.byTerm[TERM] = view.record;
+  view.pendingIds = ["a1"];
+  return view;
 }
 
 const homeQueries = {
@@ -215,41 +145,17 @@ const homeQueries = {
  * Today's assignments.
  * ------------------------------------------------------------------ */
 
-function todayWorkspace(): Workspace {
-  const workspace = workspaceFixture({
-    courses: [
-      courseRow("now", "Computer architecture"),
-      courseRow("old", "Linear algebra", { termId: "2026-2Q" }),
-    ],
-  });
-  workspace.assignments = [
-    assignmentRow("upcoming", "now", "Report upcoming", "2026-10-09T00:00:00Z"),
-    assignmentRow(
-      "handed-in",
-      "now",
-      "Report handed-in",
-      "2026-10-12T00:00:00Z",
-      {
-        submission: "submitted",
-      },
-    ),
-    assignmentRow("missed", "now", "Report missed", "2026-10-03T00:00:00Z"),
-    assignmentRow("closed", "now", "Report closed", "2026-10-02T00:00:00Z", {
-      submission: "graded",
-    }),
-    assignmentRow("stale", "old", "Report stale", "2026-08-01T00:00:00Z"),
-  ];
-  return workspace;
-}
-
-async function mountToday(workspace: Workspace): Promise<MountedApp> {
+async function mountToday(
+  workspace: Workspace,
+  tasks: TaskView,
+): Promise<MountedApp> {
   const mounted = await mountApp(
     {
       workspace,
       queries: {
         ...homeQueries,
-        taskView: (_query, core) => taskViewFor(core.workspace),
-        todayAgenda: (query, core) => {
+        taskView: tasks,
+        todayAgenda: (query) => {
           const { now } = query as { now: string };
           return {
             date: jstDay(0),
@@ -261,7 +167,7 @@ async function mountToday(workspace: Workspace): Promise<MountedApp> {
             dayKind: "teachingDay",
             nextClass: null,
             exams: [],
-            tasks: taskViewFor(core.workspace),
+            tasks: structuredClone(tasks),
             nextBoundary: new Date(Date.parse(now) + 86_400_000).toISOString(),
           };
         },
@@ -285,9 +191,39 @@ async function assignmentsSection(mounted: MountedApp): Promise<HTMLElement> {
 }
 
 describe("Today's assignments", () => {
-  it("opens the quarter's full record on Lecture Desk", async () => {
-    const mounted = await mountToday(todayWorkspace());
+  it("restores a previous quarter's hidden assignment from Today's full archive", async () => {
+    const workspace = lectureWorkspace();
+    workspace.courses.push(
+      courseRow("old", "Linear algebra", { termId: "2026-2Q" }),
+    );
+    workspace.assignments.push(
+      assignmentRow("a2", "old", "Quiz", "2026-08-01T00:00:00Z", {
+        hidden: true,
+      }),
+    );
+    const tasks = lectureTasks();
+    tasks.record = { ...tasks.record, hiddenIds: ["a2"] };
+    tasks.byTerm["2026-2Q"] = { ...emptyTaskView().record, hiddenIds: ["a2"] };
+    tasks.today = emptyTaskView().today;
+    const mounted = await mountToday(workspace, tasks);
     const section = await assignmentsSection(mounted);
+    await required(
+      () => section.querySelector(".dueList"),
+      "the initial agenda",
+    );
+
+    tasks.today.dueThisWeekIds = ["a1"];
+    await act(async () => {
+      mounted.core.emit("workspace-changed", {
+        seq: mounted.core.commit().seq,
+        source: "school-pull",
+        changes: ["assignments"],
+      });
+    });
+    await required(
+      () => section.querySelector(".dueAssignment"),
+      "the refreshed assignment",
+    );
     const all = await required(
       () =>
         [...section.querySelectorAll<HTMLButtonElement>("header button")].find(
@@ -297,6 +233,29 @@ describe("Today's assignments", () => {
     );
     await click(all);
     await until(() => expect(window.location.hash).toContain(paths.lectures()));
+    expect(mounted.host.querySelector(".lectureRow.hidden")).toBeNull();
+    const toggle = await required(
+      () =>
+        [
+          ...mounted.host.querySelectorAll<HTMLButtonElement>(
+            ".lectureList button",
+          ),
+        ].find((button) => button.textContent?.includes("Hidden assignments")),
+      "the hidden-assignment toggle",
+    );
+    await click(toggle);
+    const hidden = await required(
+      () => mounted.host.querySelector<HTMLElement>(".lectureRow.hidden"),
+      "the folded hidden assignment",
+    );
+    await click(hidden.querySelector("button"));
+    await until(() =>
+      expect(mounted.core.intents).toContainEqual({
+        kind: "setAssignmentMark",
+        assignmentId: "a2",
+        hidden: false,
+      }),
+    );
   }, 20_000);
 });
 
@@ -359,7 +318,7 @@ async function mountLectures(workspace: Workspace): Promise<MountedApp> {
       workspace,
       queries: {
         ...homeQueries,
-        taskView: (_query, core) => taskViewFor(core.workspace),
+        taskView: lectureTasks(),
         lectureSearch: (query, core) => lectureSearchFor(core.workspace, query),
       },
       handle: nativeNoise,
@@ -416,7 +375,7 @@ describe("the lecture desk", () => {
               ],
             },
           ],
-          taskView: (_query, core) => taskViewFor(core.workspace),
+          taskView: lectureTasks(),
         },
         handle: nativeNoise,
       },
@@ -434,8 +393,8 @@ describe("the lecture desk", () => {
     await until(() =>
       expect(app!.core.intents).toContainEqual(
         expect.objectContaining({
-          kind: "replaceSettings",
-          settings: expect.objectContaining({
+          kind: "updateSettings",
+          edited: expect.objectContaining({
             dataNoticeAcknowledgedAt: expect.any(String),
           }),
         }),
@@ -484,27 +443,7 @@ describe("the lecture desk", () => {
     expect(mounted.core.intents).toEqual([]);
   }, 20_000);
 
-  it("switches to the quarter's assignments and opens the chosen one", async () => {
-    const mounted = await mountLectures(lectureWorkspace());
-    await readyLectureRows(mounted.host);
-
-    await click(await assignmentModeButton(mounted.host));
-    const work = await required(() => {
-      const rows = [
-        ...mounted.host.querySelectorAll<HTMLButtonElement>(
-          ".lectureList button.lectureRow",
-        ),
-      ];
-      return rows.length ? rows : undefined;
-    }, "the open assignment rows");
-
-    await click(work[0]);
-    await until(() =>
-      expect(window.location.hash).toContain(paths.lectures("later", "a1")),
-    );
-  }, 20_000);
-
-  it("keeps the assignments when the quarter changes in Assignments mode", async () => {
+  it("opens the chosen assignment after browsing another quarter", async () => {
     // Regression: the task view answers for the new quarter at once while that
     // quarter's courses are still loading, and the list read a missing course.
     const mounted = await mountApp(
@@ -516,7 +455,7 @@ describe("the lecture desk", () => {
             ...lectureListFor(core.workspace),
             allTerms: [TERM, "2026-4Q"],
           }),
-          taskView: (_query, core) => taskViewFor(core.workspace),
+          taskView: lectureTasks(),
         },
         handle: nativeNoise,
       },
@@ -540,49 +479,16 @@ describe("the lecture desk", () => {
     await until(() => expect(work()).toBe(0));
     expect(mounted.host.querySelector(".pageError")).toBeNull();
     await chooseOption(quarter, TERM);
-    await until(() => expect(work()).toBeGreaterThan(0));
-    expect(mounted.host.querySelector(".pageError")).toBeNull();
-  }, 20_000);
-
-  it("folds hidden assignments away until asked, then restores one", async () => {
-    const workspace = lectureWorkspace();
-    workspace.assignments.push(
-      assignmentRow("a2", "now", "Quiz", "2026-10-09T15:00:00Z", {
-        hidden: true,
-      }),
-    );
-    const mounted = await mountLectures(workspace);
-    await readyLectureRows(mounted.host);
-
-    await click(await assignmentModeButton(mounted.host));
-    await until(() =>
-      expect(
-        mounted.host.querySelectorAll(".lectureList button.lectureRow").length,
-      ).toBeGreaterThan(0),
-    );
-    expect(mounted.host.querySelector(".lectureRow.hidden")).toBeNull();
-
-    const toggle = await required(
+    const report = await required(
       () =>
-        [
-          ...mounted.host.querySelectorAll<HTMLButtonElement>(
-            ".lectureList button",
-          ),
-        ].find((button) => button.textContent?.includes("Hidden assignments")),
-      "the hidden-assignment toggle",
+        mounted.host.querySelector<HTMLButtonElement>(
+          ".lectureList button.lectureRow",
+        ),
+      "the report in its original quarter",
     );
-    await click(toggle);
-    const hidden = await required(
-      () => mounted.host.querySelector<HTMLElement>(".lectureRow.hidden"),
-      "the folded hidden assignment",
-    );
-    await click(hidden.querySelector("button"));
+    await click(report);
     await until(() =>
-      expect(mounted.core.intents).toContainEqual({
-        kind: "setAssignmentMark",
-        assignmentId: "a2",
-        hidden: false,
-      }),
+      expect(window.location.hash).toContain(paths.lectures("later", "a1")),
     );
   }, 20_000);
 });

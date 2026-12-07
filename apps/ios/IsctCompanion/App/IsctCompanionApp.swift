@@ -218,7 +218,7 @@ struct RootView: View {
             }
             // System controls follow the app's language.
             .environment(\.locale, Localizer.shared.locale)
-            .environment(\.isctTheme, model.records.settings.text("theme") ?? "warm")
+            .environment(\.isctTheme, model.preferences?.theme ?? "warm")
             .onOpenURL { url in
                 if url.isFileURL {
                     Task { await inbox.receiveOpenIn(url) }
@@ -262,7 +262,7 @@ struct RootView: View {
         }
         // Core's Today view changes phase or hero at `nextBoundary`, for
         // every page that shows it (Today, the timetable's current class).
-        .onDeadline(model.today?.nextBoundary, session: model.session) { await model.todayBoundaryReached() }
+        .onDeadline(model.today?.nextBoundary) { await model.todayBoundaryReached() }
         .task(id: widgetURL) {
             guard let url = widgetURL else { return }
             defer { if widgetURL == url { widgetURL = nil } }

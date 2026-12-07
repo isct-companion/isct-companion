@@ -1,18 +1,19 @@
 //! Cloud workspace envelope, history, and optimistic merge ownership.
 
-use super::{CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion};
-use crate::data::cloud_merge;
+use super::{
+    CloudFuture, CloudProvider, CloudSyncError, CloudTransport, CloudVersion, FormatMismatch,
+};
+use crate::data::{cloud_merge, BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-    collections::HashMap,
-    future::Future,
-    pin::Pin,
-    sync::{Mutex, MutexGuard},
-};
+use std::{future::Future, pin::Pin};
 
 const CLOUD_FORMAT: &str = "IsctCompanion";
-const CLOUD_FORMAT_VERSION: u64 = 2;
+/// 3: records name a course the registry knows by its formal id
+/// (`approach/synced-records-use-course-keys` v2); copies of 1 and 2, which
+/// name courses by external key, are read and written back as 3. An app of
+/// format 2 refuses a copy of 3 before it would write.
+const CLOUD_FORMAT_VERSION: u64 = 3;
 /// Every provider stores the workspace envelope under this one name.
 pub const CLOUD_FILE_NAME: &str = "IsctCompanion.json";
 pub(crate) const MAX_DOCUMENT_BYTES: usize = 25 * 1024 * 1024;
@@ -31,6 +32,13 @@ pub enum DocumentError {
     InvalidJson,
     #[error("Cloud workspace format is invalid or unsupported.")]
     InvalidFormat,
+    /// The copy is `outdated`: there is nothing to read from it.
+    #[error("The cloud copy was written by an older version of the app.")]
+    OlderFormat,
+    /// A copy a newer build wrote, in a backup format this build neither
+    /// reads nor overwrites.
+    #[error("The cloud copy uses backup format {found}.")]
+    NewerFormat { found: u64 },
     #[error("Cloud copy changed; retrying sync.")]
     Conflict,
     #[error("Cloud copy keeps changing; sync will retry automatically.")]
@@ -59,6 +67,11 @@ pub struct CloudWorkspaceFile {
     pub device_name: Option<String>,
     #[serde(skip)]
     pub siblings: Vec<Value>,
+    /// Drive IDs in read order. A write may clean up only the copies it merged.
+    #[serde(skip)]
+    pub(super) drive_files: Vec<super::google_drive::DriveFile>,
+    #[serde(skip)]
+    tag: Option<String>,
     pub document: Value,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous: Vec<CloudWorkspaceFile>,
@@ -66,11 +79,33 @@ pub struct CloudWorkspaceFile {
     pub(crate) checkpoints: Vec<CloudWorkspaceFile>,
 }
 
+fn older_document(document: &Value) -> bool {
+    document["schemaVersion"]
+        .as_u64()
+        .is_some_and(|found| found < MIN_BACKUP_SCHEMA_VERSION)
+}
+
 impl CloudWorkspaceFile {
-    pub(crate) fn merged_document(&self) -> Value {
-        self.siblings
-            .iter()
-            .fold(self.document.clone(), |a, b| cloud_merge::merge(&a, b))
+    /// An earlier format outside the supported migration range. The existing
+    /// replacement policy still applies to those copies.
+    pub(crate) fn outdated(&self) -> bool {
+        older_document(&self.document)
+    }
+
+    fn current_documents(&self) -> impl Iterator<Item = &Value> {
+        std::iter::once(&self.document)
+            .chain(&self.siblings)
+            .filter(|doc| {
+                doc["schemaVersion"].as_u64().is_some_and(|schema| {
+                    (MIN_BACKUP_SCHEMA_VERSION..=BACKUP_SCHEMA_VERSION).contains(&schema)
+                })
+            })
+    }
+
+    fn merged_document(&self) -> Option<Value> {
+        let mut copies = self.current_documents();
+        let first = copies.next()?.clone();
+        Some(copies.fold(first, |a, b| cloud_merge::merge(&a, b)))
     }
 
     pub(crate) fn version_document(&self, revision: u64) -> Option<&Value> {
@@ -89,7 +124,7 @@ pub trait WorkspaceTransport: Send + Sync {
         &'a self,
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
-        expected_revision: Option<u64>,
+        expected: Option<&'a CloudWorkspaceFile>,
     ) -> BoxFuture<'a, ()>;
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError>;
@@ -131,10 +166,10 @@ impl WorkspaceTransport for Providers {
         &'a self,
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
-        expected_revision: Option<u64>,
+        expected: Option<&'a CloudWorkspaceFile>,
     ) -> BoxFuture<'a, ()> {
         match self.store(provider) {
-            Ok(store) => store.write(provider, file, expected_revision),
+            Ok(store) => store.write(provider, file, expected),
             Err(error) => Box::pin(async move { Err(error) }),
         }
     }
@@ -165,7 +200,14 @@ impl<T: WorkspaceTransport> DocumentCloud<T> {
 }
 
 fn transport_error(error: DocumentError) -> CloudSyncError {
-    CloudSyncError::Transport(error.to_string())
+    match error {
+        DocumentError::OlderFormat => CloudSyncError::OlderFormat,
+        DocumentError::NewerFormat { found } => CloudSyncError::NewerFormat(FormatMismatch {
+            found,
+            supported: crate::data::BACKUP_SCHEMA_VERSION,
+        }),
+        error => CloudSyncError::Transport(error.to_string()),
+    }
 }
 
 impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
@@ -175,12 +217,30 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
 
     fn read_workspace<'a>(&'a self, provider: CloudProvider) -> CloudFuture<'a, Option<Value>> {
         Box::pin(async move {
-            Ok(self
+            let file = self
                 .transport
                 .read(provider)
                 .await
-                .map_err(transport_error)?
-                .map(|file| file.merged_document()))
+                .map_err(transport_error)?;
+            if file
+                .as_ref()
+                .is_some_and(|file| file.outdated() || file.siblings.iter().any(older_document))
+            {
+                return Err(transport_error(DocumentError::OlderFormat));
+            }
+            Ok(file.and_then(|file| {
+                let mut document = file.merged_document()?;
+                // The queue applies a readable older copy locally before it
+                // exports and conditionally pushes the upgraded records.
+                if let Some(schema) = file
+                    .current_documents()
+                    .filter_map(|copy| copy["schemaVersion"].as_u64())
+                    .min()
+                {
+                    document["schemaVersion"] = schema.into();
+                }
+                Some(document)
+            }))
         })
     }
 
@@ -241,7 +301,10 @@ impl<T: WorkspaceTransport> CloudTransport for DocumentCloud<T> {
             let selected = file
                 .version_document(revision)
                 .ok_or_else(|| transport_error(DocumentError::VersionMissing))?;
-            Ok((selected.clone(), file.merged_document()))
+            Ok((
+                selected.clone(),
+                file.merged_document().ok_or(CloudSyncError::OlderFormat)?,
+            ))
         })
     }
 }
@@ -275,28 +338,15 @@ pub trait ObjectStore: Send + Sync {
 /// the change tag that was read together with the expected revision.
 pub struct TaggedWorkspace<S> {
     store: S,
-    read_tags: Mutex<ReadTags>,
 }
-
-/// The envelope revision and change tag of each provider's last read.
-type ReadTags = HashMap<CloudProvider, (u64, String)>;
 
 impl<S: ObjectStore> TaggedWorkspace<S> {
     pub fn new(store: S) -> Self {
-        Self {
-            store,
-            read_tags: Mutex::new(HashMap::new()),
-        }
+        Self { store }
     }
 
     pub fn store(&self) -> &S {
         &self.store
-    }
-
-    fn tags(&self) -> Result<MutexGuard<'_, ReadTags>, DocumentError> {
-        self.read_tags
-            .lock()
-            .map_err(|_| DocumentError::Transport("Cloud tag cache is unavailable.".into()))
     }
 }
 
@@ -304,14 +354,13 @@ impl<S: ObjectStore> WorkspaceTransport for TaggedWorkspace<S> {
     fn read<'a>(&'a self, provider: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
         Box::pin(async move {
             let Some(object) = self.store.read(provider).await? else {
-                self.tags()?.remove(&provider);
                 return Ok(None);
             };
             if object.bytes.len() > MAX_DOCUMENT_BYTES {
                 return Err(DocumentError::TooLarge);
             }
-            let file = parse_cloud_workspace(&object.bytes)?;
-            self.tags()?.insert(provider, (file.revision, object.tag));
+            let mut file = parse_cloud_workspace(&object.bytes)?;
+            file.tag = Some(object.tag);
             Ok(Some(file))
         })
     }
@@ -320,28 +369,22 @@ impl<S: ObjectStore> WorkspaceTransport for TaggedWorkspace<S> {
         &'a self,
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
-        expected_revision: Option<u64>,
+        expected: Option<&'a CloudWorkspaceFile>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let expected = match expected_revision {
-                None => None,
-                Some(revision) => match self.tags()?.get(&provider) {
-                    Some((read, tag)) if *read == revision => Some(tag.clone()),
-                    // A newer read replaced the tag; the caller re-reads.
-                    _ => return Err(DocumentError::Conflict),
-                },
-            };
+            let tag = expected
+                .map(|read| read.tag.clone().ok_or(DocumentError::Conflict))
+                .transpose()?;
             let bytes =
                 serde_json::to_vec(file).map_err(|e| DocumentError::Transport(e.to_string()))?;
             if bytes.len() > MAX_DOCUMENT_BYTES {
                 return Err(DocumentError::TooLarge);
             }
-            self.store.write(provider, bytes, expected).await
+            self.store.write(provider, bytes, tag).await
         })
     }
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {
-        self.tags()?.remove(&provider);
         self.store.disconnect(provider)
     }
 }
@@ -394,24 +437,19 @@ pub async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
         // A copy from another workspace is joined, not rejected: the merge
         // keeps both sides' records under the older workspace id.
         let merged = remote
-            .as_ref()
-            .map(|remote| cloud_merge::merge(document, &remote.merged_document()))
-            .unwrap_or_else(|| document.clone());
-        if remote
-            .as_ref()
-            .is_some_and(|remote| workspace_contents_equal(&remote.document, &merged))
-        {
+            .iter()
+            .flat_map(CloudWorkspaceFile::current_documents)
+            .fold(document.clone(), |a, b| cloud_merge::merge(&a, b));
+        if remote.as_ref().is_some_and(|remote| {
+            remote.format_version == CLOUD_FORMAT_VERSION
+                && remote.document["schemaVersion"].as_u64() == Some(BACKUP_SCHEMA_VERSION)
+                && remote.siblings.is_empty()
+                && workspace_contents_equal(&remote.document, &merged)
+        }) {
             return Ok(merged);
         }
         let file = make_workspace_file(merged.clone(), device, device_name, remote.as_ref())?;
-        match transport
-            .write(
-                provider,
-                &file,
-                remote.as_ref().map(|remote| remote.revision),
-            )
-            .await
-        {
+        match transport.write(provider, &file, remote.as_ref()).await {
             Ok(()) => return Ok(merged),
             Err(DocumentError::Conflict) => continue,
             Err(error) => return Err(error),
@@ -421,6 +459,14 @@ pub async fn merge_and_push<T: WorkspaceTransport + ?Sized>(
 }
 
 fn validate_workspace_document(document: &Value) -> Result<(), DocumentError> {
+    match document["schemaVersion"].as_u64() {
+        Some(found) if found > crate::data::BACKUP_SCHEMA_VERSION => {
+            return Err(DocumentError::NewerFormat { found })
+        }
+        // Only formats below the readable range use the replacement policy.
+        Some(found) if found < MIN_BACKUP_SCHEMA_VERSION => return Ok(()),
+        _ => {}
+    }
     if crate::data::parse_import(&document.to_string()).is_err() {
         return Err(DocumentError::InvalidFormat);
     }
@@ -451,8 +497,10 @@ fn make_workspace_file(
         updated_by: device.into(),
         device_name: device_name.map(str::to_owned),
         siblings: Vec::new(),
+        drive_files: Vec::new(),
+        tag: None,
         document,
-        previous: rotate_versions(remote),
+        previous: rotate_versions(remote.filter(|file| !file.outdated())),
         checkpoints: Vec::new(),
     };
     // Oldest history goes first when the envelope would not fit; the copy

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createMemoryRouter } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   parseRoute,
@@ -13,7 +13,6 @@ import { seedWorkspace, type Workspace } from "@app/lib/model";
 import type {
   CoreWorkspaceCommit,
   WorkspaceIntent,
-  WorkspaceMutation,
 } from "@app/lib/workspace-intents";
 import type {
   WorkspaceChange,
@@ -113,72 +112,56 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
+  const promise = new Promise<T>((done) => {
     resolve = done;
-    reject = fail;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 }
 
 /** A settings-form intent changing one preference of the seed settings. */
 const appearance = (
   value: Workspace["settings"]["appearance"],
 ): WorkspaceIntent => ({
-  kind: "replaceSettings",
-  settings: { ...seedWorkspace().settings, appearance: value },
+  kind: "updateSettings",
+  shown: seedWorkspace().settings,
+  edited: { ...seedWorkspace().settings, appearance: value },
 });
 
 type CoreHost = {
   service: {
-    revision(): Promise<string>;
-    mutate(request: WorkspaceMutation): Promise<CoreWorkspaceCommit>;
+    open(): Promise<void>;
+    mutate(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
   };
-  /** Every mutation the store submitted, in order. */
-  mutations: WorkspaceMutation[];
-  /** Another client committed: the stored revision moves on. */
-  publish(revision: string): void;
-  answerRevision(answer: Promise<string> | Error): void;
-  answerMutation(answer: Promise<CoreWorkspaceCommit> | Error): void;
+  /** Every intent the store submitted, in order. */
+  intents: WorkspaceIntent[];
+  answerOpen(answer: Error): void;
+  answerMutation(answer: Promise<void> | Error): void;
 };
 
-/**
- * A recording Core for the store suite: the revision the next intent is
- * made against, and the commits of the intents themselves. Like Core, it
- * rejects an intent made against any other revision, so a write that
- * resolves proves the store started it from the current one. Records never
- * reach the store; they live in the query cache.
- */
+/** A recording Core for the store suite: whether the store opens, and the
+ * commits of the intents. Records never reach the store; they live in the
+ * query cache. */
 function coreHost(): CoreHost {
-  let revision = "r0";
   let seq = 0;
-  const mutations: WorkspaceMutation[] = [];
-  const revisionAnswers: (Promise<string> | Error)[] = [];
-  const mutationAnswers: (Promise<CoreWorkspaceCommit> | Error)[] = [];
+  let openAnswer: Error | undefined;
+  const intents: WorkspaceIntent[] = [];
+  const mutationAnswers: (Promise<void> | Error)[] = [];
   return {
     service: {
-      async revision() {
-        const answer = revisionAnswers.shift();
-        if (answer instanceof Error) throw answer;
-        return answer ?? revision;
+      async open() {
+        if (openAnswer) throw openAnswer;
       },
-      async mutate(request) {
-        mutations.push(request);
+      async mutate(intent) {
+        intents.push(intent);
         const answer = mutationAnswers.shift();
         if (answer instanceof Error) throw answer;
-        if (answer) return answer;
-        if (request.expectedRevision !== revision)
-          throw new Error("revision conflict");
-        revision = `r${Number(revision.slice(1)) + 1}`;
-        return { changes: ["settings"], revision, seq: ++seq };
+        await answer;
+        return { changes: ["settings"], seq: ++seq };
       },
     },
-    mutations,
-    publish(next) {
-      revision = next;
-    },
-    answerRevision(answer) {
-      revisionAnswers.push(answer);
+    intents,
+    answerOpen(answer) {
+      openAnswer = answer;
     },
     answerMutation(answer) {
       mutationAnswers.push(answer);
@@ -189,7 +172,7 @@ function coreHost(): CoreHost {
 describe("opening the workspace", () => {
   it("reports an open failure and refuses to write before it opens", async () => {
     const host = coreHost();
-    host.answerRevision(new Error("database locked"));
+    host.answerOpen(new Error("database locked"));
     const store = createWorkspaceStore(host.service);
 
     await store.initialize();
@@ -197,172 +180,48 @@ describe("opening the workspace", () => {
     expect(store.getState().status).toBe("error");
     await expect(store.flush()).rejects.toThrow();
     await expect(store.mutate(appearance("dark"))).rejects.toThrow();
-    expect(host.mutations).toEqual([]);
+    expect(host.intents).toEqual([]);
   });
 });
 
 describe("submitting coarse intents", () => {
-  it("serializes rapid intents against the revision each preceding write committed", async () => {
+  it("serializes rapid intents in the order they were made", async () => {
     const host = coreHost();
     const store = createWorkspaceStore(host.service);
     await store.initialize();
+    const slow = deferred<void>();
+    host.answerMutation(slow.promise);
 
-    await Promise.all([
-      store.mutate(appearance("dark")),
-      store.mutate(appearance("light")),
-    ]);
-
-    expect(store.getState().revision).toBe("r2");
-    // Each commit counts its changes for the finder's open page.
-    expect(store.getState().viewRevisions.settings).toBe(2);
-  });
-
-  it("orders a reload with edits so a slow revision read cannot roll back a commit", async () => {
-    const host = coreHost();
-    const store = createWorkspaceStore(host.service);
-    await store.initialize();
-    const read = deferred<string>();
-    host.answerRevision(read.promise);
-
-    const reload = store.reload();
+    const first = store.mutate(appearance("dark"));
+    const second = store.mutate(appearance("light"));
     await settle();
-    const write = store.mutate(appearance("dark"));
-    await settle();
-    read.resolve("r0");
-    await Promise.all([reload, write]);
+    expect(host.intents).toEqual([appearance("dark")]);
+    slow.resolve();
+    const [, lastCommit] = await Promise.all([first, second]);
 
-    expect(store.getState().revision).toBe("r1");
-    await store.mutate(appearance("light"));
-  });
-
-  it("builds a form intent from the records Core holds once the preceding write committed", async () => {
-    const stored = workspaceFixture();
-    const core = installHost({
-      workspace: stored,
-      revision: "r0",
-      apply: (intent, live) => {
-        if (intent.kind === "replaceSettings")
-          live.workspace.settings = structuredClone(intent.settings);
-        live.revision = `${live.revision}+`;
-      },
-    });
-    const bridge = getDesktopBridge()!;
-    const store = createWorkspaceStore({
-      revision: () => bridge.workspaceRevision(),
-      mutate: (mutation) => bridge.mutateWorkspace(mutation),
-    });
-    await store.initialize();
-    const edit = (change: (draft: Workspace) => void) =>
-      store.mutate({
-        fields: ["settings"],
-        build: (draft) => {
-          change(draft);
-          return { kind: "replaceSettings", settings: draft.settings };
-        },
-      });
-
-    await Promise.all([
-      edit((draft) => {
-        draft.settings.appearance = "dark";
-      }),
-      edit((draft) => {
-        draft.settings.density = "compact";
-      }),
-    ]);
-
-    // The second edit started from what the first committed.
-    expect(core.workspace.settings).toMatchObject({
-      appearance: "dark",
-      density: "compact",
-    });
+    expect(host.intents).toEqual([appearance("dark"), appearance("light")]);
+    expect(store.getState().viewRevisions.settings).toBe(lastCommit.seq);
   });
 });
 
-describe("recovering from a rejected or external write", () => {
-  it("never replays a rejected intent and reads where the next one starts", async () => {
+describe("recovering from a rejected write", () => {
+  it("never replays a rejected intent and reads what is stored again", async () => {
     const host = coreHost();
     const store = createWorkspaceStore(host.service);
     await store.initialize();
-    host.publish("external-r1");
+    host.answerMutation(new Error("revision conflict"));
+    const stale = vi.spyOn(queryClient, "invalidateQueries");
 
     await expect(store.mutate(appearance("dark"))).rejects.toThrow(
       "revision conflict",
     );
 
-    // Replaying it onto the newer revision could overwrite another
-    // writer's change, so Core heard it exactly once.
-    expect(host.mutations).toHaveLength(1);
-    expect(store.getState().revision).toBe("external-r1");
+    // Replaying it could overwrite another writer's change, so Core heard
+    // it exactly once; every answer is read again for the person to review.
+    expect(host.intents).toHaveLength(1);
+    expect(stale).toHaveBeenCalled();
+    stale.mockRestore();
     await store.mutate(appearance("dark"));
-  });
-
-  it("starts the next intent from Core's revision after a late or background change", async () => {
-    const host = coreHost();
-    const store = createWorkspaceStore(host.service);
-    await store.initialize();
-    host.publish("r2");
-
-    await store.handleWorkspaceChanged({
-      source: "user-intent",
-      revision: "external-r1",
-      changes: ["settings"],
-      seq: 4,
-    });
-
-    // The late event's revision is never adopted, and nothing is read
-    // until an intent needs a baseline.
-    expect(store.getState().revision).not.toBe("external-r1");
-    expect(store.getState().viewRevisions.all).toBeUndefined();
-    await store.mutate(appearance("dark"));
-
-    // A school pull names no revision, yet it moved Core's.
-    host.publish("r7");
-    await store.handleWorkspaceChanged({
-      source: "school-pull",
-      changes: ["courses"],
-      seq: 6,
-    });
-    await store.mutate(appearance("light"));
-  });
-
-  it("recognizes its own committed revision after waiting for the write", async () => {
-    const host = coreHost();
-    const store = createWorkspaceStore(host.service);
-    await store.initialize();
-    const slow = deferred<CoreWorkspaceCommit>();
-    host.answerMutation(slow.promise);
-
-    const write = store.mutate(appearance("dark"));
-    await settle();
-    // Core emits before the command resolves.
-    const heard = store.handleWorkspaceChanged({
-      source: "user-intent",
-      revision: "r1",
-      changes: ["settings"],
-      seq: 1,
-    });
-    slow.resolve({ changes: ["settings"], revision: "r1", seq: 1 });
-    await Promise.all([write, heard]);
-
-    // The scripted commit left the host at r0, so reading again would roll
-    // the store back.
-    expect(store.getState().revision).toBe("r1");
-  });
-
-  it("reads everything again when a user intent names no revision", async () => {
-    const host = coreHost();
-    const store = createWorkspaceStore(host.service);
-    await store.initialize();
-    host.publish("r5");
-
-    await store.handleWorkspaceChanged({
-      source: "user-intent",
-      changes: ["settings"],
-      seq: 2,
-    });
-
-    expect(store.getState().revision).toBe("r5");
-    expect(store.getState().viewRevisions.all).toBe(1);
   });
 });
 
@@ -371,17 +230,14 @@ describe("browser preview", () => {
     const store = createWorkspaceStore(createBrowserPreviewService());
     await store.initialize();
 
-    expect(store.getState()).toMatchObject({
-      status: "ready",
-      revision: "preview",
-    });
+    expect(store.getState().status).toBe("ready");
     await expect(store.mutate(appearance("dark"))).rejects.toThrow();
   });
 
   it("keeps the shipped store on the preview service", async () => {
     await workspaceStore.initialize();
 
-    expect(workspaceStore.getState().revision).toBe("preview");
+    expect(workspaceStore.getState().status).toBe("ready");
     await expect(
       workspaceActions.mutate({ kind: "markTimetableReviewed" }),
     ).rejects.toThrow();
@@ -421,14 +277,10 @@ describe("the query cache", () => {
     const fresh = await queryClient.fetchQuery({
       queryKey: ["burst"],
       queryFn: ({ signal }) =>
-        freshAnswer(
-          async () => {
-            const seq = seqs.shift()!;
-            return { value: seq, reads: ["assignments"], seq };
-          },
-          signal,
-          async () => {},
-        ),
+        freshAnswer(async () => {
+          const seq = seqs.shift()!;
+          return { value: seq, reads: ["assignments"], seq };
+        }, signal),
     });
     expect(fresh.seq).toBe(7);
   });
@@ -500,14 +352,15 @@ describe("schedule query batches", () => {
           validateAcademicProfile: "academicProfile",
           academicTermForDate: "academicTerm",
         };
+        const queries = args.queries as { kind: string }[];
         return {
-          revision: "r1",
           reads: [],
           seq: 0,
-          values: (args.queries as { kind: string }[]).map((query) => ({
+          values: queries.map((query) => ({
             kind: coreKinds[query.kind] ?? query.kind,
             value: query.kind === "validateAcademicProfile" ? true : "2026-3Q",
           })),
+          hashes: queries.map((query) => query.kind),
         };
       },
     });
@@ -529,10 +382,10 @@ describe("schedule query batches", () => {
         attempts += 1;
         if (attempts === 1) throw new Error("temporary failure");
         return {
-          revision: "r1",
           values: [{ kind: "declaredCredits", value: 4 }],
           reads: ["registrations", "settings"],
           seq: 0,
+          hashes: ["4"],
         };
       },
     });
@@ -1164,12 +1017,7 @@ describe("Tauri bridge contract", () => {
       received.push(event),
     );
 
-    seam.deliver({
-      source: "user-intent",
-      revision: "r1",
-      changes: ["settings"],
-      seq: 4,
-    });
+    seam.deliver({ source: "user-intent", changes: ["settings"], seq: 4 });
     seam.deliver({ source: "mcp", changes: ["events"], seq: 5 });
     seam.deliver({
       source: "future-source",
@@ -1177,7 +1025,6 @@ describe("Tauri bridge contract", () => {
       seq: 6,
     });
     seam.deliver({ source: 1, changes: [], seq: 7 });
-    seam.deliver({ source: "user-intent", revision: 1, changes: [], seq: 7 });
     // Without its change names a shell could not tell what to read, and
     // without its sequence it could not tell which answers it outdates.
     seam.deliver({ source: "school-pull", seq: 7 });
@@ -1185,7 +1032,7 @@ describe("Tauri bridge contract", () => {
     seam.deliver({ source: "school-pull", changes: ["grades"] });
     seam.deliver(null);
     expect(received).toEqual([
-      { source: "user-intent", revision: "r1", changes: ["settings"], seq: 4 },
+      { source: "user-intent", changes: ["settings"], seq: 4 },
       { source: "mcp", changes: ["events"], seq: 5 },
       { source: "future-source", changes: ["future-change"], seq: 6 },
     ]);

@@ -120,7 +120,3 @@ fn push_words(out: &mut String, text: &str) {
         out.push(' ');
     }
 }
-
-#[cfg(test)]
-#[path = "tests/html_text.rs"]
-mod tests;

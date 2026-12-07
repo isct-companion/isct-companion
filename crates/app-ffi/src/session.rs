@@ -326,20 +326,11 @@ impl Session {
         }
         self.inner.events.subscribe()
     }
-    /// The revision the next mutation is made against, without the
-    /// workspace; screens read their records through `records` queries.
-    pub fn workspace_revision(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| {
-            Ok(OperationResult::Text {
-                value: i.core.workspace.revision()?,
-            })
-        })
-    }
-    /// Applies one intent and answers what it changed, the next revision and
-    /// the commit sequence; a shell queries again what reads the changes.
-    pub fn mutate_commit(&self, mutation: WorkspaceMutation) -> Result<Arc<Operation>, SdkError> {
+    /// Applies one intent and answers what it changed and the commit
+    /// sequence; a shell queries again what reads the changes.
+    pub fn mutate_commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
-            let commit = i.core.workspace.mutate_commit(project_input(mutation)?)?;
+            let commit = i.core.workspace.mutate_commit(project_input(intent)?)?;
             Ok(OperationResult::Committed {
                 commit: project(commit)?,
             })
@@ -364,6 +355,8 @@ impl Session {
                     values: project(snapshot.values)?,
                     reads: project(snapshot.reads)?,
                     seq: snapshot.seq,
+                    hashes: snapshot.hashes,
+                    valid_until: snapshot.valid_until,
                 },
             })
         })

@@ -1,16 +1,12 @@
 import IsctCore
 import SwiftUI
 
-/// One subject's sittings: the course's own teachers first, the others folded
-/// away, a pill per document (questions, answers) that opens it. The toolbar
-/// narrows the sittings, and uploads, requests or opens the site.
 struct ExamSubjectScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.push) private var push
     let route: ExamSubjectRoute
     @State private var page = ExamPage()
     @State private var subject: ExamSubjectPage?
-    /// The route named several subjects (a course listing more than one).
     @State private var candidates: [ExamSubject]?
     @State private var failed = false
     @State private var opening: String?
@@ -22,7 +18,6 @@ struct ExamSubjectScreen: View {
         List {
             if let subject {
                 let sets = subject.sets
-                // Only a page ordered by a class splits its sittings.
                 let grouped = subject.classId != nil
                 let mine = grouped ? sets.filter(\.mine) : sets
                 let others = grouped ? sets.filter { !$0.mine } : []
@@ -74,7 +69,6 @@ struct ExamSubjectScreen: View {
                     }
                 }
             } else if let web = page.site.flatMap({ URL(string: $0.search) }) {
-                // Loading, or choosing among a course's subjects: the search.
                 ToolbarItem(placement: .topBarTrailing) {
                     ExamLinkButton(url: web) { Image(systemName: "safari") }
                         .accessibilityLabel(t("examShare.openOnWeb"))

@@ -4,10 +4,12 @@
 mod contracts;
 mod matching;
 
-pub(crate) use catalog::SyllabusDepartment;
+pub(crate) use catalog::{follow_merges, SubjectIndex, SyllabusDepartment};
 pub(crate) use conditions::{condition, factors_of, live_text, Condition, Factor};
 pub use contracts::*;
 pub(crate) use matching::run;
+#[cfg(feature = "agent")]
+pub(crate) use personal::chosen_department;
 pub(crate) use personal::replaceable_drafts;
 pub(crate) use {catalog::department_name_ja, catalog::FinderCatalog, catalog::FinderDepartment};
 pub(crate) use {matching::suggest, matching::IndexedCourse};
@@ -42,10 +44,7 @@ pub struct FinderContext {
     pub departments: Vec<FinderDepartment>,
     #[serde(default)]
     pub busy: Vec<BusySlot>,
-    #[serde(default)]
-    pub official_options: Vec<OfficialFilterOption>,
 }
-pub(crate) use adpt_isct::kyomu::search::OfficialFilterOption;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -174,7 +173,7 @@ pub(crate) struct FinderCache {
     catalog: Mutex<Option<CatalogEntry>>,
     personal: Mutex<Option<PersonalEntry>>,
 }
-type CatalogEntry = ((u16, u64, ContentLanguage), Arc<FinderCatalog>);
+type CatalogEntry = ((u16, u64, u64, ContentLanguage), Arc<FinderCatalog>);
 type PersonalEntry = (Arc<FinderCatalog>, (String, String), Arc<FinderPersonal>);
 impl FinderCache {
     pub(crate) fn page(
@@ -182,17 +181,14 @@ impl FinderCache {
         store: &crate::data::DataStore,
         workspace: &Value,
         content_revision: &str,
-        official_options: &Value,
         request: FinderRequest,
     ) -> Result<FinderPage, FinderError> {
         validate(&request)?;
         let (catalog_version, catalog) = self.catalog(store, request.year, workspace)?;
         let personal = self.personal(&catalog, workspace, content_revision, &request)?;
-        let options = parse_options(Some(official_options))?;
         page(
             &catalog,
             &personal,
-            options,
             request,
             (catalog_version, content_revision),
         )
@@ -209,7 +205,12 @@ impl FinderCache {
         // rows: a commit in between moves it again, so newer rows are never
         // kept under an older version.
         let version = store.catalog_version();
-        let key = (year, version, ContentLanguage::of(workspace));
+        let key = (
+            year,
+            version,
+            store.subject_version(),
+            ContentLanguage::of(workspace),
+        );
         if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
             return Ok((version, catalog.clone()));
         }
@@ -220,7 +221,7 @@ impl FinderCache {
                 FinderError::InvalidInput(message)
             }
         })?;
-        let catalog = Arc::new(FinderCatalog::new(offerings, key.2));
+        let catalog = Arc::new(FinderCatalog::new(offerings, store.subject_index()?, key.3));
         *entry = Some((key, catalog.clone()));
         Ok((version, catalog))
     }
@@ -239,12 +240,7 @@ impl FinderCache {
         {
             return Ok(personal.clone());
         }
-        let personal = Arc::new(FinderPersonal::new(
-            workspace,
-            catalog,
-            request.year,
-            &request.term,
-        )?);
+        let personal = Arc::new(FinderPersonal::new(workspace, catalog, &request.term)?);
         *entry = Some((catalog.clone(), key, personal.clone()));
         Ok(personal)
     }
@@ -273,35 +269,24 @@ fn validate(request: &FinderRequest) -> Result<(), FinderError> {
     }
     Ok(())
 }
-fn parse_options(options: Option<&Value>) -> Result<Vec<OfficialFilterOption>, FinderError> {
-    Ok(options
-        .map(|options| {
-            serde_json::from_value(options.clone())
-                .map_err(|e| FinderError::InvalidInput(e.to_string()))
-        })
-        .transpose()?
-        .unwrap_or_default())
-}
-
 #[cfg(test)]
 /// The finder over offerings prepared for this one call; Core keeps them
 /// in a [`FinderCache`] instead. The page names no stored data version.
 pub(crate) fn finder_page(
     workspace: &Value,
     offerings: Vec<Value>,
+    subjects: SubjectIndex,
     request: FinderRequest,
 ) -> Result<FinderPage, FinderError> {
     validate(&request)?;
-    let catalog = FinderCatalog::new(offerings, ContentLanguage::of(workspace));
-    let personal = FinderPersonal::new(workspace, &catalog, request.year, &request.term)?;
-    let options = parse_options(workspace.get("kyomuSearchOptions"))?;
-    page(&catalog, &personal, options, request, (0, ""))
+    let catalog = FinderCatalog::new(offerings, subjects, ContentLanguage::of(workspace));
+    let personal = FinderPersonal::new(workspace, &catalog, &request.term)?;
+    page(&catalog, &personal, request, (0, ""))
 }
 
 fn page(
     catalog: &FinderCatalog,
     personal: &FinderPersonal,
-    official_options: Vec<OfficialFilterOption>,
     request: FinderRequest,
     (catalog_version, content_revision): (u64, &str),
 ) -> Result<FinderPage, FinderError> {
@@ -314,7 +299,6 @@ fn page(
         recommended: personal.recommended.clone(),
         departments,
         busy: personal.busy.clone(),
-        official_options,
     };
     let mut keys = request.keys;
     match &request.action {
@@ -474,8 +458,6 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderSchedule::decl(cfg),
         FinderRowView::decl(cfg),
         Suggestion::decl(cfg),
-        OfficialSelection::decl(cfg),
-        OfficialFilterOption::decl(cfg),
         FinderContext::decl(cfg),
         Recommendation::decl(cfg),
         FinderDepartment::decl(cfg),

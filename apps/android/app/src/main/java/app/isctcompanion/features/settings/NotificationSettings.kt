@@ -28,8 +28,8 @@ import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
-import org.json.JSONObject
-import app.isctcompanion.core.minutes
+import app.isctcompanion.core.NotificationChoices
+import app.isctcompanion.core.Preference
 
 internal object ReminderLeads {
     fun label(minutes: Int): String = when {
@@ -40,26 +40,13 @@ internal object ReminderLeads {
         else -> t("settings.notification.minutesBefore", "minutes" to minutes)
     }
 
-    // Core resolves every preference's default (`notification_preferences`)
-    // before the settings arrive, so these only read the values.
-    fun classLead(settings: JSONObject?): Int = settings?.optInt("classLeadMinutes") ?: 0
-
-    fun exams(settings: JSONObject?): Boolean = settings?.optBoolean("exams") == true
-
-    /** Quizzes count as exams (upcoming exams, exam reminders). */
-    fun quizzes(settings: JSONObject?): Boolean = settings?.optBoolean("quizzes") == true
-
-    fun examLead(settings: JSONObject?): Int = settings?.optInt("examLeadMinutes") ?: 0
-
-    fun assignmentLeads(settings: JSONObject?): List<Int> =
-        settings?.optJSONArray("assignmentLeadMinutes")?.minutes().orEmpty()
-
-    fun summary(settings: JSONObject?): String {
+    /** Core resolves every choice's default (`notification_preferences`). */
+    fun summary(choices: NotificationChoices?): String {
         val parts = mutableListOf<String>()
-        if (settings?.optBoolean("classes") == true) parts.add(t("settings.main.classesLead", "lead" to label(classLead(settings))))
-        if (exams(settings)) parts.add(t("settings.main.examsLead", "lead" to label(examLead(settings))))
-        if (settings?.optBoolean("assignments") == true) {
-            parts.add(t("settings.main.assignmentsCount", "count" to assignmentLeads(settings).size))
+        if (choices?.classes == true) parts.add(t("settings.main.classesLead", "lead" to label(choices.classLeadMinutes.toInt())))
+        if (choices?.exams == true) parts.add(t("settings.main.examsLead", "lead" to label(choices.examLeadMinutes.toInt())))
+        if (choices?.assignments == true) {
+            parts.add(t("settings.main.assignmentsCount", "count" to choices.assignmentLeadMinutes.size))
         }
         return if (parts.isEmpty()) t("settings.main.off") else parts.joinToString(" · ")
     }
@@ -82,16 +69,12 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
         if (NotificationScheduler.allowed(context) && model.notificationsBlocked) model.resyncNotifications()
         onPauseOrDispose {}
     }
-    var pending by remember { mutableStateOf<String?>(null) }
-    val settings = model.records.settings.optJSONObject("notifications")
-    val leadOptions = model.records.reminderLeadOptions
-    val turnOn = { key: String ->
-        scope.launch {
-            model.setNotifications {
-                it.put(key, true)
-                it.put("localPermission", "granted")
-            }
-        }
+    var pending by remember { mutableStateOf<((Boolean) -> Preference)?>(null) }
+    var testPending by remember { mutableStateOf(false) }
+    val choices = model.preferences?.notifications
+    val leadOptions = model.preferences?.reminderLeadOptions
+    val turnOn = { change: (Boolean) -> Preference ->
+        scope.launch { model.setPreferences(listOf(change(true), Preference.NotificationPermission("granted"))) }
     }
     val sendTest = {
         tested = NotificationScheduler.sendTest(context)
@@ -100,56 +83,57 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
-        val key = pending
+        val change = pending
+        val test = testPending
         pending = null
+        testPending = false
         when {
             !granted -> Unit
-            key == TEST -> sendTest()
-            key != null -> turnOn(key)
+            test -> sendTest()
+            change != null -> turnOn(change)
         }
     }
-    val toggle = { key: String, on: Boolean ->
+    val toggle = { change: (Boolean) -> Preference, on: Boolean ->
         if (!on) {
-            scope.launch { model.setNotifications { it.put(key, false) } }
+            scope.launch { model.setPreference(change(false)) }
         } else if (NotificationScheduler.allowed(context)) {
-            turnOn(key)
+            turnOn(change)
         } else {
-            pending = key
+            pending = change
             NotificationScheduler.asking(context)
             launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    fun lead(key: String, minutes: Int) = scope.launch { model.setNotifications { it.put(key, minutes) } }
+    fun lead(change: Preference) = scope.launch { model.setPreference(change) }
     Page {
         Card {
-            SwitchRow(t("settings.main.remindMeBeforeClasses"), settings?.optBoolean("classes") == true) { toggle("classes", it) }
-            if (settings?.optBoolean("classes") == true && leadOptions != null) {
+            SwitchRow(t("settings.main.remindMeBeforeClasses"), choices?.classes == true) { toggle({ on -> Preference.Classes(on) }, it) }
+            if (choices?.classes == true && leadOptions != null) {
                 RowDivider(inset = Theme.rowX)
-                PickerRow(t("settings.main.remindMe"), ReminderLeads.classLead(settings), leadOptions.classes.map(UInt::toInt)) { lead("classLeadMinutes", it) }
+                PickerRow(t("settings.main.remindMe"), choices.classLeadMinutes.toInt(), leadOptions.classes.map(UInt::toInt)) { lead(Preference.ClassLeadMinutes(it.toUInt())) }
             }
         }
         Card(Modifier.padding(top = Theme.space4)) {
-            SwitchRow(t("settings.main.remindMeBeforeExams"), ReminderLeads.exams(settings)) { toggle("exams", it) }
-            if (ReminderLeads.exams(settings) && leadOptions != null) {
-                val current = ReminderLeads.examLead(settings)
+            SwitchRow(t("settings.main.remindMeBeforeExams"), choices?.exams == true) { toggle({ on -> Preference.Exams(on) }, it) }
+            if (choices?.exams == true && leadOptions != null) {
                 RowDivider(inset = Theme.rowX)
-                PickerRow(t("settings.main.remindMe"), current, leadOptions.exams.map(UInt::toInt)) { lead("examLeadMinutes", it) }
+                PickerRow(t("settings.main.remindMe"), choices.examLeadMinutes.toInt(), leadOptions.exams.map(UInt::toInt)) { lead(Preference.ExamLeadMinutes(it.toUInt())) }
             }
             // Also decides Today's upcoming exams, so it stays while reminders
             // are off and asks for no permission.
             RowDivider(inset = Theme.rowX)
             SwitchRow(
-                t("settings.main.countQuizzesAsExams"), ReminderLeads.quizzes(settings),
+                t("settings.main.countQuizzesAsExams"), choices?.quizzes == true,
                 detail = t("settings.main.quizzesAppearInUpcomingExams"),
-            ) { on -> scope.launch { model.setNotifications { it.put("quizzes", on) } } }
+            ) { on -> scope.launch { model.setPreference(Preference.Quizzes(on)) } }
         }
         Card(Modifier.padding(top = Theme.space4)) {
-            SwitchRow(t("settings.main.remindMeBeforeAssignmentDeadlines"), settings?.optBoolean("assignments") == true) { toggle("assignments", it) }
-            if (settings?.optBoolean("assignments") == true) {
+            SwitchRow(t("settings.main.remindMeBeforeAssignmentDeadlines"), choices?.assignments == true) { toggle({ on -> Preference.Assignments(on) }, it) }
+            if (choices?.assignments == true) {
                 RowDivider(inset = Theme.rowX)
                 NavRow(
                     t("settings.main.remindMe"),
-                    ReminderLeads.assignmentLeads(settings).sortedDescending().joinToString("、", transform = ReminderLeads::label),
+                    choices.assignmentLeadMinutes.map(UInt::toInt).sortedDescending().joinToString("、", transform = ReminderLeads::label),
                     onClick = openLeads,
                 )
             }
@@ -164,7 +148,7 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
                     if (NotificationScheduler.allowed(context)) {
                         sendTest()
                     } else {
-                        pending = TEST
+                        testPending = true
                         NotificationScheduler.asking(context)
                         launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
@@ -188,8 +172,6 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
     }
 }
 
-/** `pending` for the test notification rather than a reminder switch. */
-private const val TEST = "test"
 
 @JvmName("minutePickerRow")
 @Composable

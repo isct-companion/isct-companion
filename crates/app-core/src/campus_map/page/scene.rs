@@ -9,7 +9,12 @@ impl Page {
         let mut levels = floor.map_or_else(Vec::new, |(building, _)| map.floors(building, stacked));
         let level_id = self.level_id().map(str::to_owned);
         let marked_level_id = match self.selection {
-            Selection::Room(_) | Selection::Unit { .. } => level_id.clone(),
+            Selection::Room(ref target) => target.level.map(|level| {
+                map.export.buildings[target.building].levels[level]
+                    .id
+                    .clone()
+            }),
+            Selection::Unit { .. } => level_id.clone(),
             _ => None,
         };
         let mut layers = self.footprints();
@@ -18,21 +23,13 @@ impl Page {
             let interior = self.interior_layers(&record.id);
             if stacked {
                 if let Some(plate) = levels.iter_mut().find(|plate| plate.id == record.id) {
-                    // Native label collision gives the first label its space.
-                    let mut labels: Vec<_> = self.room_marks(&record.id).collect();
-                    labels.sort_by_key(|mark| {
-                        !matches!(
-                            mark.kind,
-                            CampusMapMarkKind::Room {
-                                highlighted: true,
-                                ..
-                            }
-                        )
-                    });
                     plate.plan = Some(crate::campus_map::CampusMapFloorPlan {
                         bounds: rect_bounds(map.building_bounds(building)),
                         layers: interior,
-                        labels,
+                        labels: self
+                            .amenity_marks(&record.id)
+                            .chain(self.room_marks(&record.id))
+                            .collect(),
                     });
                 }
             } else {
@@ -199,6 +196,23 @@ impl Page {
                 );
             }
         }
+        // Some plans publish unit polygons without separate wall strokes.
+        if !units.is_empty()
+            && !line_layers
+                .iter()
+                .any(|layer| layer.role == CampusMapLayerRole::WallLine)
+        {
+            let mut boundaries = Self::layer(
+                format!("unit-boundaries/{level_id}"),
+                CampusMapLayerRole::WallLine,
+            );
+            boundaries.lines = units
+                .iter()
+                .flat_map(|&unit| &map.export.units[unit].polygon)
+                .map(|ring| ring.iter().copied().map(point).collect())
+                .collect();
+            line_layers.push(boundaries);
+        }
         [classrooms]
             .into_iter()
             .chain(line_layers)
@@ -228,9 +242,27 @@ impl Page {
             })
     }
 
-    /// Building names under everything, then room labels and amenities on
-    /// the floor shown, then the entrances: on the floor shown, or all of
-    /// them for a building without plans.
+    fn amenity_marks<'a>(&'a self, level_id: &str) -> impl Iterator<Item = CampusMapMark> + 'a {
+        self.map
+            .amenities_by_level
+            .get(level_id)
+            .into_iter()
+            .flatten()
+            .map(|index| {
+                let amenity = &self.map.export.amenities[*index];
+                CampusMapMark {
+                    id: format!("amenity/{}", amenity.id),
+                    point: point(amenity.point),
+                    kind: CampusMapMarkKind::Amenity {
+                        key: amenity.category.key().to_owned(),
+                        tone: amenity.category.tone(),
+                    },
+                }
+            })
+    }
+
+    /// Icons below names. Entrances belong to the shown floor, or to the
+    /// selected building as a whole when it has no floor plan.
     fn marks(&self) -> Vec<CampusMapMark> {
         let map = &self.map;
         let named_elsewhere = [
@@ -250,38 +282,7 @@ impl Page {
                     },
                 }
             });
-        let mut plain = Vec::new();
-        let mut amenities = Vec::new();
-        let mut highlighted = Vec::new();
-        let level_id = self
-            .floor
-            .map(|(building, level)| map.export.buildings[building].levels[level].id.as_str());
-        if let Some(level_id) = level_id {
-            for mark in self.room_marks(level_id) {
-                if matches!(
-                    mark.kind,
-                    CampusMapMarkKind::Room {
-                        highlighted: true,
-                        ..
-                    }
-                ) {
-                    highlighted.push(mark);
-                } else {
-                    plain.push(mark);
-                }
-            }
-            for index in map.amenities_by_level.get(level_id).into_iter().flatten() {
-                let amenity = &map.export.amenities[*index];
-                amenities.push(CampusMapMark {
-                    id: format!("amenity/{}", amenity.id),
-                    point: point(amenity.point),
-                    kind: CampusMapMarkKind::Amenity {
-                        key: amenity.category.key().to_owned(),
-                        tone: amenity.category.tone(),
-                    },
-                });
-            }
-        }
+        let level_id = self.level_id();
         let mut entrances = Vec::new();
         if let Some(building) = self.entrance_building() {
             for (index, entrance) in map.export.buildings[building].entrances.iter().enumerate() {
@@ -307,11 +308,12 @@ impl Page {
                 });
             }
         }
-        buildings
-            .chain(plain)
-            .chain(amenities)
-            .chain(highlighted)
+        level_id
+            .into_iter()
+            .flat_map(|id| self.amenity_marks(id))
             .chain(entrances)
+            .chain(buildings)
+            .chain(level_id.into_iter().flat_map(|id| self.room_marks(id)))
             .collect()
     }
 
@@ -337,24 +339,21 @@ impl Page {
                 .and_then(|name| name.pick(language))
                 .map(str::to_owned)
         };
-        let (title, building_name, level_name) = match &self.selection {
+        let (title, level_name) = match &self.selection {
             Selection::None => return None,
             Selection::Room(target) => (
                 target.label.clone(),
-                target.building_name.clone(),
                 target.level.map(|level| record.levels[level].name.clone()),
             ),
-            Selection::Building(_) => (place.clone(), place.clone(), None),
             Selection::Unit { unit, level, .. } => (
                 map.export.units[*unit]
                     .label
                     .clone()
                     .unwrap_or_else(|| place.clone()),
-                place.clone(),
                 Some(record.levels[*level].name.clone()),
             ),
             // An entrance is picked within its building's card.
-            Selection::Entrance { .. } => (place.clone(), place.clone(), None),
+            Selection::Building(_) | Selection::Entrance { .. } => (place.clone(), None),
         };
         let chosen = match self.selection {
             Selection::Entrance { entrance, .. } => Some(entrance),
@@ -416,10 +415,10 @@ impl Page {
         };
         Some(CampusMapCard {
             title,
-            building_name,
-            campus: record.campus.clone(),
+            building_name: place,
+            campus_name: map.campus_name(building, language),
             level_name,
-
+            room_unplaced: matches!(&self.selection, Selection::Room(target) if target.units.is_empty()),
             no_floor_plans: record.levels.is_empty(),
             kind,
             maps_url,
@@ -450,7 +449,7 @@ pub(in crate::campus_map) fn search(
                     },
                     title: name.clone(),
                     building_name: name,
-                    campus: record.campus.clone(),
+                    campus_name: map.campus_name(building, language),
                     level_name: None,
                     no_floor_plan: record.levels.is_empty(),
                 }
@@ -464,16 +463,12 @@ pub(in crate::campus_map) fn search(
                         id: record.id.clone(),
                     },
                     title: record.code.clone(),
-                    building_name: building
-                        .map(|index| map.name(index, language))
-                        .unwrap_or_default(),
-                    campus: building
-                        .map(|index| map.export.buildings[index].campus.clone())
-                        .unwrap_or_default(),
+                    building_name: map.name(building, language),
+                    campus_name: map.campus_name(building, language),
                     level_name: floor.map(|(building, level)| {
                         map.export.buildings[building].levels[level].name.clone()
                     }),
-                    no_floor_plan: floor.is_none(),
+                    no_floor_plan: record.unit_ids.is_empty(),
                 }
             }
         })

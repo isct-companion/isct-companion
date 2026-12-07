@@ -53,11 +53,11 @@ function CurrentCode() {
       if (document.hidden) return;
 
       let current: SchoolOtpCode | null = null;
-      let stopTick: (() => void) | undefined;
+      let timer: ReturnType<typeof setTimeout>;
       let cancelled = false;
       stop = () => {
         cancelled = true;
-        stopTick?.();
+        clearTimeout(timer);
       };
       async function tick() {
         if (!current || current.expiresAt * 1000 <= Date.now()) {
@@ -77,7 +77,7 @@ function CurrentCode() {
         const now = Date.now();
         const seconds = Math.ceil((current.expiresAt * 1000 - now) / 1000);
         if (seconds > 0) setVisible({ snapshot: current, seconds });
-        stopTick = bridge?.subscribeDeadline?.("second", () => void tick());
+        timer = setTimeout(() => void tick(), 1000 - (now % 1000));
       }
       void tick();
     }

@@ -178,6 +178,7 @@ fn cms(state: &Value) -> Vec<Value> {
 /// What one activity page gave.
 #[derive(Default)]
 struct PageDetail {
+    posts: Option<Vec<adpt_isct::lms::ForumPost>>,
     body: Option<String>,
     resource: Option<String>,
 }
@@ -251,17 +252,12 @@ async fn read_page(
         for link in links.into_iter().take(take) {
             let page = MoodleClient::cookie_page(attempt, link.clone()).await?;
             if page.len() <= MAX_PAGE_CHARS {
-                bodies.push(forum_posts(&page, &link));
+                bodies.extend(forum_posts(&page, &link));
             }
         }
-        detail.body = Some(format!(
-            "{}{}",
-            module_body(&html, &target, "forum"),
-            bodies.join("\n")
-        ));
-    } else {
-        detail.body = Some(module_body(&html, &target, module));
+        detail.posts = Some(bodies);
     }
+    detail.body = Some(module_body(&html, &target, module));
     if matches!(module, "resource" | "url") {
         match parse_resource_page(&html, &target, module) {
             ResolvedResource::File { url } | ResolvedResource::External { url } => {
@@ -342,7 +338,14 @@ pub(super) async fn read_course(
         .await;
     for detail in details {
         let (cmid, detail) = detail?;
-        if let Some(body) = detail.body.as_deref().and_then(|body| budget.take(body)) {
+        let body = detail.body.and_then(|body| match detail.posts {
+            Some(posts) => budget.forum(&body, posts).map(|(intro, posts)| {
+                set_detail(&mut state, "cm", cmid, "forumPosts", json!(posts));
+                intro
+            }),
+            None => budget.take(&body),
+        });
+        if let Some(body) = body {
             set_detail(&mut state, "cm", cmid, "bodyHtml", body.into());
         }
         if let Some(resource) = detail.resource {

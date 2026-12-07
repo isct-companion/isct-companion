@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use vpn_protocol::{Request, StandbyEvent};
 
 /// How long a helper that cannot hold standby is left before trying again.
-const RETRY: chrono::Duration = chrono::Duration::seconds(30);
+const RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Counts changes of the network or on-demand: the thread compares it
@@ -55,24 +55,26 @@ fn ensure(app: tauri::AppHandle) {
         while service.on_demand() {
             let mut changes = CHANGES.subscribe();
             let seen = *changes.borrow_and_update();
-            if !reread(&app, &service) {
-                // On campus: nothing to hold until the device leaves.
-                let _ = tauri::async_runtime::block_on(changes.changed());
-                continue;
-            }
-            if let Err(error) = hold(&app, &service, seen) {
-                log::warn!("[vpn] standby: {error}");
-                let core = crate::core_ports::core(&app);
-                let keep_running = tauri::async_runtime::block_on(async {
-                    tokio::select! {
-                        _ = changes.changed() => true,
-                        reached = core.operation_delay(RETRY) => reached,
-                    }
-                });
-                if !keep_running {
-                    RUNNING.store(false, Ordering::SeqCst);
-                    return;
+            let retry = reread(&app, &service);
+            if retry {
+                match hold(&app, &service, seen) {
+                    Ok(()) => continue,
+                    Err(error) => log::warn!("[vpn] standby: {error}"),
                 }
+            }
+            // On campus only a network or settings change can enable standby.
+            // After a helper failure also retry when its local delay expires.
+            let runtime = app.state::<crate::core_ports::DesktopRuntime>();
+            let closed = tauri::async_runtime::block_on(async {
+                tokio::select! {
+                    _ = changes.changed() => false,
+                    () = tokio::time::sleep(RETRY), if retry => false,
+                    () = runtime.closed() => true,
+                }
+            });
+            if closed {
+                RUNNING.store(false, Ordering::SeqCst);
+                return;
             }
         }
         RUNNING.store(false, Ordering::SeqCst);

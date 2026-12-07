@@ -42,7 +42,9 @@ struct CampusMapCardView: View {
             Text(subtitle)
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
-            if card.noFloorPlans {
+            if card.roomUnplaced {
+                note(t("campusMap.notOnFloorPlans"))
+            } else if card.noFloorPlans {
                 note(t("campusMap.noFloorPlans"))
             }
             actions
@@ -68,7 +70,7 @@ struct CampusMapCardView: View {
             if card.buildingName != card.title { parts.append(card.buildingName) }
         }
         if let level = card.levelName { parts.append(level) }
-        parts.append(CampusMapScreen.campusName(card.campus))
+        parts.append(card.campusName)
         return parts.joined(separator: " · ")
     }
 

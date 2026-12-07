@@ -23,11 +23,14 @@ final class AppModel {
     private(set) var announcements: AnnouncementsView?
     private(set) var announcementsReady = false
     private(set) var board: AssignmentBoard?
+    private(set) var currentTerm: String?
+    private(set) var allTerms: [String] = []
     private(set) var periods: [TeachingPeriod] = []
     /// Course id → Core's display colour, identical on every surface.
     private(set) var colors: [String: String] = [:]
-    private(set) var records = WorkspaceRecords() {
-        didSet { Localizer.shared.use(records.settings.text("locale")) }
+    /// The settings the screens show, typed (`WorkspaceQuery.preferences`).
+    private(set) var preferences: Preferences? {
+        didSet { Localizer.shared.use(preferences?.locale) }
     }
     private(set) var credentials: SchoolCredentialStatus?
     /// Core's school sign-in read model: each account's state, why it is
@@ -43,9 +46,10 @@ final class AppModel {
     /// Cells read so far by a running Matrix scan, from Core's `ocr-progress`.
     private(set) var ocrProgress = 0
     private var ocrOperation: UInt64?
-    /// The commit sequence of the latest answers; open screens re-query when
-    /// it moves.
-    private(set) var contentRevision = ""
+    /// Bumped whenever a commit may have changed what a screen shows. Open
+    /// screens then ask `answer`, which reads Core again only when a commit
+    /// touched what that screen read.
+    private(set) var contentRevision = 0
     @ObservationIgnored private(set) lazy var backup = CloudBackup(
         session: { [weak self] in self?.session },
         refreshWorkspace: { [weak self] in
@@ -67,11 +71,17 @@ final class AppModel {
     let browser = SchoolBrowserHost()
     let web: WebRouter
     private(set) var session: Session?
-    private var revision = ""
     private let dashboardReads = ScheduleReads()
     let timetableWeeks = TimetableWeeks()
     @ObservationIgnored private var pendingSessionMark: Task<Void, Never>?
-    private var settingsWrite: Task<Void, Never>?
+    /// Core's digests of the dashboard's views as shown, by query.
+    @ObservationIgnored private var dashboardHashes: [String] = []
+    /// What the share extension last received (`SharedInbox.writeChoices`).
+    @ObservationIgnored private var sharedChoices: SharedInbox.Choices?
+    /// Core's answers to the screens' queries, until Core says what they read
+    /// changed (`approach/query-cache-consistency`, as the desktop's query
+    /// cache): a screen asks again only when one of its own reads moved.
+    @ObservationIgnored private var answers: [String: Answer] = [:]
     /// The one timer for Core's next deadline (`WakeDirective`).
     private var deadlineTask: Task<Void, Never>?
     private var directive: WakeDirective?
@@ -391,7 +401,6 @@ final class AppModel {
                     default:
                         break
                     }
-                case .due: break
                 case .snapshotRequired:
                     try? session?.refreshWidgets()
                     scheduleRefresh(force: true)
@@ -414,8 +423,10 @@ final class AppModel {
     @discardableResult
     private func scheduleRefresh(force: Bool = false) -> Task<Void, Never>? {
         guard let session else { return nil }
+        contentRevision += 1
         if force {
             announcementsReady = false
+            answers = [:]
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
         } else {
@@ -431,18 +442,16 @@ final class AppModel {
     private func readDashboard(_ session: Session, generation: Int) async throws {
         let date = AppClock.now
         let now = Self.timestamp(date, fractional: true)
-        let previousRevision = revision
-        guard case let .text(current) = try await session.workspaceRevision().value(),
-              case var .schedule(result) = try await session.scheduleQuery(queries: [
-                .records(fields: ["courses", "assignments"]), .today(now: now),
+        guard case var .schedule(result) = try await session.scheduleQuery(queries: [
+                .preferences, .today(now: now),
                 .assignmentBoard(now: now, term: nil), .teachingPeriods, .announcements,
               ]).value() else { throw SdkError.Unavailable(detail: "dashboard") }
 
         // A new install may have no term for an overview yet.
-        var newColors: [String: String]?
+        var newOverview: WorkspaceOverview?
         if case let .schedule(overview)? = try? await session.scheduleQuery(queries: [.workspaceOverview(term: "")]).value(),
            case let .workspaceOverview(view)? = overview.values.first {
-            newColors = view.colors
+            newOverview = view
             result.reads.append(contentsOf: overview.reads)
         }
         if let boundary = result.values.compactMap({ value -> Date? in
@@ -450,23 +459,36 @@ final class AppModel {
             return Self.date(raw)
         }).first, boundary <= AppClock.now { return }
         guard try dashboardReads.accept(result, started: generation, session: session) else { return }
-        if revision == previousRevision { revision = current }
         // No suspension between accepting the snapshot and publishing its views.
-        for value in result.values {
+        // A view whose digest Core reports unchanged is not set again: every
+        // screen that reads it would render again for nothing.
+        for (index, value) in result.values.enumerated() {
+            if index < dashboardHashes.count, dashboardHashes[index] == result.hashes[index] { continue }
             switch value {
-            case let .records(json): records = WorkspaceRecords(json: json)
-            case let .today(view):
-                today = view
-            case let .assignmentBoard(value): board = value; writeShareChoices(value)
+            case let .preferences(value): preferences = value
+            case let .today(view): today = view
+            case let .assignmentBoard(value): board = value
             case let .teachingPeriods(value): periods = value
-            case let .announcements(view):
-                announcements = view
-                announcementsReady = true
+            case let .announcements(view): announcements = view
             default: break
             }
         }
-        if let newColors { colors = newColors }
-        contentRevision = "\(generation)-\(result.seq)"
+        dashboardHashes = Array(result.hashes.prefix(result.values.count))
+        // The extension's list follows the board and the interface language;
+        // a language change leaves the board's digest as it was.
+        if let board {
+            let choices = shareChoices(board)
+            if choices != sharedChoices {
+                SharedInbox.writeChoices(choices)
+                sharedChoices = choices
+            }
+        }
+        announcementsReady = true
+        if let newOverview {
+            colors = newOverview.colors
+            currentTerm = newOverview.currentTerm
+            allTerms = newOverview.allTerms
+        }
     }
 
     /// Re-query once Core's `nextBoundary` passes, where the phase or hero
@@ -539,11 +561,8 @@ final class AppModel {
 
     /// The quarter's courses as Core lists them for the course list.
     func lectureList(_ term: String) async -> LectureList? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .lectureList(term: term, now: Self.timestamp(Date()))
-            ]).value(),
-            case let .lectureList(view)? = result.values.first
+        guard case let .lectureList(view)? = await answer(
+            .lectureList(term: term, now: Self.timestamp(Date())), key: "lectureList/\(term)")
         else { return nil }
         return view
     }
@@ -557,22 +576,15 @@ final class AppModel {
     }
 
     func examCourses() async -> ExamCourseList? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .examCourses
-            ]).value(),
-            case let .examCourses(list)? = result.values.first
+        guard case let .examCourses(list)? = await answer(.examCourses, key: "examCourses")
         else { return nil }
         return list
     }
 
     /// One quarter's assignments as Core groups them, for 授業's 課題.
     func board(term: String) async -> AssignmentBoard? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .assignmentBoard(now: Self.timestamp(AppClock.now), term: term)
-            ]).value(),
-            case let .assignmentBoard(board)? = result.values.first
+        guard case let .assignmentBoard(board)? = await answer(
+            .assignmentBoard(now: Self.timestamp(AppClock.now), term: term), key: "board/\(term)")
         else { return nil }
         return board
     }
@@ -582,22 +594,16 @@ final class AppModel {
 
     /// A course's LMS content lesson by lesson.
     func courseContent(_ id: String) async -> CourseContent? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .courseContent(courseId: id, now: Self.timestamp(AppClock.now))
-            ]).value(),
-            case let .courseContent(content)? = result.values.first
+        guard case let .courseContent(content)? = await answer(
+            .courseContent(courseId: id, now: Self.timestamp(AppClock.now)), key: "courseContent/\(id)")
         else { return nil }
         return content
     }
 
     /// One assignment with its LMS text and files, for the in-app page.
     func assignmentDetail(_ id: String) async -> AssignmentDetail? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .assignmentDetail(assignmentId: id)
-            ]).value(),
-            case let .assignmentDetail(detail)? = result.values.first
+        guard case let .assignmentDetail(detail)? = await answer(
+            .assignmentDetail(assignmentId: id), key: "assignmentDetail/\(id)")
         else { return nil }
         return detail
     }
@@ -645,13 +651,43 @@ final class AppModel {
 
     /// A course's page as of now: exams already over are left out.
     func courseDetail(_ id: String) async -> CourseDetail? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .courseDetail(courseId: id, now: Self.timestamp(Date()))
-            ]).value(),
-            case let .courseDetail(detail)? = result.values.first
+        guard case let .courseDetail(detail)? = await answer(
+            .courseDetail(courseId: id, now: Self.timestamp(Date())), key: "courseDetail/\(id)")
         else { return nil }
         return detail
+    }
+
+    /// One of Core's answers a screen holds (`answers`).
+    private struct Answer {
+        let value: WorkspaceQueryResult
+        let reads: [WorkspaceChange]
+        let seq: UInt64
+        let hash: String
+        /// When it changes with time alone (Core's `validUntil`).
+        let validUntil: Date?
+    }
+
+    /// `query`'s answer: the one held under `key` while no commit since it
+    /// was read touched what it read and its time has not come, else Core's;
+    /// an answer whose digest is unchanged keeps the held value. `key` leaves
+    /// out the moment a query carries; a forced refresh (a boundary, the app
+    /// coming back) empties the answers.
+    private func answer(_ query: WorkspaceQuery, key: String) async -> WorkspaceQueryResult? {
+        guard let session else { return nil }
+        let held = answers[key]
+        if let held, held.validUntil.map({ Date() < $0 }) ?? true,
+            let version = try? session.readVersion(reads: held.reads), version <= held.seq
+        {
+            return held.value
+        }
+        guard case let .schedule(result)? = try? await session.scheduleQuery(queries: [query]).value(),
+            let value = result.values.first, let hash = result.hashes.first
+        else { return nil }
+        let shown = held?.hash == hash ? held!.value : value
+        answers[key] = Answer(
+            value: shown, reads: result.reads, seq: result.seq, hash: hash,
+            validUntil: result.validUntil.flatMap(Self.date))
+        return shown
     }
 
 
@@ -686,10 +722,8 @@ final class AppModel {
     private func commit(_ intent: WorkspaceIntent) async throws {
         guard let session else { throw SdkError.Closed }
         do {
-            let mutation = WorkspaceMutation(expectedRevision: revision, intent: intent)
-            guard case let .committed(receipt) = try await session.mutateCommit(mutation: mutation).value()
+            guard case .committed = try await session.mutateCommit(intent: intent).value()
             else { throw SdkError.Unavailable(detail: "workspace commit") }
-            revision = receipt.revision
             await scheduleRefresh()?.value
         } catch SdkError.Conflict(let detail) {
             await refresh()
@@ -740,39 +774,18 @@ final class AppModel {
 
     func skipUpdate(_ version: String) async {
         closeUpdate(version)
-        await updateSettings { $0["skippedAppVersion"] = version }
+        await setPreference(.skippedAppVersion(version: version))
     }
 
-    /// Edits `settings.notifications` and replaces the settings object.
-    func setNotifications(_ edit: @escaping @MainActor (inout [String: Any]) -> Void) async {
-        await updateSettings { settings in
-            var notifications = settings["notifications"] as? [String: Any] ?? [:]
-            edit(&notifications)
-            settings["notifications"] = notifications
-        }
+
+    /// Changes settings the screens show (`WorkspaceIntent.setPreferences`);
+    /// each names only its own field, so writes need no ordering.
+    func setPreferences(_ changes: [Preference]) async {
+        await editWorkspace(.setPreferences(changes: changes))
     }
 
-    /// Edits the settings object and replaces it, as the desktop store's
-    /// `updateSettings` does: edits run one at a time, each on the settings
-    /// the previous one committed, so two quick toggles cannot both copy the
-    /// same old object.
-    func updateSettings(_ edit: @escaping @MainActor (inout [String: Any]) -> Void) async {
-        let previous = settingsWrite
-        let write = Task {
-            await previous?.value
-            await replaceSettings(edit)
-        }
-        settingsWrite = write
-        await write.value
-    }
-
-    private func replaceSettings(_ edit: (inout [String: Any]) -> Void) async {
-        var settings = records.settings
-        edit(&settings)
-        guard let data = try? JSONSerialization.data(withJSONObject: settings),
-            let json = String(data: data, encoding: .utf8)
-        else { return }
-        await editWorkspace(.replaceSettings(settings: json))
+    func setPreference(_ change: Preference) async {
+        await setPreferences([change])
     }
 
     /// Whether this build can read a Matrix card (arm64 devices; not the Intel simulator).
@@ -906,7 +919,7 @@ extension AppModel {
     /// `class` (a plain class; Core clears the mark when that is the default).
     /// The commit names `calendar`, which re-queries the week.
     func markSession(_ key: String, _ mark: String) async {
-        // Each mark uses the workspace revision returned by the preceding commit.
+        // Marks commit one at a time, in the order they were tapped.
         let previous = pendingSessionMark
         let markTask = Task {
             await previous?.value
@@ -938,24 +951,9 @@ extension AppModel {
     }
 
     func studyProfile() async -> StudyProfile? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .records(fields: ["academicProfile"])
-            ]).value(),
-            case let .records(json)? = result.values.first,
-            let root = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+        guard case let .studyProfile(view)? = await answer(.studyProfile, key: "studyProfile")
         else { return nil }
-        let profile = root["academicProfile"] as? [String: Any] ?? [:]
-        let rows = profile["studyEnrollments"] as? [[String: Any]] ?? []
-        return StudyProfile(
-            admissionYear: (profile["admissionYear"] as? NSNumber)?.int32Value,
-            enrollments: rows.map { row in
-                StudyEnrollment(
-                    stage: Self.stage(row["stage"] as? String),
-                    entryKind: Self.entryKind(row["entryKind"] as? String),
-                    entryGrade: (row["entryGrade"] as? NSNumber)?.uint8Value,
-                    admittedTerm: row["admittedTerm"] as? String ?? "")
-            })
+        return StudyProfile(admissionYear: view.admissionYear, enrollments: view.studyEnrollments)
     }
 
     /// Saves the cohort and degree history through the desktop's intent.
@@ -972,23 +970,5 @@ extension AppModel {
             )).value()
         else { return [] }
         return page.context.departments
-    }
-
-    private static func stage(_ raw: String?) -> StudyStage {
-        switch raw {
-        case "undergraduate": .undergraduate
-        case "master": .master
-        case "professional": .professional
-        case "doctoral": .doctoral
-        default: .unknown
-        }
-    }
-
-    private static func entryKind(_ raw: String?) -> StudyEntryKind {
-        switch raw {
-        case "regular": .regular
-        case "transfer": .transfer
-        default: .unknown
-        }
     }
 }

@@ -17,11 +17,10 @@ pub struct Event {
 pub enum StreamUpdate {
     Event { event: Event },
     SnapshotRequired { missed: u64 },
-    Due,
 }
 pub(crate) struct Events {
     sequence: Mutex<u64>,
-    sender: broadcast::Sender<StreamUpdate>,
+    sender: broadcast::Sender<Event>,
     closed: CancellationToken,
 }
 impl Events {
@@ -39,12 +38,10 @@ impl Events {
             return Err(SdkError::Closed);
         }
         *sequence = sequence.checked_add(1).ok_or(SdkError::Closed)?;
-        let _ = self.sender.send(StreamUpdate::Event {
-            event: Event {
-                sequence: *sequence,
-                name: name.into(),
-                payload: JsonValue(value),
-            },
+        let _ = self.sender.send(Event {
+            sequence: *sequence,
+            name: name.into(),
+            payload: JsonValue(value),
         });
         Ok(())
     }
@@ -54,26 +51,9 @@ impl Events {
             return Err(SdkError::Closed);
         }
         Ok(Arc::new(Subscription {
-            deadline: None,
             receiver: AsyncMutex::new(self.sender.subscribe()),
             closed: self.closed.child_token(),
         }))
-    }
-    pub(crate) fn subscribe_deadline(
-        &self,
-        core: &app_core::Core,
-        deadline: app_core::plan::Deadline,
-        foreground_only: bool,
-    ) -> Arc<Subscription> {
-        let (send, receiver) = broadcast::channel(1);
-        let registration = core.subscribe_deadline(deadline, foreground_only, move || {
-            let _ = send.send(StreamUpdate::Due);
-        });
-        Arc::new(Subscription {
-            receiver: AsyncMutex::new(receiver),
-            closed: self.closed.child_token(),
-            deadline: Some(registration),
-        })
     }
     pub(crate) fn close(&self) {
         self.closed.cancel()
@@ -87,17 +67,13 @@ impl EventSink for Events {
 }
 #[derive(uniffi::Object)]
 pub struct Subscription {
-    receiver: AsyncMutex<broadcast::Receiver<StreamUpdate>>,
-    deadline: Option<app_core::plan::DeadlineSubscription>,
+    receiver: AsyncMutex<broadcast::Receiver<Event>>,
     closed: CancellationToken,
 }
 #[uniffi::export]
 impl Subscription {
     pub fn unsubscribe(&self) -> Result<(), SdkError> {
         self.closed.cancel();
-        if let Some(deadline) = &self.deadline {
-            deadline.unsubscribe();
-        }
         Ok(())
     }
     pub async fn next(&self) -> Result<StreamUpdate, SdkError> {
@@ -105,7 +81,7 @@ impl Subscription {
             biased;
             _=self.closed.cancelled()=>Err(SdkError::Closed),
             result=async {self.receiver.lock().await.recv().await}=>match result{
-                Ok(update)=>Ok(update),
+                Ok(event)=>Ok(StreamUpdate::Event{event}),
                 Err(broadcast::error::RecvError::Lagged(missed))=>Ok(StreamUpdate::SnapshotRequired{missed}),
                 Err(broadcast::error::RecvError::Closed)=>Err(SdkError::Closed),
             }

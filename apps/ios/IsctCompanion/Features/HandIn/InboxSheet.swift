@@ -29,7 +29,7 @@ struct InboxSheet: View {
                     }
                     if inbox.working { ProgressView() }
                     if let error { Text(error).foregroundStyle(Theme.danger) }
-                    if let groups = model.board?.today {
+                    if let groups = model.board?.handIn {
                         section(t("common.pinned"), groups.pinned)
                         section(t("common.thisWeek"), groups.dueThisWeek)
                         section(t("assignments.nextWeekAndLater"), groups.later)
@@ -59,10 +59,9 @@ struct InboxSheet: View {
 
     @ViewBuilder
     private func section(_ title: String, _ items: [DeadlineItem]) -> some View {
-        let available = items.filter { $0.handInAvailability == .prepareDraft }
-        if !available.isEmpty {
+        if !items.isEmpty {
             Section(title) {
-                ForEach(available, id: \.assignmentId) { item in
+                ForEach(items, id: \.assignmentId) { item in
                     Button { give(to: item.assignmentId, title: item.title) } label: { DeadlineRow(item: item, now: AppClock.now) }
                         .buttonStyle(.plain)
                         .disabled(inbox.working)

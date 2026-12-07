@@ -176,8 +176,6 @@
   -webkit-mask: var(--lms-icon-image) center / contain no-repeat; mask: var(--lms-icon-image) center / contain no-repeat;
 }
 .lmsInlineThumbnail { display: block; width: 100%; max-height: 130px; object-fit: contain; background: white; animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
-.lmsAnnouncement { padding: var(--space-8) 0; border-bottom: 1px solid var(--line); }
-.lmsAnnouncement h5 { margin: 0 0 var(--space-4); font-size: 1em; }
 
 /* ---------- Course content in the reader ---------- */
 .lmsDocument { min-height: 100%; padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) 28px; }
@@ -261,14 +259,7 @@
 .lmsNoteEditor .lmsMarkdownDocument .milkdown > .ProseMirror h1 { margin-bottom: var(--space-10); font-size: 28px; letter-spacing: -.03em; }
 .lmsNoteEditor .lmsMarkdownDocument .milkdown > .ProseMirror h2 { margin-top: var(--space-11); padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
 
-/* ---------- Lessons: a rail of 第N回, one lesson open, the rest folded ---------- */
-/* The lessons as a quiet scrubber down the outline's edge: one short tick
-   per lesson, brighter once held, warm while work is open, accent and
-   numbered where the reading is; a lesson's number shows on hover.
-   Labels come from Core and are not only numbers (演習 3), so the rail is as
-   wide as its longest row. Each row reserves what its widest state needs, the
-   full tick and the bold label, so hovering or moving the current lesson
-   never changes the rail's width. */
+/* Reserve the widest lesson label so the rail stays still as the current lesson changes. */
 .lmsLessonRail {
   position: relative; display: flex; flex-direction: column; justify-content: safe center; gap: 0;
   flex: 0 0 auto; width: max-content; min-height: 0;
@@ -279,9 +270,9 @@
   padding: 0 var(--space-3) 0 var(--space-5); border: 0; background: none; white-space: nowrap;
   color: transparent !important; font-size: calc(var(--type-tick-size) * var(--text)) !important; font-variant-numeric: tabular-nums; text-align: left;
 }
-/* The tick keeps the current tick's 16px and draws shorter by scaling. */
+/* WebKit omits flex-basis from max-content sizing, clipping the lesson number. */
 .lmsLessonRail button::before {
-  content: ""; flex: 0 0 16px; height: 2px; border-radius: 1px; background: var(--line);
+  content: ""; flex: none; width: 16px; height: 2px; border-radius: 1px; background: var(--line);
   transform: scaleX(.625); transform-origin: left;
   transition: transform var(--motion-duration-base) var(--motion-easing-standard), background-color var(--motion-duration-base);
 }

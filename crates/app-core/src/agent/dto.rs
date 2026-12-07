@@ -152,6 +152,22 @@ impl LmsItem {
             .as_deref()
             .map(plain_text)
             .filter(|body| !body.is_empty());
+        if let Some(value) = row.get("forumPosts") {
+            let posts: Vec<adpt_isct::lms::ForumPost> = pick(value)?;
+            let mut parts: Vec<String> = item.body.take().into_iter().collect();
+            for post in posts {
+                parts.extend(
+                    [
+                        post.title,
+                        post.posted_at.unwrap_or_default(),
+                        plain_text(&post.body_html),
+                    ]
+                    .into_iter()
+                    .filter(|s| !s.is_empty()),
+                );
+            }
+            item.body = (!parts.is_empty()).then(|| parts.join("\n\n"));
+        }
         item.folder_files = item.folder_files.filter(|files| !files.is_empty());
         Ok(item)
     }

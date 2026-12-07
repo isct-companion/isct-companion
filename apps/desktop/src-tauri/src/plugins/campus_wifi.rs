@@ -129,7 +129,11 @@ async fn connect(
     let step = |step| {
         let _ = on_step.send(step);
     };
-    let result = sign_in(&app, leave_science_tokyo_x, step).await;
+    let runtime = app.state::<crate::core_ports::DesktopRuntime>();
+    let result = tokio::select! {
+        result = sign_in(&app, leave_science_tokyo_x, step) => result,
+        () = runtime.closed() => Err("Wi-Fi sign-in stopped.".into()),
+    };
     log::info!("[campus-wifi] {result:?}");
     result
 }
@@ -151,7 +155,7 @@ async fn sign_in(
             tauri::async_runtime::spawn_blocking(move || join(&name))
                 .await
                 .map_err(shell)??;
-            wait_for_address(&crate::core_ports::core(app), &interface).await?
+            wait_for_address(&interface).await?
         }
     };
     let client = client(&interface, address)?;
@@ -182,21 +186,13 @@ async fn sign_in(
         if let Ok(None) = probe(&client).await {
             return Ok(CampusWifiOutcome::SignedIn);
         }
-        if !crate::core_ports::core(app)
-            .operation_delay(chrono::Duration::seconds(1))
-            .await
-        {
-            return Err("Wi-Fi sign-in stopped.".into());
-        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
     Err("The portal answered but the network is still closed.".into())
 }
 
 /// The default path can stay on Ethernet while Wi-Fi obtains its lease.
-async fn wait_for_address(
-    core: &app_core::Core,
-    interface: &str,
-) -> Result<Ipv4Addr, CommandError> {
+async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
     use socket2::{Domain, Protocol, Socket, Type};
     use std::io::Read;
     use tokio::io::{unix::AsyncFd, Interest};
@@ -230,13 +226,9 @@ async fn wait_for_address(
             }
         }
     };
-    tokio::select! {
-        found = address => found,
-        reached = core.operation_delay(chrono::Duration::seconds(30)) => {
-            if reached { Err(format!("{SSID} did not assign an address.").into()) }
-            else { Err("Wi-Fi sign-in stopped.".into()) }
-        }
-    }
+    tokio::time::timeout(Duration::from_secs(30), address)
+        .await
+        .map_err(|_| format!("{SSID} did not assign an address."))?
 }
 
 /// `None` when online, otherwise the splash page the network redirects to,

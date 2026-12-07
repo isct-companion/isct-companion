@@ -20,9 +20,9 @@ impl WorkspaceTransport for NativeCloud {
         &'a self,
         provider: CloudProvider,
         file: &'a CloudWorkspaceFile,
-        expected_revision: Option<u64>,
+        expected: Option<&'a CloudWorkspaceFile>,
     ) -> BoxFuture<'a, ()> {
-        WorkspaceTransport::write(self.service(), provider, file, expected_revision)
+        WorkspaceTransport::write(self.service(), provider, file, expected)
     }
     fn disconnect(&self, provider: CloudProvider) -> Result<(), DocumentError> {
         WorkspaceTransport::disconnect(self.service(), provider)
@@ -48,7 +48,10 @@ pub(crate) fn services(app: &AppHandle) -> Result<CloudServices, CommandError> {
 
 pub(crate) struct CloudSync(pub(crate) app_core::cloud_sync::CloudSync);
 impl CloudSync {
-    pub(crate) fn new(journal: PathBuf, authorized: &[CloudProvider]) -> Result<Self, CommandError> {
+    pub(crate) fn new(
+        journal: PathBuf,
+        authorized: &[CloudProvider],
+    ) -> Result<Self, CommandError> {
         // The demo scene's fictional workspace never reaches a cloud: it
         // supports no provider, so none can be switched on.
         #[cfg(feature = "demo")]

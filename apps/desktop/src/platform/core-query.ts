@@ -115,6 +115,7 @@ export async function scheduleAnswers<T extends unknown[]>(
     !Array.isArray(response.values) ||
     !Array.isArray(response.reads) ||
     typeof response.seq !== "number" ||
+    !Array.isArray(response.hashes) ||
     response.values.length !== queries.length ||
     response.values.some(
       (result, index) =>
@@ -132,6 +133,7 @@ export async function scheduleAnswers<T extends unknown[]>(
     value: response.values.map((result) => result.value) as T,
     reads: response.reads,
     seq: response.seq,
+    hashes: response.hashes,
   };
 }
 

@@ -24,6 +24,7 @@ fn journal() -> Journal {
                 last_synced_at: None,
                 error: None,
                 synced_version: None,
+                blocked: None,
             }],
             ..SyncState::default()
         },
@@ -162,7 +163,8 @@ fn unsupported_provider_deliveries_do_not_replay_and_supported_provider_can_retu
         })
         .unwrap();
     drop(store);
-    let debug = JournalStore::open(journal_file.clone(), &[CloudProvider::GoogleDrive], &[]).unwrap();
+    let debug =
+        JournalStore::open(journal_file.clone(), &[CloudProvider::GoogleDrive], &[]).unwrap();
     let state = debug.read(Journal::public_state).unwrap();
     assert_eq!(state.providers.len(), 1);
     assert!(state.versions.is_empty());
@@ -335,7 +337,6 @@ impl crate::data::CommitObserver for FakeObserver {
     fn committed(
         &self,
         source: WorkspaceChangeSource,
-        _revision: Option<String>,
         _seq: u64,
         _tables: &std::collections::BTreeSet<String>,
     ) {
@@ -354,18 +355,24 @@ impl document::WorkspaceTransport for MemoryClouds {
         &'a self,
         provider: CloudProvider,
     ) -> document::BoxFuture<'a, Option<document::CloudWorkspaceFile>> {
-        Box::pin(async move { Ok(self.0.lock().unwrap().get(&provider).cloned()) })
+        // Read back as a provider's bytes are, so the envelope checks run.
+        Box::pin(async move {
+            let stored = self.0.lock().unwrap().get(&provider).cloned();
+            stored
+                .map(|file| document::parse_cloud_workspace(&serde_json::to_vec(&file).unwrap()))
+                .transpose()
+        })
     }
 
     fn write<'a>(
         &'a self,
         provider: CloudProvider,
         file: &'a document::CloudWorkspaceFile,
-        expected_revision: Option<u64>,
+        expected: Option<&'a document::CloudWorkspaceFile>,
     ) -> document::BoxFuture<'a, ()> {
         Box::pin(async move {
             let mut clouds = self.0.lock().unwrap();
-            if clouds.get(&provider).map(|file| file.revision) != expected_revision {
+            if clouds.get(&provider).map(|file| file.revision) != expected.map(|old| old.revision) {
                 return Err(document::DocumentError::Conflict);
             }
             clouds.insert(provider, file.clone());
@@ -521,9 +528,9 @@ impl document::WorkspaceTransport for MemoryCloudsRef {
         &'a self,
         provider: CloudProvider,
         file: &'a document::CloudWorkspaceFile,
-        expected_revision: Option<u64>,
+        expected: Option<&'a document::CloudWorkspaceFile>,
     ) -> document::BoxFuture<'a, ()> {
-        self.0.write(provider, file, expected_revision)
+        self.0.write(provider, file, expected)
     }
 
     fn disconnect(&self, provider: CloudProvider) -> Result<(), document::DocumentError> {
@@ -979,6 +986,152 @@ async fn pending_apply_survives_journal_failure_and_replays() {
         .journal
         .read(|journal| journal.pending_apply.is_none())
         .unwrap());
+}
+
+/// A pull upgrades a readable envelope once, preserving remote-only data
+/// and giving Restore the exact prior document on either provider.
+#[tokio::test]
+async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
+    for provider in [CloudProvider::GoogleDrive, CloudProvider::Icloud] {
+        let clouds = Arc::new(MemoryClouds::default());
+        let source = Fixture::on("migration-source", &[provider], &clouds);
+        source.add_event("remote only");
+        source
+            .sync
+            .sync(source.services(), Direction::Upload)
+            .await
+            .unwrap();
+        let old = {
+            let mut storage = clouds.0.lock().unwrap();
+            let file = storage.get_mut(&provider).unwrap();
+            file.format_version = 2;
+            file.document["schemaVersion"] = json!(8);
+            file.clone()
+        };
+
+        let device = Fixture::on("migration-target", &[provider], &clouds);
+        device.add_event("local only");
+        let state = device
+            .sync
+            .sync(device.services(), Direction::Pull)
+            .await
+            .unwrap();
+        assert_eq!(device.titles(), ["local only", "remote only"]);
+        assert_eq!(clouds.titles(provider), ["local only", "remote only"]);
+        let upgraded = clouds.0.lock().unwrap()[&provider].clone();
+        assert_eq!(upgraded.format_version, 3);
+        assert_eq!(upgraded.revision, old.revision + 1);
+        assert_eq!(upgraded.previous[0].document, old.document);
+        let old_version = state
+            .versions
+            .iter()
+            .find(|version| version.provider == provider)
+            .expect("the previous copy has a restorable version");
+
+        device
+            .sync
+            .sync(device.services(), Direction::Pull)
+            .await
+            .unwrap();
+        assert_eq!(
+            clouds.0.lock().unwrap()[&provider].revision,
+            upgraded.revision
+        );
+
+        device
+            .sync
+            .restore(device.services(), old_version.id.clone())
+            .await
+            .unwrap();
+        assert_eq!(device.titles(), ["remote only"]);
+        assert_eq!(clouds.titles(provider), ["remote only"]);
+    }
+}
+
+/// For backup formats before the readable range, this
+/// device's data counts as current. Its copy is replaced at once, unmerged
+/// and without history, and an apply queued in it is dropped. A newer
+/// build's copy is never overwritten: the provider waits for an update.
+#[tokio::test]
+async fn an_older_format_is_replaced_at_once_and_a_newer_one_waits_for_an_update() {
+    use CloudProvider::GoogleDrive as Drive;
+    let clouds = Arc::new(MemoryClouds::default());
+    let old = Fixture::on("format-old", &[Drive], &clouds);
+    old.add_event("from the old build");
+    old.sync
+        .sync(old.services(), Direction::Upload)
+        .await
+        .unwrap();
+    let at_format = |format: u64| {
+        let mut clouds = clouds.0.lock().unwrap();
+        let file = clouds.get_mut(&Drive).unwrap();
+        file.document["schemaVersion"] = json!(format);
+        file.document.clone()
+    };
+    let queued = at_format(5);
+
+    let device = Fixture::on("format-new", &[Drive], &clouds);
+    device.add_event("on this device");
+    device
+        .sync
+        .0
+        .journal
+        .change(|journal| {
+            journal.pending_apply = Some(queued.clone());
+            Ok(())
+        })
+        .unwrap();
+    // Even a pull replaces it.
+    let state = device
+        .sync
+        .sync(device.services(), Direction::Pull)
+        .await
+        .unwrap();
+    assert!(device
+        .sync
+        .0
+        .journal
+        .read(|journal| journal.pending_apply.is_none())
+        .unwrap());
+    assert_eq!(device.titles(), ["on this device"]);
+    assert_eq!(clouds.document(Drive)["schemaVersion"], 9);
+    assert_eq!(clouds.titles(Drive), ["on this device"]);
+    assert!(clouds.0.lock().unwrap()[&Drive].previous.is_empty());
+    assert_eq!(state.providers[0].error, None);
+    assert_eq!(state.providers[0].blocked, None);
+
+    at_format(10);
+    device.add_event("edited here");
+    let state = device
+        .sync
+        .sync(device.services(), Direction::Upload)
+        .await
+        .unwrap();
+    assert_eq!(
+        state.providers[0].blocked,
+        Some(FormatMismatch {
+            found: 10,
+            supported: 9
+        })
+    );
+    // Answered, not cooling down: nothing is due until an update, and the
+    // copy is left as it was.
+    assert!(state
+        .tasks
+        .iter()
+        .flat_map(|task| &task.deliveries)
+        .all(|delivery| delivery.status == DeliveryStatus::Completed));
+    device.automatic();
+    device.add_event("later");
+    device.sync.changed(device.services()).await.unwrap();
+    let journal = device
+        .sync
+        .0
+        .journal
+        .read(|journal| journal.clone())
+        .unwrap();
+    assert_eq!(queue_due(&journal, crate::clock::now()), None);
+    assert_eq!(clouds.document(Drive)["schemaVersion"], 10);
 }
 
 #[tokio::test]
