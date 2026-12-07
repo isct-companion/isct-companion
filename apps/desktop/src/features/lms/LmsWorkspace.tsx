@@ -53,7 +53,7 @@ import {
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
 import { ContextMenu, Tooltip } from "../../components/ui";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, Files } from "lucide-react";
 import {
   ClassDatePicker,
   LessonDatesDialog,
@@ -786,18 +786,17 @@ export function LmsWorkspaceBody({
                   </button>
                 )}
                 {edits && (
-                  // An icon alone: a calendar on a course reads as its dates.
-                  <Tooltip label={t("lessonDates.title")}>
-                    <button
-                      type="button"
-                      className="lmsRefresh"
-                      aria-label={t("lessonDates.title")}
-                      aria-pressed={aligning}
-                      onClick={() => setAligning(true)}
-                    >
-                      <CalendarDays size={14} strokeWidth={1.75} aria-hidden />
-                    </button>
-                  </Tooltip>
+                  // The desktop has room for the words; the phones show the
+                  // calendar alone.
+                  <button
+                    type="button"
+                    className="lmsRefresh"
+                    aria-pressed={aligning}
+                    onClick={() => setAligning(true)}
+                  >
+                    <CalendarDays size={14} strokeWidth={1.75} aria-hidden />{" "}
+                    {t("lessonDates.title")}
+                  </button>
                 )}
                 {openPastExams && (
                   <button
@@ -805,7 +804,9 @@ export function LmsWorkspaceBody({
                     className="lmsRefresh"
                     onClick={openPastExams}
                   >
-                    {t("examShare.openCourse")}
+                    {/* The sidebar's past-exams icon and name. */}
+                    <Files size={14} strokeWidth={1.75} aria-hidden />{" "}
+                    {t("examShare.title")}
                   </button>
                 )}
                 {restoreTimetable && (
