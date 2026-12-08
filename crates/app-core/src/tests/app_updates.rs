@@ -140,7 +140,7 @@ fn the_update_prompt_lists_the_changes_the_release_notes_name() {
     // Only a release has a tag and notes to read.
     assert_eq!(
         notes_url("v1.4.2").as_deref(),
-        Some("https://raw.githubusercontent.com/isct-companion/isct-companion/v1.4.2/docs/releases/1.4.2.md")
+        Some("https://api.isctcomp.app/release-notes/1.4.2.md")
     );
     assert_eq!(notes_url("1.4.2-dev.20261206"), None);
     assert_eq!(notes_url("../main"), None);

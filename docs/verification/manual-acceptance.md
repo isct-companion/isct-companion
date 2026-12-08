@@ -9007,12 +9007,12 @@ school account configured.
 
 **Where to look**
 
-The Settings row and the public GitHub privacy policy opened by the system.
+The Settings row and the privacy policy page opened by the system.
 
 **Expected**
 
-The localized row opens docs/legal/PRIVACY.md in the public repository
-without requiring school or GitHub sign-in.
+The localized row opens isctcomp.app/privacy/, which shows
+docs/legal/PRIVACY.md, without requiring any sign-in.
 
 **Why this is manual**
 

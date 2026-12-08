@@ -7967,10 +7967,10 @@ checks:
         reason: |
           The workstation navigation must expose the same Settings destination.
     observe: |
-      The Settings row and the public GitHub privacy policy opened by the system.
+      The Settings row and the privacy policy page opened by the system.
     expected: |
-      The localized row opens docs/legal/PRIVACY.md in the public repository
-      without requiring school or GitHub sign-in.
+      The localized row opens isctcomp.app/privacy/, which shows
+      docs/legal/PRIVACY.md, without requiring any sign-in.
     why_manual: |
       This is a visible native navigation and external browser hand-off check;
       a headless mock screen would not verify the installed app or public URL.

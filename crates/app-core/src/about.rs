@@ -34,7 +34,7 @@ impl ProjectLink {
             Self::Source => REPOSITORY.into(),
             Self::License => format!("{REPOSITORY}/blob/main/LICENSE"),
             Self::Notice => format!("{REPOSITORY}/blob/main/docs/legal/NOTICE.md"),
-            Self::Privacy => format!("{REPOSITORY}/blob/main/docs/legal/PRIVACY.md"),
+            Self::Privacy => "https://isctcomp.app/privacy/".into(),
             Self::Data => "https://github.com/isct-companion/Isct-Data".into(),
             Self::Sponsor => "https://isctcomp.app/sponsor/".into(),
         }

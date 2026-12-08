@@ -54,9 +54,14 @@ complete release. The published version is marked Latest. Release notes record t
 
 Publication requires a signed update bundle from every platform
 (`ISCT_UPDATER_PUBLIC_KEY`, `TAURI_SIGNING_PRIVATE_KEY`). The three produce
-`latest.json`, the one file the desktop app reads to learn of a release and the
+`latest.json`, the manifest the desktop app reads to learn of a release and the
 native updater reads to install it; a release without it would reach no one, so
-the publish job fails instead.
+the publish job fails instead. The API Worker's hourly reconcile copies the
+latest release's manifest to `https://api.isctcomp.app/version/desktop`, which
+the app reads, so a release reaches desktop clients within the hour. Builds up
+to 1.4.2 read the attached file directly. The update prompt's notes come from
+`https://api.isctcomp.app/release-notes/X.Y.Z.md`, which copies
+`docs/releases/X.Y.Z.md` from the release's tag.
 
 Mac signing and notarization are controlled by `sign_macos` or
 `MACOS_SIGNING_ENABLED`; Windows signing by `sign_windows` or
