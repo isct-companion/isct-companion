@@ -255,7 +255,9 @@ fn the_deadline_and_a_stop_settle_while_recognition_blocks() {
         let (done, outcome) = mpsc::channel();
         {
             let (driver, id) = (driver.clone(), id.clone());
-            std::thread::spawn(move || done.send(driver.process(&id, |_| true)));
+            std::thread::spawn(move || {
+                let _ = done.send(driver.process(&id, |_| true));
+            });
         }
         let full = picture();
         let tracked = driver.track(&id, 1, full.planes(), 0.).unwrap();
