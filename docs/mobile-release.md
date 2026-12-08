@@ -115,14 +115,24 @@ Core checks for a newer version on every launch and every 12 hours after that
 (`app_updates`). Each platform reads its own listing, written once by one
 writer:
 
-- Android reads `android.json` on the latest GitHub release. The Android
-  release workflow attaches it after the signed APK it names, so a release
-  whose APK is still building offers nothing.
+- Android reads `https://api.isctcomp.app/version/android` (`{version, url}`,
+  the url under this repository's release downloads). After the signed APK
+  is attached, the Android release workflow attaches `android.json` and
+  writes the same listing to the `APP_VERSIONS` KV namespace (key
+  `android`) through the Cloudflare KV API, so a release whose APK is still
+  building offers nothing. The step needs the repository variable
+  `CLOUDFLARE_ACCOUNT_ID` and the secret `CF_APP_VERSIONS_KV_TOKEN` (a token
+  with Workers KV Storage edit on that namespace's account) and fails when
+  either is missing. The Worker reconciles the listing hourly, so a lost
+  push is recovered without rerunning the release.
 - iPhone and iPad read `https://api.isctcomp.app/version/ios`. App Store
   Connect sends version state changes to
   `https://api.isctcomp.app/app-store/webhook`. The API Worker stores the
   version Apple reports ready for distribution. Configure its secrets on the
   `isct-companion-api` Worker. The update offer opens the App Store.
+- A listing the app cannot read, a missing one (404) included, is never
+  taken for "up to date": Core keeps the last answer, retries with the
+  shared backoff, and a check the person starts says it failed.
 
 On Android 今日 offers the newer version. 「アップデート」 downloads it
 with the system's download manager and opens the system installer, where the

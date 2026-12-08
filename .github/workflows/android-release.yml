@@ -147,6 +147,7 @@ jobs:
           name: android-r8-mapping-${{ needs.apk.outputs.version }}
           path: ${{ runner.temp }}/mapping
       - name: Attach to the GitHub release
+        id: attach
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -169,4 +170,30 @@ jobs:
               --arg url "https://github.com/$GH_REPO/releases/download/$RELEASE_TAG/$(basename "${assets[0]}")" \
               '{version: $version, url: $url}' > "$listing"
             bash scripts/release/attach-mobile-assets.sh "$RELEASE_TAG" "$listing"
+            echo "listing=$listing" >> "$GITHUB_OUTPUT"
           fi
+      # The app reads the listing from api.isctcomp.app/version/android. This
+      # push makes it timely; the Worker's hourly reconcile recovers a push
+      # that fails or is lost.
+      - name: Publish the listing to the API Worker
+        if: needs.apk.outputs.signed == 'true'
+        env:
+          CF_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CF_APP_VERSIONS_KV_TOKEN }}
+          KV_NAMESPACE: 4092ec1056b54c7192c30db89ac3fde1
+          LISTING: ${{ steps.attach.outputs.listing }}
+        run: |
+          if [[ -z "$CF_TOKEN" ]]; then
+            echo "::error::Secret CF_APP_VERSIONS_KV_TOKEN is missing: the APK is attached but api.isctcomp.app/version/android was not updated."
+            exit 1
+          fi
+          if [[ -z "$CF_ACCOUNT_ID" ]]; then
+            echo "::error::Repository variable CLOUDFLARE_ACCOUNT_ID is missing: the APK is attached but api.isctcomp.app/version/android was not updated."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --retry 3 \
+            -X PUT \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary "@$LISTING" \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE/values/android"
