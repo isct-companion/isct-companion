@@ -1005,9 +1005,9 @@ impl CloudSync {
                 Err(error) => {
                     delivery.status = DeliveryStatus::Pending;
                     delivery.error = Some(error.to_string());
-                    let exponent = delivery.attempts.clamp(1, 4) - 1;
-                    delivery.retry_at =
-                        crate::clock::now().timestamp() + (30_i64 * 2_i64.pow(exponent)).min(300);
+                    let delay =
+                        crate::backoff::delay(30, 2, 240, delivery.attempts.saturating_sub(1));
+                    delivery.retry_at = crate::clock::now().timestamp() + delay;
                 }
             }
             let provider_state = journal

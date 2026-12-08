@@ -16,6 +16,7 @@ pub mod about;
 pub mod agent;
 pub mod announcements;
 pub mod app_updates;
+mod backoff;
 pub mod backup;
 #[cfg(feature = "campus-map")]
 pub mod campus_map;

@@ -2,6 +2,7 @@ import { Clock, Route, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t, type MessageKey } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
+import { useClock, wallNow } from "../../platform/use-clock";
 import type { VpnStatus } from "../../platform/desktop-bridge";
 import { InfoTip, Switch, UiButton } from "../../components/ui";
 import { VpnPublishers } from "./VpnPublishers";
@@ -72,14 +73,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
   const [vpn, setVpn] = useState<VpnStatus>();
   const [vpnBusy, setVpnBusy] = useState(false);
   const vpnConnected = vpn?.state === "connected";
-  const [now, setNow] = useState(() => Date.now());
-
-  // The countdown moves by the minute while the tunnel is up.
-  useEffect(() => {
-    if (!vpnConnected || !vpn?.expiresAt) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, [vpnConnected, vpn?.expiresAt]);
+  useClock(vpnConnected && Boolean(vpn?.expiresAt));
 
   useEffect(() => {
     let current = true;
@@ -87,11 +81,7 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
       ?.vpnStatus?.()
       .catch(() => undefined)
       .then((next) => current && setVpn(next));
-    // The minute check reports a tunnel that ended while the page is open.
-    const stop = desktopBridge?.onVpnStatus?.((next) => {
-      setNow(Date.now());
-      setVpn(next);
-    });
+    const stop = desktopBridge?.onVpnStatus?.(setVpn);
     return () => {
       current = false;
       stop?.();
@@ -173,7 +163,6 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
         return;
       setVpn({ state: "connecting" });
       const outcome = await desktopBridge.vpnConnect();
-      setNow(Date.now());
       setVpn(outcome);
       if (outcome.error) notify(vpnErrorText(outcome));
     } catch (error) {
@@ -238,7 +227,9 @@ export function CampusVpn({ notify }: { notify: (message: string) => void }) {
 
   const unavailable = vpn?.state === "unavailable";
   const state = vpnState(vpn, vpnBusy);
-  const remaining = vpnConnected ? vpnRemaining(vpn.expiresAt, now) : undefined;
+  const remaining = vpnConnected
+    ? vpnRemaining(vpn.expiresAt, wallNow())
+    : undefined;
   const helperNeeded =
     vpn?.error === "helper_needs_approval" ||
     (!!vpn?.error && HELPER_INSTALL_FIXES.has(vpn.error));

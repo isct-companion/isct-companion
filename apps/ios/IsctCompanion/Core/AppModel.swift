@@ -56,14 +56,16 @@ final class AppModel {
         }
     )
     /// A newer release on the App Store, shown in Settings.
-    private(set) var availableUpdate: AppRelease?
+    private var update: AppUpdate?
+    var availableUpdate: AppRelease? { update?.release }
     /// A release a check of its own found, offered once over the page.
     var updateOffer: AppRelease?
     /// The ScienceTokyoExam account and its upload: an `Account` answer, then
     /// Core's `exam-account` events.
     private(set) var examAccount: ExamAccount?
     /// A check the person started found nothing newer.
-    private(set) var upToDate = false
+    var upToDate: Bool { update?.upToDate == true }
+    var updateCheckFailed: Bool { update?.checkFailed == true }
     private(set) var checkingUpdate = false
 
     let browser = SchoolBrowserHost()
@@ -72,7 +74,6 @@ final class AppModel {
     private let dashboardReads = ScheduleReads()
     let timetableWeeks = TimetableWeeks()
     @ObservationIgnored private var pendingSessionMark: Task<Void, Never>?
-    private var boundaryTask: Task<Void, Never>?
     /// Core's digests of the dashboard's views as shown, by query.
     @ObservationIgnored private var dashboardHashes: [String] = []
     /// What the share extension last received (`SharedInbox.writeChoices`).
@@ -190,9 +191,7 @@ final class AppModel {
             if let directive = try? session.wakeDirective() { apply(directive) }
             if foreground && !inFront { _ = try? session.resume() }
             if !foreground && inFront { _ = try? session.suspend() }
-            // The launch's first `.active` came before the session opened,
-            // so its update check never ran.
-            if foreground { Task { await checkForUpdate(launch: true) } }
+            session.startAppUpdates()
         } catch {
             status = .failed(Self.describe(error))
         }
@@ -221,7 +220,6 @@ final class AppModel {
             syncHint(.foreground)
             armDeadline()
             scheduleRefresh(force: true)
-            Task { await checkForUpdate() }
         case .background:
             deadlineTask?.cancel()
             deadlineTask = nil
@@ -251,11 +249,16 @@ final class AppModel {
     private func armDeadline() {
         deadlineTask?.cancel()
         deadlineTask = nil
-        guard let session, let directive, let raw = directive.at, let at = Self.date(raw) else { return }
+        guard let session, let directive, let at = directive.at else { return }
         let revision = directive.revision
         deadlineTask = Task {
-            let wait = AppClock.until(at)
-            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            do {
+                while !Task.isCancelled {
+                    let wait = try wakeDelayMs(at: at)
+                    if wait == 0 { break }
+                    try await Task.sleep(for: .milliseconds(wait))
+                }
+            } catch { return }
             guard !Task.isCancelled else { return }
             _ = try? session.deadlineReached(revision: revision)
         }
@@ -280,7 +283,8 @@ final class AppModel {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundMaintenance)
         }
         for request in requests {
-            let earliest = Self.date(request.earliest).map(AppClock.system) ?? Date()
+            guard let delay = try? wakeDelayMs(at: request.earliest) else { continue }
+            let earliest = Date(timeIntervalSinceNow: Double(delay) / 1000)
             switch request.work {
             case .network:
                 let task = BGAppRefreshTaskRequest(identifier: Self.backgroundRefresh)
@@ -332,7 +336,7 @@ final class AppModel {
     }
 
     private func watchNetwork() {
-        network.pathUpdateHandler = { [weak self] path in
+        network.observeChanges { [weak self] path in
             let state: SyncNetwork =
                 path.status != .satisfied ? .offline
                 : path.usesInterfaceType(.wifi) ? .wifi
@@ -343,7 +347,6 @@ final class AppModel {
                 self.syncHint(.network(network: state))
             }
         }
-        network.start(queue: .global(qos: .utility))
     }
 
     /// Low Power Mode, which Core's planner reads as a reason to hold
@@ -389,6 +392,8 @@ final class AppModel {
                         if let next = try? decodeWakeDirective(payload: event.payload) { apply(next) }
                     case "exam-account":
                         if let account = try? decodeExamAccount(payload: event.payload) { examAccount = account }
+                    case "app-update":
+                        if let update = try? decodeAppUpdate(payload: event.payload) { apply(update) }
                     case "school-web-page", "school-web-notice":
                         web.receive(event.name, payload: event.payload)
                     // No screen here lists finder results; the catalog
@@ -404,6 +409,7 @@ final class AppModel {
                     try? session?.refreshWidgets()
                     scheduleRefresh(force: true)
                     if let next = try? session?.wakeDirective() { apply(next) }
+                    if let update = try? session?.appUpdate() { apply(update) }
                     web.refreshPages()
                     await refreshAccounts()
                     await refreshSyncSnapshot()
@@ -485,20 +491,11 @@ final class AppModel {
             currentTerm = newOverview.currentTerm
             allTerms = newOverview.allTerms
         }
-        scheduleBoundary()
     }
 
-    /// Re-query when Core says the phase or hero changes next.
-    private func scheduleBoundary() {
-        boundaryTask?.cancel()
-        guard let raw = today?.nextBoundary, let at = Self.date(raw) else { return }
-        let delay = max(0, AppClock.until(at))
-        boundaryTask = Task {
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            dashboardReads.invalidate()
-            await scheduleRefresh()?.value
-        }
+    func todayBoundaryReached() async {
+        dashboardReads.invalidate()
+        await scheduleRefresh()?.value
     }
 
     func refreshAccounts() async {
@@ -776,43 +773,29 @@ final class AppModel {
         syncHint(.refresh(scope: .everything))
     }
 
-    /// Asks Core for a newer App Store release when a check is due (the
-    /// device's `appUpdateChecks`), or now (`manual`). Core decides whether a
-    /// check of its own offers the release over the page; either way it shows
-    /// in Settings › About with the App Store beside it. When the last check
-    /// ran is this device's wake bookkeeping, as on the desktop.
-    /// A launch always looks: each foregrounding within 12 hours of the last
-    /// check does not, but a cold start is rare enough on a phone that a
-    /// release dismissed earlier is offered again.
-    func checkForUpdate(manual: Bool = false, launch: Bool = false) async {
+    func checkForUpdate() async {
         guard let session, !checkingUpdate else { return }
         checkingUpdate = true
         defer { checkingUpdate = false }
-        let defaults = UserDefaults.standard
-        let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
-        guard
-            case let .appUpdate(checked, release, prompt) = try? await session.checkAppUpdate(
-                running: running, lastChecked: launch ? nil : defaults.string(forKey: Self.lastUpdateCheck), manual: manual
-            ).value(),
-            checked
-        else { return }
-        defaults.set(AppClock.now.formatted(.iso8601), forKey: Self.lastUpdateCheck)
-        availableUpdate = release
-        upToDate = manual && release == nil
-        updateOffer = prompt ? release : nil
+        _ = try? await session.checkAppUpdate().value()
     }
 
-    /// This device stops offering `version`; Core skips it in later checks.
+    private func apply(_ update: AppUpdate) {
+        self.update = update
+        updateOffer = update.prompt ? update.release : nil
+    }
+
+    /// "Later": Core stops offering `version` until the next launch.
     func closeUpdate(_ version: String) {
         if updateOffer?.version == version { updateOffer = nil }
+        try? session?.setAppUpdateAside(version: version)
     }
 
     func skipUpdate(_ version: String) async {
-        closeUpdate(version)
+        if updateOffer?.version == version { updateOffer = nil }
         await setPreference(.skippedAppVersion(version: version))
     }
 
-    private static let lastUpdateCheck = "lastAppUpdateCheck"
 
     /// Changes settings the screens show (`WorkspaceIntent.setPreferences`);
     /// each names only its own field, so writes need no ordering.

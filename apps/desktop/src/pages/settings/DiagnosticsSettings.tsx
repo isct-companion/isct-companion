@@ -24,38 +24,21 @@ export function DiagnosticsSettings({
   const [follow, setFollow] = useState(true);
   const viewport = useRef<HTMLDivElement>(null);
   const automaticScroll = useRef(false);
-  useEffect(() => {
-    if (!desktopBridge?.applicationLogs) return;
-    let disposed = false;
-    let pending = false;
-    let cursor: number | undefined;
-    const read = async () => {
-      if (pending) return;
-      pending = true;
-      try {
-        const snapshot = await desktopBridge!.applicationLogs!(cursor);
-        if (disposed) return;
-        cursor = snapshot.cursor;
-        setError(false);
-        if (snapshot.entries.length || snapshot.dropped)
+  useEffect(
+    () =>
+      desktopBridge?.watchApplicationLogs?.(
+        (snapshot) => {
+          setError(false);
           setLogs((current) =>
             [...(snapshot.dropped ? [] : current), ...snapshot.entries].slice(
               -LOG_LIMIT,
             ),
           );
-      } catch {
-        if (!disposed) setError(true);
-      } finally {
-        pending = false;
-      }
-    };
-    void read();
-    const timer = window.setInterval(() => void read(), 1000);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
-    };
-  }, []);
+        },
+        () => setError(true),
+      ),
+    [],
+  );
   const rows = useVirtualizer({
     count: logs.length,
     getScrollElement: () => viewport.current,

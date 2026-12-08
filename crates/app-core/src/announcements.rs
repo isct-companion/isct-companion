@@ -23,7 +23,8 @@ use std::sync::OnceLock;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-/// The apps' run-time API, which serves the announcements. Builds up to
+/// The apps' run-time API, which serves the announcements and the iOS
+/// version (`app_updates`). Builds up to
 /// 1.4.2 read format 1 from GitHub's raw copy in Isct-Data instead, which ops
 /// keeps writing while they are in use.
 #[cfg(any(test, feature = "demo"))]

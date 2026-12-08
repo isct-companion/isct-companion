@@ -1,6 +1,6 @@
 package app.isctcompanion.features.timetable
 
-import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.shared.rememberMinute
 import app.isctcompanion.design.Skeleton
 import app.isctcompanion.design.Loading
 import app.isctcompanion.design.Motion
@@ -500,7 +500,7 @@ private fun RowRules(axis: TimetableAxis, rowHeight: Dp) {
 /** The current time across today's column, moving with the clock. */
 @Composable
 private fun NowLine(axis: TimetableAxis, rowHeight: Dp) {
-    val now = rememberNow(30)
+    val now = rememberMinute()
     val offset = axis.now(now) ?: return
     val danger = Theme.colors.danger
     Canvas(Modifier.fillMaxSize()) {

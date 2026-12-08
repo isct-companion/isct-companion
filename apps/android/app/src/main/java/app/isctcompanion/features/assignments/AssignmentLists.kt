@@ -61,7 +61,7 @@ import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
-import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.shared.rememberMinute
 import java.time.Instant
 import kotlinx.coroutines.launch
 
@@ -235,7 +235,7 @@ private fun SwipeAction(fill: Color, label: String, icon: ImageVector, alignment
 fun AssignmentListScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val now = rememberNow(60)
+    val now = rememberMinute()
     LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
     TabPage(
         t("widget.assignments"),

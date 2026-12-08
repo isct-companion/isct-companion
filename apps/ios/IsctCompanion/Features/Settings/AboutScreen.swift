@@ -130,10 +130,11 @@ struct AboutScreen: View {
             }
         } else {
             Button {
-                Task { await model.checkForUpdate(manual: true) }
+                Task { await model.checkForUpdate() }
             } label: {
                 Label {
-                    Text(model.upToDate ? t("appUpdate.upToDate") : t("settings.about.checkForUpdates"))
+                    Text(model.updateCheckFailed ? t("settings.about.updateCheckFailed")
+                        : model.upToDate ? t("appUpdate.upToDate") : t("settings.about.checkForUpdates"))
                         .foregroundStyle(Theme.ink)
                 } icon: {
                     SettingsIcon(symbol: "arrow.down.app", tint: Theme.muted)

@@ -102,9 +102,12 @@ as modules migrate; enable `clippy::unwrap_used`, `expect_used` and `panic`
 denies for the completed core/FFI boundary. Release profiles use unwind, which
 alone is not crash recovery.
 
-Shells provide lifecycle facts and one timer for Core's `WakeDirective`;
-core decides what is due and when (`approach/core-deadline-plan`), and no
-service keeps a clock of its own.
+Core schedules background duties, including business retries and recovery,
+through `PlanEngine`. Each shell reports lifecycle facts and arms one timer
+for Core's `WakeDirective` (`approach/core-deadline-plan`). Views own their
+display clocks and debounce. A view can wait locally until the next change
+time supplied by Core. Query libraries and native I/O own the waits and
+cancellation specific to their operations.
 Bounded task waits require explicit ownership and shutdown semantics. Expose
 coarse services through FFI, with correlated callbacks and snapshot recovery.
 

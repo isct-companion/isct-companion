@@ -1,9 +1,4 @@
-import type {
-  RunView,
-  SyncHeld,
-  SyncNetwork,
-  SyncSnapshot,
-} from "../generated/persistence";
+import type { RunView, SyncHeld, SyncSnapshot } from "../generated/persistence";
 
 export const EMPTY_SYNC: SyncSnapshot = {
   generation: 0,
@@ -21,28 +16,6 @@ export const isSyncSnapshot = (value: unknown): value is SyncSnapshot =>
   Array.isArray((value as SyncSnapshot).runs) &&
   Array.isArray((value as SyncSnapshot).sources) &&
   Array.isArray((value as SyncSnapshot).references);
-
-/** The link the webview can see. Unknown links stay `unknown`; Core treats
- * them by its own policy. */
-export function networkHint(): SyncNetwork {
-  if (typeof navigator === "undefined") return "unknown";
-  if (!navigator.onLine) return "offline";
-  const connection = (
-    navigator as Navigator & {
-      connection?: { type?: string; saveData?: boolean; metered?: boolean };
-    }
-  ).connection;
-  if (!connection) return "unknown";
-  if (
-    connection.type === "cellular" ||
-    connection.saveData === true ||
-    connection.metered === true
-  )
-    return "cellular";
-  if (connection.type === "wifi" || connection.type === "ethernet")
-    return "wifi";
-  return "unknown";
-}
 
 const working = (run: RunView) => !run.held && !run.failure;
 /** What the one-line progress in the workstation footer shows. */

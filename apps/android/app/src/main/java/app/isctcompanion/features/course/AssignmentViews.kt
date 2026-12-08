@@ -49,8 +49,6 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AssignmentDetail
 import app.isctcompanion.core.DeadlineState
 import app.isctcompanion.design.AssignmentDeadlineTag
-import java.time.Duration
-import kotlinx.coroutines.delay
 import app.isctcompanion.core.HandInAvailability
 import app.isctcompanion.core.AssignmentState as CoreAssignmentState
 import app.isctcompanion.core.LessonItemKind
@@ -58,6 +56,7 @@ import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
+import app.isctcompanion.shared.LaunchedAt
 import app.isctcompanion.design.HtmlText
 import app.isctcompanion.design.MaterialButton
 import app.isctcompanion.design.ActionButton
@@ -67,7 +66,6 @@ import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Tag
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import java.time.Instant
 
 /** An assignment pushed from 今日 or 課題: what the course page shows when it
  * opens one in place, as a page of its own. */
@@ -83,12 +81,7 @@ fun AssignmentScreen(assignmentId: String) {
         answered = true
     }
     val deadline = assignment?.deadline
-    LaunchedEffect(assignmentId, deadline?.at) {
-        if (deadline == null || deadline.state != DeadlineState.REMAINING) return@LaunchedEffect
-        val due = Format.date(deadline.at) ?: return@LaunchedEffect
-        do {
-            delay(maxOf(1L, Duration.between(Instant.now(), due).toMillis()))
-        } while (Instant.now().isBefore(due))
+    LaunchedAt(deadline?.takeIf { it.state == DeadlineState.REMAINING }?.at) {
         model.assignmentDetail(assignmentId)?.let { assignment = it }
     }
     TabPage(

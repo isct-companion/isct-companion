@@ -162,15 +162,6 @@ pub(crate) fn stop_matrix_camera(
     }
     Ok(())
 }
-#[tauri::command]
-pub(crate) fn poll_matrix_camera(
-    webview: tauri::Webview,
-    scan: State<'_, MatrixScan>,
-    session_id: String,
-) -> Result<MatrixCameraSnapshot, MatrixScanError> {
-    crate::require_local_main(&webview).map_err(backend)?;
-    scan.0.poll(&session_id)
-}
 /// The fast loop: one frame's 960 px luma and R-G planes.
 #[tauri::command]
 pub(crate) async fn track_matrix_camera_frame(

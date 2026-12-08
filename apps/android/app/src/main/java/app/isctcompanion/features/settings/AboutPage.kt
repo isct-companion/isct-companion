@@ -291,11 +291,12 @@ private fun UpdateRows() {
     val release = updater.available
     val title = when {
         release != null -> t("appUpdate.prompt.available", "version" to release.version)
+        updater.checkFailed -> t("settings.about.updateCheckFailed")
         updater.upToDate -> t("appUpdate.upToDate")
         else -> t("settings.about.checkForUpdates")
     }
     ActionRow(title, Icons.Rounded.SystemUpdate, enabled = !updater.checking && !updater.downloading) {
-        if (release != null) updater.install() else scope.launch { model.checkForUpdate(manual = true) }
+        if (release != null) updater.install() else scope.launch { model.checkForUpdate() }
     }
     RowDivider(inset = ICON_ROW_INSET)
     SwitchRow(t("appUpdate.checkAutomatically"), model.preferences?.appUpdateChecks ?: true) { on ->

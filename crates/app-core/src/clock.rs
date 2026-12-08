@@ -39,3 +39,8 @@ pub fn offset() -> TimeDelta {
     static OFFSET: OnceLock<TimeDelta> = OnceLock::new();
     *OFFSET.get_or_init(|| crate::demo::scene_start() - Utc::now())
 }
+
+/// The remaining system wait for a deadline on Core's clock.
+pub fn until(at: chrono::DateTime<chrono::Utc>) -> std::time::Duration {
+    (at - now()).to_std().unwrap_or_default()
+}
