@@ -1,12 +1,16 @@
 use app_core::plan::Network;
 
 unsafe extern "C" {
-    fn isct_watch_system_events(power: extern "C" fn(bool), path: extern "C" fn(bool, bool));
+    fn isct_watch_system_events(
+        power: extern "C" fn(bool),
+        path: extern "C" fn(bool, bool),
+        clock: extern "C" fn(),
+    );
 }
 
 pub(super) fn watch() {
-    // SAFETY: both callbacks have process lifetime and match the Swift bridge.
-    unsafe { isct_watch_system_events(super::power_changed, path_changed) }
+    // SAFETY: the callbacks have process lifetime and match the Swift bridge.
+    unsafe { isct_watch_system_events(super::power_changed, path_changed, super::clock_changed) }
 }
 
 extern "C" fn path_changed(online: bool, expensive: bool) {

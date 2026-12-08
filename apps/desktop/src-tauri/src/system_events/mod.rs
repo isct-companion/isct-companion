@@ -31,6 +31,13 @@ extern "C" fn power_changed(asleep: bool) {
     }
 }
 
+/// The system clock was set or synced. The timer sleeps on the monotonic
+/// clock, so it reads the wall-clock deadline again, as after a wake.
+extern "C" fn clock_changed() {
+    let Some(app) = APP.get() else { return };
+    app.state::<core_ports::DesktopRuntime>().rearm();
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn online() -> bool {
     LAST.lock()

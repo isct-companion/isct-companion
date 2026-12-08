@@ -107,7 +107,7 @@ tauri-winrt-notification = "0.8.1"
 windows-version = "0.1"
 # CF_HDROP and the share UI for a course file (file_share_windows.rs), and
 # the campus VPN service check and UAC install (vpn_windows.rs), and suspend,
-# resume and network interface changes (system_events/windows.rs); the
+# resume, network interface and clock changes (system_events/windows.rs); the
 # version tauri and wry already use.
 windows = { version = "0.62", features = [
     "ApplicationModel_DataTransfer",
@@ -123,6 +123,7 @@ windows = { version = "0.62", features = [
     "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Pipes",
