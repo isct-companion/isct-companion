@@ -224,7 +224,10 @@ async fn update_checks_offer_a_version_once_per_run() {
     let store = store("shared-update");
     let checks = Arc::new(UpdateChecks::new(store.clone(), Some(events.clone())));
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    checks.use_fixture(format!("http://{}/latest.json", server.local_addr().unwrap()));
+    checks.use_fixture(format!(
+        "http://{}/latest.json",
+        server.local_addr().unwrap()
+    ));
     // Nothing runs before a shell says which version it is.
     assert_eq!(checks.next_due(), None);
     checks.start("1.0.0".into());

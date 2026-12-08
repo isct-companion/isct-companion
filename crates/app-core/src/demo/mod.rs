@@ -88,13 +88,12 @@ pub(crate) fn scene() -> Result<&'static Scene, String> {
         .map_err(Clone::clone)
 }
 
-/// Hosts the demo's HTTP clients may resolve: public Isct-Data, the apps'
-/// API (announcements, iOS version), and GitHub's raw files, where release
-/// notes are read.
-const PUBLIC_HOSTS: [&str; 3] = [
+/// Hosts the demo's HTTP clients may resolve: public Isct-Data and the
+/// announcements. The demo never checks for updates, so it reads no release
+/// listing or notes.
+const PUBLIC_HOSTS: [&str; 2] = [
     crate::net::Host::IsctData.name(),
     crate::announcements::HOST,
-    "raw.githubusercontent.com",
 ];
 
 /// Every client `crate::net::client_builder` makes in a demo build gets a
