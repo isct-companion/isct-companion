@@ -77,7 +77,7 @@ struct AboutScreen: View {
                 Section {
                     link(.website, t("about.website"), icon: "globe")
                     link(.source, t("about.source"), icon: "chevron.left.forwardslash.chevron.right")
-                    if let feedback = URL(string: feedbackFormUrl(version: AppBuild.version, device: AppBuild.device)) {
+                    if let feedback = URL(string: feedbackFormUrl(version: AppBuild.version, device: AppBuild.device, language: Localizer.shared.language)) {
                         Link(destination: feedback) {
                             Label { Text(t("about.feedback")) } icon: {
                                 SettingsIcon(symbol: "bubble.left.and.text.bubble.right", tint: Theme.muted)

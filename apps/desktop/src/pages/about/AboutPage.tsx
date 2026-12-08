@@ -17,7 +17,7 @@ import { lastInstallText } from "../../lib/app-update-text";
 import { useAppUpdate } from "../../store/app-update";
 import { workspaceStore } from "../../store/workspace";
 import type { Workspace } from "../../lib/model";
-import { t, type MessageKey } from "../../i18n";
+import i18n, { t, type MessageKey } from "../../i18n";
 import { IconToy } from "./IconToy";
 import {
   ABOUT_SHEETS,
@@ -247,7 +247,7 @@ export function About({
                 id="feedback"
                 label={t("about.feedback")}
                 icon={MessageSquareText}
-                onClick={() => void desktopBridge?.openFeedbackForm()}
+                onClick={() => void desktopBridge?.openFeedbackForm(i18n.language)}
               />
               <LinkChip
                 id="sponsor"
