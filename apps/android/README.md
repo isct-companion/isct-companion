@@ -72,7 +72,9 @@ UniFFI checks signatures when the library loads.
   system's print notification, with its retry. iOS has no print service an
   app can provide.
 - The campus map draws with MapLibre over OpenFreeMap's base map rather than
-  MapKit over Apple's; footprints sit under the base map's labels and the
+  MapKit over Apple's, asking for it through `api.isctcomp.app/basemap/`, which
+  redirects to the provider; when it cannot be read the map keeps a plain
+  background and Core's scene; footprints sit under the base map's labels and the
   floor above them, as on iOS. MapLibre paints the marks into its one
   surface, so `FloorMapView.kt` lays an unpainted box over each mark in view
   for TalkBack: it reads the mark's name and picks a room or an entrance as
