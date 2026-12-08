@@ -210,7 +210,9 @@ impl EventSink for RecordedEvents {
 
 /// Every launch checks at once and again 12 hours after an answer. A version
 /// the person set aside is not offered again by later checks in the same run,
-/// and a check they start while one is reading shares its single answer.
+/// and a check they start while one is reading shares its single answer. A
+/// listing that is missing or unreachable is never "up to date": the last
+/// answer stands, the person hears the check failed, and it is retried.
 #[cfg(all(
     debug_assertions,
     not(any(feature = "demo", target_os = "ios", target_os = "android"))
@@ -261,6 +263,8 @@ async fn update_checks_offer_a_version_once_per_run() {
         }
     };
     const NEWER: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\nConnection: close\r\n\r\n{\"version\":\"1.1.0\"}";
+    const CURRENT: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\nConnection: close\r\n\r\n{\"version\":\"1.0.0\"}";
+    // Android's listing appears only once the signed APK is attached.
     const NONE: &str = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     let published = || events.0.lock().unwrap().len();
 
@@ -288,18 +292,34 @@ async fn update_checks_offer_a_version_once_per_run() {
         ]
     );
 
-    // The person's check joins the automatic one: one read, one answer.
-    let (automatic, manual, ()) =
-        tokio::join!(biased; checks.check(false), checks.check(true), serve(NONE));
-    automatic.unwrap();
-    manual.unwrap();
-    assert!(checks.current().unwrap().up_to_date);
+    // A missing listing keeps the release found before, tells the person
+    // their check failed, and is retried after the backoff, not in 12 hours.
+    let before = crate::clock::now();
+    let (missing, ()) = tokio::join!(checks.check(true), serve(NONE));
+    assert!(missing.is_err());
+    let failed = checks.current().unwrap();
+    assert_eq!(failed.release, offered.release);
+    assert!(failed.check_failed && !failed.up_to_date);
+    assert!(checks.next_due().unwrap() <= crate::clock::now() + chrono::Duration::minutes(5));
+    assert!(checks.next_due().unwrap() >= before + chrono::Duration::minutes(5));
     assert_eq!(published(), 4);
 
-    // A failed read is retried after the shared backoff's first step.
+    // The person's check joins the automatic one: one read, one answer.
+    let (automatic, manual, ()) =
+        tokio::join!(biased; checks.check(false), checks.check(true), serve(CURRENT));
+    automatic.unwrap();
+    manual.unwrap();
+    let current = checks.current().unwrap();
+    assert!(current.up_to_date && !current.check_failed);
+    assert_eq!(published(), 5);
+
+    // A failed automatic read is retried after the shared backoff's first
+    // step, and the answer before it stands without a new event.
     drop(server);
     let before = crate::clock::now();
     assert!(checks.check(false).await.is_err());
+    assert!(checks.current().unwrap().up_to_date);
+    assert_eq!(published(), 5);
     let retry = checks.next_due().unwrap();
     assert!((before + chrono::Duration::minutes(5)
         ..=crate::clock::now() + chrono::Duration::minutes(5))

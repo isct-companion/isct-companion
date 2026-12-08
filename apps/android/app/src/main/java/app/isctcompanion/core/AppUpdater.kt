@@ -22,6 +22,7 @@ class AppUpdater(private val context: Context) {
     var offer: AppRelease? by mutableStateOf(null)
         private set
     val upToDate: Boolean get() = update?.upToDate == true
+    val checkFailed: Boolean get() = update?.checkFailed == true
     var checking: Boolean by mutableStateOf(false)
         private set
     var downloading: Boolean by mutableStateOf(false)
@@ -37,7 +38,7 @@ class AppUpdater(private val context: Context) {
         try {
             session.checkAppUpdate().value()
         } catch (_: SdkException) {
-            // The check produced no new release information.
+            // Core reports a failed check in `checkFailed`.
         } finally {
             checking = false
         }

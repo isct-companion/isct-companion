@@ -33,10 +33,10 @@ const DOWNLOADS: &str = "https://github.com/isct-companion/isct-companion/releas
 pub const DESKTOP_LISTING: &str =
     "https://github.com/isct-companion/isct-companion/releases/latest/download/latest.json";
 
-/// Written by the Android release once its APK is attached.
+/// The API Worker serves the version the Android release workflow writes
+/// once its signed APK is attached; the APK itself stays on GitHub.
 #[cfg(all(not(feature = "demo"), target_os = "android"))]
-const ANDROID_LISTING: &str =
-    "https://github.com/isct-companion/isct-companion/releases/latest/download/android.json";
+const ANDROID_LISTING: &str = "https://api.isctcomp.app/version/android";
 
 /// The API Worker serves the version App Store Connect reports ready for
 /// distribution. iPhone and iPad share it.
@@ -81,6 +81,8 @@ struct Checks {
     off: bool,
     /// The person asked and the running version was current.
     up_to_date: bool,
+    /// The person asked and the listing could not be read.
+    check_failed: bool,
     /// The version the person saw and set aside; not offered again this run.
     set_aside: Option<String>,
     /// The person asked while a check was already reading.
@@ -96,6 +98,7 @@ impl Checks {
         let release = self.release.clone();
         AppUpdate {
             up_to_date: self.up_to_date && release.is_none(),
+            check_failed: self.check_failed,
             prompt: release.as_ref().is_some_and(|release| {
                 self.set_aside.as_deref() != Some(&release.version)
                     && prompts(workspace, &release.version)
@@ -186,7 +189,9 @@ impl UpdateChecks {
     }
 
     /// Concurrent checks share one read. A check the person started shows its
-    /// answer where they asked, so it never opens the prompt.
+    /// answer where they asked, so it never opens the prompt. A listing that
+    /// cannot be read, missing included, is never taken for "up to date": the
+    /// last result stands and the next check follows the shared backoff.
     pub(crate) async fn check(&self, manual: bool) -> Result<(), AppUpdateError> {
         let (running, source, seen) = {
             let mut state = self.state();
@@ -204,31 +209,41 @@ impl UpdateChecks {
         }
         let found = fetch(&running, source).await;
         let now = crate::clock::now();
-        {
+        let failure = {
             let mut state = self.state();
             let asked = std::mem::take(&mut state.asked);
             match found {
                 Ok(release) => {
                     state.release = release;
+                    state.up_to_date = false;
+                    state.check_failed = false;
                     state.checked_at = Some(now);
                     state.failures = 0;
                     state.retry_at = None;
-                    state.up_to_date = false;
                     state.answered += 1;
                     if asked {
                         state.show_where_asked();
                     }
+                    None
                 }
                 Err(error) => {
-                    if !manual {
-                        state.failures += 1;
-                        state.retry_at = Some(now + crate::sync_state::backoff(state.failures));
+                    state.failures += 1;
+                    state.retry_at = Some(now + crate::sync_state::backoff(state.failures));
+                    // The person hears their check failed; an automatic
+                    // failure leaves the last answer as it was.
+                    if asked {
+                        state.up_to_date = false;
+                        state.check_failed = true;
                     }
-                    return Err(error);
+                    Some(error)
                 }
             }
+        };
+        // A failed automatic read changes nothing the shells show.
+        if failure.is_none() || self.current()? != self.state().published {
+            self.publish()?;
         }
-        Ok(self.publish()?)
+        failure.map_or(Ok(()), Err)
     }
 }
 
@@ -304,9 +319,7 @@ async fn fetch(
         _source.as_deref().unwrap_or(DESKTOP_LISTING),
         desktop_release,
     );
-    let Some(listing) = read_json(url).await? else {
-        return Ok(None);
-    };
+    let listing = read_json(url).await?;
     let Some(mut release) = select(&listing, running)? else {
         return Ok(None);
     };
@@ -314,12 +327,14 @@ async fn fetch(
     Ok(Some(release))
 }
 
-/// The listed version when it is newer than `running`.
+/// The listed version when it is newer than `running`. A listing without
+/// a version was not read, so it cannot say the running one is current.
 #[cfg(any(test, not(feature = "demo")))]
 fn listed<'a>(listing: &'a Value, running: &str) -> Result<Option<&'a str>, AppUpdateError> {
-    let Some(version) = listing.get("version").and_then(Value::as_str) else {
-        return Ok(None);
-    };
+    let version = listing
+        .get("version")
+        .and_then(Value::as_str)
+        .ok_or_else(|| AppUpdateError::Network("The listing names no version.".into()))?;
     Ok(newer_release(running, version)?.then(|| version.trim_start_matches('v')))
 }
 
@@ -429,9 +444,10 @@ async fn fetch_release_notes(version: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// A listing, or `None` where there is none yet (404).
+/// A listing. One that is not there yet (404) is a failed read like any
+/// other: the release may be published before its listing is.
 #[cfg(not(feature = "demo"))]
-async fn read_json(url: &str) -> Result<Option<Value>, AppUpdateError> {
+async fn read_json(url: &str) -> Result<Value, AppUpdateError> {
     let network = |error: reqwest::Error| AppUpdateError::Network(error.to_string());
     let response = crate::net::client_builder()
         .timeout(std::time::Duration::from_secs(20))
@@ -443,15 +459,11 @@ async fn read_json(url: &str) -> Result<Option<Value>, AppUpdateError> {
         .send()
         .await
         .map_err(network)?;
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(None);
-    }
     response
         .error_for_status()
         .map_err(network)?
         .json()
         .await
-        .map(Some)
         .map_err(network)
 }
 

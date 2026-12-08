@@ -245,11 +245,15 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
             status.set_phase("available", Some(release.version.clone()), None);
             status.notes = release.notes.clone();
         } else {
-            status.set_phase(
-                if update.up_to_date { "current" } else { "idle" },
-                None,
-                None,
-            );
+            // A failed check the person started keeps the reason `check` gave.
+            let (phase, message) = if update.check_failed {
+                ("error", status.message.clone())
+            } else if update.up_to_date {
+                ("current", None)
+            } else {
+                ("idle", None)
+            };
+            status.set_phase(phase, None, message);
         }
         status.prompt = update.prompt;
         true

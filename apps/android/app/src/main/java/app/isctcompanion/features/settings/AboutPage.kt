@@ -291,6 +291,7 @@ private fun UpdateRows() {
     val release = updater.available
     val title = when {
         release != null -> t("appUpdate.prompt.available", "version" to release.version)
+        updater.checkFailed -> t("settings.about.updateCheckFailed")
         updater.upToDate -> t("appUpdate.upToDate")
         else -> t("settings.about.checkForUpdates")
     }

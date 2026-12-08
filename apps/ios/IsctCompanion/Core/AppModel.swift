@@ -65,6 +65,7 @@ final class AppModel {
     private(set) var examAccount: ExamAccount?
     /// A check the person started found nothing newer.
     var upToDate: Bool { update?.upToDate == true }
+    var updateCheckFailed: Bool { update?.checkFailed == true }
     private(set) var checkingUpdate = false
 
     let browser = SchoolBrowserHost()

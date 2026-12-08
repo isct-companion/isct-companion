@@ -6812,16 +6812,17 @@ actual LMS draft require Android and a Science Tokyo account.
 **Preconditions**
 
 An Android build older than the latest published GitHub release, whose
-release-signed APK and `android.json` are attached to that release; automatic
-update checks on in 設定 › 情報 (the default). Start with the app closed.
+release-signed APK is attached to that release and whose version
+api.isctcomp.app/version/android reports; automatic update checks on in
+設定 › 情報 (the default). Start with the app closed.
 
 **Steps**
 
 1. Open the app (or bring it to the front).
-   - *Why:* Core reads the release's android.json and offers its version: a
-     dialog 「アップデートがあります」 with 「アップデート」「このバージョンをスキップ」
-     「自動で確認しない」. No dialog while the release still lacks
-     android.json means Core waits for the APK, as it should.
+   - *Why:* Core reads api.isctcomp.app/version/android and offers its version:
+     a dialog 「アップデートがあります」 with 「アップデート」「このバージョンをスキップ」
+     「自動で確認しない」. No dialog while the listing still names the
+     previous version means Core waits for the APK, as it should.
 2. Tap 「アップデート」; allow installing from this app if the system asks,
    then tap 設定 › 情報's update row.
    - *Why:* The APK downloads with the system's download manager (its
@@ -6844,7 +6845,7 @@ The dialog, 設定 › 情報's update rows, the download notification and the s
 
 **Expected**
 
-A newer release is offered once its android.json is attached, downloads, and
+A newer release is offered once the listing names it, downloads, and
 installs through the system installer after the person confirms; a
 skipped version and turned-off checks stop the dialog, and Settings turns
 the checks on again.

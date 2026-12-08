@@ -75,6 +75,13 @@ fn a_listing_offers_its_newer_version_from_the_platforms_own_source() {
         mobile_release(&listing(apk), "1.1.6", APP_STORE).unwrap(),
         None
     );
+    // A listing that names no version was not read: it never means current.
+    let unversioned = serde_json::json!({"url": apk});
+    assert!(matches!(
+        mobile_release(&unversioned, "1.1.6", DOWNLOADS),
+        Err(AppUpdateError::Network(_))
+    ));
+    assert!(desktop_release(&serde_json::json!({}), "1.1.6").is_err());
 }
 
 #[test]

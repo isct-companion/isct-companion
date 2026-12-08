@@ -199,6 +199,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
         (
             CoreEvent::AppUpdate(crate::app_updates::AppUpdate {
                 up_to_date: false,
+                check_failed: false,
                 release: Some(crate::app_updates::AppRelease {
                     version: "1.3.2".into(),
                     url: "https://apps.apple.com/jp/app/id1".into(),

@@ -15,6 +15,9 @@ pub struct AppRelease {
 pub struct AppUpdate {
     /// A manual check found the running version current.
     pub up_to_date: bool,
+    /// A manual check could not read the listing; whatever an earlier check
+    /// found still stands.
+    pub check_failed: bool,
     pub release: Option<AppRelease>,
     pub prompt: bool,
 }
