@@ -44,33 +44,32 @@ struct MatrixCameraScreen: View {
                         .accessibilityAddTraits(torch ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 16)
-                Spacer(minLength: 16)
-                CardGuide().padding(.horizontal, 24).allowsHitTesting(false)
-                Spacer(minLength: 16)
+                .padding(.horizontal, Theme.space8)
+                Spacer(minLength: Theme.space8)
+                CardGuide().padding(.horizontal, Theme.space10).allowsHitTesting(false)
+                Spacer(minLength: Theme.space8)
                 VStack(spacing: Theme.space5) {
                     LiveGrid(cells: state?.cells ?? [])
                     Text(error ?? status)
                         .font(.footnote)
-                        .foregroundStyle(error == nil ? Color.white.opacity(0.85) : Theme.danger)
+                        .foregroundStyle(error == nil ? Theme.ink.opacity(0.85) : Theme.danger)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                     if denied, let url = URL(string: UIApplication.openSettingsURLString) {
                         Button { openURL(url) } label: {
                             Text(t("settings.main.openSettings"))
                                 .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, Theme.space8)
-                                .frame(minHeight: 44)
                         }
                         .buttonStyle(CapsuleButtonStyle())
                     }
                 }
                 .padding(Theme.space7)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous))
                 .padding(.horizontal, Theme.space6)
                 .padding(.bottom, Theme.space4)
             }
-            .foregroundStyle(.white)
+            // The screen is always dark (over the video), so ink reads light.
+            .foregroundStyle(Theme.ink)
         }
         .environment(\.colorScheme, .dark)
         .statusBarHidden()
@@ -87,7 +86,7 @@ struct MatrixCameraScreen: View {
     /// A round control over the preview, as in the system camera.
     private func overlayIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .semibold))
+            .font(.body.weight(.semibold))
             .frame(width: 44, height: 44)
             .background(.ultraThinMaterial, in: Circle())
     }
@@ -145,8 +144,8 @@ struct MatrixCameraScreen: View {
 /// Where to hold the card: an ID-1 card's outline, centred.
 private struct CardGuide: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.7), lineWidth: 2)
+        RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous)
+            .strokeBorder(Theme.ink.opacity(0.7), lineWidth: 2)
             .aspectRatio(85.6 / 53.98, contentMode: .fit)
             .frame(maxWidth: 480)
     }
@@ -157,17 +156,19 @@ private struct LiveGrid: View {
     let cells: [MatrixCell]
 
     var body: some View {
-        Grid(horizontalSpacing: 2, verticalSpacing: 2) {
+        Grid(horizontalSpacing: Theme.space1, verticalSpacing: Theme.space1) {
             ForEach(0..<7, id: \.self) { row in
                 GridRow {
                     ForEach(0..<10, id: \.self) { column in
                         let cell = cells.indices.contains(row * 10 + column) ? cells[row * 10 + column] : nil
                         Text(cell?.text ?? "")
                             .font(.caption.monospaced().weight(.semibold))
-                            .foregroundStyle(cell?.stable == true ? Color.black : Color.white.opacity(0.6))
+                            // The screen is dark, so ink reads light on the
+                            // dark ok fill; a fixed black did not.
+                            .foregroundStyle(cell?.stable == true ? Theme.ink : Theme.ink.opacity(0.6))
                             .frame(maxWidth: .infinity, minHeight: 20)
-                            .background(cell?.stable == true ? Theme.okSoft : Color.white.opacity(0.12),
-                                        in: RoundedRectangle(cornerRadius: 4))
+                            .background(cell?.stable == true ? Theme.okSoft : Theme.ink.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
                     }
                 }
             }
@@ -206,7 +207,9 @@ final class FrameLayerView: UIView {
         super.init(frame: .zero)
         video.videoGravity = .resizeAspectFill
         outline.fillColor = nil
-        outline.strokeColor = UIColor(red: 1, green: 0.27, blue: 0.27, alpha: 1).cgColor
+        // The danger role as the dark screen shows it; a layer colour does
+        // not follow traits on its own.
+        outline.strokeColor = UIColor(Theme.danger).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)).cgColor
         outline.lineWidth = 3
         focusBox.fillColor = nil
         focusBox.strokeColor = UIColor.systemYellow.cgColor

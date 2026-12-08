@@ -279,9 +279,7 @@ describe("School accounts", () => {
       });
       const science = account(mounted, "science");
       await click(
-        science.querySelector<HTMLButtonElement>(
-          '[aria-label="Copy OTP setup"]',
-        )!,
+        science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
         expect(mounted.core.commands("copy_school_otp")[0]?.args).toEqual({
@@ -289,16 +287,14 @@ describe("School accounts", () => {
         }),
       );
       await clickButton(science, "Change");
-      await chooseOtpPath(science, "Import existing OTP");
+      await chooseOtpPath(science, "Import the one you have");
       await scanFile(science, PNG());
       await click(
         await wait(() => buttonIn(document.body, "School · School account")),
       );
       expect(revoke).toHaveBeenCalledWith("blob:qr-test");
       await click(
-        science.querySelector<HTMLButtonElement>(
-          '[aria-label="Copy OTP setup"]',
-        )!,
+        science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
         expect(mounted.core.commands("copy_school_otp").at(-1)?.args).toEqual({
@@ -327,7 +323,10 @@ describe("School accounts", () => {
           }),
       );
       const mounted = await mountAccounts();
-      await chooseOtpPath(account(mounted, "science"), "Import existing OTP");
+      await chooseOtpPath(
+        account(mounted, "science"),
+        "Import the one you have",
+      );
       await clickButton(account(mounted, "science"), "Scan QR");
       await wait(() => expect(qrVideo).toHaveBeenCalled());
       const close = document.querySelector<HTMLButtonElement>(
@@ -383,13 +382,13 @@ describe("School accounts", () => {
       const password = science.querySelector<HTMLInputElement>(
         'input[autocomplete="current-password"]',
       )!;
-      const connectAndSettle = async (calls: number) => {
+      const connectAndSettle = async (calls: number, enabled = true) => {
         await clickButton(science, "Connect");
         await wait(() =>
           expect(mounted.core.commands("connect_school")).toHaveLength(calls),
         );
         await wait(() =>
-          expect(buttonIn(science, "Connect").disabled).toBe(false),
+          expect(buttonIn(science, "Connect").disabled).toBe(!enabled),
         );
       };
       await typeInto(password, "new-secret");
@@ -406,8 +405,9 @@ describe("School accounts", () => {
       await connectAndSettle(2);
       expect(password.value).toBe("new-secret");
 
-      // Only a connection saves the draft, and the form empties.
-      await connectAndSettle(3);
+      // Only a connection saves the draft, and the form empties; with nothing
+      // changed since, Connect has nothing to do and is greyed out.
+      await connectAndSettle(3, false);
       expect(mounted.core.commands("connect_school")[2].args).toMatchObject({
         credentials: { password: "new-secret" },
       });
@@ -790,6 +790,15 @@ function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
         device: "MacBook",
       },
     ],
+    history: [
+      {
+        id: "v1",
+        savedAt: "2026-10-12T02:00:00Z",
+        device: "MacBook",
+        providers: ["icloud"],
+        older: false,
+      },
+    ],
     ...overrides,
   };
 }
@@ -894,8 +903,8 @@ describe("Backup", () => {
         direction: "upload",
       });
 
-      await wait(() => expect(buttonIn(pane, "Pull").disabled).toBe(false));
-      await clickButton(pane, "Pull");
+      await wait(() => expect(buttonIn(pane, "Download").disabled).toBe(false));
+      await clickButton(pane, "Download");
       await wait(() =>
         expect(mounted.core.commands("sync_cloud_now")).toHaveLength(2),
       );
@@ -1449,7 +1458,7 @@ describe("Course files", () => {
       });
       app = mounted;
       const pane = await wait(() => settingsPane(mounted));
-      const remove = "Remove month-old workspaces";
+      const remove = "Remove month-old assignment folders";
       await wait(() => buttonIn(pane, remove));
 
       await clickButton(pane, remove);
@@ -1607,30 +1616,52 @@ describe("Notification preferences", () => {
 
 describe("About page", () => {
   it(
-    "opens each of its links in the browser",
+    "opens each of its links, on the page and in its dialogs, through Core",
     async () => {
       app = await mountSettings(paths.about());
       const opened = new Set<unknown>();
-      for (const row of ["website", "github", "license", "sponsor"]) {
-        const button = await wait(() => {
-          const found = app!.host.querySelector<HTMLButtonElement>(
-            `button[data-setting="${row}"]`,
-          );
-          expect(found).not.toBeNull();
-          return found!;
-        });
+      // Core keeps the addresses; the page names the link it wants.
+      const open = async (button: HTMLButtonElement) => {
         await click(button);
         await wait(() =>
-          expect(app!.core.commands("open_external")).toHaveLength(
+          expect(app!.core.commands("open_project_link")).toHaveLength(
             opened.size + 1,
           ),
         );
-        const { url } = app.core.commands("open_external").at(-1)!.args;
-        expect(url).toMatch(/^https:\/\//);
-        opened.add(url);
+        opened.add(app!.core.commands("open_project_link").at(-1)!.args.link);
+      };
+      const find = (scope: ParentNode, selector: string) =>
+        wait(() => {
+          const found = scope.querySelector<HTMLButtonElement>(selector);
+          expect(found).not.toBeNull();
+          return found!;
+        });
+      for (const row of ["website", "github", "sponsor"])
+        await open(await find(app.host, `button[data-setting="${row}"]`));
+      for (const [sheet, links] of [
+        ["sources", ["data"]],
+        ["privacy", ["privacy"]],
+        ["licenses", ["license", "notice"]],
+      ] as const) {
+        await click(await find(app.host, `button[data-setting="${sheet}"]`));
+        const dialog = await wait(() => openDialog());
+        for (const link of links)
+          await open(await find(dialog, `button[data-link="${link}"]`));
+        await click(await find(dialog, "button[aria-label]"));
+        await wait(() =>
+          expect(document.querySelector('[role="dialog"]')).toBeNull(),
+        );
       }
-      // Each row has its own destination.
-      expect(opened.size).toBe(4);
+      // Each link has its own destination.
+      expect([...opened].sort()).toEqual([
+        "data",
+        "license",
+        "notice",
+        "privacy",
+        "source",
+        "sponsor",
+        "website",
+      ]);
     },
     TIMEOUT,
   );

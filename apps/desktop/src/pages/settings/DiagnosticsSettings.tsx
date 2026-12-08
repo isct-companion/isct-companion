@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Switch } from "../../components/ui";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { t, intlLocale } from "../../i18n";
-import { formatTimestamp, tokyoDate } from "../../lib/civil-date";
+import { formatTimestamp } from "../../lib/civil-date";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
-import { saveExportFile } from "../../platform/save-export";
-import { errorText } from "../../lib/error-text";
+import { applicationLogs } from "../../platform/application-logs";
 import type { ApplicationLog } from "../../platform/desktop-bridge";
 import { SettingsHeader } from "../../components/forms";
 import { UiButton } from "../../components/ui";
@@ -65,21 +64,7 @@ export function DiagnosticsSettings({
       automaticScroll.current = false;
     };
   }, [follow, logs, rows]);
-  const saveLogs = () =>
-    void saveExportFile(
-      `IsctCompanion-logs-${tokyoDate(new Date())}.txt`,
-      () => desktopBridge!.exportApplicationLogs!(),
-      notify,
-    );
-  const copyLogs = () =>
-    void desktopBridge!.copyApplicationLogs!()
-      .then(() => notify(t("settings.credentialImport.copied")))
-      .catch((reason: unknown) =>
-        notify(errorText(reason) ?? t("settings.otp.copyFailed")),
-      );
-  const canExport = Boolean(
-    desktopBridge?.exportApplicationLogs && desktopBridge.copyApplicationLogs,
-  );
+  const canExport = applicationLogs.available();
   return (
     <>
       <SettingsHeader
@@ -98,10 +83,16 @@ export function DiagnosticsSettings({
           />
           {canExport && (
             <>
-              <UiButton className="textButton" onClick={saveLogs}>
+              <UiButton
+                className="textButton"
+                onClick={() => applicationLogs.save(notify)}
+              >
                 {t("settings.main.saveToFile")}
               </UiButton>
-              <UiButton className="textButton" onClick={copyLogs}>
+              <UiButton
+                className="textButton"
+                onClick={() => applicationLogs.copy(notify)}
+              >
                 {t("settings.schoolAccounts.copy")}
               </UiButton>
             </>

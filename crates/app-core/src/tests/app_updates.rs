@@ -49,7 +49,8 @@ fn a_listing_offers_its_newer_version_from_the_platforms_own_source() {
         mobile_release(&listing(apk), "1.1.6", DOWNLOADS).unwrap(),
         Some(AppRelease {
             version: "1.2.0".into(),
-            url: apk.into()
+            url: apk.into(),
+            notes: Vec::new(),
         })
     );
     let page = "https://apps.apple.com/app/id6821631471";
@@ -60,14 +61,20 @@ fn a_listing_offers_its_newer_version_from_the_platforms_own_source() {
         Some(page.into())
     );
     // Already running it, or a download hosted anywhere else, is never offered.
-    assert_eq!(mobile_release(&listing(apk), "1.2.0", DOWNLOADS).unwrap(), None);
+    assert_eq!(
+        mobile_release(&listing(apk), "1.2.0", DOWNLOADS).unwrap(),
+        None
+    );
     for elsewhere in ["https://example.com/IsctCompanion_1.2.0_android.apk", page] {
         assert_eq!(
             mobile_release(&listing(elsewhere), "1.1.6", DOWNLOADS).unwrap(),
             None
         );
     }
-    assert_eq!(mobile_release(&listing(apk), "1.1.6", APP_STORE).unwrap(), None);
+    assert_eq!(
+        mobile_release(&listing(apk), "1.1.6", APP_STORE).unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -100,4 +107,34 @@ fn last_install_is_judged_by_the_version_that_launched() {
             message: "denied".into()
         }
     );
+}
+
+#[test]
+fn the_update_prompt_lists_the_changes_the_release_notes_name() {
+    // The notes of a real release, as its tag serves them.
+    let notes = release_notes(include_str!("../../../../docs/releases/1.4.0.md"));
+    assert_eq!(notes.len(), 18);
+    assert_eq!(
+        notes[0],
+        "On Windows, campus print jobs no longer fail in the print spooler."
+    );
+    assert!(notes.iter().all(|item| !item.starts_with("- ")));
+    // An item wrapped over two lines is one change; a heading is none.
+    assert_eq!(
+        release_notes(
+            "## Fixes
+- One
+  continued
+
+- Two"
+        ),
+        ["One continued", "Two"]
+    );
+    // Only a release has a tag and notes to read.
+    assert_eq!(
+        notes_url("v1.4.2").as_deref(),
+        Some("https://raw.githubusercontent.com/isct-companion/isct-companion/v1.4.2/docs/releases/1.4.2.md")
+    );
+    assert_eq!(notes_url("1.4.2-dev.20261206"), None);
+    assert_eq!(notes_url("../main"), None);
 }

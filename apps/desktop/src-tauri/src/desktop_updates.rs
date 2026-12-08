@@ -126,6 +126,9 @@ pub(crate) struct UpdateStatus {
     /// Whether Core offers this version in the update prompt; kept while it
     /// downloads and waits to install.
     prompt: bool,
+    /// The changes `version`'s release notes list, which the prompt shows
+    /// (Core's `AppRelease::notes`); empty when they could not be read.
+    notes: Vec<String>,
 }
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +147,7 @@ impl Default for UpdateStatus {
             progress: None,
             last_install: None,
             prompt: false,
+            notes: Vec::new(),
         }
     }
 }
@@ -173,6 +177,9 @@ pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, String> {
 impl UpdateStatus {
     fn set_phase(&mut self, phase: &'static str, version: Option<String>, message: Option<String>) {
         self.phase = phase;
+        if self.version != version {
+            self.notes = Vec::new();
+        }
         self.version = version;
         self.message = message;
         self.progress = None;
@@ -236,6 +243,7 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
         }
         if let Some(release) = &release {
             status.set_phase("available", Some(release.version.clone()), None);
+            status.notes = release.notes.clone();
         } else {
             status.set_phase(
                 if update.up_to_date { "current" } else { "idle" },

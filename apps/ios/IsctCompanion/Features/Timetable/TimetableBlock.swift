@@ -192,8 +192,9 @@ extension TimetableScreen {
     }
 }
 
-/// Diagonal stripes on a class that does not take place.
-private struct Stripes: View {
+/// Diagonal stripes on a class that does not take place, in the timetable
+/// and on a class day (`ClassDayChip`).
+struct Stripes: View {
     var body: some View {
         Canvas { context, size in
             var path = Path()

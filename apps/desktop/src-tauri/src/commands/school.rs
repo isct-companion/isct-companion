@@ -59,18 +59,16 @@ pub(crate) async fn open_school_site(
     webview: tauri::Webview,
     controller: tauri::State<'_, SchoolWebController>,
     site: SchoolSite,
-    css: String,
-    js: String,
     bounds: Option<WebBounds>,
     surface: String,
     entry: SchoolWebEntry,
 ) -> Result<SchoolWebResult, CommandError> {
     require_local_main(&webview)?;
-    if css.len() > 256 * 1024 || js.len() > 256 * 1024 {
-        return Err("school customization exceeds the safe size".into());
-    }
+    // Core says which CSS and script the person allowed for the site.
+    let customization = crate::core_ports::core(tauri::Manager::app_handle(&webview))
+        .school_page_customization(site);
     controller
-        .open(site, css, js, bounds, &surface, entry)
+        .open(site, customization, bounds, &surface, entry)
         .await
 }
 

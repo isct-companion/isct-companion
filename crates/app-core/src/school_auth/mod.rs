@@ -352,6 +352,11 @@ pub struct SchoolAuthService {
     /// Held across a saved session's vault I/O: two writes spread over
     /// several items must not interleave (`secret_parts`).
     session_items: Mutex<()>,
+    /// Accounts whose saved credentials this process's vault read did not
+    /// find. Kept in memory only: a read that comes back empty once (iCloud
+    /// Keychain mid-sync, a locked keychain) must not erase the saved
+    /// metadata, or nothing would read the vault again (`configured`).
+    missing: Mutex<HashSet<SchoolAuthProfile>>,
     status_path: Option<std::path::PathBuf>,
 }
 
@@ -363,6 +368,7 @@ impl SchoolAuthService {
             accounts: Mutex::new(Accounts::default()),
             shown: Mutex::default(),
             session_items: Mutex::default(),
+            missing: Mutex::default(),
             status_path: None,
         }
     }
@@ -378,6 +384,7 @@ impl SchoolAuthService {
             accounts: Mutex::new(Accounts::default()),
             shown: Mutex::default(),
             session_items: Mutex::default(),
+            missing: Mutex::default(),
             // No file: the markers live in the vault, as long as it does.
             status_path: None,
         };
@@ -414,6 +421,7 @@ impl SchoolAuthService {
             accounts: Mutex::new(Accounts::default()),
             shown: Mutex::default(),
             session_items: Mutex::default(),
+            missing: Mutex::default(),
             status_path: Some(path),
         }
     }
@@ -494,7 +502,12 @@ impl SchoolAuthService {
             SchoolAuthProfile::Science => status.science.clone(),
             SchoolAuthProfile::TokyoTech => status.tokyo_tech.clone(),
         };
-        let preserve_previous = availability == CredentialAvailability::AccessDenied;
+        // A denied or empty read keeps what was saved: only a sign-out or a
+        // save replaces it (see `missing`).
+        let preserve_previous = matches!(
+            availability,
+            CredentialAvailability::AccessDenied | CredentialAvailability::Missing
+        );
         let preserve_previous = preserve_previous
             || (profile == SchoolAuthProfile::Science
                 && availability == CredentialAvailability::NotConfigured
@@ -559,6 +572,9 @@ impl SchoolAuthService {
     pub(crate) fn refresh(&self) {
         if let Ok(mut accounts) = self.accounts.lock() {
             accounts.stale = true;
+        }
+        if let Ok(mut missing) = self.missing.lock() {
+            missing.clear();
         }
     }
 
@@ -1015,17 +1031,21 @@ impl SchoolAuthService {
             return Err(error);
         }
         let credentials = accounts.verified.get(&profile).cloned();
-        self.record_summary(
-            profile,
-            credentials.as_ref(),
-            if credentials.is_some() {
-                CredentialAvailability::Available
-            } else if expected_saved {
-                CredentialAvailability::Missing
+        let availability = if credentials.is_some() {
+            CredentialAvailability::Available
+        } else if expected_saved {
+            CredentialAvailability::Missing
+        } else {
+            CredentialAvailability::NotConfigured
+        };
+        if let Ok(mut missing) = self.missing.lock() {
+            if availability == CredentialAvailability::Missing {
+                missing.insert(profile);
             } else {
-                CredentialAvailability::NotConfigured
-            },
-        );
+                missing.remove(&profile);
+            }
+        }
+        self.record_summary(profile, credentials.as_ref(), availability);
         Ok(credentials)
     }
 
@@ -1147,8 +1167,26 @@ impl SchoolAuthService {
     pub fn status(&self) -> Result<SchoolCredentialStatus, SchoolAuthError> {
         // Metadata only: launch/session checks must not unlock Keychain merely to draw a badge.
         if let Some(mut status) = self.cached_status() {
-            for summary in [&mut status.science, &mut status.tokyo_tech] {
-                if summary.saved && summary.availability != CredentialAvailability::AccessDenied {
+            let missing = self.missing.lock().map(|m| m.clone()).unwrap_or_default();
+            for (profile, summary) in [
+                (SchoolAuthProfile::Science, &mut status.science),
+                (SchoolAuthProfile::TokyoTech, &mut status.tokyo_tech),
+            ] {
+                // Saved but not found: Missing for the rest of this process,
+                // so sync does not sign in again at once, forever, and the
+                // form asks for every entry again (nothing is kept to fall
+                // back on) with the username filled in. The file keeps the
+                // saved metadata: a new process reads the vault again and
+                // finds an item that only looked absent.
+                if summary.saved && missing.contains(&profile) {
+                    *summary = CredentialSummary {
+                        availability: CredentialAvailability::Missing,
+                        username: std::mem::take(&mut summary.username),
+                        ..CredentialSummary::default()
+                    };
+                } else if summary.saved
+                    && summary.availability != CredentialAvailability::AccessDenied
+                {
                     summary.availability = CredentialAvailability::SavedLocked;
                 } else if summary.availability != CredentialAvailability::Missing
                     && summary.availability != CredentialAvailability::AccessDenied

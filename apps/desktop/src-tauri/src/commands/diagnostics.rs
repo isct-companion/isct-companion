@@ -56,6 +56,7 @@ fn os_version() -> String {
     format!("Windows {}.{}.{}", v.major, v.minor, v.build)
 }
 
+/// The system this build runs on, as the log and the feedback form name it.
 fn device() -> String {
     format!("{} · {}", os_version(), std::env::consts::ARCH)
 }
@@ -69,19 +70,50 @@ fn application_logs_text(app: &tauri::AppHandle) -> Result<String, CommandError>
     app_core::diagnostics::export_text(&about).map_err(coded)
 }
 
+/// Opens the feedback form in the system browser, this build filled in, in the
+/// UI `language` the page shows.
 #[tauri::command]
 pub(crate) fn open_feedback_form(
     webview: tauri::Webview,
     app: tauri::AppHandle,
+    language: String,
 ) -> Result<(), CommandError> {
     use tauri_plugin_opener::OpenerExt;
     require_local_main(&webview)?;
-    let url = app_core::feedback::form_url(&app.package_info().version.to_string(), &device());
+    let url = app_core::feedback::form_url(
+        &app.package_info().version.to_string(),
+        &device(),
+        &language,
+    );
     Ok(app
         .opener()
         .open_url(url, None::<&str>)
         .map_err(|_| "The feedback form could not be opened.".to_string())?)
 }
+
+/// Opens one of the project's pages (Core's list) in the system browser.
+#[tauri::command]
+pub(crate) fn open_project_link(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    link: app_core::about::ProjectLink,
+) -> Result<(), CommandError> {
+    use tauri_plugin_opener::OpenerExt;
+    require_local_main(&webview)?;
+    Ok(app
+        .opener()
+        .open_url(link.url(), None::<&str>)
+        .map_err(|_| "The page could not be opened.".to_string())?)
+}
+
+/// The system this build runs on, for the About page's technical details.
+#[tauri::command]
+pub(crate) fn device_description(webview: tauri::Webview) -> Result<String, CommandError> {
+    require_local_main(&webview)?;
+    Ok(device())
+}
+
+/// The retained log as text, for the Save dialog.
 
 #[tauri::command]
 pub(crate) fn export_application_logs(

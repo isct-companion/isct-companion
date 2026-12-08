@@ -168,7 +168,7 @@ export function LmsAssignmentCard({
               className={done ? "lmsTextLink" : "lmsSubmit"}
               onClick={() => submit()}
             >
-              {t(done ? "lms.viewInLMS" : "common.submit")}{" "}
+              {t(done ? "lms.viewInLMS" : "common.submitInLMS")}{" "}
               <LmsIcon name="external" size={13} />
             </button>
           )}

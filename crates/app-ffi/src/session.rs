@@ -30,6 +30,18 @@ use tokio_util::sync::CancellationToken;
 /// The mobile shells' one web screen, the presenter of every site it opens.
 const WEB_SURFACE: &str = "web";
 
+/// Opens `site` on the web screen with the page customization the person
+/// allowed for it (Core's `school_page_customization`).
+async fn open_customized(
+    core: &Core,
+    site: app_core::lifecycle::SchoolSite,
+    entry: app_core::school_browser::SchoolWebEntry,
+) -> Result<app_core::school_browser::SchoolWebResult, SdkError> {
+    let browser = core.school_browser()?;
+    browser.set_customization(site, core.school_page_customization(site))?;
+    Ok(browser.open(site, WEB_SURFACE, entry).await?)
+}
+
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct SessionConfig {
     pub data_directory: String,
@@ -42,6 +54,9 @@ pub struct SessionConfig {
     pub start_suspended: bool,
     pub cloud_providers: Vec<CloudProvider>,
     pub authorized_cloud_providers: Vec<CloudProvider>,
+    /// The name the restore list shows for this device (the name the person
+    /// gave it in the OS), if the OS gives one.
+    pub device_name: Option<String>,
 }
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct Capabilities {
@@ -475,13 +490,9 @@ impl Session {
             None => app_core::school_browser::SchoolWebEntry::Resume,
         };
         self.start(false, move |i, _| async move {
+            let site = project_input(site)?;
             Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(project_input(site)?, WEB_SURFACE, entry)
-                        .await?,
-                )?,
+                result: project(open_customized(&i.core, site, entry).await?)?,
             })
         })
     }
@@ -490,34 +501,20 @@ impl Session {
     /// form's App OTP entry for the Science Tokyo portal).
     pub fn open_school_unsigned(&self, site: SchoolSite) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
+            let site = project_input(site)?;
+            let entry = app_core::school_browser::SchoolWebEntry::Unsigned;
             Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(
-                            project_input(site)?,
-                            WEB_SURFACE,
-                            app_core::school_browser::SchoolWebEntry::Unsigned,
-                        )
-                        .await?,
-                )?,
+                result: project(open_customized(&i.core, site, entry).await?)?,
             })
         })
     }
     /// Settings consent starts the shared visible OTP enrollment; sign-in stays manual.
     pub fn open_school_otp_setup(&self, username: String) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
+            let site = app_core::lifecycle::SchoolSite::SciencePortal;
+            let entry = app_core::school_browser::SchoolWebEntry::OtpSetup { username };
             Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(
-                            app_core::lifecycle::SchoolSite::SciencePortal,
-                            WEB_SURFACE,
-                            app_core::school_browser::SchoolWebEntry::OtpSetup { username },
-                        )
-                        .await?,
-                )?,
+                result: project(open_customized(&i.core, site, entry).await?)?,
             })
         })
     }
@@ -860,7 +857,11 @@ async fn initialize(
     core.runtime.attach_cloud(sync.clone())?;
     let transport: Arc<dyn app_core::cloud_sync::CloudTransport> =
         if native_cloud.is_some() || drive.is_some() {
-            Arc::new(cloud_stores(native_cloud, drive.clone())?)
+            Arc::new(cloud_stores(
+                native_cloud,
+                drive.clone(),
+                config.device_name.clone(),
+            )?)
         } else {
             Arc::new(NoCloud)
         };

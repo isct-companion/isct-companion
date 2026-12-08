@@ -35,9 +35,10 @@ import kotlinx.coroutines.launch
 
 /** 登录凭据: school logins in an encrypted Google Drive file, the desktop's
  * credential sync. Core decides whether a password restores the backup or
- * encrypts a new one, and keeps the password only when that succeeded. */
+ * encrypts a new one, and keeps the password only when that succeeded.
+ * A success is a snackbar; [onFailure] gets only errors, null to clear one. */
 @Composable
-internal fun BackupCredentials(toast: (String) -> Unit) {
+internal fun BackupCredentials(onFailure: (String?) -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val length = remember { credentialPasswordLength() }
@@ -71,12 +72,13 @@ internal fun BackupCredentials(toast: (String) -> Unit) {
     fun run(failure: String, work: suspend () -> Unit) {
         scope.launch {
             busy = true
+            onFailure(null)
             try {
                 work()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                toast(t(failure) + "\n" + AppModel.describe(error))
+                onFailure(t(failure) + "\n" + AppModel.describe(error))
             } finally {
                 busy = false
             }
@@ -87,7 +89,7 @@ internal fun BackupCredentials(toast: (String) -> Unit) {
         reset()
         configured = true
         exists = true
-        toast(t("settings.backup.loginCredentialsHaveBeenSynced"))
+        model.notices.show(t("settings.backup.loginCredentialsHaveBeenSynced"))
     }
     fun turnOff() = run("settings.backup.couldNotDisableCredentialSync") {
         model.backup.disableCredentialBackup()
@@ -95,7 +97,7 @@ internal fun BackupCredentials(toast: (String) -> Unit) {
         configured = false
         // Only this device's password is removed; the Drive file stays unlockable.
         exists = true
-        toast(t("settings.backup.loginCredentialSyncIsDisabled"))
+        model.notices.show(t("settings.backup.loginCredentialSyncIsDisabled"))
     }
 
     val title = if (restoring) t("settings.backup.restoreLoginCredentials") else t("settings.backup.loginCredentialSync")

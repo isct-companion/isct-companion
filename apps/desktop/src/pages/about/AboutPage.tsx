@@ -3,58 +3,67 @@ import {
   Globe,
   Heart,
   MessageSquareText,
-  Scale,
   type LucideIcon,
 } from "lucide-react";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { TitleRow } from "../../components/TitleRow";
-import { ErrorBanner, Switch, UiButton } from "../../components/ui";
-import { GuideTip, useResetGuide } from "../../components/guide";
+import { ErrorBanner, InfoTip, Switch, UiButton } from "../../components/ui";
+import { ExternalCue } from "../../components/ExternalLink";
+import { openExternalUrl } from "../../platform/external-url";
+import { useResetGuide } from "../../components/guide";
 import { desktopBridge } from "../../platform/native";
+import type { ProjectLink } from "../../platform/desktop-bridge";
 import { lastInstallText } from "../../lib/app-update-text";
 import { useAppUpdate } from "../../store/app-update";
 import { workspaceStore } from "../../store/workspace";
 import type { Workspace } from "../../lib/model";
-import { t, type MessageKey } from "../../i18n";
+import i18n, { t, type MessageKey } from "../../i18n";
 import { IconToy } from "./IconToy";
+import {
+  ABOUT_SHEETS,
+  AboutSheetDialog,
+  sheetTitle,
+  type AboutSheet,
+} from "./AboutSheets";
 import "./about.css";
 
-const WEBSITE = "https://isctcomp.app/";
-const REPOSITORY = "https://github.com/isct-companion/isct-companion";
-const LICENSE = `${REPOSITORY}/blob/main/LICENSE`;
-const SPONSOR = "https://isctcomp.app/sponsor/";
+/** Opens one of the project's pages (Core keeps the addresses) in the
+ * system browser. */
+const browse = (link: ProjectLink) => () =>
+  void desktopBridge?.openProjectLink(link).catch(() => undefined);
 
-/** Opens `url` in the system browser. */
-const browse = (url: string) => () => void desktopBridge?.openExternal(url);
-
-/** A chip that opens a page in the system browser. */
+/** A chip that opens a page, marked when that page is in the system browser. */
 function LinkChip({
   id,
   label,
   icon: Icon,
+  external,
   ...props
 }: ComponentProps<typeof UiButton> & {
   id: string;
   label: string;
   icon: LucideIcon;
+  external?: boolean;
 }) {
   return (
     <UiButton {...props} className="aboutLink" data-setting={id}>
       <Icon aria-hidden strokeWidth={1.9} />
-      <span>{label}</span>
+      <span>
+        {label}
+        {external && <ExternalCue />}
+      </span>
     </UiButton>
   );
 }
 
-/** The release part of the version, and what a development build adds to it
- * (`-dev.<time>+<commit>`), which reads as a footnote. */
-function splitVersion(version: string) {
-  const cut = version.search(/[-+]/);
-  return cut < 0 ? [version, ""] : [version.slice(0, cut), version.slice(cut)];
-}
+/** The release part of the version; what a development build adds to it
+ * (`-dev.<time>+<commit>`) is left to the technical details. */
+const releaseVersion = (version: string) => version.split(/[-+]/)[0];
 
-/** The app itself: its name and version, updates, where it lives, its license
- * and how to support it. A page of its own, under Settings in the rail. */
+/** The app itself: its name and version, what it is and that it is
+ * unofficial, updates, where it lives and how to support it; where its data
+ * comes from, privacy, licenses and the technical details open over it. A
+ * page of its own, under Settings in the rail. */
 export function About({
   data,
   update,
@@ -64,6 +73,7 @@ export function About({
 }) {
   const { status, pending, check, download } = useAppUpdate();
   const resetGuide = useResetGuide();
+  const [sheet, setSheet] = useState<AboutSheet | null>(null);
   // Idle has no status line: the button beside it already says it.
   const labels = {
     checking: "settings.about.checkingForUpdates",
@@ -82,7 +92,6 @@ export function About({
           status.progress.total ? ` / ${megabytes(status.progress.total)}` : ""
         } MB`
       : "";
-  const [release, build] = splitVersion(__APP_VERSION__);
   return (
     <div className="page">
       <TitleRow nav />
@@ -94,6 +103,7 @@ export function About({
               Isct<span className="aboutMark">Companion</span>
             </h1>
             <p className="aboutTagline">{t("about.tagline")}</p>
+            <p className="aboutUnofficial">{t("about.unofficial")}</p>
 
             {desktopBridge?.checkAppUpdate && (
               <div
@@ -110,7 +120,9 @@ export function About({
                         if (status.signedUpdates && status.version)
                           void download(status.version);
                         else
-                          void desktopBridge?.openExternal(status.releaseUrl);
+                          void openExternalUrl(status.releaseUrl).catch(
+                            () => undefined,
+                          );
                       }}
                     >
                       {t(
@@ -118,6 +130,7 @@ export function About({
                           ? "settings.about.downloadUpdate"
                           : "settings.about.downloadFromReleases",
                       )}
+                      {!status.signedUpdates && <ExternalCue />}
                     </UiButton>
                   ) : status?.phase === "ready" ? (
                     <UiButton
@@ -180,10 +193,7 @@ export function About({
                 </span>
               )}
               {desktopBridge?.checkAppUpdate && (
-                <span
-                  data-setting="automatic-updates"
-                  title={t("settings.about.downloadInTheBackgroundAnd")}
-                >
+                <span className="aboutPref" data-setting="automatic-updates">
                   <Switch
                     className="settingSwitch"
                     label={t("settings.about.automaticUpdates")}
@@ -204,6 +214,9 @@ export function About({
                         void download(status.version);
                     }}
                   />
+                  <InfoTip label={t("settings.about.automaticUpdates")}>
+                    {t("settings.about.downloadInTheBackgroundAnd")}
+                  </InfoTip>
                 </span>
               )}
               <UiButton
@@ -222,8 +235,8 @@ export function About({
 
             <p className="aboutMeta">
               <span>
-                {t("settings.about.version")} <b>{release}</b>
-                {build && <small>{build}</small>}
+                {t("settings.about.version")}{" "}
+                <b>{releaseVersion(__APP_VERSION__)}</b>
               </span>
               <span>{t("about.meta")}</span>
             </p>
@@ -233,40 +246,50 @@ export function About({
                 id="website"
                 label={t("about.website")}
                 icon={Globe}
-                onClick={browse(WEBSITE)}
+                external
+                onClick={browse("website")}
               />
               <LinkChip
                 id="github"
-                label="GitHub"
+                label={t("about.source")}
                 icon={GitBranch}
-                onClick={browse(REPOSITORY)}
+                external
+                onClick={browse("source")}
               />
               <LinkChip
-                id="license"
-                label="GPL-3.0"
-                title={t("about.license")}
-                icon={Scale}
-                onClick={browse(LICENSE)}
+                id="feedback"
+                label={t("about.feedback")}
+                icon={MessageSquareText}
+                onClick={() => void desktopBridge?.openFeedbackForm(i18n.language)}
               />
               <LinkChip
                 id="sponsor"
                 label={t("about.sponsor")}
                 icon={Heart}
-                onClick={browse(SPONSOR)}
+                external
+                onClick={browse("sponsor")}
               />
-              <GuideTip id="feedback" text="guide.feedbackHint" position="top">
-                <LinkChip
-                  id="feedback"
-                  label={t("about.feedback")}
-                  icon={MessageSquareText}
-                  onClick={() => void desktopBridge?.openFeedbackForm()}
-                />
-              </GuideTip>
+            </nav>
+            {/* The pages a student rarely needs, as quiet text links: the
+                technical details keep build hashes off the page itself. */}
+            <nav className="aboutMore">
+              {ABOUT_SHEETS.map((id) => (
+                <UiButton
+                  key={id}
+                  className="textButton"
+                  data-setting={id}
+                  aria-haspopup="dialog"
+                  onClick={() => setSheet(id)}
+                >
+                  {sheetTitle(id)}
+                </UiButton>
+              ))}
             </nav>
           </section>
           <IconToy className="aboutToy" />
         </div>
       </div>
+      <AboutSheetDialog sheet={sheet} onClose={() => setSheet(null)} />
     </div>
   );
 }

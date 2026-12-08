@@ -281,6 +281,7 @@ impl Journal {
     pub(super) fn public_state(&self) -> SyncState {
         let mut state = self.state.clone();
         state.tasks = self.jobs.iter().map(|job| job.task.clone()).collect();
+        state.history = super::history(&state.versions, crate::clock::now());
         state
     }
 }

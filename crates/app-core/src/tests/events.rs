@@ -202,6 +202,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 release: Some(crate::app_updates::AppRelease {
                     version: "1.3.2".into(),
                     url: "https://apps.apple.com/jp/app/id1".into(),
+                    notes: vec!["Faster sync.".into()],
                 }),
                 prompt: true,
             }),
@@ -210,6 +211,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 "/upToDate": false,
                 "/release/version": "1.3.2",
                 "/release/url": "https://apps.apple.com/jp/app/id1",
+                "/release/notes/0": "Faster sync.",
                 "/prompt": true,
             }),
         ),

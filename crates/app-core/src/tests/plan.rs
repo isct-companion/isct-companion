@@ -126,6 +126,7 @@ fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
         tokyo_configured: true,
         allow_cellular: false,
         references: Vec::new(),
+        subscriptions: Vec::new(),
     }
 }
 
@@ -1400,6 +1401,7 @@ fn snapshot_wire_names_match_the_shell_contract() {
             }),
         }],
         sources: Vec::new(),
+        references: Vec::new(),
     };
     let wire = serde_json::to_value(&snapshot).unwrap();
     assert_eq!(wire["attention"]["primary"]["kind"], "active");

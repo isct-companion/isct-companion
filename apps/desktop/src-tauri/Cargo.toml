@@ -82,6 +82,10 @@ objc2-cloud-kit = { version = "0.3.2", default-features = false, features = ["CK
 socket2 = { version = "0.6", features = ["all"] }
 objc2-core-wlan = { version = "0.3.2", default-features = false, features = ["std", "CWWiFiClient", "CWInterface"] }
 hickory-resolver = { version = "0.26", default-features = false, features = ["tokio"] }
+# The computer name the restore list shows for this Mac (cloud_sync.rs).
+# Same versions reqwest already links.
+system-configuration-sys = "0.6"
+core-foundation = "0.9"
 # NSPasteboard and NSSharingService: copy and share a course file (file_share_macos.rs).
 # NSAlert sheets, the print panel and the file picker: school pages'
 # confirm/alert/prompt, window.print() and <input type=file> (school_webkit/mod.rs),

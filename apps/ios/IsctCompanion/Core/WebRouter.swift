@@ -215,6 +215,9 @@ final class WebRouter {
 
     func dismissFailure(_ site: SchoolSite) { dismissed[site] = pages[site]?.notice }
 
+    /// The person closed the opening or download error.
+    func dismissError() { error = nil }
+
     /// Core's `school-web-page` and `school-web-notice`.
     func receive(_ name: String, payload: String) {
         switch name {

@@ -19,6 +19,7 @@ use crate::{
     school_auth::SchoolAuthProfile,
     school_session::{AccountViews, SchoolSessions},
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -29,10 +30,14 @@ use std::{
 };
 use url::Url;
 
+mod away;
 mod operation;
 mod otp;
 mod restore;
 
+use away::Clock;
+#[cfg(test)]
+pub(super) use away::REFRESH_AFTER_AWAY;
 use operation::{Landing, Start, Visit, WebOp};
 
 /// Popups one view may hold at once, nested ones included.
@@ -73,6 +78,7 @@ struct Inner {
     restore_io: Mutex<()>,
     /// Told when the person leaves the 教務 site's page.
     kyomu_left: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    clock: Clock,
 }
 
 #[derive(Default)]
@@ -80,6 +86,12 @@ struct State {
     views: HashMap<SchoolSite, ViewState>,
     /// The site on screen; only its page is published.
     browsing: Option<SchoolSite>,
+    /// The app is out of the person's sight (the shells' `Hint::Background`),
+    /// so the site on screen is not seen either.
+    app_away: bool,
+    /// When each site's page last left the person's sight, until it comes
+    /// back (`State::sight_changed`).
+    unseen: HashMap<SchoolSite, DateTime<Utc>>,
     otp: Option<otp::Enrollment>,
     customizations: HashMap<SchoolSite, SchoolPageCustomization>,
     guide: Vec<crate::kyomu_guide::GuideItem>,
@@ -341,6 +353,15 @@ impl SchoolBrowserEngine {
         events: Arc<dyn EventSink>,
         browser: Arc<dyn SchoolBrowser>,
     ) -> Result<Arc<Self>, SchoolBrowserError> {
+        Self::with_clock(sessions, events, browser, Arc::new(crate::clock::now))
+    }
+
+    pub(super) fn with_clock(
+        sessions: SchoolSessions,
+        events: Arc<dyn EventSink>,
+        browser: Arc<dyn SchoolBrowser>,
+        clock: Clock,
+    ) -> Result<Arc<Self>, SchoolBrowserError> {
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| {
             SchoolBrowserError::Platform("School browser requires an async runtime.".into())
         })?;
@@ -357,6 +378,7 @@ impl SchoolBrowserEngine {
             listener: Mutex::new(None),
             restore_io: Mutex::new(()),
             kyomu_left: Mutex::new(None),
+            clock,
         });
         let listener: Arc<dyn SchoolBrowserListener> = Arc::new(Listener(Arc::downgrade(&inner)));
         browser.attach(Arc::downgrade(&listener))?;
@@ -371,13 +393,26 @@ impl SchoolBrowserEngine {
         self.0.kyomu_left.guard().replace(hook);
     }
 
-    /// Which site is on screen, the one whose page Core publishes.
+    /// Which site is on screen, the one whose page Core publishes. A page
+    /// that comes back after `REFRESH_AFTER_AWAY` is opened again
+    /// (`refresh_after_away`).
     pub fn user_browsing(&self, site: Option<SchoolSite>) -> Result<(), SchoolBrowserError> {
-        let left_kyomu = {
+        if let Some(back) = self.browse(site) {
+            self.refresh_after_away(back);
+        }
+        Ok(())
+    }
+
+    /// Puts `site` on screen and returns it when its page came back into
+    /// the person's sight after `REFRESH_AFTER_AWAY`; the caller decides
+    /// whether a page it opens anyway makes that moot.
+    fn browse(&self, site: Option<SchoolSite>) -> Option<SchoolSite> {
+        let (left_kyomu, back) = {
             let mut state = self.0.state.guard();
             if state.browsing == site {
-                return Ok(());
+                return None;
             }
+            let before = state.seen();
             let left_kyomu = state.browsing == Some(SchoolSite::Kyomu);
             state.browsing = site;
             if site != Some(SchoolSite::SciencePortal) {
@@ -385,7 +420,8 @@ impl SchoolBrowserEngine {
                     otp.stop();
                 }
             }
-            left_kyomu
+            let back = state.sight_changed(before, (self.0.clock)());
+            (left_kyomu, back)
         };
         if left_kyomu {
             let hook = self.0.kyomu_left.guard().clone();
@@ -397,7 +433,7 @@ impl SchoolBrowserEngine {
         if let Some(site) = site {
             self.0.publish_page(site);
         }
-        Ok(())
+        back
     }
 
     /// Brings `site`'s view on screen for `surface`, an opaque id of the app
@@ -452,7 +488,8 @@ impl SchoolBrowserEngine {
         // the target (`operation`); an unsigned entry never does.
         let operation =
             site_profile(site).filter(|_| navigates && !unsigned && self.0.sessions.seeds_web());
-        self.user_browsing(Some(site))?;
+        // A page the entry opens anyway needs no reopening after time away.
+        let back = self.browse(Some(site));
         // A new view that gets the account's identity starts blank: its
         // store exists before the cookies are written, and its first page
         // loads after.
@@ -504,6 +541,8 @@ impl SchoolBrowserEngine {
                     });
                     if let Some(front) = front {
                         self.0.sign_in_page(front);
+                    } else if back.is_some() {
+                        self.refresh_after_away(site);
                     }
                 }
             }
@@ -554,7 +593,8 @@ impl SchoolBrowserEngine {
             self.0.leave_otp();
         }
         let url = interactive_url(raw)?;
-        self.user_browsing(Some(site))?;
+        // The typed address opens anyway: nothing to reopen after time away.
+        self.browse(Some(site));
         self.ensure_browser(site, url.clone())?;
         let browser = self.front(site)?;
         self.dispatch(browser, BrowserAction::Navigate(url))?;

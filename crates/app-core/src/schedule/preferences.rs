@@ -3,8 +3,8 @@
 //! forms edit the whole `Settings` contract (`WorkspaceIntent::UpdateSettings`);
 //! the phones read and set these fields only (slotledger ezxjfn).
 use super::{
-    assignment_lead_minutes, notification_preferences, reminder_lead_options,
-    ReminderLeadOptions, ScheduleError,
+    assignment_lead_minutes, notification_preferences, reminder_lead_options, ReminderLeadOptions,
+    ScheduleError,
 };
 use crate::study_profile::StudyEnrollment;
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,42 @@ pub struct Preferences {
     pub allow_cellular: bool,
     pub notifications: NotificationChoices,
     pub reminder_lead_options: ReminderLeadOptions,
+    /// Experimental (slotledger `hwaekz`): the person's CSS and script for
+    /// each kind of school page, and whether this device applies them.
+    pub site_styles: Vec<SiteStyle>,
+}
+
+/// A kind of school page the person can restyle (`school_browser::customization_kind`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum StyledSite {
+    Portal,
+    Lms,
+    Syllabus,
+}
+
+impl StyledSite {
+    pub(crate) const ALL: [Self; 3] = [Self::Portal, Self::Lms, Self::Syllabus];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Portal => "portal",
+            Self::Lms => "lms",
+            Self::Syllabus => "syllabus",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SiteStyle {
+    pub site: StyledSite,
+    /// This device applies them; off by default.
+    pub on: bool,
+    pub css: String,
+    pub js: String,
 }
 
 /// The reminder switches and times as stored, each resolved to one value.
@@ -58,25 +94,73 @@ pub struct NotificationChoices {
     rename_all_fields = "camelCase"
 )]
 pub enum Preference {
-    Locale { value: String },
-    ContentLanguage { value: String },
-    Theme { value: String },
-    MapsApp { value: String },
-    CampusMapRoomView { value: String },
-    LmsBilingualFilter { on: bool },
-    AppUpdateChecks { on: bool },
-    SkippedAppVersion { version: String },
+    Locale {
+        value: String,
+    },
+    ContentLanguage {
+        value: String,
+    },
+    Theme {
+        value: String,
+    },
+    MapsApp {
+        value: String,
+    },
+    CampusMapRoomView {
+        value: String,
+    },
+    LmsBilingualFilter {
+        on: bool,
+    },
+    AppUpdateChecks {
+        on: bool,
+    },
+    SkippedAppVersion {
+        version: String,
+    },
     /// `None` clears the chosen department.
-    DepartmentId { id: Option<String> },
-    AllowCellular { on: bool },
-    Classes { on: bool },
-    ClassLeadMinutes { minutes: u32 },
-    Exams { on: bool },
-    ExamLeadMinutes { minutes: u32 },
-    Quizzes { on: bool },
-    Assignments { on: bool },
-    AssignmentLeadMinutes { minutes: Vec<u32> },
-    NotificationPermission { state: String },
+    DepartmentId {
+        id: Option<String>,
+    },
+    AllowCellular {
+        on: bool,
+    },
+    Classes {
+        on: bool,
+    },
+    ClassLeadMinutes {
+        minutes: u32,
+    },
+    Exams {
+        on: bool,
+    },
+    ExamLeadMinutes {
+        minutes: u32,
+    },
+    Quizzes {
+        on: bool,
+    },
+    Assignments {
+        on: bool,
+    },
+    AssignmentLeadMinutes {
+        minutes: Vec<u32>,
+    },
+    NotificationPermission {
+        state: String,
+    },
+    /// Whether this device applies the person's CSS and script to a kind of
+    /// school page (experimental, off by default).
+    SiteStylesOn {
+        site: StyledSite,
+        on: bool,
+    },
+    /// The person's CSS and script for a kind of school page.
+    SiteStyles {
+        site: StyledSite,
+        css: String,
+        js: String,
+    },
 }
 
 impl Preference {
@@ -107,6 +191,10 @@ impl Preference {
                 notification("assignmentLeadMinutes", json!(minutes))
             }
             Self::NotificationPermission { state } => notification("localPermission", json!(state)),
+            Self::SiteStylesOn { site, on } => json!({ "siteConsents": { site.key(): on } }),
+            Self::SiteStyles { site, css, js } => {
+                json!({ "customization": { "sites": { site.key(): { "css": css, "js": js } } } })
+            }
         }
     }
 }
@@ -165,6 +253,27 @@ pub(crate) fn preferences(workspace: &Value) -> Result<Preferences, ScheduleErro
                 .to_owned(),
         },
         reminder_lead_options: reminder_lead_options(notifications)?,
+        site_styles: StyledSite::ALL
+            .into_iter()
+            .map(|site| {
+                let custom = settings.pointer(&format!("/customization/sites/{}", site.key()));
+                let text = |field: &str| {
+                    custom
+                        .and_then(|custom| custom[field].as_str())
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                SiteStyle {
+                    site,
+                    on: settings
+                        .pointer(&format!("/siteConsents/{}", site.key()))
+                        .and_then(Value::as_bool)
+                        == Some(true),
+                    css: text("css"),
+                    js: text("js"),
+                }
+            })
+            .collect(),
     })
 }
 
@@ -180,6 +289,8 @@ pub(crate) fn study_profile(workspace: &Value) -> Result<StudyProfileView, Sched
                 .cloned()
                 .unwrap_or_else(|| json!([])),
         )
-        .map_err(|error| ScheduleError::InvalidInput(format!("study stages are invalid: {error}")))?,
+        .map_err(|error| {
+            ScheduleError::InvalidInput(format!("study stages are invalid: {error}"))
+        })?,
     })
 }

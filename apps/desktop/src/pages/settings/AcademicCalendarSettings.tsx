@@ -8,9 +8,9 @@ import {
 import { useClock } from "../../platform/use-clock";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
-import { runsFor } from "../../platform/sync";
 import { labelText } from "../../lib/sync-text";
 import { notify as appNotify } from "../../components/notifications/notify";
+import { confirmAction } from "../../components/confirm";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { t, type MessageKey } from "../../i18n";
 import type { CalendarException, Workspace } from "../../lib/model";
@@ -113,8 +113,10 @@ export function AcademicCalendarSettings({
     (a, b) => b - a,
   );
 
-  // Core runs the check; the button only follows the reference run.
-  const busy = runsFor(sync, ["reference"]).some((run) => !run.held);
+  // Core decides the calendar's status; the button follows its check.
+  const calendar = sync.references.find((row) => row.kind === "calendar");
+  const state = calendar?.status.state ?? { kind: "never-checked" as const };
+  const busy = state.kind === "checking";
   const checkNow = () => refresh({ kind: "references" });
   const checkButton = refreshReferences && year === followedYear && (
     <UiButton className="textButton" disabled={busy} onClick={checkNow}>
@@ -123,9 +125,6 @@ export function AcademicCalendarSettings({
         : t("settings.academicCalendar.checkNow")}
     </UiButton>
   );
-  const subscriptionState = subscription?.state ?? {
-    state: "pending" as const,
-  };
   // Only problems are worth a line; a healthy official calendar says nothing.
   const status =
     year !== followedYear ? (
@@ -134,16 +133,16 @@ export function AcademicCalendarSettings({
           {t("settings.academicCalendar.noOfficialCalendarSavedFor", { year })}
         </Status>
       )
-    ) : subscriptionState.state === "error" ? (
+    ) : state.kind === "failed" ? (
       <Status tone="error" action={checkButton}>
         {t("settings.academicCalendar.couldNotUpdateTheOfficial")}{" "}
-        <small>{labelText(subscriptionState.reason)}</small>
+        <small>{labelText(state.failure.reason)}</small>
       </Status>
     ) : (
       !view.published &&
-      subscriptionState.state !== "off" && (
+      state.kind !== "off" && (
         <Status tone="warn" action={checkButton}>
-          {subscriptionState.state === "current"
+          {state.kind === "current"
             ? t("settings.academicCalendar.theOfficialCalendarForYear", {
                 year,
               })
@@ -183,8 +182,18 @@ export function AcademicCalendarSettings({
       appNotify.error(error);
     }
   };
-  const remove = async (exception: EditedRow) => {
-    if (readOnly) return;
+  const remove = async (exception: EditedRow, revertsChange: boolean) => {
+    if (readOnly || !editing) return;
+    const { date, label } = editing.draft;
+    const confirmed = await confirmAction(
+      revertsChange
+        ? t("settings.academicCalendar.useOfficialConfirm", { date })
+        : t("settings.academicCalendar.deleteDayConfirm", { date, label }),
+      revertsChange
+        ? t("settings.academicCalendar.useOfficial")
+        : t("common.delete"),
+    );
+    if (!confirmed) return;
     try {
       await mutate({ kind: "deleteCalendarException", exception });
       setEditing(null);
@@ -307,7 +316,9 @@ export function AcademicCalendarSettings({
           <UiButton
             className="textButton"
             type="button"
-            onClick={() => remove(editing.row!)}
+            onClick={() =>
+              void remove(editing.row!, editingException.origin === "changed")
+            }
           >
             {editingException.origin === "changed"
               ? t("settings.academicCalendar.useOfficial")

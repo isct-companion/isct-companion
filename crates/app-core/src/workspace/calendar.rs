@@ -147,7 +147,7 @@ pub(super) fn set_subscription(
         json!({
             "id":format!("subscription:public:{subscription_kind}"),
             "kind":subscription_kind,
-            "url":"https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json",
+            "url":crate::reference_refresh::PUBLIC_INDEX,
             "enabled":true
         })
     });
@@ -236,6 +236,10 @@ pub(crate) fn set_assignment_mark(
     }), None).map(|_| ())
 }
 
+/// The most lesson marks a course keeps: two quarters of classes twice a
+/// week, with room to spare; the oldest go first.
+const LESSON_MARKS: usize = 60;
+
 pub(super) fn record_lesson(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
@@ -243,19 +247,116 @@ pub(super) fn record_lesson(
     occurrence: String,
     section_id: u64,
 ) -> Result<(), DataError> {
-    chrono::DateTime::parse_from_rfc3339(&occurrence)
-        .map_err(|_| DataError::from("lesson occurrence must be RFC 3339"))?;
+    let mut marks = lesson_marks(current, course_id)?;
+    marks.retain(|mark| !crate::schedule::same_lesson_class(&mark.occurrence, &occurrence));
+    marks.push(LessonAnchor {
+        occurrence,
+        section_id,
+    });
+    set_lesson_marks(write, current, course_id, marks)
+}
+
+pub(super) fn remove_lesson_mark(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    occurrence: &str,
+) -> Result<(), DataError> {
+    let mut marks = lesson_marks(current, course_id)?;
+    marks.retain(|mark| !crate::schedule::same_lesson_class(&mark.occurrence, occurrence));
+    set_lesson_marks(write, current, course_id, marks)
+}
+
+pub(super) fn set_lesson_marks(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    mut marks: Vec<LessonAnchor>,
+) -> Result<(), DataError> {
+    if marks
+        .iter()
+        .any(|mark| chrono::DateTime::parse_from_rfc3339(&mark.occurrence).is_err())
+    {
+        return Err("lesson occurrence must be RFC 3339".into());
+    }
     let course = visible_row(current, "courses", course_id)
         .ok_or_else(|| "course was not found".to_string())?;
-    let mut log = course
-        .pointer("/overrides/lessonLog")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    log.retain(|mark| mark.get("occurrence").and_then(Value::as_str) != Some(&occurrence));
-    log.push(json!({"occurrence":occurrence,"sectionId":section_id}));
-    if log.len() > 60 {
-        log.drain(..log.len() - 60);
+    if marks.len() > LESSON_MARKS {
+        marks.drain(..marks.len() - LESSON_MARKS);
     }
-    put_course_override(write, course, [("lessonLog", Value::Array(log))])
+    let log = serde_json::to_value(marks).map_err(|error| DataError::from(error.to_string()))?;
+    put_course_override(write, course, [("lessonLog", log)])
+}
+
+/// The most class dates a course keeps added: a quarter's worth twice over.
+const EXTRA_CLASSES: usize = 60;
+
+/// Saves the class-days editor's draft in one write (slotledger `3eb157`).
+pub(super) fn edit_class_days(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    school: &crate::schedule::SchoolReads,
+    course_id: &str,
+    draft: &crate::schedule::ClassDayDraft,
+) -> Result<(), DataError> {
+    let schedule = |error: crate::schedule::ScheduleError| DataError::from(error.to_string());
+    let course = visible_row(current, "courses", course_id)
+        .ok_or_else(|| "course was not found".to_string())?;
+    if !draft.add.is_empty() || !draft.remove.is_empty() {
+        let span = crate::schedule::class_day_span(current, course_id).map_err(schedule)?;
+        let classes =
+            crate::schedule::course_classes(current, school, course_id).map_err(schedule)?;
+        for date in &draft.add {
+            if chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
+                return Err("class date must be YYYY-MM-DD".into());
+            }
+            if !span.as_ref().is_some_and(|(from, to)| {
+                from.as_str() <= date.as_str() && date.as_str() <= to.as_str()
+            }) {
+                return Err(DataError::InvalidInput(
+                    "the date is outside the course's quarters".into(),
+                ));
+            }
+            // A day already on the list is switched, not added again.
+            if classes.iter().any(|class| &class.date == date) && !draft.remove.contains(date) {
+                return Err(DataError::InvalidInput(
+                    "the course already has a class that day".into(),
+                ));
+            }
+        }
+        let dates = crate::schedule::drafted_extra_dates(course, draft);
+        if dates.len() > EXTRA_CLASSES {
+            return Err(DataError::InvalidInput("too many added class dates".into()));
+        }
+        put_course_override(write, course, [("extraClasses", json!(dates))])?;
+    }
+    if draft.marks.is_empty() {
+        return Ok(());
+    }
+    // Each mark is judged on the class days as the added dates leave them,
+    // so a draft can cancel a day it adds.
+    let dates_only = crate::schedule::ClassDayDraft {
+        add: draft.add.clone(),
+        remove: draft.remove.clone(),
+        ..Default::default()
+    };
+    let preview = crate::schedule::with_class_draft(current, school, course_id, &dates_only)
+        .map_err(schedule)?;
+    for mark in &draft.marks {
+        let row = crate::schedule::marked_session_override(
+            &preview,
+            school,
+            &mark.key,
+            mark.mark.as_str(),
+        )
+        .map_err(schedule)?;
+        super::save_exam_override(write, current, school, &mark.key, row)?;
+    }
+    Ok(())
+}
+
+fn lesson_marks(current: &Value, course_id: &str) -> Result<Vec<LessonAnchor>, DataError> {
+    let course = visible_row(current, "courses", course_id)
+        .ok_or_else(|| "course was not found".to_string())?;
+    Ok(crate::schedule::stored_lesson_marks(course))
 }

@@ -282,9 +282,9 @@ describe("shell navigation", () => {
       paths.lectures(placedCourse.id),
       paths.lectures(placedCourse.id),
     );
-    await visit("/settings/not-a-section", paths.settings("accounts"));
+    await visit("/settings/not-a-section", paths.settings("general"));
     // A developer-tier page stays closed until Developer options are on.
-    await visit(paths.settings("diagnostics"), paths.settings("accounts"));
+    await visit(paths.settings("diagnostics"), paths.settings("general"));
     await visit("/decidedly-not-a-route", paths.home());
 
     // A lecture naming a deleted course falls back to the lecture list.
@@ -313,7 +313,7 @@ describe("shell navigation", () => {
       route: paths.settings("files"),
     });
     await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("accounts")}`),
+      expect(window.location.hash).toBe(`#${paths.settings("general")}`),
     );
     expect(app.router.state.historyAction).toBe("REPLACE");
   }, 20_000);
@@ -335,7 +335,7 @@ describe("shell navigation", () => {
 
     await click(rail("Settings"));
     await until(() =>
-      expect(window.location.hash).toBe(`#${paths.settings("accounts")}`),
+      expect(window.location.hash).toBe(`#${paths.settings("general")}`),
     );
     await app.go(paths.settings("appearance"));
     await click(rail("Lectures"));
@@ -366,15 +366,15 @@ describe("shell navigation", () => {
       "the settings pane",
     );
     pane.scrollTop = 164;
-    const language = await required(
-      () => host.querySelector<HTMLInputElement>('button[data-value="zh"]'),
-      "the Chinese language choice",
+    const textSize = await required(
+      () => host.querySelector<HTMLInputElement>('button[data-value="large"]'),
+      "the large text size choice",
     );
 
     await app.go(paths.home());
     await app.go(paths.settings("appearance"));
 
-    expect(host.querySelector('button[data-value="zh"]')).toBe(language);
+    expect(host.querySelector('button[data-value="large"]')).toBe(textSize);
     expect(host.querySelector(".settingsPane details")).toBe(disclosure);
     expect(disclosure.open).toBe(true);
     expect(pane.scrollTop).toBe(164);
@@ -744,7 +744,7 @@ describe("web-page residency", () => {
     expect(window.location.hash).toBe(`#${paths.web()}`);
 
     const address = await required(
-      () => host.querySelector<HTMLInputElement>('[aria-label="Current URL"]'),
+      () => host.querySelector<HTMLInputElement>('[aria-label="Page address"]'),
       "the school address bar",
     );
     await typeInto(address, "https://portal.isct.ac.jp/typed");
@@ -754,7 +754,7 @@ describe("web-page residency", () => {
       expect(core.commands("hide_school_web").length).toBeGreaterThan(hides),
     );
     // The page is hidden, not destroyed: same node, same typed address.
-    expect(host.querySelector('[aria-label="Current URL"]')).toBe(address);
+    expect(host.querySelector('[aria-label="Page address"]')).toBe(address);
     expect(address.value).toBe("https://portal.isct.ac.jp/typed");
 
     // An ordinary return re-shows the resident session without a new URL.
@@ -762,7 +762,7 @@ describe("web-page residency", () => {
     await app.go(paths.web());
     await until(() => expect(opened().length).toBeGreaterThan(before));
     expect(opened().at(-1)?.args.entry).toEqual({ kind: "resume" });
-    expect(host.querySelector('[aria-label="Current URL"]')).toBe(address);
+    expect(host.querySelector('[aria-label="Page address"]')).toBe(address);
 
     // A typed address reaches the native view verbatim.
     const search =
@@ -797,7 +797,7 @@ describe("store failures", () => {
           return baseHandle(command, args, core);
         },
       }),
-      { route: paths.settings("appearance") },
+      { route: paths.settings("general") },
     );
     const { host, core } = app;
 
@@ -854,18 +854,21 @@ describe("store failures", () => {
     expect(restored).toEqual(["first", "second"]);
   }, 20_000);
 
-  it("keeps an open announcement intact when another arrives, records only explicit answers, and closes withdrawn ones", async () => {
-    const notice = (id: string, title: string) => ({
+  it("shows announcements as alerts on Today, never as a dialog, and closes only the closable ones", async () => {
+    const alert = (id: string, title: string, closable: boolean) => ({
       id,
-      level: "info" as const,
+      severity: "warning" as const,
       title,
       body: `${title} body`,
-      link: null,
+      closable,
+      action: null,
     });
-    const first = notice("a", "First announcement");
-    const second = notice("b", "Second announcement");
-    const third = notice("c", "Withdrawn announcement");
-    let feed = { active: [first], pending: [first] };
+    let feed = {
+      items: [
+        alert("a", "Closable alert", true),
+        alert("b", "Fixed alert", false),
+      ],
+    };
     app = await mountShell(
       shellOptions({
         workspace: workspaceFixture(),
@@ -877,58 +880,36 @@ describe("store failures", () => {
       { route: paths.home() },
     );
     const { core } = app;
-    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-    const answers = () => core.intents;
-    const publishFeed = async (next: typeof feed) => {
-      feed = next;
-      await act(async () => {
-        core.emit("workspace-changed", {
-          seq: core.commit().seq,
-          source: "reference-pull",
-          changes: ["announcements"],
-        });
-      });
-    };
-
-    const firstDialog = await until(() => {
-      expect(dialog()).not.toBeNull();
-      return dialog()!;
-    });
-
-    // A newer announcement arriving does not replace the open one: if it
-    // did, the answer recorded below would be A's, not B's.
-    await publishFeed({ active: [second, first], pending: [second, first] });
-    await advance(50);
-
-    // Closing without an explicit choice records no receipt, then opens B.
-    await act(async () => {
-      firstDialog.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    const banner = (title: string) =>
+      [...document.querySelectorAll<HTMLElement>(".uiAlert")].find((node) =>
+        node.textContent?.includes(title),
       );
+    const closable = await until(() => {
+      expect(banner("Closable alert")).toBeDefined();
+      return banner("Closable alert")!;
     });
-    const secondDialog = await until(() => {
-      expect(dialog()).not.toBeNull();
-      expect(dialog()).not.toBe(firstDialog);
-      return dialog()!;
-    });
-    expect(core.intents).toEqual([]);
-
+    // The person closes an alert where it is; nothing opens over the page.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(
+      banner("Fixed alert")?.querySelector('button[aria-label="Close"]'),
+    ).toBeNull();
     await click(
-      [...secondDialog.querySelectorAll("button")].find(
-        (button) => button.textContent === "Got it",
-      ),
+      closable.querySelector<HTMLButtonElement>('button[aria-label="Close"]'),
     );
     await until(() =>
-      expect(answers()).toContainEqual({ kind: "answerAnnouncement", id: "b" }),
+      expect(core.intents).toEqual([{ kind: "dismissAnnouncement", id: "a" }]),
     );
-    await until(() => expect(dialog()).toBeNull());
-
-    // A withdrawn announcement closes itself without recording an answer.
-    await publishFeed({ active: [third], pending: [third] });
-    await until(() => expect(dialog()).not.toBeNull());
-    await publishFeed({ active: [], pending: [] });
-    await until(() => expect(dialog()).toBeNull());
-    expect(answers()).toEqual([{ kind: "answerAnnouncement", id: "b" }]);
+    // Core's next view leaves the closed alert out.
+    feed = { items: [alert("b", "Fixed alert", false)] };
+    await act(async () => {
+      core.emit("workspace-changed", {
+        seq: core.commit().seq,
+        source: "reference-pull",
+        changes: ["announcements"],
+      });
+    });
+    await until(() => expect(banner("Closable alert")).toBeUndefined());
+    expect(banner("Fixed alert")).toBeDefined();
   }, 20_000);
 });
 
@@ -1515,8 +1496,9 @@ describe("workspace column sizing", () => {
           expect(toggle().getAttribute("aria-expanded")).toBe("false"),
         );
         expect(list.hasAttribute("inert")).toBe(true);
-        const rail = app.host.querySelector<HTMLButtonElement>(
-          '.rail button[title^="Lectures"]',
+        const rail = buttonByText(
+          app.host.querySelector(".rail")!,
+          "Lectures",
         )!;
         // Hovering Lectures in the rail floats the folded list out, usable.
         await act(async () =>
@@ -1601,6 +1583,7 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
         },
         runs,
         sources,
+        references: [],
       }),
     );
   const hints = () =>

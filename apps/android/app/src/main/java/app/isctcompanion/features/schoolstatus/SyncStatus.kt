@@ -57,10 +57,11 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AccountWait
 import app.isctcompanion.core.AppModel
+import app.isctcompanion.core.DataState
+import app.isctcompanion.core.DataStatus
 import app.isctcompanion.core.Held
 import app.isctcompanion.core.RunView
 import app.isctcompanion.core.SchoolAuthProfile
-import app.isctcompanion.core.SchoolSessionState
 import app.isctcompanion.core.SourceView
 import app.isctcompanion.core.SyncFailure
 import app.isctcompanion.core.SyncLabel
@@ -133,6 +134,33 @@ private fun retryAt(raw: String): String = t("syncStatus.retryAtTime", "time" to
 /** "Could not update Deadlines · Retry at Today 14:05". */
 private fun failureText(failure: SyncFailure, name: String): String =
     listOfNotNull(t("syncStatus.couldNotUpdateSource", "source" to name), label(failure.reason), failure.retryAt?.let(::retryAt)).joinToString(" · ")
+
+/** The one line of a データ更新 row: Core's state of `name`, then the check
+ * time of the same records (`DataStatus`). */
+fun dataStatusText(status: DataStatus, name: String): String {
+    val head = when (val state = status.state) {
+        // Not followed, or never read: there is no check time to add.
+        is DataState.Off -> return t("settings.main.off")
+        is DataState.NeedsYear -> return t("settings.dataUpdates.setTheYearYouStarted")
+        is DataState.NeverChecked -> return t("settings.dataUpdates.notCheckedYet")
+        is DataState.Resetting -> t("syncStatus.resetting")
+        is DataState.Checking -> t("settings.academicCalendar.checking")
+        is DataState.Maintenance ->
+            listOfNotNull(t("syncStatus.sourceIsUnderMaintenance", "source" to name), state.note).joinToString(" · ")
+        is DataState.NotConnected -> t("common.notConnected")
+        is DataState.NeedsYou -> t("syncStatus.held.person")
+        is DataState.Offline -> heldText(Held.Offline)
+        is DataState.Failed -> failureText(state.failure, name)
+        is DataState.Waiting -> heldText(state.held)
+        is DataState.Current -> t("syncStatus.upToDate")
+    }
+    val checked = status.checkedAt?.let { t("settings.dataUpdates.lastCheckedDate", "date" to Format.due(it)) }
+        ?: t("settings.dataUpdates.notCheckedYet")
+    val changed = status.changedAt
+        ?.takeIf { status.state is DataState.Current }
+        ?.let { t("settings.dataUpdates.changedDate", "date" to Format.due(it)) }
+    return listOfNotNull(head, checked, changed).joinToString(" · ")
+}
 
 /** What the header shows for Core's runs: a ring only when a run has a
  * total, a spinner for other work, an icon when everything waits or failed. */
@@ -285,26 +313,21 @@ fun ColumnScope.SyncSections() {
     }
 }
 
+/** One source and Core's one status for it (`SourceView.status`). */
 @Composable
 private fun SourceRow(source: SourceView) {
+    val name = sourceName(source.source)
+    val state = source.status.state
+    val text = dataStatusText(source.status, name)
     Column(Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY), verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(sourceName(source.source), fontWeight = FontWeight.SemiBold, color = Theme.colors.ink, modifier = Modifier.weight(1f))
-            if (source.running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(name, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink, modifier = Modifier.weight(1f))
+            if (state is DataState.Checking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         }
-        Small(source.lastUpdated?.let { t("syncStatus.updatedDate", "date" to Format.due(it)) } ?: t("common.neverUpdated"))
-        val maintenance = source.maintenance
-        val failure = source.failure
-        val held = source.held
-        when {
-            maintenance != null -> Small(
-                listOf(t("syncStatus.sourceIsUnderMaintenance", "source" to sourceName(source.source)), maintenance)
-                    .filter { it.isNotEmpty() }.joinToString(" · "),
-                Theme.colors.warn,
-            )
-            failure != null -> FailureLine(failureText(failure, sourceName(source.source)), source.retry)
-            held != null -> Small(heldText(held))
-            source.session == SchoolSessionState.NOT_CONFIGURED -> Small(t("common.notConnected"))
+        when (state) {
+            is DataState.Failed -> FailureLine(text, source.retry)
+            is DataState.Maintenance, is DataState.NeedsYou -> Small(text, Theme.colors.warn)
+            else -> Small(text)
         }
     }
 }

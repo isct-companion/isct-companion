@@ -1,7 +1,7 @@
 use super::*;
 use crate::schedule::SchoolReads;
 use crate::schedule::{
-    occurrence::course_timeline, occurrences_on_date, planning_week, resolve_day_agenda,
+    lesson_plan::course_classes, occurrences_on_date, planning_week, resolve_day_agenda,
     AgendaOptions, Occurrence,
 };
 use serde_json::json;
@@ -136,8 +136,10 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
     let lab = &list.next_by_course["lab"];
     assert!(!lab.in_class);
     assert_eq!(lab.room, "S-B101");
-    let timeline = course_timeline(&data, &SchoolReads::fixture(&data), "lab", now, 0, 0).unwrap();
-    assert_eq!(timeline.next.as_deref(), Some("2026-10-30T16:00:00+09:00"));
+    let classes = course_classes(&data, &SchoolReads::fixture(&data), "lab").unwrap();
+    assert!(classes
+        .iter()
+        .any(|class| class.date == "2026-10-30" && class.start_time == "16:00"));
 }
 
 #[test]

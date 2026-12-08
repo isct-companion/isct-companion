@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,6 +60,7 @@ import app.isctcompanion.shared.LaunchedAt
 import app.isctcompanion.design.HtmlText
 import app.isctcompanion.design.MaterialButton
 import app.isctcompanion.design.ActionButton
+import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Tag
@@ -70,8 +74,11 @@ fun AssignmentScreen(assignmentId: String) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     var assignment by remember { mutableStateOf<AssignmentDetail?>(null) }
+    // Spinner until Core first answers; an empty answer then reads "not found", not a blank page.
+    var answered by remember { mutableStateOf(false) }
     LaunchedEffect(assignmentId, model.contentRevision) {
         model.assignmentDetail(assignmentId)?.let { assignment = it }
+        answered = true
     }
     val deadline = assignment?.deadline
     LaunchedAt(deadline?.takeIf { it.state == DeadlineState.REMAINING }?.at) {
@@ -87,14 +94,19 @@ fun AssignmentScreen(assignmentId: String) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Theme.gutter).padding(bottom = Theme.space10),
             verticalArrangement = Arrangement.spacedBy(Theme.space7),
         ) {
-            assignment?.let { detail ->
-                Text(
-                    detail.courseTitle,
-                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Theme.colors.accent,
-                    modifier = Modifier.clickable { navigator.openCourse(detail.courseId) },
-                )
-                AssignmentBody(detail)
-                if (detail.handInAvailability == HandInAvailability.PREPARE_DRAFT) HandInCard(detail)
+            val detail = assignment
+            when {
+                detail != null -> {
+                    Text(
+                        detail.courseTitle,
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Theme.colors.accent,
+                        modifier = Modifier.clickable { navigator.openCourse(detail.courseId) },
+                    )
+                    AssignmentBody(detail)
+                    if (detail.handInAvailability == HandInAvailability.PREPARE_DRAFT) HandInCard(detail)
+                }
+                answered -> EmptyState(Icons.Rounded.SearchOff, t("courses.notFound"))
+                else -> Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() }
             }
         }
     }
@@ -110,7 +122,7 @@ fun AssignmentCard(assignment: AssignmentDetail, expanded: Boolean, onExpand: (B
             .fillMaxWidth()
             .clip(RoundedCornerShape(Theme.radiusSurface))
             .background(Theme.colors.surface)
-            .padding(16.dp),
+            .padding(Theme.space8),
         verticalArrangement = Arrangement.spacedBy(Theme.space6),
     ) {
         Row(

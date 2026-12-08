@@ -6,6 +6,7 @@ export const EMPTY_SYNC: SyncSnapshot = {
   attention: { primary: null, problem: null, busy: false },
   runs: [],
   sources: [],
+  references: [],
 };
 
 export const isSyncSnapshot = (value: unknown): value is SyncSnapshot =>
@@ -13,7 +14,8 @@ export const isSyncSnapshot = (value: unknown): value is SyncSnapshot =>
   typeof value === "object" &&
   typeof (value as SyncSnapshot).attention?.busy === "boolean" &&
   Array.isArray((value as SyncSnapshot).runs) &&
-  Array.isArray((value as SyncSnapshot).sources);
+  Array.isArray((value as SyncSnapshot).sources) &&
+  Array.isArray((value as SyncSnapshot).references);
 
 const working = (run: RunView) => !run.held && !run.failure;
 /** What the one-line progress in the workstation footer shows. */

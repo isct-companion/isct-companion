@@ -1,4 +1,4 @@
-import { ExternalLink } from "../ExternalLink";
+import { ExternalCue, ExternalLink } from "../ExternalLink";
 import { t } from "../../i18n";
 
 /**
@@ -24,7 +24,8 @@ export function SyllabusFrame({ url }: { url?: string | null }) {
         referrerPolicy="no-referrer"
       />
       <ExternalLink className="syllabusOutside" href={url}>
-        {t("common.openInBrowser")} ↗
+        {t("common.openInBrowser")}
+        <ExternalCue />
       </ExternalLink>
     </section>
   );

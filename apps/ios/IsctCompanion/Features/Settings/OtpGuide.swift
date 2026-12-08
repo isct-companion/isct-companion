@@ -81,6 +81,7 @@ private struct OtpGuideSheet: View {
                 }
             }
         }
+        .appNoticeFlow()
     }
 }
 
@@ -106,8 +107,8 @@ private struct Screenshot: View {
                         CaptureMarker(image: image)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel).stroke(Theme.line))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel, style: .continuous).stroke(Theme.line))
                 .accessibilityHidden(true)
         }
     }

@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 pub struct AppRelease {
     pub version: String,
     pub url: String,
+    /// The changes the release notes list (`release_notes`), which the
+    /// update prompt shows; empty when they could not be read.
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

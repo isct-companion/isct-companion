@@ -68,7 +68,7 @@ pub struct SchoolReads {
     /// it.
     pub(crate) exams: Arc<ExamTimetable>,
     pub(crate) announcements: Vec<crate::announcements::Announcement>,
-    pub(crate) answered_announcements: Vec<String>,
+    pub(crate) dismissed_announcements: Vec<String>,
 }
 
 impl SchoolReads {
@@ -97,7 +97,7 @@ impl SchoolReads {
                 })
                 .collect(),
             announcements: Vec::new(),
-            answered_announcements: Vec::new(),
+            dismissed_announcements: Vec::new(),
             exams: Arc::new(ExamTimetable::new(
                 super::array(workspace, "exams").to_vec(),
             )),

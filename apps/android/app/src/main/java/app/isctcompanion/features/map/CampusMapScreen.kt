@@ -479,7 +479,12 @@ fun CampusMapScreen(room: String?) {
                     Icon(Icons.Rounded.Close, t("common.close"), tint = Theme.colors.ink)
                 }
                 SearchBar(search, searchInteraction, enabled = scene != null, Modifier.weight(1f))
-                if (searching) TextButton(onClick = ::endSearch) { Text(t("common.cancel")) }
+                // On the same surface as the bar: bare text over the map does not read.
+                if (searching) {
+                    TextButton(onClick = ::endSearch, modifier = Modifier.height(Control).floating(CircleShape)) {
+                        Text(t("common.cancel"))
+                    }
+                }
             }
             val resultSet = answer?.getOrNull()
             if (searching && answer != null && (resultSet == null ||
@@ -490,18 +495,20 @@ fun CampusMapScreen(room: String?) {
                         .heightIn(max = with(density) { (window * 0.5f - statusBar).coerceAtLeast(control).toDp() })
                         .floating(panelShape, elevation = 8),
                 ) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        // A second tap on a result only selects it again.
-                        Results(query, answer) { result ->
-                            if (resultSet != null) intents.trySend(resultSet.dataHash to CampusMapIntent.Select(result.place))
-                            endSearch()
-                        }
+                    // The result list scrolls itself.
+                    // A second tap on a result only selects it again.
+                    Results(query, answer) { result ->
+                        if (resultSet != null) intents.trySend(resultSet.dataHash to CampusMapIntent.Select(result.place))
+                        endSearch()
                     }
                 }
             }
         }
         photoCamera.failure?.let { message ->
-            NoticeBanner(Theme.colors.dangerSoft, Modifier.align(Alignment.BottomCenter).padding(Theme.gutter)) {
+            NoticeBanner(
+                Theme.colors.dangerSoft,
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(Theme.gutter),
+            ) {
                 Text(t("campusMap.photos.failed"), style = MaterialTheme.typography.titleSmall)
                 Text(message, color = Theme.colors.ink)
                 TextButton(onClick = photoCamera.dismissFailure) { Text(t("common.close")) }
