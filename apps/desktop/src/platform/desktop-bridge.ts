@@ -281,8 +281,8 @@ export interface DesktopBridge
   os?: NativeOs;
   getRuntimeCapabilities(): Promise<NativeCapabilitySnapshot>;
   openExternal(url: string): Promise<void>;
-  /** Opens the feedback form in the system browser, this build filled in. */
-  openFeedbackForm(): Promise<void>;
+  /** Opens the feedback form in `language`, the UI language shown. */
+  openFeedbackForm(language: string): Promise<void>;
   /** Opens one of the project's pages; Core keeps their addresses. */
   openProjectLink(link: ProjectLink): Promise<void>;
   /** The system this build runs on, as the log and the feedback form name it. */
@@ -349,8 +349,8 @@ export function createTauriDesktopBridge(
     openExternal: async (url) => {
       await invokeCommand("open_external", { url });
     },
-    openFeedbackForm: async () => {
-      await invokeCommand("open_feedback_form");
+    openFeedbackForm: async (language) => {
+      await invokeCommand("open_feedback_form", { language });
     },
     openProjectLink: async (link) => {
       await invokeCommand("open_project_link", { link });

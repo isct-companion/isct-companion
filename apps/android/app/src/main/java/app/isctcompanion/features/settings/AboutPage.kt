@@ -57,6 +57,7 @@ import app.isctcompanion.core.feedbackFormUrl
 import app.isctcompanion.core.projectLinkUrl
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Guide
+import app.isctcompanion.design.Localizer
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
@@ -119,7 +120,7 @@ internal fun AboutPage(open: (SettingsPage) -> Unit) {
             ActionRow(t("about.source"), Icons.Rounded.Code) { openUrl(context, projectLinkUrl(ProjectLink.SOURCE)) }
             RowDivider(inset = ICON_ROW_INSET)
             ActionRow(t("about.feedback"), Icons.Rounded.Feedback) {
-                openUrl(context, feedbackFormUrl(appVersion(context), device()))
+                openUrl(context, feedbackFormUrl(appVersion(context), device(), Localizer.language))
             }
             RowDivider(inset = ICON_ROW_INSET)
             ActionRow(t("about.sponsor"), Icons.Rounded.Favorite) { openUrl(context, projectLinkUrl(ProjectLink.SPONSOR)) }

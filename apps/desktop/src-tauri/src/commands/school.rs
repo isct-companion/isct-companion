@@ -65,8 +65,8 @@ pub(crate) async fn open_school_site(
 ) -> Result<SchoolWebResult, CommandError> {
     require_local_main(&webview)?;
     // Core says which CSS and script the person allowed for the site.
-    let customization =
-        crate::core_ports::core(tauri::Manager::app_handle(&webview)).school_page_customization(site);
+    let customization = crate::core_ports::core(tauri::Manager::app_handle(&webview))
+        .school_page_customization(site);
     controller
         .open(site, customization, bounds, &surface, entry)
         .await
