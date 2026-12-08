@@ -17,7 +17,7 @@ pub enum ProjectLink {
     Notice,
     /// The privacy policy.
     Privacy,
-    /// Isct-Data, the public repository exams and calendars come from.
+    /// The website's page of the public data exams and calendars come from.
     Data,
     /// Ways to support the project.
     Sponsor,
@@ -35,7 +35,7 @@ impl ProjectLink {
             Self::License => format!("{REPOSITORY}/blob/main/LICENSE"),
             Self::Notice => format!("{REPOSITORY}/blob/main/docs/legal/NOTICE.md"),
             Self::Privacy => "https://isctcomp.app/privacy/".into(),
-            Self::Data => "https://github.com/isct-companion/Isct-Data".into(),
+            Self::Data => "https://isctcomp.app/data/".into(),
             Self::Sponsor => "https://isctcomp.app/sponsor/".into(),
         }
     }

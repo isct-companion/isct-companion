@@ -1,9 +1,10 @@
 import { nativeOs } from "../platform/desktop-bridge";
+import { desktopBridge } from "../platform/native";
 import { Button, Group, Modal, Popover, Stack, Text, UiButton } from "./ui";
 import { useLocalStorage } from "usehooks-ts";
 import { useLayoutEffect, useState } from "react";
-import { ExternalLink } from "./ExternalLink";
-import { t, type MessageKey } from "../i18n";
+import { ExternalCue } from "./ExternalLink";
+import i18n, { t, type MessageKey } from "../i18n";
 import type { Workspace } from "../lib/model";
 import { Choice } from "./forms";
 import "./guide.css";
@@ -109,8 +110,6 @@ export function GuideTip({
   );
 }
 
-const ISSUES_URL = "https://github.com/isct-companion/Isct-Data/issues";
-
 /** The data notice in one line, with the full text one click away. Closing
  * the sheet that shows it is the acknowledgement, as it always was. */
 /** The data notice in one line, its full text behind "View details". */
@@ -132,9 +131,17 @@ export function DataNoticeLine() {
           <p>{t("dataNotice.muchOfThisDataIs")}</p>
           <p>
             {t("dataNotice.ifSomethingIsWrongRight")}{" "}
-            <ExternalLink href={ISSUES_URL}>
+            <UiButton
+              className="textButton"
+              onClick={() =>
+                void desktopBridge
+                  ?.openFeedbackForm("data", i18n.language)
+                  .catch(() => undefined)
+              }
+            >
               {t("dataNotice.reportADataProblem")}
-            </ExternalLink>
+              <ExternalCue />
+            </UiButton>
           </p>
           <p>{t("dataNotice.isctcompanionIsNotResponsibleFor")}</p>
         </>
