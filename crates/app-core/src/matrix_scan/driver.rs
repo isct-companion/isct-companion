@@ -10,7 +10,7 @@ use super::*;
 use std::sync::{Arc, Condvar, Mutex};
 
 type Inspector = Box<dyn Fn(&MatrixCut) + Send + Sync>;
-type Clock = Box<dyn Fn() -> Instant + Send + Sync>;
+type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 /// Image-side state of the live session: its tracker and the keyframe Core
 /// asked for (frame id and the grid fitted on that frame).
@@ -27,13 +27,28 @@ pub struct MatrixPhotoScan {
     pub bounds: [MatrixPoint; 4],
 }
 
+/// Session state the consumer waits on and recognition threads report to.
+/// A reading lands here whenever its thread returns, so the session's outcome
+/// never waits for a recognizer that may not return.
+#[derive(Default)]
+struct Consumer {
+    scanner: MatrixCameraScanner,
+    /// A recognition failure for the named session, raised by its consumer.
+    failure: Option<(String, MatrixScanError)>,
+}
+#[derive(Default)]
+struct Shared {
+    consumer: Mutex<Consumer>,
+    changed: Condvar,
+}
+
 pub struct MatrixCameraDriver {
     vision: Arc<dyn MatrixVision>,
-    scanner: Mutex<MatrixCameraScanner>,
-    changed: Condvar,
+    shared: Arc<Shared>,
     geometry: Mutex<Geometry>,
     inspector: Option<Inspector>,
     clock: Clock,
+    limit: Duration,
 }
 fn unavailable() -> MatrixScanError {
     MatrixScanError::Backend("Camera scanner state unavailable. Restart the app.".into())
@@ -42,17 +57,23 @@ impl MatrixCameraDriver {
     pub fn new(vision: Arc<dyn MatrixVision>) -> Self {
         Self {
             vision,
-            scanner: Mutex::default(),
-            changed: Condvar::new(),
+            shared: Arc::default(),
             geometry: Mutex::default(),
             inspector: None,
-            clock: Box::new(Instant::now),
+            clock: Arc::new(Instant::now),
+            limit: CAPTURE_LIMIT,
         }
     }
     /// Replay runs the same session on a recording's timeline instead of the
     /// wall clock; every deadline, sample interval and trace reads this clock.
     pub fn with_clock(mut self, clock: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
-        self.clock = Box::new(clock);
+        self.clock = Arc::new(clock);
+        self
+    }
+    /// A shorter budget lets tests reach the deadline on the wall clock.
+    #[cfg(test)]
+    pub(crate) fn with_limit(mut self, limit: Duration) -> Self {
+        self.limit = limit;
         self
     }
     /// Debug tooling sees every cut keyframe (numeric measurements only).
@@ -71,11 +92,12 @@ impl MatrixCameraDriver {
     }
     fn with<T>(&self, f: impl FnOnce(&mut MatrixCameraScanner) -> T) -> Result<T, MatrixScanError> {
         let result = self
-            .scanner
+            .shared
+            .consumer
             .lock()
-            .map(|mut scanner| f(&mut scanner))
+            .map(|mut consumer| f(&mut consumer.scanner))
             .map_err(|_| unavailable());
-        self.changed.notify_all();
+        self.shared.changed.notify_all();
         result
     }
     fn geometry<T>(&self, f: impl FnOnce(&mut Geometry) -> T) -> Result<T, MatrixScanError> {
@@ -93,7 +115,17 @@ impl MatrixCameraDriver {
             ));
         }
         let now = (self.clock)();
-        let id = self.with(|s| s.begin_at(now, CAPTURE_LIMIT))?;
+        let limit = self.limit;
+        let id = self
+            .shared
+            .consumer
+            .lock()
+            .map(|mut consumer| {
+                consumer.failure = None;
+                consumer.scanner.begin_at(now, limit)
+            })
+            .map_err(|_| unavailable())?;
+        self.shared.changed.notify_all();
         let tracker = self.vision.tracker();
         self.geometry(|g| {
             *g = Geometry {
@@ -224,29 +256,56 @@ impl MatrixCameraDriver {
         Ok(snapshot)
     }
 
-    /// The consumer: reserves microbatches, runs the model and applies the
-    /// readings until the session completes, stops or fails. It runs beside
-    /// acquisition on its own thread; `progress` returning false ends it.
+    /// The consumer: reserves microbatches, hands each to a recognition
+    /// thread and reports progress until the session completes, stops or
+    /// fails. Core settles the outcome itself: whichever comes first, the
+    /// readings or the deadline, ends the session, and a reading that returns
+    /// after that is dropped. A blocked recognizer therefore never holds the
+    /// session open. `progress` returning false ends it.
     pub fn process(
         &self,
         id: &str,
         mut progress: impl FnMut(&MatrixCameraSnapshot) -> bool,
     ) -> Result<MatrixCameraSnapshot, MatrixScanError> {
+        let mut reported = 0;
         let result = (|| loop {
-            let current = self.poll(id)?;
+            let mut consumer = self.shared.consumer.lock().map_err(|_| unavailable())?;
+            if consumer
+                .failure
+                .as_ref()
+                .is_some_and(|(owner, _)| owner == id)
+            {
+                if let Some((_, failure)) = consumer.failure.take() {
+                    return Err(failure);
+                }
+            }
+            let current = consumer.scanner.observe(id, None, (self.clock)())?;
             if current.phase == MatrixCameraPhase::Complete {
                 return Ok(current);
             }
-            let Some(batch) = self.reserve_or_wait(id)? else {
+            if let Some(batch) = consumer.scanner.batch(id, (self.clock)())? {
+                drop(consumer);
+                self.dispatch(id, batch)?;
                 continue;
-            };
-            let readings = self.recognize(&batch)?;
-            let snapshot = self.apply(id, &batch, readings)?;
-            if snapshot.phase == MatrixCameraPhase::Complete {
-                return Ok(snapshot);
             }
-            if !progress(&snapshot) {
-                return Err(MatrixScanError::Ended);
+            if current.completed_samples != reported {
+                drop(consumer);
+                reported = current.completed_samples;
+                if !progress(&current) {
+                    return Err(MatrixScanError::Ended);
+                }
+                continue;
+            }
+            // Wait under the same lock as the reservation so a frame, a
+            // reading or a stop arriving in between cannot be missed; the
+            // wait never outlasts the deadline.
+            let wait = consumer.scanner.idle_wait(id, (self.clock)())?;
+            if !wait.is_zero() {
+                let _ = self
+                    .shared
+                    .changed
+                    .wait_timeout(consumer, wait)
+                    .map_err(|_| unavailable())?;
             }
         })();
         if result.is_err() {
@@ -255,20 +314,35 @@ impl MatrixCameraDriver {
         result
     }
 
-    /// Reserve and wait under the same lock so a frame arriving between them cannot be missed.
-    fn reserve_or_wait(&self, id: &str) -> Result<Option<MatrixCameraBatch>, MatrixScanError> {
-        let mut scanner = self.scanner.lock().map_err(|_| unavailable())?;
-        if let Some(batch) = scanner.batch(id, (self.clock)())? {
-            return Ok(Some(batch));
-        }
-        let wait = scanner.idle_wait(id, (self.clock)())?;
-        if !wait.is_zero() {
-            let _ = self
-                .changed
-                .wait_timeout(scanner, wait)
-                .map_err(|_| unavailable())?;
-        }
-        Ok(None)
+    /// Reads one reserved batch on its own thread and applies the readings
+    /// when it returns. A session that ended meanwhile keeps its outcome:
+    /// `apply` leaves a finished session frozen and a stopped one is gone.
+    fn dispatch(&self, id: &str, batch: MatrixCameraBatch) -> Result<(), MatrixScanError> {
+        let (vision, shared, clock, id) = (
+            self.vision.clone(),
+            self.shared.clone(),
+            self.clock.clone(),
+            id.to_owned(),
+        );
+        std::thread::Builder::new()
+            .name("matrix-recognize".into())
+            .spawn(move || {
+                let readings = vision.recognize(&batch.images);
+                let Ok(mut consumer) = shared.consumer.lock() else {
+                    return;
+                };
+                let applied =
+                    readings.and_then(|r| consumer.scanner.apply(&id, &batch, r, clock()));
+                if let Err(error) = applied {
+                    if consumer.scanner.is_active(&id) && !matches!(error, MatrixScanError::Ended) {
+                        consumer.failure = Some((id, error));
+                    }
+                }
+                drop(consumer);
+                shared.changed.notify_all();
+            })
+            .map(|_| ())
+            .map_err(|e| MatrixScanError::Backend(format!("Matrix recognition thread: {e}")))
     }
 
     /// One consumer step is reserve, recognize, apply; `process` loops over

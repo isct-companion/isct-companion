@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::{
     atomic::{AtomicU32, Ordering},
-    Mutex,
+    mpsc, Mutex,
 };
 
 // The real tracker and model need pixels and ONNX; app-ocr's tests drive
@@ -24,6 +24,10 @@ struct Scripted {
     full_lumas: AtomicU32,
     /// Where the tracker finds the grid on the next frame.
     body: Arc<Mutex<[MatrixPoint; 4]>>,
+    /// While set, recognition blocks until its sender is dropped, as a
+    /// stuck model backend would.
+    hold: Mutex<Option<mpsc::Receiver<()>>>,
+    recognitions: AtomicU32,
 }
 fn clear(cell: usize) -> MatrixCaptureGlyph {
     let mut gray = vec![255; 96 * 96];
@@ -106,6 +110,10 @@ impl MatrixVision for Scripted {
     }
     fn recognize(&self, images: &[Vec<u8>]) -> Result<Vec<MatrixReading>, MatrixScanError> {
         assert!(images.len() <= 10);
+        self.recognitions.fetch_add(1, Ordering::SeqCst);
+        if let Some(hold) = self.hold.lock().unwrap().as_ref() {
+            let _ = hold.recv();
+        }
         Ok(images
             .iter()
             .map(|image| MatrixReading {
@@ -144,6 +152,8 @@ fn scripted(
         cuts: AtomicU32::new(0),
         full_lumas: AtomicU32::new(0),
         body: Arc::new(Mutex::new(BODY)),
+        hold: Mutex::new(None),
+        recognitions: AtomicU32::new(0),
     });
     (Arc::new(MatrixCameraDriver::new(vision.clone())), vision)
 }
@@ -226,6 +236,61 @@ fn desktop_and_native_transports_drive_one_session_to_the_same_votes() {
         );
         assert!(cuts >= 3, "native={native} cuts={cuts}");
         assert!(matches!(driver.poll(&id), Err(MatrixScanError::Ended)));
+    }
+}
+
+/// A recognizer that never returns must not hold the session open: Core
+/// settles the deadline, or a stop, on its own, without frames or polls from
+/// the shell, and the reading that returns afterwards changes nothing.
+#[test]
+fn the_deadline_and_a_stop_settle_while_recognition_blocks() {
+    for stop in [false, true] {
+        let (_, vision) = scripted(clear, None);
+        let driver = Arc::new(
+            MatrixCameraDriver::new(vision.clone()).with_limit(Duration::from_millis(400)),
+        );
+        let (release, hold) = mpsc::channel();
+        *vision.hold.lock().unwrap() = Some(hold);
+        let id = driver.begin().unwrap();
+        let (done, outcome) = mpsc::channel();
+        {
+            let (driver, id) = (driver.clone(), id.clone());
+            std::thread::spawn(move || done.send(driver.process(&id, |_| true)));
+        }
+        let full = picture();
+        let tracked = driver.track(&id, 1, full.planes(), 0.).unwrap();
+        assert_eq!(tracked.keyframe_frame_id, Some(1));
+        driver.keyframe(&id, 1, full.full()).unwrap();
+        while vision.recognitions.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if stop {
+            driver.stop(&id);
+        }
+        // Nothing reaches the driver now: no frame, no poll, no reading.
+        let settled = outcome
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the session settles while recognition blocks");
+        drop(release);
+        if stop {
+            assert!(matches!(settled, Err(MatrixScanError::Ended)));
+            continue;
+        }
+        let settled = settled.unwrap();
+        assert_eq!(settled.phase, MatrixCameraPhase::Complete);
+        assert!(settled.timed_out);
+        assert_eq!(settled.completed_samples, 0);
+        // The late reading is dropped: the outcome stays frozen.
+        while vision.recognitions.load(Ordering::SeqCst) < 1 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        let after = driver.poll(&id).unwrap();
+        assert_eq!(
+            (after.timed_out, after.completed_samples),
+            (true, 0),
+            "late readings never change the outcome"
+        );
     }
 }
 
