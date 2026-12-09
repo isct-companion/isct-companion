@@ -185,18 +185,10 @@ pub enum NewWindowDecision {
         reason: DenyReason,
     },
 }
-/// What the host reports; Core stands in for the rest.
-#[derive(Clone, Copy, Debug, uniffi::Record)]
-pub struct HostCapabilities {
-    /// Shows popups inside the web pane over their opener.
-    pub inline_popups: bool,
-}
-
 /// Callbacks enqueue native UI work and return promptly. BrowserEvents correlates
 /// the completion. A callback must never synchronously wait for the UI thread.
 #[uniffi::export(rust, foreign)]
 pub trait NativeBrowser: Send + Sync {
-    fn capabilities(&self) -> HostCapabilities;
     fn attach(&self, events: Arc<BrowserEvents>) -> Result<(), SdkError>;
     fn present(&self, front: Option<crate::types::SchoolWebSurface>) -> Result<(), SdkError>;
     fn ensure(&self, browser: BrowserId, initial_url: String) -> Result<(), SdkError>;
@@ -391,12 +383,6 @@ fn dispatch_error(e: SdkError) -> browser::BrowserError {
     browser::BrowserError::Dispatch(e.to_string())
 }
 impl browser::SchoolBrowser for Browser {
-    fn capabilities(&self) -> browser::HostCapabilities {
-        let capabilities = self.native.capabilities();
-        browser::HostCapabilities {
-            inline_popups: capabilities.inline_popups,
-        }
-    }
     fn attach(
         &self,
         listener: Weak<dyn browser::SchoolBrowserListener>,

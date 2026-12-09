@@ -668,13 +668,6 @@ impl NativeBrowser {
     }
 }
 impl SchoolBrowser for NativeBrowser {
-    /// macOS shows popups in the pane; in the Windows interim they are
-    /// separate windows.
-    fn capabilities(&self) -> HostCapabilities {
-        HostCapabilities {
-            inline_popups: cfg!(target_os = "macos"),
-        }
-    }
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError> {
         *self.listener.lock().map_err(|_| BrowserError::Stopped)? = Some(listener);
         Ok(())

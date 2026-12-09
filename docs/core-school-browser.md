@@ -11,7 +11,7 @@ shim, no history of its own.
 The same contract is exposed through `app-ffi` (`NativeBrowser`,
 `BrowserEvents`) for iOS and Android, and implemented directly in Rust by the
 desktop (`apps/desktop/src-tauri/src/school_browser_native.rs` with
-`school_webkit/mod.rs` on macOS and the interim `school_windows.rs` on Windows).
+`school_webkit/mod.rs` on macOS and `school_webview2.rs` on Windows).
 
 ## Views, popups and pages
 
@@ -69,8 +69,8 @@ Report every failure, cancellations included; Core decides what is shown.
 `historyChanged(browser, canGoBack, canGoForward)`, whether the engine's own
 history of a view or popup can step back or forward from its page. Report it
 when a page commits and when it finishes (WebKit `didCommit`/`didFinish`,
-Android `doUpdateVisitedHistory`), and right after a popup is created. Until a
-host reports it, Core treats a view's or popup's history as unknown.
+WebView2 `HistoryChanged`/`NavigationCompleted`, Android `doUpdateVisitedHistory`), and right after a popup is created. Until a
+host reports it, a view or popup has nowhere to go.
 
 `pageLoaded`, `titleChanged`, `stopped` as before. `closed(browser)` when a
 view or popup is gone: its page called `window.close()` (WebKit
@@ -88,14 +88,11 @@ whose navigation it was, never in the engine's "originating" view: WebKit's
 `WKDownload.webView` is the opener for a popup that has not committed a page.
 A host keeps a closed popup's download running until the file is written.
 
-`capabilities() -> HostCapabilities`, read once when the engine starts:
+Popups appear inside the web pane over their opener, on every host, so the
+app's toolbar (address, Back, Forward, Reload, Close window) acts on the
+frontmost popup, on every surface that shows the view.
 
-- `inlinePopups`: popups appear inside the web pane over their opener, so the
-  app's toolbar (address, Back, Forward, Reload, Close window) acts on the
-  frontmost popup, on every surface that shows the view. Without it popups are
-  separate windows with their own controls and the toolbar stays on the view.
-
-An inline popup is a sibling of its site's view, never a subview of a web
+A popup is a sibling of its site's view, never a subview of a web
 view: the host adds it to the view's superview (container, layout) above the
 view and the site's earlier popups, in opening order, with the view's frame,
 and moves, resizes, shows and hides it with the view. WebKit answers a drag
@@ -135,19 +132,19 @@ this is easy to miss. macOS keeps popups in the main view's superview
 
 A popup follows its site’s presentation. Hidden pages can finish loading.
 
-| Request                                                              | Foreground                                                                | Hidden                                                            |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `about:blank`, `about:srcdoc`, `blob:`; `data:` below the main frame | Allow                                                               | Allow                                                                 |
-| `data:` in the main frame, `file:`, `javascript:`, other schemes     | Deny `scheme`                                                       | Deny `scheme`                                                         |
-| User name or password in the URL                                     | Deny `credentials`                                                  | Deny `credentials`                                                    |
-| HTTPS                                                                | Allow                                                               | Allow |
-| Plain HTTP, main frame, by a link, form, gesture or `Unknown`        | External                                                            | Deny `background`                                                     |
-| Plain HTTP otherwise                                                 | Deny `cleartext`, shown as a notice                                 | Deny `cleartext`                                                     |
-| `FormResubmit`, reload, main frame                                   | Deny `resubmission`; Core loads the URL with GET and shows a notice | the same, no notice                                                   |
-| `FormResubmit`, back/forward, main frame                             | SkipEntry                                                           | SkipEntry                                                             |
-| `FormResubmit`, subframe                                             | Deny `resubmission`                                                 | Deny `resubmission`                                                   |
-| New window, HTTPS or local document                                  | Popup (at most 8 per view)                                          | Deny `background`                                                         |
-| New window, plain HTTP                                               | as navigation                                                       | Deny `background`                                                         |
+| Request                                                              | Foreground                                                          | Hidden              |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------- |
+| `about:blank`, `about:srcdoc`, `blob:`; `data:` below the main frame | Allow                                                               | Allow               |
+| `data:` in the main frame, `file:`, `javascript:`, other schemes     | Deny `scheme`                                                       | Deny `scheme`       |
+| User name or password in the URL                                     | Deny `credentials`                                                  | Deny `credentials`  |
+| HTTPS                                                                | Allow                                                               | Allow               |
+| Plain HTTP, main frame, by a link, form, gesture or `Unknown`        | External                                                            | Deny `background`   |
+| Plain HTTP otherwise                                                 | Deny `cleartext`, shown as a notice                                 | Deny `cleartext`    |
+| `FormResubmit`, reload, main frame                                   | Deny `resubmission`; Core loads the URL with GET and shows a notice | the same, no notice |
+| `FormResubmit`, back/forward, main frame                             | SkipEntry                                                           | SkipEntry           |
+| `FormResubmit`, subframe                                             | Deny `resubmission`                                                 | Deny `resubmission` |
+| New window, HTTPS or local document                                  | Popup (at most 8 per view)                                          | Deny `background`   |
+| New window, plain HTTP                                               | as navigation                                                       | Deny `background`   |
 
 A person's new POST (a button, a form, `__doPostBack`) is always allowed:
 教務Web pages, paging included, are postbacks. Only the engine resending an
@@ -196,20 +193,19 @@ shell's warning before it starts enrollment, given whatever the school has:
 an existing authenticator at school is then replaced without asking again.
 
 The app's commands act on the page in front: the last popup open over the
-view (hosts with `inlinePopups`), the view itself otherwise.
+view, the view itself otherwise.
 
-| App command        | What Core does                                                                                             |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| App command        | What Core does                                                                                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Address bar, Retry | `Navigate` the page in front, as a browser loads a typed address in the window it was typed in; claims nothing, and answers `false` for a site not in front, which the surface then `open`s as itself |
-| Back               | A popup at the start of a known history closes; history known to have no step: nothing; otherwise `GoBack` |
-| Forward            | History known to have no step: nothing; otherwise `GoForward`                                              |
-| Reload             | `Navigate` the page in front to its last school page, on every host (below)                                |
-| Close window       | Closes the popup in front and every popup it opened                                                        |
-| `open(site, …)`    | See below                                                                                                  |
+| Back               | A popup at the start of its history closes; a view with no step back: nothing; otherwise `GoBack`                                                                                                     |
+| Forward            | No step forward: nothing; otherwise `GoForward`                                                                                                                                                       |
+| Reload             | `Navigate` the page in front to its last school page, on every host (below)                                                                                                                           |
+| Close window       | Closes the popup in front and every popup it opened                                                                                                                                                   |
+| `open(site, …)`    | See below                                                                                                                                                                                             |
 
 Closing a popup at the start of its history is what Safari and Chrome do for
-a tab a page opened. "Unknown" is never taken as "no": the command goes to the
-engine, which does nothing if it cannot step.
+a tab a page opened.
 
 Reload opens, with a GET, the last page of the view or popup in front that
 arrived and is not on an identity provider or a sign-in route, in
@@ -253,17 +249,16 @@ Every surface renders one read model, the page the person sees of a site:
 SchoolWebPage {
   site, revision,          // revision grows with every change, across sites
   url: string | null,      // the page in front; null until the view has one
-  popups: number,          // popups open over the view (inlinePopups hosts)
-  back:    "yes" | "no" | "unknown",
-  forward: "yes" | "no" | "unknown",
+  popups: number,          // popups open over the view
+  back:    boolean,
+  forward: boolean,
   notice:  { url: string | null, reason: LoadFailure } | null,
 }
 ```
 
-`back` is `yes` when the host reported a step back, or when the page in front
-is a popup with known history (Back closes it); `no` when the host reported
-none (the app disables the button and Core sends nothing); `unknown` when the
-host never reported history. `forward` is the same without the popup rule.
+`back` is true when the host reported a step back, or when the page in front
+is a popup (Back closes it); false otherwise, and the app disables the button
+and Core sends nothing. `forward` is the same without the popup rule.
 
 `notice` is a failed load of the page in front, bound to that view or popup
 and to the page sequence of the failure. It is set for a main-frame load the
@@ -383,12 +378,12 @@ nothing:
 
 ## Platform status
 
-| Host                             | Facts                                                                                           | History  | Popups                                                    | Drag and drop              | Print, dialogs                                                                    |
-| -------------------------------- | ----------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------- |
-| macOS (`school_webkit/mod.rs`)       | Full                                                                                            | Reported | Inline, siblings of the view                              | Views and popups           | Done; file panel as above                                                         |
-| Windows (interim)                | URL only (`Unknown`, no gesture); no resubmission facts                                         | Unknown  | Separate windows (`NewWindowResponse::Create`)            | WebView2's own, per window | WebView2's own                                                                    |
-| iOS (`SchoolBrowserHost.swift`)  | Full but gesture                                                                                | Reported | Inline, siblings of the view                              | Views and popups (iPad)    | Done                                                                              |
-| Android (`SchoolBrowserHost.kt`) | URL, frame, gesture, redirect; `onFormResubmission`; `ERR_CACHE_MISS` as a load failure         | Reported | `WebViewTransport`, inline, siblings in the `FrameLayout` | WebView's own              | Dialogs and file inputs done; print from the page menu (no `window.print()` hook) |
+| Host                             | Facts                                                                                   | History  | Popups                                                    | Drag and drop            | Print, dialogs                                                                    |
+| -------------------------------- | --------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------- |
+| macOS (`school_webkit/mod.rs`)   | Full                                                                                    | Reported | Inline, siblings of the view                              | Views and popups         | Done; file panel as above                                                         |
+| Windows (`school_webview2.rs`)   | URL, frame, gesture, redirect, reload, back/forward; no link/form or POST facts         | Reported | `NewWindow`, inline, child webviews of the main window    | WebView2's own, per view | Dialogs as macOS; print and file inputs WebView2's own                            |
+| iOS (`SchoolBrowserHost.swift`)  | Full but gesture                                                                        | Reported | Inline, siblings of the view                              | Views and popups (iPad)  | Done                                                                              |
+| Android (`SchoolBrowserHost.kt`) | URL, frame, gesture, redirect; `onFormResubmission`; `ERR_CACHE_MISS` as a load failure | Reported | `WebViewTransport`, inline, siblings in the `FrameLayout` | WebView's own            | Dialogs and file inputs done; print from the page menu (no `window.print()` hook) |
 
 macOS popups are views of their own (`WKWebView` subclass in
 `school_webkit/mod.rs`) with the capabilities of a main view: the file panel
@@ -398,11 +393,17 @@ hidden. The host logs when a popup opens, when a navigation becomes a
 download, when a drag enters a popup and when a popup closes, with the site
 and host only, never a path or query.
 
-The Windows interim is a temporary exception to the history every other host
-reports: it reports none, so `back` and `forward` stay `unknown` and Back and
-Forward always go to the engine; its popups are separate windows with their
-own controls, so the popup rule never applies. It ends when
-`school_webview2.rs` reports history (`approach/school-web-windows-host-later`).
+Windows popups are Tauri child webviews of the main window, created in the
+opener's WebView2 environment and handed to `NewWindowRequested` as its
+`NewWindow` (Tauri's own `NewWindowResponse::Create` only takes a window).
+WebView2 puts each new one on top, so opening order is stacking order; they
+take the view's bounds, visibility, zoom and cover. WebView2 names neither a
+navigation's method nor whether a link or a form started it: new documents
+are `Unknown`, so a host can never report `FormResubmit`. F5 and Ctrl+R in a
+school view are the app's Reload (a GET), and a page's own reload of a POST
+result gets WebView2's confirmation before it is sent again. A Ctrl- or
+middle-clicked link arrives as a new window with nothing telling it apart,
+so it opens as a popup rather than `elsewhere`.
 
 Android never resends a form from history: back or forward to an uncached
 POST result fails with `ERR_CACHE_MISS`, reported as `Other`, and the
@@ -429,8 +430,5 @@ app being killed. Only a site on screen saves files; WebView gives no
 request body, so a file that answered a POST is fetched again with GET, and
 `blob:` or `data:` files are not saved.
 
-The iOS host reports `becameDownload` as `Saved`: it writes every file and
-previews it outside the web view. The Windows WebView2 host
-(`NavigationStarting`, `NewWindowRequested` with a deferral and the same
-environment, `DownloadStarting`, its own record of
-POST entries) replaces the interim later.
+The iOS and Windows hosts report `becameDownload` as `Saved`: they write
+every file and show it outside the web view.

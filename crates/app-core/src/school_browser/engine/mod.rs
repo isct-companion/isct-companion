@@ -4,11 +4,11 @@ use super::policy::{
 };
 use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
-    DownloadDisposition, History, HostCapabilities, LoadFailed, LoadFailure, NavigationDecision,
+    DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision,
     NavigationKind, NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded,
     SchoolBrowser, SchoolBrowserError, SchoolBrowserListener, SchoolPageCustomization,
     SchoolWebAccess, SchoolWebEntry, SchoolWebFailure, SchoolWebNotice, SchoolWebPage,
-    SchoolWebProblem, SchoolWebResult, SchoolWebStep,
+    SchoolWebProblem, SchoolWebResult,
 };
 use super::{OtpScript, SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
@@ -69,7 +69,6 @@ struct Inner {
     /// App-initiated navigation.
     sessions: SchoolSessions,
     browser: Arc<dyn SchoolBrowser>,
-    capabilities: HostCapabilities,
     state: Mutex<State>,
     tasks: RuntimeTasks,
     runtime: tokio::runtime::Handle,
@@ -141,8 +140,8 @@ struct ViewState {
     /// Windows its pages opened, in opening order: a popup's parent is the
     /// view or a popup before it. They live and close with the view.
     popups: Vec<Popup>,
-    /// `None` until the host reports it; some hosts never do.
-    history: Option<History>,
+    /// Nowhere to go until the host reports otherwise.
+    history: History,
     failure: Option<SchoolWebFailure>,
     /// The surface that last brought the view on screen (`open`).
     presenter: Option<String>,
@@ -153,7 +152,7 @@ struct Popup {
     parent: BrowserId,
     last_page: u64,
     url: Option<String>,
-    history: Option<History>,
+    history: History,
     failure: Option<SchoolWebFailure>,
     visit: Visit,
 }
@@ -202,12 +201,11 @@ impl State {
     }
 
     /// The view or popup the app's toolbar acts on for `site`.
-    fn front(&self, site: SchoolSite, inline_popups: bool) -> Option<BrowserId> {
+    fn front(&self, site: SchoolSite) -> Option<BrowserId> {
         let view = self.views.get(&site)?;
         Some(
             view.popups
                 .last()
-                .filter(|_| inline_popups)
                 .map_or(view.id, |popup| popup.id),
         )
     }
@@ -215,10 +213,10 @@ impl State {
     /// Whose styles the page the person sees of `site` takes: a view passes
     /// through other sites' pages (a portal opens 教務Web), and its own when
     /// the page takes none.
-    fn styled_site(&self, site: SchoolSite, inline_popups: bool) -> SchoolSite {
+    fn styled_site(&self, site: SchoolSite) -> SchoolSite {
         self.views
             .get(&site)
-            .and_then(|view| match view.popups.last().filter(|_| inline_popups) {
+            .and_then(|view| match view.popups.last() {
                 Some(popup) => popup.url.as_deref(),
                 None => Some(view.url.as_str()),
             })
@@ -227,21 +225,20 @@ impl State {
             .unwrap_or(site)
     }
 
-    fn shown(&self, browser: BrowserId, inline_popups: bool) -> bool {
-        self.browsing() == Some(browser.site)
-            && self.front(browser.site, inline_popups) == Some(browser)
+    fn shown(&self, browser: BrowserId) -> bool {
+        self.browsing() == Some(browser.site) && self.front(browser.site) == Some(browser)
     }
 
     /// The page the person sees of `site`, with the revision left for the
     /// caller to stamp.
-    fn page(&self, site: SchoolSite, inline_popups: bool) -> SchoolWebPage {
+    fn page(&self, site: SchoolSite) -> SchoolWebPage {
         let mut page = SchoolWebPage {
             site,
             revision: 0,
             url: None,
             popups: 0,
-            back: SchoolWebStep::No,
-            forward: SchoolWebStep::No,
+            back: false,
+            forward: false,
             notice: None,
             access: None,
             sign_in: false,
@@ -251,7 +248,7 @@ impl State {
                 .flatten(),
             styles: self
                 .customizations
-                .get(&self.styled_site(site, inline_popups))
+                .get(&self.styled_site(site))
                 .and_then(|customization| customization.styles),
         };
         let Some(view) = self.views.get(&site) else {
@@ -266,25 +263,20 @@ impl State {
                 .problem
                 .map(|problem| SchoolWebAccess::Problem { problem }),
         };
-        let step = |known: Option<bool>| match known {
-            Some(true) => SchoolWebStep::Yes,
-            Some(false) => SchoolWebStep::No,
-            None => SchoolWebStep::Unknown,
-        };
-        match view.popups.last().filter(|_| inline_popups) {
+        match view.popups.last() {
             Some(popup) => {
                 page.url = popup.url.clone();
                 page.popups = view.popups.len();
                 // Back closes a popup at the start of its history.
-                page.back = step(popup.history.map(|_| true));
-                page.forward = step(popup.history.map(|history| history.forward));
+                page.back = true;
+                page.forward = popup.history.forward;
                 page.notice = popup.failure.clone();
                 page.sign_in = view.op.is_none() && popup.visit.offer;
             }
             None => {
                 page.url = (view.last_page > 0).then(|| view.url.clone());
-                page.back = step(view.history.map(|history| history.back));
-                page.forward = step(view.history.map(|history| history.forward));
+                page.back = view.history.back;
+                page.forward = view.history.forward;
                 page.notice = view.failure.clone();
                 page.sign_in = view.op.is_none() && view.visit.offer;
             }
@@ -303,8 +295,8 @@ impl State {
 
     /// The page of `site` under the revision it was last stamped with, or a
     /// new revision when it changed since; true when it changed.
-    fn stamp_page(&mut self, site: SchoolSite, inline_popups: bool) -> (SchoolWebPage, bool) {
-        let mut page = self.page(site, inline_popups);
+    fn stamp_page(&mut self, site: SchoolSite) -> (SchoolWebPage, bool) {
+        let mut page = self.page(site);
         if let Some(last) = self.pages.get(&site) {
             page.revision = last.revision;
             if *last == page {
@@ -398,7 +390,6 @@ impl SchoolBrowserEngine {
         let inner = Arc::new(Inner {
             events,
             sessions,
-            capabilities: browser.capabilities(),
             browser: browser.clone(),
             state: Mutex::new(State::default()),
             tasks: RuntimeTasks::default(),
@@ -525,7 +516,7 @@ impl SchoolBrowserEngine {
                 // hidden.
                 None => {
                     let front = self.0.state.with(|state| {
-                        let front = state.front(site, self.0.capabilities.inline_popups)?;
+                        let front = state.front(site)?;
                         let url = Url::parse(&state.known_url(front)?).ok()?;
                         is_sign_in_page(&url).then_some(front)
                     });
@@ -556,7 +547,7 @@ impl SchoolBrowserEngine {
     pub fn page(&self, site: SchoolSite) -> SchoolWebPage {
         self.0
             .state
-            .with(|state| state.stamp_page(site, self.0.capabilities.inline_popups).0)
+            .with(|state| state.stamp_page(site).0)
     }
 
     /// What `site`'s pages take from now on, in every view. A page already
@@ -573,13 +564,12 @@ impl SchoolBrowserEngine {
                 "School customization exceeds the safe size.".into(),
             ));
         }
-        let inline = self.0.capabilities.inline_popups;
         let (changed, showing) = self.0.state.with(|state| {
             let previous = state.customizations.insert(site, customization.clone());
             let showing: Vec<_> = state
                 .views
                 .iter()
-                .filter(|(view, _)| state.styled_site(**view, inline) == site)
+                .filter(|(view, _)| state.styled_site(**view) == site)
                 .map(|(view, open)| (*view, open.last_page > 0))
                 .collect();
             (
@@ -601,9 +591,7 @@ impl SchoolBrowserEngine {
     /// Whose styles switch the page the person sees of `site` shows
     /// (`SchoolWebPage::styles`).
     pub(crate) fn styled_site(&self, site: SchoolSite) -> SchoolSite {
-        self.0
-            .state
-            .with(|state| state.styled_site(site, self.0.capabilities.inline_popups))
+        self.0.state.with(|state| state.styled_site(site))
     }
 
     /// Loads an address the person typed, or a failed page's Retry, in the
@@ -685,17 +673,14 @@ impl SchoolBrowserEngine {
         let Some((browser, popup, history)) = self.front_history(site) else {
             return Ok(false);
         };
-        match history {
-            Some(history) if !history.back && popup => {
-                self.0.popup_closed(browser, true);
-                Ok(true)
-            }
-            Some(history) if !history.back => Ok(false),
-            _ => {
-                self.dispatch(browser, BrowserAction::GoBack)?;
-                Ok(true)
-            }
+        if history.back {
+            self.dispatch(browser, BrowserAction::GoBack)?;
+            return Ok(true);
         }
+        if popup {
+            self.0.popup_closed(browser, true);
+        }
+        Ok(popup)
     }
 
     /// The app's Forward, the counterpart of Back.
@@ -706,7 +691,7 @@ impl SchoolBrowserEngine {
         let Some((browser, _, history)) = self.front_history(site) else {
             return Ok(false);
         };
-        if history.is_some_and(|history| !history.forward) {
+        if !history.forward {
             return Ok(false);
         }
         self.dispatch(browser, BrowserAction::GoForward)?;
@@ -714,16 +699,12 @@ impl SchoolBrowserEngine {
     }
 
     /// The view or popup in front of `site`, whether it is a popup, and its
-    /// history when the host reports it.
-    fn front_history(&self, site: SchoolSite) -> Option<(BrowserId, bool, Option<History>)> {
+    /// history.
+    fn front_history(&self, site: SchoolSite) -> Option<(BrowserId, bool, History)> {
         self.0.state.with(|state| {
             let view = state.views.get(&site)?;
             Some(
-                match view
-                    .popups
-                    .last()
-                    .filter(|_| self.0.capabilities.inline_popups)
-                {
+                match view.popups.last() {
                     Some(popup) => (popup.id, true, popup.history),
                     None => (view.id, false, view.history),
                 },
@@ -918,7 +899,7 @@ impl SchoolBrowserEngine {
                     covered: false,
                     visit: Visit::default(),
                     popups: Vec::new(),
-                    history: None,
+                    history: History::default(),
                     failure: None,
                     presenter: None,
                 },
@@ -939,7 +920,7 @@ impl SchoolBrowserEngine {
         self.0
             .state
             .guard()
-            .front(site, self.0.capabilities.inline_popups)
+            .front(site)
             .ok_or_else(|| SchoolBrowserError::InvalidInput("School view is not open.".into()))
     }
 
@@ -957,7 +938,7 @@ impl SchoolBrowserListener for Listener {
         self.0.upgrade().is_some_and(|inner| {
             !inner.tasks.is_closed()
                 && inner.state.with(|state| {
-                    state.shown(browser, inner.capabilities.inline_popups)
+                    state.shown(browser)
                         && state
                             .views
                             .get(&browser.site)
@@ -1341,10 +1322,7 @@ impl Inner {
                 denied(browser.site, DenyReason::Resubmission, &request.url);
                 let mut url = request.url.clone();
                 url.set_fragment(None);
-                let shown = self
-                    .state
-                    .guard()
-                    .shown(browser, self.capabilities.inline_popups);
+                let shown = self.state.guard().shown(browser);
                 if self
                     .dispatch(browser, BrowserAction::Navigate(url.clone()))
                     .is_ok()
@@ -1385,7 +1363,7 @@ impl Inner {
                         parent: opener,
                         last_page: 0,
                         url: None,
-                        history: None,
+                        history: History::default(),
                         failure: None,
                         visit: Visit::default(),
                     });
@@ -1481,13 +1459,13 @@ impl Inner {
         let known = self.state.with(|state| {
             let view = state.views.get_mut(&browser.site)?;
             if view.id == browser {
-                view.history = Some(history);
+                view.history = history;
                 return Some(());
             }
             view.popups
                 .iter_mut()
                 .find(|popup| popup.id == browser)?
-                .history = Some(history);
+                .history = history;
             Some(())
         });
         if known.is_some() {
@@ -1502,7 +1480,7 @@ impl Inner {
             if state.browsing() != Some(site) {
                 return None;
             }
-            let (page, changed) = state.stamp_page(site, self.capabilities.inline_popups);
+            let (page, changed) = state.stamp_page(site);
             changed.then_some(page)
         });
         if let Some(page) = page {
