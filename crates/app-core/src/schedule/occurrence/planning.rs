@@ -154,6 +154,8 @@ pub(crate) fn planning_week(workspace: &Value, term: &str) -> Result<PlanningWee
                 .cmp(&right.start_time)
                 .then(left.key.cmp(&right.key))
         });
+        // Clashing classes sit side by side, as the week's agenda draws them.
+        crate::schedule::agenda_layout::place_on_grid(&mut blocks, &teaching_periods);
         days.push(PlanningDay { day, blocks });
     }
     let carry_over = if events.is_empty() {

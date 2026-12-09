@@ -1620,6 +1620,72 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
 }
 
 #[test]
+fn the_empty_quarter_on_screen_can_be_removed() {
+    let service = service("remove-shown-term");
+    let today = service.read_back().unwrap().workspace["currentTerm"].clone();
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert_eq!(added.workspace["selectedTerm"], "2030-1Q");
+    // The bar offers removal only on the quarter on screen.
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert!(!removed.workspace["terms"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("2030-1Q")));
+    assert_eq!(removed.workspace["selectedTerm"], today);
+}
+
+#[test]
+fn a_catalog_add_replaces_drafts_only_when_no_registered_course_clashes() {
+    let service = service("catalog-replace-registered");
+    let add = |id: &str, code: &str| {
+        mutate(
+            &service,
+            WorkspaceIntent::AddCatalogCourses {
+                term_id: "2026-3Q".into(),
+                offerings: vec![offering(id, code, &["3Q"])],
+            },
+        )
+    };
+    let offerings = |snapshot: &ReadBack| {
+        let mut ids: Vec<_> = crate::schedule::scheduled_courses(&snapshot.workspace, "2026-3Q")
+            .iter()
+            .filter_map(|course| course["offeringId"].as_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    // Every clash is a draft: the add replaces it.
+    add("202630010", "AAA.A100");
+    assert_eq!(offerings(&add("202630020", "BBB.B200")), ["202630020"]);
+    // A registered course in the same slot keeps the draft too: replacing it
+    // would still leave the new course clashing.
+    mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"code":"REG.R100","title":"Registered","meetings":[
+                {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"R1"}
+            ]}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        },
+    );
+    assert_eq!(
+        offerings(&add("202630030", "CCC.C300")),
+        ["202630020", "202630030"]
+    );
+}
+
+#[test]
 fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     let service = service("class-days");
     let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();

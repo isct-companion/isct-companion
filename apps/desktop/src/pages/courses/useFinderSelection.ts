@@ -13,7 +13,8 @@ type Mark = { placed: boolean; saving: boolean; after: number };
 
 export function useFinderSelection(
   finder: Finder,
-  add: (courses: FinderCourse[]) => Promise<unknown>,
+  /** Resolves false when the person cancels the add. */
+  add: (courses: FinderCourse[]) => Promise<boolean>,
   undo: (courses: FinderCourse[]) => Promise<unknown>,
 ) {
   const [error, setError] = useState("");
@@ -65,7 +66,10 @@ export function useFinderSelection(
     setError("");
     mark(courses, { placed: true, saving: true, after: Infinity });
     try {
-      await add(courses);
+      if (!(await add(courses))) {
+        mark(courses, undefined);
+        return;
+      }
       mark(courses, { placed: true, saving: false, after: finder.issued() });
       setLastAdded(courses);
       setSelected((current) => {

@@ -136,6 +136,7 @@
   "courses.common": "共同课程",
   "courses.conditions": "筛选条件",
   "courses.conflict": "时间冲突",
+  "courses.conflictAddConfirm": "与课表上已有的课时间冲突，两门课会并排显示在同一时段。仍要添加吗？",
   "courses.conflictsCount": "{{count}} 个时间冲突",
   "courses.copyCountWeeklyEventsFrom": "沿用 {{term}} 的 {{count}} 个固定日程",
   "courses.courseApprovalAfterTheResearch": "须确认已在研究构想发表后取得课程许可",

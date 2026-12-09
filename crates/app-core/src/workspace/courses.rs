@@ -32,7 +32,22 @@ pub(super) fn edit_terms(
         terms.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
         write.save_setting("selectedTerm", &Value::String(term_id))?;
     } else if current.get("selectedTerm").and_then(Value::as_str) == Some(&term_id) {
-        return Err("the selected term cannot be removed".into());
+        // Removal is offered on the quarter on screen, so the view moves to
+        // today's quarter (listed even once removed); without an academic
+        // calendar, to the nearest listed quarter before it.
+        let mut unselected = current.clone();
+        unselected["selectedTerm"] = Value::Null;
+        let today = crate::schedule::japan_today(crate::clock::now());
+        let next = crate::data::current_term_for(&unselected, today)
+            .filter(|today| *today != term_id)
+            .or_else(|| {
+                let listed = terms.iter().filter_map(Value::as_str);
+                let earlier = listed.clone().rfind(|term| *term < term_id.as_str());
+                earlier.or_else(|| listed.clone().next()).map(str::to_owned)
+            });
+        if let Some(next) = next {
+            write.save_setting("selectedTerm", &Value::String(next))?;
+        }
     }
     write.save_setting("terms", &Value::Array(terms))
 }

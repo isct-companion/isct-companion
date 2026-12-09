@@ -144,12 +144,29 @@ export function CoursePlanningPage({
     ? workspaceView.placements[panelCourse.id]
     : undefined;
   const termCredits = workspaceView.termCredits;
+  // Resolves false when the person keeps a clashing course off the timetable.
   const addFinderCourses = async (rows: FinderCourse[]) => {
+    // A replacement clears its clash; any other clash asks first.
+    const clashing = finder.rows.some(
+      (row) =>
+        rows.some((course) => course.id === row.course.id) &&
+        row.clash &&
+        !row.placed &&
+        !row.replaces.length,
+    );
+    if (
+      clashing &&
+      !(await confirmAction(t("courses.conflictAddConfirm"), t("common.add"), {
+        danger: false,
+      }))
+    )
+      return false;
     await academicIntentOrThrow({
       kind: "addCatalogCourses",
       termId: courseTerm,
       offerings: rows,
     });
+    return true;
   };
   const removePlan = async (course: Course) => {
     try {

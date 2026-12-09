@@ -70,7 +70,7 @@ fn session_mark(block: &Occurrence) -> Option<SessionMark> {
 /// fills 1–2限), and blocks that then overlap sit side by side, the earlier
 /// one on the left. `grid` stays empty for a block drawn at its own times
 /// on its own.
-fn place_on_grid(blocks: &mut [Occurrence], periods: &[TeachingPeriod]) {
+pub(super) fn place_on_grid(blocks: &mut [Occurrence], periods: &[TeachingPeriod]) {
     let clock = |raw: &str| {
         NaiveTime::parse_from_str(raw, "%H:%M")
             .ok()

@@ -136,6 +136,7 @@
   "courses.common": "共通",
   "courses.conditions": "条件",
   "courses.conflict": "時間の重複",
+  "courses.conflictAddConfirm": "時間割の科目と時間が重なります。同じ時限に並べて表示されます。追加しますか？",
   "courses.conflictsCount": "重複 {{count}} 件",
   "courses.copyCountWeeklyEventsFrom": "{{term}} の定例の予定 {{count}} 件を引き継ぐ",
   "courses.courseApprovalAfterTheResearch": "研究構想発表後のコース許可を確認してください",

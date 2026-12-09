@@ -137,7 +137,7 @@ export function CourseFinder({
   enabled: boolean;
   activate: () => void;
   finder: Finder;
-  add: (courses: FinderCourse[]) => Promise<unknown>;
+  add: (courses: FinderCourse[]) => Promise<boolean>;
   undo: (courses: FinderCourse[]) => Promise<unknown>;
   manual?: () => void;
   /** Shows a result's syllabus details (over the timetable). */

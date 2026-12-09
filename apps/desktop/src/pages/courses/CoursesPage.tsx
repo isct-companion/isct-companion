@@ -364,6 +364,7 @@ function CoursesBody({
                     : undefined
                 }
                 activeSlots={activeSlots}
+                marksConflicts
               />
             </Paper>
             {leftPanel && <div className="coursesSidePanel">{leftPanel}</div>}
