@@ -175,7 +175,7 @@ fn prompt_template(title: &str, message: &str) -> Vec<u32> {
         words.push(value as u16);
         words.push((value >> 16) as u16);
     }
-    fn text(words: &mut Vec<u16>, value: &str) {
+    fn wide(words: &mut Vec<u16>, value: &str) {
         words.extend(value.encode_utf16());
         words.push(0);
     }
@@ -188,7 +188,7 @@ fn prompt_template(title: &str, message: &str) -> Vec<u32> {
         words.extend(rect);
         words.push(id);
         words.extend([0xFFFF, class]);
-        text(words, label);
+        wide(words, label);
         words.push(0);
     }
 
@@ -200,9 +200,9 @@ fn prompt_template(title: &str, message: &str) -> Vec<u32> {
     double(&mut words, 0);
     words.extend([4, 0, 0, 240, 96]);
     words.extend([0, 0]);
-    text(&mut words, title);
+    wide(&mut words, title);
     words.push(9);
-    text(&mut words, "Segoe UI");
+    wide(&mut words, "Segoe UI");
     item(&mut words, 0, [7, 7, 226, 36], 0xFFFF, STATIC, message);
     item(
         &mut words,
