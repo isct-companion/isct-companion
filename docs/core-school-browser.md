@@ -223,7 +223,7 @@ foreground for `open(site, surface, entry)`. Only the presenting surface's
 `leave(surface)` releases it; the desktop's `hide_school_web` (a native
 route takes the window) is `leave_screen()`, which releases any claim. The
 host applies `present(front)` to its resident view and popups. Mobile hosts detach them from the window and keep
-the objects. Windows hides the site's separate popup windows with its view.
+the objects.
 
 - `Resume`: the view as it is, popups and a form in progress included; the
   restored or start page when the view has none.
@@ -235,7 +235,9 @@ the objects. Windows hides the site's separate popup windows with its view.
   elsewhere; if another surface showed the view in between, it is `Go(url)`.
   Core does not compare URLs.
 
-A web tab resumes when selected. Re-selecting the current site reloads it.
+A web tab resumes when selected. Re-selecting the current site opens its
+start page with `Go`, on every platform: a sign-out leaves the LMS view on
+the Science Tokyo Portal, which Reload would reopen. Reload is its own button.
 A reader returns to its activity with `Return(url)`.
 
 Popups stay when a surface leaves: they are part of the view, so a 教務Web
