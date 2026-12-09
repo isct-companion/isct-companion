@@ -57,6 +57,7 @@ use view_input::log_drag;
 use view_input::{ask_menu_first, key_equivalent, stay_out_while_hidden};
 
 use crate::lifecycle::SchoolSite;
+use crate::school_browser_native::Request;
 use app_core::school_browser::{
     attachment_shown_in_place, BrowserId, LoadFailure, NavigationDecision, NavigationKind,
     NewWindowDecision, WindowFeatures,
@@ -102,15 +103,6 @@ pub(crate) struct SavedData {
     pub origin: Option<String>,
 }
 
-/// A navigation as WebKit describes it, before the shell adds the page.
-pub(crate) struct Request {
-    pub url: Url,
-    pub main_frame: bool,
-    pub kind: NavigationKind,
-    pub user_gesture: bool,
-    /// A link ⌘-clicked or middle-clicked, which a browser opens in a new tab.
-    pub elsewhere: bool,
-}
 
 /// The shell side of one school view and the popups its pages open. Every
 /// call arrives on the main thread.

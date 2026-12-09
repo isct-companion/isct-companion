@@ -11,7 +11,7 @@ shim, no history of its own.
 The same contract is exposed through `app-ffi` (`NativeBrowser`,
 `BrowserEvents`) for iOS and Android, and implemented directly in Rust by the
 desktop (`apps/desktop/src-tauri/src/school_browser_native.rs` with
-`school_webkit/mod.rs` on macOS and `school_webview2.rs` on Windows).
+`school_webkit/mod.rs` on macOS and `school_webview2/mod.rs` on Windows).
 
 ## Views, popups and pages
 
@@ -378,12 +378,12 @@ nothing:
 
 ## Platform status
 
-| Host                             | Facts                                                                                   | History  | Popups                                                    | Drag and drop            | Print, dialogs                                                                    |
-| -------------------------------- | --------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------- |
-| macOS (`school_webkit/mod.rs`)   | Full                                                                                    | Reported | Inline, siblings of the view                              | Views and popups         | Done; file panel as above                                                         |
-| Windows (`school_webview2.rs`)   | URL, frame, gesture, redirect, reload, back/forward; no link/form or POST facts         | Reported | `NewWindow`, inline, child webviews of the main window    | WebView2's own, per view | Dialogs as macOS; print and file inputs WebView2's own                            |
-| iOS (`SchoolBrowserHost.swift`)  | Full but gesture                                                                        | Reported | Inline, siblings of the view                              | Views and popups (iPad)  | Done                                                                              |
-| Android (`SchoolBrowserHost.kt`) | URL, frame, gesture, redirect; `onFormResubmission`; `ERR_CACHE_MISS` as a load failure | Reported | `WebViewTransport`, inline, siblings in the `FrameLayout` | WebView's own            | Dialogs and file inputs done; print from the page menu (no `window.print()` hook) |
+| Host                               | Facts                                                                                   | History  | Popups                                                    | Drag and drop            | Print, dialogs                                                                    |
+| ---------------------------------- | --------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------- |
+| macOS (`school_webkit/mod.rs`)     | Full                                                                                    | Reported | Inline, siblings of the view                              | Views and popups         | Done; file panel as above                                                         |
+| Windows (`school_webview2/mod.rs`) | URL, frame, gesture, redirect, reload, back/forward; no link/form or POST facts         | Reported | `NewWindow`, inline, child webviews of the main window    | WebView2's own, per view | Dialogs as macOS; print and file inputs WebView2's own                            |
+| iOS (`SchoolBrowserHost.swift`)    | Full but gesture                                                                        | Reported | Inline, siblings of the view                              | Views and popups (iPad)  | Done                                                                              |
+| Android (`SchoolBrowserHost.kt`)   | URL, frame, gesture, redirect; `onFormResubmission`; `ERR_CACHE_MISS` as a load failure | Reported | `WebViewTransport`, inline, siblings in the `FrameLayout` | WebView's own            | Dialogs and file inputs done; print from the page menu (no `window.print()` hook) |
 
 macOS popups are views of their own (`WKWebView` subclass in
 `school_webkit/mod.rs`) with the capabilities of a main view: the file panel

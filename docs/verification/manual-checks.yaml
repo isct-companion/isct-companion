@@ -1705,11 +1705,12 @@ checks:
           opens the last page with a GET on every platform, so nothing needs
           to be refused and no notice appears.
       - action: |
-          Do the same on the Windows build.
+          Do the same on the Windows build, then switch the 学期 again and
+          press F5 inside the page.
         reason: |
-          The Windows host reports no navigation facts at all; Reload must
-          still be the same GET, because it no longer depends on what a host
-          reports.
+          WebView2 tells the host neither a form from a link nor the method,
+          so the Windows host takes F5 and Ctrl+R itself and runs the app's
+          Reload; the engine's own reload would send the form again.
       - action: |
           Signed in to the LMS, open a forum discussion from a course's
           announcements, then press the app's Reload.
@@ -1732,7 +1733,7 @@ checks:
     covers:
       - crates/app-core/src/school_browser/policy.rs
       - apps/desktop/src-tauri/src/school_webkit/**
-      - apps/desktop/src-tauri/src/school_windows.rs
+      - apps/desktop/src-tauri/src/school_webview2/**
       - apps/desktop/src/pages/web/WebPage.tsx
     verified: null
 
@@ -5021,7 +5022,7 @@ checks:
       carry over to another engine.
     covers:
       - apps/desktop/src-tauri/src/school_cookies.rs
-      - apps/desktop/src-tauri/src/school_windows.rs
+      - apps/desktop/src-tauri/src/school_webview2/**
     verified: null
 
 
