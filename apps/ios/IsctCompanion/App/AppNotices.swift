@@ -68,6 +68,7 @@ struct AppNoticeLayer: ViewModifier {
     @State private var dialog: AppNotices.Dialog?
     let blocked: Bool
     let connect: () -> Void
+    let openSync: () -> Void
 
     private var busy: Bool { blocked || !model.notices.flows.isEmpty || welcome }
     private var interactive: Bool { scenePhase == .active }
@@ -98,7 +99,7 @@ struct AppNoticeLayer: ViewModifier {
                     }
                     welcome = shown
                 }
-            )) { WelcomeSheet(connect: connect) }
+            )) { WelcomeSheet(connect: connect, openSync: openSync) }
             .alert(dialog?.title ?? "", isPresented: Binding(
                 get: { dialog != nil },
                 set: { if !$0 { dialog = nil } }

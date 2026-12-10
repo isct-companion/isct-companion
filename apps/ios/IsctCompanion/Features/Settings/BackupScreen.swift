@@ -19,6 +19,7 @@ struct BackupScreen: View {
 
     private var state: SyncState? { model.backup.state }
     private var providers: [ProviderState] { state?.providers ?? [] }
+    private var driveOn: Bool { providers.contains { $0.provider == .googleDrive && $0.enabled } }
     private var locked: Bool { busy || state?.syncing == true }
 
     var body: some View {
@@ -34,6 +35,9 @@ struct BackupScreen: View {
                         conflicts = await model.syncConflicts()
                     }
                 }
+                // As on the desktop: with Drive on, school logins can follow in an
+                // encrypted file, for devices without iCloud Keychain.
+                if driveOn { BackupCredentials { failure = $0 } }
                 // Core merges the clouds' copies and thins them (cloud_sync::history).
                 if let history = state?.history, !history.isEmpty {
                     let older = history.filter(\.older).count
@@ -137,6 +141,10 @@ struct BackupScreen: View {
             }
         } header: {
             Text(t("settings.backup.sync"))
+        } footer: {
+            // iCloud Keychain works whatever is on above.
+            Text([t("settings.backup.schoolLoginsSyncWithICloud"), driveOn ? nil : t("settings.backup.loginsWithDrive")]
+                .compactMap { $0 }.joined(separator: "\n"))
         }
     }
 

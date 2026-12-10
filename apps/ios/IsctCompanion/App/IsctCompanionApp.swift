@@ -297,6 +297,11 @@ struct RootView: View {
             connect: {
                 navigator.tab = .today
                 navigator.open(SettingsRoute.account(.science))
+            },
+            openSync: {
+                navigator.tab = .settings
+                navigator.paths[.settings] = NavigationPath()
+                navigator.push(SettingsRoute.backup)
             }
         ))
     }

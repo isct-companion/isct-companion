@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -211,6 +212,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                 }
             }
         }
+        // Before the fields, so nobody types what sync would have brought.
+        if (summary != null && !saved) SyncPrompt(saved = false) { navigator.openSettingsPage(SettingsPage.Backup) }
         OutlinedTextField(
             username, { username = it }, label = { Text(t("settings.schoolAccounts.id")) }, singleLine = true,
             keyboardOptions = KeyboardOptions(
@@ -272,6 +275,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         ) {
             if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(t("settings.main.saveAndConnect"))
         }
+        if (saved) SyncPrompt(saved = true) { navigator.openSettingsPage(SettingsPage.Backup) }
         if (saved || finishingSignOut) {
             // Core stops the account's reads and clears the web sign-in
             // before this returns, which can take a moment.
@@ -308,6 +312,21 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Where saved logins travel between devices: to someone about to type them,
+ * that another device may have them already; once they are saved here, that
+ * they can follow to the next one, until that is set up. */
+@Composable
+private fun SyncPrompt(saved: Boolean, open: () -> Unit) {
+    val model = LocalModel.current
+    var configured by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) { configured = model.backup.credentialBackupConfigured() }
+    if (saved && configured != false) return
+    Card(Modifier.padding(top = Theme.space4)) {
+        if (saved) NavRow(t("syncPrompt.useElsewhere"), t("syncPrompt.noRetyping"), onClick = open)
+        else NavRow(t("syncPrompt.used"), t("syncPrompt.bringOver"), onClick = open)
     }
 }
 

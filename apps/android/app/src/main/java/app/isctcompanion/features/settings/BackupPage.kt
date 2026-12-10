@@ -147,6 +147,9 @@ internal fun BackupPage() {
                 }
             }
         }
+        if (state?.providers.orEmpty().none { it.provider == CloudProvider.GOOGLE_DRIVE && it.enabled }) {
+            Footer(t("settings.backup.loginsWithDrive"))
+        }
         SyncConflictsSection()
         // As on the desktop: with Drive on, school logins can follow in an
         // encrypted file (Android has no iCloud Keychain).

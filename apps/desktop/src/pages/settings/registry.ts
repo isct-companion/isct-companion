@@ -289,7 +289,8 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     section: "backup",
     id: "cloud",
     title: "settings.backup.sync",
-    terms: "cloud backup sync icloud google drive クラウド 同期 iCloud",
+    terms:
+      "cloud backup sync icloud google drive password login devices conflict クラウド 同期 iCloud パスワード ログイン 端末 密码 登录 设备 冲突",
   },
   {
     section: "backup",

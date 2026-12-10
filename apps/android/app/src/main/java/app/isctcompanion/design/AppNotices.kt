@@ -90,7 +90,7 @@ fun NoticeFlow(open: Boolean = true) {
  * Focus comes from the activity window, including when a native page,
  * permission prompt, sheet or file picker takes it away. */
 @Composable
-fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -> Unit) {
+fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, openSync: () -> Unit, connect: () -> Unit) {
     val model = LocalModel.current
     val notices = model.notices
     val scope = rememberCoroutineScope()
@@ -163,7 +163,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
         }
     }
 
-    if (welcome) WelcomeSheet(onClosed = { welcome = false }, connect = connect)
+    if (welcome) WelcomeSheet(onClosed = { welcome = false }, openSync = openSync, connect = connect)
     message?.let { shown ->
         fun close(action: () -> Unit) {
             if (message?.id != shown.id) return

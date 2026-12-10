@@ -214,7 +214,11 @@ function SettingsBody({
     ) : current === "accounts" ? (
       <>
         <SettingsHeader title="settings.main.schoolAccounts" />
-        <SchoolAccounts notify={notify} showLoginPage={showLoginPage} />
+        <SchoolAccounts
+          notify={notify}
+          showLoginPage={showLoginPage}
+          openSync={() => setSection("backup")}
+        />
       </>
     ) : current === "study" ? (
       <StudyProfileSettings

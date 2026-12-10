@@ -62,6 +62,35 @@ final class CloudBackup {
         }
     }
 
+    /// Whether this device holds the school-login backup's password; nil
+    /// without a session or when the vault cannot be read.
+    func credentialBackupConfigured() async -> Bool? { await flag { try $0.credentialBackupConfigured() } }
+
+    /// Whether Drive holds a school-login backup; nil when Drive cannot be
+    /// reached.
+    func credentialBackupExists() async -> Bool? { await flag { try $0.credentialBackupExists() } }
+
+    /// Core restores the Drive backup with `password` on a device without
+    /// one, otherwise encrypts this device's logins under it. Throws Core's
+    /// reason (a wrong password, a short new one).
+    func enableCredentialBackup(_ password: String) async throws {
+        guard let session = session() else { throw SdkError.Closed }
+        _ = try await session.enableCredentialBackup(password: password).value()
+    }
+
+    /// Forgets this device's password; the Drive file stays for other devices.
+    func disableCredentialBackup() async throws {
+        guard let session = session() else { throw SdkError.Closed }
+        _ = try await session.disableCredentialBackup().value()
+    }
+
+    private func flag(_ start: (Session) throws -> IsctCore.Operation) async -> Bool? {
+        guard let session = session(), let operation = try? start(session),
+              case let .flag(value)? = try? await operation.value()
+        else { return nil }
+        return value
+    }
+
     /// Imports a backup file from this or another device; Core saves a recovery
     /// file first and publishes the import to iCloud like any restore.
     func importBackup(_ data: Data) async throws {

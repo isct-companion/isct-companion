@@ -144,9 +144,31 @@ export function DataNoticeLine() {
 }
 
 /**
+ * Where saved logins travel between devices: to someone about to type them,
+ * that another device may have them already; once they are `saved` here, that
+ * they can follow to the next one.
+ */
+export function SyncPrompt({
+  saved,
+  onClick,
+}: {
+  saved?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className="welcomeLink" onClick={onClick}>
+      <b>{t(saved ? "syncPrompt.useElsewhere" : "syncPrompt.used")}</b>
+      <span>
+        {t(saved ? "syncPrompt.noRetyping" : "syncPrompt.bringOver")} ›
+      </span>
+    </button>
+  );
+}
+
+/**
  * The first window, one sheet: the two language choices people did not know
- * existed, the data notice in a line, then one way on to the school accounts
- * and one to AI agents. Someone who has seen the welcome on this device but
+ * existed, the data notice in a line, then one way on to the school accounts,
+ * one to what another device already has and one to AI agents. Someone who has seen the welcome on this device but
  * not acknowledged the notice (it is stored with the workspace, so a reset
  * clears it) gets the notice alone.
  */
@@ -166,6 +188,7 @@ export function WelcomeSheet({
   close,
   openAccounts,
   openAgents,
+  openSync,
 }: {
   settings: Workspace["settings"];
   update: (f: (d: Workspace) => Workspace) => void;
@@ -176,6 +199,7 @@ export function WelcomeSheet({
   close: () => void;
   openAccounts: () => void;
   openAgents: () => void;
+  openSync: () => void;
 }) {
   const set = <K extends "locale" | "contentLanguage">(
     key: K,
@@ -236,6 +260,14 @@ export function WelcomeSheet({
           <Text size="xs" c="dimmed">
             {t("widget.addOnMac")}
           </Text>
+        )}
+        {!connected && (
+          <SyncPrompt
+            onClick={() => {
+              close();
+              openSync();
+            }}
+          />
         )}
         <button
           type="button"

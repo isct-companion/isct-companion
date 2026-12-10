@@ -789,6 +789,7 @@ export function WorkspaceApp() {
         }
         openAccounts={openAccounts}
         openAgents={() => void navigate(paths.settings("agent"))}
+        openSync={() => void navigate(paths.settings("backup"))}
       />
       <CourseEditors
         data={data}

@@ -36,6 +36,11 @@ struct AccountScreen: View {
     var body: some View {
         Form {
             Group {
+                // Saved logins reach other Apple devices by iCloud Keychain on
+                // their own, so only someone about to type them is told.
+                if model.credentials != nil, summary?.saved != true {
+                    Section { SyncPrompt { navigator.push(SettingsRoute.backup) } }
+                }
                 Section {
                     TextField(t("settings.schoolAccounts.id"), text: $username)
                         .textContentType(.username)

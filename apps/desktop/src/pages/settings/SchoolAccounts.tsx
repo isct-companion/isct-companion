@@ -23,6 +23,8 @@ import { useHoldAutomaticDialogs } from "../../components/ui/modal-state";
 import { confirmAction } from "../../components/confirm";
 import i18n, { t, type MessageKey } from "../../i18n";
 
+import { SyncPrompt } from "../../components/guide";
+import { nativeOs } from "../../platform/desktop-bridge";
 import { desktopBridge } from "../../platform/native";
 import { NativeError } from "../../platform/native-error";
 import {
@@ -772,14 +774,32 @@ const SAVED_SECRET = "••••••••";
 export function SchoolAccounts({
   notify,
   showLoginPage,
+  openSync,
 }: {
   notify: (message: string) => void;
   showLoginPage: (
     profile: SchoolAuthProfile,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
+  openSync: () => void;
 }) {
-  const [status, setStatus] = useState(emptyStatus);
+  const [status, setStatus] = useState<typeof emptyStatus>();
+  // Whether saved logins still have no way to another device. iCloud
+  // Keychain takes them from a Mac on its own.
+  const [unsynced, setUnsynced] = useState(false);
+  useEffect(() => {
+    if (nativeOs() !== "windows") return;
+    let disposed = false;
+    void desktopBridge
+      ?.cloudCredentialSyncStatus()
+      .then((synced) => {
+        if (!disposed) setUnsynced(!synced);
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+    };
+  }, []);
   const [science, setScience] = useState(emptyDraft);
   const [tokyoTech, setTokyoTech] = useState(emptyDraft);
   const refresh = async () => {
@@ -801,6 +821,7 @@ export function SchoolAccounts({
     return schoolSessions.subscribe(read);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const saved = Boolean(status?.science.saved || status?.tokyoTech.saved);
   if (!desktopBridge)
     return (
       <p className="settingsNote">
@@ -809,10 +830,12 @@ export function SchoolAccounts({
     );
   return (
     <div className="schoolAccounts">
+      {/* Before the fields, so nobody types what sync would have brought. */}
+      {status && !saved && <SyncPrompt onClick={openSync} />}
       <Account
         profile="science"
         title={t("web.site.sciencePortal")}
-        summary={status.science}
+        summary={(status ?? emptyStatus).science}
         draft={science}
         setDraft={setScience}
         refresh={refresh}
@@ -822,13 +845,14 @@ export function SchoolAccounts({
       <Account
         profile="tokyo-tech"
         title={t("webRouter.tokyoTechPortal")}
-        summary={status.tokyoTech}
+        summary={(status ?? emptyStatus).tokyoTech}
         draft={tokyoTech}
         setDraft={setTokyoTech}
         refresh={refresh}
         notify={notify}
         showLoginPage={showLoginPage}
       />
+      {saved && unsynced && <SyncPrompt saved onClick={openSync} />}
     </div>
   );
 }

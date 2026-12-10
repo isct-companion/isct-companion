@@ -205,7 +205,14 @@ export function BackupSettings({
           {failure.message}
         </ErrorBanner>
       )}
-      <SettingsGroup title="settings.backup.sync">
+      <SettingsGroup
+        title="settings.backup.sync"
+        footer={
+          syncAvailable && sync && !drive
+            ? t("settings.backup.loginsWithDrive")
+            : undefined
+        }
+      >
         {(!syncAvailable || syncError) && (
           <Row
             id="cloud"
