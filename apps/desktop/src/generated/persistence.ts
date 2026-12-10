@@ -601,11 +601,21 @@ export type SubscriptionRefreshSettings = {
   allowCellular: boolean;
 };
 
-export type SiteCustomization = { css: string; js: string; enabled: boolean };
+export type SiteCustomization = {
+  /**
+   * What the person saved in the place of the app's look for the site
+   * (`school_browser::presets`); empty keeps the app's.
+   */
+  css: string;
+  js: string;
+};
 
 export type SiteCustomizations = {
-  portal: SiteCustomization;
   lms: SiteCustomization;
+  kyomu: SiteCustomization;
+  sciencePortal: SiteCustomization;
+  tokyoPortal: SiteCustomization;
+  tsubame: SiteCustomization;
   syllabus: SiteCustomization;
 };
 
@@ -624,7 +634,14 @@ export type Customization = {
   hooks: Array<CustomizationHook>;
 };
 
-export type SiteConsents = { portal: boolean; lms: boolean; syllabus: boolean };
+export type SiteConsents = {
+  lms: boolean;
+  kyomu: boolean;
+  sciencePortal: boolean;
+  tokyoPortal: boolean;
+  tsubame: boolean;
+  syllabus: boolean;
+};
 
 export type Settings = {
   departmentId?: string;
@@ -1861,8 +1878,7 @@ export type Preferences = {
   notifications: NotificationChoices;
   reminderLeadOptions: ReminderLeadOptions;
   /**
-   * Experimental (slotledger `hwaekz`): the person's CSS and script for
-   * each kind of school page, and whether this device applies them.
+   * The school sites whose pages the app can restyle.
    */
   siteStyles: Array<SiteStyle>;
 };
@@ -1897,20 +1913,23 @@ export type Preference =
   | { name: "assignments"; on: boolean }
   | { name: "assignmentLeadMinutes"; minutes: Array<number> }
   | { name: "notificationPermission"; state: string }
-  | { name: "siteStylesOn"; site: StyledSite; on: boolean }
-  | { name: "siteStyles"; site: StyledSite; css: string; js: string };
-
-export type StyledSite = "portal" | "lms" | "syllabus";
+  | { name: "siteStylesOn"; site: SchoolSite; on: boolean }
+  | { name: "allSiteStylesOn"; on: boolean }
+  | { name: "siteStyles"; site: SchoolSite; css: string; js: string };
 
 export type SiteStyle = {
-  site: StyledSite;
+  site: SchoolSite;
   /**
-   * This device applies them; off by default.
+   * This device applies it; off by default.
    */
   on: boolean;
-  css: string;
-  js: string;
+  /**
+   * The person's own CSS or script stands in the place of the app's.
+   */
+  edited: boolean;
 };
+
+export type SiteStyleSource = { css: string; js: string };
 
 export type StudyProfileView = {
   admissionYear: number | null;
@@ -2929,6 +2948,7 @@ export type WorkspaceQuery =
   | { kind: "classGroups"; today: string }
   | { kind: "records"; fields: Array<string> }
   | { kind: "preferences" }
+  | { kind: "siteStyleSource"; site: SchoolSite }
   | { kind: "studyProfile" };
 
 export type WorkspaceQueryResult =
@@ -2973,6 +2993,7 @@ export type WorkspaceQueryResult =
   | { kind: "classGroups"; value: Array<ClassGroupChoice> }
   | { kind: "records"; value: Record<string, unknown> }
   | { kind: "preferences"; value: Preferences }
+  | { kind: "siteStyleSource"; value: SiteStyleSource }
   | { kind: "studyProfile"; value: StudyProfileView };
 
 export type WorkspaceCommit = {
@@ -3737,19 +3758,28 @@ export const EMPTY_WORKSPACE: Workspace = {
       background: "",
       hooks: [],
       sites: {
-        lms: {
+        kyomu: {
           css: "",
-          enabled: false,
           js: "",
         },
-        portal: {
+        lms: {
           css: "",
-          enabled: false,
+          js: "",
+        },
+        sciencePortal: {
+          css: "",
           js: "",
         },
         syllabus: {
           css: "",
-          enabled: false,
+          js: "",
+        },
+        tokyoPortal: {
+          css: "",
+          js: "",
+        },
+        tsubame: {
+          css: "",
           js: "",
         },
       },
@@ -3769,9 +3799,12 @@ export const EMPTY_WORKSPACE: Workspace = {
     restoreSchoolPage: false,
     showGrades: false,
     siteConsents: {
+      kyomu: false,
       lms: false,
-      portal: false,
+      sciencePortal: false,
       syllabus: false,
+      tokyoPortal: false,
+      tsubame: false,
     },
     subscriptionRefresh: {
       allowCellular: false,

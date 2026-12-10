@@ -481,13 +481,23 @@ contract!(SubscriptionRefreshSettings {
     #[cfg_attr(feature = "ts", ts(type = "\"daily\""))] pub frequency: String,
     pub(crate) allow_cellular: bool,
 });
-contract!(SiteCustomization { pub css: String, pub js: String, pub enabled: bool, });
-contract!(SiteCustomizations { pub portal: SiteCustomization, pub lms: SiteCustomization, pub syllabus: SiteCustomization, });
+contract!(SiteCustomization {
+    /// What the person saved in the place of the app's look for the site
+    /// (`school_browser::presets`); empty keeps the app's.
+    pub css: String, pub js: String,
+});
+contract!(SiteCustomizations {
+    pub lms: SiteCustomization, pub kyomu: SiteCustomization, pub science_portal: SiteCustomization,
+    pub tokyo_portal: SiteCustomization, pub tsubame: SiteCustomization, pub syllabus: SiteCustomization,
+});
 contract!(CustomizationHook { pub id: String, pub name: String, pub action: String, pub schedule: String, pub script: String, pub enabled: bool, });
 contract!(Customization {
     pub background: String, pub sites: SiteCustomizations, pub hooks: Vec<CustomizationHook>,
 });
-contract!(SiteConsents { pub portal: bool, pub lms: bool, pub syllabus: bool, });
+contract!(SiteConsents {
+    pub lms: bool, pub kyomu: bool, pub science_portal: bool,
+    pub tokyo_portal: bool, pub tsubame: bool, pub syllabus: bool,
+});
 contract!(Settings {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub department_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lms_bilingual_filter: Option<bool>,

@@ -1183,11 +1183,13 @@
   "settings.diagnostics.followLatest": "最新ログを追従",
   "settings.diagnostics.noLogEntriesYet": "ログはまだありません",
   "settings.diagnostics.readOnlyLogsFromThis": "今回の起動中のログを読み取り専用で表示します。最新2,000件を保持します。",
-  "settings.experimental.title": "試験的な機能",
-  "settings.experimental.description": "試験中の機能です。変更されたり動かなくなったりすることがあり、オンにするまではすべてオフです。",
   "settings.extensions.on": "オン",
-  "settings.extensions.siteStylesScripts": "サイトのスタイルとスクリプト",
-  "settings.extensions.yourOwnCSSAndJavaScript": "学校サイトに適用する独自のCSSとJavaScriptです。次にサイトを開いたときに反映されます。",
+  "settings.siteStyles.title": "ページのデザイン",
+  "settings.siteStyles.all": "すべてのサイト",
+  "settings.siteStyles.help": "「ウェブ」のツールバーにある魔法の杖ボタンでもオン・オフできます。",
+  "settings.siteStyles.own": "変更したサイトは、リセットするまでアプリのデザイン更新を受け取りません。",
+  "settings.siteStyles.reset": "リセット",
+  "settings.siteStyles.resetAsk": "「{{name}}」に書いたCSSとJavaScriptを消して、内蔵のデザインに戻しますか？",
   "settings.files.assignmentWorkspaces": "課題フォルダ",
   "settings.files.courseFiles": "授業ファイル",
   "settings.files.deleteEveryWorkspaceUnchangedFor": "1か月以上変更のない課題フォルダをすべて削除しますか？",
@@ -1673,5 +1675,8 @@
   "schoolWeb.signIn.retry": "ユーザ名またはパスワードが正しくありません。",
   "schoolWeb.signIn.user": "ユーザ名",
   "schoolWeb.signIn.password": "パスワード",
-  "schoolWeb.signIn.button": "ログイン"
+  "schoolWeb.signIn.button": "ログイン",
+  "web.turnOnSiteStyles": "ページのデザインをオン",
+  "web.turnOffSiteStyles": "ページのデザインをオフ",
+  "web.siteStylesCouldNotBeChanged": "ページのデザインを切り替えられませんでした。"
 }

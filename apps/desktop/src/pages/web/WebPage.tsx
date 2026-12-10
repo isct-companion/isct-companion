@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   RotateCw,
+  WandSparkles,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorBanner, Tooltip, UiButton, UiInput } from "../../components/ui";
@@ -287,6 +288,20 @@ function WebBody({
         .catch(() => setStatus(t("web.zoomCouldNotBeChanged")));
   };
 
+  // The site's styles, the app's look and the person's own:
+  // Core sends a switch only when there are some, and reloads the page when
+  // it turns.
+  const styles = embedded ? (page?.styles ?? null) : null;
+  const stylesLabel = t(
+    styles ? "web.turnOffSiteStyles" : "web.turnOnSiteStyles",
+  );
+  const toggleStyles = () => {
+    if (styles === null) return;
+    void desktopBridge
+      ?.setSchoolPageStyles?.(site, !styles)
+      .catch(() => setStatus(t("web.siteStylesCouldNotBeChanged")));
+  };
+
   const targetUrl = shownUrl || currentUrl || official[site].url;
   // Without the embedded view a school page opens in a school window of the
   // app; otherwise "outside" is the system browser. The label says which.
@@ -431,6 +446,20 @@ function WebBody({
               </UiButton>
             </Tooltip>
           </div>
+          {styles !== null && (
+            <Tooltip label={stylesLabel}>
+              <UiButton
+                type="button"
+                className="iconButton webPill webStyles"
+                aria-label={stylesLabel}
+                aria-pressed={styles}
+                data-state={styles ? "on" : "off"}
+                onClick={toggleStyles}
+              >
+                <WandSparkles />
+              </UiButton>
+            </Tooltip>
+          )}
           <Tooltip label={outsideLabel}>
             <UiButton
               type="button"

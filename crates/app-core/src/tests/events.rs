@@ -73,6 +73,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 sign_in: true,
                 otp: None,
                 outside: false,
+                styles: Some(true),
             }),
             "school-web-page",
             json!({
@@ -85,6 +86,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 "/notice/url": url,
                 "/access/problem": "still-sign-in",
                 "/signIn": true,
+                "/styles": true,
             }),
         ),
         (

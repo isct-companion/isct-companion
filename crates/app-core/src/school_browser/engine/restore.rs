@@ -52,6 +52,7 @@ impl SchoolBrowserEngine {
             .then(|| restore_record(&record.url))
             .flatten()
             .filter(|url| SchoolSite::for_url(url) == Some(site))
+            .filter(|url| Url::parse(url).is_ok_and(|url| !is_sign_in_page(&url)))
     }
 }
 

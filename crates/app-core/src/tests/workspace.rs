@@ -97,7 +97,7 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
     // Each school page's CSS is a preference of its own too.
     mutate(
         &phone,
-        settings_patch(json!({"customization": {"sites": {"portal": {"css": "a {}"}}}})),
+        settings_patch(json!({"customization": {"sites": {"kyomu": {"css": "a {}"}}}})),
     );
     mutate(
         &mac,
@@ -125,7 +125,7 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
         assert_eq!(settings["notifications"]["classes"], false);
         assert_eq!(settings["theme"], "moss");
         let sites = &settings["customization"]["sites"];
-        assert_eq!(sites["portal"]["css"], "a {}");
+        assert_eq!(sites["kyomu"]["css"], "a {}");
         assert_eq!(sites["lms"]["css"], "b {}");
     }
     let shown = |service: &WorkspaceService| {
@@ -198,54 +198,92 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
     assert_eq!(service.read_back().unwrap().seq, deleted.seq);
 }
 
-/// Experimental site styles (slotledger `hwaekz`): the phones set the CSS,
-/// script and switch per kind of page; a school site gets them only while
-/// this device's switch for its kind is on, which it is not by default.
+/// A school site's pages take its styles only while this device's switch for
+/// the site is on, which it is not by default. What the person saves stands in
+/// the place of the app's, either part on its own; the app's own text, or
+/// none, keeps the app's, so later versions of it still arrive.
 #[test]
 fn site_styles_reach_a_school_page_only_while_switched_on() {
+    use crate::lifecycle::SchoolSite;
     use crate::schedule::Preference;
-    use crate::schedule::StyledSite;
+    use crate::school_browser::{presets, SchoolPageCustomization};
     let service = service("site-styles");
-    let read = |service: &WorkspaceService| {
-        crate::schedule::phone_preferences(&service.read_back().unwrap().workspace)
+    let workspace = || service.read_back().unwrap().workspace;
+    let listed = |site| {
+        crate::schedule::phone_preferences(&workspace())
             .unwrap()
             .site_styles
+            .into_iter()
+            .find(|style| style.site == site)
+            .map(|style| (style.on, style.edited))
     };
-    assert!(read(&service).iter().all(|style| !style.on));
-    mutate(
-        &service,
-        WorkspaceIntent::SetPreferences {
-            changes: vec![Preference::SiteStyles {
-                site: StyledSite::Lms,
-                css: "body{zoom:1.1}".into(),
-                js: "void 0".into(),
-            }],
-        },
-    );
-    let customization = |site| service.store.school_page_customization(site).unwrap();
-    assert_eq!(customization("lms"), (String::new(), String::new()));
-    mutate(
-        &service,
-        WorkspaceIntent::SetPreferences {
-            changes: vec![Preference::SiteStylesOn {
-                site: StyledSite::Lms,
-                on: true,
-            }],
-        },
-    );
-    let lms = read(&service)
-        .into_iter()
-        .find(|style| style.site == StyledSite::Lms)
-        .unwrap();
-    assert!(lms.on && lms.css == "body{zoom:1.1}" && lms.js == "void 0");
+    let pages = |site| service.store.school_page_customization(site).unwrap();
+    let source = |site| crate::schedule::site_style_source(&workspace(), site).unwrap();
+    let set = |change| {
+        mutate(
+            &service,
+            WorkspaceIntent::SetPreferences {
+                changes: vec![change],
+            },
+        )
+    };
+    let save = |site, css: &str, js: &str| {
+        set(Preference::SiteStyles {
+            site,
+            css: css.into(),
+            js: js.into(),
+        })
+    };
+    let lms = SchoolSite::ScienceLms;
+    let built_in = presets::of_site(lms).unwrap();
+    assert_eq!(listed(lms), Some((false, false)));
+    assert_eq!(source(lms).css, built_in.css);
+    // The app has no look for the library's site, so nothing to switch.
+    assert_eq!(listed(SchoolSite::Library), None);
+    assert_eq!(pages(SchoolSite::Library), Default::default());
+
+    save(lms, "body{zoom:1.1}", built_in.js);
+    assert_eq!(listed(lms), Some((false, true)));
+    assert_eq!(source(lms).css, "body{zoom:1.1}");
+    assert_eq!(source(lms).js, built_in.js);
+    // Saved but switched off: nothing reaches the page.
+    let off = SchoolPageCustomization {
+        styles: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(pages(lms), off);
+    set(Preference::SiteStylesOn {
+        site: lms,
+        on: true,
+    });
+    let on = SchoolPageCustomization {
+        styles: Some(true),
+        ..Default::default()
+    };
     assert_eq!(
-        customization(crate::school_browser::customization_kind(
-            crate::lifecycle::SchoolSite::ScienceLms
-        )),
-        ("body{zoom:1.1}".to_owned(), "void 0".to_owned())
+        pages(lms),
+        SchoolPageCustomization {
+            css: "body{zoom:1.1}".into(),
+            ..on.clone()
+        }
     );
-    // The portals' switch stays off, so they get nothing.
-    assert_eq!(customization("portal"), (String::new(), String::new()));
+    // Reset.
+    save(lms, "", "");
+    assert_eq!(listed(lms), Some((true, false)));
+    assert_eq!(pages(lms), on);
+    assert_eq!(source(lms).css, built_in.css);
+
+    // Each site has its own.
+    assert_eq!(listed(SchoolSite::Kyomu), Some((false, false)));
+    assert_eq!(pages(SchoolSite::Kyomu), off);
+    // Or all of them at once.
+    for all in [true, false] {
+        set(Preference::AllSiteStylesOn { on: all });
+        for site in presets::SITES {
+            assert_eq!(listed(site), Some((all, false)));
+            assert_eq!(pages(site).styles, Some(all));
+        }
+    }
 }
 
 #[test]

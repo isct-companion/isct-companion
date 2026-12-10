@@ -466,6 +466,7 @@ describe("the LMS view in the reader", () => {
       signIn: false,
       outside: false,
       otp: null,
+      styles: null,
     };
     let snapshot: Record<string, unknown> = page;
     const core = await installComponentHost({

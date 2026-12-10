@@ -961,27 +961,48 @@ impl DataStore {
             .and_then(|value| value.pointer(pointer).cloned()))
     }
 
-    /// The CSS and script the person wrote for one kind of school page
-    /// (`portal`, `lms` or `syllabus`): empty unless this device's switch for
-    /// it is on (slotledger `hwaekz`, an experimental setting, off by default).
-    pub fn school_page_customization(&self, kind: &str) -> Result<(String, String), DataError> {
-        let connection = self.open()?;
-        let allowed = read_setting(&connection, "devicePreferences")?
-            .and_then(|value| value.pointer(&format!("/siteConsents/{kind}")).cloned())
-            .and_then(|value| value.as_bool())
-            == Some(true);
-        if !allowed {
-            return Ok((String::new(), String::new()));
-        }
-        let text = |field: &str| -> Result<String, DataError> {
-            Ok(read_setting(
-                &connection,
-                &format!("preference.customization.sites.{kind}.{field}"),
-            )?
-            .and_then(|value| value.as_str().map(str::to_owned))
-            .unwrap_or_default())
+    /// What `site`'s pages take: this device's styles switch for the site,
+    /// off by default, and the CSS and script the person saved in the place
+    /// of the app's, empty while it is off or they kept the app's. A site
+    /// the app has no look for (`school_browser::presets`) has no switch.
+    pub fn school_page_customization(
+        &self,
+        site: crate::lifecycle::SchoolSite,
+    ) -> Result<crate::school_browser::SchoolPageCustomization, DataError> {
+        let Some(key) = crate::school_browser::presets::settings_key(site) else {
+            return Ok(Default::default());
         };
-        Ok((text("css")?, text("js")?))
+        let connection = self.open()?;
+        let on = read_setting(&connection, "devicePreferences")?
+            .and_then(|value| value.pointer(&format!("/siteConsents/{key}"))?.as_bool())
+            == Some(true);
+        let text = |field: &str| -> Result<String, DataError> {
+            if !on {
+                return Ok(String::new());
+            }
+            let row = format!("preference.customization.sites.{key}.{field}");
+            Ok(read_setting(&connection, &row)?
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default())
+        };
+        Ok(crate::school_browser::SchoolPageCustomization {
+            css: text("css")?,
+            javascript: text("js")?,
+            styles: Some(on),
+        })
+    }
+
+    /// The LMS course of the assignment or quiz `cmid`, when one is stored.
+    pub(crate) fn lms_course_of(&self, cmid: u64) -> Result<Option<u64>, DataError> {
+        let course: Option<Option<u64>> = self
+            .open()?
+            .query_row(
+                "SELECT lms_course_id FROM assignments WHERE lms_cmid=?1 AND missing_since IS NULL",
+                [cmid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(course.flatten())
     }
 
     pub fn agent_access_enabled(&self) -> Result<bool, DataError> {

@@ -82,14 +82,18 @@ button {
   background: var(--accent-soft);
 }
 /* A trigger whose menu or popover is open keeps its hover tint. */
-.uiButton:is([data-variant="default"], [data-variant="light"])[aria-expanded="true"] {
+.uiButton:is(
+    [data-variant="default"],
+    [data-variant="light"]
+  )[aria-expanded="true"] {
   background: color-mix(in srgb, var(--accent) 10%, var(--accent-soft));
 }
 .uiButton[data-variant="subtle"][aria-expanded="true"] {
   background: var(--accent-soft);
 }
 .uiDisclosureChevron {
-  transition: transform var(--motion-duration-fast) var(--motion-easing-standard);
+  transition: transform var(--motion-duration-fast)
+    var(--motion-easing-standard);
 }
 [aria-expanded="true"] > .uiDisclosureChevron {
   transform: rotate(180deg);
@@ -654,6 +658,34 @@ textarea.uiInput {
 }
 .uiPopoverArrow {
   fill: var(--surface);
+}
+/* An accordion's content (Radix), opening and closing over its height. */
+.uiFoldContent {
+  overflow: hidden;
+}
+.uiFoldContent[data-state="open"] {
+  animation: uiFoldOpen var(--motion-duration-base)
+    var(--motion-easing-standard);
+}
+.uiFoldContent[data-state="closed"] {
+  animation: uiFoldClose var(--motion-duration-base)
+    var(--motion-easing-standard);
+}
+@keyframes uiFoldOpen {
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--radix-accordion-content-height);
+  }
+}
+@keyframes uiFoldClose {
+  from {
+    height: var(--radix-accordion-content-height);
+  }
+  to {
+    height: 0;
+  }
 }
 .uiInfoTip {
   display: inline-grid;

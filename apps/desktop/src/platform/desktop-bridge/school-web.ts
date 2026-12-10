@@ -84,6 +84,10 @@ export type SchoolWebPage = {
    * the person's other accounts, so Open in browser is offered plainly. */
   outside: boolean;
   otp: SchoolOtpEnrollment | null;
+  /** The site's styles, the app's look and the person's own:
+   * whether this device applies them, or null when there are none, so the
+   * switch shows only where it does something. */
+  styles: boolean | null;
 };
 
 export type SchoolOtpEnrollment = {
@@ -135,6 +139,7 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     schoolWebSteps.includes(page.forward) &&
     typeof page.signIn === "boolean" &&
     typeof page.outside === "boolean" &&
+    (page.styles === null || typeof page.styles === "boolean") &&
     (otp === null ||
       (typeof otp === "object" &&
         Number.isSafeInteger(otp.id) &&
@@ -200,6 +205,9 @@ export interface SchoolWebBridge {
   setSchoolWebZoom?(site: SchoolSite, scale: number): Promise<boolean>;
   /** The page the person sees of `site` now. */
   schoolWebPage?(site: SchoolSite): Promise<SchoolWebPage>;
+  /** The page's styles switch: Core turns this device's styles for the
+   * page's site on or off and reloads that site's open pages. */
+  setSchoolPageStyles?(site: SchoolSite, on: boolean): Promise<unknown>;
   /** Every change of the page on screen. Resolves once the listener is
    * registered, so a snapshot read afterwards misses nothing. */
   onSchoolWebPage?(
@@ -235,6 +243,8 @@ export function schoolWebCommands(
         throw new Error("school_web_page returned an invalid result.");
       return page;
     },
+    setSchoolPageStyles: (site, on) =>
+      result("set_school_page_styles", { site, on }),
     onSchoolWebPage: async (callback) => {
       let disposed = false;
       const unlisten = await listen<unknown>("school-web-page", (payload) => {

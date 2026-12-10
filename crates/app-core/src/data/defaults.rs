@@ -134,9 +134,12 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
             "customization": {
                 "background": "",
                 "sites": {
-                    "portal": {"css": "", "js": "", "enabled": false},
-                    "lms": {"css": "", "js": "", "enabled": false},
-                    "syllabus": {"css": "", "js": "", "enabled": false}
+                    "lms": {"css": "", "js": ""},
+                    "kyomu": {"css": "", "js": ""},
+                    "sciencePortal": {"css": "", "js": ""},
+                    "tokyoPortal": {"css": "", "js": ""},
+                    "tsubame": {"css": "", "js": ""},
+                    "syllabus": {"css": "", "js": ""}
                 },
                 "hooks": []
             }
@@ -155,7 +158,14 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
         json!({
             "restoreSchoolPage": false,
             "showGrades": false,
-            "siteConsents": {"portal": false, "lms": false, "syllabus": false},
+            "siteConsents": {
+                "lms": false,
+                "kyomu": false,
+                "sciencePortal": false,
+                "tokyoPortal": false,
+                "tsubame": false,
+                "syllabus": false
+            },
             "subscriptionRefresh": {"frequency": "daily", "allowCellular": false}
         }),
     );

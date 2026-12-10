@@ -96,7 +96,7 @@ pub(crate) struct Inputs {
 }
 
 impl Inputs {
-    fn configured(&self, profile: SchoolAuthProfile) -> bool {
+    pub(crate) fn configured(&self, profile: SchoolAuthProfile) -> bool {
         match profile {
             SchoolAuthProfile::Science => self.science_configured,
             SchoolAuthProfile::TokyoTech => self.tokyo_configured,

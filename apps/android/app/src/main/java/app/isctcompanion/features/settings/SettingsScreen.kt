@@ -4,6 +4,7 @@ import app.isctcompanion.core.Preference
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.TabPage
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.FormatSize
@@ -14,7 +15,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Widgets
 import app.isctcompanion.design.t
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -75,6 +75,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.SchoolAuthProfile
 import app.isctcompanion.core.SchoolBrowserHost
+import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SyncState
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.widgets.AssignmentsWidgetReceiver
@@ -98,7 +99,9 @@ internal sealed interface SettingsPage {
     data object StudyProfile : SettingsPage
     data object DataUpdates : SettingsPage
     data object Backup : SettingsPage
-    data object Experimental : SettingsPage
+    data object SiteStyles : SettingsPage
+    /** One school site of [SiteStyles]. */
+    data class SiteStyle(val site: SchoolSite) : SettingsPage
     /** このアプリについて, or one of its pages ([AboutSubPage]). */
     data class About(val page: AboutSubPage? = null) : SettingsPage
     data class Reset(val kind: ResetKind) : SettingsPage
@@ -111,7 +114,8 @@ internal sealed interface SettingsPage {
             StudyProfile -> "study-profile"
             DataUpdates -> "data-updates"
             Backup -> "backup"
-            Experimental -> "experimental"
+            SiteStyles -> "site-styles"
+            is SiteStyle -> "site-style:${site.name}"
             is About -> page?.let { "about:${it.name}" } ?: "about"
             is Reset -> "reset:${kind.name}"
             is Account -> "account:${profile.name}"
@@ -126,7 +130,8 @@ internal sealed interface SettingsPage {
                 "study-profile" -> StudyProfile
                 "data-updates" -> DataUpdates
                 "backup" -> Backup
-                "experimental" -> Experimental
+                "site-styles" -> SiteStyles
+                "site-style" -> runCatching { SiteStyle(SchoolSite.valueOf(parts[1])) }.getOrNull()
                 "about" -> if (parts.size < 2) About() else runCatching { About(AboutSubPage.valueOf(parts[1])) }.getOrNull()
                 "reset" -> runCatching { Reset(ResetKind.valueOf(parts[1])) }.getOrNull()
                 "account" -> runCatching { Account(SchoolAuthProfile.valueOf(parts[1])) }.getOrNull()
@@ -168,7 +173,10 @@ internal fun SettingsPageScreen(key: String) {
         SettingsPage.StudyProfile -> SettingsFrame(t("settings.main.studyProfile"), back) { StudyProfilePage() }
         SettingsPage.DataUpdates -> SettingsFrame(t("settings.main.dataUpdates"), back) { DataUpdatesPage() }
         SettingsPage.Backup -> SettingsFrame(t("settings.main.backup"), back) { BackupPage() }
-        SettingsPage.Experimental -> SettingsFrame(t("settings.experimental.title"), back) { ExperimentalPage() }
+        SettingsPage.SiteStyles -> SettingsFrame(t("settings.siteStyles.title"), back) {
+            SiteStylesPage { navigator.openSettingsPage(SettingsPage.SiteStyle(it)) }
+        }
+        is SettingsPage.SiteStyle -> SettingsFrame(WebRouter.name(page.site), back) { SiteStylePage(page.site) }
         is SettingsPage.About -> when (val sub = page.page) {
             null -> SettingsFrame(t("settings.main.about"), back) { AboutPage { navigator.openSettingsPage(it) } }
             else -> SettingsFrame(t(sub.titleKey), back) { AboutSubPageContent(sub) }
@@ -245,8 +253,8 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         WebCard()
         WidgetCard()
         Card(Modifier.padding(top = Theme.space8)) {
-            NavRow(t("settings.experimental.title"), null, Icons.Rounded.Science, Theme.colors.muted) {
-                open(SettingsPage.Experimental)
+            NavRow(t("settings.siteStyles.title"), null, Icons.Rounded.AutoFixHigh, Theme.colors.muted) {
+                open(SettingsPage.SiteStyles)
             }
         }
         // As the system Settings: one row for the app, whose page holds the

@@ -11,23 +11,11 @@ pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
     ("preference.departmentId", "/departmentId"),
     ("preference.campusMapRoomView", "/campusMapRoomView"),
     ("preference.theme", "/theme"),
-    // Each school page's CSS, script and switch is its own field: an edit
-    // of one must not replace another device's edit of the next.
+    // Each school site's CSS and script is its own field: an edit of one
+    // must not replace another device's edit of the next.
     (
         "preference.customization.background",
         "/customization/background",
-    ),
-    (
-        "preference.customization.sites.portal.css",
-        "/customization/sites/portal/css",
-    ),
-    (
-        "preference.customization.sites.portal.js",
-        "/customization/sites/portal/js",
-    ),
-    (
-        "preference.customization.sites.portal.enabled",
-        "/customization/sites/portal/enabled",
     ),
     (
         "preference.customization.sites.lms.css",
@@ -38,8 +26,36 @@ pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
         "/customization/sites/lms/js",
     ),
     (
-        "preference.customization.sites.lms.enabled",
-        "/customization/sites/lms/enabled",
+        "preference.customization.sites.kyomu.css",
+        "/customization/sites/kyomu/css",
+    ),
+    (
+        "preference.customization.sites.kyomu.js",
+        "/customization/sites/kyomu/js",
+    ),
+    (
+        "preference.customization.sites.sciencePortal.css",
+        "/customization/sites/sciencePortal/css",
+    ),
+    (
+        "preference.customization.sites.sciencePortal.js",
+        "/customization/sites/sciencePortal/js",
+    ),
+    (
+        "preference.customization.sites.tokyoPortal.css",
+        "/customization/sites/tokyoPortal/css",
+    ),
+    (
+        "preference.customization.sites.tokyoPortal.js",
+        "/customization/sites/tokyoPortal/js",
+    ),
+    (
+        "preference.customization.sites.tsubame.css",
+        "/customization/sites/tsubame/css",
+    ),
+    (
+        "preference.customization.sites.tsubame.js",
+        "/customization/sites/tsubame/js",
     ),
     (
         "preference.customization.sites.syllabus.css",
@@ -48,10 +64,6 @@ pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
     (
         "preference.customization.sites.syllabus.js",
         "/customization/sites/syllabus/js",
-    ),
-    (
-        "preference.customization.sites.syllabus.enabled",
-        "/customization/sites/syllabus/enabled",
     ),
     ("preference.customization.hooks", "/customization/hooks"),
     ("preference.notifications.classes", "/notifications/classes"),

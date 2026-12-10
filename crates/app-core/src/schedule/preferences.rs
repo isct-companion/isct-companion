@@ -6,6 +6,8 @@ use super::{
     assignment_lead_minutes, notification_preferences, reminder_lead_options, ReminderLeadOptions,
     ScheduleError,
 };
+use crate::lifecycle::SchoolSite;
+use crate::school_browser::presets;
 use crate::study_profile::StudyEnrollment;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -30,40 +32,28 @@ pub struct Preferences {
     pub allow_cellular: bool,
     pub notifications: NotificationChoices,
     pub reminder_lead_options: ReminderLeadOptions,
-    /// Experimental (slotledger `hwaekz`): the person's CSS and script for
-    /// each kind of school page, and whether this device applies them.
+    /// The school sites whose pages the app can restyle.
     pub site_styles: Vec<SiteStyle>,
 }
 
-/// A kind of school page the person can restyle (`school_browser::customization_kind`).
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum StyledSite {
-    Portal,
-    Lms,
-    Syllabus,
-}
-
-impl StyledSite {
-    pub(crate) const ALL: [Self; 3] = [Self::Portal, Self::Lms, Self::Syllabus];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Portal => "portal",
-            Self::Lms => "lms",
-            Self::Syllabus => "syllabus",
-        }
-    }
-}
-
+/// A school site the app has a look for (`school_browser::presets`).
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SiteStyle {
-    pub site: StyledSite,
-    /// This device applies them; off by default.
+    pub site: SchoolSite,
+    /// This device applies it; off by default.
     pub on: bool,
+    /// The person's own CSS or script stands in the place of the app's.
+    pub edited: bool,
+}
+
+/// The CSS and script a school site's pages take while its styles are on:
+/// the person's where they saved some, the app's otherwise.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SiteStyleSource {
     pub css: String,
     pub js: String,
 }
@@ -149,15 +139,20 @@ pub enum Preference {
     NotificationPermission {
         state: String,
     },
-    /// Whether this device applies the person's CSS and script to a kind of
-    /// school page (experimental, off by default).
+    /// Whether this device restyles a school site's pages (off by default).
     SiteStylesOn {
-        site: StyledSite,
+        site: SchoolSite,
         on: bool,
     },
-    /// The person's CSS and script for a kind of school page.
+    /// The same for every site the app has a look for, at once.
+    AllSiteStylesOn {
+        on: bool,
+    },
+    /// The person's CSS and script in the place of the app's for a school
+    /// site; either one blank or the same as the app's keeps the app's, which
+    /// later versions update.
     SiteStyles {
-        site: StyledSite,
+        site: SchoolSite,
         css: String,
         js: String,
     },
@@ -191,9 +186,35 @@ impl Preference {
                 notification("assignmentLeadMinutes", json!(minutes))
             }
             Self::NotificationPermission { state } => notification("localPermission", json!(state)),
-            Self::SiteStylesOn { site, on } => json!({ "siteConsents": { site.key(): on } }),
+            Self::SiteStylesOn { site, on } => match presets::settings_key(*site) {
+                Some(key) => json!({ "siteConsents": { key: on } }),
+                None => json!({}),
+            },
+            Self::AllSiteStylesOn { on } => {
+                let consents: serde_json::Map<String, Value> = presets::SITES
+                    .into_iter()
+                    .filter_map(presets::settings_key)
+                    .map(|key| (key.to_owned(), json!(on)))
+                    .collect();
+                json!({ "siteConsents": consents })
+            }
             Self::SiteStyles { site, css, js } => {
-                json!({ "customization": { "sites": { site.key(): { "css": css, "js": js } } } })
+                let (Some(key), Some(preset)) =
+                    (presets::settings_key(*site), presets::of_site(*site))
+                else {
+                    return json!({});
+                };
+                let own = |text: &str, preset: &str| {
+                    if text == preset || text.trim().is_empty() {
+                        String::new()
+                    } else {
+                        text.to_owned()
+                    }
+                };
+                json!({ "customization": { "sites": { key: {
+                    "css": own(css, preset.css),
+                    "js": own(js, preset.js),
+                } } } })
             }
         }
     }
@@ -253,27 +274,45 @@ pub(crate) fn preferences(workspace: &Value) -> Result<Preferences, ScheduleErro
                 .to_owned(),
         },
         reminder_lead_options: reminder_lead_options(notifications)?,
-        site_styles: StyledSite::ALL
+        site_styles: presets::SITES
             .into_iter()
-            .map(|site| {
-                let custom = settings.pointer(&format!("/customization/sites/{}", site.key()));
-                let text = |field: &str| {
-                    custom
-                        .and_then(|custom| custom[field].as_str())
-                        .unwrap_or_default()
-                        .to_owned()
-                };
-                SiteStyle {
-                    site,
-                    on: settings
-                        .pointer(&format!("/siteConsents/{}", site.key()))
-                        .and_then(Value::as_bool)
-                        == Some(true),
-                    css: text("css"),
-                    js: text("js"),
-                }
+            .map(|site| SiteStyle {
+                site,
+                on: presets::settings_key(site)
+                    .and_then(|key| settings.pointer(&format!("/siteConsents/{key}"))?.as_bool())
+                    == Some(true),
+                edited: ["css", "js"]
+                    .iter()
+                    .any(|field| !own_site_text(settings, site, field).is_empty()),
             })
             .collect(),
+    })
+}
+
+/// What the person saved in the place of the app's `css` or `js` for `site`.
+fn own_site_text<'a>(settings: &'a Value, site: SchoolSite, field: &str) -> &'a str {
+    presets::settings_key(site)
+        .and_then(|key| {
+            settings
+                .pointer(&format!("/customization/sites/{key}/{field}"))?
+                .as_str()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn site_style_source(
+    workspace: &Value,
+    site: SchoolSite,
+) -> Result<SiteStyleSource, ScheduleError> {
+    let preset = presets::of_site(site)
+        .ok_or_else(|| ScheduleError::InvalidInput("the app has no look for this site".into()))?;
+    let text = |field: &str, preset: &str| {
+        let own = own_site_text(&workspace["settings"], site, field);
+        if own.is_empty() { preset } else { own }.to_owned()
+    };
+    Ok(SiteStyleSource {
+        css: text("css", preset.css),
+        js: text("js", preset.js),
     })
 }
 

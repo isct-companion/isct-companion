@@ -41,6 +41,10 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -134,6 +138,26 @@ private fun ResidentWebView(
         },
         modifier = modifier,
     )
+}
+
+/** The site's styles, the app's look and the person's own, on
+ * or off, as on iOS: shown only when Core's page has a switch, that is when
+ * there are some. Tinted while on; Core reloads the page when it turns. */
+@Composable
+private fun StylesButton(site: SchoolSite) {
+    val web = LocalModel.current.web
+    val on = web.pages[site]?.styles ?: return
+    val label = t(if (on) "web.turnOffSiteStyles" else "web.turnOnSiteStyles")
+    IconButton(
+        onClick = { web.setStyles(site, !on) },
+        modifier = Modifier.semantics { selected = on },
+    ) {
+        Icon(
+            Icons.Rounded.AutoFixHigh,
+            label,
+            tint = if (on) Theme.colors.accent else LocalContentColor.current,
+        )
+    }
 }
 
 /** The page menu both web screens share, as on iOS: reload, share, open in
@@ -414,7 +438,10 @@ fun WebTabScreen() {
         CenterAlignedTopAppBar(
             navigationIcon = { Row { HistoryButtons(web.tabSite) } },
             title = { SiteTitle() },
-            actions = { PageMenu(web.tabSite) },
+            actions = {
+                StylesButton(web.tabSite)
+                PageMenu(web.tabSite)
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.bg),
             windowInsets = WindowInsets(0, 0, 0, 0),
         )
@@ -486,7 +513,10 @@ fun WebPageScreen(page: WebRouter.PushedPage) {
                 BackButton { navigator.back() }
             },
             title = { Text(page.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            actions = { PageMenu(page.site) },
+            actions = {
+                StylesButton(page.site)
+                PageMenu(page.site)
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.surface),
             windowInsets = WindowInsets(0, 0, 0, 0),
         )

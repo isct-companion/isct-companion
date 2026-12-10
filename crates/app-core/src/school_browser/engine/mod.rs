@@ -1,6 +1,6 @@
 use super::policy::{
-    browsing_url, is_identity_login, is_login_url, is_logout_url, navigation_rule, new_window_rule,
-    reopen_url, restore_record, DenyReason, Verdict,
+    browsing_url, is_identity_login, is_login_url, is_logout_url, is_sign_in_page, navigation_rule,
+    new_window_rule, reopen_url, restore_record, signed_out_site, DenyReason, Verdict,
 };
 use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
@@ -78,8 +78,13 @@ struct Inner {
     restore_io: Mutex<()>,
     /// Told when the person leaves the 教務 site's page.
     kyomu_left: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Told the LMS activity (cmid) whose hand-in page the person left.
+    hand_in_left: Mutex<Option<HandInLeft>>,
     clock: Clock,
 }
+
+/// Takes the cmid of the LMS activity whose hand-in page the person left.
+type HandInLeft = Arc<dyn Fn(u64) + Send + Sync>;
 
 #[derive(Default)]
 struct State {
@@ -206,6 +211,21 @@ impl State {
         )
     }
 
+    /// Whose styles the page the person sees of `site` takes: a view passes
+    /// through other sites' pages (a portal opens 教務Web), and its own when
+    /// the page takes none.
+    fn styled_site(&self, site: SchoolSite, inline_popups: bool) -> SchoolSite {
+        self.views
+            .get(&site)
+            .and_then(|view| match view.popups.last().filter(|_| inline_popups) {
+                Some(popup) => popup.url.as_deref(),
+                None => Some(view.url.as_str()),
+            })
+            .and_then(|url| Url::parse(url).ok())
+            .and_then(|url| super::presets::site_of_page(&url))
+            .unwrap_or(site)
+    }
+
     /// The page the person sees of `site`, with the revision left for the
     /// caller to stamp.
     fn page(&self, site: SchoolSite, inline_popups: bool) -> SchoolWebPage {
@@ -223,6 +243,10 @@ impl State {
             otp: (site == SchoolSite::SciencePortal)
                 .then(|| self.otp.as_ref().map(|otp| otp.view.clone()))
                 .flatten(),
+            styles: self
+                .customizations
+                .get(&self.styled_site(site, inline_popups))
+                .and_then(|customization| customization.styles),
         };
         let Some(view) = self.views.get(&site) else {
             return page;
@@ -378,6 +402,7 @@ impl SchoolBrowserEngine {
             listener: Mutex::new(None),
             restore_io: Mutex::new(()),
             kyomu_left: Mutex::new(None),
+            hand_in_left: Mutex::new(None),
             clock,
         });
         let listener: Arc<dyn SchoolBrowserListener> = Arc::new(Listener(Arc::downgrade(&inner)));
@@ -391,6 +416,12 @@ impl SchoolBrowserEngine {
     /// Who to tell when the person leaves the 教務 site's page.
     pub(crate) fn on_kyomu_left(&self, hook: Arc<dyn Fn() + Send + Sync>) {
         self.0.kyomu_left.guard().replace(hook);
+    }
+
+    /// Who to tell when the person leaves a page that hands in LMS work. Runs
+    /// off the platform's thread, so it may read the store.
+    pub(crate) fn on_hand_in_left(&self, hook: HandInLeft) {
+        self.0.hand_in_left.guard().replace(hook);
     }
 
     /// Which site is on screen, the one whose page Core publishes. A page
@@ -537,7 +568,7 @@ impl SchoolBrowserEngine {
                     let front = self.0.state.with(|state| {
                         let front = state.front(site, self.0.capabilities.inline_popups)?;
                         let url = Url::parse(&state.known_url(front)?).ok()?;
-                        is_identity_login(&url).then_some(front)
+                        is_sign_in_page(&url).then_some(front)
                     });
                     if let Some(front) = front {
                         self.0.sign_in_page(front);
@@ -569,6 +600,10 @@ impl SchoolBrowserEngine {
             .with(|state| state.stamp_page(site, self.0.capabilities.inline_popups).0)
     }
 
+    /// What `site`'s pages take from now on, in every view. A page already
+    /// open was styled as before, so a change reloads it (`reload`), wherever
+    /// the person made the change; the same customization again leaves it
+    /// alone.
     pub fn set_customization(
         &self,
         site: SchoolSite,
@@ -579,12 +614,37 @@ impl SchoolBrowserEngine {
                 "School customization exceeds the safe size.".into(),
             ));
         }
+        let inline = self.0.capabilities.inline_popups;
+        let (changed, showing) = self.0.state.with(|state| {
+            let previous = state.customizations.insert(site, customization.clone());
+            let showing: Vec<_> = state
+                .views
+                .iter()
+                .filter(|(view, _)| state.styled_site(**view, inline) == site)
+                .map(|(view, open)| (*view, open.last_page > 0))
+                .collect();
+            (
+                previous.is_some_and(|previous| previous != customization),
+                showing,
+            )
+        });
+        // The page's styles switch follows at once.
+        self.0.publish_page(site);
+        for (view, loaded) in showing {
+            self.0.publish_page(view);
+            if changed && loaded {
+                self.reload(view)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whose styles switch the page the person sees of `site` shows
+    /// (`SchoolWebPage::styles`).
+    pub(crate) fn styled_site(&self, site: SchoolSite) -> SchoolSite {
         self.0
             .state
-            .guard()
-            .customizations
-            .insert(site, customization);
-        Ok(())
+            .with(|state| state.styled_site(site, self.0.capabilities.inline_popups))
     }
 
     /// Loads an address the person typed in the frontmost view or popup.
@@ -620,7 +680,7 @@ impl SchoolBrowserEngine {
             let on_sign_in = state
                 .known_url(browser)
                 .and_then(|url| Url::parse(&url).ok())
-                .is_some_and(|url| is_identity_login(&url));
+                .is_some_and(|url| is_sign_in_page(&url));
             // An operation signing the view in, or one whose page is the
             // sign-in page, takes the Reload in; one only loading its target
             // gives way to it.
@@ -1008,8 +1068,42 @@ impl Inner {
         self.page_available(event);
     }
 
-    /// A popup's page moves the address the person sees; Core runs no script
-    /// or restore in it, and only recovers its sign-in page.
+    /// The styles of the site a page belongs to (`SchoolWebPage::styles`),
+    /// on a page that loaded in a view or popup of any site. The page carries
+    /// its site, which the CSS scopes its rules with
+    /// (`[data-isct-site="kyomu"]`).
+    fn style_page(&self, browser: BrowserId, url: &Url) {
+        let Some(site) = super::presets::site_of_page(url) else {
+            return;
+        };
+        let own = self
+            .state
+            .with(|state| state.customizations.get(&site).cloned())
+            .filter(|own| own.styles == Some(true));
+        let Some((sheets, script)) = own.and_then(|own| super::presets::look(site, &own)) else {
+            return;
+        };
+        let (Ok(sheets), Ok(site)) = (serde_json::to_string(&sheets), serde_json::to_string(&site))
+        else {
+            return;
+        };
+        let _ = self.dispatch_eval(browser, format!("(()=>{{const d=document.documentElement;d.dataset.isctSite={site};for(const css of {sheets}){{const s=document.createElement('style');s.textContent=css;d.appendChild(s)}}}})()"), false);
+        let _ = self.dispatch_eval(browser, script, false);
+    }
+
+    fn left_hand_in(&self, activity: Option<u64>) {
+        let Some((activity, hook)) = activity.zip(self.hand_in_left.guard().clone()) else {
+            return;
+        };
+        let _entered = self.runtime.enter();
+        self.tasks.spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || hook(activity)).await;
+        });
+    }
+
+    /// A popup's page moves the address the person sees and takes the site's
+    /// styles; Core runs nothing else in it, keeps no restore record, and
+    /// only recovers its sign-in page.
     fn popup_loaded(self: &Arc<Self>, event: PageLoaded) {
         if self.tasks.is_closed() {
             return;
@@ -1031,14 +1125,15 @@ impl Inner {
             popup.last_page = event.page.sequence;
             popup.url = Some(url);
             popup.failure = None;
-            popup.visit.arrived(&event.url);
-            Some(())
+            Some(popup.visit.arrived(&event.url))
         });
-        if moved.is_some() {
+        if let Some(left) = moved {
+            self.left_hand_in(left);
             self.publish_page(browser.site);
+            self.style_page(browser, &event.url);
             if let Some(landing) = Landing::of(browser.site, &event.url) {
                 self.landed(browser, event.cause, landing);
-                if landing == Landing::SignIn {
+                if matches!(landing, Landing::SignIn | Landing::SignedOut) {
                     self.sign_in_page(browser);
                 }
             }
@@ -1053,7 +1148,7 @@ impl Inner {
         let Some(safe_loaded) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let (customization, guide, restore, foreground) = {
+        let (guide, restore, foreground, left) = {
             let mut state = self.state.guard();
             let foreground = state.browsing == Some(event.page.browser.site);
             let Some(view) = state.views.get_mut(&event.page.browser.site) else {
@@ -1080,24 +1175,21 @@ impl Inner {
             view.navigation = None;
             view.url = safe_loaded.clone();
             view.failure = None;
-            view.visit.arrived(&event.url);
+            let left = view.visit.arrived(&event.url);
             // Another page: what an operation left to say is over.
             if view.op.is_none() {
                 view.problem = None;
             }
             (
-                state
-                    .customizations
-                    .get(&event.page.browser.site)
-                    .cloned()
-                    .unwrap_or_default(),
                 (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
                     .then(|| crate::kyomu_guide::script(&state.guide))
                     .flatten(),
                 foreground.then(|| state.restore.clone()).flatten(),
                 foreground,
+                left,
             )
         };
+        self.left_hand_in(left);
         if event.page.browser.site == SchoolSite::SciencePortal
             && self
                 .state
@@ -1110,12 +1202,14 @@ impl Inner {
         if foreground {
             self.publish_page(event.page.browser.site);
         }
+        // A sign-in page is nowhere to come back to.
+        let restore = restore.filter(|_| !is_sign_in_page(&event.url));
         if let (Some((path, epoch)), Some(official)) = (restore, official_loaded.as_ref()) {
             self.write_restore(path, epoch, event.page.browser.site, official.clone());
         }
         if let Some(landing) = Landing::of(event.page.browser.site, &event.url) {
             self.landed(event.page.browser, event.cause, landing);
-            if landing == Landing::SignIn {
+            if matches!(landing, Landing::SignIn | Landing::SignedOut) {
                 self.sign_in_page(event.page.browser);
             }
         }
@@ -1124,14 +1218,7 @@ impl Inner {
         if official_loaded.is_none() {
             return;
         }
-        if !customization.css.trim().is_empty() {
-            if let Ok(css) = serde_json::to_string(&customization.css) {
-                let _ = self.dispatch_eval(event.page.browser, format!("(()=>{{const s=document.createElement('style');s.textContent={css};document.documentElement.appendChild(s)}})()"), false);
-            }
-        }
-        if !customization.javascript.trim().is_empty() {
-            let _ = self.dispatch_eval(event.page.browser, customization.javascript, false);
-        }
+        self.style_page(event.page.browser, &event.url);
         let _ = self.inject_submission(event.page.browser, event.url.as_str());
         if let Some(guide) = guide {
             let _ = self.dispatch_eval(event.page.browser, guide, false);

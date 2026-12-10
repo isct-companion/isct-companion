@@ -181,33 +181,6 @@ section + section > .examListHeading {
 .examPanelTrigger:disabled {
   opacity: 0.55;
 }
-.examPanelContent {
-  overflow: hidden;
-}
-.examPanelContent[data-state="open"] {
-  animation: examPanelOpen var(--motion-duration-base)
-    var(--motion-easing-standard);
-}
-.examPanelContent[data-state="closed"] {
-  animation: examPanelClose var(--motion-duration-base)
-    var(--motion-easing-standard);
-}
-@keyframes examPanelOpen {
-  from {
-    height: 0;
-  }
-  to {
-    height: var(--radix-accordion-content-height);
-  }
-}
-@keyframes examPanelClose {
-  from {
-    height: var(--radix-accordion-content-height);
-  }
-  to {
-    height: 0;
-  }
-}
 .examPanelContent > * {
   margin-inline-start: var(--space-7);
 }

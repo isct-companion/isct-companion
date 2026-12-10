@@ -30,15 +30,15 @@ use tokio_util::sync::CancellationToken;
 /// The mobile shells' one web screen, the presenter of every site it opens.
 const WEB_SURFACE: &str = "web";
 
-/// Opens `site` on the web screen with the page customization the person
-/// allowed for it (Core's `school_page_customization`).
-async fn open_customized(
+/// Opens `site` on the web screen with the styles this device applies
+/// (Core's `apply_school_page_styles`).
+async fn open_styled(
     core: &Core,
     site: app_core::lifecycle::SchoolSite,
     entry: app_core::school_browser::SchoolWebEntry,
 ) -> Result<app_core::school_browser::SchoolWebResult, SdkError> {
     let browser = core.school_browser()?;
-    browser.set_customization(site, core.school_page_customization(site))?;
+    core.apply_school_page_styles();
     Ok(browser.open(site, WEB_SURFACE, entry).await?)
 }
 
@@ -492,7 +492,7 @@ impl Session {
         self.start(false, move |i, _| async move {
             let site = project_input(site)?;
             Ok(OperationResult::SchoolWeb {
-                result: project(open_customized(&i.core, site, entry).await?)?,
+                result: project(open_styled(&i.core, site, entry).await?)?,
             })
         })
     }
@@ -504,7 +504,7 @@ impl Session {
             let site = project_input(site)?;
             let entry = app_core::school_browser::SchoolWebEntry::Unsigned;
             Ok(OperationResult::SchoolWeb {
-                result: project(open_customized(&i.core, site, entry).await?)?,
+                result: project(open_styled(&i.core, site, entry).await?)?,
             })
         })
     }
@@ -514,7 +514,7 @@ impl Session {
             let site = app_core::lifecycle::SchoolSite::SciencePortal;
             let entry = app_core::school_browser::SchoolWebEntry::OtpSetup { username };
             Ok(OperationResult::SchoolWeb {
-                result: project(open_customized(&i.core, site, entry).await?)?,
+                result: project(open_styled(&i.core, site, entry).await?)?,
             })
         })
     }
@@ -538,6 +538,22 @@ impl Session {
         self.blocking(move |i| {
             Ok(OperationResult::SchoolWebPage {
                 page: project(i.core.school_browser()?.page(project_input(site)?))?,
+            })
+        })
+    }
+    /// The styles switch a school page shows (`SchoolWebPage::styles`):
+    /// turns this device's styles for the site of the page in front on or off
+    /// and reloads the open pages of that site. Answers the commit like
+    /// `mutate_commit`; the page's new switch arrives as `school-web-page`.
+    pub fn set_school_page_styles(
+        &self,
+        site: SchoolSite,
+        on: bool,
+    ) -> Result<Arc<Operation>, SdkError> {
+        self.blocking(move |i| {
+            let commit = i.core.set_school_page_styles(project_input(site)?, on)?;
+            Ok(OperationResult::Committed {
+                commit: project(commit)?,
             })
         })
     }

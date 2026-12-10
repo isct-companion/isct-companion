@@ -34,7 +34,7 @@ const SECTIONS: SectionDefinition[] = [
   },
   {
     id: "extensions",
-    label: "settings.experimental.title",
+    label: "settings.siteStyles.title",
     tier: "advanced",
   },
   {
@@ -364,8 +364,9 @@ export const SETTING_ENTRIES: SettingEntry[] = [
   {
     section: "extensions",
     id: "sites",
-    title: "settings.extensions.siteStylesScripts",
-    terms: "experimental css javascript js userscript customize カスタマイズ 実験 实验",
+    title: "settings.siteStyles.title",
+    terms:
+      "redesign styles css javascript js userscript customize reset カスタマイズ デザイン 美化 样式 重置",
   },
   {
     section: "diagnostics",

@@ -1281,10 +1281,10 @@ summary,
 .siteEditor textarea {
   width: 100%;
   min-height: 120px;
-  background: #171918;
-  color: #e6e8e2;
-  border: 1px solid #2c2f2e;
-  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
   padding: var(--space-5);
   font:
     calc(12px * var(--text))/1.5 ui-monospace,
@@ -1293,32 +1293,55 @@ summary,
     monospace;
   resize: vertical;
 }
+/* A kind of school page: its name folds the editors, its switch beside it. */
 .siteEditor {
   border-bottom: 1px solid var(--line);
-  padding: var(--space-4) 0;
 }
-/* The grid sits inside <details>, not on it: WebKit lays details content out
-   through an internal slot, and the open editor overlapped the next row. */
+.siteEditor > h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin: 0;
+}
+.siteEditorTrigger {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+  text-align: start;
+  cursor: default;
+}
+.siteEditorTrigger > svg {
+  color: var(--muted);
+  transition: transform var(--motion-duration-base)
+    var(--motion-easing-standard);
+}
+.siteEditorTrigger[data-state="open"] > svg {
+  transform: rotate(90deg);
+}
 .siteEditorBody {
   display: grid;
   gap: var(--space-4);
-  padding-top: var(--space-4);
+  padding-bottom: var(--space-6);
 }
-.siteEditor summary {
-  cursor: default;
+.siteEditorOwn {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: var(--space-5);
-  padding: var(--space-2) 0;
-  list-style: none;
 }
-.siteEditor summary::-webkit-details-marker {
-  display: none;
+.siteEditorOwn p {
+  margin: 0 auto 0 0;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
 }
-.siteEditor summary b {
-  flex: 1;
-  font-size: calc(var(--type-row-size) * var(--text));
+.siteEditor textarea {
+  min-height: 240px;
 }
 .siteEditor label {
   display: grid;
@@ -1358,8 +1381,7 @@ summary,
   }
   .lmsRailIndicator,
   .uiProgressIndicator,
-  .moreOptions > summary::before,
-  .siteEditor > summary::before {
+  .moreOptions > summary::before {
     transition-property: opacity !important;
   }
   @keyframes enter {
@@ -1746,11 +1768,21 @@ summary,
 .zoomValue:hover {
   color: var(--ink);
 }
-.webOpenOutside {
+.webOpenOutside,
+.webStyles {
   display: grid;
   place-items: center;
   width: 30px !important;
   height: 30px !important;
+}
+/* On: the app's selected state, accent text on the accent tint. */
+.webStyles[data-state="on"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.webStyles[data-state="on"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
 }
 .webWorkspace > .webNotice,
 .webWorkspace > .uiBanner {

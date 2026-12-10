@@ -13,7 +13,8 @@ enum SettingsRoute: Hashable {
     case studyProfile
     case dataUpdates
     case backup
-    case experimental
+    case siteStyles
+    case siteStyle(SchoolSite)
     case about
     case aboutPage(AboutPage)
     case reset(ResetKind)
@@ -36,8 +37,10 @@ struct SettingsDestination: View {
             DataUpdatesScreen()
         case .backup:
             BackupScreen()
-        case .experimental:
-            ExperimentalScreen()
+        case .siteStyles:
+            SiteStylesScreen()
+        case let .siteStyle(site):
+            SiteStyleScreen(site: site)
         case .about:
             AboutScreen()
         case let .aboutPage(page):
@@ -103,8 +106,8 @@ struct SettingsScreen: View {
                     }
                 }
                 Section {
-                    NavigationLink(value: SettingsRoute.experimental) {
-                        row(t("settings.experimental.title"), nil, icon: "flask.fill", tint: Theme.muted)
+                    NavigationLink(value: SettingsRoute.siteStyles) {
+                        row(t("settings.siteStyles.title"), nil, icon: "wand.and.stars", tint: Theme.muted)
                     }
                 }
                 // As the system Settings: one row for the app, whose page
