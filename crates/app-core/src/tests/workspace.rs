@@ -1,4 +1,5 @@
 use super::*;
+use crate::data::EventProblem;
 
 /// What a test reads back around a write: every workspace field
 /// (`DataStore::load_reads`) and the commit sequence, which moves only when a
@@ -35,6 +36,11 @@ impl WorkspaceService {
         self.mutate_commit(intent)?;
         self.read_back()
     }
+}
+
+/// A form's draft as the shells send it, extra fields of older editors included.
+fn event_draft(value: Value) -> EventDraft {
+    serde_json::from_value(value).unwrap()
 }
 
 fn service(name: &str) -> WorkspaceService {
@@ -150,7 +156,9 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
     let service = service("row-revision");
     let save = |editing: Option<EditedRow>, title: &str| {
         service.apply(WorkspaceIntent::SaveEvent {
-            draft: json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            draft: event_draft(
+                json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            ),
             term_id: "2026-3Q".into(),
             editing,
         })
@@ -432,12 +440,14 @@ fn invalid_record_rolls_back_the_whole_intent() {
     let original = service.read_back().unwrap();
     let error = service
         .apply(WorkspaceIntent::SaveEvent {
-            draft: json!({"title":"Missing required event fields"}),
+            draft: event_draft(
+                json!({"title":"No weekday", "startTime":"10:00", "endTime":"11:00"}),
+            ),
             term_id: "2026-3Q".into(),
             editing: None,
         })
         .unwrap_err();
-    assert!(matches!(error, DataError::InvalidInput(_)));
+    assert!(matches!(error, DataError::Event(EventProblem::NoWeekday)));
     let after = service.read_back().unwrap();
     assert_eq!(after.seq, original.seq);
     assert!(after.workspace["events"].as_array().unwrap().is_empty());
@@ -449,10 +459,10 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
     // Fields of the old one-date and conflict-toggle editor are dropped.
     let saved = service
         .apply(WorkspaceIntent::SaveEvent {
-            draft: json!({
+            draft: event_draft(json!({
                 "title":" Lab meeting ", "days":[3,1,3], "startTime":"13:30",
                 "endTime":"15:10", "date":"2026-10-14", "blocking":true
-            }),
+            })),
             term_id: "2026-3Q".into(),
             editing: None,
         })
@@ -471,22 +481,48 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
         crate::schedule::event_color(&json!({"title":"Lab meeting"}))
     );
 
-    for draft in [
-        json!({"title":"No days", "days":[], "startTime":"13:30", "endTime":"15:10"}),
-        json!({"title":"Day eight", "days":[8], "startTime":"13:30", "endTime":"15:10"}),
-        json!({"title":"Backwards", "days":[1], "startTime":"15:10", "endTime":"13:30"}),
-        json!({"title":"  ", "days":[1], "startTime":"13:30", "endTime":"15:10"}),
-        json!({"title":"Red", "days":[1], "startTime":"13:30", "endTime":"15:10", "color":"red"}),
+    // What a form can fix has its own code for the form to show; the rest is
+    // a caller's mistake.
+    use crate::error_code::{Coded, ErrorCode};
+    for (draft, code) in [
+        (
+            json!({"title":"No days", "days":[], "startTime":"13:30", "endTime":"15:10"}),
+            ErrorCode::EventNoWeekday,
+        ),
+        (
+            json!({"title":"Day eight", "days":[8], "startTime":"13:30", "endTime":"15:10"}),
+            ErrorCode::InvalidInput,
+        ),
+        (
+            json!({"title":"Backwards", "days":[1], "startTime":"15:10", "endTime":"13:30"}),
+            ErrorCode::EventEndsBeforeStart,
+        ),
+        (
+            json!({"title":"Same", "days":[1], "startTime":"13:30", "endTime":"13:30"}),
+            ErrorCode::EventEndsBeforeStart,
+        ),
+        (
+            json!({"title":"Noon", "days":[1], "startTime":"12pm", "endTime":"13:30"}),
+            ErrorCode::InvalidInput,
+        ),
+        (
+            json!({"title":" \n ", "days":[1], "startTime":"13:30", "endTime":"15:10"}),
+            ErrorCode::EventTitleRequired,
+        ),
+        (
+            json!({"title":"Red", "days":[1], "startTime":"13:30", "endTime":"15:10", "color":"red"}),
+            ErrorCode::InvalidInput,
+        ),
     ] {
         let before = service.read_back().unwrap();
         let error = service
             .apply(WorkspaceIntent::SaveEvent {
-                draft,
+                draft: event_draft(draft),
                 term_id: "2026-3Q".into(),
                 editing: None,
             })
             .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
+        assert_eq!(error.code(), code);
         assert_eq!(service.read_back().unwrap().seq, before.seq);
     }
 

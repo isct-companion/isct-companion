@@ -1,22 +1,12 @@
 import IsctCore
 import SwiftUI
 
-/// A new weekly personal event, in the fields the desktop's event editor
-/// sends to `saveEvent`. Without a colour Core picks one.
-struct WeeklyEventDraft: Encodable {
-    var title = ""
-    var room = ""
-    /// 1 = Monday … 5 = Friday, as Core numbers weekdays.
-    var days: [Int]
-    var startTime: String
-    var endTime: String
-}
-
 /// Where a new event starts: the weekday and period band long-pressed on the
 /// timetable, or what `+` picks.
 struct NewEventSlot: Identifiable {
     let id = UUID()
     let term: String
+    /// 1 = Monday … 5 = Friday, as Core numbers weekdays.
     let day: Int
     let startTime: String
     let endTime: String
@@ -24,10 +14,10 @@ struct NewEventSlot: Identifiable {
 
 /// New weekly event: the one timetable editor on mobile
 /// (`approach/course-editing-desktop-only`). Period chips fill the time from
-/// Core's axis; Core validates the event and gives it a colour.
+/// Core's teaching periods; Core checks the event, tidies it and gives it a
+/// colour, and the sheet shows why it refused one.
 struct WeeklyEventSheet: View {
     let slot: NewEventSlot
-    let periods: [AxisRow]
     let done: () -> Void
     @Environment(AppModel.self) private var model
     @State private var title = ""
@@ -36,22 +26,15 @@ struct WeeklyEventSheet: View {
     @State private var start: Date
     @State private var end: Date
     @State private var busy = false
-    /// Why the last save failed, read from the model's problem.
+    /// Why Core refused the last save.
     @State private var failure: String?
 
-    init(slot: NewEventSlot, periods: [AxisRow], done: @escaping () -> Void) {
+    init(slot: NewEventSlot, done: @escaping () -> Void) {
         self.slot = slot
-        self.periods = periods
         self.done = done
         _days = State(initialValue: [slot.day])
         _start = State(initialValue: Self.time(slot.startTime))
         _end = State(initialValue: Self.time(slot.endTime))
-    }
-
-    private var problem: String? {
-        if days.isEmpty { return t("courses.pickAtLeastOneWeekday") }
-        if Self.clock(start) >= Self.clock(end) { return t("courses.theEventMustEndAfter") }
-        return nil
     }
 
     var body: some View {
@@ -61,19 +44,23 @@ struct WeeklyEventSheet: View {
                     TextField(t("courses.title"), text: $title, prompt: Text(t("courses.eventTitleExample")))
                     TextField(t("common.room"), text: $room)
                 } header: {
-                    Text(slot.term.replacingOccurrences(of: "-", with: " "))
+                    Text(Format.term(slot.term))
                 }
+                .themedRows()
                 Section(t("courses.everyWeekOn")) { weekdays }
+                    .themedRows()
                 Section {
-                    if !periods.isEmpty { periodChips }
+                    if !model.periods.isEmpty { periodChips }
                     DatePicker(t("courses.starts"), selection: $start, displayedComponents: .hourAndMinute)
                     DatePicker(t("courses.ends"), selection: $end, displayedComponents: .hourAndMinute)
                 } footer: {
-                    if let problem = problem ?? failure {
-                        Text(problem).foregroundStyle(Theme.danger)
+                    if let failure {
+                        Text(failure).foregroundStyle(Theme.danger)
                     }
                 }
+                .themedRows()
             }
+            .themedList()
             // A save in flight keeps the sheet and its fields: the result
             // closes it or shows why it failed.
             .disabled(busy)
@@ -85,8 +72,7 @@ struct WeeklyEventSheet: View {
                     Button(t("common.cancel"), action: done).disabled(busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(t("common.save")) { Task { await save() } }
-                        .disabled(busy || problem != nil || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(t("common.save")) { Task { await save() } }.disabled(busy)
                 }
             }
         }
@@ -114,13 +100,13 @@ struct WeeklyEventSheet: View {
     private var periodChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.space2) {
-                ForEach(periods, id: \.top) { row in
-                    let on = Self.clock(start) == row.startTime && Self.clock(end) == row.endTime
+                ForEach(model.periods, id: \.startTime) { period in
+                    let on = Self.clock(start) == period.startTime && Self.clock(end) == period.endTime
                     Button {
-                        start = Self.time(row.startTime)
-                        end = Self.time(row.endTime)
+                        start = Self.time(period.startTime)
+                        end = Self.time(period.endTime)
                     } label: {
-                        Text(Format.periods(row.periods) ?? row.startTime)
+                        Text(Format.periods(period.periods) ?? period.startTime)
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .padding(.horizontal, Theme.space4)
                             .padding(.vertical, Theme.space2)
@@ -134,24 +120,22 @@ struct WeeklyEventSheet: View {
 
     private func save() async {
         busy = true
+        failure = nil
         defer { busy = false }
-        let draft = WeeklyEventDraft(
-            title: title.trimmingCharacters(in: .whitespaces),
-            room: room.trimmingCharacters(in: .whitespaces),
-            days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end)
+        let draft = EventDraft(
+            title: title, room: room, days: Data(days.map(UInt8.init)),
+            startTime: Self.clock(start), endTime: Self.clock(end), color: nil
         )
-        if await model.addWeeklyEvent(draft, term: slot.term) { done() } else { failure = model.problem }
+        if let refused = await model.addWeeklyEvent(draft, term: slot.term) { failure = refused } else { done() }
     }
 
     /// `HH:mm` on today's Tokyo date, the way the time pickers hold it.
     private static func time(_ clock: String) -> Date {
-        let parts = clock.split(separator: ":").compactMap { Int($0) }
-        var day = Calendar.tokyo.dateComponents([.year, .month, .day], from: AppClock.now)
-        day.hour = parts.first
-        day.minute = parts.last
-        return Calendar.tokyo.date(from: day) ?? AppClock.now
+        let midnight = Calendar.tokyo.startOfDay(for: AppClock.now)
+        return midnight.addingTimeInterval(TimeInterval(TimetableAxis.minutes(clock) * 60))
     }
 
+    /// The picker's time as Core's `HH:mm`.
     private static func clock(_ date: Date) -> String {
         let parts = Calendar.tokyo.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)

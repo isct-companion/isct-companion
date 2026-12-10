@@ -130,8 +130,7 @@ pub enum WorkspaceIntent {
         offering_ids: Vec<String>,
     },
     SaveEvent {
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        draft: Value,
+        draft: EventDraft,
         term_id: String,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
@@ -279,6 +278,29 @@ pub enum WorkspaceIntent {
     },
 }
 
+/// A weekly personal event as a form or tool hands it to `SaveEvent`. Core
+/// trims the text, orders the days, picks a colour when none is chosen and
+/// checks it (`data::EventProblem`); shells send what the person entered.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EventDraft {
+    pub title: String,
+    #[serde(default)]
+    pub room: String,
+    /// 1 = Monday … 7 = Sunday.
+    #[serde(default)]
+    pub days: Vec<u8>,
+    /// `HH:MM`, Japan time.
+    pub start_time: String,
+    /// `HH:MM`, Japan time.
+    pub end_time: String,
+    /// `#rrggbb`; none lets Core pick from the palette.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub color: Option<String>,
+}
+
 /// The row a form edits, as the form was opened on it. The save is refused
 /// when the row changed or was deleted since
 /// (`approach/workspace-revision-conflict`).
@@ -321,6 +343,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         WorkspaceCommit::decl(cfg),
         WorkspaceIntent::decl(cfg),
         EditedRow::decl(cfg),
+        EventDraft::decl(cfg),
         CourseBatchChanges::decl(cfg),
         WorkspaceChange::decl(cfg),
     ]
@@ -449,37 +472,37 @@ impl WorkspaceService {
 pub(crate) fn save_event(
     write: &WorkspaceWrite<'_, '_>,
     current: &Value,
-    draft: &Value,
+    draft: EventDraft,
     term_id: &str,
     editing: Option<EditedRow>,
 ) -> Result<String, DataError> {
     validate_term(term_id)?;
-    let mut row = Map::new();
-    for key in ["title", "room", "days", "startTime", "endTime", "color"] {
-        row.insert(key.into(), draft.get(key).cloned().unwrap_or(Value::Null));
-    }
-    if let Some(Value::String(title)) = row.get_mut("title") {
-        *title = title.trim().to_string();
-    }
-    if row.get("color").is_none_or(Value::is_null) {
-        let color = crate::schedule::event_color(&Value::Object(row.clone()));
-        row.insert("color".into(), Value::String(color));
-    }
-    match row.get_mut("room") {
-        Some(Value::String(room)) => *room = room.trim().to_string(),
-        Some(room) => *room = Value::String(String::new()),
-        None => {}
-    }
-    if let Some(Value::Array(days)) = row.get_mut("days") {
-        days.sort_by_key(|day| day.as_u64());
-        days.dedup();
-    }
+    let EventDraft {
+        title,
+        room,
+        mut days,
+        start_time,
+        end_time,
+        color,
+    } = draft;
+    days.sort_unstable();
+    days.dedup();
+    let title = title.trim();
+    let color = color.unwrap_or_else(|| crate::schedule::event_color(&json!({ "title": title })));
+    let row = json!({
+        "title": title,
+        "room": room.trim(),
+        "days": days,
+        "startTime": start_time,
+        "endTime": end_time,
+        "color": color,
+    });
     save_simple_record(
         write,
         current,
         "events",
         "personal_events",
-        Value::Object(row),
+        row,
         editing,
         |row| {
             row.insert("kind".into(), Value::String("event".into()));
@@ -513,6 +536,9 @@ fn copy_events(
         .filter(|row| {
             row.get("deletedAt").is_none()
                 && object_string(row, "termId").as_deref() == Some(from_term_id)
+                // A one-date event an older app synced has no weekday and
+                // never occurs (`contracts::PersonalEvent`); it is not carried.
+                && row["days"].as_array().is_some_and(|days| !days.is_empty())
         })
         .cloned()
         .collect();
@@ -520,7 +546,9 @@ fn copy_events(
         return Err("that quarter has no weekly events".into());
     }
     for event in events {
-        save_event(write, current, &event, term_id, None)?;
+        let draft =
+            serde_json::from_value(event).map_err(|error| DataError::from(error.to_string()))?;
+        save_event(write, current, draft, term_id, None)?;
     }
     Ok(())
 }
@@ -624,7 +652,7 @@ fn apply_intent(
             draft,
             term_id,
             editing,
-        } => save_event(write, current, &draft, &term_id, editing).map(|_| ()),
+        } => save_event(write, current, draft, &term_id, editing).map(|_| ()),
         WorkspaceIntent::DeleteEvent { event } => {
             edited_row(current, "events", &event)?;
             delete_event(write, current, &event.id)

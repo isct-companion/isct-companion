@@ -21,7 +21,7 @@ enum CalendarExportPick: Hashable {
 
     /// "ICSを書き出す · 2026 3Q", over the choices.
     static func title(_ term: String) -> String {
-        t("common.exportICS") + " · " + term.replacingOccurrences(of: "-", with: " ")
+        t("common.exportICS") + " · " + Format.term(term)
     }
 }
 

@@ -19,6 +19,7 @@ import {
 } from "../../lib/timetable-layout";
 import type {
   CourseTimetableControl,
+  EventDraft,
   TeachingPeriod,
 } from "../../generated/persistence";
 import { dayNames, dayShort } from "../../components/timetable/timetable";
@@ -57,6 +58,12 @@ export type CourseDraft = {
 
 const periodRangeSlot = (periods: readonly number[]) =>
   `periods:${periods.join(",")}`;
+
+/** A period in the course and event editors' period selects. */
+const slotOption = (slot: ClassSlot) => ({
+  value: slot.label,
+  label: `${slot.label} · ${slot.start}–${slot.end}`,
+});
 
 const slotFor = (meeting: Meeting, classSlots: readonly ClassSlot[]) =>
   classSlots.find(
@@ -167,11 +174,7 @@ function EditorDrawer({
           >
             {t("common.cancel")}
           </UiButton>
-          <UiButton
-            type="submit"
-            className="button primary"
-            disabled={busy}
-          >
+          <UiButton type="submit" className="button primary" disabled={busy}>
             {t("common.save")}
           </UiButton>
         </Group>
@@ -261,9 +264,7 @@ export function CourseEditor({
               autoFocus
               required
               value={values.title}
-              onChange={(e) =>
-                setValues({ ...values, title: e.target.value })
-              }
+              onChange={(e) => setValues({ ...values, title: e.target.value })}
               placeholder="並列プログラミング"
             />
           </label>
@@ -388,10 +389,7 @@ export function CourseEditor({
                     });
                   }}
                   data={[
-                    ...classSlots.map((slot) => ({
-                      value: slot.label,
-                      label: `${slot.label} · ${slot.start}–${slot.end}`,
-                    })),
+                    ...classSlots.map(slotOption),
                     ...(row.periods.length > 0 &&
                     !classSlots.some((slot) => slot.label === row.slot)
                       ? [
@@ -501,25 +499,23 @@ export function CourseEditor({
   );
 }
 
-export type EventDraft = Pick<
-  PersonalEvent,
-  "title" | "room" | "days" | "startTime" | "endTime" | "color"
->;
-
 export function EventEditor({
   event,
   term,
+  teachingPeriods,
   onClose,
   onSave,
   onDelete,
 }: {
   event?: PersonalEvent;
   term: TermId;
+  teachingPeriods: readonly TeachingPeriod[];
   onClose: () => void;
   onSave: (draft: EventDraft) => Promise<unknown> | void;
   onDelete?: () => Promise<unknown> | void;
 }) {
   const submission = useSubmissionGuard();
+  const classSlots = teachingClassSlots(teachingPeriods);
   const [draft, setDraft] = useState<EventDraft>({
     title: event?.title ?? "",
     room: event?.room ?? "",
@@ -528,16 +524,14 @@ export function EventEditor({
     endTime: event?.endTime ?? "15:10",
     color: event?.color,
   });
-  const [error, setError] = useState("");
+  // Core checks and normalizes the draft; its error shows below the form.
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (draft.startTime >= draft.endTime)
-      return setError(t("courses.theEventMustEndAfter"));
-    if (!draft.days.length) return setError(t("courses.pickAtLeastOneWeekday"));
-    void submission.run(() =>
-      onSave({ ...draft, title: draft.title.trim(), room: draft.room.trim() }),
-    );
+    void submission.run(() => onSave(draft));
   };
+  const slot = classSlots.find(
+    (slot) => slot.start === draft.startTime && slot.end === draft.endTime,
+  );
   return (
     <EditorDrawer
       title={t(event ? "courses.editWeeklyEvent" : "courses.newWeeklyEvent")}
@@ -553,7 +547,6 @@ export function EventEditor({
           <span>{t("courses.title")}</span>
           <UiInput
             autoFocus
-            required
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
             placeholder={t("courses.eventTitleExample")}
@@ -596,15 +589,39 @@ export function EventEditor({
             />
           </div>
         </div>
+        <div className="field wide">
+          <span>{t("courses.period")}</span>
+          <UiSelect
+            aria-label={t("courses.period")}
+            value={slot?.label ?? "custom"}
+            onChange={(value) => {
+              const picked = classSlots.find((slot) => slot.label === value);
+              if (picked)
+                setDraft({
+                  ...draft,
+                  startTime: picked.start,
+                  endTime: picked.end,
+                });
+            }}
+            // Times off the periods show as custom; editing them below,
+            // not this select, sets one.
+            data={[
+              ...classSlots.map(slotOption),
+              {
+                value: "custom",
+                label: t("courses.customTime"),
+                disabled: true,
+              },
+            ]}
+          />
+        </div>
         <label className="field">
           <span>{t("courses.starts")}</span>
           <UiInput
             type="time"
             required
             value={draft.startTime}
-            onChange={(e) =>
-              setDraft({ ...draft, startTime: e.target.value })
-            }
+            onChange={(e) => setDraft({ ...draft, startTime: e.target.value })}
           />
         </label>
         <label className="field">
@@ -616,11 +633,6 @@ export function EventEditor({
             onChange={(e) => setDraft({ ...draft, endTime: e.target.value })}
           />
         </label>
-        {error && (
-          <p className="formError wide" role="alert">
-            {error}
-          </p>
-        )}
         {submission.error && (
           <p className="formError wide" role="alert">
             {submission.error}

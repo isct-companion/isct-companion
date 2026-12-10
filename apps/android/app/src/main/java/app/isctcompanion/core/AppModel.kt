@@ -741,26 +741,51 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun recordLesson(courseId: String, occurrence: String, sectionId: ULong): Boolean =
         commit(WorkspaceIntent.RecordLesson(courseId, occurrence, sectionId))
 
-    /** Adds a weekly personal event (the desktop event editor's fields as
-     * JSON) in `term` through the desktop's `saveEvent`; Core validates it
-     * and picks its colour. */
-    suspend fun addWeeklyEvent(draft: String, term: String): Boolean =
-        commit(WorkspaceIntent.SaveEvent(draft, term, null))
+    /** Adds a weekly personal event in `term` through the desktop's
+     * `saveEvent`; Core checks it, tidies it and picks its colour. Returns
+     * why Core refused it, for the form to show, or null once saved. */
+    suspend fun addWeeklyEvent(draft: EventDraft, term: String): String? =
+        try {
+            commitOrThrow(WorkspaceIntent.SaveEvent(draft, term, null))
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            describe(error)
+        }
 
     /** Commits one intent, then re-reads. A conflict (another device changed
      * the row the form showed) only re-reads, so the person can retry. */
-    private suspend fun commit(intent: WorkspaceIntent): Boolean {
-        val session = session ?: return false
-        var committed = false
+    private suspend fun commit(intent: WorkspaceIntent): Boolean =
         try {
-            committed = session.mutateCommit(intent).value() is OperationResult.Committed
+            commitOrThrow(intent)
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: SdkException.Closed) {
+            false
         } catch (error: SdkException.Conflict) {
-            // Re-read below.
+            false
         } catch (error: Exception) {
             problem = describe(error)
+            false
         }
-        if (committed) scheduleRefresh()?.join() else refresh()
-        return committed
+
+    /** Commits one intent and waits for the re-read; a failure re-reads what
+     * the workspace holds now and is thrown, for the caller to show. */
+    private suspend fun commitOrThrow(intent: WorkspaceIntent) {
+        val session = session ?: throw SdkException.Closed()
+        try {
+            if (session.mutateCommit(intent).value() !is OperationResult.Committed) {
+                throw SdkException.Unavailable("workspace commit")
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            refresh()
+            throw error
+        }
+        scheduleRefresh()?.join()
     }
 
     /** The study profile as the workspace stores it (`academicProfile`). */

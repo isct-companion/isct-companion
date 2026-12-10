@@ -3133,6 +3133,71 @@ fn reminders_follow_marks_exam_week_classes_and_timetable_exams() {
 }
 
 #[test]
+fn timetable_days_name_the_quarter_a_new_event_is_filed_under() {
+    let mut data = workspace();
+    let calendar = data["academicCalendar"].as_array_mut().unwrap();
+    calendar.push(json!({"id":"calendar:2026:quarter-start:2Q","academicYear":2026,"quarter":"2Q","date":"2026-06-10","type":"quarter-start","label":{"en":"start"}}));
+    calendar.push(json!({"id":"calendar:2026:quarter-end:2Q","academicYear":2026,"quarter":"2Q","date":"2026-08-05","type":"quarter-end","label":{"en":"end"}}));
+    let terms = |data: &Value, monday: &str| -> Vec<Option<String>> {
+        let result = query(
+            data,
+            &SchoolReads::fixture(data),
+            WorkspaceQuery::TimetableWeeks {
+                monday: monday.into(),
+                reach: 0,
+                mode: TimetableMode::Classes,
+            },
+        )
+        .unwrap();
+        let WorkspaceQueryResult::TimetableWeeks(weeks) = result else {
+            panic!("expected timetable weeks")
+        };
+        weeks[0]
+            .agendas
+            .iter()
+            .map(|day| day.term.clone())
+            .collect()
+    };
+    let q = |term: &str| Some(term.to_owned());
+    // 1Q starts on Tuesday: its first Monday is in no quarter. The phones'
+    // `+` then takes the week's first day that is, rather than turning off.
+    assert_eq!(terms(&data, "2026-04-06")[..2], [None, q("2026-1Q")]);
+    // A week between quarters has no day to file an event under.
+    assert!(terms(&data, "2026-08-10").iter().all(Option::is_none));
+
+    // Calendars that let 1Q run past 2Q's first day: those days are filed
+    // under 2Q, as `academic_term_for_date` decides, while both quarters'
+    // events still show there, like both quarters' classes.
+    let calendar = data["academicCalendar"].as_array_mut().unwrap();
+    let end = calendar
+        .iter_mut()
+        .find(|row| row["id"] == "calendar:2026:quarter-end:1Q")
+        .unwrap();
+    end["date"] = json!("2026-06-12");
+    assert_eq!(
+        terms(&data, "2026-06-08")[1..4],
+        [q("2026-1Q"), q("2026-2Q"), q("2026-2Q")]
+    );
+    data["events"] = json!([
+        {"id":"old","termId":"2026-1Q","days":[3],"title":"Old","room":"","startTime":"18:00","endTime":"19:00"},
+        {"id":"new","termId":"2026-2Q","days":[3],"title":"New","room":"","startTime":"18:00","endTime":"19:00"}
+    ]);
+    let wednesday = calendar_between(
+        &data,
+        &SchoolReads::fixture(&data),
+        "2026-06-10",
+        "2026-06-10",
+    )
+    .unwrap();
+    let ids: Vec<_> = wednesday[0]
+        .occurrences
+        .iter()
+        .map(|block| block.id.as_str())
+        .collect();
+    assert!(ids.contains(&"new") && ids.contains(&"old"), "{ids:?}");
+}
+
+#[test]
 fn timetable_year_labels_every_week_with_its_quarter() {
     let mut data = workspace();
     let calendar = data["academicCalendar"].as_array_mut().unwrap();

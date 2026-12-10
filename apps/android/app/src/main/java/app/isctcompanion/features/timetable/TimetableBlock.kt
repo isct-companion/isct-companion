@@ -134,7 +134,9 @@ internal fun Block(
                     },
                 )
                 .combinedClickable(
-                    enabled = details != null || id != null || !planned,
+                    // Only a block with a tap target or a long-press menu;
+                    // a personal event has neither.
+                    enabled = details != null || id != null || state != null,
                     onClick = {
                         if (details != null) showsExam = true
                         else id?.let { navigator.openCourse(it, block.key) }

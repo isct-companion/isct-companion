@@ -158,7 +158,13 @@ pub(crate) fn planning_week(workspace: &Value, term: &str) -> Result<PlanningWee
     }
     let carry_over = if events.is_empty() {
         let mut earlier = std::collections::BTreeMap::<&str, usize>::new();
-        for event in array(workspace, "events").iter().filter(|row| visible(row)) {
+        // The weekly events `CopyEvents` would carry: not one-date leftovers.
+        let weekly = |row: &&Value| row["days"].as_array().is_some_and(|days| !days.is_empty());
+        for event in array(workspace, "events")
+            .iter()
+            .filter(|row| visible(row))
+            .filter(weekly)
+        {
             if let Some(from) = text(event, "termId").filter(|from| *from < term) {
                 *earlier.entry(from).or_default() += 1;
             }

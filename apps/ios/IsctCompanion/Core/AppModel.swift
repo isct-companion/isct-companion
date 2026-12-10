@@ -946,14 +946,14 @@ extension AppModel {
     }
 
     /// Adds a weekly personal event in `term` through the desktop's
-    /// `saveEvent`; Core validates it and picks its colour.
-    func addWeeklyEvent(_ draft: WeeklyEventDraft, term: String) async -> Bool {
+    /// `saveEvent`; Core checks it, tidies it and picks its colour. Returns
+    /// why Core refused it, for the form to show, or nil once saved.
+    func addWeeklyEvent(_ draft: EventDraft, term: String) async -> String? {
         do {
-            let json = String(decoding: try JSONEncoder().encode(draft), as: UTF8.self)
-            return await editWorkspace(.saveEvent(draft: json, termId: term, editing: nil))
+            try await commit(.saveEvent(draft: draft, termId: term, editing: nil))
+            return nil
         } catch {
-            problem = Self.describe(error)
-            return false
+            return Self.describe(error)
         }
     }
 }

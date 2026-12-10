@@ -2688,7 +2688,12 @@ export type WorkspaceIntent =
   | { kind: "setCourseOnTimetable"; courseId: string; onTimetable: boolean }
   | { kind: "addCatalogCourses"; termId: string; offerings: unknown[] }
   | { kind: "undoCatalogCourses"; termId: string; offeringIds: Array<string> }
-  | { kind: "saveEvent"; draft: unknown; termId: string; editing?: EditedRow }
+  | {
+      kind: "saveEvent";
+      draft: EventDraft;
+      termId: string;
+      editing?: EditedRow;
+    }
   | { kind: "deleteEvent"; event: EditedRow }
   | { kind: "copyEvents"; fromTermId: string; termId: string }
   | { kind: "saveCalendarException"; draft: unknown; editing?: EditedRow }
@@ -2751,6 +2756,27 @@ export type WorkspaceIntent =
   | { kind: "answerAnnouncement"; id: string };
 
 export type EditedRow = { id: string; version: string };
+
+export type EventDraft = {
+  title: string;
+  room: string;
+  /**
+   * 1 = Monday … 7 = Sunday.
+   */
+  days: Array<number>;
+  /**
+   * `HH:MM`, Japan time.
+   */
+  startTime: string;
+  /**
+   * `HH:MM`, Japan time.
+   */
+  endTime: string;
+  /**
+   * `#rrggbb`; none lets Core pick from the palette.
+   */
+  color?: string;
+};
 
 export type CourseBatchChanges = {
   language?: string;
@@ -3063,6 +3089,9 @@ export type ErrorCode =
   | "study-admission-term"
   | "study-entry-grade"
   | "study-duplicate-term"
+  | "event-title-required"
+  | "event-no-weekday"
+  | "event-ends-before-start"
   | "subscription-invalid"
   | "cloud-password-length"
   | "cloud-password-wrong"

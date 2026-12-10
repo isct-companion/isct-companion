@@ -1,11 +1,26 @@
 use thiserror::Error;
 
+/// Why a weekly personal event cannot be saved. Core is the only place that
+/// checks these; forms show `error.<code>` (`approach/core-decides-shells-render`).
+#[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
+pub enum EventProblem {
+    #[error("the event needs a title")]
+    TitleRequired,
+    #[error("the event needs at least one weekday")]
+    NoWeekday,
+    #[error("the event must end after it starts")]
+    EndsBeforeStart,
+}
+
 #[derive(Debug, Error)]
 pub enum DataError {
     #[error("Exam is no longer available.")]
     ExamUnavailable,
     #[error("{0}")]
     InvalidInput(String),
+    /// A weekly event a person can fix in its form; each has its own code.
+    #[error(transparent)]
+    Event(#[from] EventProblem),
     #[error("{0}")]
     Conflict(String),
     #[error("{0}")]

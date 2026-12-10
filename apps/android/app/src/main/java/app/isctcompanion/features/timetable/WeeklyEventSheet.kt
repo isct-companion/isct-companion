@@ -34,20 +34,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AxisRow
+import app.isctcompanion.core.EventDraft
+import app.isctcompanion.core.clockMinutes
 import app.isctcompanion.design.ActionButton
+import app.isctcompanion.design.ChoiceLabel
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
 import java.util.Locale
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** Where a new event starts: the weekday (1 = Monday … 5 = Friday, as Core
  * numbers them) and period band long-pressed on the timetable, or what `+`
  * picks. */
-data class NewEventSlot(val term: String, val day: Int, val startTime: String, val endTime: String) {
+internal data class NewEventSlot(val term: String, val day: Int, val startTime: String, val endTime: String) {
     companion object {
         /** Keeps an open sheet through rotation or unfolding. */
         val saver = Saver<NewEventSlot?, ArrayList<String>>(
@@ -58,12 +58,12 @@ data class NewEventSlot(val term: String, val day: Int, val startTime: String, v
 }
 
 /** New weekly event: the one timetable editor on mobile
- * (`approach/course-editing-desktop-only`). It sends the desktop event
- * editor's fields to `saveEvent`; period chips fill the time from Core's
- * axis, and Core validates the event and gives it a colour. */
+ * (`approach/course-editing-desktop-only`). Period chips fill the time from
+ * Core's teaching periods; Core checks the event, tidies it and gives it a
+ * colour, and the sheet shows why it refused one. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: () -> Unit) {
+internal fun WeeklyEventSheet(slot: NewEventSlot, done: () -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     // The draft outlives rotation and unfolding, as the time pickers do.
@@ -73,28 +73,27 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
     val start = rememberTimePickerState(hour(slot.startTime), minute(slot.startTime), is24Hour = true)
     val end = rememberTimePickerState(hour(slot.endTime), minute(slot.endTime), is24Hour = true)
     var busy by remember { mutableStateOf(false) }
+    // Why Core refused the last save.
     var failure by remember { mutableStateOf<String?>(null) }
-    val problem = when {
-        days.isEmpty() -> t("courses.pickAtLeastOneWeekday")
-        clock(start) >= clock(end) -> t("courses.theEventMustEndAfter")
-        else -> null
-    }
     fun save() = scope.launch {
         busy = true
-        val draft = JSONObject()
-            .put("title", title.trim())
-            .put("room", room.trim())
-            .put("days", JSONArray(days.sorted()))
-            .put("startTime", clock(start))
-            .put("endTime", clock(end))
-        if (model.addWeeklyEvent(draft.toString(), slot.term)) done() else failure = model.problem
-        busy = false
+        failure = null
+        try {
+            val draft = EventDraft(
+                title, room, days.map { it.toByte() }.toByteArray(), clock(start), clock(end), null,
+            )
+            failure = model.addWeeklyEvent(draft, slot.term)
+            if (failure == null) done()
+        } finally {
+            busy = false
+        }
     }
 
     ModalBottomSheet(
         // A save in flight keeps the sheet: the result closes it or shows why
         // it failed.
         onDismissRequest = { if (!busy) done() },
+        containerColor = Theme.colors.bg,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !busy }),
     ) {
         Column(
@@ -104,7 +103,7 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
         ) {
             Column {
                 Text(t("courses.newWeeklyEvent"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(slot.term.replace("-", " "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+                Text(Format.term(slot.term), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
             }
             OutlinedTextField(
                 title, { title = it }, singleLine = true, enabled = !busy,
@@ -115,7 +114,7 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
                 room, { room = it }, singleLine = true, enabled = !busy,
                 label = { Text(t("common.room")) }, modifier = Modifier.fillMaxWidth(),
             )
-            Label(t("courses.everyWeekOn"))
+            ChoiceLabel(t("courses.everyWeekOn"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
                 for (day in 1..5) {
                     FilterChip(
@@ -126,26 +125,26 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
                     )
                 }
             }
-            if (periods.isNotEmpty()) {
+            if (model.periods.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
-                    for (row in periods) {
+                    for (period in model.periods) {
                         FilterChip(
-                            selected = clock(start) == row.startTime && clock(end) == row.endTime,
+                            selected = clock(start) == period.startTime && clock(end) == period.endTime,
                             onClick = {
-                                start.hour = hour(row.startTime); start.minute = minute(row.startTime)
-                                end.hour = hour(row.endTime); end.minute = minute(row.endTime)
+                                start.hour = hour(period.startTime); start.minute = minute(period.startTime)
+                                end.hour = hour(period.endTime); end.minute = minute(period.endTime)
                             },
-                            label = { Text(Format.periods(row.periods) ?: row.startTime) },
+                            label = { Text(Format.periods(period.periods) ?: period.startTime) },
                             enabled = !busy,
                         )
                     }
                 }
             }
-            Label(t("courses.starts"))
+            ChoiceLabel(t("courses.starts"))
             TimeInput(start)
-            Label(t("courses.ends"))
+            ChoiceLabel(t("courses.ends"))
             TimeInput(end)
-            (problem ?: failure)?.let { Text(it, color = Theme.colors.danger, style = MaterialTheme.typography.bodySmall) }
+            failure?.let { Text(it, color = Theme.colors.danger, style = MaterialTheme.typography.bodySmall) }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Theme.space4, Alignment.End),
@@ -154,20 +153,15 @@ internal fun WeeklyEventSheet(slot: NewEventSlot, periods: List<AxisRow>, done: 
                 TextButton(onClick = done, enabled = !busy) { Text(t("common.cancel")) }
                 ActionButton(
                     t("common.save"), { save() },
-                    enabled = !busy && problem == null && title.isNotBlank(),
+                    enabled = !busy,
                 )
             }
         }
     }
 }
 
-@Composable
-private fun Label(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-}
-
-private fun hour(clock: String) = clock.substringBefore(':').toInt()
-private fun minute(clock: String) = clock.substringAfter(':').toInt()
+private fun hour(clock: String) = clockMinutes(clock) / 60
+private fun minute(clock: String) = clockMinutes(clock) % 60
 
 @OptIn(ExperimentalMaterial3Api::class)
 private fun clock(state: TimePickerState) = String.format(Locale.ROOT, "%02d:%02d", state.hour, state.minute)

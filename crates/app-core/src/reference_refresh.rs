@@ -159,6 +159,7 @@ impl From<DataError> for ReferenceError {
         match error {
             DataError::ExamUnavailable => Self::InvalidInput(error.to_string()),
             DataError::InvalidInput(message) => Self::InvalidInput(message),
+            DataError::Event(problem) => Self::InvalidInput(problem.to_string()),
             DataError::Conflict(message) => Self::Conflict(message),
             DataError::Compatibility(message) => Self::Compatibility(message),
             DataError::Storage(message) => Self::Storage(message),

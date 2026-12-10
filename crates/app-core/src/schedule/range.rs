@@ -142,17 +142,23 @@ pub(super) fn calendar_between_with_options(
         let date = (start + chrono::Duration::days(offset)).to_string();
         let state = calendar_state(workspace, &date);
         let state_kind = state.as_ref().and_then(|row| text(row, "type"));
-        let active_ranges: Vec<_> = sources
+        // The quarters whose dates hold this day, oldest first.
+        let active: Vec<_> = sources
             .iter()
-            .filter_map(|(sessions, _)| sessions.range.as_ref())
-            .filter(|range| range.contains(&date))
+            .filter_map(|(sessions, _)| {
+                let range = sessions
+                    .range
+                    .as_ref()
+                    .filter(|range| range.contains(&date))?;
+                Some((sessions.term, range))
+            })
             .collect();
-        let outside_teaching = !active_ranges.is_empty()
+        let outside_teaching = !active.is_empty()
             && state_kind != Some("replacement")
-            && active_ranges
+            && active
                 .iter()
-                .all(|range| range.outside_teaching(&date));
-        let exam_period = active_ranges.iter().any(|range| {
+                .all(|(_, range)| range.outside_teaching(&date));
+        let exam_period = active.iter().any(|(_, range)| {
             range.exam_ranges.as_ref().is_some_and(|ranges| {
                 ranges
                     .iter()
@@ -161,15 +167,9 @@ pub(super) fn calendar_between_with_options(
         });
         let weekly_classes_stop =
             outside_teaching || matches!(state_kind, Some("holiday" | "no-class" | "break"));
-        let term = sources
-            .iter()
-            .find(|(sessions, _)| {
-                sessions
-                    .range
-                    .as_ref()
-                    .is_some_and(|range| range.contains(&date))
-            })
-            .map(|(sessions, _)| sessions.term.to_owned());
+        // A day two quarters' dates both hold belongs to the later one, as in
+        // `calendar::academic_term_for_date`.
+        let term = active.last().map(|(term, _)| (*term).to_owned());
         let mut blocks = Vec::new();
         for (sessions, exams) in &sources {
             blocks.extend(sessions.blocks_on(
@@ -183,13 +183,9 @@ pub(super) fn calendar_between_with_options(
                 .iter()
                 .filter(|event| {
                     visible(event)
-                        && sources.iter().any(|(sessions, _)| {
-                            text(event, "termId") == Some(sessions.term)
-                                && sessions
-                                    .range
-                                    .as_ref()
-                                    .is_some_and(|range| range.contains(&date))
-                        })
+                        && active
+                            .iter()
+                            .any(|(term, _)| text(event, "termId") == Some(*term))
                 })
                 .cloned()
                 .collect();

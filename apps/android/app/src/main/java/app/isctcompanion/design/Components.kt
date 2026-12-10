@@ -490,3 +490,9 @@ fun PageSubtitle(text: String) {
         text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted,
     )
 }
+
+/** A form field's muted label, above chips or pickers. */
+@Composable
+fun ChoiceLabel(label: String) {
+    Text(label, style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
+}

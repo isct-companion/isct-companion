@@ -117,6 +117,9 @@ pub(crate) fn coded(error: &(impl Coded + ?Sized)) -> SdkError {
         | C::StudyAdmissionTerm
         | C::StudyEntryGrade
         | C::StudyDuplicateTerm
+        | C::EventTitleRequired
+        | C::EventNoWeekday
+        | C::EventEndsBeforeStart
         | C::SubscriptionInvalid
         | C::CloudPasswordLength
         | C::CloudPasswordWrong

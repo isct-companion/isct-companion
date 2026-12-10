@@ -71,6 +71,9 @@ codes! {
     StudyAdmissionTerm => "study-admission-term",
     StudyEntryGrade => "study-entry-grade",
     StudyDuplicateTerm => "study-duplicate-term",
+    EventTitleRequired => "event-title-required",
+    EventNoWeekday => "event-no-weekday",
+    EventEndsBeforeStart => "event-ends-before-start",
     SubscriptionInvalid => "subscription-invalid",
     CloudPasswordLength => "cloud-password-length",
     CloudPasswordWrong => "cloud-password-wrong",
@@ -314,6 +317,11 @@ coded!(crate::campus_map::CampusMapError, |e| {
 coded!(DataError, |e| match e {
     DataError::ExamUnavailable => C::ExamUnavailable,
     DataError::InvalidInput(_) => C::InvalidInput,
+    DataError::Event(problem) => match problem {
+        crate::data::EventProblem::TitleRequired => C::EventTitleRequired,
+        crate::data::EventProblem::NoWeekday => C::EventNoWeekday,
+        crate::data::EventProblem::EndsBeforeStart => C::EventEndsBeforeStart,
+    },
     DataError::Conflict(_) => C::Conflict,
     DataError::Compatibility(_) => C::Compatibility,
     DataError::Storage(_) => C::Storage,

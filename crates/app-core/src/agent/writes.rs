@@ -7,7 +7,7 @@ use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
 use crate::data::DataError;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -165,17 +165,18 @@ impl Tool for WeeklyEventCreate {
     fn run(cx: &Context<'_>, event: NewEvent) -> Result<EventWritten, AgentError> {
         let term = non_empty(&event.term, "term")?;
         parse_term(term)?;
-        let draft = json!({
-            "title": non_empty(&event.title, "title")?,
-            "days": event.days,
-            "startTime": non_empty(&event.start_time, "startTime")?,
-            "endTime": non_empty(&event.end_time, "endTime")?,
-            "room": event.room,
-        });
+        let draft = crate::workspace::EventDraft {
+            title: event.title,
+            room: event.room.unwrap_or_default(),
+            days: event.days,
+            start_time: event.start_time,
+            end_time: event.end_time,
+            color: None,
+        };
         let id = cx
             .store
             .agent_write(crate::workspace::reads::EVENTS, |write, current| {
-                crate::workspace::save_event(write, current, &draft, term, None)
+                crate::workspace::save_event(write, current, draft.clone(), term, None)
             })?;
         Ok(EventWritten { id })
     }
@@ -231,7 +232,9 @@ impl Tool for WeeklyEventUpdate {
                     }
                 }
                 let term = text(&row, "termId").unwrap_or_default().to_string();
-                crate::workspace::save_event(write, current, &row, &term, Some(editing))
+                let draft = serde_json::from_value(row)
+                    .map_err(|error| crate::data::DataError::from(error.to_string()))?;
+                crate::workspace::save_event(write, current, draft, &term, Some(editing))
             })?;
         Ok(EventWritten { id: id.into() })
     }

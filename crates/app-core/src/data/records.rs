@@ -69,18 +69,20 @@ pub(super) fn validate_local_record(table: &str, value: &Value) -> Result<(), Da
             let event = serde_json::from_value::<crate::contracts::PersonalEvent>(value.clone())
                 .map_err(|error| invalid(&error))?;
             if event.title.trim().is_empty() {
-                return Err(invalid(&"title is required"));
+                return Err(EventProblem::TitleRequired.into());
             }
-            if event.days.is_empty() || event.days.iter().any(|day| !(1..=7).contains(day)) {
+            if event.days.is_empty() {
+                return Err(EventProblem::NoWeekday.into());
+            }
+            if event.days.iter().any(|day| !(1..=7).contains(day)) {
                 return Err(invalid(&"days must be weekdays 1 to 7"));
             }
-            let clock = chrono::NaiveTime::parse_from_str;
-            let ordered = clock(&event.start_time, "%H:%M")
-                .ok()
-                .zip(clock(&event.end_time, "%H:%M").ok())
-                .is_some_and(|(start, end)| start < end);
-            if !ordered {
-                return Err(invalid(&"the event must end after it starts"));
+            let clock = |text: &str| chrono::NaiveTime::parse_from_str(text, "%H:%M");
+            let (Ok(start), Ok(end)) = (clock(&event.start_time), clock(&event.end_time)) else {
+                return Err(invalid(&"startTime and endTime must be HH:MM"));
+            };
+            if start >= end {
+                return Err(EventProblem::EndsBeforeStart.into());
             }
             if event
                 .color

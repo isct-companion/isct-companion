@@ -27,6 +27,7 @@ import androidx.core.content.FileProvider
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CalendarExportScope
+import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import java.io.File
@@ -71,7 +72,7 @@ internal fun ExportButton(term: String?) {
         if (term != null) {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 Text(
-                    t("common.exportICS") + " · " + term.replace('-', ' '), style = MaterialTheme.typography.labelMedium,
+                    t("common.exportICS") + " · " + Format.term(term), style = MaterialTheme.typography.labelMedium,
                     color = Theme.colors.muted, modifier = Modifier.padding(horizontal = Theme.space6, vertical = Theme.space3),
                 )
                 DropdownMenuItem(

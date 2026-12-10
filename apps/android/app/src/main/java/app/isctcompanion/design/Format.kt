@@ -56,6 +56,9 @@ object Format {
 
     private fun dayTitle(date: LocalDate): String = "${shownDate(date)} (${weekday(date)})"
 
+    /** `2026 3Q` from a term id such as `2026-3Q`. */
+    fun term(term: String): String = term.replace('-', ' ')
+
     /** `3Q` from a term id such as `2026-3Q`. */
     fun quarter(term: String): String = term.split("-").lastOrNull() ?: term
 

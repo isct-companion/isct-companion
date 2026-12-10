@@ -61,6 +61,11 @@ enum Format {
         return Calendar.tokyo.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
+    /// `2026 3Q` from a term id such as `2026-3Q`.
+    static func term(_ term: String) -> String {
+        term.replacingOccurrences(of: "-", with: " ")
+    }
+
     /// `3Q` from a term id such as `2026-3Q`.
     static func quarter(_ term: String) -> String {
         term.split(separator: "-").last.map(String.init) ?? term

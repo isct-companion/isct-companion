@@ -16,6 +16,8 @@ struct TimetableScreen: View {
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
     @State private var newEvent: NewEventSlot?
+    /// Counts long presses on empty periods, for their haptic.
+    @State private var longPresses = 0
     @State private var dragOffset: CGFloat = 0
     /// The turn whose strip is still gliding, numbered so that a turn landed
     /// early never lands again when its animation ends.
@@ -129,8 +131,9 @@ struct TimetableScreen: View {
             .presentationDetents([.medium, .large])
         }
         .sheet(item: $newEvent) { slot in
-            WeeklyEventSheet(slot: slot, periods: periodRows) { newEvent = nil }
+            WeeklyEventSheet(slot: slot) { newEvent = nil }
         }
+        .sensoryFeedback(.impact(weight: .medium), trigger: longPresses)
     }
 
     private var year: TimetableYear? { yearSnapshot?.calendar }
@@ -343,7 +346,7 @@ struct TimetableScreen: View {
             }
             if let axis {
                 GeometryReader { column in
-                    if let term = agenda?.term { emptyPeriods(day, term: term, rowHeight: rowHeight) }
+                    if let term = agenda?.term { emptyPeriods(day, term: term, axis: axis, rowHeight: rowHeight) }
                     ForEach(blocks, id: \.key) { block in
                         // Core's grid: a block timed inside periods fills the
                         // periods it touches, overlapping blocks share lanes.
@@ -367,34 +370,39 @@ struct TimetableScreen: View {
         }
     }
 
-    /// The axis's period bands, which prefill a new event's time.
-    private var periodRows: [AxisRow] { axis?.rows.filter { $0.periods != nil } ?? [] }
-
-    /// The header's new event: today's weekday (Monday at the weekend) in the
-    /// shown week, in the quarter Core places that date in; none between
-    /// quarters or before the week is read.
+    /// The header's new event: today's weekday in the shown week (Monday at
+    /// the weekend), or the week's first weekday in a quarter when that day is
+    /// in none, as in a quarter's first week; in Core's first period.
     private var newEventToday: NewEventSlot? {
-        let weekday = (Calendar.tokyo.component(.weekday, from: AppClock.now) + 5) % 7 + 1
-        let day = Calendar.tokyo.date(byAdding: .day, value: weekday > 5 ? 0 : weekday - 1, to: monday) ?? monday
-        return agenda(day, in: week)?.term.flatMap { slot($0, on: day) }
+        guard let period = model.periods.first else { return nil }
+        let today = Self.weekday(AppClock.now)
+        let days = [today <= 5 ? today : 1] + Array(1...5)
+        for day in days {
+            let date = Calendar.tokyo.date(byAdding: .day, value: day - 1, to: monday) ?? monday
+            if let term = agenda(date, in: week)?.term {
+                return NewEventSlot(term: term, day: day, startTime: period.startTime, endTime: period.endTime)
+            }
+        }
+        return nil
     }
 
-    /// A new event in `term` on `date`'s weekday in the period band `row`, or
-    /// the first band; none before an axis is read.
-    private func slot(_ term: String, on date: Date, row: AxisRow? = nil) -> NewEventSlot? {
-        guard let band = row ?? periodRows.first else { return nil }
-        let weekday = (Calendar.tokyo.component(.weekday, from: date) + 5) % 7 + 1
-        return NewEventSlot(term: term, day: weekday, startTime: band.startTime, endTime: band.endTime)
+    /// 1 = Monday … 7 = Sunday, as Core numbers weekdays.
+    private static func weekday(_ date: Date) -> Int {
+        (Calendar.tokyo.component(.weekday, from: date) + 5) % 7 + 1
     }
 
-    /// Long-press targets on each period band, under the blocks so a block
-    /// keeps its own tap and menu; a press opens a new event in that slot.
-    private func emptyPeriods(_ day: Date, term: String, rowHeight: CGFloat) -> some View {
-        ForEach(periodRows, id: \.top) { row in
+    /// Long-press targets on each period band of the page's own axis, under
+    /// the blocks so a block keeps its own tap and menu; a press opens a new
+    /// event in that slot.
+    private func emptyPeriods(_ day: Date, term: String, axis: TimetableAxis, rowHeight: CGFloat) -> some View {
+        ForEach(axis.rows.filter { $0.periods != nil }, id: \.top) { row in
             Color.clear
                 .contentShape(.rect)
                 .frame(height: (row.bottom - row.top) * rowHeight)
-                .onLongPressGesture { newEvent = slot(term, on: day, row: row) }
+                .onLongPressGesture {
+                    longPresses += 1
+                    newEvent = NewEventSlot(term: term, day: Self.weekday(day), startTime: row.startTime, endTime: row.endTime)
+                }
                 .accessibilityHidden(true)
                 .padding(.top, row.top * rowHeight)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

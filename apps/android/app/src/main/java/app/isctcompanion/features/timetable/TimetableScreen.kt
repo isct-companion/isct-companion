@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -196,19 +197,16 @@ fun TimetableScreen() {
     val year = yearSnapshot?.calendar
     val shownWeek = year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }
     val exportTerm = shownWeek?.term?.takeIf { yearSnapshot?.revision == weekRevision }
-    val periodRows = axis?.rows.orEmpty().filter { it.periods != null }
-    // A new event in `term` on the date's weekday in the period band `row`,
-    // or the first band; none before an axis is read.
-    fun slot(term: String, date: LocalDate, row: AxisRow? = null): NewEventSlot? {
-        val band = row ?: periodRows.firstOrNull() ?: return null
-        return NewEventSlot(term, date.dayOfWeek.value, band.startTime, band.endTime)
-    }
-    // The header's new event: today's weekday (Monday at the weekend) in the
-    // shown week, in the quarter Core places that date in; none between
-    // quarters or before the week is read.
-    val newEventToday = run {
-        val day = monday.plusDays((Format.today().dayOfWeek.value.takeIf { it <= 5 } ?: 1) - 1L)
-        week?.agendas?.firstOrNull { it.date == Format.civil(day) }?.term?.let { slot(it, day) }
+    // The header's new event: today's weekday in the shown week (Monday at
+    // the weekend), or the week's first weekday in a quarter when that day is
+    // in none, as in a quarter's first week; in Core's first period.
+    val newEventToday = model.periods.firstOrNull()?.let { period ->
+        val today = Format.today().dayOfWeek.value.takeIf { it <= 5 } ?: 1
+        (listOf(today) + (1..5)).firstNotNullOfOrNull { day ->
+            val date = Format.civil(monday.plusDays(day - 1L))
+            week?.agendas?.firstOrNull { it.date == date }?.term
+                ?.let { NewEventSlot(it, day, period.startTime, period.endTime) }
+        }
     }
 
     // No pull to refresh: opening the page renews the grid's data, and a
@@ -268,7 +266,7 @@ fun TimetableScreen() {
                 Grid(
                     start, data, pageAxis, rowHeight,
                     step = if (start == monday) ({ weeks -> turn(weeks.toInt()) }) else null,
-                    addAt = if (start == monday) ({ term: String, day: LocalDate, row: AxisRow -> newEvent = slot(term, day, row) }) else null,
+                    addAt = if (start == monday) ({ term: String, day: LocalDate, row: AxisRow -> newEvent = NewEventSlot(term, day.dayOfWeek.value, row.startTime, row.endTime) }) else null,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             }
@@ -280,7 +278,7 @@ fun TimetableScreen() {
             go(picked)
         }
     }
-    newEvent?.let { WeeklyEventSheet(it, periodRows) { newEvent = null } }
+    newEvent?.let { WeeklyEventSheet(it) { newEvent = null } }
 }
 
 private data class TimetableYearSnapshot(val calendar: TimetableYear, val revision: Long)
@@ -441,6 +439,9 @@ private fun DayColumn(
 @Composable
 private fun EmptyPeriods(axis: TimetableAxis, rowHeight: Dp, addAt: (AxisRow) -> Unit) {
     val haptics = LocalHapticFeedback.current
+    // The gesture outlives recompositions; a press calls the latest `addAt`,
+    // with the day's current quarter.
+    val add by rememberUpdatedState(addAt)
     for (row in axis.rows) {
         if (row.periods == null) continue
         Box(
@@ -451,7 +452,7 @@ private fun EmptyPeriods(axis: TimetableAxis, rowHeight: Dp, addAt: (AxisRow) ->
                 .pointerInput(row) {
                     detectTapGestures(onLongPress = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        addAt(row)
+                        add(row)
                     })
                 },
         )

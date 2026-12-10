@@ -127,6 +127,9 @@ export function CourseEditors({
           key={eventEditor.event?.id ?? "new"}
           event={eventEditor.event}
           term={eventEditor.term}
+          teachingPeriods={resolvedTeachingPeriods(
+            data.academicProfile.teachingPeriods,
+          )}
           onClose={() => courseEditors.editEvent(null)}
           onSave={async (draft) => {
             await academicIntentOrThrow({

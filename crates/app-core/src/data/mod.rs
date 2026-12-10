@@ -43,7 +43,7 @@ pub(crate) use {root::StoreOpenError, root::StorePaths, root::StoreRoot};
 pub(crate) use changes::CommitObserver;
 pub use changes::WorkspaceChangeSource;
 pub(crate) use connection::{commit_on, commit_then};
-pub use error::DataError;
+pub use error::{DataError, EventProblem};
 
 use crate::contracts::{SchoolPageAvailability, SchoolPageAvailabilityState};
 use chrono::{DateTime, Datelike, Utc};

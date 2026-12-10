@@ -34,6 +34,7 @@ import app.isctcompanion.core.ExamReportReason
 import app.isctcompanion.core.ExamRequestDraft
 import app.isctcompanion.core.ExamRole
 import app.isctcompanion.core.ExamSubjectPage
+import app.isctcompanion.design.ChoiceLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 
@@ -52,11 +53,6 @@ internal fun years(choices: ExamChoices): Pair<List<UInt>, List<UInt>> {
 /** A field's text cut to the service's length hint, when it gives one
  * (lengths count UTF-16 units, as Kotlin strings do). */
 internal fun String.limit(max: UInt?): String = if (max == null) this else take(max.toInt())
-
-@Composable
-internal fun ChoiceLabel(label: String) {
-    Text(label, style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-}
 
 /** A labelled single choice as wrapping chips; [more] folds the rest into
  * one chip's menu, and [hint] asks for a pick while none is made. */
