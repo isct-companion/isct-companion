@@ -1,4 +1,5 @@
-//! In-app announcements: one file Isct-Data serves outside its index, read
+//! In-app announcements: one file api.isctcomp.app serves (slotledger
+//! `21m7nk`: isct-data-ops writes it to Workers KV, outside Isct-Data), read
 //! while the app is in the foreground and on a refresh press, kept in one
 //! cache row, and shown on Today as alerts (slotledger `44zhww`, `09vdww`,
 //! `y5jw4j`, `gnba6h`; format 2 `61sha0`, closing `2hebq6`, the alert
@@ -22,14 +23,17 @@ use std::sync::OnceLock;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-/// The file, read straight from the public repository: it is a few KB, so
-/// the index would save nothing, and a conditional GET answers 304 when it
-/// is unchanged.
-pub(crate) const URL: &str =
-    "https://raw.githubusercontent.com/isct-companion/Isct-Data/main/announcements/v2/announcements.json";
+/// The apps' run-time API, which serves the announcements and the iOS
+/// version (`app_updates`). Builds up to
+/// 1.4.2 read format 1 from GitHub's raw copy in Isct-Data instead, which ops
+/// keeps writing while they are in use.
+#[cfg(any(test, feature = "demo"))]
+pub(crate) const HOST: &str = "api.isctcomp.app";
+/// The file: a few KB, and a conditional GET answers 304 when it is
+/// unchanged.
+pub(crate) const URL: &str = "https://api.isctcomp.app/announcements/v2.json";
 /// The format 1 file, read only while format 2 is not published (404).
-pub(crate) const LEGACY_URL: &str =
-    "https://raw.githubusercontent.com/isct-companion/Isct-Data/main/announcements/v1/announcements.json";
+pub(crate) const LEGACY_URL: &str = "https://api.isctcomp.app/announcements/v1.json";
 /// The cache row the alerts are kept in, whichever file they came from.
 const STORED: u32 = 2;
 /// The longest file Core accepts.

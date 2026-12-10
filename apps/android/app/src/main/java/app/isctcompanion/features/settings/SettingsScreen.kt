@@ -22,6 +22,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -49,7 +51,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.delay
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -350,20 +355,23 @@ private fun WidgetCard() {
     val context = LocalContext.current
     val widgets = context.getSystemService(AppWidgetManager::class.java) ?: return
     if (!widgets.isRequestPinAppWidgetSupported) return
-    // Each request pins one more widget, so a widget already on the Home
-    // screen is not offered again. The count is read again whenever the page
-    // resumes, and for a few seconds after a tap: some launchers place the
-    // widget without a prompt that pauses the app.
-    val scope = rememberCoroutineScope()
+    val pinned = "${context.packageName}.WIDGET_PINNED"
     var checks by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val listener = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { checks++ }
+        }
+        ContextCompat.registerReceiver(context, listener, IntentFilter(pinned), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(listener) }
+    }
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
     val receivers = listOf<Class<*>>(ClassesWidgetReceiver::class.java, AssignmentsWidgetReceiver::class.java)
     val placed = remember(checks, resumed) {
         receivers.filter { widgets.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }.toSet()
     }
     fun pin(receiver: Class<*>) {
-        widgets.requestPinAppWidget(ComponentName(context, receiver), null, null)
-        scope.launch { repeat(10) { delay(500); checks++ } }
+        val success = PendingIntent.getBroadcast(context, 0, Intent(pinned).setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE)
+        widgets.requestPinAppWidget(ComponentName(context, receiver), null, success)
     }
     @Composable
     fun PinRow(title: String, receiver: Class<*>) {

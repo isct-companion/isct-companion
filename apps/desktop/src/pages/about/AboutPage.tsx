@@ -17,7 +17,7 @@ import { lastInstallText } from "../../lib/app-update-text";
 import { useAppUpdate } from "../../store/app-update";
 import { workspaceStore } from "../../store/workspace";
 import type { Workspace } from "../../lib/model";
-import { t, type MessageKey } from "../../i18n";
+import i18n, { t, type MessageKey } from "../../i18n";
 import { IconToy } from "./IconToy";
 import {
   ABOUT_SHEETS,
@@ -71,12 +71,11 @@ export function About({
   data: Workspace;
   update: (f: (d: Workspace) => Workspace) => void;
 }) {
-  const { status, pending, check } = useAppUpdate();
+  const { status, pending, check, download } = useAppUpdate();
   const resetGuide = useResetGuide();
   const [sheet, setSheet] = useState<AboutSheet | null>(null);
   // Idle has no status line: the button beside it already says it.
   const labels = {
-    unpublished: "settings.about.noStableReleaseHasBeen",
     checking: "settings.about.checkingForUpdates",
     current: "settings.about.youreUpToDate",
     available: "settings.about.updateAvailable",
@@ -84,7 +83,8 @@ export function About({
     ready: "settings.about.updateReadyToInstall",
     error: "settings.about.updateCheckFailed",
   } satisfies Record<string, MessageKey>;
-  const phase = status?.phase ?? (pending ? "checking" : "idle");
+  const phase = pending && (!status || ["idle", "current", "error"].includes(status.phase))
+    ? "checking" : status?.phase ?? "idle";
   const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
   const progress =
     status?.phase === "downloading" && status.progress
@@ -117,7 +117,8 @@ export function About({
                     <UiButton
                       className="button primary"
                       onClick={() => {
-                        if (status.signedUpdates) void check(true, true);
+                        if (status.signedUpdates && status.version)
+                          void download(status.version);
                         else
                           void openExternalUrl(status.releaseUrl).catch(
                             () => undefined,
@@ -145,7 +146,7 @@ export function About({
                     <UiButton
                       className="button"
                       disabled={pending}
-                      onClick={() => void check(true)}
+                      onClick={() => void check()}
                     >
                       {t("settings.about.checkForUpdates")}
                     </UiButton>
@@ -167,7 +168,11 @@ export function About({
             )}
             {status?.lastInstall &&
               status.lastInstall.outcome !== "installed" && (
-                <ErrorBanner onRetry={() => void check(true, true)}>
+                <ErrorBanner
+                  onRetry={() =>
+                    void (status.version ? download(status.version) : check())
+                  }
+                >
                   {lastInstallText(status.lastInstall)}
                 </ErrorBanner>
               )}
@@ -194,12 +199,20 @@ export function About({
                     label={t("settings.about.automaticUpdates")}
                     checked={data.settings.automaticAppUpdates ?? false}
                     disabled={!status?.signedUpdates}
-                    onCheckedChange={(value) =>
+                    onCheckedChange={(value) => {
                       update((draft) => {
                         draft.settings.automaticAppUpdates = value;
                         return draft;
-                      })
-                    }
+                      });
+                      // Turned on with a release already found: fetch it now
+                      // rather than at Core's next check.
+                      if (
+                        value &&
+                        status?.phase === "available" &&
+                        status.version
+                      )
+                        void download(status.version);
+                    }}
                   />
                   <InfoTip label={t("settings.about.automaticUpdates")}>
                     {t("settings.about.downloadInTheBackgroundAnd")}
@@ -247,7 +260,7 @@ export function About({
                 id="feedback"
                 label={t("about.feedback")}
                 icon={MessageSquareText}
-                onClick={() => void desktopBridge?.openFeedbackForm()}
+                onClick={() => void desktopBridge?.openFeedbackForm(i18n.language)}
               />
               <LinkChip
                 id="sponsor"

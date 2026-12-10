@@ -98,8 +98,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
     val interactive = resumed && LocalWindowInfo.current.isWindowFocused
     var welcome by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<AppNotices.Message?>(null) }
-    val offered = remember { mutableSetOf<String>() }
-    val release = model.updater.offer.takeIf { model.preferences?.appUpdateChecks ?: true }
+    val release = model.updater.offer
     val undo = model.undo
     val request = notices.nextRequest
     val busy = userFlow || notices.inFlow
@@ -115,8 +114,8 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
             welcome = true
             return@LaunchedEffect
         }
-        if (release != null && offered.add("update:${release.version}")) {
-            val close = { model.updater.answered(release.version) }
+        if (release != null) {
+            val close = { model.setUpdateAside(release.version) }
             message = AppNotices.Message(
                 id = "update:${release.version}",
                 title = t("appUpdate.prompt.available", "version" to release.version),
@@ -125,7 +124,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, connect: () -
                 secondary = listOf(
                     AppNotices.Action(t("common.later"), close),
                     AppNotices.Action(t("appUpdate.prompt.skip")) {
-                        close()
+                        model.updater.answered(release.version)
                         scope.launch { model.setPreference(Preference.SkippedAppVersion(release.version)) }
                     },
                 ),

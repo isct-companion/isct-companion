@@ -13,30 +13,27 @@ use std::sync::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
-/// The one desktop event path: every Core event reaches the main webview
-/// under its UI name. Delivery failures are logged here, so Core callers may
-/// treat events as hints without hiding the failure.
 pub(crate) struct DesktopEvents(pub(crate) AppHandle);
 impl EventSink for DesktopEvents {
     fn emit(&self, event: CoreEvent) -> Result<(), EventError> {
-        // The desktop's timer reads directives in Rust (`deadline_timer`);
-        // the webview has no use for them.
-        if matches!(event, CoreEvent::WakeDirective(_)) {
-            return Ok(());
+        match event {
+            // The desktop's timer reads directives in Rust (`deadline_timer`);
+            // the webview has no use for them.
+            CoreEvent::WakeDirective(_) => return Ok(()),
+            CoreEvent::AppUpdate(update) => {
+                crate::desktop_updates::found(&self.0, update);
+                return Ok(());
+            }
+            _ => {}
         }
-        let (name, payload) = wire(&event);
-        self.0.emit_to(MAIN_WINDOW, name, payload).map_err(|error| {
-            log::error!("[events] {name} was not delivered: {error}");
-            EventError::Delivery(error.to_string())
-        })
+        let name = event.name();
+        self.0
+            .emit_to("main", name, event.payload())
+            .map_err(|error| {
+                log::error!("[events] {name} was not delivered: {error}");
+                EventError::Delivery(error.to_string())
+            })
     }
-}
-
-const MAIN_WINDOW: &str = "main";
-
-/// Name and JSON payload exactly as the webview receives them.
-fn wire(event: &CoreEvent) -> (&'static str, serde_json::Value) {
-    (event.name(), event.payload())
 }
 
 struct DesktopExport(AppHandle);
@@ -55,8 +52,7 @@ pub(crate) fn runtime(app: &AppHandle) -> Arc<CoreRuntime> {
     core(app).runtime.clone()
 }
 
-/// The main window's focus as a planner fact. The desktop window counts as
-/// foreground while focused; the network is reported by the webview.
+/// Desktop foreground follows main-window focus.
 pub(crate) fn lifecycle_hint(focused: bool) -> Hint {
     if focused {
         Hint::Foreground
@@ -69,16 +65,14 @@ pub(crate) fn lifecycle_hint(focused: bool) -> Hint {
 /// their own timeouts; this guarantees the app can always quit.
 pub(crate) const EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// The longest the deadline timer sleeps before it reads the wall clock
-/// again: the monotonic clock a sleep runs on stops while the Mac sleeps,
-/// so a deadline that came during system sleep is at most this late.
-const WALL_CLOCK_CHECK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
-
 #[derive(Default)]
 pub(crate) struct DesktopRuntime {
     tasks: RuntimeTasks,
     exiting: AtomicBool,
     stopped: AtomicBool,
+    /// The system woke: the timer reads the wall clock again, since the
+    /// monotonic clock its sleep runs on stood still meanwhile.
+    woke: Arc<tokio::sync::Notify>,
 }
 
 impl DesktopRuntime {
@@ -119,7 +113,11 @@ impl DesktopRuntime {
                 Err(error) => log::error!("[widgets] {error}"),
             }
         }
-        let tasks = app.state::<Self>().tasks.clone();
+        crate::desktop_updates::start(app, &core);
+        crate::system_events::start(app);
+        let runtime = app.state::<Self>();
+        let tasks = runtime.tasks.clone();
+        let woke = runtime.woke.clone();
         // Setup is called on the UI thread; enter Tauri's shared Tokio runtime
         // before registering the owned timer.
         tauri::async_runtime::block_on(async move {
@@ -127,8 +125,17 @@ impl DesktopRuntime {
                 log::error!("[events] sync snapshot forwarding did not start: {error}");
             }
             let timer_tasks = tasks.clone();
-            tasks.spawn(deadline_timer(core, timer_tasks));
+            tasks.spawn(deadline_timer(core, timer_tasks, woke));
         });
+    }
+
+    pub(crate) fn rearm(&self) {
+        self.woke.notify_one();
+    }
+
+    #[cfg(any(tool = "campus-wifi", tool = "campus-vpn"))]
+    pub(crate) async fn closed(&self) {
+        self.tasks.closed().await;
     }
 
     pub(crate) fn stopped(&self) -> bool {
@@ -150,23 +157,25 @@ impl DesktopRuntime {
     }
 }
 
-/// The desktop's one timer for Core: it sleeps until the directive's
-/// deadline, tells Core, and sets itself again from the next directive.
-/// A deadline it already reported is not reported again until the
-/// directive moves.
-async fn deadline_timer(core: Arc<app_core::Core>, tasks: RuntimeTasks) {
+/// Recompute the remaining wall-clock delay after system wake.
+async fn deadline_timer(
+    core: Arc<app_core::Core>,
+    tasks: RuntimeTasks,
+    woke: Arc<tokio::sync::Notify>,
+) {
     let mut directives = core.wake_directives();
     let mut reported = None;
     loop {
         let directive = directives.borrow_and_update().clone();
-        let now = app_core::clock::now();
-        let wait = match directive.at {
-            Some(_) if reported == Some(directive.revision) => WALL_CLOCK_CHECK,
-            Some(at) => (at - now)
-                .to_std()
-                .unwrap_or_default()
-                .min(WALL_CLOCK_CHECK),
-            None => WALL_CLOCK_CHECK,
+        let wait = directive
+            .at
+            .filter(|_| reported != Some(directive.revision))
+            .map(app_core::clock::until);
+        let sleep = async {
+            match wait {
+                Some(wait) => tokio::time::sleep(wait).await,
+                None => std::future::pending().await,
+            }
         };
         tokio::select! {
             _ = tasks.closed() => break,
@@ -175,18 +184,12 @@ async fn deadline_timer(core: Arc<app_core::Core>, tasks: RuntimeTasks) {
                     break;
                 }
             }
-            _ = tokio::time::sleep(wait) => {
-                if directive.at.is_some_and(|at| at <= app_core::clock::now())
-                    && reported != Some(directive.revision)
-                {
+            () = woke.notified() => {}
+            () = sleep => {
+                if core.deadline_reached(directive.revision) {
                     reported = Some(directive.revision);
-                    core.deadline_reached(directive.revision);
                 }
             }
         }
     }
 }
-
-#[cfg(test)]
-#[path = "tests/core_ports.rs"]
-mod tests;

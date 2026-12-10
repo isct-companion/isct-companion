@@ -66,15 +66,11 @@ struct AppNoticeLayer: ViewModifier {
     @AppStorage(Guide.welcomeKey) private var welcomed = false
     @State private var welcome = false
     @State private var dialog: AppNotices.Dialog?
-    @State private var offered: Set<String> = []
     let blocked: Bool
     let connect: () -> Void
 
     private var busy: Bool { blocked || !model.notices.flows.isEmpty || welcome }
     private var interactive: Bool { scenePhase == .active }
-    private var updateCandidate: AppRelease? {
-        (model.preferences?.appUpdateChecks ?? true) ? model.updateOffer : nil
-    }
 
     private struct Eligibility: Equatable {
         let interactive, busy, welcomed: Bool
@@ -86,7 +82,7 @@ struct AppNoticeLayer: ViewModifier {
         Eligibility(
             interactive: interactive, busy: busy, welcomed: welcomed, undo: model.undo?.id,
             current: dialog?.id, user: model.notices.requests.first?.id,
-            update: updateCandidate?.version
+            update: model.updateOffer?.version
         )
     }
 
@@ -147,7 +143,7 @@ struct AppNoticeLayer: ViewModifier {
             welcome = true
             return
         }
-        if let release = updateCandidate, offered.insert("update:\(release.version)").inserted {
+        if let release = model.updateOffer {
             let done = { model.closeUpdate(release.version) }
             var actions: [AppNotices.Dialog.Action] = [
                 .init(label: t("common.later"), role: .cancel, run: done),

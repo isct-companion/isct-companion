@@ -77,7 +77,7 @@ struct AboutScreen: View {
                 Section {
                     link(.website, t("about.website"), icon: "globe")
                     link(.source, t("about.source"), icon: "chevron.left.forwardslash.chevron.right")
-                    if let feedback = URL(string: feedbackFormUrl(version: AppBuild.version, device: AppBuild.device)) {
+                    if let feedback = URL(string: feedbackFormUrl(version: AppBuild.version, device: AppBuild.device, language: Localizer.shared.language)) {
                         Link(destination: feedback) {
                             Label { Text(t("about.feedback")) } icon: {
                                 SettingsIcon(symbol: "bubble.left.and.text.bubble.right", tint: Theme.muted)
@@ -130,10 +130,11 @@ struct AboutScreen: View {
             }
         } else {
             Button {
-                Task { await model.checkForUpdate(manual: true) }
+                Task { await model.checkForUpdate() }
             } label: {
                 Label {
-                    Text(model.upToDate ? t("appUpdate.upToDate") : t("settings.about.checkForUpdates"))
+                    Text(model.updateCheckFailed ? t("settings.about.updateCheckFailed")
+                        : model.upToDate ? t("appUpdate.upToDate") : t("settings.about.checkForUpdates"))
                         .foregroundStyle(Theme.ink)
                 } icon: {
                     SettingsIcon(symbol: "arrow.down.app", tint: Theme.muted)

@@ -95,3 +95,12 @@ async fn send_refuses_foreign_urls_and_paused_hosts_before_the_network() {
         })
     ));
 }
+
+/// The Isct-Data lane's pause and backoff, and the demo's network gate, key on
+/// `Host::IsctData`: the public index has to live on that host, or moving the
+/// data leaves both pointing at a host nothing reads from.
+#[test]
+fn the_public_index_lives_on_the_isct_data_host() {
+    let index = Url::parse(crate::reference_refresh::PUBLIC_INDEX).unwrap();
+    assert_eq!(Host::of(&index), Some(Host::IsctData));
+}

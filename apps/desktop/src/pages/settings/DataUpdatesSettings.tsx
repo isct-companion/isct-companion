@@ -3,7 +3,6 @@ import { notify as appNotify } from "../../components/notifications/notify";
 import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 import { refresh } from "../../platform/sync-intents";
 import { useSync } from "../../store/sync";
-import { networkHint } from "../../platform/sync";
 import { dataStatusText } from "../../lib/sync-text";
 import { t, type MessageKey } from "../../i18n";
 import type { Subscription, Workspace } from "../../lib/model";
@@ -66,11 +65,10 @@ export function DataUpdatesSettings({
   );
   const busy = references?.status.state.kind === "checking";
   // A computer has no mobile data plan: the switch only matters on a metered
-  // link (a phone's hotspot), so it shows only there.
+  // link (a phone's hotspot), so it shows only while Core holds the check
+  // for one. The native side reports the link to Core.
   const state = references?.status.state;
-  const metered =
-    (state?.kind === "waiting" && state.held.kind === "cellular") ||
-    networkHint() === "cellular";
+  const metered = state?.kind === "waiting" && state.held.kind === "cellular";
   const checkNow = () => refresh({ kind: "references" });
   return (
     <>

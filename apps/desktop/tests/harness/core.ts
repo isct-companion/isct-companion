@@ -281,6 +281,8 @@ export function installFakeCore(options: FakeCoreOptions): FakeCore {
           null
         );
       case "check_app_update":
+      case "set_app_update_aside":
+        return;
       case "app_update_state":
         return {
           phase: "current",

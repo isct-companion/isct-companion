@@ -43,11 +43,17 @@ fn plugin(tool: &str) -> tauri_build::InlinedPlugin {
         .default_permission(DefaultPermissionRule::AllowAllCommands)
 }
 
-fn build_widget_bridge() {
+fn build_macos_bridge() {
     use std::{env, path::PathBuf, process::Command};
 
-    let source = "../../apple-widgets/macOS/WidgetBridge.swift";
-    println!("cargo::rerun-if-changed={source}");
+    let sources = [
+        "../../apple-widgets/macOS/WidgetBridge.swift",
+        "../../apple-shared/NetworkPath.swift",
+        "src/system_events/SystemEvents.swift",
+    ];
+    for source in sources {
+        println!("cargo::rerun-if-changed={source}");
+    }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is missing"));
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("Target architecture is missing");
     let arch = match arch.as_str() {
@@ -69,14 +75,15 @@ fn build_widget_bridge() {
             "-static",
             "-o",
         ])
-        .arg(out.join("libisct_widget_bridge.a"))
-        .arg(source)
+        .arg(out.join("libisct_macos_bridge.a"))
+        .args(sources)
         .status()
         .expect("Could not start the Swift compiler");
-    assert!(status.success(), "Could not compile the WidgetKit bridge");
+    assert!(status.success(), "Could not compile the macOS bridge");
     println!("cargo::rustc-link-search=native={}", out.display());
-    println!("cargo::rustc-link-lib=static=isct_widget_bridge");
+    println!("cargo::rustc-link-lib=static=isct_macos_bridge");
     println!("cargo::rustc-link-lib=framework=WidgetKit");
+    println!("cargo::rustc-link-lib=framework=Network");
     // The bridge loads the Swift runtime as @rpath/libswiftCore.dylib; macOS
     // keeps it in /usr/lib/swift, which no rpath of the binary names otherwise.
     println!("cargo::rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
@@ -170,7 +177,7 @@ fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target = std::env::var("TARGET").expect("Rust target is missing");
     if os == "macos" {
-        build_widget_bridge();
+        build_macos_bridge();
     }
     if let Err(error) = write_native_text(&os) {
         panic!("Generating native desktop text failed: {error}");

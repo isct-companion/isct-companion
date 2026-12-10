@@ -111,10 +111,28 @@ instead of opening CloudKit, which would trap.
 
 ## Updates
 
-iPhone and iPad update through TestFlight or the App Store; an app may not
-install its own updates there. Android checks GitHub's latest release when it
-comes to the front, at most every 12 hours (Core's `check_android`), and once a
-newer release has its APK attached, 今日 offers it. 「アップデート」 downloads it
+Core checks for a newer version on every launch and every 12 hours after that
+(`app_updates`). Each platform reads its own listing, written once by one
+writer:
+
+- Android reads `https://api.isctcomp.app/version/android` (`{version, url}`,
+  the url under this repository's release downloads). After the signed APK
+  is attached, the Android release workflow attaches `android.json` and
+  sends the same listing to the Android release publisher using a short-lived
+  GitHub Actions OIDC token. The publisher accepts the Android release workflow
+  and writes the `android` key of `APP_VERSIONS`. The API Worker also reads
+  the published `android.json` hourly, so a lost push is recovered without
+  rerunning the release.
+- iPhone and iPad read `https://api.isctcomp.app/version/ios`. App Store
+  Connect sends version state changes to
+  `https://api.isctcomp.app/app-store/webhook`. The API Worker stores the
+  version Apple reports ready for distribution. Configure its secrets on the
+  `isct-companion-api` Worker. The update offer opens the App Store.
+- A listing the app cannot read, a missing one (404) included, is never
+  taken for "up to date": Core keeps the last answer, retries with the
+  shared backoff, and a check the person starts says it failed.
+
+On Android 今日 offers the newer version. 「アップデート」 downloads it
 with the system's download manager and opens the system installer, where the
 person confirms; Android refuses an APK signed by another key.
 

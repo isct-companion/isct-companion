@@ -4882,11 +4882,11 @@ Stop screen sharing/mirroring, or allow notifications while sharing.
    - *Why:* Verifies that Core's reminder deadline (no periodic wake any more)
      delivers the selected times even when the settings page and the
      application window are inactive, within a minute of each time.
-5. Arrange one more reminder ten minutes out, put the Mac to sleep
-   for five minutes, wake it and wait.
-   - *Why:* The timer runs on a clock that stops during system sleep; it reads
-     the wall clock again at least every five minutes, so the reminder
-     must arrive no more than five minutes late, and not twice.
+5. Arrange one more reminder two minutes out, put the Mac to sleep
+   for three minutes, then wake it.
+   - *Why:* The timer runs on a clock that stops during system sleep; the
+     system's wake notification sets it again from the wall clock, so
+     the reminder must arrive right after waking, and not twice.
 
 **Where to look**
 
@@ -6812,16 +6812,17 @@ actual LMS draft require Android and a Science Tokyo account.
 **Preconditions**
 
 An Android build older than the latest published GitHub release, whose
-APK is attached to that release, signed with the release key; automatic
-update checks on in 設定 › 情報 (the default).
+release-signed APK is attached to that release and whose version
+api.isctcomp.app/version/android reports; automatic update checks on in
+設定 › 情報 (the default). Start with the app closed.
 
 **Steps**
 
 1. Open the app (or bring it to the front).
-   - *Why:* Core finds the newer release with its APK and offers it: a dialog
-     「アップデートがあります」 with 「アップデート」「このバージョンをスキップ」
-     「自動で確認しない」. No dialog while the release still lacks its APK
-     means Core waits for it, as it should.
+   - *Why:* Core reads api.isctcomp.app/version/android and offers its version:
+     a dialog 「アップデートがあります」 with 「アップデート」「このバージョンをスキップ」
+     「自動で確認しない」. No dialog while the listing still names the
+     previous version means Core waits for the APK, as it should.
 2. Tap 「アップデート」; allow installing from this app if the system asks,
    then tap 設定 › 情報's update row.
    - *Why:* The APK downloads with the system's download manager (its
@@ -6830,7 +6831,7 @@ update checks on in 設定 › 情報 (the default).
      package means the release APK was signed with another key.
 3. On a second older install, answer the dialog with
    「このバージョンをスキップ」, clear the app from recents and open it
-   again after 12 hours (or change the device clock).
+   again.
    - *Why:* A skipped version is a device setting Core reads: the dialog must not
      come back for it, while 設定 › 情報 still names the version.
 4. Turn 「アップデートを自動で確認」 off in 設定 › 情報, then tap the update
@@ -6844,7 +6845,7 @@ The dialog, 設定 › 情報's update rows, the download notification and the s
 
 **Expected**
 
-A newer release is offered once its APK is attached, downloads, and
+A newer release is offered once the listing names it, downloads, and
 installs through the system installer after the person confirms; a
 skipped version and turned-off checks stop the dialog, and Settings turns
 the checks on again.
@@ -6872,8 +6873,9 @@ its app_updates suite.
 **Preconditions**
 
 A desktop build and an iPhone or iPad build older than the latest
-release (on iOS, the version the App Store lists in Japan); automatic
-update checks on (the default) and automatic updates off on the desktop.
+release (on iOS, the version api.isctcomp.app/version/ios reports);
+automatic update checks on (the default) and automatic updates off on the
+desktop. Start with both apps closed.
 
 **Steps**
 

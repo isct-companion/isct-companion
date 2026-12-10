@@ -1,6 +1,7 @@
 use super::*;
+
 #[test]
-fn stable_update_admission_and_wakeups_respect_version_and_cadence() {
+fn update_offers_respect_versions_and_user_preferences() {
     assert!(!newer_release("1.1.0", "v1.0.9").unwrap());
     // A dev build is not offered the release it was built on top of, but a dev
     // build of a release candidate still is offered the final release.
@@ -10,62 +11,77 @@ fn stable_update_admission_and_wakeups_respect_version_and_cadence() {
         newer_release("1.0.0", "broken"),
         Err(AppUpdateError::Version(_))
     ));
-    let now = "2026-10-16T12:00:00Z".parse::<DateTime<Utc>>().unwrap();
-    assert!(check_due(None, now, false));
-    assert!(!check_due(Some("2026-10-16T01:00:00Z"), now, false));
-    assert!(check_due(Some("2026-10-16T00:00:00Z"), now, false));
-    assert!(check_due(Some("2026-10-16T11:59:00Z"), now, true));
     assert!(!automatic_updates(&serde_json::json!({"settings":{}})));
     assert!(automatic_updates(
         &serde_json::json!({"settings":{"automaticAppUpdates":true}})
     ));
 
-    // Checks are on until the person turns them off; then only a check they
-    // start runs, and nothing is offered in the prompt.
+    // Checks are on until the person turns them off; then nothing is
+    // offered in the prompt.
     let unset = serde_json::json!({"settings":{}});
     let off = serde_json::json!({"settings":{"appUpdateChecks":false}});
-    assert!(check_now(&unset, Some("2026-10-16T00:00:00Z"), now, false));
-    assert!(!check_now(&unset, Some("2026-10-16T01:00:00Z"), now, false));
-    assert!(!check_now(&off, None, now, false));
-    assert!(check_now(&off, None, now, true));
-    assert!(prompts(&unset, "1.3.2", false));
-    assert!(!prompts(&off, "1.3.2", false));
-    // A check the person started shows its result where they asked.
-    assert!(!prompts(&unset, "1.3.2", true));
+    assert!(prompts(&unset, "1.3.2"));
+    assert!(!prompts(&off, "1.3.2"));
     // A skipped release is not offered again; the next one is.
     let skipped = serde_json::json!({"settings":{"skippedAppVersion":"v1.3.2"}});
-    assert!(!prompts(&skipped, "1.3.2", false));
-    assert!(prompts(&skipped, "v1.3.3", false));
+    assert!(!prompts(&skipped, "1.3.2"));
+    assert!(prompts(&skipped, "v1.3.3"));
 }
 
+/// Each platform reads its own listing: a newer version is offered from
+/// where that platform installs it, and from nowhere else.
 #[test]
-fn ios_is_offered_what_the_app_store_lists() {
-    let lookup = |version: &str, url: &str| serde_json::json!({"resultCount":1,"results":[{"version":version,"trackViewUrl":url}]});
-    let page = "https://apps.apple.com/jp/app/isctcompanion/id6740000000?uo=4";
-    let offered = app_store_release(&lookup("1.3.2", page), "1.3.1")
-        .unwrap()
-        .unwrap();
+fn a_listing_offers_its_newer_version_from_the_platforms_own_source() {
+    // The desktop reads the manifest the native updater installs from.
+    let manifest = serde_json::json!({
+        "version": "1.2.0",
+        "pub_date": "2026-12-07T00:00:00+00:00",
+        "platforms": {"darwin-aarch64": {"signature": "s", "url": "https://github.com/isct-companion/isct-companion/releases/download/desktop-updates/x.app.tar.gz"}},
+    });
+    let desktop = desktop_release(&manifest, "1.1.6").unwrap().unwrap();
+    assert_eq!(desktop.version, "1.2.0");
+    assert!(desktop.url.ends_with("/releases/tag/v1.2.0"));
+    assert_eq!(desktop_release(&manifest, "1.2.0").unwrap(), None);
+
+    let listing = |url: &str| serde_json::json!({"version": "1.2.0", "url": url});
+    let apk = "https://github.com/isct-companion/isct-companion/releases/download/v1.2.0/IsctCompanion_1.2.0_android.apk";
     assert_eq!(
-        offered,
-        MobileRelease {
-            version: "1.3.2".into(),
-            url: page.into(),
+        mobile_release(&listing(apk), "1.1.6", DOWNLOADS).unwrap(),
+        Some(AppRelease {
+            version: "1.2.0".into(),
+            url: apk.into(),
             notes: Vec::new(),
-        }
+        })
     );
+    let page = "https://apps.apple.com/app/id6821631471";
     assert_eq!(
-        app_store_release(&lookup("1.3.1", page), "1.3.1").unwrap(),
+        mobile_release(&listing(page), "1.1.6", APP_STORE)
+            .unwrap()
+            .map(|release| release.url),
+        Some(page.into())
+    );
+    // Already running it, or a download hosted anywhere else, is never offered.
+    assert_eq!(
+        mobile_release(&listing(apk), "1.2.0", DOWNLOADS).unwrap(),
         None
     );
-    // Not listed in the storefront yet, or a link off the App Store.
+    for elsewhere in ["https://example.com/IsctCompanion_1.2.0_android.apk", page] {
+        assert_eq!(
+            mobile_release(&listing(elsewhere), "1.1.6", DOWNLOADS).unwrap(),
+            None
+        );
+    }
     assert_eq!(
-        app_store_release(&serde_json::json!({"resultCount":0,"results":[]}), "1.3.1").unwrap(),
+        mobile_release(&listing(apk), "1.1.6", APP_STORE).unwrap(),
         None
     );
-    assert_eq!(
-        app_store_release(&lookup("1.3.2", "https://example.com/app"), "1.3.1").unwrap(),
-        None
-    );
+    // A listing that names no version was not read: it never means current.
+    let unversioned = serde_json::json!({"url": apk});
+    assert!(matches!(
+        mobile_release(&unversioned, "1.1.6", DOWNLOADS),
+        Err(AppUpdateError::Network(_))
+    ));
+    assert!(desktop_release(&serde_json::json!({}), "1.1.6").is_err());
 }
 
 #[test]
@@ -98,40 +114,6 @@ fn last_install_is_judged_by_the_version_that_launched() {
             message: "denied".into()
         }
     );
-}
-
-#[test]
-fn android_is_offered_a_newer_release_only_once_its_apk_is_attached() {
-    let apk = |version: &str| {
-        serde_json::json!({
-            "name": format!("IsctCompanion_{version}_android.apk"),
-            "browser_download_url": format!("https://github.com/isct-companion/isct-companion/releases/download/v{version}/IsctCompanion_{version}_android.apk"),
-        })
-    };
-    let release = |assets: Vec<Value>| serde_json::json!({ "tag_name": "v1.2.0", "draft": false, "prerelease": false, "assets": assets });
-    let offered = android_release(&release(vec![apk("1.2.0")]), "1.1.6")
-        .unwrap()
-        .unwrap();
-    assert_eq!(offered.version, "1.2.0");
-    assert!(offered
-        .url
-        .ends_with("/v1.2.0/IsctCompanion_1.2.0_android.apk"));
-    // The release is published before the Android build attaches its APK.
-    let dmg = serde_json::json!({ "name": "IsctCompanion_1.2.0_aarch64-apple-darwin.dmg", "browser_download_url": "https://github.com/isct-companion/isct-companion/releases/download/v1.2.0/x.dmg" });
-    assert_eq!(android_release(&release(vec![dmg]), "1.1.6").unwrap(), None);
-    // Already running it, or an APK hosted anywhere else, is never offered.
-    assert_eq!(
-        android_release(&release(vec![apk("1.2.0")]), "1.2.0").unwrap(),
-        None
-    );
-    let elsewhere = serde_json::json!({ "name": "IsctCompanion_1.2.0_android.apk", "browser_download_url": "https://example.com/IsctCompanion_1.2.0_android.apk" });
-    assert_eq!(
-        android_release(&release(vec![elsewhere]), "1.1.6").unwrap(),
-        None
-    );
-    let mut draft = release(vec![apk("1.2.0")]);
-    draft["prerelease"] = Value::Bool(true);
-    assert_eq!(android_release(&draft, "1.1.6").unwrap(), None);
 }
 
 #[test]

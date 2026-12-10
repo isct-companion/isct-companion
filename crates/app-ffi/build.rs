@@ -193,6 +193,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "lifecycle.rs",
         "cloud_sync/mod.rs",
         "plan/mod.rs",
+        "app_updates/model.rs",
         "course_materials.rs",
         "file_preview/mod.rs",
         "storage.rs",

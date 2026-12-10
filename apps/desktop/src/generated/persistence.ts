@@ -3819,8 +3819,7 @@ export const EMPTY_WORKSPACE: Workspace = {
   terms: ["2026-1Q"],
 };
 
-export const PUBLIC_DATA_INDEX =
-  "https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json";
+export const PUBLIC_DATA_INDEX = "https://data.isctcomp.app/index.json";
 
 export const REFERENCE_KINDS = [
   "calendar",

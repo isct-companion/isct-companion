@@ -52,9 +52,11 @@ rerun. Publication writes the notes on that draft (or creates it for a manual
 dispatch), uploads installers and signed updater bundles, then publishes the
 complete release. The published version is marked Latest. Release notes record the source commit. Existing published releases require explicit `replace_existing=true`.
 
-When `ISCT_UPDATER_PUBLIC_KEY` is configured, every platform must supply a signed
-update bundle using `TAURI_SIGNING_PRIVATE_KEY`. The complete set produces
-`latest.json`, consumed by desktop update checks from this source repository.
+Publication requires a signed update bundle from every platform
+(`ISCT_UPDATER_PUBLIC_KEY`, `TAURI_SIGNING_PRIVATE_KEY`). The three produce
+`latest.json`, the one file the desktop app reads to learn of a release and the
+native updater reads to install it; a release without it would reach no one, so
+the publish job fails instead.
 
 Mac signing and notarization are controlled by `sign_macos` or
 `MACOS_SIGNING_ENABLED`; Windows signing by `sign_windows` or

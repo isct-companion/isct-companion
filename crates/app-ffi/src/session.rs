@@ -73,6 +73,7 @@ impl Drop for RuntimeOwner {
     }
 }
 pub(crate) struct Inner {
+    pub app_version: String,
     pub core: Arc<Core>,
     pub events: Arc<Events>,
     pub tasks: RuntimeTasks,
@@ -886,6 +887,11 @@ async fn initialize(
         events: events.clone(),
     };
     let inner = Arc::new(Inner {
+        app_version: if config.app_version.is_empty() {
+            "0.0.0".into()
+        } else {
+            config.app_version
+        },
         core,
         events,
         tasks: RuntimeTasks::default(),

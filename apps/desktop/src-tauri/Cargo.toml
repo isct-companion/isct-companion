@@ -70,7 +70,7 @@ vpn-protocol = { path = "../../../crates/vpn-protocol" }
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 # The campus VPN helper as a launchd daemon inside the app (campus_vpn/macos.rs).
-objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "objc2", "objc2-foundation", "SMAppService", "SMErrors"] }
+objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "objc2", "objc2-foundation", "block2", "SMAppService", "SMErrors"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The login name the campus printer queue is restricted to (campus_printer_cups.rs).
@@ -78,7 +78,8 @@ libc = "0.2"
 security-framework = { version = "3.7", features = ["OSX_10_15"] }
 block2 = "0.6"
 objc2-cloud-kit = { version = "0.3.2", default-features = false, features = ["CKAsset", "CKContainer", "CKDatabase", "CKRecord", "CKRecordID", "block2"] }
-# Campus Wi-Fi (campus_wifi.rs): Wi-Fi interface and DNS bound to it.
+# Campus Wi-Fi: interface address notifications and DNS bound to that interface.
+socket2 = { version = "0.6", features = ["all"] }
 objc2-core-wlan = { version = "0.3.2", default-features = false, features = ["std", "CWWiFiClient", "CWInterface"] }
 hickory-resolver = { version = "0.26", default-features = false, features = ["tokio"] }
 # The computer name the restore list shows for this Mac (cloud_sync.rs).
@@ -95,7 +96,7 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 # School view WebKit hooks (school_webkit/mod.rs) and the identity cookies Core
 # writes into the school store (school_cookies.rs). Same versions wry uses.
 objc2 = "0.6.4"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSGeometry", "NSHTTPCookie", "NSNotification", "NSProcessInfo", "NSSet", "NSString", "NSUUID", "NSValue", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLResponse", "NSURLSession"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSGeometry", "NSHTTPCookie", "NSNotification", "NSOperation", "NSProcessInfo", "NSSet", "NSString", "NSUUID", "NSValue", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLResponse", "NSURLSession"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKDownload", "WKDownloadDelegate", "WKFrameInfo", "WKHTTPCookieStore", "WKNavigation", "WKNavigationDelegate", "WKNavigationResponse", "WKNavigationAction", "WKBackForwardList", "WKBackForwardListItem", "WKOpenPanelParameters", "WKWebViewConfiguration", "WKWebsiteDataRecord", "WKWebsiteDataStore", "WKWindowFeatures", "WKSecurityOrigin", "WKUIDelegate", "WKWebView"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -105,20 +106,28 @@ tauri-winrt-notification = "0.8.1"
 # Mica needs Windows 11; the build number decides whether the window gets it.
 windows-version = "0.1"
 # CF_HDROP and the share UI for a course file (file_share_windows.rs), and
-# the campus VPN service check and UAC install (vpn_windows.rs); the version
-# tauri and wry already use.
+# the campus VPN service check and UAC install (vpn_windows.rs), and suspend,
+# resume, network interface and clock changes (system_events/windows.rs); the
+# version tauri and wry already use.
 windows = { version = "0.62", features = [
     "ApplicationModel_DataTransfer",
     "Foundation_Collections",
+    "Networking_Connectivity",
     "Graphics_Imaging",
     "Storage",
     "Storage_Streams",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_Services",
     "Win32_System_Threading",

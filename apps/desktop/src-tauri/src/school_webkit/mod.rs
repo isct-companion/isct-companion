@@ -46,7 +46,6 @@
 //! shim also answers `respondsToSelector:` for wry's methods and forwards them.
 
 mod dialogs;
-mod network_path;
 mod view_input;
 
 pub(crate) use dialogs::end_file_panels;
@@ -1146,7 +1145,7 @@ impl SchoolNavigationDelegate {
     }
 
     fn report_failure(&self, error: &NSError) {
-        let reason = failure(error, network_path::online());
+        let reason = failure(error, crate::system_events::online());
         if reason == LoadFailure::Cancelled {
             return;
         }
@@ -1392,7 +1391,6 @@ pub(crate) unsafe fn install(
     let web_view = unsafe { (web_view as *const WKWebView).as_ref() }?;
     stay_out_while_hidden(web_view);
     ask_menu_first(web_view);
-    network_path::watch();
     MAIN_VIEWS.with_borrow_mut(|views| {
         views.retain(|(id, web_view)| id.site != view.site && web_view.load().is_some());
         views.push((view, Weak::new(web_view)));

@@ -702,7 +702,7 @@ describe("Matrix input", () => {
 });
 
 it(
-  "keeps the application log bounded, pauses following while reading older entries, and exports it",
+  "virtualizes the application log, pauses following while scrolling back, and exports it",
   async () => {
     const entries = Array.from({ length: 1500 }, (_, index) => ({
       id: index + 1,
@@ -713,12 +713,14 @@ it(
     }));
     app = await mountSettings(paths.settings("developer"), {
       handle: (command, args) => {
-        if (command === "application_logs")
-          return {
-            entries: args.after ? [] : entries,
+        if (command === "watch_application_logs") {
+          (args.updates as { onmessage: (page: unknown) => void }).onmessage({
+            entries,
             cursor: 1500,
             dropped: false,
-          };
+          });
+          return 1;
+        }
         if (command === "export_application_logs") return "exported log text";
         if (command === "save_file" || command === "copy_application_logs")
           return true;

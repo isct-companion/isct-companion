@@ -147,7 +147,7 @@ pub(super) fn set_subscription(
         json!({
             "id":format!("subscription:public:{subscription_kind}"),
             "kind":subscription_kind,
-            "url":"https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json",
+            "url":crate::reference_refresh::PUBLIC_INDEX,
             "enabled":true
         })
     });

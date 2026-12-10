@@ -133,6 +133,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -147,6 +148,7 @@ jobs:
           name: android-r8-mapping-${{ needs.apk.outputs.version }}
           path: ${{ runner.temp }}/mapping
       - name: Attach to the GitHub release
+        id: attach
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -161,3 +163,32 @@ jobs:
             assets+=("$mapping")
           fi
           bash scripts/release/attach-mobile-assets.sh "$RELEASE_TAG" "${assets[@]}"
+          # The app offers this version once the listing appears, so it is
+          # written only after the signed APK it names is attached.
+          if [[ "$SIGNED" == true ]]; then
+            listing="$RUNNER_TEMP/android.json"
+            jq -n --arg version "$VERSION" \
+              --arg url "https://github.com/$GH_REPO/releases/download/$RELEASE_TAG/$(basename "${assets[0]}")" \
+              '{version: $version, url: $url}' > "$listing"
+            bash scripts/release/attach-mobile-assets.sh "$RELEASE_TAG" "$listing"
+            echo "listing=$listing" >> "$GITHUB_OUTPUT"
+          fi
+      # The app reads the listing from api.isctcomp.app/version/android. This
+      # push makes it timely; the Worker's hourly reconcile recovers a push
+      # that fails or is lost.
+      - name: Publish the Android version listing
+        shell: bash
+        if: needs.apk.outputs.signed == 'true'
+        env:
+          LISTING: ${{ steps.attach.outputs.listing }}
+        run: |
+          token=$(curl --fail --silent --show-error --retry 3 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=isctcompanion-android-release" | jq -er .value)
+          echo "::add-mask::$token"
+          curl --fail-with-body --silent --show-error --retry 3 \
+            -X PUT \
+            -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/json" \
+            --data-binary "@$LISTING" \
+            https://isct-android-release-publisher.isctcompanion.workers.dev/android

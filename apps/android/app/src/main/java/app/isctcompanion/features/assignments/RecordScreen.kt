@@ -34,7 +34,7 @@ import app.isctcompanion.design.SkeletonRows
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.shared.rememberMinute
 
 private const val ALL_QUARTERS = "all"
 
@@ -42,7 +42,7 @@ private const val ALL_QUARTERS = "all"
 fun RecordScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val now = rememberNow(60)
+    val now = rememberMinute()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val term = selected ?: model.currentTerm
     var quarterRecord by remember(term) { mutableStateOf<DeadlineGroups?>(null) }

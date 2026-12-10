@@ -9,7 +9,7 @@ use tauri::{Builder, Wry};
 #[cfg(tool = "campus-printer")]
 pub(crate) mod campus_printer;
 #[cfg(tool = "campus-vpn")]
-mod campus_vpn;
+pub(crate) mod campus_vpn;
 #[cfg(tool = "campus-wifi")]
 mod campus_wifi;
 

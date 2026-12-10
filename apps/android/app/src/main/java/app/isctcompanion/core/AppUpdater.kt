@@ -14,67 +14,37 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.isctcompanion.design.t
 import java.io.File
-import java.time.Instant
 
-/**
- * Android's update from GitHub Releases. Core decides whether a check is due
- * (the device's `appUpdateChecks`), whether a newer release with its APK
- * exists and whether it is offered in the update prompt, skipping the
- * version the person skipped (`checkAppUpdate`). This keeps what it found,
- * downloads the APK with the system's download manager and hands it to the
- * system installer, where the person confirms. Android itself refuses an APK
- * signed by another key. When the last check ran is this device's wake
- * bookkeeping, as on the desktop.
- */
+/** Downloads Core's selected APK and hands it to the system installer. */
 class AppUpdater(private val context: Context) {
-    /** A newer release, shown in Settings until it is installed. */
-    var available: AppRelease? by mutableStateOf(null)
-        private set
-    /** The release Core offers in the update prompt, until it is answered. */
+    private var update: AppUpdate? by mutableStateOf(null)
+    val available: AppRelease? get() = update?.release
     var offer: AppRelease? by mutableStateOf(null)
         private set
-    /** A check the person started found nothing newer. */
-    var upToDate: Boolean by mutableStateOf(false)
-        private set
+    val upToDate: Boolean get() = update?.upToDate == true
+    val checkFailed: Boolean get() = update?.checkFailed == true
     var checking: Boolean by mutableStateOf(false)
         private set
     var downloading: Boolean by mutableStateOf(false)
         private set
 
-    private val prefs = context.getSharedPreferences("app-updates", Context.MODE_PRIVATE)
-    private val running: String =
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.0.0"
-
-    init {
-        // What an earlier check found, unless this is that version now.
-        val version = prefs.getString("version", null)
-        val url = prefs.getString("url", null)
-        if (version != null && url != null && version != running) available = AppRelease(version, url, emptyList())
+    fun apply(update: AppUpdate) {
+        this.update = update
+        offer = update.release.takeIf { update.prompt }
     }
 
-    /** Asks Core when a check is due; `manual` checks now. A `launch` always
-     * looks: foregrounding within 12 hours of the last check does not, but a
-     * cold start is rare enough that a release dismissed earlier is offered
-     * again. */
-    suspend fun check(session: Session, manual: Boolean = false, launch: Boolean = false) {
+    suspend fun check(session: Session) {
         checking = true
-        val last = if (launch) null else prefs.getString("lastChecked", null)
-        val result = runCatching {
-            session.checkAppUpdate(running, last, manual).value()
-        }.getOrNull() as? OperationResult.AppUpdate
-        checking = false
-        if (result == null || !result.checked) return
-        available = result.release
-        upToDate = manual && result.release == null
-        offer = result.release.takeIf { result.prompt }
-        prefs.edit()
-            .putString("lastChecked", Instant.now().toString())
-            .putString("version", result.release?.version)
-            .putString("url", result.release?.url)
-            .apply()
+        try {
+            session.checkAppUpdate().value()
+        } catch (_: SdkException) {
+            // Core reports a failed check in `checkFailed`.
+        } finally {
+            checking = false
+        }
     }
 
-    /** The prompt was answered (or closed): it is not shown again this time. */
+    /** The prompt was answered; Core's next event confirms it. */
     fun answered(version: String) {
         if (offer?.version == version) offer = null
     }

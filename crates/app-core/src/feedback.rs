@@ -1,25 +1,49 @@
-//! The feedback form: a Google Form for bug reports and suggestions, opened in
-//! the system browser from Settings on every platform.
+//! The feedback form, opened in the system browser from Settings on every
+//! platform.
 //!
-//! The app opens `forms.isctcomp.app/feedback`, a link registered in
-//! isct-data-ops. That link decides which form sits behind it and which
-//! questions `version` and `device` fill in, so the form or its questions can
-//! change without a release. Respondents sign in to Google (the form collects
-//! verified email addresses), so every response names its sender.
+//! The app opens `forms.isctcomp.app/feedback`, a link the maintainers'
+//! service resolves to the Google Form behind it, with this build's version
+//! and device in its query: which form that is, and which of its questions
+//! `version` and `device` fill, is set there (isct-data-ops, the 表单 pages;
+//! isct-companion-homepage `workers/forms`). The form can be replaced or its
+//! questions changed without a release. The slug `feedback` stays once
+//! released builds open it.
 //!
-//! Builds up to 1.4.2 open the form's own address and fill entries
-//! 1396003434 and 2128236758; keep that form and those two questions while
-//! those builds are in use.
+//! The app's UI language goes along as `lang` (`en`, `ja`, `zh`): the service
+//! opens the form with Google's own buttons and messages in that language. The
+//! questions are as the form writes them (in all three languages).
+//!
+//! Builds up to 1.4.2 open the Google Form's own address with its `entry.` ids
+//! (1396003434 for the version, 2128236758 for the device): keep that form and
+//! those two questions while such builds are in use.
 
 use url::form_urlencoded;
 
 const FORM: &str = "https://forms.isctcomp.app/feedback";
 
-/// The feedback link with this build's version and device filled in.
-pub fn form_url(version: &str, device: &str) -> String {
-    let query = form_urlencoded::Serializer::new(String::new())
+/// The app languages the service passes on to Google Forms.
+const LANGUAGES: [&str; 3] = ["en", "ja", "zh"];
+
+/// The feedback link with this build's version and device filled in, and the
+/// app's UI `language` (a tag such as `zh` or `zh-Hans`; one the service does
+/// not know is left out, and the browser's language applies).
+pub fn form_url(version: &str, device: &str, language: &str) -> String {
+    let mut query = form_urlencoded::Serializer::new(String::new());
+    query
         .append_pair("version", version)
-        .append_pair("device", device)
-        .finish();
-    format!("{FORM}?{query}")
+        .append_pair("device", device);
+    let primary = language
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if LANGUAGES.contains(&primary.as_str()) {
+        query.append_pair("lang", &primary);
+    }
+    format!("{FORM}?{}", query.finish())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+#[path = "tests/feedback.rs"]
+mod tests;

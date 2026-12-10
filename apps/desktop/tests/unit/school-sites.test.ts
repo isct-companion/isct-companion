@@ -10,7 +10,6 @@ import type {
 } from "@app/generated/persistence";
 import { schoolSessions } from "@app/platform/school-session";
 import { schoolWebBounds } from "@app/platform/school-web-bounds";
-import { networkHint } from "@app/platform/sync";
 import { readRepoFile, schoolProfiles } from "@tests/harness";
 
 /**
@@ -269,65 +268,6 @@ describe("school session projection", () => {
     native.retrySchool.mockResolvedValueOnce(snapshotOf(9, "normal", "normal"));
     await schoolSessions.retry(native, "science");
     expect(stateOf("science")).toBe("not-configured");
-  });
-});
-/* ------------------------------------------------------------------ *
- * Reference polling network policy
- * ------------------------------------------------------------------ */
-
-const onlineDescriptor = Object.getOwnPropertyDescriptor(navigator, "onLine");
-const connectionDescriptor = Object.getOwnPropertyDescriptor(
-  navigator,
-  "connection",
-);
-
-function setNetwork(
-  online: boolean,
-  connection?: { type?: string; saveData?: boolean; metered?: boolean },
-) {
-  Object.defineProperty(navigator, "onLine", {
-    configurable: true,
-    value: online,
-  });
-  Object.defineProperty(navigator, "connection", {
-    configurable: true,
-    value: connection,
-  });
-}
-
-function restoreProperty(
-  name: "onLine" | "connection",
-  descriptor?: PropertyDescriptor,
-) {
-  if (descriptor) Object.defineProperty(navigator, name, descriptor);
-  else Reflect.deleteProperty(navigator, name);
-}
-
-describe("network hint for the sync planner", () => {
-  afterEach(() => {
-    restoreProperty("onLine", onlineDescriptor);
-    restoreProperty("connection", connectionDescriptor);
-  });
-
-  it("pauses offline and metered connections", () => {
-    setNetwork(false);
-    expect(networkHint()).toBe("offline");
-
-    for (const connection of [
-      { type: "cellular" },
-      { type: "wifi", saveData: true },
-      { type: "wifi", metered: true },
-    ]) {
-      setNetwork(true, connection);
-      expect(networkHint()).toBe("cellular");
-    }
-  });
-
-  it("names Wi-Fi and leaves an unreported link unknown for Core", () => {
-    setNetwork(true, { type: "wifi" });
-    expect(networkHint()).toBe("wifi");
-    setNetwork(true);
-    expect(networkHint()).toBe("unknown");
   });
 });
 

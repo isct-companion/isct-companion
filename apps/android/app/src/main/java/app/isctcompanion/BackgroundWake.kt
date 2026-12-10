@@ -2,6 +2,7 @@ package app.isctcompanion
 
 import android.app.AlarmManager
 import android.content.BroadcastReceiver
+import app.isctcompanion.core.wakeDelayMs
 import android.content.Context
 import android.content.Intent
 import androidx.work.Constraints
@@ -17,8 +18,6 @@ import androidx.work.workDataOf
 import app.isctcompanion.core.BackgroundWork
 import app.isctcompanion.core.NotificationScheduler
 import app.isctcompanion.core.WakeDirective
-import app.isctcompanion.design.Format
-import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -62,8 +61,7 @@ class BackgroundWake(context: Context, params: WorkerParameters) : CoroutineWork
                     if (!running) manager.cancelUniqueWork(name)
                     continue
                 }
-                val earliest = Format.date(request.earliest) ?: Instant.now()
-                val delay = (earliest.toEpochMilli() - Instant.now().toEpochMilli()).coerceAtLeast(0)
+                val delay = wakeDelayMs(request.earliest)
                 val constraints = Constraints.Builder()
                     .setRequiredNetworkType(if (network) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED)
                     .build()

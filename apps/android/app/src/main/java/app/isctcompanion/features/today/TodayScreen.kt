@@ -1,6 +1,6 @@
 package app.isctcompanion.features.today
 
-import app.isctcompanion.shared.rememberNow
+import app.isctcompanion.shared.rememberMinute
 import app.isctcompanion.design.AnnouncementBanners
 import app.isctcompanion.design.InlineDisclosure
 import app.isctcompanion.design.SkeletonRows
@@ -127,7 +127,7 @@ fun TodayScreen() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val navigator = LocalNavigator.current
-    val now = rememberNow(30)
+    val now = rememberMinute()
     LaunchedEffect(Unit) { model.open(SyncView.Today) }
     TabPage(
         t("common.today"),
