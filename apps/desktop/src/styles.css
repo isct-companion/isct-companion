@@ -1746,11 +1746,21 @@ summary,
 .zoomValue:hover {
   color: var(--ink);
 }
-.webOpenOutside {
+.webOpenOutside,
+.webStyles {
   display: grid;
   place-items: center;
   width: 30px !important;
   height: 30px !important;
+}
+/* On: the app's selected state, accent text on the accent tint. */
+.webStyles[data-state="on"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.webStyles[data-state="on"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
 }
 .webWorkspace > .webNotice,
 .webWorkspace > .uiBanner {

@@ -660,6 +660,14 @@ impl Core {
         let engine = SchoolBrowserEngine::new(self.sessions.clone(), events, browser)?;
         let plan = self.sync.hints();
         engine.on_kyomu_left(Arc::new(move || plan.kyomu_web_left()));
+        let (plan, store) = (self.sync.hints(), self.store.clone());
+        engine.on_hand_in_left(Arc::new(move |activity| {
+            match store.lms_course_of(activity) {
+                Ok(Some(course)) => plan.hand_in_left(course),
+                Ok(None) => {}
+                Err(error) => crate::diagnostics::report("school_browser", &error),
+            }
+        }));
         *owner = Some(engine.clone());
         Ok(engine)
     }
@@ -677,20 +685,50 @@ impl Core {
     }
 
     /// The CSS and script `site`'s pages take: what the person wrote for its
-    /// kind of page, only while this device's switch for it is on. Every
-    /// shell sets it before it opens a school site.
+    /// kind of page, only while this device's switch for it is on, and the
+    /// switch the pages show. Every shell sets it before it opens a school
+    /// site.
     pub fn school_page_customization(
         &self,
         site: crate::lifecycle::SchoolSite,
     ) -> crate::school_browser::SchoolPageCustomization {
-        let (css, javascript) = self
-            .store
-            .school_page_customization(crate::school_browser::customization_kind(site))
+        self.store
+            .school_page_customization(site)
             .unwrap_or_else(|error| {
                 log::warn!("[school-web] page customization is unreadable: {error}");
                 Default::default()
-            });
-        crate::school_browser::SchoolPageCustomization { css, javascript }
+            })
+    }
+
+    /// The styles switch a school page shows (`SchoolWebPage::styles`):
+    /// turns this device's styles for `site`'s kind of page on or off, the
+    /// same setting as in Settings, then gives every site of that kind its
+    /// new customization, which reloads the ones open: the page in front
+    /// shows the change at once.
+    pub fn set_school_page_styles(
+        &self,
+        site: crate::lifecycle::SchoolSite,
+        on: bool,
+    ) -> Result<crate::workspace::WorkspaceCommit, crate::data::DataError> {
+        let kind = crate::schedule::StyledSite::of(site);
+        let commit =
+            self.workspace
+                .mutate_commit(crate::workspace::WorkspaceIntent::SetPreferences {
+                    changes: vec![crate::schedule::Preference::SiteStylesOn { site: kind, on }],
+                })?;
+        let Ok(browser) = self.school_browser() else {
+            return Ok(commit);
+        };
+        for other in crate::lifecycle::SchoolSite::ALL
+            .into_iter()
+            .filter(|other| crate::schedule::StyledSite::of(*other) == kind)
+        {
+            let applied = browser.set_customization(other, self.school_page_customization(other));
+            if let Err(error) = applied {
+                log::warn!("[school-web] styles did not reach {other:?}: {error}");
+            }
+        }
+        Ok(commit)
     }
 
     pub fn school_browser(&self) -> Result<Arc<SchoolBrowserEngine>, SchoolBrowserError> {

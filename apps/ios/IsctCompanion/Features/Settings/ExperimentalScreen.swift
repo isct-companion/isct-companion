@@ -2,8 +2,8 @@ import IsctCore
 import SwiftUI
 
 /// 設定's experimental features (slotledger `hwaekz`), each off until the
-/// person turns it on: for now the person's CSS and script for the school
-/// sites, which Core applies when a site of that kind opens.
+/// person turns it on: for now the app's own look for the school sites
+/// with the person's CSS and script on top, which Core applies.
 struct ExperimentalScreen: View {
     @Environment(AppModel.self) private var model
 
@@ -12,7 +12,10 @@ struct ExperimentalScreen: View {
             Section {
                 EmptyView()
             } footer: {
-                Text(t("settings.experimental.description"))
+                VStack(alignment: .leading, spacing: Theme.space3) {
+                    Text(t("settings.experimental.description"))
+                    Text(t("settings.extensions.siteStylesDescription"))
+                }
             }
             ForEach(model.preferences?.siteStyles ?? [], id: \.site) { style in
                 SiteStyleSection(style: style)
@@ -52,8 +55,6 @@ private struct SiteStyleSection: View {
             .disabled(css == style.css && js == style.js)
         } header: {
             Text(t("settings.extensions.siteStylesScripts"))
-        } footer: {
-            Text(t("settings.extensions.yourOwnCSSAndJavaScript"))
         }
         .onAppear {
             css = style.css

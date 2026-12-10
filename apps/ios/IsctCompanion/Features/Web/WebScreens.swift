@@ -203,7 +203,8 @@ struct WebTabScreen: View {
                     .accessibilityLabel(t("common.nextPage"))
                     .disabled(off(web.pages[web.tabSite]?.forward))
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                StylesButton(site: web.tabSite)
                 PageActions(site: web.tabSite)
             }
         }
@@ -218,6 +219,28 @@ struct WebTabScreen: View {
 /// Whether a Back or Forward button is off: only when Core says it would do
 /// nothing (`unknown` stays on), or before Core's page is read.
 private func off(_ step: SchoolWebStep?) -> Bool { (step ?? .no) == .no }
+
+/// The site's styles (experimental), the app's look and the person's own, on
+/// or off: shown only when Core's page has a switch, that is when there are
+/// some. Tinted while on; Core reloads the page when it turns.
+private struct StylesButton: View {
+    let site: SchoolSite
+    @Environment(WebRouter.self) private var web
+
+    var body: some View {
+        if let on = web.pages[site]?.styles {
+            let label = t(on ? "web.turnOffSiteStyles" : "web.turnOnSiteStyles")
+            Button { web.setStyles(site, on: !on) } label: {
+                Image(systemName: "wand.and.sparkles")
+                    .symbolVariant(on ? .fill : .none)
+            }
+            .tint(on ? Theme.accent : nil)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(on ? .isSelected : [])
+            .help(label)
+        }
+    }
+}
 
 /// The page menu both web screens share: reload, share, Safari and text size.
 private struct PageActions: View {
@@ -324,7 +347,8 @@ struct WebPageScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                StylesButton(site: page.site)
                 PageActions(site: page.site)
             }
             ToolbarItemGroup(placement: .bottomBar) {

@@ -18,9 +18,9 @@ const _: () = assert!(
     app_core::DEMO == cfg!(feature = "demo"),
     "app-core's `demo` feature must match app-ffi's"
 );
+mod about;
 #[cfg(target_os = "android")]
 mod android_tls;
-mod about;
 mod campus_print;
 mod clock;
 mod diagnostics;

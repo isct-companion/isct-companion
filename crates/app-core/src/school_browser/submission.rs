@@ -293,6 +293,35 @@ pub(crate) fn cancel_script(id: &str) -> String {
     format!("{}({request});", adpt_isct::scripts::ASSIGNMENT_UPLOAD)
 }
 
+/// The LMS activity (cmid) `url` hands work in to: an assignment's edit page
+/// or its question before a submission or a removal, a quiz being answered.
+pub(super) fn handing_in(url: &Url) -> Option<u64> {
+    if !adpt_isct::lms::is_lms_origin(url) {
+        return None;
+    }
+    let query = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let path = url.path();
+    let id = if path.ends_with("/mod/assign/view.php") {
+        query("action")
+            .filter(|action| {
+                ["editsubmission", "submit", "removesubmissionconfirm"].contains(&action.as_str())
+            })
+            .and_then(|_| query("id"))
+    } else if ["/mod/quiz/attempt.php", "/mod/quiz/summary.php"]
+        .iter()
+        .any(|page| path.ends_with(page))
+    {
+        query("cmid")
+    } else {
+        None
+    };
+    id?.parse().ok()
+}
+
 fn submission_url(raw: &str) -> Result<Url, SubmissionError> {
     let invalid = || {
         SubmissionError::InvalidInput(

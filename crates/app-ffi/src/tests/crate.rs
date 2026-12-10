@@ -683,9 +683,14 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
     );
     assert!(matches!(
         &decoded.references[0].status.state,
-        DataState::Waiting { held: Held::Cellular }
+        DataState::Waiting {
+            held: Held::Cellular
+        }
     ));
-    assert_eq!(payload["references"][0]["status"]["state"]["kind"], "waiting");
+    assert_eq!(
+        payload["references"][0]["status"]["state"]["kind"],
+        "waiting"
+    );
     assert_eq!(serde_json::to_value(&decoded).unwrap(), payload);
 
     let hint = Hint::Open {

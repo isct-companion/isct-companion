@@ -118,10 +118,12 @@ enum ManualTarget {
     /// The current-term courses of an LMS refresh, once its course list
     /// was read.
     LmsCurrentCourses,
-    /// The registered and declared courses, after the person used the
-    /// 教務 web page, where registration happens (`d/wdhvm1`): each key with
-    /// the resource revision a read must have been leased at.
-    KyomuConfirmation(Vec<(Key, u64)>),
+    /// What the person may have changed on a school page of `0`'s account:
+    /// the registered and declared courses after the 教務 web page, where
+    /// registration happens (`d/wdhvm1`), a course's assignments after a page
+    /// that hands work in. Each key with the resource revision a read must
+    /// have been leased at.
+    Confirmation(SchoolAuthProfile, Vec<(Key, u64)>),
 }
 
 /// Someone wants a key read (`d/jsc8fm`): a refresh press, a confirmation
@@ -276,16 +278,17 @@ impl PlanHints {
     /// there is read again at once (`d/wdhvm1`).
     pub(crate) fn kyomu_web_left(&self) {
         if let Some(shared) = self.0.upgrade() {
-            let engine = PlanEngine(shared);
-            // What the person did there is a write to the school's data: a
-            // read leased before now neither commits nor answers it.
             let keys = ["registrations", "declared"].map(|page| Key::new(Dataset::KyomuPage, page));
-            let revisions = engine.0.gate.bump_resources(&keys);
-            let keys = keys.into_iter().zip(revisions).collect();
-            guard(&engine.0.state)
-                .requests
-                .push((ManualTarget::KyomuConfirmation(keys), Instant::now()));
-            engine.reevaluate();
+            PlanEngine(shared).confirm(SchoolAuthProfile::TokyoTech, keys.into());
+        }
+    }
+
+    /// The person left a page that hands work in to `lms_course_id`: its
+    /// assignments' states are read again at once.
+    pub(crate) fn hand_in_left(&self, lms_course_id: u64) {
+        if let Some(shared) = self.0.upgrade() {
+            let key = Key::lms_assignments(lms_course_id);
+            PlanEngine(shared).confirm(SchoolAuthProfile::Science, vec![key]);
         }
     }
 
@@ -730,6 +733,18 @@ impl PlanEngine {
         }
     }
 
+    /// Reads `keys` again after the person used the school's own page. What
+    /// they did there is a write to the school's data: a read leased before
+    /// now neither commits nor answers it.
+    fn confirm(&self, profile: SchoolAuthProfile, keys: Vec<Key>) {
+        let revisions = self.0.gate.bump_resources(&keys);
+        let keys = keys.into_iter().zip(revisions).collect();
+        guard(&self.0.state)
+            .requests
+            .push((ManualTarget::Confirmation(profile, keys), Instant::now()));
+        self.reevaluate();
+    }
+
     /// Takes in one shell fact or intent. Never blocks on I/O.
     pub(crate) fn hint(&self, hint: Hint) {
         self.ensure_started();
@@ -1132,8 +1147,8 @@ impl PlanEngine {
                     .into_iter()
                     .map(|key| (key, None))
                     .collect(),
-                ManualTarget::KyomuConfirmation(keys) => {
-                    if inputs.tokyo_configured {
+                ManualTarget::Confirmation(profile, keys) => {
+                    if inputs.configured(*profile) {
                         for (key, revision) in keys {
                             want_after(&mut state, key.clone(), None, at, *revision);
                         }

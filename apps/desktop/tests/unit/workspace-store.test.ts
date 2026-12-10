@@ -849,6 +849,7 @@ describe("Tauri bridge contract", () => {
       signIn: false,
       outside: false,
       otp: null,
+      styles: null,
     };
     const seam = listenerSeam();
     const bridge = createTauriDesktopBridge(

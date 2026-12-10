@@ -1187,7 +1187,7 @@
   "settings.experimental.description": "仍在试验中的功能，可能会变动或失效；在你开启之前都是关闭的。",
   "settings.extensions.on": "开启",
   "settings.extensions.siteStylesScripts": "网站样式与脚本",
-  "settings.extensions.yourOwnCSSAndJavaScript": "为学校网站设置自己的 CSS 和 JavaScript。下次打开网站时生效。",
+  "settings.extensions.siteStylesDescription": "为教务 Web、LMS、Science Tokyo 门户、东工大门户、TSUBAME 和课程大纲换上重新设计的外观，也可以用学校网页上的魔术棒按钮开关。下面写的自定义 CSS 和 JavaScript 会叠加在上面。",
   "settings.files.assignmentWorkspaces": "作业文件夹",
   "settings.files.courseFiles": "课程文件",
   "settings.files.deleteEveryWorkspaceUnchangedFor": "删除所有超过一个月未修改的作业文件夹？",
@@ -1673,5 +1673,8 @@
   "schoolWeb.signIn.retry": "用户名或密码不正确。",
   "schoolWeb.signIn.user": "用户名",
   "schoolWeb.signIn.password": "密码",
-  "schoolWeb.signIn.button": "登录"
+  "schoolWeb.signIn.button": "登录",
+  "web.turnOnSiteStyles": "开启网站样式",
+  "web.turnOffSiteStyles": "关闭网站样式",
+  "web.siteStylesCouldNotBeChanged": "无法切换网站样式。"
 }

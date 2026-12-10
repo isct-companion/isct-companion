@@ -31,15 +31,15 @@ import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
 
 /** 設定's experimental features (slotledger `hwaekz`), each off until the
- * person turns it on: for now the person's CSS and script for the school
- * sites, which Core applies when a site of that kind opens. */
+ * person turns it on: for now the app's own look for the school sites
+ * with the person's CSS and script on top, which Core applies. */
 @Composable
 internal fun ExperimentalPage() {
     val styles = LocalModel.current.preferences?.siteStyles.orEmpty()
     Page {
         Footer(t("settings.experimental.description"))
         SectionLabel(t("settings.extensions.siteStylesScripts"))
-        Footer(t("settings.extensions.yourOwnCSSAndJavaScript"))
+        Footer(t("settings.extensions.siteStylesDescription"))
         for (style in styles) SiteStyleCard(style)
     }
 }

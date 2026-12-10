@@ -1,9 +1,10 @@
 /* Tokyo Tech Portal resource menu (portal.nap.gsic.titech.ac.jp/GetAccess).
- * Scoped to `data-isct-site="tokyo-portal"`; part of the "portal"
- * customization. The page is one table: a category row (icon + name) then a
+ * Scoped to `data-isct-site="tokyo-portal"`; built into Core
+ * (`school_browser::presets`). The page is one table: a category row (icon + name) then a
  * row holding that category's links, repeated. Here every pair becomes a
- * card, in the page's own single centred column and order. Its blue
- * (#6091d3) stays as the accent. No link, icon or text goes away. */
+ * card, in columns and in the page's order, each link with an icon for what
+ * it opens, under one bar (tokyo-portal.js). Its blue (#6091d3) stays as the accent. No link or
+ * text goes away. */
 
 :root[data-isct-site="tokyo-portal"] {
   --tp-blue: #6091d3;
@@ -11,7 +12,9 @@
   --tp-ink: #1f2a37;
   --tp-bg: #f2f5fa;
   --tp-line: color-mix(in oklab, var(--tp-blue) 22%, #e6ebf2);
-  --tp-shadow: 0 1px 2px #0000000a, 0 8px 24px #0000000d;
+  --tp-shadow: 0 1px 2px #0000000a;
+  --ui-accent: var(--tp-deep);
+  --ui-ink: var(--tp-ink);
   --tp-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   -webkit-text-size-adjust: 100%;
@@ -21,8 +24,8 @@
     background: var(--tp-bg);
     color: var(--tp-ink);
     font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Segoe UI", sans-serif;
-    font-size: 14px;
-    line-height: 1.55;
+    font-size: 13.5px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
   & a {
@@ -34,50 +37,88 @@
     }
   }
 
-  /* ---------- Top: banner, language, sign-out ---------- */
+  /* ---------- Top bar ----------
+   * One 48px row, made by tokyo-portal.js from the page's own pieces: the
+   * banner, the language link and the sign-out link (an image of the word,
+   * now the word). The fixed "dynamic menu" sits at its left end. */
+  & .isct-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    height: 48px;
+    padding: 0 12px 0 150px;
+    border-bottom: 1px solid var(--tp-line);
+    background: #fff;
+    /* The banner's blue ends are a frame for a white page; cut off. */
+    & img.banner {
+      height: 36px;
+      min-width: 0;
+      margin-right: auto;
+      object-fit: contain;
+      clip-path: inset(2px 6px);
+    }
+    & a {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      color: #5c6880;
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      &:hover {
+        background: color-mix(in oklab, var(--tp-blue) 12%, #fff);
+        color: var(--tp-deep);
+      }
+      &::before {
+        content: "";
+        width: 15px;
+        height: 15px;
+        background: currentColor;
+        mask: var(--icon) center / contain no-repeat;
+      }
+      & > img {
+        display: none;
+      }
+    }
+    & a[href*="lang="] {
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5'/%3E%3C/svg%3E");
+    }
+    & a[href*="Logout"] {
+      --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h4M15.5 8l4 4-4 4M19 12H9.5'/%3E%3C/svg%3E");
+    }
+  }
   & body > center {
     display: block;
     max-width: 1100px;
     margin: 0 auto;
-    /* Room above the banner for the fixed "dynamic menu", which would
-     * otherwise sit on top of the banner's text. */
-    padding: 56px clamp(12px, 3vw, 32px) 40px;
+    padding: 14px 12px 28px;
     text-align: start;
   }
-  & body > center > img.banner {
-    display: block;
-    margin: 0 auto 8px;
-    border-radius: 12px;
-  }
-  & body > center > div[align="right"] {
-    text-align: end;
-    & a {
-      display: inline-block;
-      padding: 4px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--tp-line);
-      background: #fff;
-      font-weight: 600;
-    }
-  }
-  & body > center > a:has(> img) {
-    display: table;
-    margin: 6px auto 0;
-    border-radius: 8px;
-    transition: filter 0.15s var(--tp-ease);
-    &:hover {
-      filter: brightness(1.08);
-    }
-  }
-  & body > center > br {
+  & body > center > br,
+  & body > center > div[align="right"]:not(:has(a)),
+  & td.resource > br {
     display: none;
   }
+  /* The page's two GIFs, redrawn: a category and a link. */
+  & img[src$="/default.gif"] {
+    content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2324538f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z'/%3E%3C/svg%3E");
+  }
+  & img[src$="/sekapp.jpg"] {
+    content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238fa3bd' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5zM4 9h16'/%3E%3C/svg%3E");
+  }
 
-  /* ---------- Categories as cards in columns ---------- */
+  /* ---------- Categories as cards in columns ----------
+   * As many columns as fit, so the whole menu is in view at once; each
+   * category (a tbody of its own, tokyo-portal.js) stays in one piece. */
   & table.all {
     display: block;
     width: 100%;
-    margin-top: 18px;
     background: transparent !important;
     & > tbody,
     & > tbody > tr,
@@ -92,74 +133,74 @@
   & table.category {
     display: block;
     width: 100%;
+    columns: 3 290px;
+    column-gap: 12px;
+    & > tbody:empty,
+    & > tbody:not(:has(tr)) {
+      display: none;
+    }
+    /* An inline block, because WebKit carries a block's bottom margin over
+     * to the top of the next column. */
     & > tbody {
-      display: block;
-      max-width: 560px;
-      margin: 0 auto;
+      display: inline-block;
+      box-sizing: border-box;
+      width: 100%;
+      break-inside: avoid;
+      margin-bottom: 12px;
+      vertical-align: top;
+      padding: 4px;
+      border: 1px solid var(--tp-line);
+      border-radius: 8px;
+      background: #fff;
+      box-shadow: var(--tp-shadow);
     }
     & > tbody > tr {
       display: block;
-      break-inside: avoid;
-      background: #fff;
     }
-    /* Category row: the card's header. */
-    & > tbody > tr:nth-child(odd) {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 14px 16px 10px;
-      border: 1px solid var(--tp-line);
-      border-bottom: 0;
-      border-radius: 12px 12px 0 0;
-      break-after: avoid;
+    /* The category's name: a small label over its links. Its picture, the
+     * same four squares on every one, adds nothing here. */
+    & > tbody > tr:first-child {
+      padding: 4px 8px 2px;
       & td {
         display: block;
         padding: 0;
       }
       & img {
-        display: block;
-        width: 22px;
-        height: auto;
+        display: none;
       }
       & font {
-        font-size: 16px;
-        font-weight: 700;
-        color: var(--tp-ink);
-        letter-spacing: 0.02em;
+        color: #5c6880;
+        font-size: 12px;
+        font-weight: 600;
       }
     }
-    /* Links row: the card's body. */
-    & > tbody > tr:nth-child(even) {
-      margin-bottom: 18px;
-      padding: 0 8px 10px;
-      border: 1px solid var(--tp-line);
-      border-top: 0;
-      border-radius: 0 0 12px 12px;
-      box-shadow: var(--tp-shadow);
+    & > tbody > tr:last-child {
       & > td:first-child {
         display: none;
       }
       & > td.resource {
         display: block;
         padding: 0 !important;
-        border-top: 1px solid var(--tp-line);
       }
     }
   }
   & table.simple {
     display: block;
+    /* The page is in quirks mode, where tables do not inherit it. */
+    font-size: 13.5px;
     width: 100%;
-    margin-top: 6px !important;
+    margin: 0 !important;
     background: transparent !important;
     & > tbody {
       display: block;
     }
     & tr {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 7px 8px;
-      border-radius: 10px;
+      padding: 4px 8px;
+      border-radius: 6px;
       transition: background-color 0.15s var(--tp-ease);
       &:hover {
         background: color-mix(in oklab, var(--tp-blue) 9%, #fff);
@@ -169,33 +210,61 @@
       display: block;
       padding: 0 !important;
     }
-    & td:first-child img {
-      display: block;
-      width: 18px;
-      height: auto;
-      opacity: 0.85;
+    & td:has(> .isct-icon) > img {
+      display: none;
     }
     & a {
-      font-weight: 600;
+      color: var(--tp-ink);
+      font-weight: 500;
+      line-height: 1.35;
       overflow-wrap: anywhere;
+      /* The whole row is the link. */
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+      }
     }
     /* A line break after each link only added an empty line. */
     & td > br {
       display: none;
     }
   }
+  /* What a link opens, in one of six quiet hues by kind: study green,
+   * accounts amber, mail blue, machines and networks teal, library and
+   * research violet, settings slate. */
+  & .isct-icon {
+    --hue: #52627a;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--hue) 12%, #fff);
+    color: var(--hue);
+    & svg {
+      width: 17px;
+      height: 17px;
+    }
+    &[data-hue="green"] { --hue: #2f7d57; }
+    &[data-hue="amber"] { --hue: #a26a12; }
+    &[data-hue="blue"] { --hue: #2f62b5; }
+    &[data-hue="teal"] { --hue: #1a7c86; }
+    &[data-hue="violet"] { --hue: #6b55b0; }
+    &[data-hue="rose"] { --hue: #b34a67; }
+  }
 
   /* ---------- The floating "dynamic menu" ---------- */
   & #DynamicMenu {
-    top: 12px;
-    left: 12px;
-    border: 1px solid var(--tp-line) !important;
-    border-radius: 14px !important;
-    padding: 6px 14px 6px 10px !important;
-    background: rgb(255 255 255 / 0.92) !important;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    box-shadow: var(--tp-shadow);
+    z-index: 10;
+    top: 8px;
+    left: 8px;
+    margin: 0;
+    border: 0 !important;
+    border-radius: 6px !important;
+    padding: 0 !important;
+    background: none !important;
+    box-shadow: none;
     font-size: 13px;
     /* Its own states (inline <style>): .Item-Down turns the arrow when a
      * group is open, .Item-Appear shows the group, li.Explain is a note.
@@ -205,7 +274,8 @@
       align-items: center;
       gap: 6px;
       padding: 4px 8px;
-      border-radius: 8px;
+      min-height: 24px;
+      border-radius: 6px;
       font-weight: 600;
       transition: background-color 0.15s var(--tp-ease);
       &:hover {
@@ -242,17 +312,14 @@
    * double click); the open state is its .Nested.Item-Appear. */
   & #DynamicMenu:has(> li > .Nested.Item-Appear) {
     inset: 0 auto 0 0 !important;
-    width: 300px;
+    width: 280px;
     max-height: none !important;
     overflow-y: auto !important;
-    padding: 14px 10px 24px !important;
+    padding: 8px 8px 24px !important;
     border: 0 !important;
     border-right: 1px solid var(--tp-line) !important;
     border-radius: 0 !important;
-    background: var(--tp-bg) !important;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    box-shadow: none;
+    background: #fff !important;
     white-space: normal;
     animation: tp-fade 0.2s var(--tp-ease) both;
     & > li > .Item {
@@ -269,7 +336,7 @@
       display: flex;
       width: 100%;
       box-sizing: border-box;
-      padding: 6px 10px;
+      padding: 4px 8px;
     }
     /* A link row is its icon and its link on one line. */
     & ul.Nested ul.Nested > li {
@@ -287,12 +354,12 @@
       }
     }
   }
-  & body > center {
+  & body > :is(center, .isct-bar) {
     transition: padding-left 0.25s var(--tp-ease);
   }
   @media (width >= 700px) {
-    & body:has(#DynamicMenu > li > .Nested.Item-Appear) > center {
-      padding-left: calc(300px + clamp(12px, 3vw, 32px));
+    & body:has(#DynamicMenu > li > .Nested.Item-Appear) > :is(center, .isct-bar) {
+      padding-left: 292px;
     }
   }
 

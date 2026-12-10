@@ -1187,7 +1187,7 @@
   "settings.experimental.description": "Features still being tried out. They may change or stop working, and each stays off until you turn it on.",
   "settings.extensions.on": "On",
   "settings.extensions.siteStylesScripts": "Site styles & scripts",
-  "settings.extensions.yourOwnCSSAndJavaScript": "Your own CSS and JavaScript for school sites. They apply the next time a site opens.",
+  "settings.extensions.siteStylesDescription": "Redesigned pages for Kyomu, the LMS, the Science Tokyo and Tokyo Tech portals, TSUBAME and the syllabus. The wand button on a school page turns them on or off too. Your own CSS and JavaScript below are added on top.",
   "settings.files.assignmentWorkspaces": "Assignment folders",
   "settings.files.courseFiles": "Course files",
   "settings.files.deleteEveryWorkspaceUnchangedFor": "Delete every assignment folder unchanged for over a month?",
@@ -1673,5 +1673,8 @@
   "schoolWeb.signIn.retry": "The user name or password was not accepted.",
   "schoolWeb.signIn.user": "User name",
   "schoolWeb.signIn.password": "Password",
-  "schoolWeb.signIn.button": "Sign In"
+  "schoolWeb.signIn.button": "Sign In",
+  "web.turnOnSiteStyles": "Turn on site styles",
+  "web.turnOffSiteStyles": "Turn off site styles",
+  "web.siteStylesCouldNotBeChanged": "Site styles could not be changed."
 }

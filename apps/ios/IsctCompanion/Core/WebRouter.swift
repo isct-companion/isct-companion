@@ -246,6 +246,17 @@ final class WebRouter {
     /// "Cancel, I'll sign in myself" while Core signs `site`'s view in.
     func cancelSignIn(_ site: SchoolSite) { _ = try? session?.cancelSchoolSignIn(site: site) }
 
+    /// The page's styles switch (`SchoolWebPage.styles`): Core turns this
+    /// device's styles for the site's kind of page on or off, the same
+    /// setting as in Settings, and reloads the open pages of that kind.
+    func setStyles(_ site: SchoolSite, on: Bool) {
+        guard let session else { return }
+        Task {
+            do { _ = try await session.setSchoolPageStyles(site: site, on: on).value() }
+            catch { self.error = t("web.siteStylesCouldNotBeChanged") }
+        }
+    }
+
     func back(_ site: SchoolSite) { _ = try? session?.backSchool(site: site) }
     func forward(_ site: SchoolSite) { _ = try? session?.forwardSchool(site: site) }
     func reload(_ site: SchoolSite) { _ = try? session?.reloadSchool(site: site) }

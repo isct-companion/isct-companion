@@ -180,6 +180,65 @@ async fn leaving_kyomu_confirms_once_per_visit() {
     engine.shutdown().await;
 }
 
+// Handed-in work shows as open until its course is read again: the page after
+// an assignment's edit or confirmation page, or a quiz, says it may have
+// changed, once, and a sign-in on the way is not that page.
+#[tokio::test]
+async fn leaving_a_page_that_hands_work_in_tells_its_activity_once() {
+    let (engine, browser, _, _) = engine();
+    let (sender, mut left) = tokio::sync::mpsc::unbounded_channel();
+    engine.on_hand_in_left(Arc::new(move |activity| {
+        let _ = sender.send(activity);
+    }));
+    let lms = "https://lms.s.isct.ac.jp/2025";
+    let url = format!("{lms}/mod/assign/view.php?id=100");
+    engine
+        .open(
+            SchoolSite::ScienceLms,
+            "page",
+            SchoolWebEntry::Go { url: url.clone() },
+        )
+        .await
+        .unwrap();
+    let id = *browser.current.lock().unwrap().keys().next().unwrap();
+    let pages = [
+        (url.clone(), None),
+        (format!("{url}&action=editsubmission"), None),
+        (format!("{url}&action=submit"), None),
+        (format!("{lms}/login/index.php"), None),
+        (format!("{url}&action=view"), Some(100)),
+        (url.clone(), None),
+        (
+            format!("{lms}/mod/quiz/attempt.php?attempt=7&cmid=200"),
+            None,
+        ),
+        (
+            format!("{lms}/mod/quiz/summary.php?attempt=7&cmid=200"),
+            None,
+        ),
+        (
+            format!("{lms}/mod/quiz/review.php?attempt=7&cmid=200"),
+            Some(200),
+        ),
+    ];
+    let expected: Vec<u64> = pages.iter().filter_map(|(_, told)| *told).collect();
+    for (index, (url, _)) in pages.iter().enumerate() {
+        browser.listener().page_loaded(PageLoaded {
+            page: PageId {
+                browser: id,
+                sequence: index as u64 + 1,
+            },
+            cause: None,
+            url: Url::parse(url).unwrap(),
+        });
+    }
+    let mut told = vec![left.recv().await.unwrap(), left.recv().await.unwrap()];
+    told.sort_unstable();
+    assert_eq!(told, expected);
+    engine.shutdown().await;
+    assert!(left.try_recv().is_err());
+}
+
 // Native WebViews have no headless mode; drive their real Core coordinator
 // through page callbacks.
 #[tokio::test(start_paused = true)]
@@ -508,9 +567,12 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
             SchoolPageCustomization {
                 css: "body{color:red}".into(),
                 javascript: "schoolCustomization()".into(),
+                styles: Some(true),
             },
         )
         .unwrap();
+    // The page shows the person's styles switch, for every shell to render.
+    assert_eq!(engine.page(site).styles, Some(true));
     let decide = |raw: &str, main_frame: bool, kind: NavigationKind, gesture: bool| {
         listener.decide_navigation(request(page, raw, main_frame, kind, gesture))
     };
@@ -692,7 +754,11 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
             matches!(
                 &command.command,
                 BrowserAction::Eval(script)
-                    if script.contains(r#"p="science-lms""#) && script.contains("body{color:red}")
+                    if script.contains(r#"p="science-lms""#)
+                        // The app's look first, so the person's can change it.
+                        && script.find("--isct-accent").is_some_and(|look| {
+                            script.find("body{color:red}").is_some_and(|own| look < own)
+                        })
             )
         })
     };
@@ -1107,6 +1173,139 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     recovered(&browser, 4).await;
 }
 
+// TSUBAME's ended session lands on its own sign-in page, not the identity
+// provider's: the app goes through TSUBAME's entry page, which signs in with
+// the account, and comes back to the page the person wanted. It does so once,
+// and not after the person's own sign-out.
+#[tokio::test]
+async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
+    const SITE: SchoolSite = SchoolSite::Tsubame;
+    const GROUP: &str = "https://portal.t4.gsic.titech.ac.jp/ptl/tsubamegroup/1/detail";
+    const TOP: &str = "https://portal.t4.gsic.titech.ac.jp/ptl/top";
+    const SIGNED_OUT: &str = "https://portal.t4.gsic.titech.ac.jp/ptl/;jsessionid=3D4C172B";
+    const GET_ACCESS: &str = "https://portal.nap.gsic.titech.ac.jp/portal.pl";
+    let entry = SITE.start_url();
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+    assert!(sessions.attach_web(Arc::new(AnyWebStore)));
+    sessions.assume_verified(
+        SchoolAuthProfile::TokyoTech,
+        crate::school_session::Snapshot {
+            cookies: vec![WebCookie {
+                url: "https://portal.nap.gsic.titech.ac.jp/".into(),
+                set_cookie: "GASESSION=a; Path=/; Secure".into(),
+            }],
+        },
+    );
+    let browser = Arc::new(FakeBrowser::default());
+    let engine =
+        SchoolBrowserEngine::new(sessions, Arc::new(Events::default()), browser.clone()).unwrap();
+    let opened = |count: usize| {
+        let browser = browser.clone();
+        async move {
+            browser.navigation(count - 1).await;
+            drain().await;
+            let urls: Vec<String> = navigations(&browser).iter().map(Url::to_string).collect();
+            assert_eq!(urls.len(), count, "{urls:?}");
+            urls.last().unwrap().clone()
+        }
+    };
+    engine
+        .open(SITE, "web", SchoolWebEntry::Go { url: GROUP.into() })
+        .await
+        .unwrap();
+    assert_eq!(opened(1).await, GROUP);
+    let id = *browser.current.lock().unwrap().keys().next().unwrap();
+    let listener = browser.listener();
+    let sequence = AtomicU64::new(1);
+    let page = || PageId {
+        browser: id,
+        sequence: sequence.load(Ordering::Relaxed),
+    };
+    let land = |raw: &str| {
+        sequence.fetch_add(1, Ordering::Relaxed);
+        listener.page_loaded(PageLoaded {
+            page: page(),
+            cause: None,
+            url: Url::parse(raw).unwrap(),
+        });
+    };
+
+    // An App link: through the entry, and back to the link's page.
+    land(SIGNED_OUT);
+    assert_eq!(opened(2).await, entry);
+    land(TOP);
+    assert_eq!(opened(3).await, GROUP);
+    land(GROUP);
+    recovered(&browser, 1).await;
+    assert_eq!(engine.page(SITE).access, None);
+
+    // The session ended while browsing, and the identity provider asks too:
+    // the identity is written first, as for any recovery.
+    assert_eq!(
+        listener.decide_navigation(request(page(), TOP, true, NavigationKind::Link, true)),
+        NavigationDecision::Allow
+    );
+    land(SIGNED_OUT);
+    assert_eq!(opened(4).await, TOP);
+    land(SIGNED_OUT);
+    assert_eq!(opened(5).await, entry);
+    land(TOP);
+    assert_eq!(opened(6).await, TOP);
+    land(TOP);
+    recovered(&browser, 2).await;
+
+    // Still signed out after the entry: said once, not tried again.
+    engine
+        .open(SITE, "web", SchoolWebEntry::Go { url: GROUP.into() })
+        .await
+        .unwrap();
+    assert_eq!(opened(7).await, GROUP);
+    land(SIGNED_OUT);
+    assert_eq!(opened(8).await, entry);
+    land(SIGNED_OUT);
+    recovered(&browser, 3).await;
+    assert_eq!(
+        engine.page(SITE).access,
+        Some(SchoolWebAccess::Problem {
+            problem: SchoolWebProblem::StillSignIn
+        })
+    );
+    land(SIGNED_OUT);
+    assert_eq!(opened(8).await, entry);
+
+    // Signing out is the person's: the page it ends on stays.
+    land(TOP);
+    drain().await;
+    assert_eq!(
+        listener.decide_navigation(request(
+            page(),
+            "https://portal.t4.gsic.titech.ac.jp/ptl/logout",
+            true,
+            NavigationKind::FormSubmit,
+            true
+        )),
+        NavigationDecision::Allow
+    );
+    land(SIGNED_OUT);
+    assert_eq!(opened(8).await, entry);
+    assert!(engine.page(SITE).sign_in, "the manual way out stays");
+
+    // The entry asks the identity provider: the identity is written, and the
+    // link's page opened again, as for any page that lands there.
+    engine
+        .open(SITE, "web", SchoolWebEntry::Go { url: GROUP.into() })
+        .await
+        .unwrap();
+    assert_eq!(opened(9).await, GROUP);
+    land(SIGNED_OUT);
+    assert_eq!(opened(10).await, entry);
+    land(GET_ACCESS);
+    assert_eq!(opened(11).await, GROUP);
+    land(GROUP);
+    recovered(&browser, 4).await;
+    assert_eq!(engine.page(SITE).access, None);
+}
+
 const KYOMU_HOME: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx";
 
 /// How many popups the page on screen had, each time that changed.
@@ -1140,6 +1339,11 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
         sequence: 2,
     };
     let picker = "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/picker.aspx";
+    let styles = |on| SchoolPageCustomization {
+        styles: Some(on),
+        ..Default::default()
+    };
+    engine.set_customization(site, styles(true)).unwrap();
     let NewWindowDecision::Popup(popup) = listener.new_window(window(opener, picker)) else {
         panic!("the picker did not get a window");
     };
@@ -1154,6 +1358,14 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
         url: Url::parse(picker).unwrap(),
     });
     url_shown(&events, picker).await;
+    // It takes the site's styles as the view does.
+    let styled = |id| {
+        browser.commands.lock().unwrap().iter().any(|command| {
+            command.browser == id
+                && matches!(&command.command, BrowserAction::Eval(script) if script.contains(r#"p="kyomu""#))
+        })
+    };
+    assert!(styled(popup));
     // A late report of an older page, and the opener's own postback behind
     // the popup, leave the address on the popup.
     for (sequence, path) in [(1, "stale.aspx"), (3, "postback.aspx")] {
@@ -1182,7 +1394,14 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
         panic!("window.open('') did not get a window");
     };
     assert_eq!(popups_open(&events), [0, 1, 2]);
-    assert!(engine.reload(site).unwrap());
+    // Turning the styles off reloads the page in front; setting the same
+    // again does not.
+    let reloads = || navigations(&browser).len();
+    let before = reloads();
+    engine.set_customization(site, styles(true)).unwrap();
+    assert_eq!(reloads(), before);
+    engine.set_customization(site, styles(false)).unwrap();
+    assert_eq!(reloads(), before + 1);
     assert!(browser.commands.lock().unwrap().iter().any(|command| {
         command.browser == nested && matches!(command.command, BrowserAction::Navigate(_))
     }));

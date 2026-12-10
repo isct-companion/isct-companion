@@ -35,7 +35,7 @@ pub struct Preferences {
     pub site_styles: Vec<SiteStyle>,
 }
 
-/// A kind of school page the person can restyle (`school_browser::customization_kind`).
+/// A kind of school page the person can restyle (`StyledSite::of`).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -48,7 +48,18 @@ pub enum StyledSite {
 impl StyledSite {
     pub(crate) const ALL: [Self; 3] = [Self::Portal, Self::Lms, Self::Syllabus];
 
-    fn key(self) -> &'static str {
+    /// Which kind a school site's pages are: the LMS and the syllabus each
+    /// their own, every other school site the portals'.
+    pub fn of(site: crate::lifecycle::SchoolSite) -> Self {
+        use crate::lifecycle::SchoolSite::*;
+        match site {
+            ScienceLms => Self::Lms,
+            Syllabus => Self::Syllabus,
+            _ => Self::Portal,
+        }
+    }
+
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Portal => "portal",
             Self::Lms => "lms",

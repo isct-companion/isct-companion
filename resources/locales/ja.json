@@ -1187,7 +1187,7 @@
   "settings.experimental.description": "試験中の機能です。変更されたり動かなくなったりすることがあり、オンにするまではすべてオフです。",
   "settings.extensions.on": "オン",
   "settings.extensions.siteStylesScripts": "サイトのスタイルとスクリプト",
-  "settings.extensions.yourOwnCSSAndJavaScript": "学校サイトに適用する独自のCSSとJavaScriptです。次にサイトを開いたときに反映されます。",
+  "settings.extensions.siteStylesDescription": "教務Web、LMS、Science Tokyo ポータル、東工大ポータル、TSUBAME、シラバスを見やすいデザインで表示します。学校ページの魔法の杖ボタンでもオン・オフできます。下に書いた独自のCSSとJavaScriptは、その上に追加で適用されます。",
   "settings.files.assignmentWorkspaces": "課題フォルダ",
   "settings.files.courseFiles": "授業ファイル",
   "settings.files.deleteEveryWorkspaceUnchangedFor": "1か月以上変更のない課題フォルダをすべて削除しますか？",
@@ -1673,5 +1673,8 @@
   "schoolWeb.signIn.retry": "ユーザ名またはパスワードが正しくありません。",
   "schoolWeb.signIn.user": "ユーザ名",
   "schoolWeb.signIn.password": "パスワード",
-  "schoolWeb.signIn.button": "ログイン"
+  "schoolWeb.signIn.button": "ログイン",
+  "web.turnOnSiteStyles": "サイトのスタイルをオン",
+  "web.turnOffSiteStyles": "サイトのスタイルをオフ",
+  "web.siteStylesCouldNotBeChanged": "サイトのスタイルを切り替えられませんでした。"
 }

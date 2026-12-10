@@ -540,6 +540,22 @@ impl Session {
             })
         })
     }
+    /// The styles switch a school page shows (`SchoolWebPage::styles`):
+    /// turns this device's styles for `site`'s kind of page on or off and
+    /// reloads the open pages of that kind. Answers the commit like
+    /// `mutate_commit`; the page's new switch arrives as `school-web-page`.
+    pub fn set_school_page_styles(
+        &self,
+        site: SchoolSite,
+        on: bool,
+    ) -> Result<Arc<Operation>, SdkError> {
+        self.blocking(move |i| {
+            let commit = i.core.set_school_page_styles(project_input(site)?, on)?;
+            Ok(OperationResult::Committed {
+                commit: project(commit)?,
+            })
+        })
+    }
     /// The OS is about to suspend the process: Core stops leasing new keys
     /// and ends a sign-in under way.
     pub fn suspend(&self) -> Result<Arc<Operation>, SdkError> {

@@ -3,6 +3,7 @@ mod otp_types;
 pub use otp_types::*;
 mod policy;
 mod port;
+pub(crate) mod presets;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
@@ -100,6 +101,11 @@ pub struct SchoolWebPage {
     /// so a shell offers Open in browser plainly.
     pub outside: bool,
     pub otp: Option<SchoolOtpEnrollment>,
+    /// The site's styles (experimental), the app's own look and the person's
+    /// CSS and script: whether this device applies them, or `None` when
+    /// there are none, so a shell shows the switch only where it does
+    /// something.
+    pub styles: Option<bool>,
 }
 
 /// Whether the app's Back or Forward does something for the page in front.
@@ -155,23 +161,18 @@ pub struct SchoolWebResult {
     pub phase: &'static str,
 }
 
-/// Which of the person's page customizations a school site takes: the LMS
-/// and the syllabus each have their own, every other school site the
-/// portals'.
-pub fn customization_kind(site: crate::lifecycle::SchoolSite) -> &'static str {
-    use crate::lifecycle::SchoolSite::*;
-    match site {
-        ScienceLms => "lms",
-        Syllabus => "syllabus",
-        _ => "portal",
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolPageCustomization {
+    /// The person's own, empty while this device's switch for the site's
+    /// kind is off. The app's look for the page (`presets`) comes first.
     pub css: String,
     pub javascript: String,
+    /// The switch the site's pages show (`SchoolWebPage::styles`): `None`
+    /// when the app has no look for the site and the person wrote no CSS or
+    /// script for its kind.
+    #[serde(default)]
+    pub styles: Option<bool>,
 }
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]

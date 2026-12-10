@@ -1,6 +1,7 @@
 /* Science Tokyo LMS (Moodle 4 + Edwiser RemUI).
  * Scoped to the page Core marks as `data-isct-site="science-lms"`: the LMS
- * tab also passes through the sign-in pages of other hosts. With lms.js.
+ * tab also passes through the sign-in pages of other hosts. Built into
+ * Core (`school_browser::presets`) with lms.js.
  *
  * Written against the theme's inheritance tree, not its pages. Every page
  * uses one layout (body#page-<type>, body.path-<area> for the whole area,
@@ -28,8 +29,8 @@
  *
  * The site keeps its own layout and behaviour; what changes is the visual
  * language, taken from the app's design tokens (design/tokens): flat
- * surfaces with one light shadow, radii 8 (controls) / 12 (cards, rows) /
- * 14 (panels) / 6 (chips), three button kinds (filled primary, tinted
+ * surfaces with a hairline, radii 6 (controls, chips) / 8 (cards, rows,
+ * panels), three button kinds (filled primary, tinted
  * secondary, text), a tinted background for hover and for the selected
  * item, no movement on hover. The site's own blue stays its accent. No text
  * or control may disappear. `!important` only where the page writes inline
@@ -37,13 +38,11 @@
 
 :root[data-isct-site="science-lms"] {
   --isct-brand: #1c3177;
-  --isct-brand-deep: #052753;
   --isct-ink: #1d2433;
   --isct-muted: #5a6578;
   --isct-bg: #f3f5fa;
   --isct-surface: #fff;
   --isct-tint: color-mix(in oklab, var(--isct-brand) 7%, #fff);
-  --isct-tint-strong: color-mix(in oklab, var(--isct-brand) 14%, #fff);
   --isct-line: color-mix(in oklab, var(--isct-brand) 12%, #e6e9f0);
   /* The theme's own primary (buttons, links, the current section) is a
    * brighter blue than the bar; both stay as the site has them. */
@@ -52,16 +51,21 @@
   --isct-accent-soft: color-mix(in oklab, var(--isct-accent) 9%, #fff);
   --isct-soft: var(--isct-accent-soft);
   --isct-surface-2: #f7f8fa;
-  --isct-radius: 12px;
-  --isct-radius-sm: 8px;
-  --isct-radius-panel: 14px;
+  --isct-radius: 8px;
+  --isct-radius-sm: 6px;
   --isct-radius-chip: 6px;
-  --isct-shadow: 0 1px 2px #0000000a, 0 8px 24px #0000000d;
-  --isct-shadow-hover: var(--isct-shadow);
-  --isct-gap: clamp(12px, 2.5vw, 24px);
+  --isct-shadow: 0 1px 2px #0000000a;
+  --isct-shadow-hover: 0 8px 24px #0000001a;
+  --isct-gap: 12px;
+  /* The theme's own bar height, 80px, which its drawers and dialogs follow. */
+  --navbar-height: 56px;
+  /* The left drawers (course index, site menu); the theme's are 372px. */
+  --isct-drawer: 256px;
   --isct-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
-  accent-color: var(--isct-accent);
+  --ui-accent: var(--isct-accent);
+  --ui-ink: var(--isct-ink);
+  --ui-muted: var(--isct-muted);
   scrollbar-gutter: stable;
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
@@ -84,11 +88,15 @@
     text-wrap: balance;
   }
   & #page-header :is(h1, h2) {
-    font-size: clamp(1.25rem, 1rem + 1.2vw, 1.75rem);
+    margin-block: 0;
+    font-size: 1.25rem;
     font-weight: 700;
   }
+  & :is(#region-main, .block) {
+    font-size: 0.875rem;
+  }
   & :is(p, .summarytext, .activity-description, .no-overflow) {
-    line-height: 1.75;
+    line-height: 1.6;
     text-wrap: pretty;
   }
   & a {
@@ -102,10 +110,74 @@
    * of the logo (where the menu button now sits) is blue too. */
   & nav.navbar.fixed-top {
     background: var(--isct-brand) !important;
-    box-shadow: var(--isct-shadow);
+    box-shadow: none;
+    height: var(--navbar-height);
+    & .navbar-brand {
+      height: var(--navbar-height);
+      & :is(.navbar-brand-logo, .logo) {
+        height: 32px;
+      }
+    }
+    & .sub-nav {
+      padding: 10px 16px !important;
+    }
+    /* The bar's right side: search, notices and account on one 36px row. */
+    & #usernavigation {
+      height: 36px;
+      & > * {
+        height: 36px;
+      }
+      & .simplesearchform .input-group {
+        padding: 6px 10px;
+        border-radius: var(--isct-radius-sm);
+      }
+      & .popover-region-toggle {
+        height: 36px;
+        padding: 6px 0;
+      }
+      & .userpicture {
+        width: 32px;
+        height: 32px;
+      }
+    }
+    & .simplesearchform :is(.collapse.show, .collapsing) {
+      height: var(--navbar-height);
+    }
+  }
+  & :is(#page, #page.drawers) {
+    margin-top: var(--navbar-height);
+  }
+  /* The theme sizes these from its 80px bar. */
+  & .drawerheader {
+    height: 48px;
+  }
+  & .drawercontent {
+    height: calc(100% - 48px);
+  }
+  & [data-region="right-hand-drawer"].drawer,
+  & [data-region="drawer"] {
+    top: var(--navbar-height) !important;
+    height: calc(100% - var(--navbar-height)) !important;
+  }
+  & .secondary-navigation .moremenu,
+  & .secondary-navigation .moremenu .nav-link {
+    height: 42px;
+  }
+  & nav.navbar .primary-navigation {
+    & :is(.navigation, .nav-link, .dropdown-toggle) {
+      height: 36px !important;
+    }
+    & .catselector-menu.nav-link {
+      border-radius: var(--isct-radius-sm) !important;
+    }
+    /* The open page's underline sits on the bar's lower edge. */
+    & .nav-link.active::before {
+      top: auto;
+      bottom: -10px;
+    }
   }
   & nav.navbar .primary-navigation .nav-link {
-    border-radius: 999px;
+    border-radius: var(--isct-radius-sm);
     transition: background-color 0.2s var(--isct-ease);
     &:hover {
       background: rgb(255 255 255 / 0.1);
@@ -124,10 +196,10 @@
     margin-top: var(--isct-gap);
   }
   & .section-item {
-    padding: clamp(14px, 2vw, 22px);
+    padding: 12px 14px;
   }
   & .course-section-header .sectionname {
-    font-size: clamp(1.05rem, 0.95rem + 0.5vw, 1.25rem);
+    font-size: 1rem;
     font-weight: 700;
   }
   & .course-section .summarytext {
@@ -140,7 +212,7 @@
   & body:not(.editing) .activity-item {
     border: 1px solid var(--isct-line) !important;
     border-radius: var(--isct-radius) !important;
-    padding: clamp(12px, 1.8vw, 16px) !important;
+    padding: 7px 10px !important;
     background: var(--isct-surface);
     transition: background-color 0.15s var(--isct-ease);
     &:hover {
@@ -149,13 +221,22 @@
   }
   & .activity-list > li + li,
   & ul.section > li + li {
-    margin-top: 10px;
+    margin-top: 6px;
   }
-  & .activityiconcontainer {
-    border-radius: 12px;
+  & .activity-item .activityiconcontainer {
+    width: 32px;
+    height: 32px;
+    padding: 6px;
+    border-radius: var(--isct-radius-sm);
     background: var(--isct-tint);
+    & img {
+      max-width: 20px;
+      max-height: 20px;
+    }
   }
-  & .activityname a {
+  & .activity-item .activityname,
+  & .activity-item .activityname a {
+    font-size: 0.9rem;
     font-weight: 600;
   }
   /* States the theme marks with a grey fill (hidden from students): the
@@ -179,19 +260,19 @@
     border: 1px solid var(--isct-line) !important;
     border-collapse: separate !important;
     border-spacing: 0;
-    border-radius: 12px;
+    border-radius: 8px;
     background: var(--isct-surface);
     /* Corners rounded per cell: overflow on the table could clip content. */
     & > :first-child > tr:first-child > :first-child {
-      border-top-left-radius: 11px;
+      border-top-left-radius: 7px;
     }
     & > :first-child > tr:first-child > :last-child {
-      border-top-right-radius: 11px;
+      border-top-right-radius: 7px;
     }
     & > * > tr > :is(th, td) {
       border: 0 !important;
       border-bottom: 1px solid var(--isct-line) !important;
-      padding: 10px 14px;
+      padding: 6px 10px;
       vertical-align: middle;
     }
     & > :last-child > tr:last-child > :is(th, td) {
@@ -255,11 +336,11 @@
   }
   & .ygtvcontent > div:has(> .fileuploadsubmission) {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 20px;
+    grid-template-columns: 34px minmax(0, 1fr) 20px;
     grid-template-rows: auto auto;
-    column-gap: 12px;
+    column-gap: 10px;
     align-items: center;
-    padding: 10px 12px;
+    padding: 6px 10px;
     border: 1px solid var(--isct-line);
     border-radius: var(--isct-radius);
     background: var(--isct-surface);
@@ -285,12 +366,12 @@
       grid-column: 1;
       grid-row: 1 / span 2;
       box-sizing: border-box;
-      width: 44px !important;
-      height: 44px !important;
+      width: 34px !important;
+      height: 34px !important;
       max-width: none !important;
       max-height: none !important;
       margin: 0 !important;
-      padding: 11px;
+      padding: 8px;
       border-radius: var(--isct-radius-sm);
       background: color-mix(in oklab, #5c7d93 14%, #fff);
     }
@@ -347,9 +428,13 @@
    * Hover deepens; nothing moves. */
   & .btn {
     border-radius: var(--isct-radius-sm);
+    font-size: 0.8125rem;
     font-weight: 600;
     box-shadow: none !important;
     transition: background-color 0.15s var(--isct-ease), color 0.15s var(--isct-ease);
+  }
+  & #region-main .btn:is(.btn-primary, .btn-secondary, .btn-outline-primary, .btn-outline-secondary):not(.btn-icon) {
+    padding: 5px 12px;
   }
   & .btn-primary {
     background: var(--isct-accent) !important;
@@ -388,7 +473,7 @@
     background: var(--isct-surface) !important;
     border: 1px solid var(--isct-line);
     border-radius: var(--isct-radius) !important;
-    padding: 12px 16px;
+    padding: 8px 12px;
   }
   & .path-mod .activity-information .activity-dates {
     border-bottom-color: var(--isct-line) !important;
@@ -399,24 +484,13 @@
     border-color: transparent !important;
     color: var(--isct-accent) !important;
   }
-  & :is(.form-control, .custom-select, select, input[type="text"], input[type="search"], textarea) {
-    border-radius: var(--isct-radius-sm);
-    border-color: var(--isct-line);
-    transition:
-      border-color 0.15s var(--isct-ease),
-      box-shadow 0.15s var(--isct-ease);
-    &:focus {
-      border-color: var(--isct-accent);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--isct-accent) 20%, transparent);
-    }
-  }
   & :focus-visible {
     outline: 2px solid var(--isct-accent);
     outline-offset: 2px;
   }
   & .dropdown-menu {
     border: 1px solid var(--isct-line);
-    border-radius: 12px;
+    border-radius: 8px;
     box-shadow: var(--isct-shadow-hover);
     overflow: hidden;
   }
@@ -455,14 +529,14 @@
    * height grows its row; nothing is cut. */
   & .block_tttimetable {
     container: timetable / inline-size;
-    --tt-row: 4.6rem;
+    --tt-row: 3.1rem;
 
     & .coursecontentcollapse > br {
       display: none;
     }
     & .coursecontentcollapse > h5 {
-      margin-top: 18px;
-      font-size: 0.95rem;
+      margin-top: 10px;
+      font-size: 0.9rem;
       font-weight: 700;
     }
     & form.simplesearchform {
@@ -478,10 +552,10 @@
     & table {
       width: 100% !important;
       min-width: 560px;
-      margin: 12px 0 !important;
+      margin: 6px 0 !important;
       border: 0 !important;
       border-collapse: separate !important;
-      border-spacing: 4px;
+      border-spacing: 3px;
       table-layout: fixed !important;
     }
     & :is(th, td) {
@@ -555,7 +629,7 @@
       border: 0 !important;
       border-radius: 6px;
       text-align: left !important;
-      padding: 7px 8px;
+      padding: 4px 7px;
       transition: filter 0.15s var(--isct-ease);
       &:hover {
         filter: brightness(0.96);
@@ -575,7 +649,7 @@
     & td a :is(font, span) {
       color: color-mix(in srgb, var(--c) 40%, #1d2433) !important;
       font-size: 12.5px !important;
-      line-height: 1.4;
+      line-height: 1.35;
       font-weight: 600;
       word-break: auto-phrase;
     }
@@ -595,8 +669,39 @@
    * .courseindex-item (a hairline box; .pageitem is the page open now).
    * These states stay, in the app's selected style: accent tint and accent
    * text; the current section keeps a short accent bar at its title. */
+  & #theme_remui-drawers-courseindex .drawercontent {
+    padding: 0 8px 16px !important;
+  }
   & #courseindex {
-    padding: 4px 2px;
+    padding: 0;
+    & > div:has(> .course-heading) {
+      margin-bottom: 2px !important;
+      padding-inline: 10px;
+    }
+    & .course-heading {
+      color: var(--isct-muted);
+      font-size: 0.75rem !important;
+    }
+  }
+  & .courseindex {
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    /* A long name goes on to a second line, where it was cut off. */
+    & .courseindex-link {
+      overflow: visible;
+      white-space: normal !important;
+      overflow-wrap: anywhere;
+    }
+    /* The room for a completion mark, only where there is one. */
+    & .completioninfo:not(:has(*)) ~ .courseindex-name,
+    & .edw-section-content-wrapper:not(:has(.completioninfo *)) .courseindex-name {
+      margin-left: 0 !important;
+    }
+    & .courseindex-section-title .edw-icon {
+      width: 18px !important;
+      height: 18px !important;
+      font-size: 18px !important;
+    }
   }
   & .courseindex .courseindex-section {
     border: 0 !important;
@@ -607,7 +712,7 @@
       background: transparent !important;
       border: 0 !important;
       border-radius: var(--isct-radius-sm);
-      padding: 8px 12px !important;
+      padding: 5px 10px !important;
       transition: background-color 0.15s var(--isct-ease);
       &:hover {
         background: var(--isct-surface-2) !important;
@@ -618,8 +723,8 @@
       }
     }
     & .courseindex-sectioncontent {
-      margin: 2px 0 6px 18px;
-      padding: 0 0 0 10px;
+      margin: 1px 0 4px 14px;
+      padding: 0 0 0 6px !important;
       border-left: 1px solid var(--isct-line);
     }
   }
@@ -627,8 +732,8 @@
     content: "";
     position: absolute;
     left: 0;
-    top: 8px;
-    bottom: 8px;
+    top: 6px;
+    bottom: 6px;
     width: 3px;
     border-radius: 2px;
     background: var(--isct-accent);
@@ -636,7 +741,7 @@
   & .courseindex .courseindex-item:not(.courseindex-section-title) {
     border: 0 !important;
     border-radius: var(--isct-radius-sm);
-    padding: 6px 10px !important;
+    padding: 4px 8px !important;
     transition: background-color 0.15s var(--isct-ease);
     &:hover {
       background: var(--isct-surface-2);
@@ -667,8 +772,192 @@
     z-index: 1046 !important;
   }
   & .drawer {
-    top: var(--navbar-height, 80px) !important;
-    height: calc(100vh - var(--navbar-height, 80px)) !important;
+    top: var(--navbar-height) !important;
+    height: calc(100vh - var(--navbar-height)) !important;
+  }
+  /* A left drawer is as wide as a list of names needs, so a narrow pane keeps
+   * the page in sight beside it. A wide window makes room for an open one
+   * instead of covering the page: the same width again. */
+  & .drawer.drawer-left {
+    width: min(var(--isct-drawer), 80vw) !important;
+    max-width: none !important;
+    & .drawerheader {
+      padding: 8px 10px !important;
+      & .drawertoggle .edw-icon {
+        width: 18px;
+        height: 18px;
+        font-size: 18px;
+      }
+    }
+    /* The logo, on a navy block of its own: the bar above is the site's, and
+     * ダッシュボード in the list is where it led. */
+    & .drawerheader .navbar-brand {
+      display: none !important;
+    }
+    & .drawercontent .list-group {
+      padding-inline: 8px;
+      & .list-group-item {
+        padding: 6px 10px;
+        border-radius: var(--isct-radius-sm);
+        color: var(--isct-ink);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        line-height: 1.5;
+        & .edw-icon {
+          width: 18px;
+          height: 18px;
+          font-size: 18px;
+        }
+        & .list-group-item {
+          font-weight: 400;
+        }
+      }
+      & a.list-group-item:hover {
+        background: var(--isct-surface-2);
+      }
+    }
+  }
+  /* The site's links belong in the bar, and the theme folded them into a
+   * drawer below 1024px though they fit from 490px, with the search as its
+   * button and closer gaps. The menu button is then the course's alone, and
+   * goes on a page without a course. Narrower still, on a course's pages, the
+   * links head the course's drawer (lms.js), so there is one menu either way;
+   * the second button, at the page's edge, goes. */
+  @media (490px <= width < 1024px) {
+    &:not([data-isct-course]) nav.navbar.fixed-top {
+      padding-left: 12px !important;
+      & .navbar-toggler-wrapper {
+        display: none;
+      }
+    }
+    & nav.navbar.fixed-top {
+      & .sub-nav {
+        padding-inline: 8px !important;
+      }
+      & .primary-navigation {
+        display: flex !important;
+        & .more-nav {
+          flex-wrap: nowrap;
+          gap: 2px;
+        }
+        & .nav-link {
+          padding-inline: 8px !important;
+          font-size: 13px;
+          white-space: nowrap;
+        }
+      }
+    }
+    & .isct-site-nav {
+      display: none;
+    }
+  }
+  @media (490px <= width < 760px) {
+    & nav.navbar #usernavigation {
+      gap: 10px !important;
+      & .simplesearchform.d-sm-block {
+        display: none !important;
+      }
+      & .d-sm-none {
+        display: block !important;
+      }
+      & .usermenu-wrapper {
+        gap: 8px !important;
+        & > .divider {
+          display: none;
+        }
+      }
+      /* Closed, the notices' panel still widened the page. */
+      & .popover-region.collapsed .popover-region-container {
+        display: none;
+      }
+    }
+  }
+  & .drawercontent > .isct-site-nav {
+    margin-bottom: 10px;
+    padding: 0 0 8px !important;
+    border-bottom: 1px solid var(--isct-line);
+    border-radius: 0;
+  }
+  @media (width >= 1024px) {
+    & .isct-site-nav {
+      display: none;
+    }
+  }
+  @media (width < 1024px) {
+    &[data-isct-course] .drawer-toggler.drawer-left-toggle {
+      display: none !important;
+    }
+  }
+  @media (width >= 1024px) {
+    & #page.drawers.show-drawer-left,
+    & .show-drawer-left + #page-footer,
+    & .show-drawer-left .stickyfooter .sticky-footer-content-wrapper {
+      margin-left: var(--isct-drawer);
+    }
+  }
+  /* Year / Q as a table (lms.js): a year's row, its quarters in columns. */
+  & .category-wrapper[hidden] {
+    display: none !important;
+  }
+  & .catselector-menu + .dropdown-menu:has(.isct-terms) {
+    width: max-content !important;
+    min-width: 0 !important;
+    padding: 6px !important;
+    border: 1px solid var(--isct-line);
+    border-radius: var(--isct-radius);
+    box-shadow: var(--isct-shadow-hover);
+  }
+  & .isct-terms {
+    display: grid;
+    grid-template-columns: minmax(48px, 1fr) repeat(var(--terms), auto);
+    gap: 2px;
+    align-items: center;
+    & > a {
+      padding: 4px 8px;
+      border-radius: var(--isct-radius-sm);
+      color: var(--isct-ink);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      line-height: 1.5;
+      text-align: center;
+      text-decoration: none;
+      font-variant-numeric: tabular-nums;
+      &:hover {
+        background: var(--isct-surface-2);
+        color: var(--isct-accent);
+      }
+      &[aria-current="page"] {
+        background: var(--isct-accent-soft);
+        color: var(--isct-accent);
+        font-weight: 700;
+      }
+    }
+    & > .isct-term-year {
+      grid-column: 1;
+      font-weight: 700;
+      text-align: start;
+    }
+    & > .isct-term-all {
+      grid-column: 1 / -1;
+      color: var(--isct-muted);
+      text-align: start;
+    }
+    /* A category the school hid, which the theme fades. */
+    & > .catvisibility-0 {
+      opacity: 0.6;
+    }
+  }
+  & .drawer [data-isct-open] {
+    pointer-events: none;
+    & :is(.expanded-icon, .collapsed-icon) {
+      display: none !important;
+    }
+    & + .collapse {
+      display: block !important;
+      height: auto !important;
+      padding: 0 2px 6px !important;
+      overflow: visible;
+    }
   }
   & nav.navbar .navbar-toggler-wrapper {
     position: absolute;
@@ -678,9 +967,9 @@
     z-index: 1;
   }
   & nav.navbar .navbar-toggler {
-    width: 40px;
-    height: 40px !important;
-    border-radius: 12px;
+    width: 36px;
+    height: 36px !important;
+    border-radius: 8px;
     transition: background-color 0.15s var(--isct-ease);
     &:hover {
       background: rgb(255 255 255 / 0.12);
@@ -697,8 +986,8 @@
    * a half tab stuck to the edge: a 36px square on the surface, a hairline
    * and the light shadow, so it reads on the grey page; hover tints. */
   & .drawer-toggler .btn {
-    width: 36px !important;
-    height: 36px !important;
+    width: 32px !important;
+    height: 32px !important;
     padding: 0 !important;
     display: grid !important;
     place-items: center;
@@ -718,18 +1007,18 @@
     }
   }
   & .drawer-toggler.drawer-left-toggle {
-    left: 12px !important;
+    left: 6px !important;
   }
   & .drawer-toggler.drawer-right-toggle {
-    right: 12px !important;
+    right: 6px !important;
   }
 
   /* ---------- Widgets · timeline block ---------- */
   & .block_timeline {
     & [data-region="event-list-content"] .list-group-item {
       border: 0;
-      border-radius: 12px;
-      margin-block: 4px;
+      border-radius: 8px;
+      margin-block: 2px;
       transition: background-color 0.2s var(--isct-ease);
       &:hover {
         background: var(--isct-tint);
@@ -740,39 +1029,154 @@
     }
   }
 
+  /* ---------- Master page · the room around the content ---------- */
+  & .main-inner {
+    margin-block: 14px !important;
+  }
+  & .block .block-content-area {
+    padding: 12px 14px !important;
+  }
+  & #page-header {
+    margin-bottom: 10px !important;
+    padding-block: 0 !important;
+  }
+
+  /* An activity's own panel (a submission, a quiz): the theme floats it on a
+   * wide shadow with 32px inside, and its status table in a second frame with
+   * a shadow of its own. One card with a hairline; the table is its rows. */
+  &:has(body.path-mod) #region-main > [role="main"]:not(:empty) {
+    padding: 14px 16px !important;
+    border: 1px solid var(--isct-line);
+    border-radius: var(--isct-radius);
+    box-shadow: none !important;
+    & > .container-fluid {
+      margin-bottom: 12px !important;
+      padding-inline: 0;
+      & > .row {
+        margin: 0;
+      }
+    }
+  }
+  & .generaltable {
+    box-shadow: none !important;
+    /* A table's name for screen readers still took an empty line above it. */
+    & > caption.accesshide {
+      position: absolute !important;
+    }
+  }
+  & .submissionstatustable {
+    margin-bottom: 0 !important;
+    & .submissionsummarytable {
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+    & .generaltable {
+      margin: 0 !important;
+      border: 0 !important;
+    }
+  }
+  & .activity-header :is(.activity-dates, .activity-description) {
+    padding-block: 6px !important;
+    & > .box {
+      padding-block: 0 !important;
+    }
+  }
+
+  /* ---------- Master page · footer ----------
+   * A navy block as tall as the window beside the workspace: the links one
+   * under another, then four empty columns, each with its rule. The links
+   * become one wrapping line on the page; parts with nothing in them are
+   * marked by lms.js. On a wide window the theme moves the links into the
+   * help button's popover, which keeps its own look. */
+  & #page-footer {
+    padding: 0;
+    border-top: 1px solid var(--isct-line);
+    background: none !important;
+    color: var(--isct-muted);
+    & .footer-container {
+      max-width: none;
+      margin: 0 !important;
+      padding: 10px 72px 14px 16px !important;
+      color: inherit;
+    }
+    & [data-isct-empty] {
+      display: none !important;
+    }
+    & .footer-container > .footer-content-popover {
+      flex-flow: row wrap;
+      gap: 2px 16px;
+      max-width: none;
+      margin: 0;
+      font-size: 0.75rem;
+      & :is(.footer-section, .footer-popover-section-links) {
+        flex-flow: row wrap;
+        align-items: center;
+        gap: 2px 16px;
+        padding: 0;
+        border: 0;
+      }
+      & .footer-popover-section-links {
+        gap: 4px;
+      }
+      & :is(a, .icon) {
+        color: var(--isct-muted);
+        font-size: inherit;
+      }
+      & a:hover {
+        color: var(--isct-brand);
+      }
+    }
+    /* The floating buttons (top, menu): 48px of black over the content. */
+    & .floating-buttons-wrapper {
+      margin-bottom: 14px !important;
+      padding-inline: 14px !important;
+      & .btn-floating {
+        width: 36px;
+        min-width: 0;
+        height: 36px;
+        padding: 0 !important;
+        border: 1px solid var(--isct-line) !important;
+        border-radius: var(--isct-radius) !important;
+        background: var(--isct-surface) !important;
+        color: var(--isct-brand) !important;
+        box-shadow: var(--isct-shadow);
+        & .edw-icon {
+          color: inherit !important;
+          font-size: 18px !important;
+        }
+      }
+    }
+  }
+
   /* ---------- Responsive · narrow windows ---------- */
   @media (width < 768px) {
-    & .main-inner {
-      margin-block: 20px !important;
-    }
-    & .block .block-content-area {
-      padding: 14px !important;
-    }
     & #page.drawers .container,
     & #page.drawers #topofscroll {
       padding-inline: 12px;
       margin-inline: 0;
       max-width: none;
     }
-    & #page-header {
-      margin-bottom: 8px;
-    }
-    /* A key-value table (row labels, no header row) stacks label over value
-     * instead of squeezing the label to one character per line. */
+    /* A key-value table (row labels, no header row) gives its labels a
+     * column of their own width, where the table squeezed them to one
+     * character per line. */
     & :is(.generaltable, table.table):not(:has(> thead)) {
       display: block;
       width: 100% !important;
-      & > tbody,
-      & > tbody > tr,
-      & > tbody > tr > :is(th, td) {
+      & > tbody {
         display: block;
-        width: auto !important;
-        height: auto !important;
       }
-      & > tbody > tr > th {
-        border-bottom: 0 !important;
-        padding-bottom: 2px;
-        font-size: 0.8125rem;
+      & > tbody > tr {
+        display: grid;
+        grid-template-columns: 9em minmax(0, 1fr);
+        & > :is(th, td) {
+          display: block;
+          width: auto !important;
+          height: auto !important;
+          padding: 7px 8px !important;
+        }
+        & > th {
+          font-size: 0.8125rem;
+        }
       }
     }
     & .submissionsummarytable {

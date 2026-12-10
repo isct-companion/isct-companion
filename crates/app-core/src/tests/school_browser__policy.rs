@@ -7,12 +7,18 @@ fn sign_in_pages_are_recognized_for_identity_providers_and_services() {
         "https://portal.nap.gsic.titech.ac.jp/GetAccess/Login?Template=userpass_key",
         "https://lms.s.isct.ac.jp/2025/login/index.php",
         "https://lms.s.isct.ac.jp/2025/auth/saml2/login.php",
+        // TSUBAME's own sign-in page, as its ended session lands on it.
+        "https://portal.t4.gsic.titech.ac.jp/ptl/",
+        "https://portal.t4.gsic.titech.ac.jp/ptl/;jsessionid=3D4C172B",
+        "https://portal.t4.gsic.titech.ac.jp/ptl/requestLogin",
     ] {
         assert!(is_login_url(&Url::parse(raw).unwrap()), "{raw}");
     }
     for raw in [
         "https://isct.ex-tic.com/idm/user/portal/",
         "https://lms.s.isct.ac.jp/2025/my/",
+        "https://portal.t4.gsic.titech.ac.jp/ptl/top",
+        "https://portal.t4.gsic.titech.ac.jp/ptl/ga/sso/",
         "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/mod_resource/content/1/a.pdf",
     ] {
         assert!(!is_login_url(&Url::parse(raw).unwrap()), "{raw}");

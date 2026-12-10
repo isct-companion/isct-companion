@@ -200,11 +200,15 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
 
 /// Experimental site styles (slotledger `hwaekz`): the phones set the CSS,
 /// script and switch per kind of page; a school site gets them only while
-/// this device's switch for its kind is on, which it is not by default.
+/// this device's switch for its kind is on, which it is not by default, and
+/// its pages show that switch only when there is something to switch: a look
+/// the app has for the site, or what the person wrote.
 #[test]
 fn site_styles_reach_a_school_page_only_while_switched_on() {
+    use crate::lifecycle::SchoolSite;
     use crate::schedule::Preference;
     use crate::schedule::StyledSite;
+    use crate::school_browser::SchoolPageCustomization;
     let service = service("site-styles");
     let read = |service: &WorkspaceService| {
         crate::schedule::phone_preferences(&service.read_back().unwrap().workspace)
@@ -212,6 +216,14 @@ fn site_styles_reach_a_school_page_only_while_switched_on() {
             .site_styles
     };
     assert!(read(&service).iter().all(|style| !style.on));
+    let customization = |site| service.store.school_page_customization(site).unwrap();
+    let switch = |styles| SchoolPageCustomization {
+        styles,
+        ..Default::default()
+    };
+    // The app has a look for the LMS and none for the library's site.
+    assert_eq!(customization(SchoolSite::ScienceLms), switch(Some(false)));
+    assert_eq!(customization(SchoolSite::Library), switch(None));
     mutate(
         &service,
         WorkspaceIntent::SetPreferences {
@@ -222,8 +234,8 @@ fn site_styles_reach_a_school_page_only_while_switched_on() {
             }],
         },
     );
-    let customization = |site| service.store.school_page_customization(site).unwrap();
-    assert_eq!(customization("lms"), (String::new(), String::new()));
+    // Written but switched off: nothing reaches the page.
+    assert_eq!(customization(SchoolSite::ScienceLms), switch(Some(false)));
     mutate(
         &service,
         WorkspaceIntent::SetPreferences {
@@ -239,13 +251,29 @@ fn site_styles_reach_a_school_page_only_while_switched_on() {
         .unwrap();
     assert!(lms.on && lms.css == "body{zoom:1.1}" && lms.js == "void 0");
     assert_eq!(
-        customization(crate::school_browser::customization_kind(
-            crate::lifecycle::SchoolSite::ScienceLms
-        )),
-        ("body{zoom:1.1}".to_owned(), "void 0".to_owned())
+        customization(SchoolSite::ScienceLms),
+        SchoolPageCustomization {
+            css: "body{zoom:1.1}".into(),
+            javascript: "void 0".into(),
+            styles: Some(true),
+        }
     );
-    // The portals' switch stays off, so they get nothing.
-    assert_eq!(customization("portal"), (String::new(), String::new()));
+    // The portals' switch is another one and stays off. What the person
+    // writes for them gives every site of the kind the switch, also one the
+    // app has no look for.
+    assert_eq!(customization(SchoolSite::Kyomu), switch(Some(false)));
+    assert_eq!(customization(SchoolSite::Library), switch(None));
+    mutate(
+        &service,
+        WorkspaceIntent::SetPreferences {
+            changes: vec![Preference::SiteStyles {
+                site: StyledSite::Portal,
+                css: "body{zoom:1.1}".into(),
+                js: String::new(),
+            }],
+        },
+    );
+    assert_eq!(customization(SchoolSite::Library), switch(Some(false)));
 }
 
 #[test]

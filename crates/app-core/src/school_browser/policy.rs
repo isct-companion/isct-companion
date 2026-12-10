@@ -192,7 +192,7 @@ pub fn browsing_target(
 /// such as the LMS `/login/` and `/auth/` pages. This is the single sign-in
 /// detector shared by the browser engine and the LMS downloaders.
 pub(crate) fn is_login_url(url: &Url) -> bool {
-    is_identity_login(url)
+    is_sign_in_page(url)
         || url.path_segments().is_some_and(|mut segments| {
             segments.any(|segment| segment == "login" || segment == "auth")
         })
@@ -203,6 +203,23 @@ pub(crate) fn is_login_url(url: &Url) -> bool {
 pub(crate) fn is_logout_url(url: &Url) -> bool {
     let path = url.path().to_ascii_lowercase();
     path.contains("logout") || path.contains("signout")
+}
+
+/// A page that asks for a sign-in: the identity provider's, or a site's own
+/// (`is_site_sign_in`).
+pub(crate) fn is_sign_in_page(url: &Url) -> bool {
+    is_identity_login(url) || is_site_sign_in(url)
+}
+
+/// A site's own sign-in page, where its ended session lands instead of the
+/// identity provider's; the site's entry page signs in with the account
+/// (`SchoolSite::start_url`). TSUBAME answers every page with `/ptl/`, its
+/// sign-in by a mailed one-time code (`/ptl/requestLogin`), and writes a new
+/// session into the path (`/ptl/;jsessionid=…`), which it then answers 404.
+pub(crate) fn is_site_sign_in(url: &Url) -> bool {
+    let path = url.path().split(';').next().unwrap_or_default();
+    url.host_str() == Some("portal.t4.gsic.titech.ac.jp")
+        && matches!(path.trim_end_matches('/'), "/ptl" | "/ptl/requestLogin")
 }
 
 /// An identity-provider page where saved credentials can be entered.

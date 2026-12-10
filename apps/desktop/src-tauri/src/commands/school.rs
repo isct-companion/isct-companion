@@ -65,11 +65,26 @@ pub(crate) async fn open_school_site(
 ) -> Result<SchoolWebResult, CommandError> {
     require_local_main(&webview)?;
     // Core says which CSS and script the person allowed for the site.
-    let customization =
-        crate::core_ports::core(tauri::Manager::app_handle(&webview)).school_page_customization(site);
+    let customization = crate::core_ports::core(tauri::Manager::app_handle(&webview))
+        .school_page_customization(site);
     controller
         .open(site, customization, bounds, &surface, entry)
         .await
+}
+
+/// The styles switch a school page shows (`SchoolWebPage::styles`): Core
+/// turns this device's styles for the site's kind of page on or off, the
+/// same setting as in Settings, and reloads the open pages of that kind.
+#[tauri::command]
+pub(crate) async fn set_school_page_styles(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    site: SchoolSite,
+    on: bool,
+) -> Result<app_core::workspace::WorkspaceCommit, CommandError> {
+    require_local_main(&webview)?;
+    let core = crate::core_ports::core(&app);
+    crate::run_data_command(move || core.set_school_page_styles(site, on).map_err(coded)).await
 }
 
 /// The page the person sees of `site`. A surface reads it once its

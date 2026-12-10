@@ -2,7 +2,7 @@ import type { SchoolSite } from "../generated/persistence";
 import type { MessageKey } from "../i18n";
 
 /** The kinds of school page the person can restyle; Core's
- * `customization_kind` says which kind each site is. */
+ * `StyledSite::of` says which kind each site is. */
 export type CustomizationSite = "portal" | "lms" | "syllabus";
 export const official: Record<SchoolSite, { url: string; name: MessageKey }> = {
   "science-portal": {

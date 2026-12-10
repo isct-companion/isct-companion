@@ -9,7 +9,8 @@ import type { Workspace } from "../../lib/model";
 import { SettingsGroup, SettingsHeader } from "../../components/forms";
 
 /** Experimental features (slotledger `hwaekz`), each off until the person
- * turns it on: for now, per-site CSS/JS injected into the school web view. */
+ * turns it on: for now, the app's own look for the school sites (Core's
+ * `school_browser::presets`) with the person's CSS and JS on top. */
 export function ExtensionsSettings({
   data,
   update,
@@ -26,7 +27,7 @@ export function ExtensionsSettings({
       />
       <SettingsGroup
         title="settings.extensions.siteStylesScripts"
-        description={t("settings.extensions.yourOwnCSSAndJavaScript")}
+        description={t("settings.extensions.siteStylesDescription")}
       >
         <div className="extensionList" data-setting="sites">
           {(Object.keys(custom.sites) as CustomizationSite[]).map((site) => {
