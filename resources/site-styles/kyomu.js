@@ -28,6 +28,9 @@ if (home && logo) {
 const root = document.documentElement;
 const trigger = document.querySelector(".divHeader .menu-trigger");
 const phoneMenu = document.getElementById("modal-menu");
+// The phone menu repeats the side menu's links without its class, which the
+// stylesheet and the current-page mark below go by.
+phoneMenu?.querySelector(".modal-body")?.classList.add("sideMenu");
 if (localStorage.getItem("isct-menu") === "closed")
   root.dataset.isctMenu = "closed";
 if (trigger) {

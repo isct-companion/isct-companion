@@ -93,6 +93,26 @@
       --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h4M15.5 8l4 4-4 4M19 12H9.5'/%3E%3C/svg%3E");
     }
   }
+  /* On a phone the banner has no room between the menu and the links, so it
+   * takes a row of its own below them. */
+  @media (width < 600px) {
+    & .isct-bar {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      height: auto;
+      padding: 8px 12px;
+      & a {
+        min-height: 32px;
+        box-sizing: border-box;
+      }
+      & img.banner {
+        order: 1;
+        width: 100%;
+        height: auto;
+        max-height: 48px;
+      }
+    }
+  }
   & body > center {
     display: block;
     max-width: 1100px;
