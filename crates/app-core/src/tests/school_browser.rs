@@ -754,11 +754,10 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
             matches!(
                 &command.command,
                 BrowserAction::Eval(script)
-                    if script.contains(r#"p="science-lms""#)
-                        // The app's look first, so the person's can change it.
-                        && script.find("--isct-accent").is_some_and(|look| {
-                            script.find("body{color:red}").is_some_and(|own| look < own)
-                        })
+                    if script.contains(r#"isctSite="science-lms""#)
+                        // In the place of the app's sheet, not over it.
+                        && script.contains("body{color:red}")
+                        && !script.contains("--isct-brand")
             )
         })
     };
@@ -769,6 +768,33 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
     })
     .await
     .expect("the customization arrives with its site marker");
+
+    // The view moved on to another site's page: that site's styles and
+    // switch count there, not the view's own.
+    let switch = |on| SchoolPageCustomization {
+        styles: Some(on),
+        ..Default::default()
+    };
+    engine
+        .set_customization(SchoolSite::Syllabus, switch(false))
+        .unwrap();
+    let course = "https://syllabus.s.isct.ac.jp/courses?jwc=202602431";
+    listener.page_loaded(PageLoaded {
+        page: PageId {
+            browser: id,
+            sequence: 4,
+        },
+        cause: None,
+        url: Url::parse(course).unwrap(),
+    });
+    url_shown(&events, course).await;
+    assert_eq!(engine.page(site).styles, Some(false));
+    assert_eq!(engine.styled_site(site), SchoolSite::Syllabus);
+    let reloads = navigations(&browser).len();
+    engine
+        .set_customization(SchoolSite::Syllabus, switch(true))
+        .unwrap();
+    assert_eq!(navigations(&browser).len(), reloads + 1);
 
     engine.shutdown().await;
 }
@@ -1477,7 +1503,7 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
     let styled = |id| {
         browser.commands.lock().unwrap().iter().any(|command| {
             command.browser == id
-                && matches!(&command.command, BrowserAction::Eval(script) if script.contains(r#"p="kyomu""#))
+                && matches!(&command.command, BrowserAction::Eval(script) if script.contains(r#"isctSite="kyomu""#))
         })
     };
     assert!(styled(popup));

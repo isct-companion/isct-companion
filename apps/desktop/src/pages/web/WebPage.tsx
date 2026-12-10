@@ -288,7 +288,7 @@ function WebBody({
         .catch(() => setStatus(t("web.zoomCouldNotBeChanged")));
   };
 
-  // The site's styles (experimental), the app's look and the person's own:
+  // The site's styles, the app's look and the person's own:
   // Core sends a switch only when there are some, and reloads the page when
   // it turns.
   const styles = embedded ? (page?.styles ?? null) : null;

@@ -30,15 +30,15 @@ use tokio_util::sync::CancellationToken;
 /// The mobile shells' one web screen, the presenter of every site it opens.
 const WEB_SURFACE: &str = "web";
 
-/// Opens `site` on the web screen with the page customization the person
-/// allowed for it (Core's `school_page_customization`).
-async fn open_customized(
+/// Opens `site` on the web screen with the styles this device applies
+/// (Core's `apply_school_page_styles`).
+async fn open_styled(
     core: &Core,
     site: app_core::lifecycle::SchoolSite,
     entry: app_core::school_browser::SchoolWebEntry,
 ) -> Result<app_core::school_browser::SchoolWebResult, SdkError> {
     let browser = core.school_browser()?;
-    browser.set_customization(site, core.school_page_customization(site))?;
+    core.apply_school_page_styles();
     Ok(browser.open(site, WEB_SURFACE, entry).await?)
 }
 
@@ -491,7 +491,7 @@ impl Session {
         self.start(false, move |i, _| async move {
             let site = project_input(site)?;
             Ok(OperationResult::SchoolWeb {
-                result: project(open_customized(&i.core, site, entry).await?)?,
+                result: project(open_styled(&i.core, site, entry).await?)?,
             })
         })
     }
@@ -503,7 +503,7 @@ impl Session {
             let site = project_input(site)?;
             let entry = app_core::school_browser::SchoolWebEntry::Unsigned;
             Ok(OperationResult::SchoolWeb {
-                result: project(open_customized(&i.core, site, entry).await?)?,
+                result: project(open_styled(&i.core, site, entry).await?)?,
             })
         })
     }
@@ -513,7 +513,7 @@ impl Session {
             let site = app_core::lifecycle::SchoolSite::SciencePortal;
             let entry = app_core::school_browser::SchoolWebEntry::OtpSetup { username };
             Ok(OperationResult::SchoolWeb {
-                result: project(open_customized(&i.core, site, entry).await?)?,
+                result: project(open_styled(&i.core, site, entry).await?)?,
             })
         })
     }

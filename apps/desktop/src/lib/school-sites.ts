@@ -1,9 +1,6 @@
 import type { SchoolSite } from "../generated/persistence";
 import type { MessageKey } from "../i18n";
 
-/** The kinds of school page the person can restyle; Core's
- * `StyledSite::of` says which kind each site is. */
-export type CustomizationSite = "portal" | "lms" | "syllabus";
 export const official: Record<SchoolSite, { url: string; name: MessageKey }> = {
   "science-portal": {
     url: "https://isct.ex-tic.com/idm/user/portal/",
@@ -41,9 +38,4 @@ export const official: Record<SchoolSite, { url: string; name: MessageKey }> = {
     url: "https://www.titech.ac.jp/student/students/life/resources",
     name: "web.site.studyGuide",
   },
-};
-export const customizationNames: Record<CustomizationSite, MessageKey> = {
-  portal: "app.schoolPortals",
-  lms: "web.site.scienceLms",
-  syllabus: "common.syllabus",
 };

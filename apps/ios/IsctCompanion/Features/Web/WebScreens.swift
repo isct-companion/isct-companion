@@ -220,7 +220,7 @@ struct WebTabScreen: View {
 /// nothing (`unknown` stays on), or before Core's page is read.
 private func off(_ step: SchoolWebStep?) -> Bool { (step ?? .no) == .no }
 
-/// The site's styles (experimental), the app's look and the person's own, on
+/// The site's styles, the app's look and the person's own, on
 /// or off: shown only when Core's page has a switch, that is when there are
 /// some. Tinted while on; Core reloads the page when it turns.
 private struct StylesButton: View {

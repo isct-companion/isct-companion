@@ -140,7 +140,7 @@ private fun ResidentWebView(
     )
 }
 
-/** The site's styles (experimental), the app's look and the person's own, on
+/** The site's styles, the app's look and the person's own, on
  * or off, as on iOS: shown only when Core's page has a switch, that is when
  * there are some. Tinted while on; Core reloads the page when it turns. */
 @Composable

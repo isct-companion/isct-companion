@@ -1,7 +1,6 @@
 use super::policy::{
-    automation_target, browsing_url, is_identity_login, is_login_url, is_logout_url,
-    is_sign_in_page, navigation_rule, new_window_rule, reopen_url, restore_record, signed_out_site,
-    DenyReason, Verdict,
+    browsing_url, is_identity_login, is_login_url, is_logout_url, is_sign_in_page, navigation_rule,
+    new_window_rule, reopen_url, restore_record, signed_out_site, DenyReason, Verdict,
 };
 use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
@@ -212,6 +211,21 @@ impl State {
         )
     }
 
+    /// Whose styles the page the person sees of `site` takes: a view passes
+    /// through other sites' pages (a portal opens 教務Web), and its own when
+    /// the page takes none.
+    fn styled_site(&self, site: SchoolSite, inline_popups: bool) -> SchoolSite {
+        self.views
+            .get(&site)
+            .and_then(|view| match view.popups.last().filter(|_| inline_popups) {
+                Some(popup) => popup.url.as_deref(),
+                None => Some(view.url.as_str()),
+            })
+            .and_then(|url| Url::parse(url).ok())
+            .and_then(|url| super::presets::site_of_page(&url))
+            .unwrap_or(site)
+    }
+
     /// The page the person sees of `site`, with the revision left for the
     /// caller to stamp.
     fn page(&self, site: SchoolSite, inline_popups: bool) -> SchoolWebPage {
@@ -231,7 +245,7 @@ impl State {
                 .flatten(),
             styles: self
                 .customizations
-                .get(&site)
+                .get(&self.styled_site(site, inline_popups))
                 .and_then(|customization| customization.styles),
         };
         let Some(view) = self.views.get(&site) else {
@@ -586,9 +600,10 @@ impl SchoolBrowserEngine {
             .with(|state| state.stamp_page(site, self.0.capabilities.inline_popups).0)
     }
 
-    /// What `site`'s pages take from now on. A page already open was styled
-    /// as before, so a change reloads it (`reload`), wherever the person
-    /// made the change; the same customization again leaves it alone.
+    /// What `site`'s pages take from now on, in every view. A page already
+    /// open was styled as before, so a change reloads it (`reload`), wherever
+    /// the person made the change; the same customization again leaves it
+    /// alone.
     pub fn set_customization(
         &self,
         site: SchoolSite,
@@ -599,20 +614,37 @@ impl SchoolBrowserEngine {
                 "School customization exceeds the safe size.".into(),
             ));
         }
-        let changed = self.0.state.with(|state| {
+        let inline = self.0.capabilities.inline_popups;
+        let (changed, showing) = self.0.state.with(|state| {
             let previous = state.customizations.insert(site, customization.clone());
-            previous.is_some_and(|previous| previous != customization)
-                && state
-                    .views
-                    .get(&site)
-                    .is_some_and(|view| view.last_page > 0)
+            let showing: Vec<_> = state
+                .views
+                .iter()
+                .filter(|(view, _)| state.styled_site(**view, inline) == site)
+                .map(|(view, open)| (*view, open.last_page > 0))
+                .collect();
+            (
+                previous.is_some_and(|previous| previous != customization),
+                showing,
+            )
         });
         // The page's styles switch follows at once.
         self.0.publish_page(site);
-        if changed {
-            self.reload(site)?;
+        for (view, loaded) in showing {
+            self.0.publish_page(view);
+            if changed && loaded {
+                self.reload(view)?;
+            }
         }
         Ok(())
+    }
+
+    /// Whose styles switch the page the person sees of `site` shows
+    /// (`SchoolWebPage::styles`).
+    pub(crate) fn styled_site(&self, site: SchoolSite) -> SchoolSite {
+        self.0
+            .state
+            .with(|state| state.styled_site(site, self.0.capabilities.inline_popups))
     }
 
     /// Loads an address the person typed in the frontmost view or popup.
@@ -1036,43 +1068,27 @@ impl Inner {
         self.page_available(event);
     }
 
-    /// The site's styles (`SchoolWebPage::styles`) on a school page that
-    /// loaded in a view or popup: the app's look for the page, then the
-    /// person's CSS and script, which can change it. One kind covers several
-    /// sites (`portal` is six of them), so the page carries the site it
-    /// belongs to and the CSS scopes its rules with
-    /// `[data-isct-site="kyomu"]`.
-    fn style_page(&self, browser: BrowserId, url: &Url, own: SchoolPageCustomization) {
-        // Only school pages; an outside page a view or popup reaches is none
-        // of the person's styles' business.
-        if automation_target(url.as_str()).is_none() {
+    /// The styles of the site a page belongs to (`SchoolWebPage::styles`),
+    /// on a page that loaded in a view or popup of any site. The page carries
+    /// its site, which the CSS scopes its rules with
+    /// (`[data-isct-site="kyomu"]`).
+    fn style_page(&self, browser: BrowserId, url: &Url) {
+        let Some(site) = super::presets::site_of_page(url) else {
             return;
-        }
-        let site = SchoolSite::for_url(url.as_str());
-        // A view passes through sites of another kind, whose switch is
-        // another one.
-        let kind = crate::schedule::StyledSite::of;
-        let look = super::presets::of_page(url)
-            .filter(|_| own.styles == Some(true) && site.map(kind) == Some(kind(browser.site)));
-        let sheets: Vec<&str> = look
-            .map(|look| look.css)
-            .into_iter()
-            .chain(Some(own.css.as_str()))
-            .filter(|css| !css.trim().is_empty())
-            .collect();
-        if !sheets.is_empty() {
-            if let (Ok(sheets), Ok(site)) =
-                (serde_json::to_string(&sheets), serde_json::to_string(&site))
-            {
-                let _ = self.dispatch_eval(browser, format!("(()=>{{const d=document.documentElement,p={site};if(p)d.dataset.isctSite=p;for(const css of {sheets}){{const s=document.createElement('style');s.textContent=css;d.appendChild(s)}}}})()"), false);
-            }
-        }
-        if let Some(look) = look {
-            let _ = self.dispatch_eval(browser, look.script.into(), false);
-        }
-        if !own.javascript.trim().is_empty() {
-            let _ = self.dispatch_eval(browser, own.javascript, false);
-        }
+        };
+        let own = self
+            .state
+            .with(|state| state.customizations.get(&site).cloned())
+            .filter(|own| own.styles == Some(true));
+        let Some((sheets, script)) = own.and_then(|own| super::presets::look(site, &own)) else {
+            return;
+        };
+        let (Ok(sheets), Ok(site)) = (serde_json::to_string(&sheets), serde_json::to_string(&site))
+        else {
+            return;
+        };
+        let _ = self.dispatch_eval(browser, format!("(()=>{{const d=document.documentElement;d.dataset.isctSite={site};for(const css of {sheets}){{const s=document.createElement('style');s.textContent=css;d.appendChild(s)}}}})()"), false);
+        let _ = self.dispatch_eval(browser, script, false);
     }
 
     fn left_hand_in(&self, activity: Option<u64>) {
@@ -1109,20 +1125,12 @@ impl Inner {
             popup.last_page = event.page.sequence;
             popup.url = Some(url);
             popup.failure = None;
-            let left = popup.visit.arrived(&event.url);
-            Some((
-                state
-                    .customizations
-                    .get(&browser.site)
-                    .cloned()
-                    .unwrap_or_default(),
-                left,
-            ))
+            Some(popup.visit.arrived(&event.url))
         });
-        if let Some((customization, left)) = moved {
+        if let Some(left) = moved {
             self.left_hand_in(left);
             self.publish_page(browser.site);
-            self.style_page(browser, &event.url, customization);
+            self.style_page(browser, &event.url);
             if let Some(landing) = Landing::of(browser.site, &event.url) {
                 self.landed(browser, event.cause, landing);
                 if matches!(landing, Landing::SignIn | Landing::SignedOut) {
@@ -1140,7 +1148,7 @@ impl Inner {
         let Some(safe_loaded) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let (customization, guide, restore, foreground, left) = {
+        let (guide, restore, foreground, left) = {
             let mut state = self.state.guard();
             let foreground = state.browsing == Some(event.page.browser.site);
             let Some(view) = state.views.get_mut(&event.page.browser.site) else {
@@ -1173,11 +1181,6 @@ impl Inner {
                 view.problem = None;
             }
             (
-                state
-                    .customizations
-                    .get(&event.page.browser.site)
-                    .cloned()
-                    .unwrap_or_default(),
                 (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
                     .then(|| crate::kyomu_guide::script(&state.guide))
                     .flatten(),
@@ -1215,7 +1218,7 @@ impl Inner {
         if official_loaded.is_none() {
             return;
         }
-        self.style_page(event.page.browser, &event.url, customization);
+        self.style_page(event.page.browser, &event.url);
         let _ = self.inject_submission(event.page.browser, event.url.as_str());
         if let Some(guide) = guide {
             let _ = self.dispatch_eval(event.page.browser, guide, false);

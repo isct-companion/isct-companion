@@ -1,4 +1,7 @@
-import type { SchoolAuthProfile } from "../../generated/persistence";
+import type {
+  Preference,
+  SchoolAuthProfile,
+} from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
 import { notify as appNotify } from "../../components/notifications/notify";
 import { settingsSection } from "../../app/routes";
@@ -28,10 +31,10 @@ import { BackupSettings } from "./BackupSettings";
 import { DataUpdatesSettings } from "./DataUpdatesSettings";
 import { DeveloperSettings, useDeveloperMode } from "./DeveloperSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
-import { ExtensionsSettings } from "./ExtensionsSettings";
 import { FilesSettings } from "./FilesSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { SchoolAccounts } from "./SchoolAccounts";
+import { SiteStylesSettings } from "./SiteStylesSettings";
 import { StudyProfileSettings } from "./StudyProfileSettings";
 import {
   SETTING_ENTRIES,
@@ -194,11 +197,16 @@ function SettingsBody({
       return Promise.reject(error);
     }
   };
-  const customizeSite = (fn: (d: Workspace) => Workspace) => {
-    void performAction("customize-school-site", platform, () =>
-      update(fn),
-    ).catch((error) => appNotify.error(error));
-  };
+  const customizeSite = (change: Preference) =>
+    performAction("customize-school-site", platform, () =>
+      mutate({ kind: "setPreferences", changes: [change] }),
+    ).then(
+      () => true,
+      (error) => {
+        appNotify.error(error);
+        return false;
+      },
+    );
 
   const page =
     current === "general" ? (
@@ -264,7 +272,7 @@ function SettingsBody({
     ) : current === "agent" ? (
       <AgentSettings data={data} update={update} notify={notify} />
     ) : current === "extensions" ? (
-      <ExtensionsSettings data={data} update={customizeSite} />
+      <SiteStylesSettings change={customizeSite} />
     ) : current === "diagnostics" ? (
       <DiagnosticsSettings data={data} notify={notify} />
     ) : null;

@@ -24,8 +24,10 @@ mod reminders;
 mod rooms;
 #[cfg(test)]
 pub(crate) use preferences::preferences as phone_preferences;
+#[cfg(test)]
+pub(crate) use preferences::site_style_source;
 pub use preferences::{
-    NotificationChoices, Preference, Preferences, SiteStyle, StudyProfileView, StyledSite,
+    NotificationChoices, Preference, Preferences, SiteStyle, SiteStyleSource, StudyProfileView,
 };
 pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
@@ -379,11 +381,17 @@ pub enum WorkspaceQuery {
     },
     /// The settings a phone shows, typed.
     Preferences,
+    /// The CSS and script a school site's pages take, for the desktop's
+    /// editor; the phones only switch and reset them.
+    SiteStyleSource {
+        site: SchoolSite,
+    },
     /// The study history the phones' study-profile screen edits.
     StudyProfile,
 }
 
 use crate::announcements::AnnouncementsView;
+use crate::lifecycle::SchoolSite;
 use crate::workspace_changes::WorkspaceChange::{self, *};
 
 /// Dated agendas: courses and everything else placed on a day.
@@ -439,7 +447,10 @@ impl WorkspaceQuery {
 
     fn fixed_reads(&self) -> &'static [WorkspaceChange] {
         match self {
-            Self::Records { .. } | Self::Preferences | Self::StudyProfile => &[Settings],
+            Self::Records { .. }
+            | Self::Preferences
+            | Self::SiteStyleSource { .. }
+            | Self::StudyProfile => &[Settings],
             Self::DisplayColor { .. }
             | Self::EventCheck { .. }
             | Self::CourseCheck { .. }
@@ -703,6 +714,7 @@ pub enum WorkspaceQueryResult {
     ClassGroups(Vec<ClassGroupChoice>),
     Records(#[cfg_attr(feature = "ts", ts(type = "Record<string, unknown>"))] Value),
     Preferences(Preferences),
+    SiteStyleSource(SiteStyleSource),
     StudyProfile(StudyProfileView),
 }
 
@@ -1001,6 +1013,9 @@ pub fn query(
         WorkspaceQuery::Preferences => Ok(WorkspaceQueryResult::Preferences(
             preferences::preferences(workspace)?,
         )),
+        WorkspaceQuery::SiteStyleSource { site } => Ok(WorkspaceQueryResult::SiteStyleSource(
+            preferences::site_style_source(workspace, site)?,
+        )),
         WorkspaceQuery::StudyProfile => Ok(WorkspaceQueryResult::StudyProfile(
             preferences::study_profile(workspace)?,
         )),
@@ -1245,8 +1260,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Preferences::decl(cfg),
         NotificationChoices::decl(cfg),
         Preference::decl(cfg),
-        preferences::StyledSite::decl(cfg),
         preferences::SiteStyle::decl(cfg),
+        preferences::SiteStyleSource::decl(cfg),
         StudyProfileView::decl(cfg),
         reminders::AssignmentLeadOptions::decl(cfg),
         GlanceSnapshot::decl(cfg),

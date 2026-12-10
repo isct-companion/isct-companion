@@ -43,6 +43,9 @@
   margin-bottom: var(--space-7);
 }
 .settingsHeader h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0 0 var(--space-2);
 }
 .settingsHeader p {
@@ -103,15 +106,13 @@
 .moreOptions > summary::-webkit-details-marker {
   display: none;
 }
-.moreOptions > summary::before,
-.siteEditor > summary::before {
+.moreOptions > summary::before {
   content: "›";
   display: inline-block;
   width: 14px;
   transition: transform var(--motion-duration-fast) var(--motion-easing-standard);
 }
-.moreOptions[open] > summary::before,
-.siteEditor[open] > summary::before {
+.moreOptions[open] > summary::before {
   transform: rotate(90deg);
 }
 .settingFlash {

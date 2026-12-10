@@ -684,50 +684,48 @@ impl Core {
         &self.sessions
     }
 
-    /// The CSS and script `site`'s pages take: what the person wrote for its
-    /// kind of page, only while this device's switch for it is on, and the
-    /// switch the pages show. Every shell sets it before it opens a school
-    /// site.
-    pub fn school_page_customization(
-        &self,
-        site: crate::lifecycle::SchoolSite,
-    ) -> crate::school_browser::SchoolPageCustomization {
-        self.store
-            .school_page_customization(site)
-            .unwrap_or_else(|error| {
-                log::warn!("[school-web] page customization is unreadable: {error}");
-                Default::default()
-            })
+    /// Gives the school browser what this device applies to every site's
+    /// pages (`DataService::school_page_customization`), which reloads the
+    /// open ones a change reaches. Every shell calls it before it opens a
+    /// school site: a view passes through other sites' pages.
+    pub fn apply_school_page_styles(&self) {
+        let Ok(browser) = self.school_browser() else {
+            return;
+        };
+        for site in crate::school_browser::presets::SITES {
+            let applied = self
+                .store
+                .school_page_customization(site)
+                .map_err(|error| error.to_string())
+                .and_then(|styles| {
+                    browser
+                        .set_customization(site, styles)
+                        .map_err(|error| error.to_string())
+                });
+            if let Err(error) = applied {
+                log::warn!("[school-web] styles did not reach {site:?}: {error}");
+            }
+        }
     }
 
-    /// The styles switch a school page shows (`SchoolWebPage::styles`):
-    /// turns this device's styles for `site`'s kind of page on or off, the
-    /// same setting as in Settings, then gives every site of that kind its
-    /// new customization, which reloads the ones open: the page in front
-    /// shows the change at once.
+    /// The styles switch the page in front of `site` shows
+    /// (`SchoolWebPage::styles`): turns this device's styles for the site the
+    /// page belongs to on or off, the same setting as in Settings, and the
+    /// page shows the change at once.
     pub fn set_school_page_styles(
         &self,
         site: crate::lifecycle::SchoolSite,
         on: bool,
     ) -> Result<crate::workspace::WorkspaceCommit, crate::data::DataError> {
-        let kind = crate::schedule::StyledSite::of(site);
+        let site = self
+            .school_browser()
+            .map_or(site, |browser| browser.styled_site(site));
         let commit =
             self.workspace
                 .mutate_commit(crate::workspace::WorkspaceIntent::SetPreferences {
-                    changes: vec![crate::schedule::Preference::SiteStylesOn { site: kind, on }],
+                    changes: vec![crate::schedule::Preference::SiteStylesOn { site, on }],
                 })?;
-        let Ok(browser) = self.school_browser() else {
-            return Ok(commit);
-        };
-        for other in crate::lifecycle::SchoolSite::ALL
-            .into_iter()
-            .filter(|other| crate::schedule::StyledSite::of(*other) == kind)
-        {
-            let applied = browser.set_customization(other, self.school_page_customization(other));
-            if let Err(error) = applied {
-                log::warn!("[school-web] styles did not reach {other:?}: {error}");
-            }
-        }
+        self.apply_school_page_styles();
         Ok(commit)
     }
 

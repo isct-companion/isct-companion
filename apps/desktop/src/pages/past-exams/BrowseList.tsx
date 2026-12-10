@@ -281,7 +281,7 @@ export function BrowseList({
           </Accordion.Trigger>
         </h3>
       </Accordion.Header>
-      <Accordion.Content className="examPanelContent">
+      <Accordion.Content className="examPanelContent uiFoldContent">
         <SubjectSets
           state={pages[entry.key]}
           call={call}

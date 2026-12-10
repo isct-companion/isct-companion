@@ -1445,6 +1445,79 @@ describe("Academic calendar profile", () => {
   );
 });
 
+describe("Page redesign", () => {
+  it(
+    "edits the app's own source, keeps a refused edit, and resets to it",
+    async () => {
+      const builtIn = { css: ".card {}\n", js: "boxWideTables();\n" };
+      let own = { css: "", js: "" };
+      let rejectSave = true;
+      const mounted = await mountSettings(paths.settings("extensions"), {
+        capabilities: { schoolWeb: true },
+        queries: {
+          preferences: () => ({
+            siteStyles: [
+              { site: "kyomu", on: false, edited: Boolean(own.css || own.js) },
+            ],
+          }),
+          siteStyleSource: () => ({
+            css: own.css || builtIn.css,
+            js: own.js || builtIn.js,
+          }),
+        },
+        handle: (command) => {
+          if (command === "mutate_workspace" && rejectSave)
+            throw new Error("Cannot save styles");
+          return undefined;
+        },
+        apply: (intent) => {
+          if (intent.kind !== "setPreferences") return;
+          for (const change of intent.changes)
+            if (change.name === "siteStyles")
+              own = {
+                css: change.css === builtIn.css ? "" : change.css,
+                js: change.js === builtIn.js ? "" : change.js,
+              };
+        },
+      });
+      app = mounted;
+      const pane = await wait(() => settingsPane(mounted));
+      const fold = await wait(() => {
+        const trigger = pane.querySelector(".siteEditorTrigger");
+        expect(trigger).not.toBeNull();
+        return trigger;
+      });
+      await click(fold);
+      const css = () => pane.querySelector("textarea")!;
+      await wait(() => expect(css()?.value).toBe(builtIn.css));
+      expect(buttonIn(pane, "Reset").disabled).toBe(true);
+
+      await typeInto(css(), ".card { margin: 0 }");
+      await clickButton(pane, "Save");
+      await flush();
+      expect(css().value).toBe(".card { margin: 0 }");
+      expect(buttonIn(pane, "Save").disabled).toBe(false);
+      // Folding the editors loses no edit either.
+      await click(fold);
+      await click(fold);
+      await wait(() => expect(css()?.value).toBe(".card { margin: 0 }"));
+
+      rejectSave = false;
+      await clickButton(pane, "Save");
+      await wait(() =>
+        expect(own).toEqual({ css: ".card { margin: 0 }", js: "" }),
+      );
+      await wait(() => expect(buttonIn(pane, "Save").disabled).toBe(true));
+      await clickButton(pane, "Reset");
+      await answerDialog("Reset");
+      await wait(() => expect(css().value).toBe(builtIn.css));
+      expect(own).toEqual({ css: "", js: "" });
+      expect(buttonIn(pane, "Reset").disabled).toBe(true);
+    },
+    TIMEOUT,
+  );
+});
+
 describe("Course files", () => {
   it(
     "removes month-old workspaces only after the in-app confirmation",

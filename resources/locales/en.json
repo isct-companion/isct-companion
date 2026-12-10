@@ -1183,11 +1183,13 @@
   "settings.diagnostics.followLatest": "Follow latest",
   "settings.diagnostics.noLogEntriesYet": "No log entries yet",
   "settings.diagnostics.readOnlyLogsFromThis": "Read-only logs from this app session. The latest 2,000 entries are kept.",
-  "settings.experimental.title": "Experimental",
-  "settings.experimental.description": "Features still being tried out. They may change or stop working, and each stays off until you turn it on.",
   "settings.extensions.on": "On",
-  "settings.extensions.siteStylesScripts": "Site styles & scripts",
-  "settings.extensions.siteStylesDescription": "Redesigned pages for Kyomu, the LMS, the Science Tokyo and Tokyo Tech portals, TSUBAME and the syllabus. The wand button on a school page turns them on or off too. Your own CSS and JavaScript below are added on top.",
+  "settings.siteStyles.title": "Page redesign",
+  "settings.siteStyles.all": "All sites",
+  "settings.siteStyles.help": "The wand button on the Web page’s toolbar turns these on and off too.",
+  "settings.siteStyles.own": "A site you change stops getting the app's style updates until you reset it.",
+  "settings.siteStyles.reset": "Reset",
+  "settings.siteStyles.resetAsk": "Remove the CSS and JavaScript you wrote for {{name}} and go back to the built-in look?",
   "settings.files.assignmentWorkspaces": "Assignment folders",
   "settings.files.courseFiles": "Course files",
   "settings.files.deleteEveryWorkspaceUnchangedFor": "Delete every assignment folder unchanged for over a month?",
@@ -1674,7 +1676,7 @@
   "schoolWeb.signIn.user": "User name",
   "schoolWeb.signIn.password": "Password",
   "schoolWeb.signIn.button": "Sign In",
-  "web.turnOnSiteStyles": "Turn on site styles",
-  "web.turnOffSiteStyles": "Turn off site styles",
-  "web.siteStylesCouldNotBeChanged": "Site styles could not be changed."
+  "web.turnOnSiteStyles": "Turn on page redesign",
+  "web.turnOffSiteStyles": "Turn off page redesign",
+  "web.siteStylesCouldNotBeChanged": "The page redesign could not be switched."
 }

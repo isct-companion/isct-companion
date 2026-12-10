@@ -84,7 +84,7 @@ export type SchoolWebPage = {
    * the person's other accounts, so Open in browser is offered plainly. */
   outside: boolean;
   otp: SchoolOtpEnrollment | null;
-  /** The site's styles (experimental), the app's look and the person's own:
+  /** The site's styles, the app's look and the person's own:
    * whether this device applies them, or null when there are none, so the
    * switch shows only where it does something. */
   styles: boolean | null;

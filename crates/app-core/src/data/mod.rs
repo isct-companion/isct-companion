@@ -961,45 +961,34 @@ impl DataStore {
             .and_then(|value| value.pointer(pointer).cloned()))
     }
 
-    /// What `site`'s pages take: the CSS and script the person wrote for its
-    /// kind of page (`portal`, `lms` or `syllabus`), empty unless this
-    /// device's switch for the kind is on (an experimental setting, off by
-    /// default), and that switch, which also turns on the app's own look
-    /// (`school_browser::presets`) and shows only when there is something to
-    /// switch.
+    /// What `site`'s pages take: this device's styles switch for the site,
+    /// off by default, and the CSS and script the person saved in the place
+    /// of the app's, empty while it is off or they kept the app's. A site
+    /// the app has no look for (`school_browser::presets`) has no switch.
     pub fn school_page_customization(
         &self,
         site: crate::lifecycle::SchoolSite,
     ) -> Result<crate::school_browser::SchoolPageCustomization, DataError> {
-        let kind = crate::schedule::StyledSite::of(site).key();
+        let Some(key) = crate::school_browser::presets::settings_key(site) else {
+            return Ok(Default::default());
+        };
         let connection = self.open()?;
-        let allowed = read_setting(&connection, "devicePreferences")?
-            .and_then(|value| value.pointer(&format!("/siteConsents/{kind}")).cloned())
-            .and_then(|value| value.as_bool())
+        let on = read_setting(&connection, "devicePreferences")?
+            .and_then(|value| value.pointer(&format!("/siteConsents/{key}"))?.as_bool())
             == Some(true);
         let text = |field: &str| -> Result<String, DataError> {
-            Ok(read_setting(
-                &connection,
-                &format!("preference.customization.sites.{kind}.{field}"),
-            )?
-            .and_then(|value| value.as_str().map(str::to_owned))
-            .unwrap_or_default())
+            if !on {
+                return Ok(String::new());
+            }
+            let row = format!("preference.customization.sites.{key}.{field}");
+            Ok(read_setting(&connection, &row)?
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default())
         };
-        let (css, javascript) = (text("css")?, text("js")?);
-        let some = crate::school_browser::presets::covers(site)
-            || !css.trim().is_empty()
-            || !javascript.trim().is_empty();
-        Ok(if allowed {
-            crate::school_browser::SchoolPageCustomization {
-                css,
-                javascript,
-                styles: some.then_some(true),
-            }
-        } else {
-            crate::school_browser::SchoolPageCustomization {
-                styles: some.then_some(false),
-                ..Default::default()
-            }
+        Ok(crate::school_browser::SchoolPageCustomization {
+            css: text("css")?,
+            javascript: text("js")?,
+            styles: Some(on),
         })
     }
 

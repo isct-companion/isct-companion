@@ -26,12 +26,14 @@ fn a_built_in_look_reaches_only_the_pages_it_was_written_for() {
         ),
     ] {
         let url = Url::parse(raw).unwrap();
-        let look = of_page(&url).unwrap_or_else(|| panic!("{raw}"));
+        let styled = site_of_page(&url).unwrap_or_else(|| panic!("{raw}"));
         // The marker Core writes on the page is the one the CSS asks for.
-        let marker = serde_json::to_value(SchoolSite::for_url(raw)).unwrap();
-        assert_eq!(marker, site);
+        assert_eq!(serde_json::to_value(styled).unwrap(), site);
+        assert!(SITES.contains(&styled) && settings_key(styled).is_some());
         assert!(
-            look.css
+            of_site(styled)
+                .unwrap()
+                .css
                 .contains(&format!(":root[data-isct-site=\"{site}\"]")),
             "{raw}"
         );
@@ -46,8 +48,6 @@ fn a_built_in_look_reaches_only_the_pages_it_was_written_for() {
         "https://rp.nap.gsic.titech.ac.jp/mailauthid/",
         "https://example.com/",
     ] {
-        assert!(of_page(&Url::parse(raw).unwrap()).is_none(), "{raw}");
+        assert!(site_of_page(&Url::parse(raw).unwrap()).is_none(), "{raw}");
     }
-    assert!(covers(SchoolSite::Tsubame) && covers(SchoolSite::Syllabus));
-    assert!(!covers(SchoolSite::Library));
 }
