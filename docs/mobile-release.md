@@ -118,13 +118,11 @@ writer:
 - Android reads `https://api.isctcomp.app/version/android` (`{version, url}`,
   the url under this repository's release downloads). After the signed APK
   is attached, the Android release workflow attaches `android.json` and
-  writes the same listing to the `APP_VERSIONS` KV namespace (key
-  `android`) through the Cloudflare KV API, so a release whose APK is still
-  building offers nothing. The step needs the repository variable
-  `CLOUDFLARE_ACCOUNT_ID` and the secret `CF_APP_VERSIONS_KV_TOKEN` (a token
-  with Workers KV Storage edit on that namespace's account) and fails when
-  either is missing. The Worker reconciles the listing hourly, so a lost
-  push is recovered without rerunning the release.
+  sends the same listing to the Android release publisher using a short-lived
+  GitHub Actions OIDC token. The publisher accepts the Android release workflow
+  and writes the `android` key of `APP_VERSIONS`. The API Worker also reads
+  the published `android.json` hourly, so a lost push is recovered without
+  rerunning the release.
 - iPhone and iPad read `https://api.isctcomp.app/version/ios`. App Store
   Connect sends version state changes to
   `https://api.isctcomp.app/app-store/webhook`. The API Worker stores the
