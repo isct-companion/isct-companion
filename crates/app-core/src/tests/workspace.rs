@@ -97,11 +97,15 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
     // Each school page's CSS is a preference of its own too.
     mutate(
         &phone,
-        settings_patch(json!({"customization": {"sites": {"kyomu": {"css": "a {}"}}}})),
+        settings_patch(
+            json!({"customization": {"sites": {"kyomu": {"css": {"text": "a {}", "base": ""}}}}}),
+        ),
     );
     mutate(
         &mac,
-        settings_patch(json!({"customization": {"sites": {"lms": {"css": "b {}"}}}})),
+        settings_patch(
+            json!({"customization": {"sites": {"lms": {"css": {"text": "b {}", "base": ""}}}}}),
+        ),
     );
     // Both change the same preference from its default: one change wins on
     // both, retaining its original revision.
@@ -125,8 +129,8 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
         assert_eq!(settings["notifications"]["classes"], false);
         assert_eq!(settings["theme"], "moss");
         let sites = &settings["customization"]["sites"];
-        assert_eq!(sites["kyomu"]["css"], "a {}");
-        assert_eq!(sites["lms"]["css"], "b {}");
+        assert_eq!(sites["kyomu"]["css"]["text"], "a {}");
+        assert_eq!(sites["lms"]["css"]["text"], "b {}");
     }
     let shown = |service: &WorkspaceService| {
         service.read_back().unwrap().workspace["settings"]["customization"]["background"].clone()
@@ -266,8 +270,8 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
 
 /// A school site's pages take its styles only while this device's switch for
 /// the site is on, which it is not by default. What the person saves stands in
-/// the place of the app's, either part on its own; the app's own text, or
-/// none, keeps the app's, so later versions of it still arrive.
+/// the place of the app's, either part on its own, with later versions of the
+/// app's merged in; the app's own text, or none, keeps the app's.
 #[test]
 fn site_styles_reach_a_school_page_only_while_switched_on() {
     use crate::lifecycle::SchoolSite;
@@ -338,6 +342,37 @@ fn site_styles_reach_a_school_page_only_while_switched_on() {
     assert_eq!(listed(lms), Some((true, false)));
     assert_eq!(pages(lms), on);
     assert_eq!(source(lms).css, built_in.css);
+
+    // Written from an earlier version of the app's, it takes what the app
+    // changed since, except where the person had changed the same lines.
+    let (first, rest) = built_in.css.split_once('\n').unwrap();
+    let (rest, last) = rest.trim_end().rsplit_once('\n').unwrap();
+    let written = |first: &str, last: &str| format!("{first}\n{rest}\n{last}\n");
+    let stored = json!({
+        "text": written("/* mine */", "/* earlier */"),
+        "base": written(first, "/* earlier */"),
+    });
+    mutate(
+        &service,
+        settings_patch(json!({"customization": {"sites": {"lms": {"css": stored}}}})),
+    );
+    assert_eq!(source(lms).css, written("/* mine */", last));
+    assert_eq!(pages(lms).css, written("/* mine */", last));
+    assert_eq!(source(lms).kept, 0);
+    let stored = json!({
+        "text": written(first, "/* mine */"),
+        "base": written(first, "/* earlier */"),
+    });
+    mutate(
+        &service,
+        settings_patch(json!({"customization": {"sites": {"lms": {"css": stored}}}})),
+    );
+    assert_eq!(source(lms).css, written(first, "/* mine */"));
+    assert_eq!(source(lms).kept, 1);
+    // Saving it again starts from the app's current version.
+    save(lms, &source(lms).css, built_in.js);
+    assert_eq!(source(lms).kept, 0);
+    save(lms, "", "");
 
     // Each site has its own.
     assert_eq!(listed(SchoolSite::Kyomu), Some((false, false)));

@@ -1008,18 +1008,19 @@ impl DataStore {
         let on = read_setting(&connection, "devicePreferences")?
             .and_then(|value| value.pointer(&format!("/siteConsents/{key}"))?.as_bool())
             == Some(true);
-        let text = |field: &str| -> Result<String, DataError> {
+        let preset = crate::school_browser::presets::of_site(site);
+        let text = |field: &str, preset: &str| -> Result<String, DataError> {
             if !on {
                 return Ok(String::new());
             }
-            let row = format!("preference.customization.sites.{key}.{field}");
+            let row = format!("preference.siteStyle.{key}.{field}");
             Ok(read_setting(&connection, &row)?
-                .and_then(|value| value.as_str().map(str::to_owned))
+                .map(|own| crate::school_browser::presets::updated(&own, preset).text)
                 .unwrap_or_default())
         };
         Ok(crate::school_browser::SchoolPageCustomization {
-            css: text("css")?,
-            javascript: text("js")?,
+            css: text("css", preset.map_or("", |preset| preset.css))?,
+            javascript: text("js", preset.map_or("", |preset| preset.js))?,
             styles: Some(on),
         })
     }

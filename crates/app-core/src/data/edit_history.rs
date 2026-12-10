@@ -18,6 +18,7 @@
 //! left behind (`History::rev`). Its fields then count as written by that
 //! edit, of unknown order (`Edit::unsure`): the newer value wins unasked.
 use super::{cloud_merge, DataError};
+use crate::merge::merge_text;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -433,11 +434,16 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
         let Some(shown) = versions.next() else {
             continue;
         };
+        let (shown, versions) = if is_text(kind, unit) {
+            combined(shown, versions.collect(), &mut history.seen)
+        } else {
+            (shown, versions.collect())
+        };
         if let Some(value) = shown.value {
             units.insert((*unit).clone(), value);
         }
         history.fields.insert((*unit).clone(), shown.edit);
-        let rivals: Vec<Version> = versions.collect();
+        let rivals: Vec<Version> = versions;
         if !rivals.is_empty() {
             history.rivals.insert((*unit).clone(), rivals);
         }
@@ -496,6 +502,69 @@ pub(super) fn merge(kind: &str, a: &Value, b: &Value) -> Value {
     }
     row.insert(HISTORY.into(), json!(history));
     Value::Object(row)
+}
+
+/// A school site's CSS or script (`contracts::SiteText`), whose edits merge
+/// line by line.
+fn is_text(kind: &str, unit: &str) -> bool {
+    unit == "value" && kind.starts_with("preference.siteStyle.")
+}
+
+/// The writer of a merged text: not a device, but the two edits it is made
+/// of, so every device that merges them writes the same one.
+const MERGE: &str = "merge:";
+/// The numbers its two outcomes go by: the one in use, and the one that
+/// takes the older edit where both changed the same lines.
+const IN_USE: u64 = 2;
+const RIVAL: u64 = 1;
+
+/// Merges the texts written unseen of each other. Lines both changed are as
+/// the newest has them, and the text with the older's lines stays beside it as
+/// the rival. They are compared from the app's text they were written from, as
+/// no earlier version of theirs is kept: lines one of them put back to the
+/// app's while the other still had them changed stay changed.
+fn combined(mut shown: Version, others: Vec<Version>, seen: &mut Seen) -> (Version, Vec<Version>) {
+    let mut rivals = Vec::new();
+    for other in others {
+        let settled = other.edit.by.starts_with(MERGE) && other.edit.n == RIVAL;
+        let (Some(newer), Some(older)) = (&shown.value, &other.value) else {
+            rivals.push(other);
+            continue;
+        };
+        let text = |value: &Value, part: &str| text(value, part).to_owned();
+        if settled || text(newer, "text").is_empty() || text(older, "text").is_empty() {
+            rivals.push(other);
+            continue;
+        }
+        // Both from the newer's base, whichever version of the app made it.
+        let base = text(newer, "base");
+        let rebased = merge_text(&text(older, "base"), &text(older, "text"), &base).text;
+        let outcome = |mine: &str, theirs: &str, n: u64, by: &str, at: &str| {
+            let merged = merge_text(&base, mine, theirs);
+            let version = Version {
+                edit: Edit {
+                    by: by.to_owned(),
+                    n,
+                    at: at.to_owned(),
+                    unsure: false,
+                },
+                value: Some(json!({"text": merged.text, "base": base})),
+            };
+            (version, merged.conflicts)
+        };
+        let name = [&shown.edit, &other.edit].map(|edit| format!("{}:{}", edit.by, edit.n));
+        let by = super::content_hash(&json!(name))
+            .map(|hash| format!("{MERGE}{}", &hash[..16]))
+            .unwrap_or_else(|_| format!("{MERGE}{}", name.join("+")));
+        let newer = text(newer, "text");
+        let (merged, conflicts) = outcome(&newer, &rebased, IN_USE, &by, &shown.edit.at);
+        if conflicts > 0 {
+            rivals.push(outcome(&rebased, &newer, RIVAL, &by, &other.edit.at).0);
+        }
+        seen.insert(by, IN_USE);
+        shown = merged;
+    }
+    (shown, rivals)
 }
 
 /// An item one side saw and no longer has was removed there.

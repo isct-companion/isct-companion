@@ -600,14 +600,20 @@ export type SubscriptionRefreshSettings = {
   allowCellular: boolean;
 };
 
-export type SiteCustomization = {
+export type SiteText = {
   /**
    * What the person saved in the place of the app's look for the site
    * (`school_browser::presets`); empty keeps the app's.
    */
-  css: string;
-  js: string;
+  text: string;
+  /**
+   * The app's own it was written from, which tells the person's changes
+   * from a later version of it.
+   */
+  base: string;
 };
+
+export type SiteCustomization = { css: SiteText; js: SiteText };
 
 export type SiteCustomizations = {
   lms: SiteCustomization;
@@ -1939,7 +1945,15 @@ export type SiteStyle = {
   edited: boolean;
 };
 
-export type SiteStyleSource = { css: string; js: string };
+export type SiteStyleSource = {
+  css: string;
+  js: string;
+  /**
+   * Places the app changed since the person saved theirs that they had
+   * changed too, and which stay theirs until they save again.
+   */
+  kept: number;
+};
 
 export type StudyProfileView = {
   admissionYear: number | null;
@@ -3818,28 +3832,64 @@ export const EMPTY_WORKSPACE: Workspace = {
       hooks: [],
       sites: {
         kyomu: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         lms: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         sciencePortal: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         syllabus: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         tokyoPortal: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         tsubame: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
       },
     },

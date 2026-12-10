@@ -999,14 +999,19 @@ fn apply_override(
     // the one the user corrected and does not already agree with the user.
     if view.conflict.is_none() {
         if let Some(base) = change.get("base").and_then(base_schedule) {
+            use crate::merge::{three_way, Changed::Conflict};
             let source = &view.source;
-            let date =
-                filled("date").is_some() && base.date != source.date && source.date != view.date;
+            let clock = |start: &Option<String>, end: &Option<String>| (start.clone(), end.clone());
+            let date = filled("date").is_some()
+                && three_way(&base.date, &view.date, &source.date) == Conflict;
             let time = timed
-                && (&base.start_time, &base.end_time) != (&source.start_time, &source.end_time)
-                && (&source.start_time, &source.end_time) != (&view.start_time, &view.end_time);
-            let room =
-                filled("room").is_some() && base.room != source.room && source.room != view.room;
+                && three_way(
+                    &clock(&base.start_time, &base.end_time),
+                    &clock(&view.start_time, &view.end_time),
+                    &clock(&source.start_time, &source.end_time),
+                ) == Conflict;
+            let room = filled("room").is_some()
+                && three_way(&base.room, &view.room, &source.room) == Conflict;
             if date || time || room {
                 view.conflict = Some(ExamConflict {
                     base,

@@ -259,6 +259,49 @@ fn fields_that_belong_together_change_together() {
     assert!(conflicts(marks, &joined).is_empty());
 }
 
+/// A school site's sheet merges line by line, from the app's text each was
+/// written from, even when one device already has a later one.
+#[test]
+fn site_styles_edited_on_two_devices_merge_by_line() {
+    let kind = "preference.siteStyle.lms.css";
+    let save = |previous: Option<&Value>, at: &str, by: &str, text: &str, base: &str| {
+        let rev = previous.map_or(0, revision) + 1;
+        let mut next = json!({"key":kind,"rev":rev,"updatedBy":by,
+            "updatedAt":format!("2026-01-{at}T00:00:00Z"),"value":{"text":text,"base":base}});
+        record(kind, previous, &mut next);
+        next
+    };
+    let app = "a\nb\nc\nd\ne\n";
+    let later = "a\nb\nc\nd\nnew\ne\n";
+    let phone = save(None, "01", "phone", "a1\nb\nc\nd\ne\n", app);
+    let laptop = save(None, "02", "laptop", "a\nb2\nc\nd\nnew\ne\n", later);
+    let both = merged(kind, &phone, &laptop);
+    // Lines that touch are one place to a line merge, as they are to git.
+    assert_eq!(conflicts(kind, &both).len(), 1);
+    let laptop = save(None, "02", "laptop", "a\nb\nc2\nd\nnew\ne\n", later);
+    let both = merged(kind, &phone, &laptop);
+    assert_eq!(both["value"]["text"], "a1\nb\nc2\nd\nnew\ne\n");
+    assert_eq!(both["value"]["base"], later);
+    assert!(conflicts(kind, &both).is_empty());
+
+    // The same line changed twice: the newer is in use, and either whole
+    // text can be kept.
+    let a = save(Some(&both), "03", "phone", "a3\nb\nc2\nd\nnew\ne\n", later);
+    let b = save(
+        Some(&both),
+        "04",
+        "laptop",
+        "a4\nb\nc2\nd\nnew\ne4\n",
+        later,
+    );
+    let joined = merged(kind, &a, &b);
+    assert_eq!(joined["value"]["text"], "a4\nb\nc2\nd\nnew\ne4\n");
+    let open = conflicts(kind, &joined);
+    assert_eq!(open[0].choices.len(), 2);
+    let other = open[0].choices[1].value.clone().unwrap();
+    assert_eq!(other["text"], "a3\nb\nc2\nd\nnew\ne4\n");
+}
+
 /// Four devices that edit, delete and merge in any order end with the same
 /// record once each has met every other's.
 #[test]
@@ -314,5 +357,42 @@ fn any_order_of_merges_converges() {
             copies.windows(2).all(|pair| pair[0] == pair[1]),
             "{copies:#?}"
         );
+    }
+    // The same for texts, whose merges are edits of their own.
+    let kind = "preference.siteStyle.lms.css";
+    for _ in 0..200 {
+        let mut copies: Vec<Option<Value>> = vec![None; 4];
+        for step in 0..12 {
+            let (i, j) = (next(4) as usize, next(4) as usize);
+            if let (0, Some(mine), Some(theirs)) = (next(3), &copies[i], &copies[j]) {
+                copies[i] = Some(merge(kind, mine, theirs));
+                continue;
+            }
+            let held = copies[i].clone();
+            let text = held
+                .as_ref()
+                .map_or("a\nb\nc\nd\n", |row| text(&row["value"], "text"));
+            let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+            let line = next(lines.len() as u64) as usize;
+            lines[line] = format!("{line}:{step}");
+            let mut row = json!({"key":kind,"rev":held.as_ref().map_or(0, revision) + 1,
+                "updatedBy":format!("device {i}"),
+                "updatedAt":format!("2026-01-{:02}T00:00:00Z", 1 + next(28)),
+                "value":{"text":lines.join("\n") + "\n","base":"a\nb\nc\nd\n"}});
+            record(kind, held.as_ref(), &mut row);
+            copies[i] = Some(row);
+        }
+        let mut copies: Vec<Value> = copies.into_iter().flatten().collect();
+        for _ in 0..3 {
+            let mut cloud = copies[0].clone();
+            for copy in &mut copies {
+                cloud = merge(kind, &cloud, copy);
+                *copy = cloud.clone();
+            }
+        }
+        let last = copies.last().cloned().unwrap();
+        for copy in &copies {
+            assert_eq!(merge(kind, copy, &last), last);
+        }
     }
 }

@@ -3,12 +3,14 @@
 //! layers, and the small DOM additions it needs. They apply while the
 //! device's styles switch for the site is on
 //! (`SchoolPageCustomization::styles`). What the person saved for a site
-//! stands in the place of its sheet or script; the form controls every site
-//! shares stay the app's.
+//! stands in the place of its sheet or script, with later versions of the
+//! app's merged in (`updated`); the form controls every site shares stay the
+//! app's.
 
 use super::policy::is_login_url;
 use super::SchoolPageCustomization;
 use crate::lifecycle::SchoolSite;
+use crate::merge::{merge_text, MergedText};
 use url::Url;
 
 /// The form controls every site shares, before its own sheet and script.
@@ -95,6 +97,26 @@ pub(super) fn site_of_page(url: &Url) -> Option<SchoolSite> {
         }
         _ => None,
     }
+}
+
+/// The person's text for a site's sheet or script (`contracts::SiteText`)
+/// with what the app changed since they wrote it merged in line by line.
+/// `text` is empty when that leaves the app's own; `conflicts` counts the
+/// places both changed, which stay the person's.
+pub(crate) fn updated(own: &serde_json::Value, preset: &str) -> MergedText {
+    let part = |name: &str| own[name].as_str().unwrap_or_default();
+    let mut merged = if part("text").is_empty() {
+        MergedText {
+            text: String::new(),
+            conflicts: 0,
+        }
+    } else {
+        merge_text(part("base"), part("text"), preset)
+    };
+    if merged.text == preset {
+        merged.text.clear();
+    }
+    merged
 }
 
 /// The stylesheets and the script `site`'s pages take: the shared controls,

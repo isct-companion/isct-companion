@@ -87,7 +87,7 @@ fn field_name(table: &str, id: &str, unit: &str) -> Option<&'static str> {
             "preference.campusMapRoomView" => "mapView",
             "preference.customization.background" => "background",
             key if key.starts_with("preference.notifications.") => "notifications",
-            key if key.starts_with("preference.customization.sites.") => "siteStyle",
+            key if key.starts_with("preference.siteStyle.") => "siteStyle",
             _ => return None,
         });
     }
