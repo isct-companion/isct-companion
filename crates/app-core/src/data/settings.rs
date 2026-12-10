@@ -11,6 +11,7 @@ pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
     ("preference.departmentId", "/departmentId"),
     ("preference.campusMapRoomView", "/campusMapRoomView"),
     ("preference.theme", "/theme"),
+    ("preference.syncConflicts", "/syncConflicts"),
     // Each school site's CSS and script is its own field: an edit of one
     // must not replace another device's edit of the next.
     (
@@ -234,6 +235,7 @@ pub(super) fn retire_providers(cloud: &Value) -> Value {
 const PREFERENCE_CHOICES: &[(&str, &[&str])] = &[
     ("/appearance", &["system", "light", "dark"]),
     ("/theme", &["warm", "cool", "paper", "mist", "moss"]),
+    ("/syncConflicts", &["latest", "ask"]),
     ("/density", &["comfortable", "compact"]),
     ("/textSize", &["small", "medium", "large"]),
     ("/locale", &["en", "ja", "zh"]),
@@ -247,13 +249,7 @@ const PREFERENCE_CHOICES: &[(&str, &[&str])] = &[
     ),
     ("/subscriptionRefresh/frequency", &["daily"]),
 ];
-const CLOUD_CHOICES: &[(&str, &[&str])] = &[
-    ("/provider", &["none", "google-drive", "icloud"]),
-    (
-        "/conflict",
-        &["keep-current", "use-latest", "resolve-manually"],
-    ),
-];
+const CLOUD_CHOICES: &[(&str, &[&str])] = &[("/provider", &["none", "google-drive", "icloud"])];
 
 pub(super) fn validate_choices(
     value: &Value,

@@ -593,7 +593,6 @@ export type CloudSettings = {
   provider: "none" | "google-drive" | "icloud";
   clientId: string;
   redirectUri?: string;
-  conflict: "keep-current" | "use-latest" | "resolve-manually";
 };
 
 export type SubscriptionRefreshSettings = {
@@ -654,6 +653,11 @@ export type Settings = {
    * The background theme: neutrals only; absent reads as `warm`.
    */
   theme?: "warm" | "cool" | "paper" | "mist" | "moss";
+  /**
+   * What a field two devices changed unseen of each other does: take the
+   * newer value, or ask which to keep; absent reads as `latest`.
+   */
+  syncConflicts?: "latest" | "ask";
   density: "comfortable" | "compact";
   textSize?: "small" | "medium" | "large";
   automaticAppUpdates?: boolean;
@@ -1866,6 +1870,11 @@ export type Preferences = {
   locale: string;
   contentLanguage: string;
   theme: string;
+  /**
+   * `ask` lists the fields two devices both changed (`SyncConflicts`);
+   * `latest` takes the newer value.
+   */
+  syncConflicts: string;
   mapsApp: string;
   campusMapRoomView: string;
   lmsBilingualFilter: boolean;
@@ -1898,6 +1907,7 @@ export type Preference =
   | { name: "locale"; value: string }
   | { name: "contentLanguage"; value: string }
   | { name: "theme"; value: string }
+  | { name: "syncConflicts"; value: string }
   | { name: "mapsApp"; value: string }
   | { name: "campusMapRoomView"; value: string }
   | { name: "lmsBilingualFilter"; on: boolean }
@@ -1935,6 +1945,44 @@ export type StudyProfileView = {
   admissionYear: number | null;
   studyEnrollments: Array<StudyEnrollment>;
 };
+
+export type SyncConflict = {
+  /**
+   * The record and field, for `WorkspaceIntent::ResolveSyncConflict`.
+   */
+  table: string;
+  id: string;
+  unit: string;
+  /**
+   * What the record is about: a course's, an assignment's or an event's
+   * name. A setting has none.
+   */
+  subject: string | null;
+  /**
+   * Names the field: `syncConflicts.field.{field}`.
+   */
+  field: string;
+  /**
+   * The value in use first.
+   */
+  choices: Array<SyncChoice>;
+};
+
+export type SyncChoice = {
+  edit: string;
+  value: SyncValue;
+  /**
+   * Changed on this device, else on another.
+   */
+  thisDevice: boolean;
+  at: string;
+};
+
+export type SyncValue =
+  | { kind: "text"; text: string }
+  | { kind: "color"; color: string }
+  | { kind: "named"; name: string }
+  | { kind: "unshown" };
 
 export type AssignmentLeadOptions = {
   presets: Array<number>;
@@ -2949,7 +2997,8 @@ export type WorkspaceQuery =
   | { kind: "records"; fields: Array<string> }
   | { kind: "preferences" }
   | { kind: "siteStyleSource"; site: SchoolSite }
-  | { kind: "studyProfile" };
+  | { kind: "studyProfile" }
+  | { kind: "syncConflicts" };
 
 export type WorkspaceQueryResult =
   | { kind: "teachingPeriods"; value: Array<TeachingPeriod> }
@@ -2994,7 +3043,8 @@ export type WorkspaceQueryResult =
   | { kind: "records"; value: Record<string, unknown> }
   | { kind: "preferences"; value: Preferences }
   | { kind: "siteStyleSource"; value: SiteStyleSource }
-  | { kind: "studyProfile"; value: StudyProfileView };
+  | { kind: "studyProfile"; value: StudyProfileView }
+  | { kind: "syncConflicts"; value: Array<SyncConflict> };
 
 export type WorkspaceCommit = {
   /**
@@ -3110,7 +3160,17 @@ export type WorkspaceIntent =
   | { kind: "markRecentSeen"; list: RecentKind; id: string }
   | { kind: "markAllRecentSeen" }
   | { kind: "setClassGroup"; semester: string; group: ClassGroup | null }
-  | { kind: "dismissAnnouncement"; id: string };
+  | { kind: "dismissAnnouncement"; id: string }
+  | {
+      kind: "resolveSyncConflict";
+      table: string;
+      id: string;
+      unit: string;
+      /**
+       * The chosen `SyncChoice.edit`.
+       */
+      edit: string;
+    };
 
 export type EditedRow = { id: string; version: string };
 
@@ -3750,7 +3810,6 @@ export const EMPTY_WORKSPACE: Workspace = {
     appearance: "system",
     cloud: {
       clientId: "",
-      conflict: "resolve-manually",
       provider: "none",
       redirectUri: "http://127.0.0.1:42813/oauth/callback",
     },

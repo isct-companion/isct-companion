@@ -9,6 +9,7 @@ pub(crate) mod course_keys;
 mod course_merge;
 pub(crate) use course_merge::lms_terms;
 mod defaults;
+mod edit_history;
 mod lms_store;
 pub(crate) mod lms_visibility;
 mod overlays;
@@ -17,6 +18,7 @@ mod reset_store;
 mod schedule_overrides;
 mod school_projection;
 mod settings;
+mod sync_conflicts;
 mod views;
 
 #[cfg(feature = "campus-map")]
@@ -30,6 +32,7 @@ use records::*;
 pub(crate) use records::{lms_course_code, offering_course_id, resolve_course_id};
 use settings::*;
 pub(crate) use settings::{apply_form_edit, apply_preferences};
+pub(crate) use sync_conflicts::StoredConflict;
 
 pub(crate) mod cloud_merge;
 mod error;
@@ -266,6 +269,7 @@ fn put_user_record_in_transaction(
         .ok_or_else(|| "record must be an object".to_string())?;
     object.remove("editVersion");
     object.remove("overlayId");
+    object.remove(edit_history::HISTORY);
     if let Some(key) = offering_key {
         let own = object
             .get("id")
@@ -336,14 +340,25 @@ fn put_user_record_in_transaction(
     });
     object.remove("deletedAt");
     normalize_optional_nulls(&mut value);
-    let value = current_shape(table, value)?;
+    let mut value = current_shape(table, value)?;
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
-    if let Some(old) = previous.filter(|old| cloud_merge::same_content(old, &value)) {
-        return Ok(old);
+    if let Some(old) = previous
+        .as_ref()
+        .filter(|old| cloud_merge::same_content(old, &value))
+    {
+        return Ok(old.clone());
     }
+    record_edit(table, previous.as_ref(), &mut value);
     upsert_row(transaction, table, &value, true)?;
     Ok(value)
+}
+
+/// Records which fields an edit changed, for the tables that sync.
+fn record_edit(table: &str, previous: Option<&Value>, next: &mut Value) {
+    if USER_BACKUP_TABLES.contains(&table) {
+        edit_history::record(table, previous, next);
+    }
 }
 
 fn delete_user_record_in_transaction(
@@ -377,8 +392,9 @@ fn delete_user_record_in_transaction(
             "revision conflict: {table}/{id} expected {expected}, actual {revision}"
         )));
     }
-    let mut value: Value = serde_json::from_str(&raw)
+    let previous: Value = serde_json::from_str(&raw)
         .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))?;
+    let mut value = previous.clone();
     let timestamp = now();
     let object = value
         .as_object_mut()
@@ -390,6 +406,7 @@ fn delete_user_record_in_transaction(
         read_setting(transaction, "deviceId")?.unwrap_or_else(|| Value::String(actor.to_string())),
     );
     object.insert("deletedAt".into(), Value::String(timestamp));
+    record_edit(table, Some(&previous), &mut value);
     upsert_row(transaction, table, &value, true)?;
     Ok(Some(value))
 }
@@ -498,8 +515,23 @@ impl WorkspaceWrite<'_, '_> {
         save_setting(self.transaction, key, value, &actor).map(|_| ())
     }
 
+    /// Settles one conflict another device's edits left (`sync_conflicts`).
+    pub(crate) fn settle_conflict(
+        &self,
+        table: &str,
+        id: &str,
+        unit: &str,
+        edit: &str,
+    ) -> Result<(), DataError> {
+        sync_conflicts::settle(self.transaction, table, id, unit, edit)
+    }
+
     pub(crate) fn save_settings(&self, settings: &Value) -> Result<(), DataError> {
         validate_settings(settings)?;
+        let asks = read_setting(self.transaction, "preference.syncConflicts")?;
+        if settings["syncConflicts"] == "ask" && asks != Some("ask".into()) {
+            sync_conflicts::settle_all(self.transaction)?;
+        }
         let (synced, device, cloud) = settings_parts(settings);
         // Only a preference that changed gets a new revision: an unchanged
         // one must not outrank another device's edit of it in a merge.
@@ -599,7 +631,7 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
             "logs",
         ] {
             if let Some(value) = workspace.get(key) {
-                save_setting(transaction, key, value, device_id)?;
+                seed_setting(transaction, key, value, device_id)?;
             }
         }
         // Synced preferences start as the defaults, with no record.

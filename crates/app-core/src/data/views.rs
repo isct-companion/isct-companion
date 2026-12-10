@@ -311,6 +311,11 @@ impl DataStore {
                 } else {
                     Vec::new()
                 },
+                sync_conflicts: if fields.contains("syncConflicts") {
+                    sync_conflicts::read(connection)?
+                } else {
+                    Vec::new()
+                },
                 announcements: if fields.contains("announcements") {
                     crate::announcements::stored(connection)?
                 } else {

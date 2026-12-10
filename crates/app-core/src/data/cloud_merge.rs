@@ -1,5 +1,6 @@
-//! Pure, platform-independent last-writer-wins merge for user-owned records.
-use super::DataError;
+//! Pure, platform-independent merge of user-owned records: record by record,
+//! and field by field within one (`edit_history`).
+use super::{edit_history, DataError};
 use serde_json::Value;
 use std::{cmp::Ordering, collections::BTreeMap};
 
@@ -20,6 +21,8 @@ fn canonical_payload(row: &Value) -> String {
     sorted.to_string()
 }
 
+/// Which of two whole records is later, for those whose edits nothing tells
+/// apart (`edit_history::merge`) and for aliases of one target.
 pub(crate) fn compare(a: &Value, b: &Value) -> Ordering {
     // Revisions advance from the imported record, so a subsequent edit still
     // wins if the device clock moved backwards. Concurrent equal revisions
@@ -70,16 +73,18 @@ fn rows(a: &Value, b: &Value, table: &str) -> Value {
         .iter()
         .chain(document_rows(b, table))
     {
-        keep_latest(&mut records, row, "id");
+        join(&mut records, table, row, "id");
     }
     Value::Array(records.into_values().collect())
 }
 
-fn keep_latest(records: &mut BTreeMap<String, Value>, row: &Value, key: &str) {
+fn join(records: &mut BTreeMap<String, Value>, kind: &str, row: &Value, key: &str) {
     let Some(id) = row[key].as_str() else { return };
-    if records.get(id).is_none_or(|old| compare(row, old).is_gt()) {
-        records.insert(id.into(), row.clone());
-    }
+    let joined = match records.get(id) {
+        Some(held) => edit_history::merge(kind, held, row),
+        None => row.clone(),
+    };
+    records.insert(id.into(), joined);
 }
 
 /// Normalize old preference bundles before comparing the same individual
@@ -87,11 +92,15 @@ fn keep_latest(records: &mut BTreeMap<String, Value>, row: &Value, key: &str) {
 pub(super) fn backup_settings<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Vec<Value> {
     let mut records = BTreeMap::new();
     for row in rows {
-        if row["key"].as_str().is_some_and(super::is_backup_setting) {
-            keep_latest(&mut records, row, "key");
+        if let Some(key) = row["key"]
+            .as_str()
+            .filter(|key| super::is_backup_setting(key))
+        {
+            join(&mut records, key, row, "key");
         }
         for setting in super::settings::legacy_preference_rows(row) {
-            keep_latest(&mut records, &setting, "key");
+            let key = setting["key"].as_str().unwrap_or_default();
+            join(&mut records, key, &setting, "key");
         }
     }
     records.into_values().collect()

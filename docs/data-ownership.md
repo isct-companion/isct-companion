@@ -27,6 +27,32 @@ read the user tables only. Because a damaged file would take the user tables
 with the caches, daily maintenance keeps the copy above, in the format Settings
 imports.
 
+## Merging personal records
+
+Cloud copies, imports and restores merge record by record, and field by field
+within a record (`approach/cloud-record-merge`). `data/edit_history.rs` keeps in
+each record's `history` which edit last wrote each field and how many edits of
+each device the copy has seen. Two copies then tell without a common ancestor
+what is new in either:
+
+- A field changed on one side only merges. Fields that only mean something
+  together (a start and an end time) count as one; `lessonLog`, `extraClasses`
+  and `terms` merge item by item.
+- A field both sides changed unseen of each other, or a record one side deleted
+  and the other edited, is a conflict. The newer value is in use and the other
+  stays in `history.rivals`. With the synced preference `syncConflicts` at
+  `latest` (the default) nobody is asked; at `ask` the `SyncConflicts` query
+  lists them, and `ResolveSyncConflict`, or any edit of the field, settles one on
+  every device.
+- A record an earlier version wrote carries no history, or one whose `rev` is
+  behind the record's. Its fields count as written by that edit, and the newer
+  value wins unasked. The document format is unchanged, so earlier versions keep
+  syncing and compare whole records.
+
+Every writer of a synced table records its edit (`edit_history::record`); a
+setting keeps its history in the settings row `history:<key>`, which never
+leaves the device by itself. Views read rows without it.
+
 ## Reset
 
 Settings offers two resets, both decided in Core (`crates/app-core/src/reset.rs`,

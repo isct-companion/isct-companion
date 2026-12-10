@@ -128,8 +128,7 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
             "cloud": {
                 "provider": "none",
                 "clientId": "",
-                "redirectUri": "http://127.0.0.1:42813/oauth/callback",
-                "conflict": "resolve-manually"
+                "redirectUri": "http://127.0.0.1:42813/oauth/callback"
             },
             "customization": {
                 "background": "",

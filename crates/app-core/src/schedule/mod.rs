@@ -43,9 +43,11 @@ pub(crate) use lesson_plan::{
 pub use lesson_plan::{
     ClassDayDraft, ClassDayEdit, ClassLesson, ClassStatus, DayMark, LessonAnchor, LessonSource,
 };
+pub use sync_conflicts::{SyncChoice, SyncConflict, SyncValue};
 mod requests;
 mod school;
 mod search;
+mod sync_conflicts;
 mod tasks;
 mod today;
 mod today_agenda;
@@ -388,6 +390,9 @@ pub enum WorkspaceQuery {
     },
     /// The study history the phones' study-profile screen edits.
     StudyProfile,
+    /// The fields two devices both changed, for the person to decide; none
+    /// unless they chose to be asked.
+    SyncConflicts,
 }
 
 use crate::announcements::AnnouncementsView;
@@ -507,6 +512,15 @@ impl WorkspaceQuery {
             ],
             Self::DeadlineDisplay { .. } => &[],
             Self::Announcements => &[Announcements, Settings],
+            Self::SyncConflicts => &[
+                Courses,
+                Calendar,
+                Assignments,
+                Plans,
+                Events,
+                Subscriptions,
+                Settings,
+            ],
             Self::AssignmentDetail { .. } => &[
                 Courses,
                 Registrations,
@@ -576,7 +590,13 @@ pub(crate) fn loaded_fields(
                     .iter()
                     .filter_map(|field| crate::workspace_changes::loadable(field)),
             ),
-            query => loaded.extend(crate::workspace_changes::loaded_fields(query.reads())),
+            query => {
+                loaded.extend(crate::workspace_changes::loaded_fields(query.reads()));
+                // Read into `SchoolReads`, from every table that syncs.
+                if matches!(query, WorkspaceQuery::SyncConflicts) {
+                    loaded.insert("syncConflicts");
+                }
+            }
         }
     }
     loaded
@@ -716,6 +736,7 @@ pub enum WorkspaceQueryResult {
     Preferences(Preferences),
     SiteStyleSource(SiteStyleSource),
     StudyProfile(StudyProfileView),
+    SyncConflicts(Vec<SyncConflict>),
 }
 
 impl WorkspaceQueryResult {
@@ -1016,6 +1037,9 @@ pub fn query(
         WorkspaceQuery::SiteStyleSource { site } => Ok(WorkspaceQueryResult::SiteStyleSource(
             preferences::site_style_source(workspace, site)?,
         )),
+        WorkspaceQuery::SyncConflicts => Ok(WorkspaceQueryResult::SyncConflicts(
+            sync_conflicts::sync_conflicts(workspace, &school.sync_conflicts),
+        )),
         WorkspaceQuery::StudyProfile => Ok(WorkspaceQueryResult::StudyProfile(
             preferences::study_profile(workspace)?,
         )),
@@ -1263,6 +1287,9 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         preferences::SiteStyle::decl(cfg),
         preferences::SiteStyleSource::decl(cfg),
         StudyProfileView::decl(cfg),
+        SyncConflict::decl(cfg),
+        SyncChoice::decl(cfg),
+        SyncValue::decl(cfg),
         reminders::AssignmentLeadOptions::decl(cfg),
         GlanceSnapshot::decl(cfg),
         AgendaRequestOptions::decl(cfg),

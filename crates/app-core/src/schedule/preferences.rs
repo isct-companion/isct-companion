@@ -23,6 +23,9 @@ pub struct Preferences {
     pub locale: String,
     pub content_language: String,
     pub theme: String,
+    /// `ask` lists the fields two devices both changed (`SyncConflicts`);
+    /// `latest` takes the newer value.
+    pub sync_conflicts: String,
     pub maps_app: String,
     pub campus_map_room_view: String,
     pub lms_bilingual_filter: bool,
@@ -91,6 +94,9 @@ pub enum Preference {
         value: String,
     },
     Theme {
+        value: String,
+    },
+    SyncConflicts {
         value: String,
     },
     MapsApp {
@@ -167,6 +173,7 @@ impl Preference {
             Self::Locale { value } => json!({ "locale": value }),
             Self::ContentLanguage { value } => json!({ "contentLanguage": value }),
             Self::Theme { value } => json!({ "theme": value }),
+            Self::SyncConflicts { value } => json!({ "syncConflicts": value }),
             Self::MapsApp { value } => json!({ "mapsApp": value }),
             Self::CampusMapRoomView { value } => json!({ "campusMapRoomView": value }),
             Self::LmsBilingualFilter { on } => json!({ "lmsBilingualFilter": on }),
@@ -245,6 +252,7 @@ pub(crate) fn preferences(workspace: &Value) -> Result<Preferences, ScheduleErro
         locale: text("locale", "en"),
         content_language: text("contentLanguage", "auto"),
         theme: text("theme", "warm"),
+        sync_conflicts: text("syncConflicts", "latest"),
         maps_app: text("mapsApp", "apple"),
         campus_map_room_view: text("campusMapRoomView", "flat"),
         lms_bilingual_filter: settings["lmsBilingualFilter"].as_bool() == Some(true),

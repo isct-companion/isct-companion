@@ -142,7 +142,73 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
             .as_u64()
             .unwrap()
     };
-    assert_eq!([background(&phone), background(&mac)], [1, 1]);
+    let merged = background(&phone);
+    assert_eq!(background(&mac), merged);
+
+    // Neither device is asked about it until the person chooses to be, and
+    // then only about what is changed on both from there on.
+    let open = |service: &WorkspaceService| {
+        let reads = service
+            .store
+            .view(&crate::schedule::loaded_fields(&[
+                crate::schedule::WorkspaceQuery::SyncConflicts,
+            ]))
+            .unwrap();
+        match crate::schedule::query(
+            &reads.0,
+            &reads.1,
+            crate::schedule::WorkspaceQuery::SyncConflicts,
+        )
+        .unwrap()
+        {
+            crate::schedule::WorkspaceQueryResult::SyncConflicts(open) => open,
+            other => panic!("{other:?}"),
+        }
+    };
+    let exchange = || {
+        let sent = [&phone, &mac].map(|service| backup(service).snapshot().unwrap());
+        backup(&phone).apply(&sent[1], synced).unwrap();
+        backup(&mac).apply(&sent[0], synced).unwrap();
+        let sent = [&phone, &mac].map(|service| backup(service).snapshot().unwrap());
+        assert_eq!(sent[0]["tables"], sent[1]["tables"]);
+    };
+    assert!(open(&phone).is_empty());
+    mutate(&phone, settings_patch(json!({"syncConflicts": "ask"})));
+    exchange();
+    assert!(open(&phone).is_empty() && open(&mac).is_empty());
+    mutate(&phone, settings_patch(json!({"theme": "paper"})));
+    mutate(&mac, settings_patch(json!({"theme": "mist"})));
+    exchange();
+    let asked = open(&mac);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].field, "theme");
+    assert_eq!(asked[0].choices.len(), 2);
+    let paper = asked[0]
+        .choices
+        .iter()
+        .find(|choice| {
+            choice.value
+                == crate::schedule::SyncValue::Named {
+                    name: "paper".into(),
+                }
+        })
+        .unwrap();
+    assert!(!paper.this_device);
+    let answer = WorkspaceIntent::ResolveSyncConflict {
+        table: asked[0].table.clone(),
+        id: asked[0].id.clone(),
+        unit: asked[0].unit.clone(),
+        edit: paper.edit.clone(),
+    };
+    mutate(&mac, answer.clone());
+    exchange();
+    for service in [&phone, &mac] {
+        assert!(open(service).is_empty());
+        let settings = &service.read_back().unwrap().workspace["settings"];
+        assert_eq!(settings["theme"], "paper");
+    }
+    // The answer given elsewhere meanwhile is not given twice.
+    assert!(matches!(phone.apply(answer), Err(DataError::Conflict(_))));
 }
 
 #[test]

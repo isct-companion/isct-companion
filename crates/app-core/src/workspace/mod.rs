@@ -318,6 +318,15 @@ pub enum WorkspaceIntent {
     DismissAnnouncement {
         id: String,
     },
+    /// Keeps one value of a field two devices changed (`SyncConflict`), for
+    /// every device.
+    ResolveSyncConflict {
+        table: String,
+        id: String,
+        unit: String,
+        /// The chosen `SyncChoice.edit`.
+        edit: String,
+    },
 }
 
 /// The row a form edits, as the form was opened on it. The save is refused
@@ -397,6 +406,7 @@ impl WorkspaceIntent {
             | Self::UndoCatalogCourses { .. }
             | Self::MarkTimetableReviewed
             | Self::DismissAnnouncement { .. }
+            | Self::ResolveSyncConflict { .. }
             | Self::SetClassGroup { .. } => &[],
             Self::EditAcademicProfile { .. } => &[],
             Self::SaveCalendarException { .. }
@@ -896,6 +906,12 @@ fn apply_intent(
             )
         }
         WorkspaceIntent::DismissAnnouncement { id } => write.dismiss_announcement(&id),
+        WorkspaceIntent::ResolveSyncConflict {
+            table,
+            id,
+            unit,
+            edit,
+        } => write.settle_conflict(&table, &id, &unit, &edit),
         WorkspaceIntent::MarkAllRecentSeen => {
             let now = crate::clock::now().fixed_offset();
             save_recent_seen(write, current, crate::schedule::unseen_recent(current, now))

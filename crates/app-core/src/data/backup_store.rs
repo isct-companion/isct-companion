@@ -92,6 +92,7 @@ impl DataStore {
                         &mut stored,
                         revision(incoming).max(current.map_or(0, revision)),
                     );
+                    edit_history::record(table, current, &mut stored);
                     upsert_row(transaction, table, &stored, true)?;
                 }
                 for current in &local {
@@ -103,6 +104,7 @@ impl DataStore {
                     let mut stored = current.clone();
                     stamp(&mut stored, revision(current));
                     stored["deletedAt"] = Value::String(timestamp.clone());
+                    edit_history::record(table, Some(current), &mut stored);
                     upsert_row(transaction, table, &stored, true)?;
                 }
                 if matches!(
@@ -131,17 +133,19 @@ impl DataStore {
                 }
                 let mut row = json!({"key": key, "value": default, "source": "user"});
                 stamp(&mut row, revision(current));
+                edit_history::record(key, Some(current), &mut row);
                 import_setting(transaction, &row)?;
             }
             // Any other setting the old copy lacks keeps its current value.
             for mut incoming in kept {
-                let key = string_field(&incoming, "key")?;
-                let current = local.iter().find(|row| row["key"] == key);
+                let key = string_field(&incoming, "key")?.to_owned();
+                let current = local.iter().find(|row| row["key"] == key.as_str());
                 if current.is_some_and(|current| current["hash"] == incoming["hash"]) {
                     continue;
                 }
                 let rev = revision(&incoming).max(current.map_or(0, revision));
                 stamp(&mut incoming, rev);
+                edit_history::record(&key, current, &mut incoming);
                 import_setting(transaction, &incoming)?;
             }
             course_keys::settle(transaction)?;
@@ -174,6 +178,10 @@ fn restore_winners(
             if table != "schedule_overrides" {
                 desired["updatedAt"] = overlays::edited_after(actual)?.into();
             }
+            let held = read_rows(transaction, table)?
+                .into_iter()
+                .find(|row| row["id"] == desired["id"]);
+            edit_history::record(table, held.as_ref(), &mut desired);
             upsert_row(transaction, table, &desired, true)?;
         }
     }
@@ -187,8 +195,11 @@ fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<
         for incoming in cloud_merge::document_rows(remote, table) {
             validate_user_record(table, incoming)?;
             let old = local.iter().find(|row| row["id"] == incoming["id"]);
-            if old.is_none_or(|old| cloud_merge::compare(incoming, old).is_gt()) {
-                let mut stored = incoming.clone();
+            let mut stored = old.map_or_else(
+                || incoming.clone(),
+                |old| edit_history::merge(table, old, incoming),
+            );
+            if old != Some(&stored) {
                 course_keys::from_synced(transaction, table, &mut stored)?;
                 upsert_row(transaction, table, &stored, true)?;
             }
@@ -198,8 +209,12 @@ fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<
     for incoming in backup_settings(remote) {
         let key = string_field(&incoming, "key")?;
         let old = local.iter().find(|row| row["key"] == key);
-        if old.is_none_or(|old| cloud_merge::compare(&incoming, old).is_gt()) {
-            import_setting(transaction, &incoming)?;
+        let merged = old.map_or_else(
+            || incoming.clone(),
+            |old| edit_history::merge(key, old, &incoming),
+        );
+        if old != Some(&merged) {
+            import_setting(transaction, &merged)?;
         }
     }
     Ok(())
