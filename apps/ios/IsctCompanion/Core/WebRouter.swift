@@ -247,8 +247,8 @@ final class WebRouter {
     func cancelSignIn(_ site: SchoolSite) { _ = try? session?.cancelSchoolSignIn(site: site) }
 
     /// The page's styles switch (`SchoolWebPage.styles`): Core turns this
-    /// device's styles for the site's kind of page on or off, the same
-    /// setting as in Settings, and reloads the open pages of that kind.
+    /// device's styles for the page's site on or off, the same setting as in
+    /// Settings, and reloads the open pages of that site.
     func setStyles(_ site: SchoolSite, on: Bool) {
         guard let session else { return }
         Task {

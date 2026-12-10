@@ -31,7 +31,7 @@ internal fun SiteStylesPage(open: (SchoolSite) -> Unit) {
         }
         Card(Modifier.padding(top = Theme.space8)) {
             styles.forEachIndexed { index, style ->
-                if (index > 0) RowDivider()
+                if (index > 0) RowDivider(inset = Theme.rowX)
                 NavRow(WebRouter.name(style.site), t(if (style.on) "settings.extensions.on" else "settings.main.off")) {
                     open(style.site)
                 }

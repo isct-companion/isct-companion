@@ -211,8 +211,8 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
     }
 
     /** The page's styles switch (`SchoolWebPage.styles`): Core turns this
-     * device's styles for the site's kind of page on or off, the same setting
-     * as in Settings, and reloads the open pages of that kind. */
+     * device's styles for the page's site on or off, the same setting as in
+     * Settings, and reloads the open pages of that site. */
     fun setStyles(site: SchoolSite, on: Boolean) {
         val session = session ?: return
         scope.launch {

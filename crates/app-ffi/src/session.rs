@@ -542,8 +542,8 @@ impl Session {
         })
     }
     /// The styles switch a school page shows (`SchoolWebPage::styles`):
-    /// turns this device's styles for `site`'s kind of page on or off and
-    /// reloads the open pages of that kind. Answers the commit like
+    /// turns this device's styles for the site of the page in front on or off
+    /// and reloads the open pages of that site. Answers the commit like
     /// `mutate_commit`; the page's new switch arrives as `school-web-page`.
     pub fn set_school_page_styles(
         &self,

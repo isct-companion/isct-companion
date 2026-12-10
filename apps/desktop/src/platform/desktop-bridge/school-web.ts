@@ -206,7 +206,7 @@ export interface SchoolWebBridge {
   /** The page the person sees of `site` now. */
   schoolWebPage?(site: SchoolSite): Promise<SchoolWebPage>;
   /** The page's styles switch: Core turns this device's styles for the
-   * site's kind of page on or off and reloads its open pages. */
+   * page's site on or off and reloads that site's open pages. */
   setSchoolPageStyles?(site: SchoolSite, on: boolean): Promise<unknown>;
   /** Every change of the page on screen. Resolves once the listener is
    * registered, so a snapshot read afterwards misses nothing. */
