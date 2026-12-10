@@ -219,13 +219,14 @@ export function BrowseList({
     return !page || page.sets.length > 0;
   };
   // A course with no exam this quarter is hidden behind one line until the
-  // person asks for it; a search lists everything it finds.
+  // person asks for it, and then stands below that line; a search lists
+  // everything it finds.
   const hidden = searching
     ? []
     : (entries ?? []).filter((entry) => !entry.hasExam);
-  const listed = (entries ?? []).filter(
-    (entry) => showEmpty || !hidden.includes(entry),
-  );
+  const first = (entries ?? []).filter((entry) => !hidden.includes(entry));
+  const below = showEmpty ? hidden : [];
+  const listed = [...first, ...below];
   // A course with an exam opens by itself, unless its subject turns out to
   // have no past exams; the person's own open or close outranks both.
   const openKeys = listed
@@ -258,6 +259,48 @@ export function BrowseList({
         ),
       );
   });
+
+  const panel = (entry: Entry) => (
+    <Accordion.Item
+      key={entry.key}
+      value={entry.key}
+      disabled={!entry.action}
+      className="examPanel"
+      data-empty={
+        pages[entry.key]?.page && !hasMaterials(entry.key) ? "" : undefined
+      }
+    >
+      <Accordion.Header asChild>
+        <h3>
+          <Accordion.Trigger className="examPanelTrigger">
+            <span>
+              <strong>{entry.title}</strong>
+              <small>{entry.meta}</small>
+            </span>
+            <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+          </Accordion.Trigger>
+        </h3>
+      </Accordion.Header>
+      <Accordion.Content className="examPanelContent">
+        <SubjectSets
+          state={pages[entry.key]}
+          call={call}
+          open={open}
+          opening={opening}
+          reading={reading}
+          retry={() => void load(entry.key, reloadAction(entry.key, entry))}
+          choose={(code) =>
+            void load(entry.key, {
+              kind: "subject",
+              code,
+              classId: null,
+            })
+          }
+          openUpload={openUpload}
+        />
+      </Accordion.Content>
+    </Accordion.Item>
+  );
 
   return (
     <Workspace>
@@ -305,67 +348,20 @@ export function BrowseList({
                 }}
                 className="examPanels"
               >
-                {listed.map((entry) => (
-                  <Accordion.Item
-                    key={entry.key}
-                    value={entry.key}
-                    disabled={!entry.action}
-                    className="examPanel"
-                    data-empty={
-                      pages[entry.key]?.page && !hasMaterials(entry.key)
-                        ? ""
-                        : undefined
-                    }
+                {first.map(panel)}
+                {hidden.length > 0 && (
+                  <button
+                    type="button"
+                    className="examOthers examWithout"
+                    aria-expanded={showEmpty}
+                    onClick={() => setShowEmpty(!showEmpty)}
                   >
-                    <Accordion.Header asChild>
-                      <h3>
-                        <Accordion.Trigger className="examPanelTrigger">
-                          <span>
-                            <strong>{entry.title}</strong>
-                            <small>{entry.meta}</small>
-                          </span>
-                          <ChevronDown
-                            size={16}
-                            strokeWidth={1.75}
-                            aria-hidden
-                          />
-                        </Accordion.Trigger>
-                      </h3>
-                    </Accordion.Header>
-                    <Accordion.Content className="examPanelContent">
-                      <SubjectSets
-                        state={pages[entry.key]}
-                        call={call}
-                        open={open}
-                        opening={opening}
-                        reading={reading}
-                        retry={() =>
-                          void load(entry.key, reloadAction(entry.key, entry))
-                        }
-                        choose={(code) =>
-                          void load(entry.key, {
-                            kind: "subject",
-                            code,
-                            classId: null,
-                          })
-                        }
-                        openUpload={openUpload}
-                      />
-                    </Accordion.Content>
-                  </Accordion.Item>
-                ))}
+                    <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+                    {t("examShare.withoutExams", { count: hidden.length })}
+                  </button>
+                )}
+                {below.map(panel)}
               </Accordion.Root>
-              {hidden.length > 0 && (
-                <button
-                  type="button"
-                  className="examOthers examWithout"
-                  aria-expanded={showEmpty}
-                  onClick={() => setShowEmpty(!showEmpty)}
-                >
-                  <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
-                  {t("examShare.withoutExams", { count: hidden.length })}
-                </button>
-              )}
             </>
           ) : (
             <EmptyState compact icon={Search}>

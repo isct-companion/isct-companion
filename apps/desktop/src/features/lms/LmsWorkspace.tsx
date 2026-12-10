@@ -53,7 +53,7 @@ import {
 } from "./useOutlineReading";
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
-import { ContextMenu, Tooltip } from "../../components/ui";
+import { ContextMenu, Tooltip, UiButton } from "../../components/ui";
 import { CalendarDays, Files } from "lucide-react";
 import {
   ClassDatePicker,
@@ -787,16 +787,19 @@ export function LmsWorkspaceBody({
                       </span>
                     )}
                     {refresh && (
-                      <button
-                        type="button"
-                        className="lmsRefresh"
-                        disabled={
-                          progress != null || opened?.kind === "official"
-                        }
-                        onClick={refresh}
-                      >
-                        {t("common.refreshNow")}
-                      </button>
+                      <Tooltip label={t("common.refreshNow")}>
+                        <UiButton
+                          type="button"
+                          className="iconButton"
+                          aria-label={t("common.refreshNow")}
+                          disabled={
+                            progress != null || opened?.kind === "official"
+                          }
+                          onClick={refresh}
+                        >
+                          <LmsIcon name="refresh" />
+                        </UiButton>
+                      </Tooltip>
                     )}
                   </div>
                 )}
