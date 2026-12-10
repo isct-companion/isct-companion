@@ -313,7 +313,11 @@ unverified or aging one verified by one bounded SSO, a sign-in only when there
 is none), writes it through the one exit (`school_session::seed`, verified
 generations of a usable account only), then opens the target. If the page
 still lands on the sign-in page and the operation has not signed in yet, it
-signs in once, writes and opens again; otherwise it stops. The network,
+signs in once, writes and opens again; otherwise it stops. A site without a
+session of its own can land elsewhere (`policy::signed_out_site`: TSUBAME on
+`/ptl/`, 教務Web on GetAccess's resource list with a `ReturnUrl`); the
+operation then goes through the site's entry page, which makes that session,
+and opens the target again. The network,
 maintenance and store failures never send a password; Reload goes through a
 pause after a failure but never through a refusal. Reload's operation opens
 the same page a Reload elsewhere would: the visit's last page, with a GET,

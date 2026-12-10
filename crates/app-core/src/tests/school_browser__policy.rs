@@ -11,6 +11,8 @@ fn sign_in_pages_are_recognized_for_identity_providers_and_services() {
         "https://portal.t4.gsic.titech.ac.jp/ptl/",
         "https://portal.t4.gsic.titech.ac.jp/ptl/;jsessionid=3D4C172B",
         "https://portal.t4.gsic.titech.ac.jp/ptl/requestLogin",
+        // 教務Web's, on the portal's menu.
+        "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?ReturnUrl=%2fTitech%2fStudent%2f",
     ] {
         assert!(is_login_url(&Url::parse(raw).unwrap()), "{raw}");
     }
@@ -19,6 +21,7 @@ fn sign_in_pages_are_recognized_for_identity_providers_and_services() {
         "https://lms.s.isct.ac.jp/2025/my/",
         "https://portal.t4.gsic.titech.ac.jp/ptl/top",
         "https://portal.t4.gsic.titech.ac.jp/ptl/ga/sso/",
+        "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja",
         "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/mod_resource/content/1/a.pdf",
     ] {
         assert!(!is_login_url(&Url::parse(raw).unwrap()), "{raw}");

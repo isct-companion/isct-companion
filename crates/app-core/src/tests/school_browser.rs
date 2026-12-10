@@ -1306,6 +1306,121 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     assert_eq!(engine.page(SITE).access, None);
 }
 
+// The app reopens the 教務Web page it was left on, next to the portal. Only
+// the account's identity is written to the web view, and 教務Web makes its own
+// session on its entry page alone: the page sends the view to the portal's
+// menu, which is where that trip ends. The app goes through the entry and
+// comes back, instead of waiting for a page that never follows. The portal's
+// own view, opened meanwhile, rests on the same menu.
+#[tokio::test]
+async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
+    const STUDENT: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/";
+    const MENU: &str =
+        "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?ReturnUrl=%2fTitech%2fStudent%2f";
+    const SIGN_IN: &str = "https://portal.nap.gsic.titech.ac.jp/portal.pl";
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+    assert!(sessions.attach_web(Arc::new(AnyWebStore)));
+    sessions.assume_verified(
+        SchoolAuthProfile::TokyoTech,
+        crate::school_session::Snapshot {
+            cookies: vec![WebCookie {
+                url: "https://portal.nap.gsic.titech.ac.jp/".into(),
+                set_cookie: "GASESSION=a; Path=/; Secure".into(),
+            }],
+        },
+    );
+    let browser = Arc::new(FakeBrowser::default());
+    let engine =
+        SchoolBrowserEngine::new(sessions, Arc::new(Events::default()), browser.clone()).unwrap();
+    let opened = |site: SchoolSite, count: usize| {
+        let browser = browser.clone();
+        async move {
+            let urls = || -> Vec<String> {
+                let commands = browser.commands.lock().unwrap();
+                let of_site = commands.iter().filter(|sent| sent.browser.site == site);
+                of_site
+                    .filter_map(|sent| match &sent.command {
+                        BrowserAction::Navigate(url) => Some(url.to_string()),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            for attempt in 0..6_000 {
+                if urls().len() >= count {
+                    break;
+                }
+                settle(attempt).await;
+            }
+            drain().await;
+            let urls = urls();
+            assert_eq!(urls.len(), count, "{site:?} {urls:?}");
+            urls.last().unwrap().clone()
+        }
+    };
+    let sequence = AtomicU64::new(1);
+    let land = |site: SchoolSite, raw: &str| {
+        let id = *browser
+            .current
+            .lock()
+            .unwrap()
+            .keys()
+            .find(|id| id.site == site)
+            .unwrap();
+        browser.listener().page_loaded(PageLoaded {
+            page: PageId {
+                browser: id,
+                sequence: sequence.fetch_add(1, Ordering::Relaxed) + 1,
+            },
+            cause: None,
+            url: Url::parse(raw).unwrap(),
+        });
+    };
+    let go = |site: SchoolSite, url: &str| {
+        engine.open(site, "web", SchoolWebEntry::Go { url: url.into() })
+    };
+    let (kyomu, portal) = (SchoolSite::Kyomu, SchoolSite::TokyoPortal);
+
+    go(kyomu, STUDENT).await.unwrap();
+    assert_eq!(opened(kyomu, 1).await, STUDENT);
+    go(portal, portal.start_url()).await.unwrap();
+    assert_eq!(opened(portal, 1).await, portal.start_url());
+    land(kyomu, SIGN_IN);
+    land(portal, SIGN_IN);
+    assert_eq!(opened(kyomu, 2).await, STUDENT);
+    assert_eq!(opened(portal, 2).await, portal.start_url());
+    land(portal, portal.start_url());
+    land(kyomu, MENU);
+    assert_eq!(opened(kyomu, 3).await, kyomu.start_url());
+    land(kyomu, STUDENT);
+    assert_eq!(opened(kyomu, 4).await, STUDENT);
+    land(kyomu, STUDENT);
+    recovered(&browser, 2).await;
+    assert_eq!(opened(portal, 2).await, portal.start_url());
+    assert_eq!(engine.page(kyomu).access, None);
+
+    // The entry ends on the menu too: said, and not waited for.
+    go(kyomu, STUDENT).await.unwrap();
+    assert_eq!(opened(kyomu, 5).await, STUDENT);
+    land(kyomu, MENU);
+    assert_eq!(opened(kyomu, 6).await, kyomu.start_url());
+    land(kyomu, MENU);
+    recovered(&browser, 3).await;
+    assert_eq!(
+        engine.page(kyomu).access,
+        Some(SchoolWebAccess::Problem {
+            problem: SchoolWebProblem::StillSignIn
+        })
+    );
+
+    // The menu by itself is a page like any other, in any view: the person's
+    // own visit to it starts nothing.
+    land(kyomu, STUDENT);
+    land(kyomu, portal.start_url());
+    drain().await;
+    assert_eq!(opened(kyomu, 6).await, kyomu.start_url());
+    assert_eq!(engine.page(kyomu).access, None);
+}
+
 const KYOMU_HOME: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx";
 
 /// How many popups the page on screen had, each time that changed.

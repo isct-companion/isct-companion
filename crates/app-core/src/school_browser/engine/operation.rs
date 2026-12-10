@@ -68,6 +68,15 @@ fn on_provider(url: &Url) -> bool {
         .is_some()
 }
 
+/// The identity provider also hosts these two ordinary portal pages, where a
+/// trip ends in any site's view.
+fn is_portal_page(url: &Url) -> bool {
+    [SchoolSite::SciencePortal, SchoolSite::TokyoPortal]
+        .iter()
+        .filter_map(|site| Url::parse(site.start_url()).ok())
+        .any(|entry| entry.origin() == url.origin() && entry.path() == url.path())
+}
+
 impl Visit {
     /// The view or popup asks to navigate; a rule table allowed it.
     pub(super) fn requested(&mut self, request: &NavigationRequest) {
@@ -121,12 +130,7 @@ impl Visit {
     /// hand-in page it left: what the person did there may have changed it.
     pub(super) fn arrived(&mut self, url: &Url) -> Option<u64> {
         self.offer = false;
-        // The identity provider also hosts these two ordinary portal pages.
-        let portal = [SchoolSite::SciencePortal, SchoolSite::TokyoPortal]
-            .iter()
-            .filter_map(|site| Url::parse(site.start_url()).ok())
-            .any(|entry| entry.origin() == url.origin() && entry.path() == url.path());
-        if (on_provider(url) && !portal) || is_login_url(url) {
+        if (on_provider(url) && !is_portal_page(url)) || is_login_url(url) {
             return None;
         }
         self.hold = false;
@@ -158,7 +162,7 @@ pub(super) enum Landing {
     /// The identity provider's sign-in page.
     SignIn,
     /// The site's own sign-in page: its session ended, and its entry page
-    /// signs in with the account (`is_site_sign_in`).
+    /// signs in with the account (`signed_out_site`).
     SignedOut,
     /// Anywhere else but the provider's hand-off pages.
     Arrived,
@@ -171,12 +175,16 @@ impl Landing {
         if is_identity_login(url) {
             return Some(Self::SignIn);
         }
-        if is_site_sign_in(url) {
+        if signed_out_site(url) == Some(site) {
             return Some(Self::SignedOut);
         }
-        // The provider's own site (the Science Tokyo portal on Extic) is a
-        // destination; its other pages are the trip.
-        if on_provider(url) && SchoolSite::for_url(url.as_str()) != Some(site) {
+        // The provider's own site (the Science Tokyo portal on Extic) and
+        // the portal pages it hosts are destinations; its other pages are
+        // the trip.
+        if on_provider(url)
+            && !is_portal_page(url)
+            && SchoolSite::for_url(url.as_str()) != Some(site)
+        {
             return None;
         }
         Some(Self::Arrived)

@@ -1,6 +1,6 @@
 use super::policy::{
     automation_target, browsing_url, is_identity_login, is_login_url, is_logout_url,
-    is_sign_in_page, is_site_sign_in, navigation_rule, new_window_rule, reopen_url, restore_record,
+    is_sign_in_page, navigation_rule, new_window_rule, reopen_url, restore_record, signed_out_site,
     DenyReason, Verdict,
 };
 use super::{

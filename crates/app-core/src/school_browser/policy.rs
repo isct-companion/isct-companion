@@ -206,20 +206,40 @@ pub(crate) fn is_logout_url(url: &Url) -> bool {
 }
 
 /// A page that asks for a sign-in: the identity provider's, or a site's own
-/// (`is_site_sign_in`).
+/// (`signed_out_site`).
 pub(crate) fn is_sign_in_page(url: &Url) -> bool {
-    is_identity_login(url) || is_site_sign_in(url)
+    is_identity_login(url) || signed_out_site(url).is_some()
 }
 
-/// A site's own sign-in page, where its ended session lands instead of the
-/// identity provider's; the site's entry page signs in with the account
-/// (`SchoolSite::start_url`). TSUBAME answers every page with `/ptl/`, its
-/// sign-in by a mailed one-time code (`/ptl/requestLogin`), and writes a new
-/// session into the path (`/ptl/;jsessionid=…`), which it then answers 404.
-pub(crate) fn is_site_sign_in(url: &Url) -> bool {
+/// The site whose missing or ended session shows as the page at `url`,
+/// instead of the identity provider's sign-in page; the site's entry page
+/// signs in with the account (`SchoolSite::start_url`).
+///
+/// TSUBAME answers every page with `/ptl/`, its sign-in by a mailed one-time
+/// code (`/ptl/requestLogin`), and writes a new session into the path
+/// (`/ptl/;jsessionid=…`), which it then answers 404. 教務Web sends a page to
+/// GetAccess's resource list with the page in `ReturnUrl`, which GetAccess
+/// never returns to: with the account signed in there, the list itself is
+/// shown. Without `ReturnUrl` the list is the Tokyo Tech portal's own page.
+pub(crate) fn signed_out_site(url: &Url) -> Option<SchoolSite> {
     let path = url.path().split(';').next().unwrap_or_default();
-    url.host_str() == Some("portal.t4.gsic.titech.ac.jp")
-        && matches!(path.trim_end_matches('/'), "/ptl" | "/ptl/requestLogin")
+    match url.host_str()? {
+        "portal.t4.gsic.titech.ac.jp"
+            if matches!(path.trim_end_matches('/'), "/ptl" | "/ptl/requestLogin") =>
+        {
+            Some(SchoolSite::Tsubame)
+        }
+        "portal.nap.gsic.titech.ac.jp"
+            if path == "/GetAccess/ResourceList"
+                && url.query_pairs().any(|(key, value)| {
+                    key.eq_ignore_ascii_case("ReturnUrl")
+                        && value.to_ascii_lowercase().starts_with("/titech/")
+                }) =>
+        {
+            Some(SchoolSite::Kyomu)
+        }
+        _ => None,
+    }
 }
 
 /// An identity-provider page where saved credentials can be entered.
