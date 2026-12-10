@@ -29,6 +29,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CloudProvider
 import app.isctcompanion.core.Direction
+import app.isctcompanion.core.Preference
 import app.isctcompanion.core.ProviderState
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
@@ -124,6 +125,12 @@ internal fun BackupPage() {
                     compact = false,
                 ) { run { model.backup.setAutomatic(it) } }
                 RowDivider(inset = Theme.rowX)
+                PickerRow(
+                    t("settings.backup.onConflict"),
+                    model.preferences?.syncConflicts ?: "latest",
+                    listOf("latest" to t("settings.backup.onConflictLatest"), "ask" to t("settings.backup.onConflictAsk")),
+                ) { value -> scope.launch { model.setPreference(Preference.SyncConflicts(value)) } }
+                RowDivider(inset = Theme.rowX)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Theme.space4),
@@ -140,6 +147,7 @@ internal fun BackupPage() {
                 }
             }
         }
+        SyncConflictsSection()
         // As on the desktop: with Drive on, school logins can follow in an
         // encrypted file (Android has no iCloud Keychain).
         if (state?.providers.orEmpty().any { it.provider == CloudProvider.GOOGLE_DRIVE && it.enabled }) {

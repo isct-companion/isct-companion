@@ -15,6 +15,7 @@ struct BackupScreen: View {
     @State private var importing = false
     @State private var failure: String?
     @State private var showOlder = false
+    @State private var conflicts: [SyncConflict] = []
 
     private var state: SyncState? { model.backup.state }
     private var providers: [ProviderState] { state?.providers ?? [] }
@@ -27,6 +28,12 @@ struct BackupScreen: View {
                     ProblemBanner(text: message)
                 }
                 syncSection
+                SyncConflictsSection(conflicts: conflicts) { conflict, choice in
+                    Task {
+                        await model.resolveSyncConflict(conflict, keep: choice.edit)
+                        conflicts = await model.syncConflicts()
+                    }
+                }
                 // Core merges the clouds' copies and thins them (cloud_sync::history).
                 if let history = state?.history, !history.isEmpty {
                     let older = history.filter(\.older).count
@@ -60,6 +67,7 @@ struct BackupScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .disabled(busy)
         .task { await model.backup.refresh() }
+        .task(id: model.contentRevision) { conflicts = await model.syncConflicts() }
         .fileExporter(
             isPresented: Binding(get: { exporting != nil }, set: { if !$0 { exporting = nil } }),
             document: exporting, contentType: .json, defaultFilename: "IsctCompanion.json"
@@ -106,6 +114,13 @@ struct BackupScreen: View {
                     }
                 }
                 .disabled(locked)
+                Picker(t("settings.backup.onConflict"), selection: Binding(
+                    get: { model.preferences?.syncConflicts ?? "latest" },
+                    set: { value in Task { await model.setPreference(.syncConflicts(value: value)) } })
+                ) {
+                    Text(t("settings.backup.onConflictLatest")).tag("latest")
+                    Text(t("settings.backup.onConflictAsk")).tag("ask")
+                }
                 HStack {
                     Button(t("settings.backup.upload")) { run { await model.backup.sync(.upload) } }
                         .buttonStyle(.borderless)

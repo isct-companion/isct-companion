@@ -809,11 +809,11 @@ const driveToggle = (pane: HTMLElement) =>
   )!;
 
 async function mountBackup(
-  options: { handle?: Handler } = {},
+  options: { handle?: Handler; queries?: FakeCoreOptions["queries"] } = {},
 ): Promise<MountedApp> {
   const mounted = await mountSettings(paths.settings("backup"), {
     capabilities: { cloudSync: true },
-    handle: options.handle,
+    ...options,
   });
   app = mounted;
   // Both come from Core's sync state: its providers and its kept version.
@@ -878,6 +878,61 @@ describe("Backup", () => {
       expect(
         pane.querySelectorAll('input[type="password"]').length,
       ).toBeGreaterThan(0);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "lists what two devices both changed and keeps the value picked",
+    async () => {
+      const choice = (edit: string, name: string, thisDevice: boolean) => ({
+        edit,
+        value: { kind: "named", name },
+        thisDevice,
+        at: "2026-10-12T03:00:00Z",
+      });
+      const mounted = await mountBackup({
+        handle: (command) =>
+          command === "cloud_sync_state" ? cloudState() : undefined,
+        queries: {
+          syncConflicts: () => [
+            {
+              table: "settings",
+              id: "preference.theme",
+              unit: "value",
+              subject: null,
+              field: "theme",
+              choices: [
+                choice("a:2", "moss", false),
+                choice("b:2", "mist", true),
+              ],
+            },
+          ],
+        },
+      });
+      const pane = settingsPane(mounted);
+      const kept = await wait(() => {
+        const found = [...pane.querySelectorAll("button")].find((button) =>
+          button.textContent?.includes("Mist"),
+        );
+        if (!found) throw new Error("The choices are not shown.");
+        return found;
+      });
+      expect(kept.textContent).toContain("This device");
+      await click(kept);
+      await wait(() =>
+        expect(
+          mounted.core.commands("mutate_workspace").at(-1)?.args,
+        ).toMatchObject({
+          intent: {
+            kind: "resolveSyncConflict",
+            table: "settings",
+            id: "preference.theme",
+            unit: "value",
+            edit: "b:2",
+          },
+        }),
+      );
     },
     TIMEOUT,
   );
