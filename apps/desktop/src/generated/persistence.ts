@@ -3821,6 +3821,19 @@ export const EMPTY_WORKSPACE: Workspace = {
 
 export const PUBLIC_DATA_INDEX = "https://data.isctcomp.app/index.json";
 
+export const SCHOOL_START_URLS: Record<SchoolSite, string> = {
+  kyomu: "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx",
+  library: "https://request.libra.titech.ac.jp/portal/user.php?plang=jpn",
+  "science-lms": "https://lms.s.isct.ac.jp/2025/",
+  "science-portal": "https://isct.ex-tic.com/idm/user/portal/",
+  "study-guide": "https://www.titech.ac.jp/student/students/life/resources",
+  syllabus: "https://syllabus.s.isct.ac.jp/",
+  "tokyo-mail": "https://mailv4.m.titech.ac.jp/cgi-bin/loginweb",
+  "tokyo-portal":
+    "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja",
+  tsubame: "https://portal.t4.gsic.titech.ac.jp/ptl/ga/sso/",
+};
+
 export const REFERENCE_KINDS = [
   "calendar",
   "departments",

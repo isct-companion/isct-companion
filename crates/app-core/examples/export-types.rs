@@ -122,6 +122,23 @@ fn main() {
             .expect("serialize public index"),
     );
     output.push_str(";\n");
+    output.push_str("\nexport const SCHOOL_START_URLS: Record<SchoolSite, string> = ");
+    output.push_str(
+        &serde_json::to_string_pretty(
+            &app_core::lifecycle::SchoolSite::ALL
+                .iter()
+                .map(|site| {
+                    let key = serde_json::to_value(site).expect("serialize school site");
+                    (
+                        key.as_str().expect("site names are strings").to_owned(),
+                        site.start_url().into(),
+                    )
+                })
+                .collect::<serde_json::Map<_, _>>(),
+        )
+        .expect("serialize school start URLs"),
+    );
+    output.push_str(";\n");
     output.push_str("\nexport const REFERENCE_KINDS = ");
     output.push_str(
         &serde_json::to_string(&app_core::reference_refresh::REFERENCE_KINDS)

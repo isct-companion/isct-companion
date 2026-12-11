@@ -1,41 +1,15 @@
 import type { SchoolSite } from "../generated/persistence";
 import type { MessageKey } from "../i18n";
 
-export const official: Record<SchoolSite, { url: string; name: MessageKey }> = {
-  "science-portal": {
-    url: "https://isct.ex-tic.com/idm/user/portal/",
-    name: "web.site.sciencePortal",
-  },
-  "science-lms": {
-    url: "https://lms.s.isct.ac.jp/2025/",
-    name: "web.site.scienceLms",
-  },
-  "tokyo-portal": {
-    url: "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja",
-    name: "webRouter.tokyoTechPortal",
-  },
-  "tokyo-mail": {
-    url: "https://mailv4.m.titech.ac.jp/cgi-bin/loginweb",
-    name: "web.site.tokyoMail",
-  },
-  kyomu: {
-    url: "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx",
-    name: "web.site.kyomu",
-  },
-  tsubame: {
-    url: "https://portal.t4.gsic.titech.ac.jp/ptl/ga/sso/",
-    name: "web.site.tsubame",
-  },
-  library: {
-    url: "https://request.libra.titech.ac.jp/portal/user.php?plang=jpn",
-    name: "web.site.library",
-  },
-  syllabus: {
-    url: "https://syllabus.s.isct.ac.jp/",
-    name: "common.syllabus",
-  },
-  "study-guide": {
-    url: "https://www.titech.ac.jp/student/students/life/resources",
-    name: "web.site.studyGuide",
-  },
+/** Each site's name; its start page is Core's (`SCHOOL_START_URLS`). */
+export const siteName: Record<SchoolSite, MessageKey> = {
+  "science-portal": "web.site.sciencePortal",
+  "science-lms": "web.site.scienceLms",
+  "tokyo-portal": "webRouter.tokyoTechPortal",
+  "tokyo-mail": "web.site.tokyoMail",
+  kyomu: "web.site.kyomu",
+  tsubame: "web.site.tsubame",
+  library: "web.site.library",
+  syllabus: "common.syllabus",
+  "study-guide": "web.site.studyGuide",
 };
