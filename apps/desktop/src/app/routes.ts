@@ -94,6 +94,7 @@ const sections = new Set<string>([
   "appearance",
   "files",
   "backup",
+  "cloud-backups",
   "sources",
   "automation",
   "developer",

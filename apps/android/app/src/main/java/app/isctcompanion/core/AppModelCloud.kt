@@ -31,6 +31,12 @@ internal class CloudBackup(
         refreshWorkspace()
     }
 
+    /** What restoring the cloud version would change here. */
+    suspend fun previewRestore(id: String): RestorePreview? {
+        val session = session() ?: throw SdkException.Closed()
+        return (session.previewCloudRestore(id).value() as? OperationResult.RestorePreview)?.preview
+    }
+
     /** Restores a cloud version or a local recovery file, on every connected device. */
     suspend fun restore(id: String) {
         val session = session() ?: throw SdkException.Closed()
@@ -54,35 +60,39 @@ internal class CloudBackup(
         refreshWorkspace()
     }
 
-    /** Whether this device holds the school-login backup's password; null
-     * without a session or when the vault cannot be read. */
-    suspend fun credentialBackupConfigured(): Boolean? = flag { it.credentialBackupConfigured() }
-
-    /** Whether Drive holds a school-login backup; null when Drive cannot be
-     * reached, as the desktop shows "Checking Google Drive…". */
-    suspend fun credentialBackupExists(): Boolean? = flag { it.credentialBackupExists() }
-
-    /** Core restores the Drive backup with [password] on a device without
-     * one, otherwise encrypts this device's logins under it. Throws Core's
-     * reason (a wrong password, a short new one). */
-    suspend fun enableCredentialBackup(password: String) {
-        session()?.enableCredentialBackup(password)?.value()
-    }
-
-    /** Forgets this device's password; the Drive file stays for other devices. */
-    suspend fun disableCredentialBackup() {
-        session()?.disableCredentialBackup()?.value()
-    }
-
-    private suspend fun flag(start: (Session) -> Operation): Boolean? {
+    /** The school-login backup in Drive, as Core reads it; null without a
+     * session or when Drive cannot be reached. */
+    suspend fun credentialBackupState(): CredentialBackupState? {
         val session = session() ?: return null
         return try {
-            (start(session).value() as? OperationResult.Flag)?.value
+            (session.credentialBackupState().value() as? OperationResult.CredentialBackup)?.state
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             null
         }
+    }
+
+    /** Core restores the Drive copy with [password]; without one it encrypts
+     * this device's logins under it. Throws Core's reason (a wrong password, a
+     * short new one). */
+    suspend fun enableCredentialBackup(password: String) {
+        (session() ?: throw SdkException.Closed()).enableCredentialBackup(password).value()
+    }
+
+    /** Encrypts the Drive copy again under [new], once [current] opened it. */
+    suspend fun changeCredentialBackupPassword(current: String, new: String) {
+        (session() ?: throw SdkException.Closed()).changeCredentialBackupPassword(current, new).value()
+    }
+
+    /** Deletes the Drive copy, which turns the sync off on every device. */
+    suspend fun deleteCredentialBackup() {
+        (session() ?: throw SdkException.Closed()).deleteCredentialBackup().value()
+    }
+
+    /** Forgets this device's password; the Drive file stays for other devices. */
+    suspend fun disableCredentialBackup() {
+        (session() ?: throw SdkException.Closed()).disableCredentialBackup().value()
     }
 
     private suspend fun cloudOperation(start: (Session) -> Operation) {

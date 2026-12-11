@@ -13,6 +13,7 @@ enum SettingsRoute: Hashable {
     case studyProfile
     case dataUpdates
     case backup
+    case cloudBackups
     case siteStyles
     case siteStyle(SchoolSite)
     case about
@@ -37,6 +38,8 @@ struct SettingsDestination: View {
             DataUpdatesScreen()
         case .backup:
             BackupScreen()
+        case .cloudBackups:
+            CloudBackupsScreen()
         case .siteStyles:
             SiteStylesScreen()
         case let .siteStyle(site):

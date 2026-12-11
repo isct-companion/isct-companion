@@ -45,6 +45,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CredentialAvailability
+import app.isctcompanion.core.CredentialBackupState
 import app.isctcompanion.core.CredentialSummary
 import app.isctcompanion.core.SchoolAuthProfile
 import app.isctcompanion.core.SchoolConnectOutcome
@@ -321,9 +322,10 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
 @Composable
 private fun SyncPrompt(saved: Boolean, open: () -> Unit) {
     val model = LocalModel.current
-    var configured by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(Unit) { configured = model.backup.credentialBackupConfigured() }
-    if (saved && configured != false) return
+    var unsynced by remember { mutableStateOf(false) }
+    // Without Drive there is no state to read, and no way to the next device either.
+    LaunchedEffect(Unit) { unsynced = model.backup.credentialBackupState() != CredentialBackupState.ON }
+    if (saved && !unsynced) return
     Card(Modifier.padding(top = Theme.space4)) {
         if (saved) NavRow(t("syncPrompt.useElsewhere"), t("syncPrompt.noRetyping"), onClick = open)
         else NavRow(t("syncPrompt.used"), t("syncPrompt.bringOver"), onClick = open)

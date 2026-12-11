@@ -4,6 +4,7 @@ pub mod google_drive;
 mod journal;
 mod restore;
 
+use crate::data::RestoreChanges;
 use crate::{
     backup::{BackupError, BackupService},
     data::{cloud_merge, WorkspaceChangeSource},
@@ -86,13 +87,27 @@ pub struct CloudHistoryEntry {
     /// `iPhone`, `Android`) for a device that gave none.
     pub device: String,
     pub providers: Vec<CloudProvider>,
-    /// Shown only after "Show older versions": the list opens on the newest
-    /// `RECENT_HISTORY` entries.
-    pub older: bool,
 }
 
-/// How many restore versions the list shows before "Show older versions".
-const RECENT_HISTORY: usize = 5;
+impl SyncState {
+    /// Whether a cloud is on and every one that is holds this device's
+    /// content.
+    fn uploaded(&self) -> bool {
+        let mut on = self.providers.iter().filter(|row| row.enabled).peekable();
+        on.peek().is_some()
+            && on.all(|row| row.synced_version.as_ref() == Some(&self.local_version))
+    }
+}
+
+/// What restoring a version would do, for the person to decide on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestorePreview {
+    pub changes: RestoreChanges,
+    /// This device holds edits no cloud backup has, so restoring over them
+    /// cannot be undone from the list.
+    pub unsaved: bool,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -178,7 +193,6 @@ pub(crate) fn history(
                     saved_at: version.saved_at.clone(),
                     device: document::device_label(&version.device),
                     providers: vec![version.provider],
-                    older: false,
                 },
             )),
         }
@@ -191,11 +205,7 @@ pub(crate) fn history(
         .into_iter()
         .enumerate()
         .filter(|(index, _)| expired.binary_search(index).is_err())
-        .enumerate()
-        .map(|(shown, (_, (_, entry)))| CloudHistoryEntry {
-            older: shown >= RECENT_HISTORY,
-            ..entry
-        })
+        .map(|(_, (_, entry))| entry)
         .collect()
 }
 

@@ -40,6 +40,13 @@ final class CloudBackup {
         await refreshWorkspace()
     }
 
+    /// What restoring the cloud version would change here.
+    func previewRestore(_ id: String) async throws -> RestorePreview? {
+        guard let session = session() else { throw SdkError.Closed }
+        guard case let .restorePreview(preview) = try await session.previewCloudRestore(id: id).value() else { return nil }
+        return preview
+    }
+
     /// Restores a cloud version or a local recovery file, on every connected device.
     func restore(_ id: String) async throws {
         guard let session = session() else { throw SdkError.Closed }
@@ -55,33 +62,39 @@ final class CloudBackup {
         return value
     }
 
-    /// Whether this device holds the school-login backup's password; nil
-    /// without a session or when the vault cannot be read.
-    func credentialBackupConfigured() async -> Bool? { await flag { try $0.credentialBackupConfigured() } }
+    /// The school-login backup in Drive, as Core reads it; nil without a
+    /// session or when Drive cannot be reached.
+    func credentialBackupState() async -> CredentialBackupState? {
+        guard let session = session(), let operation = try? session.credentialBackupState(),
+              case let .credentialBackup(state)? = try? await operation.value()
+        else { return nil }
+        return state
+    }
 
-    /// Whether Drive holds a school-login backup; nil when Drive cannot be
-    /// reached.
-    func credentialBackupExists() async -> Bool? { await flag { try $0.credentialBackupExists() } }
-
-    /// Core restores the Drive backup with `password` on a device without
-    /// one, otherwise encrypts this device's logins under it. Throws Core's
-    /// reason (a wrong password, a short new one).
+    /// Core restores the Drive copy with `password`; without one it encrypts
+    /// this device's logins under it. Throws Core's reason (a wrong password,
+    /// a short new one).
     func enableCredentialBackup(_ password: String) async throws {
         guard let session = session() else { throw SdkError.Closed }
         _ = try await session.enableCredentialBackup(password: password).value()
+    }
+
+    /// Encrypts the Drive copy again under `new`, once `current` opened it.
+    func changeCredentialBackupPassword(_ current: String, _ new: String) async throws {
+        guard let session = session() else { throw SdkError.Closed }
+        _ = try await session.changeCredentialBackupPassword(current: current, new: new).value()
+    }
+
+    /// Deletes the Drive copy, which turns the sync off on every device.
+    func deleteCredentialBackup() async throws {
+        guard let session = session() else { throw SdkError.Closed }
+        _ = try await session.deleteCredentialBackup().value()
     }
 
     /// Forgets this device's password; the Drive file stays for other devices.
     func disableCredentialBackup() async throws {
         guard let session = session() else { throw SdkError.Closed }
         _ = try await session.disableCredentialBackup().value()
-    }
-
-    private func flag(_ start: (Session) throws -> IsctCore.Operation) async -> Bool? {
-        guard let session = session(), let operation = try? start(session),
-              case let .flag(value)? = try? await operation.value()
-        else { return nil }
-        return value
     }
 
     /// Imports a backup file from this or another device; Core saves a recovery

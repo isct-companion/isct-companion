@@ -89,6 +89,7 @@ pub(crate) use lecture_list::LectureList;
 pub(crate) use occurrence::extra_class_dates;
 #[cfg(test)]
 pub(crate) use occurrence::occurrences_on_date;
+pub(crate) use occurrence::session_with;
 pub use occurrence::PlanningWeek;
 pub(crate) use range::{calendar_between, TimetablePage};
 // Named by callers building a `WorkspaceQuery::TimetableWeeks`.

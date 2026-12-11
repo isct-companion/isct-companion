@@ -74,6 +74,17 @@ impl BackupService {
             .restore_records_with_head(selected, Some(head), source)?)
     }
 
+    /// What `restore_from_head` would change on this device.
+    pub(crate) fn preview(
+        &self,
+        selected: &Value,
+        head: &Value,
+    ) -> Result<data::RestoreChanges, BackupError> {
+        Self::validate(selected)?;
+        Self::validate(head)?;
+        Ok(self.store.preview_restore(selected, Some(head))?)
+    }
+
     pub(crate) fn device_id(&self) -> Result<String, BackupError> {
         self.store.load_fields(&[])?["deviceId"]
             .as_str()

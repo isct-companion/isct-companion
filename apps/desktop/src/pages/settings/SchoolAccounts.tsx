@@ -790,12 +790,13 @@ export function SchoolAccounts({
   useEffect(() => {
     if (nativeOs() !== "windows") return;
     let disposed = false;
+    // Without Drive there is no state to read, and no way either.
     void desktopBridge
-      ?.cloudCredentialSyncStatus()
-      .then((synced) => {
-        if (!disposed) setUnsynced(!synced);
-      })
-      .catch(() => undefined);
+      ?.cloudCredentialSyncState()
+      .catch(() => null)
+      .then((state) => {
+        if (!disposed) setUnsynced(state !== "on");
+      });
     return () => {
       disposed = true;
     };

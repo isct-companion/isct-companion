@@ -65,6 +65,11 @@ export {
 export type {
   CloudSyncProvider,
   CloudSyncHistoryEntry,
+  RestoreEffect,
+  RestoreField,
+  RestoreKind,
+  RestorePreview,
+  RestoreText,
   CloudSyncState,
   CloudSyncVersion,
 } from "./desktop-bridge/cloud-sync";
@@ -204,13 +209,7 @@ export type AgentConnection =
   | { state: "failed"; error: string };
 
 export interface AppUpdateStatus {
-  phase:
-    | "idle"
-    | "current"
-    | "available"
-    | "downloading"
-    | "ready"
-    | "error";
+  phase: "idle" | "current" | "available" | "downloading" | "ready" | "error";
   version?: string | null;
   message?: string | null;
   releaseUrl: string;

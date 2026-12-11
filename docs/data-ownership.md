@@ -121,3 +121,7 @@ keys.
   separate device-local credential-vault entry, saved only after the backup it
   opened or wrote succeeded. Another device must be given the same password
   explicitly.
+- Any device changes that password once the current one has opened the file, and
+  any device deletes the file without one. Credential sync counts as on only
+  where the device's password opens the file Drive holds now
+  (`CredentialBackupState`). Logins saved on devices stay.

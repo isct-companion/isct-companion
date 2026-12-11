@@ -191,10 +191,79 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .unwrap();
     phone.add_event("offline on the phone");
 
+    // A mark that is off again shows nothing, and a course counts once
+    // however many records describe it.
+    let put = |table, row| laptop.store.put_user_record(table, row).unwrap();
+    put(
+        "assignment_marks",
+        json!({"id": "off", "sourceKey": "lms:1", "hidden": false}),
+    );
+    put(
+        "course_overrides",
+        json!({"id": "color", "sourceKey": "c1", "courseId": "c1", "color": "#123456", "title": "Mine"}),
+    );
+    put(
+        "assignment_marks",
+        json!({"id": "pin", "sourceKey": "lms:2", "hidden": false, "pinned": true}),
+    );
+    let head = laptop.backup.snapshot().unwrap();
+    let preview = || laptop.backup.preview(&old, &head).unwrap();
+    let text = |text: &str| json!({"kind": "text", "text": text});
+    let label = |key: &str| json!({"kind": "label", "key": key});
+    let changes = serde_json::to_value(preview()).unwrap();
+    for (list, title) in [
+        ("returned", "deleted by mistake"),
+        ("removed", "added after"),
+    ] {
+        assert_eq!(changes[list].as_array().unwrap().len(), 1, "{changes}");
+        assert_eq!(changes[list][0]["kind"], "events");
+        assert_eq!(changes[list][0]["name"], text(title));
+    }
+    assert_eq!(
+        changes["changed"],
+        json!([
+            {
+                "kind": "courses",
+                "name": label("restorePreview.unknownCourse"),
+                "detail": null,
+                "fields": [
+                    {"name": label("restorePreview.field.color"), "before": [{"kind": "color", "color": "#123456"}], "after": []},
+                    {"name": label("restorePreview.field.title"), "before": [text("Mine")], "after": []},
+                ],
+            },
+            {
+                "kind": "assignments",
+                "name": label("restorePreview.unknownAssignment"),
+                "detail": null,
+                "fields": [{
+                    "name": null,
+                    "before": [label("restorePreview.pinned")],
+                    "after": [label("restorePreview.unmarked")],
+                }],
+            },
+            {
+                "kind": "settings",
+                "name": label("settings.notification.examReminders"),
+                "detail": null,
+                "fields": [{
+                    "name": null,
+                    "before": [label("settings.main.off")],
+                    "after": [label("settings.extensions.on")],
+                }],
+            },
+        ])
+    );
+    assert_eq!(laptop.backup.snapshot().unwrap()["tables"], head["tables"]);
+
     laptop
         .backup
         .restore(&old, WorkspaceChangeSource::CloudRestore)
         .unwrap();
+    assert_eq!(
+        preview(),
+        crate::data::RestoreChanges::default(),
+        "it did what it said"
+    );
     assert_eq!(laptop.events(), ["deleted by mistake", "kept"]);
     assert_eq!(exam_reminders(&laptop), true);
     let restored = laptop.backup.snapshot().unwrap();

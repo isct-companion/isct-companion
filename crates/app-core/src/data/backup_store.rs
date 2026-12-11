@@ -60,98 +60,139 @@ impl DataStore {
         source: WorkspaceChangeSource,
     ) -> Result<(), DataError> {
         self.write(Some(source), |transaction| {
-            if let Some(head) = head {
-                merge_cloud_records(transaction, head)?;
-            }
-            let timestamp = now();
-            let device = read_setting(transaction, "deviceId")?
-                .and_then(|id| id.as_str().map(str::to_owned))
-                .ok_or_else(|| DataError::storage("device id missing"))?;
-            let stamp = |row: &mut Value, rev: u64| {
-                row["rev"] = Value::from(rev + 1);
-                row["updatedAt"] = Value::String(timestamp.clone());
-                row["updatedBy"] = Value::String(device.clone());
-            };
-            for table in USER_BACKUP_TABLES {
-                let mut restored = Vec::new();
-                for incoming in cloud_merge::document_rows(old, table) {
-                    validate_user_record(table, incoming)?;
-                    let mut row = incoming.clone();
-                    course_keys::from_synced(transaction, table, &mut row)?;
-                    restored.push(row);
-                }
-                // Resolving an incoming offering can upgrade local aliases.
-                let local = read_rows(transaction, table)?;
-                for incoming in &restored {
-                    let current = local.iter().find(|row| row["id"] == incoming["id"]);
-                    if current.is_some_and(|current| cloud_merge::same_content(current, incoming)) {
-                        continue;
-                    }
-                    let mut stored = incoming.clone();
-                    stamp(
-                        &mut stored,
-                        revision(incoming).max(current.map_or(0, revision)),
-                    );
-                    edit_history::record(table, current, &mut stored);
-                    upsert_row(transaction, table, &stored, true)?;
-                }
-                for current in &local {
-                    if current.get("deletedAt").is_some_and(Value::is_string)
-                        || restored.iter().any(|row| row["id"] == current["id"])
-                    {
-                        continue;
-                    }
-                    let mut stored = current.clone();
-                    stamp(&mut stored, revision(current));
-                    stored["deletedAt"] = Value::String(timestamp.clone());
-                    edit_history::record(table, Some(current), &mut stored);
-                    upsert_row(transaction, table, &stored, true)?;
-                }
-                if matches!(
-                    *table,
-                    "schedule_overrides" | "course_overrides" | "assignment_marks"
-                ) && !restored.is_empty()
-                {
-                    restore_winners(transaction, table, restored, stamp)?;
-                }
-            }
-            let local = read_settings_export(transaction)?;
-            let kept = backup_settings(old);
-            // A synced preference the old copy lacks was at its default then
-            // (it gets a record only once changed), so it goes back to it.
-            let defaults = empty_workspace();
-            for (key, pointer) in settings::SYNCED_PREFERENCES {
-                let Some(current) = local.iter().find(|row| row["key"] == *key) else {
-                    continue;
-                };
-                let default = defaults["settings"]
-                    .pointer(pointer)
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                if kept.iter().any(|row| row["key"] == *key) || current["value"] == default {
-                    continue;
-                }
-                let mut row = json!({"key": key, "value": default, "source": "user"});
-                stamp(&mut row, revision(current));
-                edit_history::record(key, Some(current), &mut row);
-                import_setting(transaction, &row)?;
-            }
-            // Any other setting the old copy lacks keeps its current value.
-            for mut incoming in kept {
-                let key = string_field(&incoming, "key")?.to_owned();
-                let current = local.iter().find(|row| row["key"] == key.as_str());
-                if current.is_some_and(|current| current["hash"] == incoming["hash"]) {
-                    continue;
-                }
-                let rev = revision(&incoming).max(current.map_or(0, revision));
-                stamp(&mut incoming, rev);
-                edit_history::record(&key, current, &mut incoming);
-                import_setting(transaction, &incoming)?;
-            }
-            course_keys::settle(transaction)?;
-            Ok(())
+            restore_rows(transaction, old, head)
         })
     }
+
+    /// What `restore_records_with_head` would change here: the restore itself
+    /// runs, is compared with what was there, and is rolled back.
+    pub(crate) fn preview_restore(
+        &self,
+        old: &Value,
+        head: Option<&Value>,
+    ) -> Result<RestoreChanges, DataError> {
+        enum DryRun {
+            Done(RestoreChanges),
+            Failed(DataError),
+        }
+        impl From<DataError> for DryRun {
+            fn from(error: DataError) -> Self {
+                Self::Failed(error)
+            }
+        }
+        // What a part reads without a record can come from any field.
+        let (workspace, _) = self.load_reads()?;
+        let mut writer = self.connections.writer();
+        let ran = commit_on(&mut writer, |transaction| {
+            let before = restore_preview::shown(transaction, &workspace)?;
+            restore_rows(transaction, old, head)?;
+            let after = restore_preview::shown(transaction, &workspace)?;
+            // An error is what rolls a write back.
+            Err::<(), _>(DryRun::Done(restore_preview::changes(&before, &after)))
+        });
+        match ran {
+            Err(DryRun::Done(changes)) => Ok(changes),
+            Err(DryRun::Failed(error)) => Err(error),
+            Ok(_) => Err(DataError::storage("a restore preview was committed")),
+        }
+    }
+}
+
+fn restore_rows(
+    transaction: &Transaction<'_>,
+    old: &Value,
+    head: Option<&Value>,
+) -> Result<(), DataError> {
+    if let Some(head) = head {
+        merge_cloud_records(transaction, head)?;
+    }
+    let timestamp = now();
+    let device = read_setting(transaction, "deviceId")?
+        .and_then(|id| id.as_str().map(str::to_owned))
+        .ok_or_else(|| DataError::storage("device id missing"))?;
+    let stamp = |row: &mut Value, rev: u64| {
+        row["rev"] = Value::from(rev + 1);
+        row["updatedAt"] = Value::String(timestamp.clone());
+        row["updatedBy"] = Value::String(device.clone());
+    };
+    for table in USER_BACKUP_TABLES {
+        let mut restored = Vec::new();
+        for incoming in cloud_merge::document_rows(old, table) {
+            validate_user_record(table, incoming)?;
+            let mut row = incoming.clone();
+            course_keys::from_synced(transaction, table, &mut row)?;
+            restored.push(row);
+        }
+        // Resolving an incoming offering can upgrade local aliases.
+        let local = read_rows(transaction, table)?;
+        for incoming in &restored {
+            let current = local.iter().find(|row| row["id"] == incoming["id"]);
+            if current.is_some_and(|current| cloud_merge::same_content(current, incoming)) {
+                continue;
+            }
+            let mut stored = incoming.clone();
+            stamp(
+                &mut stored,
+                revision(incoming).max(current.map_or(0, revision)),
+            );
+            edit_history::record(table, current, &mut stored);
+            upsert_row(transaction, table, &stored, true)?;
+        }
+        for current in &local {
+            if current.get("deletedAt").is_some_and(Value::is_string)
+                || restored.iter().any(|row| row["id"] == current["id"])
+            {
+                continue;
+            }
+            let mut stored = current.clone();
+            stamp(&mut stored, revision(current));
+            stored["deletedAt"] = Value::String(timestamp.clone());
+            edit_history::record(table, Some(current), &mut stored);
+            upsert_row(transaction, table, &stored, true)?;
+        }
+        if matches!(
+            *table,
+            "schedule_overrides" | "course_overrides" | "assignment_marks"
+        ) && !restored.is_empty()
+        {
+            restore_winners(transaction, table, restored, stamp)?;
+        }
+    }
+    let local = read_settings_export(transaction)?;
+    let kept = backup_settings(old);
+    // A synced preference the old copy lacks was at its default then
+    // (it gets a record only once changed), so it goes back to it.
+    let defaults = empty_workspace();
+    for (key, pointer) in settings::SYNCED_PREFERENCES {
+        let Some(current) = local.iter().find(|row| row["key"] == *key) else {
+            continue;
+        };
+        let default = defaults["settings"]
+            .pointer(pointer)
+            .cloned()
+            .unwrap_or(Value::Null);
+        if kept.iter().any(|row| row["key"] == *key) || current["value"] == default {
+            continue;
+        }
+        let mut row = json!({"key": key, "value": default, "source": "user"});
+        stamp(&mut row, revision(current));
+        edit_history::record(key, Some(current), &mut row);
+        import_setting(transaction, &row)?;
+    }
+    // Any other setting the old copy lacks keeps its current value.
+    for mut incoming in kept {
+        let key = string_field(&incoming, "key")?.to_owned();
+        let current = local.iter().find(|row| row["key"] == key.as_str());
+        if current.is_some_and(|current| current["hash"] == incoming["hash"]) {
+            continue;
+        }
+        let rev = revision(&incoming).max(current.map_or(0, revision));
+        stamp(&mut incoming, rev);
+        edit_history::record(&key, current, &mut incoming);
+        import_setting(transaction, &incoming)?;
+    }
+    course_keys::settle(transaction)?;
+    Ok(())
 }
 
 /// Restore the visible record too when tombstoning an omitted alias makes

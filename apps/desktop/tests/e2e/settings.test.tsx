@@ -23,6 +23,7 @@ import {
   settingsAfter,
 } from "@tests/harness";
 import type {
+  CredentialBackupState,
   SchoolCredentialStatus,
   SchoolProfileSession,
 } from "@app/generated/persistence";
@@ -796,7 +797,6 @@ function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
         savedAt: "2026-10-12T02:00:00Z",
         device: "MacBook",
         providers: ["icloud"],
-        older: false,
       },
     ],
     ...overrides,
@@ -820,7 +820,7 @@ async function mountBackup(
   await wait(() => {
     const pane = settingsPane(mounted);
     if (!driveToggle(pane)) throw new Error("The providers are not ready.");
-    buttonIn(pane, "Restore");
+    buttonIn(pane, "View ›");
   });
   return mounted;
 }
@@ -832,8 +832,9 @@ const autoToggle = (pane: HTMLElement) =>
 
 describe("Backup", () => {
   it(
-    "offers the encrypted credential flow only once Google Drive is on",
+    "sets up, changes and deletes the encrypted credentials once Google Drive is on",
     async () => {
+      let credentials: CredentialBackupState = "off";
       const mounted = await mountBackup({
         handle: (command, args) => {
           if (command === "cloud_sync_state") return cloudState();
@@ -850,8 +851,16 @@ describe("Backup", () => {
               ],
             });
           }
-          if (command === "cloud_credential_sync_status") return false;
-          if (command === "cloud_credential_backup_status") return false;
+          if (command === "cloud_credential_sync_state") return credentials;
+          if (command === "enable_cloud_credential_sync") {
+            credentials = "on";
+            return true;
+          }
+          if (command === "change_cloud_credential_sync_password") return true;
+          if (command === "delete_cloud_credential_sync") {
+            credentials = "off";
+            return true;
+          }
           return undefined;
         },
       });
@@ -875,9 +884,45 @@ describe("Backup", () => {
       });
 
       await click(await wait(() => buttonIn(credentialSync()!, "Set up")));
+      const fields = () => [
+        ...credentialSync()!.querySelectorAll<HTMLInputElement>(
+          'input[type="password"]',
+        ),
+      ];
+      const first = "correct horse battery";
+      const next = "another long passphrase";
+      for (const field of fields()) await typeInto(field, first);
+      await clickButton(credentialSync()!, "Turn on");
+
+      // A new password needs the current one beside it.
+      await click(
+        await wait(() => buttonIn(credentialSync()!, "Change password")),
+      );
+      const [current, ...renewed] = fields();
+      for (const field of renewed) await typeInto(field, next);
+      expect(buttonIn(credentialSync()!, "Save").disabled).toBe(true);
+      await typeInto(current, first);
+      await clickButton(credentialSync()!, "Save");
+      await wait(() =>
+        expect(
+          mounted.core
+            .commands("change_cloud_credential_sync_password")
+            .map((call) => call.args),
+        ).toEqual([{ current: first, password: next }]),
+      );
+
+      const remove = await wait(() => {
+        const button = buttonIn(credentialSync()!, "Delete");
+        expect(button.disabled).toBe(false);
+        return button;
+      });
+      await click(remove);
+      const confirm = await wait(() => openDialog());
       expect(
-        pane.querySelectorAll('input[type="password"]').length,
-      ).toBeGreaterThan(0);
+        mounted.core.commands("delete_cloud_credential_sync"),
+      ).toHaveLength(0);
+      await clickButton(confirm, "Delete");
+      await wait(() => buttonIn(credentialSync()!, "Set up"));
     },
     TIMEOUT,
   );
@@ -889,6 +934,35 @@ describe("Backup", () => {
         handle: (command) => {
           if (command === "cloud_sync_state") return cloudState();
           if (command === "sync_cloud_now") return cloudState();
+          if (command === "preview_cloud_restore")
+            return {
+              changes: {
+                returned: [
+                  {
+                    kind: "events",
+                    name: { kind: "text", text: "Gym" },
+                    detail: null,
+                    fields: [],
+                  },
+                ],
+                changed: [
+                  {
+                    kind: "settings",
+                    name: { kind: "label", key: "settings.main.theme" },
+                    detail: null,
+                    fields: [
+                      {
+                        name: null,
+                        before: [{ kind: "label", key: "settings.main.mist" }],
+                        after: [{ kind: "label", key: "settings.main.warm" }],
+                      },
+                    ],
+                  },
+                ],
+                removed: [],
+              },
+              unsaved: false,
+            };
           if (command === "restore_cloud_version") return cloudState();
           return undefined;
         },
@@ -912,9 +986,12 @@ describe("Backup", () => {
         direction: "pull",
       });
 
-      await wait(() => expect(buttonIn(pane, "Restore").disabled).toBe(false));
-      await clickButton(pane, "Restore");
+      await clickButton(pane, "View ›");
+      await click(await wait(() => buttonIn(settingsPane(mounted), "Restore")));
       const confirm = await wait(() => openDialog());
+      expect(confirm.textContent).toContain("Gym");
+      expect(confirm.querySelector("del")?.textContent).toBe("Mist");
+      expect(confirm.querySelector("ins")?.textContent).toBe("Warm");
       expect(mounted.core.commands("restore_cloud_version")).toHaveLength(0);
 
       await clickButton(confirm, "Restore");
@@ -953,6 +1030,9 @@ describe("Backup", () => {
         },
       );
 
+      await clickButton(pane, "View ›");
+      const restore = () => buttonIn(settingsPane(mounted), "Restore");
+      await wait(() => expect(restore().disabled).toBe(false));
       // A transfer Core reports as running holds Restore.
       await act(async () =>
         emitNative(
@@ -961,7 +1041,7 @@ describe("Backup", () => {
           cloudState({ automatic: true, syncing: true }),
         ),
       );
-      await wait(() => expect(buttonIn(pane, "Restore").disabled).toBe(true));
+      await wait(() => expect(restore().disabled).toBe(true));
 
       // A restore is an ordinary newest edit: a provider still retrying an
       // upload does not block it.
@@ -997,7 +1077,7 @@ describe("Backup", () => {
           }),
         ),
       );
-      await wait(() => expect(buttonIn(pane, "Restore").disabled).toBe(false));
+      await wait(() => expect(restore().disabled).toBe(false));
     },
     TIMEOUT,
   );

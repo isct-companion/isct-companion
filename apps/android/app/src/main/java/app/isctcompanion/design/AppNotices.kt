@@ -64,6 +64,11 @@ class AppNotices {
     fun show(text: String) { feedback = Feedback(text) }
     fun expire(id: UUID) { if (feedback?.id == id) feedback = null }
 
+    /** A dialog with nothing to decide. */
+    fun inform(title: String, body: String, closeLabel: String) {
+        requests += Message(UUID.randomUUID().toString(), title, body, primary = Action(closeLabel) {})
+    }
+
     fun confirm(title: String, action: String, body: String? = null, destructive: Boolean = false,
                 cancelLabel: String = t("common.cancel"), run: () -> Unit) {
         requests += Message(UUID.randomUUID().toString(), title, body,

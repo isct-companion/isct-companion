@@ -14,7 +14,7 @@ use crate::locale::{pick, ContentLanguage};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -418,12 +418,8 @@ fn session_override_base(workspace: &Value, key: &str) -> Map<String, Value> {
 /// Whether the published sources alone (calendar closures, 休講, the 演習
 /// rotation) cancel this session, judged without the user's own record.
 fn source_cancels_session(workspace: &Value, key: &str) -> Result<bool, ScheduleError> {
-    for term in super::placement_terms(workspace).collect::<BTreeSet<_>>() {
-        if let Some(block) = CourseSessions::new(workspace, term, None)?.original(key)? {
-            return Ok(block.cancelled == Some(true));
-        }
-    }
-    Ok(false)
+    Ok(super::session_with(workspace, key, None)?
+        .is_some_and(|session| session.cancelled == Some(true)))
 }
 
 /// The stored correction after linking the exam to `course_id`, or to no

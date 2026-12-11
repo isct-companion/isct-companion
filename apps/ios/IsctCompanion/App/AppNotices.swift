@@ -37,6 +37,13 @@ final class AppNotices {
         ]))
     }
 
+    /// A dialog with nothing to decide.
+    func inform(title: String, message: String, closeLabel: String) {
+        requests.append(Dialog(id: UUID().uuidString, title: title, message: message, actions: [
+            .init(label: closeLabel, role: .cancel, run: {}),
+        ]))
+    }
+
     func takeRequest() -> Dialog? { requests.isEmpty ? nil : requests.removeFirst() }
     func setFlow(_ id: UUID, _ open: Bool) { if open { flows.insert(id) } else { flows.remove(id) } }
 }

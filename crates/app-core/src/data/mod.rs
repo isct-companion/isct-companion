@@ -15,6 +15,7 @@ pub(crate) mod lms_visibility;
 mod overlays;
 mod records;
 mod reset_store;
+mod restore_preview;
 mod schedule_overrides;
 mod school_projection;
 mod settings;
@@ -46,6 +47,7 @@ pub(crate) use changes::CommitObserver;
 pub use changes::WorkspaceChangeSource;
 pub(crate) use connection::{commit_on, commit_then};
 pub use error::DataError;
+pub use restore_preview::{RestoreChanges, RestoreField, RestoreItem, RestoreKind, RestoreText};
 
 use crate::contracts::{SchoolPageAvailability, SchoolPageAvailabilityState};
 use chrono::{DateTime, Datelike, Utc};

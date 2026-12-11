@@ -13,7 +13,6 @@ struct BackupScreen: View {
     @State private var busy = false
     @State private var exporting: ExportFile?
     @State private var importing = false
-    @State private var showOlder = false
 
     private var state: SyncState? { model.backup.state }
     private var providers: [ProviderState] { state?.providers ?? [] }
@@ -27,23 +26,15 @@ struct BackupScreen: View {
                 // As on the desktop: with Drive on, school logins can follow in an
                 // encrypted file, for devices without iCloud Keychain.
                 if driveOn { BackupCredentials() }
-                // Core merges the clouds' copies and thins them (cloud_sync::history).
-                if let history = state?.history, !history.isEmpty {
-                    let older = history.filter(\.older).count
+                if let latest = state?.history.first {
                     Section {
-                        ForEach(showOlder ? history : history.filter { !$0.older }, id: \.id) { version in
-                            restoreRow(
-                                Format.due(version.savedAt),
-                                detail: ([version.device] + version.providers.map(Self.name)).joined(separator: " · "),
-                                id: version.id, savedAt: version.savedAt)
+                        NavigationLink(value: SettingsRoute.cloudBackups) {
+                            VStack(alignment: .leading, spacing: Theme.space1) {
+                                Text(t("settings.backup.cloudBackups"))
+                                Text(t("settings.backup.latestDate", ["date": Format.due(latest.savedAt)]))
+                                    .font(.subheadline).foregroundStyle(Theme.muted)
+                            }
                         }
-                        if older > 0 && !showOlder {
-                            Button(t("settings.backup.showOlderVersions", ["count": older])) { showOlder = true }
-                        }
-                    } header: {
-                        Text(t("settings.backup.earlierVersions"))
-                    } footer: {
-                        Text(t("settings.backup.historyKeepsRecentDailyWeekly"))
                     }
                 }
                 Section {
@@ -128,7 +119,7 @@ struct BackupScreen: View {
         }
     }
 
-    private static func name(_ provider: CloudProvider) -> String {
+    static func name(_ provider: CloudProvider) -> String {
         switch provider {
         case .icloud: "iCloud"
         case .googleDrive: "Google Drive"
@@ -145,30 +136,6 @@ struct BackupScreen: View {
         guard provider.enabled else { return nil }
         return provider.lastSyncedAt.map { t("settings.backup.syncedDate", ["date": Format.due($0)]) }
             ?? t(state?.automatic == true ? "settings.backup.waitingForTheFirstSync" : "settings.backup.notAutomatic")
-    }
-
-    private func restoreRow(_ title: String, detail: String?, id: String, savedAt: String) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: Theme.space1) {
-                Text(title)
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(Theme.muted) }
-            }
-            Spacer()
-            Button(t("common.restore")) {
-                model.notices.confirm(
-                    title: t("settings.backup.restoreTheVersionFromDate", ["date": Format.due(savedAt)]),
-                    action: t("common.restore"), destructive: true
-                ) {
-                    run {
-                        try await model.backup.restore(id)
-                        model.notices.show(t("settings.backup.restoredTheEarlierVersion"))
-                    }
-                }
-            }
-            .buttonStyle(.borderless)
-            // Core refuses a restore while a transfer is unfinished.
-            .disabled(locked)
-        }
     }
 
     /// A failed action shows as a toast: the button may be a scroll away from

@@ -90,21 +90,6 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
         .into_iter()
         .map(|entry| (entry.id, entry.device, entry.providers))
         .collect::<Vec<_>>();
-    // The list opens on the newest five; the rest wait behind "Show older".
-    let daily = (0..8)
-        .map(|day| CloudVersion {
-            id: format!("icloud:{day}"),
-            provider: icloud,
-            saved_at: (now - chrono::Duration::days(day)).to_rfc3339(),
-            device: ipad.into(),
-            version: day.to_string(),
-        })
-        .collect::<Vec<_>>();
-    let older = history(&daily, now)
-        .iter()
-        .map(|entry| entry.older)
-        .collect::<Vec<_>>();
-    assert_eq!(older, [false, false, false, false, false, true, true, true]);
     assert_eq!(
         rows,
         [

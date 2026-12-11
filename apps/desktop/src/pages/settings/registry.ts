@@ -51,6 +51,10 @@ const NESTED: Partial<Record<Section, { label: MessageKey; parent: Section }>> =
       label: "settings.academicCalendar.academicCalendar",
       parent: "study",
     },
+    "cloud-backups": {
+      label: "settings.backup.cloudBackups",
+      parent: "backup",
+    },
     // Scheduled tasks share the Data updates page: both keep data fresh.
     automation: { label: "settings.main.dataUpdates", parent: "sources" },
   };
@@ -291,6 +295,13 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     title: "settings.backup.sync",
     terms:
       "cloud backup sync icloud google drive password login devices クラウド 同期 iCloud パスワード ログイン 端末 密码 登录 设备",
+  },
+  {
+    section: "cloud-backups",
+    id: "cloud-backups",
+    title: "settings.backup.cloudBackups",
+    terms:
+      "restore earlier previous version history 復元 以前のバージョン 履歴 恢复 之前的版本 历史",
   },
   {
     section: "backup",

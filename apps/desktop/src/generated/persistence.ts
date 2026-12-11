@@ -901,6 +901,8 @@ export type SchoolCredentialStatus = {
 
 export type SchoolOtpCode = { otp: string; expiresAt: number; period: number };
 
+export type CredentialBackupState = "off" | "locked" | "on";
+
 export type SchoolSessionState =
   | "not-configured"
   | "normal"
@@ -3451,6 +3453,7 @@ export type ErrorCode =
   | "cloud-password-length"
   | "cloud-password-wrong"
   | "cloud-credential-file"
+  | "cloud-credential-missing"
   | "cloud-conflict"
   | "cloud-conflict-exhausted"
   | "cloud-format"

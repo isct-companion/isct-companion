@@ -6,6 +6,7 @@ use crate::{
     types::*,
     JsonValue, Operation, OperationResult, SdkError, Session,
 };
+use app_core::cloud_credentials::CredentialBackup;
 use std::sync::Arc;
 fn note_error(e: app_core::notes::NoteError) -> SdkError {
     crate::error::coded(&e)
@@ -188,6 +189,15 @@ impl Session {
             let (sync, services) = i.cloud()?;
             Ok(OperationResult::Cloud {
                 state: project(sync.set_automatic(services.clone(), enabled).await?)?,
+            })
+        })
+    }
+    /// What `restore_cloud` would change on this device; changes nothing.
+    pub fn preview_cloud_restore(&self, id: String) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, move |i, _| async move {
+            let (sync, services) = i.cloud()?;
+            Ok(OperationResult::RestorePreview {
+                preview: project(sync.preview_restore(services.clone(), id).await?)?,
             })
         })
     }
@@ -429,60 +439,68 @@ pub(crate) fn credential_password_length() -> CredentialPasswordLength {
 }
 
 /// School logins in an encrypted Google Drive file, as on the desktop. Core
-/// decides whether a password restores an existing backup or encrypts this
-/// device's logins under a new one, and keeps it only when that succeeded.
+/// decides what a password does and keeps it only when that succeeded.
 #[uniffi::export]
 impl Session {
-    /// Whether this device holds the backup password.
-    pub fn credential_backup_configured(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| {
-            let files = i.credential_files()?;
-            let backup =
-                app_core::cloud_credentials::CredentialBackup::new(&i.credential_vault, &files);
-            Ok(OperationResult::Flag {
-                value: backup.configured().map_err(credential_backup_error)?,
-            })
-        })
-    }
-    /// Whether Drive holds a backup that some device made.
-    pub fn credential_backup_exists(&self) -> Result<Arc<Operation>, SdkError> {
+    pub fn credential_backup_state(&self) -> Result<Arc<Operation>, SdkError> {
         self.start(false, |i, _| async move {
             let files = i.credential_files()?;
-            let backup =
-                app_core::cloud_credentials::CredentialBackup::new(&i.credential_vault, &files);
-            Ok(OperationResult::Flag {
-                value: backup.exists().await.map_err(credential_backup_error)?,
+            Ok(OperationResult::CredentialBackup {
+                state: project(
+                    CredentialBackup::new(&i.credential_vault, &files)
+                        .state()
+                        .await
+                        .map_err(credential_backup_error)?,
+                )?,
             })
         })
     }
-    /// Restores the Drive backup with `password` on a device without one;
-    /// otherwise encrypts this device's logins under `password`, a new one.
-    /// Answers `restored` or `uploaded`. Restored logins reach sync through
-    /// the sessions' own credential signal.
+    /// Opens an existing copy with `password` and adds the logins this device
+    /// lacks; without one, encrypts this device's logins under `password`, a
+    /// new one. Restored logins reach sync through the sessions' own
+    /// credential signal.
     pub fn enable_credential_backup(&self, password: String) -> Result<Arc<Operation>, SdkError> {
         self.start(false, move |i, _| async move {
             let files = i.credential_files()?;
-            let backup =
-                app_core::cloud_credentials::CredentialBackup::new(&i.credential_vault, &files);
-            let outcome = backup
+            CredentialBackup::new(&i.credential_vault, &files)
                 .enable(&password, i.core.sessions())
                 .await
                 .map_err(credential_backup_error)?;
-            Ok(OperationResult::Text {
-                value: match outcome {
-                    app_core::cloud_credentials::BackupOutcome::Restored => "restored",
-                    app_core::cloud_credentials::BackupOutcome::Uploaded => "uploaded",
-                }
-                .into(),
-            })
+            Ok(OperationResult::Done)
+        })
+    }
+    /// Encrypts the copy again under `new`, once `current` has opened it.
+    pub fn change_credential_backup_password(
+        &self,
+        current: String,
+        new: String,
+    ) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, move |i, _| async move {
+            let files = i.credential_files()?;
+            CredentialBackup::new(&i.credential_vault, &files)
+                .change_password(&current, &new, i.core.sessions())
+                .await
+                .map_err(credential_backup_error)?;
+            Ok(OperationResult::Done)
         })
     }
     /// Forgets this device's password; the Drive file stays for other devices.
     pub fn disable_credential_backup(&self) -> Result<Arc<Operation>, SdkError> {
         self.blocking(|i| {
             let files = i.credential_files()?;
-            app_core::cloud_credentials::CredentialBackup::new(&i.credential_vault, &files)
+            CredentialBackup::new(&i.credential_vault, &files)
                 .disable()
+                .map_err(credential_backup_error)?;
+            Ok(OperationResult::Done)
+        })
+    }
+    /// Deletes the Drive file, which turns the sync off on every device.
+    pub fn delete_credential_backup(&self) -> Result<Arc<Operation>, SdkError> {
+        self.start(false, |i, _| async move {
+            let files = i.credential_files()?;
+            CredentialBackup::new(&i.credential_vault, &files)
+                .delete()
+                .await
                 .map_err(credential_backup_error)?;
             Ok(OperationResult::Done)
         })

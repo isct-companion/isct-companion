@@ -179,9 +179,10 @@ impl DataStore {
     }
 
     /// Every workspace field and the school records read models evaluate
-    /// with it, from one read, shared with the view cache: for tests and the
-    /// read-model probe (`examples/trace_read_models.rs`), which check each
-    /// query's own fields against it.
+    /// with it, from one read, shared with the view cache: for a restore
+    /// preview, which names anything, and for tests and the read-model probe
+    /// (`examples/trace_read_models.rs`), which check each query's own fields
+    /// against it.
     pub fn load_reads(&self) -> Result<(Arc<Value>, Arc<SchoolReads>), DataError> {
         self.view(&every_field())
             .map(|(workspace, school, _)| (workspace, school))
