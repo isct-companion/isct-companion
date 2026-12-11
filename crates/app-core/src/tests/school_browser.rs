@@ -2012,6 +2012,13 @@ async fn a_failed_load_the_person_sees_becomes_a_notice() {
     failed(id, 7, LoadFailure::Unreachable);
     assert!(engine.navigate(site, campus).unwrap());
     assert_eq!(notice(), None);
+    // Retry keeps the reader's claim: its leave still takes the view away.
+    engine.leave("reader-1").unwrap();
+    assert_eq!(browser.presented.lock().unwrap().last(), Some(&None));
+    assert!(!engine.navigate(site, campus).unwrap());
+    engine
+        .open(site, "reader-1", SchoolWebEntry::Resume)
+        .unwrap();
     failed(id, 8, LoadFailure::Offline);
     assert_eq!(notice(), shown(LoadFailure::Offline));
     listener.closed(id);
@@ -2025,6 +2032,9 @@ async fn a_failed_load_the_person_sees_becomes_a_notice() {
 #[tokio::test]
 async fn a_closed_or_unavailable_view_is_replaced_by_a_new_generation() {
     let (engine, browser, _, _) = engine();
+    engine
+        .open(SchoolSite::Kyomu, "web", SchoolWebEntry::Resume)
+        .unwrap();
     browser.unavailable.store(true, Ordering::Release);
     assert!(engine.navigate(SchoolSite::Kyomu, KYOMU_HOME).is_err());
     assert!(engine.navigate(SchoolSite::Kyomu, KYOMU_HOME).unwrap());
@@ -2057,6 +2067,9 @@ async fn a_panic_while_state_was_locked_does_not_stop_the_engine() {
     .join();
     assert!(poisoned.is_err());
     assert_eq!(engine.page(SchoolSite::Kyomu).url, None);
+    engine
+        .open(SchoolSite::Kyomu, "web", SchoolWebEntry::Resume)
+        .unwrap();
     assert!(engine
         .navigate(
             SchoolSite::Kyomu,
@@ -2106,8 +2119,8 @@ impl HandClock {
 
 // The school may end a session while its page is out of the person's sight.
 // A page back in sight after REFRESH_AFTER_AWAY, with the app (the shells'
-// Foreground/Background) or with its site (desktop's Resume, the phones'
-// visibility fact), is opened again as the app's Reload opens it, so an
+// Foreground/Background) or with its site (a surface's `open` after
+// `leave`), is opened again as the app's Reload opens it, so an
 // ended session shows on return and recovers there, not when the person
 // sends a form. A shorter absence, a clock set back, or an entry that opens
 // a page anyway opens nothing more.
@@ -2169,9 +2182,7 @@ async fn a_page_back_in_sight_after_time_away_is_opened_again() {
     // The surface left the screen while the app stayed in front.
     engine.leave("web").unwrap();
     clock.pass(REFRESH_AFTER_AWAY);
-    engine
-        .open(SITE, "web", SchoolWebEntry::Resume)
-        .unwrap();
+    engine.open(SITE, "web", SchoolWebEntry::Resume).unwrap();
     assert_eq!(opened(), [HOME], "a surface's Resume");
 
     // Time away counts from when the page left sight, whichever went first.
@@ -2179,9 +2190,7 @@ async fn a_page_back_in_sight_after_time_away_is_opened_again() {
     clock.pass(REFRESH_AFTER_AWAY);
     engine.app_focus(false);
     engine.app_focus(true);
-    engine
-        .open(SITE, "web", SchoolWebEntry::Resume)
-        .unwrap();
+    engine.open(SITE, "web", SchoolWebEntry::Resume).unwrap();
     drain().await;
     assert_eq!(opened(), [HOME]);
 

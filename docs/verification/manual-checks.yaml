@@ -8804,7 +8804,7 @@ checks:
           Leave ウェブ for another tab and pull to refresh Today so a
           background school refresh runs.
         reason: |
-          A view that is parked off screen raises no alert and gets Cancel;
+          A hidden view raises no alert and gets Cancel;
           background work must never put an alert over another screen.
     observe: |
       The alerts over the Portal and TSUBAME pages, the Portal session after
@@ -8869,8 +8869,8 @@ checks:
           A popup used to be a subview of its opener's web view, and WebKit
           answers a drag at the outermost web view under it, so the file
           went to the page underneath. Popups are siblings of their view
-          now, and must stay over it, at its size, after the view is parked
-          and taken back or resized.
+          now, and must stay over it, at its size, after the view is detached
+          and attached again or resized.
     observe: |
       The web screen while the popup is open, the Popup window bar under the
       navigation bar, the opener page after closing, the file preview, and
@@ -9387,7 +9387,7 @@ checks:
           the background while it is checking the settings, then resume.
           Check the school's settings before starting another enrollment.
         reason: |
-          Native script execution is queued. A parked or background view,
+          Native script execution is queued. A hidden or background view,
           replaced main document or expired authorization must not mutate
           the school's authenticator settings through a delayed command.
     observe: The visible Extic page, its App Authentication status, and the School Accounts OTP field.

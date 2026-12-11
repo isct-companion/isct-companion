@@ -478,11 +478,7 @@ impl Session {
         // A view passes through other sites' pages, so every site's styles
         // reach the browser before any opens.
         self.inner.core.apply_school_page_styles();
-        project(browser.open(
-            project_input(site)?,
-            &surface,
-            project_input(entry)?,
-        )?)
+        project(browser.open(project_input(site)?, &surface, project_input(entry)?)?)
     }
 
     pub fn leave_school(&self, surface: String) -> Result<(), SdkError> {

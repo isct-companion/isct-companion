@@ -46,7 +46,7 @@ UniFFI checks signatures when the library loads.
 | `core/AppModel.kt` | Owns the `Session`: subscription, read models (`today`, `assignmentBoard`, `timetableWeeks`, `courseDetail`), intents and lifecycle facts |
 | `core/AppModel*.kt` | Campus map, hand-in, cloud backup and school account adapters for the same session |
 | `core/SchoolBrowserHost.kt` | `NativeBrowser`: one resident WebView per school site, driven by Core; injects Core's scripts after each load |
-| `core/WebRouter.kt` | Which school page is on screen; `openSchool` and the visibility fact |
+| `core/WebRouter.kt` | The web tab and pushed school pages, each its own surface: `openSchool(site, surface, entry)` claims Core's foreground, `leaveSchool(surface)` releases it |
 | `core/WebCookieSeed.kt` | `NativeWebCookies`: writes Core's verified sign-in cookies into the WebView store before a school page opens; clears every school site only (WebView cannot clear one account's), on reset or the person's choice after a sign-out; Core never reads it |
 | `core/KeystoreVault.kt` | `NativeVault`: secrets sealed with an Android Keystore AES-GCM key, kept on this device |
 | `core/NotificationScheduler.kt` | Reports permission and stored alarms, then applies Core's reminder plan through `AlarmManager` and `NotificationManager` |

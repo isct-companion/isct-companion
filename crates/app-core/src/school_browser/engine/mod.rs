@@ -606,14 +606,19 @@ impl SchoolBrowserEngine {
             .with(|state| state.styled_site(site, self.0.capabilities.inline_popups))
     }
 
-    /// Loads an address the person typed in the frontmost view or popup.
+    /// Loads an address the person typed, or a failed page's Retry, in the
+    /// frontmost view or popup of the site in front. It changes no surface's
+    /// claim on the foreground: for any other site it answers `false` and the
+    /// surface opens that site (`open`) as itself.
     pub fn navigate(&self, site: SchoolSite, raw: &str) -> Result<bool, SchoolBrowserError> {
+        let url = interactive_url(raw)?;
+        if self.0.state.with(|state| state.browsing()) != Some(site) {
+            return Ok(false);
+        }
         if site == SchoolSite::SciencePortal {
             self.0.leave_otp();
         }
-        let url = interactive_url(raw)?;
         self.ensure_browser(site, url.clone())?;
-        self.present(site, "web")?;
         let browser = self.front(site)?;
         self.dispatch(browser, BrowserAction::Navigate(url))?;
         Ok(true)

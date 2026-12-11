@@ -163,9 +163,9 @@ host list. What may be written to disk as a restore record, or compared as a
 page identity, is `restore_record`: an automation target without fragment and
 with only bounded identifying query parameters.
 
-Files: a view the person is looking at may save any HTTP(S), `blob:` or
-`data:` file; a hidden view only files from adapter sites
-(`download_permitted`). A popup with no committed page whose load became a
+Files: on iOS and Android only the site in front saves files, whichever of
+its pages handed the transfer over; any other transfer stops at the host. On
+the desktop a download must pass `download_permitted`. A popup with no committed page whose load became a
 `Saved` download has nothing to show, so Core closes it (`dispose`), as a
 browser closes an empty download tab; a `Shown` file, or a popup that already
 had a page, stays.
@@ -200,7 +200,7 @@ view (hosts with `inlinePopups`), the view itself otherwise.
 
 | App command        | What Core does                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Address bar, Retry | `Navigate` the page in front, as a browser loads a typed address in the window it was typed in             |
+| Address bar, Retry | `Navigate` the page in front, as a browser loads a typed address in the window it was typed in; claims nothing, and answers `false` for a site not in front, which the surface then `open`s as itself |
 | Back               | A popup at the start of a known history closes; history known to have no step: nothing; otherwise `GoBack` |
 | Forward            | History known to have no step: nothing; otherwise `GoForward`                                              |
 | Reload             | `Navigate` the page in front to its last school page, on every host (below)                                |
@@ -224,8 +224,9 @@ in first and then opens that same page.
 The desktop Web page, each LMS reader, each mobile web tab instance and each
 pushed course or assignment page has its own surface ID. Core claims the
 foreground for `open(site, surface, entry)`. Only the presenting surface's
-`leave(surface)` releases it. The host applies `present(front)` to its
-resident view and popups. Mobile hosts detach them from the window and keep
+`leave(surface)` releases it; the desktop's `hide_school_web` (a native
+route takes the window) is `leave_screen()`, which releases any claim. The
+host applies `present(front)` to its resident view and popups. Mobile hosts detach them from the window and keep
 the objects. Windows hides the site's separate popup windows with its view.
 
 - `Resume`: the view as it is, popups and a form in progress included; the

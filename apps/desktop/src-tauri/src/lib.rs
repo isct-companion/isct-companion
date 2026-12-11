@@ -1,7 +1,12 @@
 #![recursion_limit = "256"]
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-compile_error!("The IsctCompanion desktop app is built for macOS and Windows only (AGENTS.md).");
+#[cfg(not(any(
+    target_os = "macos",
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+compile_error!(
+    "The IsctCompanion desktop app is built for macOS and 64-bit x64 Windows 10 or later only (AGENTS.md)."
+);
 // The demo scene runs only as the demo app: `build.rs` ties this crate's
 // `demo` feature to the demo identifier, and this ties Core's to this one.
 const _: () = assert!(
