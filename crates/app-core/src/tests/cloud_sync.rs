@@ -1322,9 +1322,6 @@ async fn copies_started_separately_merge_across_providers_and_every_device_conve
     }
 }
 
-/// A Mac with both providers stays open while the iPhone writes to iCloud.
-/// Without a local edit on the Mac, its hourly remote check must still bring
-/// the change to the Drive-only Android phone, within the hourly upload limit.
 /// A cloud the person turns on syncs from then on. One that is on already,
 /// as iCloud is from the start, leaves the automatic switch as it was.
 #[tokio::test]
@@ -1369,6 +1366,9 @@ async fn turning_a_cloud_on_starts_automatic_sync() {
     }
 }
 
+/// A Mac with both providers stays open while the iPhone writes to iCloud.
+/// Without a local edit on the Mac, its hourly remote check must still bring
+/// the change to the Drive-only Android phone, within the hourly upload limit.
 #[tokio::test]
 async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_local_edit() {
     use CloudProvider::{GoogleDrive as Drive, Icloud};

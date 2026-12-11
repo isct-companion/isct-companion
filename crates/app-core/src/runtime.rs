@@ -55,6 +55,8 @@ impl CoreRuntime {
     }
 
     pub fn attach_cloud(&self, cloud: crate::cloud_sync::CloudSync) -> Result<(), RuntimeError> {
+        let plan = self.plan.clone();
+        cloud.on_change(Box::new(move || plan.duties_changed()));
         self.cloud
             .set(cloud)
             .map_err(|_| RuntimeError::CloudAlreadyAttached)?;

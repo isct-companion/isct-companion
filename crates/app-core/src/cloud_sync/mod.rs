@@ -290,6 +290,9 @@ struct Inner {
     /// before its next delivery.
     interrupted: std::sync::atomic::AtomicBool,
     remote_check: Mutex<RemoteCheck>,
+    /// Told whenever the queue or the switches moved, so the `PlanEngine`
+    /// reads `next_due` again.
+    on_change: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// When this process last asked the clouds for other devices' changes, and
@@ -319,7 +322,19 @@ impl CloudSync {
             capture_at: Mutex::new(Some(crate::clock::now())),
             interrupted: std::sync::atomic::AtomicBool::new(false),
             remote_check: Mutex::new(RemoteCheck::default()),
+            on_change: std::sync::OnceLock::new(),
         })))
+    }
+
+    /// Set once, where the sync is attached to its engine.
+    pub(crate) fn on_change(&self, changed: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.0.on_change.set(changed);
+    }
+
+    fn due_changed(&self) {
+        if let Some(changed) = self.0.on_change.get() {
+            changed();
+        }
     }
 
     pub fn state(&self) -> Result<SyncState, CloudSyncError> {
@@ -512,6 +527,9 @@ impl CloudSync {
                     Ok(())
                 })?;
                 service.capture_inner(&services, true).await?;
+                // Content already uploaded queues nothing, yet the checks
+                // for other devices' changes start or stop here.
+                service.due_changed();
                 service.state()
             })
             .await
@@ -584,6 +602,7 @@ impl CloudSync {
     fn publish(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
         let state = self.state()?;
         let _ = services.events.emit(CoreEvent::CloudSyncState(state));
+        self.due_changed();
         Ok(())
     }
 
