@@ -205,6 +205,8 @@ struct RootView: View {
     @State private var exportingCalendar = false
     @State private var campusMapRequest: CampusMapRequest?
     @State private var widgetURL: URL?
+    /// The shown page's bottom safe area, which the tab bar is part of.
+    @State private var pageBottom: CGFloat = 0
     @Environment(\.openURL) private var openURL
     @Namespace private var zoom
 
@@ -294,6 +296,7 @@ struct RootView: View {
         }
         .modifier(AppNoticeLayer(
             blocked: inbox.transfer != nil || calendarFile != nil || campusMapRequest != nil || !web.downloads.isEmpty,
+            tabBar: stacked ? max(0, pageBottom - proxy.safeAreaInsets.bottom) : 0,
             connect: {
                 navigator.tab = .today
                 navigator.open(SettingsRoute.account(.science))
@@ -311,6 +314,9 @@ struct RootView: View {
             TabView(selection: selection) {
                 ForEach(tabs, id: \.self) { tab in
                     page(tab)
+                        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom in
+                            if tab == navigator.tab { pageBottom = bottom }
+                        }
                         .tabItem { Label(tab.title, systemImage: tab.symbol) }
                         .tag(tab)
                 }

@@ -67,6 +67,8 @@ struct AppNoticeLayer: ViewModifier {
     @State private var welcome = false
     @State private var dialog: AppNotices.Dialog?
     let blocked: Bool
+    /// The tab bar's height; a toast outside the TabView has to clear it itself.
+    let tabBar: CGFloat
     let connect: () -> Void
     let openSync: () -> Void
 
@@ -115,21 +117,24 @@ struct AppNoticeLayer: ViewModifier {
                 if let message = shown.message { Text(message) }
             }
             .onChange(of: eligibility, initial: true) { _, _ in advance() }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let undo = model.undo {
-                    FeedbackCapsule(
-                        interactive: showFeedback,
-                        text: undo.text,
-                        undo: { Task { await model.applyUndo(undo) } },
-                        expire: { model.dismissUndo(undo) }
-                    ).id(undo.id)
-                } else if let feedback = model.notices.feedback {
-                    FeedbackCapsule(
-                        interactive: showFeedback,
-                        text: feedback.text,
-                        expire: { model.notices.expire(feedback.id) }
-                    ).id(feedback.id)
+            .overlay(alignment: .bottom) {
+                Group {
+                    if let undo = model.undo {
+                        FeedbackCapsule(
+                            interactive: showFeedback,
+                            text: undo.text,
+                            undo: { Task { await model.applyUndo(undo) } },
+                            expire: { model.dismissUndo(undo) }
+                        ).id(undo.id)
+                    } else if let feedback = model.notices.feedback {
+                        FeedbackCapsule(
+                            interactive: showFeedback,
+                            text: feedback.text,
+                            expire: { model.notices.expire(feedback.id) }
+                        ).id(feedback.id)
+                    }
                 }
+                .padding(.bottom, tabBar)
             }
     }
 
