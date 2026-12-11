@@ -72,7 +72,12 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
         std::env::temp_dir().join(format!("core-legacy-preferences-{}", uuid::Uuid::new_v4()));
     let (original, _) = DataStore::initialize_dir(root.clone()).unwrap();
     let legacy = json!({
-        "theme": "moss", "notifications": {"classes": false, "classLeadMinutes": 25}
+        "theme": "moss", "notifications": {"classes": false, "classLeadMinutes": 25},
+        "customization": {"background": "", "hooks": [], "sites": {
+            "portal": {"css": "", "js": "", "enabled": false},
+            "lms": {"css": "a {}", "js": "", "enabled": true},
+            "syllabus": {"css": "", "js": "", "enabled": false}
+        }}
     });
     original
         .test_connection()
@@ -111,9 +116,44 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
     let first = BackupService::new(store).snapshot().unwrap();
     let (store, _) = DataStore::initialize_dir(root.clone()).unwrap();
     assert_eq!(
-        BackupService::new(store).snapshot().unwrap()["tables"],
+        BackupService::new(store.clone()).snapshot().unwrap()["tables"],
         first["tables"]
     );
+
+    // Its site styles had another shape. Neither they nor one another build
+    // synced like that keep the settings from being read and saved.
+    let style = |store: &DataStore| {
+        store.load_workspace().unwrap()["settings"]["customization"]["sites"]["lms"]["css"].clone()
+    };
+    assert_eq!(style(&store), json!({"text": "", "base": ""}));
+    let mut synced = first;
+    synced["tables"]["settings"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "key": "preference.siteStyle.lms.css", "value": "", "rev": 1, "source": "user",
+            "updatedAt": "2026-10-01T00:00:00Z", "updatedBy": "old-device"
+        }));
+    BackupService::new(store.clone())
+        .apply(&synced, WorkspaceChangeSource::CloudSync)
+        .unwrap();
+    crate::workspace::WorkspaceService::new(store.clone())
+        .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+            shown: None,
+            edited: json!({"theme": "mist"}),
+        })
+        .unwrap();
+    assert_eq!(store.load_workspace().unwrap()["settings"]["theme"], "mist");
+    // The save put the row right, for the devices it syncs to.
+    let saved = BackupService::new(store).snapshot().unwrap();
+    let row = saved["tables"]["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["key"] == "preference.siteStyle.lms.css")
+        .unwrap()
+        .clone();
+    assert_eq!(row["value"], json!({"text": "", "base": ""}));
     std::fs::remove_dir_all(root).unwrap();
 }
 

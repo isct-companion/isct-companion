@@ -86,6 +86,18 @@ pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
     ),
 ];
 
+/// A school site's CSS or script, kept as a `contracts::SiteText`.
+fn is_site_style(key: &str) -> bool {
+    key.starts_with("preference.siteStyle.")
+}
+
+/// Whether `value` can stand in the settings as the preference `key`. One of
+/// another shape, which another build may have synced, must not: no view of
+/// the settings would validate, and so no edit of anything could be saved.
+pub(super) fn fits_preference(key: &str, value: &Value) -> bool {
+    !is_site_style(key) || (value["text"].is_string() && value["base"].is_string())
+}
+
 /// Where the synced preference `key` sits in the settings.
 pub(super) fn synced_preference(key: &str) -> Option<&'static str> {
     SYNCED_PREFERENCES
@@ -97,7 +109,9 @@ pub(super) fn synced_preference(key: &str) -> Option<&'static str> {
 /// Old releases carried every synced preference in a single settings row.
 pub(super) fn legacy_preference_rows(row: &Value) -> impl Iterator<Item = Value> + '_ {
     SYNCED_PREFERENCES.iter().filter_map(move |(key, pointer)| {
-        if row["key"] != LEGACY_PREFERENCES {
+        // The site styles of those releases had another shape and are not
+        // carried over.
+        if row["key"] != LEGACY_PREFERENCES || is_site_style(key) {
             return None;
         }
         let settings = &row["value"];
