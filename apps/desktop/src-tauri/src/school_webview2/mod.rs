@@ -47,6 +47,8 @@ use app_core::school_browser::{
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
+// `webview2_com::*` brings its one-parameter `Result`; this module means std's.
+use std::result::Result;
 use tauri::webview::{PlatformWebview, WebviewBuilder};
 use tauri::{AppHandle, Manager, WebviewUrl, Wry};
 use url::Url;
