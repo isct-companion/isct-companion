@@ -29,10 +29,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
 import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -158,7 +158,7 @@ private fun SwipeRow(item: DeadlineItem, now: Instant) {
     // Row swipes leave the left 20 dp to the system back gesture (slotledger `approach/mobile-gestures`).
     val edge = with(LocalDensity.current) { 20.dp.toPx() }
     var fromEdge by remember { mutableStateOf(false) }
-    val state = rememberSwipeToDismissBoxState()
+    val state = rememberSwipeState()
     SwipeToDismissBox(
         state = state,
         gesturesEnabled = !fromEdge,
@@ -202,7 +202,7 @@ private fun SwipeRow(item: DeadlineItem, now: Instant) {
 @Composable
 private fun RestoreRow(item: DeadlineItem, now: Instant) {
     val model = LocalModel.current
-    val state = rememberSwipeToDismissBoxState()
+    val state = rememberSwipeState()
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = false,
@@ -215,19 +215,22 @@ private fun RestoreRow(item: DeadlineItem, now: Instant) {
     }
 }
 
+/** A row's swipe position, kept only while the row is composed. A pin or
+ * hide moves the row to another group, whose list key differs, so it leaves
+ * composition before it has slid back. material3's own
+ * `rememberSwipeToDismissBoxState` is saveable: the row would come back still
+ * dismissed, and `onDismiss` would run again with no finger on the screen. */
+@Composable
+private fun rememberSwipeState(): SwipeToDismissBoxState {
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    return remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
+}
+
 /** One `onDismiss` for the row's whole life: it slides the row back and acts
- * once on the row's latest item. material3 runs `onDismiss` from a
- * `LaunchedEffect` keyed on the lambda while the row sits at a dismiss anchor,
- * so a lambda rebuilt by each Core board refresh re-ran the action in a loop
- * (pin, unpin, pin…) and left the row stuck half open.
- *
- * A pin or hide moves the row to another group, whose list key differs, so
- * the row leaves composition before it has slid back and its saveable state
- * keeps the dismissed value. When the row returns to that group, material3
- * would call `onDismiss` again at once, and pinning and unpinning moved it
- * back and forth with no finger on the screen. A row that starts out
- * dismissed therefore only slides back; it acts after the person swipes. */
-@OptIn(ExperimentalMaterial3Api::class)
+ * on the row's latest item. material3 runs `onDismiss` from a `LaunchedEffect`
+ * keyed on the lambda while the row sits at a dismiss anchor, so a lambda
+ * rebuilt by each Core board refresh re-ran the action in a loop (pin, unpin,
+ * pin…) and left the row stuck half open. */
 @Composable
 private fun rememberDismiss(
     state: SwipeToDismissBoxState,
@@ -237,17 +240,10 @@ private fun rememberDismiss(
     val scope = rememberCoroutineScope()
     val latestItem by rememberUpdatedState(item)
     val latestAct by rememberUpdatedState(act)
-    val armed = remember(state) { mutableStateOf(state.currentValue == SwipeToDismissBoxValue.Settled) }
-    LaunchedEffect(state, state.currentValue) {
-        if (state.currentValue == SwipeToDismissBoxValue.Settled) armed.value = true
-    }
     return remember(state, scope) {
         { direction ->
             scope.launch { state.reset() }
-            if (armed.value) {
-                armed.value = false
-                scope.launch { latestAct(direction, latestItem) }
-            }
+            scope.launch { latestAct(direction, latestItem) }
         }
     }
 }

@@ -75,8 +75,8 @@ pub struct DeadlineItem {
     pub due_at: Option<String>,
     pub deadline: Option<TaskDeadlineView>,
     pub pinned: bool,
-    /// Whether a swipe may pin or unpin it. Submitted work past its deadline
-    /// shows pinned on no list, so it offers no pin, unless already pinned.
+    /// Whether a swipe or menu may pin or unpin it: pinning it would show it
+    /// in a pinned group, or it is pinned already and can always be unpinned.
     pub pin_offered: bool,
     pub submitted: bool,
     pub state: AssignmentState,
@@ -260,7 +260,6 @@ pub(super) fn deadline_item_with_course(
     let deadline = due.map(|due| deadline_view(due, now));
     let state = assignment_state(row, now);
     let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
-    let past = due.is_some_and(|due| due <= now);
     Some(DeadlineItem {
         assignment_id: id.into(),
         course_id: course_id.map(str::to_owned),
@@ -270,7 +269,7 @@ pub(super) fn deadline_item_with_course(
         due_at: deadline.as_ref().map(|deadline| deadline.at.clone()),
         deadline,
         pinned,
-        pin_offered: pinned || !(state.is_submitted() && past),
+        pin_offered: pinned || super::tasks::shows_when_pinned(state.is_submitted(), due, now),
         submitted: state.is_submitted(),
         state,
         hand_in_availability: hand_in_availability(row, state),

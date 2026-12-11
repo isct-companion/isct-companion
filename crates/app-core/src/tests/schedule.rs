@@ -938,18 +938,34 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
             (state, availability)
         );
     }
-    // A pin shows on some list, so a swipe offers it, unless the work is
-    // submitted and past its deadline; pinned work can always be unpinned.
-    for (id, offered) in [
-        ("old", false),
-        ("past-done", true),
-        ("done", true),
-        ("missed", true),
-        ("undated-done", true),
-    ] {
-        let row = visible_by_id(&data, "assignments", id).unwrap();
-        let item = super::today::deadline_item(&data, row, now).unwrap();
-        assert_eq!(item.pin_offered, offered, "{id}");
+    // A pin is offered exactly where pinning shows the work in a pinned
+    // group, and work already pinned can always be unpinned.
+    for row in data["assignments"].as_array().unwrap() {
+        if !super::visible(row) || row["hidden"] == true {
+            continue;
+        }
+        let id = row["id"].as_str().unwrap();
+        assert_eq!(
+            super::today::deadline_item(&data, row, now)
+                .unwrap()
+                .pin_offered,
+            row["pinned"] == true || {
+                let mut pinned = data.clone();
+                pinned["assignments"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|other| other["id"] == id)
+                    .unwrap()["pinned"] = json!(true);
+                let view = task_view(&pinned, now).unwrap();
+                view.today
+                    .pinned_ids
+                    .iter()
+                    .chain(&view.record.pinned_ids)
+                    .any(|pinned| pinned == id)
+            },
+            "{id}"
+        );
     }
     // On the phones Today reads the default board even if the selected timetable
     // still points at last quarter. A new quarter cannot dismiss a deadline.

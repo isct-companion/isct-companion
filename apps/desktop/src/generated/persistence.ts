@@ -2610,8 +2610,8 @@ export type DeadlineItem = {
   deadline: TaskDeadlineView | null;
   pinned: boolean;
   /**
-   * Whether a swipe may pin or unpin it. Submitted work past its deadline
-   * shows pinned on no list, so it offers no pin, unless already pinned.
+   * Whether a swipe or menu may pin or unpin it: pinning it would show it
+   * in a pinned group, or it is pinned already and can always be unpinned.
    */
   pinOffered: boolean;
   submitted: boolean;
