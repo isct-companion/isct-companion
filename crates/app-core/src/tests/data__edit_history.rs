@@ -1,24 +1,26 @@
 use super::*;
-use crate::data::cloud_merge::compare;
+use crate::data::{
+    cloud_merge::compare,
+    records::{setting_version, validate_user_record},
+    settings::validate_setting,
+};
 
 const T: &str = "course_overrides";
 
-fn row(rev: u64, at: &str, by: &str, content: Value) -> Value {
-    let mut row =
-        json!({"id":"a","rev":rev,"updatedAt":format!("2026-01-{at}T00:00:00Z"),"updatedBy":by});
+fn stamped(rev: u64, at: &str, by: &str, content: Value) -> Value {
+    let mut row = json!({"rev":rev,"updatedAt":format!("2026-01-{at}T00:00:00Z"),"updatedBy":by});
     row.as_object_mut()
         .unwrap()
         .extend(content.as_object().unwrap().clone());
+    if row["deletedAt"].is_string() {
+        row["deletedAt"] = row["updatedAt"].clone();
+    }
     row
 }
 
 /// `previous` edited on `by`, as a local write stores it.
 fn edit(kind: &str, previous: Option<&Value>, at: &str, by: &str, content: Value) -> Value {
-    let rev = previous.map_or(0, revision) + 1;
-    let mut next = row(rev, at, by, content);
-    if next["deletedAt"].is_string() {
-        next["deletedAt"] = next["updatedAt"].clone();
-    }
+    let mut next = stamped(previous.map_or(0, revision) + 1, at, by, content);
     record(kind, previous, &mut next);
     next
 }
@@ -64,165 +66,11 @@ fn changes_of_different_fields_and_items_are_both_kept() {
         json!([mark("d2", 2), mark("d3", 3), mark("d4", 4)])
     );
     assert!(both.get("extraClasses").is_none());
-    assert!(conflicts(T, &both).is_empty());
     // It outranks either copy where an earlier version compares whole ones.
     assert!(compare(&both, &phone).is_gt() && compare(&both, &laptop).is_gt());
-}
 
-#[test]
-fn an_edit_that_saw_the_other_wins_whatever_the_clocks_say() {
-    let start = edit(T, None, "05", "phone", json!({"color":"#111111"}));
-    let later = edit(T, Some(&start), "01", "laptop", json!({"color":"#222222"}));
-    assert_eq!(merged(T, &start, &later), later);
-    // A field cleared knowingly does not come back from an old copy.
-    let cleared = edit(T, Some(&later), "01", "laptop", json!({"title":"x"}));
-    assert_eq!(merged(T, &start, &cleared), cleared);
-}
-
-#[test]
-fn a_field_both_changed_shows_the_newer_and_is_settled_once_for_every_device() {
-    let start = edit(T, None, "01", "phone", json!({"color":"#111111"}));
-    let phone = edit(T, Some(&start), "02", "phone", json!({"color":"#222222"}));
-    let laptop = edit(T, Some(&start), "03", "laptop", json!({"color":"#333333"}));
-    let same = edit(T, Some(&start), "04", "tablet", json!({"color":"#222222"}));
-    assert!(conflicts(T, &merged(T, &phone, &same)).is_empty());
-
-    let both = merged(T, &phone, &laptop);
-    assert_eq!(both["color"], "#333333");
-    let open = conflicts(T, &both);
-    assert_eq!(open.len(), 1);
-    assert_eq!(open[0].unit, "color");
-    assert_eq!(open[0].choices[1].value, Some(json!("#222222")));
-
-    for choice in &open[0].choices {
-        let mut next = settled(T, &both, "color", &choice.edit).unwrap().unwrap();
-        next["rev"] = json!(revision(&both) + 1);
-        next["updatedAt"] = json!("2026-01-05T00:00:00Z");
-        next["updatedBy"] = json!("phone");
-        record_settled(T, &both, &mut next, "color");
-        assert_eq!(next["color"], choice.value.clone().unwrap());
-        assert!(conflicts(T, &next).is_empty());
-        for old in [&both, &phone, &laptop] {
-            assert_eq!(merged(T, &next, old), next);
-        }
-    }
-    // Editing the field settles it as well; editing another does not.
-    let recoloured = edit(T, Some(&both), "05", "phone", json!({"color":"#444444"}));
-    assert_eq!(merged(T, &recoloured, &laptop), recoloured);
-    assert!(conflicts(T, &recoloured).is_empty());
-    let titled = edit(
-        T,
-        Some(&both),
-        "05",
-        "phone",
-        json!({"color":"#333333","title":"x"}),
-    );
-    assert_eq!(conflicts(T, &titled), open);
-}
-
-#[test]
-fn a_deletion_holds_against_what_it_knew_and_is_asked_about_the_rest() {
-    let start = edit(T, None, "01", "phone", json!({"color":"#111111"}));
-    let gone = json!({"color":"#111111","deletedAt":""});
-    let deleted = edit(T, Some(&start), "03", "phone", gone);
-    assert_eq!(merged(T, &start, &deleted), deleted);
-    assert!(conflicts(T, &deleted).is_empty());
-
-    let before = edit(T, Some(&start), "02", "laptop", json!({"color":"#222222"}));
-    let after = edit(T, Some(&start), "04", "laptop", json!({"color":"#222222"}));
-    assert!(merged(T, &deleted, &before)["deletedAt"].is_string());
-    let kept = merged(T, &deleted, &after);
-    assert!(kept["deletedAt"].is_null());
-    assert_eq!(kept["color"], "#222222");
-    let open = conflicts(T, &kept);
-    assert_eq!(open[0].unit, DELETION);
-    assert_eq!(open[0].choices[0].value, Some(false.into()));
-
-    let mut next = settled(T, &kept, DELETION, &open[0].choices[1].edit)
-        .unwrap()
-        .unwrap();
-    assert!(next["deletedAt"].is_string());
-    next["rev"] = json!(revision(&kept) + 1);
-    next["updatedAt"] = json!("2026-01-05T00:00:00Z");
-    record_settled(T, &kept, &mut next, DELETION);
-    assert_eq!(merged(T, &next, &after), next);
-    // Bringing it back is an edit that knew of the deletion.
-    let back = edit(
-        T,
-        Some(&deleted),
-        "02",
-        "laptop",
-        json!({"color":"#111111"}),
-    );
-    assert_eq!(merged(T, &deleted, &back), back);
-}
-
-#[test]
-fn records_of_earlier_versions_merge_by_time_and_never_ask() {
-    let old = row(5, "01", "phone", json!({"color":"#111111","title":"Old"}));
-    let laptop = edit(
-        T,
-        Some(&old),
-        "02",
-        "laptop",
-        json!({"color":"#222222","title":"Old"}),
-    );
-    assert_eq!(merged(T, &old, &laptop), laptop);
-    // An earlier version edits the record: with the history it left in
-    // place, or without one.
-    let mut aware = laptop.clone();
-    aware["rev"] = json!(7);
-    aware["updatedBy"] = json!("old phone");
-    aware["updatedAt"] = json!("2026-01-01T00:00:00Z");
-    aware["title"] = json!("Renamed");
-    let joined = merged(T, &laptop, &aware);
-    assert_eq!(joined["title"], "Renamed");
-    let blind = row(
-        6,
-        "03",
-        "old phone",
-        json!({"color":"#333333","title":"Old"}),
-    );
-    let joined = merged(T, &laptop, &blind);
-    assert_eq!(joined["color"], "#333333");
-    assert!(conflicts(T, &joined).is_empty());
-}
-
-#[test]
-fn the_profile_a_new_device_starts_with_gives_way_to_the_persons() {
-    let setting = |rev: u64, at: &str, by: &str, value: Value| {
-        json!({"key":"academicProfile","value":value,"rev":rev,"updatedBy":by,
-               "updatedAt":format!("2026-01-{at}T00:00:00Z")})
-    };
-    let kind = "academicProfile";
-    let seed = json!({"name":"Personal program","gradePath":[],"years":[]});
-    let mine = setting(1, "01", "phone", seed.clone());
-    let mut edited = setting(2, "02", "phone", {
-        let mut value = seed.clone();
-        value["name"] = json!("Mine");
-        value["admissionYear"] = json!(2025);
-        value
-    });
-    record(kind, Some(&mine), &mut edited);
-    let fresh = setting(1, "09", "laptop", seed.clone());
-    let joined = merged(kind, &edited, &fresh);
-    assert_eq!(joined["value"], edited["value"]);
-    // Its own first choice joins the rest of the profile.
-    let mut chosen = setting(2, "10", "laptop", {
-        let mut value = seed;
-        value["teachingPeriods"] = json!([1]);
-        value
-    });
-    record(kind, Some(&fresh), &mut chosen);
-    let joined = merged(kind, &edited, &chosen);
-    assert_eq!(joined["value"]["name"], "Mine");
-    assert_eq!(joined["value"]["admissionYear"], 2025);
-    assert_eq!(joined["value"]["teachingPeriods"], json!([1]));
-    assert!(conflicts(kind, &joined).is_empty());
-}
-
-#[test]
-fn fields_that_belong_together_change_together() {
+    // Fields that mean something together change together, and two devices
+    // that each turned one switch on a new record on keep both.
     let kind = "schedule_overrides";
     let at = |start: &str, end: &str| json!({"targetKey":"k","startTime":start,"endTime":end,"hidden":false});
     let start = edit(kind, None, "01", "phone", at("09:00", "10:00"));
@@ -234,165 +82,242 @@ fn fields_that_belong_together_change_together() {
         (&json!("09:00"), &json!("09:30"))
     );
     assert_eq!(joined["hidden"], false);
-    assert_eq!(conflicts(kind, &joined)[0].unit, "when");
-    // Two devices that each turned one switch on a new record on keep both.
     let marks = "assignment_marks";
-    let pin = edit(
-        marks,
-        None,
-        "01",
-        "phone",
-        json!({"sourceKey":"s","hidden":false,"pinned":true}),
-    );
-    let hide = edit(
-        marks,
-        None,
-        "02",
-        "laptop",
-        json!({"sourceKey":"s","hidden":true,"pinned":false}),
-    );
+    let switches =
+        |hidden: bool, pinned: bool| json!({"sourceKey":"s","hidden":hidden,"pinned":pinned});
+    let pin = edit(marks, None, "01", "phone", switches(false, true));
+    let hide = edit(marks, None, "02", "laptop", switches(true, false));
     let joined = merged(marks, &pin, &hide);
     assert_eq!(
         (&joined["hidden"], &joined["pinned"]),
         (&json!(true), &json!(true))
     );
-    assert!(conflicts(marks, &joined).is_empty());
 }
 
-/// A school site's sheet merges line by line, from the app's text each was
-/// written from, even when one device already has a later one.
 #[test]
-fn site_styles_edited_on_two_devices_merge_by_line() {
-    let kind = "preference.siteStyle.lms.css";
-    let save = |previous: Option<&Value>, at: &str, by: &str, text: &str, base: &str| {
-        let rev = previous.map_or(0, revision) + 1;
-        let mut next = json!({"key":kind,"rev":rev,"updatedBy":by,
-            "updatedAt":format!("2026-01-{at}T00:00:00Z"),"value":{"text":text,"base":base}});
-        record(kind, previous, &mut next);
-        next
-    };
-    let app = "a\nb\nc\nd\ne\n";
-    let later = "a\nb\nc\nd\nnew\ne\n";
-    let phone = save(None, "01", "phone", "a1\nb\nc\nd\ne\n", app);
-    let laptop = save(None, "02", "laptop", "a\nb2\nc\nd\nnew\ne\n", later);
-    let both = merged(kind, &phone, &laptop);
-    // Lines that touch are one place to a line merge, as they are to git.
-    assert_eq!(conflicts(kind, &both).len(), 1);
-    let laptop = save(None, "02", "laptop", "a\nb\nc2\nd\nnew\ne\n", later);
-    let both = merged(kind, &phone, &laptop);
-    assert_eq!(both["value"]["text"], "a1\nb\nc2\nd\nnew\ne\n");
-    assert_eq!(both["value"]["base"], later);
-    assert!(conflicts(kind, &both).is_empty());
+fn an_edit_that_knew_the_other_wins_whatever_the_clocks_say() {
+    let start = edit(T, None, "05", "phone", json!({"color":"#111111"}));
+    let later = edit(T, Some(&start), "01", "laptop", json!({"color":"#222222"}));
+    assert_eq!(merged(T, &start, &later), later);
+    // A field cleared, or a list item removed, does not come back.
+    let cleared = edit(T, Some(&later), "01", "laptop", json!({"title":"x"}));
+    assert_eq!(merged(T, &start, &cleared), cleared);
+    // Of two that did not know each other, the later clock's is kept.
+    let a = edit(T, Some(&start), "07", "phone", json!({"color":"#333333"}));
+    let b = edit(T, Some(&start), "08", "laptop", json!({"color":"#444444"}));
+    assert_eq!(merged(T, &a, &b)["color"], "#444444");
+}
 
-    // The same line changed twice: the newer is in use, and either whole
-    // text can be kept.
-    let a = save(Some(&both), "03", "phone", "a3\nb\nc2\nd\nnew\ne\n", later);
-    let b = save(
-        Some(&both),
-        "04",
+#[test]
+fn a_deletion_holds_until_a_later_edit() {
+    let start = edit(T, None, "01", "phone", json!({"color":"#111111"}));
+    let gone = json!({"color":"#111111","deletedAt":""});
+    let deleted = edit(T, Some(&start), "03", "phone", gone.clone());
+    assert_eq!(merged(T, &start, &deleted), deleted);
+    let before = edit(T, Some(&start), "02", "laptop", json!({"color":"#222222"}));
+    let after = edit(T, Some(&start), "04", "laptop", json!({"color":"#222222"}));
+    assert!(merged(T, &deleted, &before)["deletedAt"].is_string());
+    let kept = merged(T, &deleted, &after);
+    assert!(kept["deletedAt"].is_null());
+    assert_eq!(kept["color"], "#222222");
+    // Bringing it back is an edit that knew of the deletion, and deleting it
+    // again one that knew of that.
+    let back = edit(
+        T,
+        Some(&deleted),
+        "02",
         "laptop",
-        "a4\nb\nc2\nd\nnew\ne4\n",
-        later,
+        json!({"color":"#111111"}),
     );
-    let joined = merged(kind, &a, &b);
-    assert_eq!(joined["value"]["text"], "a4\nb\nc2\nd\nnew\ne4\n");
-    let open = conflicts(kind, &joined);
-    assert_eq!(open[0].choices.len(), 2);
-    let other = open[0].choices[1].value.clone().unwrap();
-    assert_eq!(other["text"], "a3\nb\nc2\nd\nnew\ne4\n");
+    assert_eq!(merged(T, &deleted, &back), back);
+    let again = edit(T, Some(&back), "01", "phone", gone);
+    assert_eq!(merged(T, &back, &again), again);
 }
 
-/// Four devices that edit, delete and merge in any order end with the same
-/// record once each has met every other's.
 #[test]
-fn any_order_of_merges_converges() {
+fn records_of_earlier_versions_merge_by_their_edit_time() {
+    let old = stamped(5, "01", "phone", json!({"color":"#111111","title":"Old"}));
+    let laptop = edit(
+        T,
+        Some(&old),
+        "02",
+        "laptop",
+        json!({"color":"#222222","title":"Old"}),
+    );
+    assert_eq!(merged(T, &old, &laptop), laptop);
+    // An earlier version's edit leaves the history behind, or drops it. What
+    // it cleared stays cleared.
+    let mut aware = laptop.clone();
+    aware["rev"] = json!(7);
+    aware["updatedBy"] = json!("old phone");
+    aware["updatedAt"] = json!("2026-01-03T00:00:00Z");
+    aware.as_object_mut().unwrap().remove("title");
+    let blind = stamped(7, "03", "old phone", json!({"color":"#222222"}));
+    for edited in [aware, blind] {
+        let joined = merged(T, &laptop, &edited);
+        assert!(joined.get("title").is_none());
+        assert_eq!(joined["color"], "#222222");
+    }
+}
+
+#[test]
+fn the_defaults_a_new_device_starts_with_give_way_to_any_edit() {
+    let setting = |value: Value| json!({"key":"academicProfile","value":value});
+    let kind = "academicProfile";
+    let seed = |more: Value| {
+        let mut value = json!({"name":"Personal program","gradePath":[],"years":[]});
+        value
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        setting(value)
+    };
+    let first = stamped(1, "01", "phone", seed(json!({})));
+    let mine = seed(json!({"name":"Mine","admissionYear":2025}));
+    let edited = edit(kind, Some(&first), "02", "phone", mine);
+    let fresh = stamped(1, "09", "laptop", seed(json!({})));
+    assert_eq!(merged(kind, &edited, &fresh)["value"], edited["value"]);
+    // Its own first choice joins the rest of the profile.
+    let chosen = seed(json!({"teachingPeriods":[1]}));
+    let chosen = edit(kind, Some(&fresh), "10", "laptop", chosen);
+    let joined = merged(kind, &edited, &chosen);
+    assert_eq!(joined["value"]["name"], "Mine");
+    assert_eq!(joined["value"]["admissionYear"], 2025);
+    assert_eq!(joined["value"]["teachingPeriods"], json!([1]));
+
+    // A default quarter removed here is not brought back by a device that
+    // never touched its own.
+    let terms = |list: Value| json!({"key":"terms","value":list});
+    let seeded = |by: &str| stamped(1, "01", by, terms(json!(["2026-3Q"])));
+    let removed = edit(
+        "terms",
+        Some(&seeded("phone")),
+        "02",
+        "phone",
+        terms(json!(["2026-4Q"])),
+    );
+    let joined = merged("terms", &removed, &seeded("laptop"));
+    assert_eq!(joined["value"], json!(["2026-4Q"]));
+}
+
+/// Devices that edit, clear, delete, restore and merge in any order, one of
+/// them on an earlier version: every grouping of the same copies gives the
+/// same record, a valid one, and all end with it.
+#[test]
+fn any_order_of_merges_gives_the_same_valid_record() {
     let mut random = 7u64;
-    let mut next = move |below: u64| {
+    let mut next = move |below: usize| {
         random = random
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        (random >> 33) % below
+        (random >> 33) as usize % below
     };
-    for _ in 0..400 {
-        let start = if next(2) == 0 {
-            edit(T, None, "01", "p", json!({"color":"#0","title":"0"}))
-        } else {
-            row(3, "01", "p", json!({"color":"#0","title":"0"}))
+    // What the merge decides; the revision only orders copies for an earlier
+    // version, and counts the merges made.
+    let decided = |kind: &str, row: &Value| {
+        let history = History {
+            rev: 0,
+            ..history_of(kind, row)
         };
-        let mut copies = vec![start; 4];
-        for step in 0..12 {
-            let i = next(4) as usize;
+        (split(kind, row), json!(history), row["deletedAt"].clone())
+    };
+    let base = |kind: &str| match kind {
+        T => json!({"id":"a","sourceKey":"s","courseId":"c","source":{"provider":"manual"}}),
+        "assignment_marks" => {
+            json!({"id":"a","sourceKey":"s","hidden":false,"source":{"provider":"manual"}})
+        }
+        "terms" => json!({"key":kind,"value":["2026-3Q"]}),
+        "preference.siteStyle.lms.css" => json!({"key":kind,"value":{"text":"","base":""}}),
+        _ => json!({"key":kind,"value":null}),
+    };
+    for round in 0..1000 {
+        let kind = [
+            T,
+            "assignment_marks",
+            "terms",
+            "preference.departmentId",
+            "preference.siteStyle.lms.css",
+        ][round % 5];
+        let setting = base(kind).get("key").is_some();
+        let seeded = kind == "terms";
+        let mut copies: Vec<Value> = (0..4)
+            .map(|i| stamped(1, "01", &format!("device {i}"), base(kind)))
+            .collect();
+        if !seeded {
+            copies = vec![copies[0].clone(); 4];
+        }
+        let mut seen = copies.clone();
+        for step in 0..14 {
+            let i = next(4);
+            let mine = copies[i].clone();
             if next(3) == 0 {
-                let j = next(4) as usize;
-                copies[i] = merge(T, &copies[i], &copies[j]);
+                copies[i] = merge(kind, &mine, &copies[next(4)]);
+                seen.push(copies[i].clone());
                 continue;
             }
-            let mut content = copies[i].clone();
-            for stamp in ["id", "rev", "updatedAt", "updatedBy", "deletedAt"] {
+            let mut content = mine.clone();
+            for stamp in ["rev", "updatedAt", "updatedBy", "deletedAt"] {
                 content.as_object_mut().unwrap().remove(stamp);
             }
-            match next(5) {
-                0 => content["color"] = json!(format!("#{step}")),
-                1 => content["title"] = json!(format!("{step}")),
-                2 => content["extraClasses"] = json!([format!("d{}", next(3))]),
-                3 => drop(content.as_object_mut().unwrap().remove("title")),
-                _ => content["deletedAt"] = json!(""),
+            // Restoring an earlier copy brings its own history along.
+            if next(6) == 0 {
+                content = seen[next(seen.len())].clone();
+            }
+            content.as_object_mut().unwrap().remove("deletedAt");
+            match (kind, next(6)) {
+                (_, 0) if !setting => content["deletedAt"] = json!(""),
+                (T, 1) => content["title"] = json!(format!("{step}")),
+                (T, 2) => drop(content.as_object_mut().unwrap().remove("title")),
+                (T, 3) => content["extraClasses"] = json!([format!("2026-05-0{}", 1 + next(3))]),
+                (T, _) => content["color"] = json!(["#111111", "#222222"][next(2)]),
+                ("assignment_marks", n) => {
+                    content[["hidden", "pinned"][n % 2]] = json!(next(2) == 0)
+                }
+                ("terms", _) => {
+                    content["value"] = json!([["2026-3Q"], ["2026-4Q"]][next(2)]);
+                }
+                ("preference.departmentId", _) => {
+                    content["value"] = [json!("cs"), json!("math"), Value::Null][next(3)].clone();
+                }
+                _ => content["value"] = json!({"text":format!("{step}"),"base":"app"}),
             }
             let day = format!("{:02}", 1 + next(28));
-            let previous = copies[i].clone();
-            copies[i] = edit(T, Some(&previous), &day, ["a", "b", "c", "d"][i], content);
+            let device = format!("device {i}");
+            copies[i] = if i == 3 {
+                // The earlier version: no history, a revision more.
+                content.as_object_mut().unwrap().remove(HISTORY);
+                stamped(revision(&mine) + 1, &day, &device, content)
+            } else {
+                edit(kind, Some(&mine), &day, &device, content)
+            };
+            seen.push(copies[i].clone());
         }
-        // Two rounds in different orders, as uploads through one cloud do.
-        for order in [[0, 1, 2, 3], [3, 1, 0, 2]] {
-            let mut cloud = copies[order[0]].clone();
-            for i in order {
-                cloud = merge(T, &cloud, &copies[i]);
-                copies[i] = cloud.clone();
-            }
+        let [a, b, c, d] = &copies[..] else {
+            unreachable!()
+        };
+        let all = decided(kind, &merge(kind, &merge(kind, &merge(kind, a, b), c), d));
+        for other in [
+            merge(kind, a, &merge(kind, b, &merge(kind, c, d))),
+            merge(kind, &merge(kind, a, b), &merge(kind, c, d)),
+            merge(kind, &merge(kind, &merge(kind, d, b), a), c),
+        ] {
+            assert_eq!(decided(kind, &other), all, "{kind}: {copies:#?}");
         }
-        for i in 0..4 {
-            copies[i] = merge(T, &copies[i], &copies[2]);
-        }
-        assert!(
-            copies.windows(2).all(|pair| pair[0] == pair[1]),
-            "{copies:#?}"
-        );
-    }
-    // The same for texts, whose merges are edits of their own.
-    let kind = "preference.siteStyle.lms.css";
-    for _ in 0..200 {
-        let mut copies: Vec<Option<Value>> = vec![None; 4];
-        for step in 0..12 {
-            let (i, j) = (next(4) as usize, next(4) as usize);
-            if let (0, Some(mine), Some(theirs)) = (next(3), &copies[i], &copies[j]) {
-                copies[i] = Some(merge(kind, mine, theirs));
-                continue;
-            }
-            let held = copies[i].clone();
-            let text = held
-                .as_ref()
-                .map_or("a\nb\nc\nd\n", |row| text(&row["value"], "text"));
-            let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-            let line = next(lines.len() as u64) as usize;
-            lines[line] = format!("{line}:{step}");
-            let mut row = json!({"key":kind,"rev":held.as_ref().map_or(0, revision) + 1,
-                "updatedBy":format!("device {i}"),
-                "updatedAt":format!("2026-01-{:02}T00:00:00Z", 1 + next(28)),
-                "value":{"text":lines.join("\n") + "\n","base":"a\nb\nc\nd\n"}});
-            record(kind, held.as_ref(), &mut row);
-            copies[i] = Some(row);
-        }
-        let mut copies: Vec<Value> = copies.into_iter().flatten().collect();
-        for _ in 0..3 {
-            let mut cloud = copies[0].clone();
+        // Through one cloud, every device ends with the same bytes.
+        let mut cloud = copies[0].clone();
+        for _ in 0..2 {
             for copy in &mut copies {
                 cloud = merge(kind, &cloud, copy);
                 *copy = cloud.clone();
             }
         }
-        let last = copies.last().cloned().unwrap();
-        for copy in &copies {
-            assert_eq!(merge(kind, copy, &last), last);
+        let last = copies[3].clone();
+        assert_eq!(decided(kind, &last), all);
+        assert!(copies.iter().all(|copy| *copy == last), "{copies:#?}");
+        if setting {
+            validate_setting(kind, &setting_version(&last).unwrap().value).unwrap();
+        } else {
+            validate_user_record(kind, &last).unwrap();
         }
     }
 }

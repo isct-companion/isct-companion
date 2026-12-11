@@ -31,23 +31,25 @@ imports.
 
 Cloud copies, imports and restores merge record by record, and field by field
 within a record (`approach/cloud-record-merge`). `data/edit_history.rs` keeps in
-each record's `history` which edit last wrote each field and how many edits of
-each device the copy has seen. Two copies then tell without a common ancestor
-what is new in either:
+each record's `history` when every field was last written, and a merge takes the
+later write of each:
 
-- A field changed on one side only merges. Fields that only mean something
-  together (a start and an end time) count as one; `lessonLog`, `extraClasses`
-  and `terms` merge item by item.
-- A field both sides changed unseen of each other, or a record one side deleted
-  and the other edited, is a conflict. The newer value is in use and the other
-  stays in `history.rivals`. With the synced preference `syncConflicts` at
-  `latest` (the default) nobody is asked; at `ask` the `SyncConflicts` query
-  lists them, and `ResolveSyncConflict`, or any edit of the field, settles one on
-  every device.
+- Changes of different fields all stay. Fields that only mean something together
+  (a start and an end time) count as one; `lessonLog`, `extraClasses` and `terms`
+  merge item by item. Nobody is asked: of two changes of one field, the later is
+  kept. The other is gone, and one made offline never reached the cloud's
+  earlier versions either.
+- A cleared field and a removed item keep their time, so an older copy does not
+  bring them back. A deleted record stays deleted unless it was edited later.
+- The time is a hybrid logical clock: this device's clock, but past every time
+  the record already carries. An edit that knew of another is always the later.
+- The defaults every device starts with are older than any edit.
 - A record an earlier version wrote carries no history, or one whose `rev` is
-  behind the record's. Its fields count as written by that edit, and the newer
-  value wins unasked. The document format is unchanged, so earlier versions keep
-  syncing and compare whole records.
+  behind the record's. All of it counts as written at its edit time. The document
+  format is unchanged, so earlier versions keep syncing and compare whole records.
+
+Taking a maximum gives the same record in any order of merges, over any clouds;
+the tests check every grouping of random copies.
 
 Every writer of a synced table records its edit (`edit_history::record`); a
 setting keeps its history in the settings row `history:<key>`, which never

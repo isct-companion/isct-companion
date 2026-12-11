@@ -1514,7 +1514,8 @@ describe("Page redesign", () => {
       await answerDialog("Reset");
       await wait(() => expect(css().value).toBe(builtIn.css));
       expect(own).toEqual({ css: "", js: "" });
-      expect(buttonIn(pane, "Reset").disabled).toBe(true);
+      // Whether it is edited comes from another query than the source.
+      await wait(() => expect(buttonIn(pane, "Reset").disabled).toBe(true));
     },
     TIMEOUT,
   );

@@ -844,15 +844,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return StudyProfile(view.admissionYear, view.studyEnrollments)
     }
 
-    /** The fields two devices both changed, for the person to decide; none
-     * unless they chose to be asked. */
-    suspend fun syncConflicts(): List<SyncConflict> =
-        (answer(WorkspaceQuery.SyncConflicts, "syncConflicts") as? WorkspaceQueryResult.SyncConflicts)?.v1.orEmpty()
-
-    suspend fun resolveSyncConflict(conflict: SyncConflict, keep: String) {
-        commit(WorkspaceIntent.ResolveSyncConflict(conflict.table, conflict.id, conflict.unit, keep))
-    }
-
     /** Saves the cohort and degree history through the desktop's intent. */
     suspend fun setStudyProfile(profile: StudyProfile) {
         commit(WorkspaceIntent.SetStudyProfile(profile.admissionYear, profile.enrollments))

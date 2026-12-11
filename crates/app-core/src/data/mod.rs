@@ -18,7 +18,6 @@ mod reset_store;
 mod schedule_overrides;
 mod school_projection;
 mod settings;
-mod sync_conflicts;
 mod views;
 
 #[cfg(feature = "campus-map")]
@@ -32,7 +31,6 @@ use records::*;
 pub(crate) use records::{lms_course_code, offering_course_id, resolve_course_id};
 use settings::*;
 pub(crate) use settings::{apply_form_edit, apply_preferences};
-pub(crate) use sync_conflicts::StoredConflict;
 
 pub(crate) mod cloud_merge;
 mod error;
@@ -515,23 +513,8 @@ impl WorkspaceWrite<'_, '_> {
         save_setting(self.transaction, key, value, &actor).map(|_| ())
     }
 
-    /// Settles one conflict another device's edits left (`sync_conflicts`).
-    pub(crate) fn settle_conflict(
-        &self,
-        table: &str,
-        id: &str,
-        unit: &str,
-        edit: &str,
-    ) -> Result<(), DataError> {
-        sync_conflicts::settle(self.transaction, table, id, unit, edit)
-    }
-
     pub(crate) fn save_settings(&self, settings: &Value) -> Result<(), DataError> {
         validate_settings(settings)?;
-        let asks = read_setting(self.transaction, "preference.syncConflicts")?;
-        if settings["syncConflicts"] == "ask" && asks != Some("ask".into()) {
-            sync_conflicts::settle_all(self.transaction)?;
-        }
         let (synced, device, cloud) = settings_parts(settings);
         // Only a preference that changed gets a new revision: an unchanged
         // one must not outrank another device's edit of it in a merge.

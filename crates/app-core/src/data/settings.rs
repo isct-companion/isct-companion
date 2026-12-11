@@ -12,10 +12,9 @@ pub(crate) const SYNCED_PREFERENCES: &[(&str, &str)] = &[
     ("preference.departmentId", "/departmentId"),
     ("preference.campusMapRoomView", "/campusMapRoomView"),
     ("preference.theme", "/theme"),
-    ("preference.syncConflicts", "/syncConflicts"),
     // Each school site's CSS and script is its own field, the person's text
-    // with the app's it was written from, so edits of one part on two
-    // devices merge line by line (`edit_history`).
+    // with the app's it was written from (`presets::updated`): an edit
+    // of one must not replace another device's edit of the next.
     (
         "preference.customization.background",
         "/customization/background",
@@ -234,7 +233,6 @@ pub(super) fn retire_providers(cloud: &Value) -> Value {
 const PREFERENCE_CHOICES: &[(&str, &[&str])] = &[
     ("/appearance", &["system", "light", "dark"]),
     ("/theme", &["warm", "cool", "paper", "mist", "moss"]),
-    ("/syncConflicts", &["latest", "ask"]),
     ("/density", &["comfortable", "compact"]),
     ("/textSize", &["small", "medium", "large"]),
     ("/locale", &["en", "ja", "zh"]),

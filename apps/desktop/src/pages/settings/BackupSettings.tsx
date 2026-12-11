@@ -19,7 +19,6 @@ import type {
 } from "../../platform/desktop-bridge";
 import { confirmAction } from "../../components/confirm";
 import {
-  Choice,
   Row,
   SettingsGroup,
   SettingsHeader,
@@ -27,10 +26,7 @@ import {
 } from "../../components/forms";
 import { CREDENTIAL_PASSWORD_LENGTH } from "../../generated/persistence";
 import { formatDay } from "../../lib/civil-date";
-import { useScheduleQuery } from "../../platform/core-query";
-import type { Preferences } from "../../generated/persistence";
 import { ResetSettings } from "./ResetSettings";
-import { SyncConflicts } from "./SyncConflicts";
 
 const providerName: Record<CloudSyncProvider, string> = {
   icloud: "iCloud",
@@ -60,11 +56,6 @@ export function BackupSettings({
   }>();
   const [busy, setBusy] = useState(false);
   const [showOlder, setShowOlder] = useState(false);
-  const onConflict =
-    useScheduleQuery<Preferences>({ kind: "preferences" }).value
-      ?.syncConflicts === "ask"
-      ? "ask"
-      : "latest";
   const bridge = desktopBridge;
   const syncAvailable =
     caps["cloud-sync"].support === "supported" &&
@@ -285,31 +276,6 @@ export function BackupSettings({
           </Row>
         ))}
         {enabled.length > 0 && (
-          <Row id="sync-conflicts" group title="settings.backup.onConflict">
-            <Choice
-              value={onConflict}
-              disabled={busy}
-              options={[
-                {
-                  value: "latest",
-                  label: t("settings.backup.onConflictLatest"),
-                },
-                { value: "ask", label: t("settings.backup.onConflictAsk") },
-              ]}
-              onChange={(value) =>
-                void run("settings.backup.couldNotChangeSync", () =>
-                  workspaceActions
-                    .mutate({
-                      kind: "setPreferences",
-                      changes: [{ name: "syncConflicts", value }],
-                    })
-                    .then(() => undefined),
-                )
-              }
-            />
-          </Row>
-        )}
-        {enabled.length > 0 && (
           <Row
             id="sync-now"
             group
@@ -349,7 +315,6 @@ export function BackupSettings({
           </Row>
         )}
       </SettingsGroup>
-      <SyncConflicts locale={locale} notify={notify} />
       {history.length > 0 && (
         <SettingsGroup
           title="settings.backup.earlierVersions"

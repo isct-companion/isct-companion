@@ -510,9 +510,6 @@ contract!(Settings {
     #[cfg_attr(feature = "ts", ts(type = "\"system\" | \"light\" | \"dark\""))] pub appearance: String,
     /// The background theme: neutrals only; absent reads as `warm`.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"warm\" | \"cool\" | \"paper\" | \"mist\" | \"moss\""))] pub theme: Option<String>,
-    /// What a field two devices changed unseen of each other does: take the
-    /// newer value, or ask which to keep; absent reads as `latest`.
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"latest\" | \"ask\""))] pub sync_conflicts: Option<String>,
     #[cfg_attr(feature = "ts", ts(type = "\"comfortable\" | \"compact\""))] pub density: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional, type = "\"small\" | \"medium\" | \"large\""))] pub text_size: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub automatic_app_updates: Option<bool>,

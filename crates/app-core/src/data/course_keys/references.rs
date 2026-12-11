@@ -27,14 +27,6 @@ fn map_row(
     mut map: impl FnMut(&str) -> Result<Option<String>, DataError>,
 ) -> Result<bool, DataError> {
     let mut changed = map_field(row, "courseId", &mut map)?;
-    for rival in edit_history::rival_values(row, "courseId") {
-        let mut named = json!({"courseId": rival});
-        changed |= map_field(&mut named, "courseId", &mut map)?;
-        *rival = named["courseId"].take();
-    }
-    for rival in edit_history::rival_values(row, "base") {
-        changed |= map_field(rival, "courseId", &mut map)?;
-    }
     if table == "schedule_overrides" {
         if let Some(base) = row.get_mut("base") {
             changed |= map_field(base, "courseId", &mut map)?;

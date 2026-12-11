@@ -1046,19 +1046,6 @@ extension AppModel {
         return StudyProfile(admissionYear: view.admissionYear, enrollments: view.studyEnrollments)
     }
 
-    /// The fields two devices both changed, for the person to decide; none
-    /// unless they chose to be asked.
-    func syncConflicts() async -> [SyncConflict] {
-        guard case let .syncConflicts(conflicts)? = await answer(.syncConflicts, key: "syncConflicts")
-        else { return [] }
-        return conflicts
-    }
-
-    func resolveSyncConflict(_ conflict: SyncConflict, keep edit: String) async {
-        await editWorkspace(.resolveSyncConflict(
-            table: conflict.table, id: conflict.id, unit: conflict.unit, edit: edit))
-    }
-
     /// Saves the cohort and degree history through the desktop's intent.
     func setStudyProfile(_ profile: StudyProfile) async throws {
         try await commit(.setStudyProfile(admissionYear: profile.admissionYear, studyEnrollments: profile.enrollments))
