@@ -646,7 +646,6 @@ impl NativeBrowser {
         let (sender, receiver) = std::sync::mpsc::channel();
         let host = SiteHost {
             native: Arc::downgrade(self),
-            site: id.site,
         };
         let webview = view.clone();
         view.with_webview(move |platform| {
@@ -915,6 +914,8 @@ pub(crate) fn download(
 /// the main thread.
 pub(crate) struct SiteHost {
     native: Weak<NativeBrowser>,
+    /// For the WebKit host's own saves and popup downloads.
+    #[cfg(target_os = "macos")]
     site: SchoolSite,
 }
 
