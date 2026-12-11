@@ -84,6 +84,8 @@ pub(crate) mod submissions;
 pub(crate) mod subscriptions;
 pub(crate) mod sync_gc;
 pub(crate) mod sync_state;
+#[cfg(feature = "ts")]
+pub mod ts_export;
 pub mod widgets;
 pub mod workspace;
 pub mod workspace_changes;
