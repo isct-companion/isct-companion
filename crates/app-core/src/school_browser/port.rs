@@ -237,6 +237,8 @@ pub type BrowserFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, BrowserErr
 pub trait SchoolBrowser: Send + Sync {
     fn capabilities(&self) -> HostCapabilities;
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError>;
+    /// Enqueue a presentation on the UI transport, without calling back into Core.
+    fn present(&self, front: Option<super::SchoolWebSurface>) -> Result<(), BrowserError>;
     fn ensure(&self, browser: BrowserId, initial: Url) -> Result<(), BrowserError>;
     fn dispatch(&self, command: BrowserCommand) -> Result<(), BrowserError>;
     fn dispose(&self, browser: BrowserId) -> Result<(), BrowserError>;
@@ -248,6 +250,8 @@ pub trait SchoolBrowser: Send + Sync {
 }
 
 pub trait SchoolBrowserListener: Send + Sync {
+    /// May this live view or popup ask the person for input right now?
+    fn can_present_ui(&self, browser: BrowserId) -> bool;
     fn page_loaded(&self, event: PageLoaded);
     /// Recheck at native execution time, after any queued visibility or
     /// navigation changes. A result is reported even when evaluation fails.

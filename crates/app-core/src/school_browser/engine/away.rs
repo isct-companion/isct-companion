@@ -2,7 +2,7 @@
 //! `REFRESH_AFTER_AWAY` is opened again, so a session the school ended
 //! meanwhile is found on return and recovers there (`Inner::sign_in_page`),
 //! not when the person sends a form. What the person sees is the site on
-//! screen (`SchoolBrowserEngine::user_browsing`) while the app is in front
+//! screen (`SchoolBrowserEngine::open` and `leave`) while the app is in front
 //! (`SchoolBrowserEngine::app_focus`).
 
 use super::*;
@@ -24,7 +24,7 @@ impl State {
     /// The site whose page the person sees: the one on screen while the app
     /// is in front.
     pub(super) fn seen(&self) -> Option<SchoolSite> {
-        self.browsing.filter(|_| !self.app_away)
+        self.browsing().filter(|_| !self.app_away)
     }
 
     /// What the person sees may have changed from `before` at `now`: a page

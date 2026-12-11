@@ -8,10 +8,7 @@ import { googleDriveClientId } from "../../scripts/lib/oauth-config.mjs";
 import { thirdPartyNotices } from "../../scripts/desktop/third-party-notices.mjs";
 import { interactionTrace } from "../../scripts/desktop/interaction-trace.mjs";
 import { developmentVersion } from "../../scripts/lib/build-version.mjs";
-import {
-  hasCampusVpn,
-  targetOs,
-} from "../../scripts/desktop/desktop-target.mjs";
+import { targetOs } from "../../scripts/desktop/desktop-target.mjs";
 import { woff2Only } from "../../scripts/desktop/woff2-only.mjs";
 
 const { version } = JSON.parse(
@@ -72,8 +69,10 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     define: {
+      "import.meta.env.ISCT_DEV_BUILD": JSON.stringify(
+        command === "serve" || process.env.TAURI_ENV_DEBUG === "true",
+      ),
       "import.meta.env.ISCT_INTERACTION_TRACE": JSON.stringify(trace),
-      "import.meta.env.ISCT_CAMPUS_VPN": JSON.stringify(hasCampusVpn(target)),
       "import.meta.env.ISCT_TARGET_OS": JSON.stringify(targetOs(target)),
       __APP_VERSION__: JSON.stringify(
         process.env.ISCT_APP_VERSION ??

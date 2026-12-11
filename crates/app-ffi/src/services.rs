@@ -150,14 +150,6 @@ impl Session {
             })
         })
     }
-    pub fn school_browsing(&self, site: Option<SchoolSite>) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            i.core
-                .school_browser()?
-                .user_browsing(project_input(site)?)?;
-            Ok(OperationResult::Done)
-        })
-    }
     pub fn reload_school(&self, site: SchoolSite) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             Ok(OperationResult::Flag {

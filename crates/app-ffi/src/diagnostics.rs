@@ -12,5 +12,10 @@ pub fn export_application_logs(about: String) -> Result<String, SdkError> {
 /// app's UI `language`.
 #[uniffi::export]
 pub fn feedback_form_url(version: String, device: String, language: String) -> String {
-    app_core::feedback::form_url(&version, &device, &language)
+    app_core::feedback::form_url(
+        app_core::feedback::Topic::General,
+        &version,
+        &device,
+        &language,
+    )
 }

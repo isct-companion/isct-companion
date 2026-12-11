@@ -1796,7 +1796,7 @@ describe("Campus VPN", () => {
       // Left to the default OS: the page has no platform branch for this,
       // and a macOS binary also starts its widget links, which the scripted
       // host does not serve.
-      const status = { address: null, expiresAt: null, keepUntil: null };
+      const status = { address: null, expiresAt: null };
       const waiting = {
         ...status,
         state: "error",

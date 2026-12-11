@@ -189,7 +189,9 @@ export interface SchoolWebBridge {
   }): Promise<boolean>;
   /** Position the embedded school webview over a region of the main window (logical px). */
   setSchoolWebBounds?(bounds: SchoolWebBounds): Promise<boolean>;
-  /** Hide every embedded school webview (when leaving the Web page). */
+  /** Release this surface if it still presents the site. */
+  leaveSchoolWeb?(surface: string): Promise<boolean>;
+  /** Hide every embedded school webview when a native route takes the window. */
   hideSchoolWeb?(): Promise<boolean>;
   reloadSchoolWeb?(site: SchoolSite): Promise<boolean>;
   schoolOtpIntent?(id: number, intent: SchoolOtpIntent): Promise<boolean>;
@@ -257,6 +259,8 @@ export function schoolWebCommands(
     },
     setSchoolWebBounds: (bounds) =>
       booleanCommand("set_school_web_bounds", { bounds }),
+    leaveSchoolWeb: (surface) =>
+      booleanCommand("leave_school_web", { surface }),
     hideSchoolWeb: () => booleanCommand("hide_school_web"),
     schoolOtpIntent: (id, intent) =>
       booleanCommand("school_otp_intent", { id, intent }),

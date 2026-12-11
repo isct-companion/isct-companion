@@ -108,7 +108,7 @@ fn otp_path(url: &Url) -> Option<&str> {
 
 impl State {
     fn otp_document(&self, page: PageId) -> bool {
-        self.browsing == Some(SITE)
+        self.browsing() == Some(SITE)
             && page.browser.site == SITE
             && self.views.get(&SITE).is_some_and(|view| {
                 view.id == page.browser

@@ -52,10 +52,7 @@ pub(crate) fn configure_school_web_policy(
 /// Shows `site`'s view for `surface`, the app page presenting it, entering
 /// as `entry` says (Core decides what that means for the view).
 #[tauri::command]
-// Tauri supplies the first two parameters and the remaining fields preserve
-// the established IPC command shape.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn open_school_site(
+pub(crate) fn open_school_site(
     webview: tauri::Webview,
     controller: tauri::State<'_, SchoolWebController>,
     site: SchoolSite,
@@ -65,7 +62,7 @@ pub(crate) async fn open_school_site(
 ) -> Result<SchoolWebResult, CommandError> {
     require_local_main(&webview)?;
     crate::core_ports::core(tauri::Manager::app_handle(&webview)).apply_school_page_styles();
-    controller.open(site, bounds, &surface, entry).await
+    controller.open(site, bounds, &surface, entry)
 }
 
 /// The styles switch a school page shows (`SchoolWebPage::styles`): Core
@@ -129,6 +126,17 @@ pub(crate) fn hide_school_web(
         return Err(error);
     }
     Ok(controller.hide_all()?)
+}
+
+/// The app page `surface` stops showing its site.
+#[tauri::command]
+pub(crate) fn leave_school_web(
+    webview: tauri::Webview,
+    controller: tauri::State<'_, SchoolWebController>,
+    surface: String,
+) -> Result<bool, CommandError> {
+    require_local_main(&webview)?;
+    Ok(controller.leave(&surface)?)
 }
 
 #[tauri::command]

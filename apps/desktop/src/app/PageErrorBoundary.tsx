@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from "react";
 import { t } from "../i18n";
+import { reportPageCrash } from "./application-errors";
 import { ErrorBanner } from "../components/ui";
 
 /**
@@ -20,18 +21,8 @@ export class PageErrorBoundary extends Component<
       error,
       info.componentStack,
     );
-    if (import.meta.env.ISCT_INTERACTION_TRACE)
-      void import("./interaction-trace").then(({ traceEvent }) =>
-        traceEvent("error", {
-          source: `page ${this.props.name}`,
-          message: error.message,
-          stack: error.stack?.split("\n").slice(0, 12).join("\n"),
-          componentStack: info.componentStack
-            ?.split("\n")
-            .slice(0, 25)
-            .join("\n"),
-        }),
-      );
+    if (import.meta.env.ISCT_DEV_BUILD)
+      reportPageCrash(this.props.name, error, info.componentStack);
   }
   render() {
     const { error } = this.state;

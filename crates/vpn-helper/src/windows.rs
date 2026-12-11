@@ -584,4 +584,4 @@ pub(crate) fn delete_standby_route(
     windows_net::delete_route(net, len, interface.index)
 }
 
-pub(crate) use windows_net::{bind_to_interface, has_connections, traffic};
+pub(crate) use windows_net::{bind_to_interface, traffic};

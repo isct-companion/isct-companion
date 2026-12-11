@@ -213,7 +213,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-KYOMU-GRADUATE-TABLES` | school | 修士課程 1年・前期課程 | **unreached**<br>2026-10-16 · human · `b598ae6` | crates/app-core/src/kyomu_ingest.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/study_profile.rs |
 | `SCHOOL-KYOMU-REGISTRATION-REQUIREMENTS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/kyomu.rs<br>crates/adpt-isct/src/kyomu/pages.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/kyomu_ingest.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/school_browser/engine/mod.rs |
 | `CLOUD-DRIVE-WRITE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/**<br>apps/desktop/src-tauri/src/cloud.rs |
-| `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-core/src/cloud_credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt |
+| `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-core/src/cloud_credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt<br>apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift<br>apps/ios/IsctCompanion/Core/AppModelCloud.swift |
 | `CLOUD-RESILIENCE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/** |
 | `OCR-CAMPUS-CARD` | ocr | 理工学系 1年生・初学期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-ffi/src/matrix.rs<br>crates/app-ffi/src/services.rs<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>apps/desktop/src-tauri/src/commands/platform.rs<br>crates/app-ocr/**<br>crates/app-ocr-adapter/**<br>apps/desktop/src/lib/matrix-ocr.ts<br>crates/app-core/src/matrix_scan/mod.rs<br>crates/app-core/src/matrix_scan/**<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src/components/matrix-camera.css<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs<br>apps/desktop/src-tauri/Info.plist<br>apps/desktop/src-tauri/Entitlements.plist |
 | `ANDROID-CAMPUS-MAP-SYSTEM` | native | 理工学系 1年生・初学期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/features/map/FloorMapView.kt |
@@ -226,7 +226,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-SCHOOL-LOAD-FAILURE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-HTTP-EXTERNAL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-SCHOOL-PRINT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
-| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
+| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_windows.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
 | `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/GeneralSettings.tsx |
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
@@ -1313,7 +1313,7 @@ A real Google account; a workspace with at least one editable record.
 
 **Steps**
 
-1. Enable Google Drive in Settings → Backup and complete the consent
+1. Enable Google Drive in Settings → Sync & backup and complete the consent
    screen in the real browser.
    - *Why:* The consent hand-off is the part no test can drive. A failure here
      is a redirect or scope problem, not a sync problem.
@@ -1366,7 +1366,7 @@ that cannot be automated without live credentials.
 
 **Last recorded** never run
 
-### School logins back up to Drive and restore on a second desktop and Android (`CLOUD-CREDENTIAL-BACKUP`)
+### School logins back up to Drive and restore on a second desktop and the phones (`CLOUD-CREDENTIAL-BACKUP`)
 
 **Area** cloud · **Persona** Two devices, interrupted work · **Result** —
 
@@ -1378,11 +1378,12 @@ Two desktops (Windows on one side makes the Drive file the only path,
 since Macs also share logins through iCloud Keychain), both with
 Google Drive on under the same account. Desktop A has a working school
 login; desktop B has none. An Android phone C with Drive on under the
-same account and no school login.
+same account and no school login, and an iPhone D likewise, on another
+Apple Account than any Mac here.
 
 **Steps**
 
-1. On A, Settings › Backup › Login credential sync › Set up: type an
+1. On A, Settings › Sync & backup › Login credential sync › Set up: type an
    11-character password, then a passphrase of four or more words
    (over 20 characters) in both fields, and turn it on.
    - *Why:* The hint must name 12–128 characters and the button must stay off
@@ -1400,9 +1401,10 @@ same account and no school login.
      keeps a password only after the upload it encrypted succeeded. The
      old shell wrote the new password first and kept it after a failed
      upload, so A and Drive disagreed.
-4. On C, open Settings › Backup: under Login credentials the row reads
+4. On C and on D, open a school account in Settings and follow "Used it on
+   another device?" to Sync & backup: under Login credentials the row reads
    "Restore login credentials". Enter a wrong password, then the right one.
-   - *Why:* Android had no way into the Drive file, so a phone restored from a
+   - *Why:* The phones had no way into the Drive file, so a phone restored from a
      backup stayed signed out. It must offer to restore (one field, no
      confirmation), refuse the wrong password with Core's message, and
      after the right one sign in to the school without typing anything.
@@ -1410,15 +1412,15 @@ same account and no school login.
 **Where to look**
 
 The row's hint, button state and messages on both desktops and the
-phone, and whether B and C reach the school portal signed in.
+phones, and whether B, C and D reach the school portal signed in.
 
 **Expected**
 
 A accepts only a 12–128 character new password, including a long
 passphrase; B restores only with the right password and a wrong one
 changes nothing in Drive; an offline password change fails and the
-next successful one replaces the backup; C restores the same way and
-signs in.
+next successful one replaces the backup; C and D restore the same way
+and sign in.
 
 **Why this is manual**
 
@@ -1436,6 +1438,8 @@ in-memory store.
 - `crates/app-ffi/src/services.rs`
 - `apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt`
+- `apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift`
+- `apps/ios/IsctCompanion/Core/AppModelCloud.swift`
 
 **Last recorded** never run
 
@@ -2293,7 +2297,7 @@ The print panel is native UI on a real school page; it is a glance.
 
 **Preconditions**
 
-macOS desktop build of this commit, signed in to the Tokyo Tech Portal
+macOS or Windows desktop build of this commit, signed in to the Tokyo Tech Portal
 and TSUBAME.
 
 **Steps**
@@ -2315,10 +2319,13 @@ and TSUBAME.
      confirmation sheet is the evidence.
 3. On any school page that raises an alert, read it and press OK;
    then leave the school view and let a background refresh run.
-   - *Why:* alert() goes through the same delegate and must show and return.
-     A view the person is not looking at raises no dialog and gets
-     Cancel, so background work must never put a sheet over the app.
-4. In Settings, choose another course folder, then cancel the
+   - *Why:* The alert must show and return. A hidden school page must leave
+     the current app screen usable.
+4. On Windows, open a school popup in its own window. Trigger a page
+   dialog there, then switch away from the school site and return.
+   - *Why:* The dialog belongs to the requesting window. Switching sites hides
+     its popup and returning reuses its document and form.
+5. In Settings, choose another course folder, then cancel the
    picker; export a backup and save it.
    - *Why:* The file dialogs now come from rfd instead of the dialog plugin; a
      picker that does not open, ignores Cancel, or saves without the
@@ -2332,7 +2339,7 @@ folder picker and save panel attached to the main window.
 
 **Expected**
 
-Both school pages show the native confirmation sheet and honour
+Both school pages show the confirmation dialog and honour
 Cancel; the alert shows and closes on OK; no sheet appears while the
 school view is hidden; the
 folder picker titled "Course materials and notes" keeps the old folder
@@ -2351,6 +2358,7 @@ headless suite runs.
 - `apps/desktop/src-tauri/src/native_dialog.rs`
 - `apps/desktop/src-tauri/src/school_web.rs`
 - `apps/desktop/src-tauri/src/school_webkit/**`
+- `apps/desktop/src-tauri/src/school_windows.rs`
 - `apps/desktop/src-tauri/src/school_browser_native.rs`
 - `apps/desktop/src-tauri/src/school_downloads.rs`
 - `apps/desktop/src-tauri/src/commands/backup.rs`
@@ -2946,8 +2954,10 @@ build has is in the Campus VPN suite.
 **Preconditions**
 
 A signed and notarized macOS build, off campus, with a working school
-login. Clash or Tailscale running if the person normally uses them. The
-campus VPN helper not yet installed for the first run.
+login. Run once on Apple Silicon and once on an Intel Mac: each ships
+its own openconnect and libraries, built on a runner of that
+architecture. Clash or Tailscale running if the person normally uses
+them. The campus VPN helper not yet installed for the first run.
 
 **Steps**
 
@@ -3091,26 +3101,22 @@ Run once on macOS and once on Windows.
    - *Why:* The first packets carry the standby address, not the one F5 assigns;
      only the held connection being dialled again through the tunnel lets
      them succeed without a retry.
-3. Leave the tunnel unused for more than 5 minutes, then use ssh again.
-   Once, with on-demand off, press Connect and leave it unused too.
+3. Leave an ssh session at its prompt with ServerAliveInterval 30 for
+   more than 15 minutes without typing, then use ssh again. Once, with
+   on-demand off, press Connect and leave the tunnel unused too.
    - *Why:* The school asks for disconnecting as soon as possible: the helper
-     must end any unused tunnel, a demanded one without a notice, and
-     standby must take the routes back so the next use reconnects.
-4. Keep an ssh session open at its prompt for more than 5 minutes, once
-   with ServerAliveInterval 30 for more than 30 minutes, without typing.
-   - *Why:* An open connection must keep the tunnel past the idle time, or an
-     SSH dies mid-session; but keepalives alone must not hold one of the
-     school's few VPN ports past half an hour, which ends with a notice.
-     The connection check reads the system's TCP table, which only a
-     real tunnel address fills.
-5. On ScienceTokyo or ScienceTokyoX with automatic management on, open
+     must end a tunnel without real traffic after 15 minutes, a demanded
+     one without a notice, and standby must take the routes back so the
+     next use reconnects. Only a real tunnel's interface counters show
+     that an SSH's keepalives stay under what counts as use.
+4. On ScienceTokyo or ScienceTokyoX with automatic management on, open
    the card, check the routes, and reach a campus host; then press
    Connect with automatic management off.
    - *Why:* On campus the school's network reaches campus hosts already: standby
      must let the routes go and sign in for nothing, and a press must ask
      before taking one of the few VPN ports. Leaving the campus network
      must bring standby back within seconds.
-6. Off campus, with automatic management on and no tunnel up, open
+5. Off campus, with automatic management on and no tunnel up, open
    https://www.sciencedirect.com/ and a paper the library subscribes
    to; then add nature.com from the card's pencil and open a Nature
    article. On macOS check `route -n get www.sciencedirect.com` (the
@@ -3122,10 +3128,10 @@ Run once on macOS and once on Windows.
      refused so a browser on an IPv6 network falls back to the tunnel.
      Windows leaves IPv6 alone, so there an IPv6 network may still go
      around the tunnel.
-7. Save a wrong password in the school account, then reach a campus host.
+6. Save a wrong password in the school account, then reach a campus host.
    - *Why:* A refused password must turn on-demand off with one notice, not post
      the password again on every connection.
-8. Quit the app (and once, force-quit it), then check the routes again.
+7. Quit the app (and once, force-quit it), then check the routes again.
    - *Why:* Standby lives only on the app's connection to the helper; a route
      left behind sends campus traffic into an interface nobody serves.
 
@@ -3136,10 +3142,9 @@ results, `netstat -rn -f inet` or `route print`, and the helper log.
 
 **Expected**
 
-First use connects within the sign-in time and succeeds, an idle tunnel
-ends after 5 minutes (quietly when it was demanded), an open ssh keeps
-it until 30 minutes without real traffic and then ends with the unused
-notice, a subscribed paper opens in full through the tunnel and an added
+First use connects within the sign-in time and succeeds, a tunnel with
+only ssh keepalives or nothing at all ends after 15 minutes (quietly
+when it was demanded), a subscribed paper opens in full through the tunnel and an added
 publisher works too, on campus the card says no VPN is needed with campus routes on
 the physical interface and a press asks first, a refused password
 stops it once, and no standby route or
@@ -8187,10 +8192,9 @@ Tokyo Tech Portal and TSUBAME.
 
 1. On the ポータル site, tap the logout link and press キャンセル in the
    dialog that appears.
-   - *Why:* The views run in a context wrapper, not an Activity, so WebView's
-     own dialogs never appeared and confirm() answered Cancel unseen.
-     The host now shows the app's dialog titled with the page's origin;
-     staying signed in after キャンセル means the answer reaches the page.
+   - *Why:* WebView uses the Activity attached to the resident view to display
+     its default confirmation. Staying signed in after キャンセル
+     verifies that the answer reaches the page.
 2. On TSUBAME, open the password change form and press its submit
    button; stop at the confirmation and press キャンセル without
    changing the password.
@@ -8209,7 +8213,7 @@ other screens during the background refresh.
 
 **Expected**
 
-Each dialog shows the page's origin as its title and the page's text;
+The visible page shows its confirmation;
 キャンセル keeps the Portal session and the TSUBAME password unchanged;
 no dialog appears outside ウェブ.
 
@@ -8540,8 +8544,9 @@ CloudKit database; `codesign -d --entitlements - <app>` on each shows it.
 
 **Steps**
 
-1. On the Mac, Settings → Backup: turn on iCloud and Upload. On the
-   iPhone, 設定 › バックアップ: turn on iCloud and Pull.
+1. On the Mac, Settings → Sync & backup: turn on iCloud, turn Sync
+   automatically off again, and Upload. On the iPhone, 設定 ›
+   同期とバックアップ: the same, then Pull.
    - *Why:* The phone must load the Mac's weekly events, notes and hidden assignments.
      Nothing arriving usually means the two builds use different CloudKit
      environments or containers, not a merge bug.
@@ -8628,7 +8633,7 @@ project profile and its matching certificate are already installed.
    - *Why:* Recompiling the app or packaging an existing binary must preserve
      access to the development app's Keychain items.
 3. Set `ISCT_MACOS_PROVISIONING_PROFILE` to the project-team development
-   profile's path, rebuild, and open IsctCompanion → Settings → Backup.
+   profile's path, rebuild, and open IsctCompanion → Settings → Sync & backup.
    - *Why:* The explicitly selected profile must use the release identity and
      authorize the CloudKit code compiled into the app.
 
@@ -8682,7 +8687,7 @@ the other copies like any edit.
 **Steps**
 
 1. On the Mac, add a third weekly event, turn on iCloud and Google Drive in
-   Settings → Backup (Drive through the browser consent), then Upload.
+   Settings → Sync & backup (Drive through the browser consent), then Upload.
    - *Why:* The two clouds hold copies started apart. An old build refused the
      second provider with "a different workspace"; any error here, or a
      missing weekly event, means the copies were not merged.
@@ -9007,12 +9012,12 @@ school account configured.
 
 **Where to look**
 
-The Settings row and the public GitHub privacy policy opened by the system.
+The Settings row and the privacy policy page opened by the system.
 
 **Expected**
 
-The localized row opens docs/legal/PRIVACY.md in the public repository
-without requiring school or GitHub sign-in.
+The localized row opens isctcomp.app/privacy/, which shows
+docs/legal/PRIVACY.md, without requiring any sign-in.
 
 **Why this is manual**
 
@@ -9211,7 +9216,7 @@ each OS verifier; no test can reach the school server.
 
 **Last recorded** never run
 
-### Clear school caches and resync, and Full reset, from Settings → Backup (`SETTINGS-RESET`)
+### Clear school caches and resync, and Full reset, from Settings → Sync & backup (`SETTINGS-RESET`)
 
 **Area** desktop · **Persona** Two devices, interrupted work · **Result** —
 
@@ -9259,7 +9264,7 @@ recent upload.
 
 **Where to look**
 
-Settings → Backup (panel, buttons, the notice after each reset), the
+Settings → Sync & backup (panel, buttons, the notice after each reset), the
 status line, Today / Assignments / course search, a course page's files
 and notes, Settings → School accounts, and the second device.
 
@@ -9973,7 +9978,7 @@ Tech Portal and TSUBAME.
      button do nothing. An alert is the evidence.
 3. Leave ウェブ for another tab and pull to refresh Today so a
    background school refresh runs.
-   - *Why:* A view that is parked off screen raises no alert and gets Cancel;
+   - *Why:* A hidden view raises no alert and gets Cancel;
      background work must never put an alert over another screen.
 
 **Where to look**
@@ -10044,8 +10049,8 @@ the LMS, with a course whose material includes a PDF.
    - *Why:* A popup used to be a subview of its opener's web view, and WebKit
      answers a drag at the outermost web view under it, so the file
      went to the page underneath. Popups are siblings of their view
-     now, and must stay over it, at its size, after the view is parked
-     and taken back or resized.
+     now, and must stay over it, at its size, after the view is detached
+     and attached again or resized.
 
 **Where to look**
 
@@ -10678,7 +10683,7 @@ exercise the owner check. Keep working email access for resetting.
    school site or leave the web screen, then return. On each phone, also put the app in
    the background while it is checking the settings, then resume.
    Check the school's settings before starting another enrollment.
-   - *Why:* Native script execution is queued. A parked or background view,
+   - *Why:* Native script execution is queued. A hidden or background view,
      replaced main document or expired authorization must not mutate
      the school's authenticator settings through a delayed command.
 
@@ -11106,13 +11111,13 @@ desktop; the FFI calls themselves are covered by the SDK suite.
 **Preconditions**
 
 macOS desktop build of this commit with a quarter of classes and a
-backup exported earlier (Settings → Backup) after which a weekly event and a
+backup exported earlier (Settings → Sync & backup) after which a weekly event and a
 session mark were added.
 
 **Steps**
 
 1. Open the calendar and the planner, then import the earlier backup
-   from Settings → Backup.
+   from Settings → Sync & backup.
    - *Why:* The import answers nothing now; the pages hear the restore's
      commit by name. A page still showing the later weekly event or mark means
      the restore's changes did not reach its query.
