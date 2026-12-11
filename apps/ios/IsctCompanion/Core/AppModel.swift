@@ -21,7 +21,6 @@ final class AppModel {
     private(set) var today: TodayView?
     let notices = AppNotices()
     private(set) var announcements: AnnouncementsView?
-    private(set) var announcementsReady = false
     private(set) var board: AssignmentBoard?
     private(set) var currentTerm: String?
     private(set) var allTerms: [String] = []
@@ -39,7 +38,7 @@ final class AppModel {
     /// Core's sync planner: what runs, waits or failed, and when each source
     /// was last read. Rendered as is; Core decides what is due and when.
     private(set) var syncSnapshot: SyncSnapshot?
-    /// Undo for the last hide, built from the intent Core committed.
+    /// Undo for the last change that offers one (a hide, a lesson change).
     private(set) var undo: UndoAction?
     /// One "needs you" banner (sync feedback level 3).
     private(set) var problem: String?
@@ -57,14 +56,16 @@ final class AppModel {
         }
     )
     /// A newer release on the App Store, shown in Settings.
-    private(set) var availableUpdate: AppRelease?
+    private var update: AppUpdate?
+    var availableUpdate: AppRelease? { update?.release }
     /// A release a check of its own found, offered once over the page.
     var updateOffer: AppRelease?
     /// The ScienceTokyoExam account and its upload: an `Account` answer, then
     /// Core's `exam-account` events.
     private(set) var examAccount: ExamAccount?
     /// A check the person started found nothing newer.
-    private(set) var upToDate = false
+    var upToDate: Bool { update?.upToDate == true }
+    var updateCheckFailed: Bool { update?.checkFailed == true }
     private(set) var checkingUpdate = false
 
     let browser = SchoolBrowserHost()
@@ -73,7 +74,6 @@ final class AppModel {
     private let dashboardReads = ScheduleReads()
     let timetableWeeks = TimetableWeeks()
     @ObservationIgnored private var pendingSessionMark: Task<Void, Never>?
-    private var boundaryTask: Task<Void, Never>?
     /// Core's digests of the dashboard's views as shown, by query.
     @ObservationIgnored private var dashboardHashes: [String] = []
     /// What the share extension last received (`SharedInbox.writeChoices`).
@@ -161,7 +161,8 @@ final class AppModel {
                 dataDirectory: data.path, filesDirectory: files.path,
                 appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
                 initialNetwork: .unknown, startSuspended: !inFront,
-                cloudProviders: icloud + [.googleDrive], authorizedCloudProviders: icloud)
+                cloudProviders: icloud + [.googleDrive], authorizedCloudProviders: icloud,
+                deviceName: UIDevice.current.name)
             let session = try await Session.open(
                 config: config, vault: KeychainVault(), browser: browser, cloud: cloud,
                 webCookies: WebCookieSeed(),
@@ -190,9 +191,7 @@ final class AppModel {
             if let directive = try? session.wakeDirective() { apply(directive) }
             if foreground && !inFront { _ = try? session.resume() }
             if !foreground && inFront { _ = try? session.suspend() }
-            // The launch's first `.active` came before the session opened,
-            // so its update check never ran.
-            if foreground { Task { await checkForUpdate(launch: true) } }
+            session.startAppUpdates()
         } catch {
             status = .failed(Self.describe(error))
         }
@@ -221,9 +220,7 @@ final class AppModel {
             syncHint(.foreground)
             armDeadline()
             scheduleRefresh(force: true)
-            Task { await checkForUpdate() }
         case .background:
-            announcementsReady = false
             deadlineTask?.cancel()
             deadlineTask = nil
             syncHint(.background)
@@ -252,11 +249,16 @@ final class AppModel {
     private func armDeadline() {
         deadlineTask?.cancel()
         deadlineTask = nil
-        guard let session, let directive, let raw = directive.at, let at = Self.date(raw) else { return }
+        guard let session, let directive, let at = directive.at else { return }
         let revision = directive.revision
         deadlineTask = Task {
-            let wait = AppClock.until(at)
-            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            do {
+                while !Task.isCancelled {
+                    let wait = try wakeDelayMs(at: at)
+                    if wait == 0 { break }
+                    try await Task.sleep(for: .milliseconds(wait))
+                }
+            } catch { return }
             guard !Task.isCancelled else { return }
             _ = try? session.deadlineReached(revision: revision)
         }
@@ -281,7 +283,8 @@ final class AppModel {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundMaintenance)
         }
         for request in requests {
-            let earliest = Self.date(request.earliest).map(AppClock.system) ?? Date()
+            guard let delay = try? wakeDelayMs(at: request.earliest) else { continue }
+            let earliest = Date(timeIntervalSinceNow: Double(delay) / 1000)
             switch request.work {
             case .network:
                 let task = BGAppRefreshTaskRequest(identifier: Self.backgroundRefresh)
@@ -333,7 +336,7 @@ final class AppModel {
     }
 
     private func watchNetwork() {
-        network.pathUpdateHandler = { [weak self] path in
+        network.observeChanges { [weak self] path in
             let state: SyncNetwork =
                 path.status != .satisfied ? .offline
                 : path.usesInterfaceType(.wifi) ? .wifi
@@ -344,7 +347,6 @@ final class AppModel {
                 self.syncHint(.network(network: state))
             }
         }
-        network.start(queue: .global(qos: .utility))
     }
 
     /// Low Power Mode, which Core's planner reads as a reason to hold
@@ -390,6 +392,8 @@ final class AppModel {
                         if let next = try? decodeWakeDirective(payload: event.payload) { apply(next) }
                     case "exam-account":
                         if let account = try? decodeExamAccount(payload: event.payload) { examAccount = account }
+                    case "app-update":
+                        if let update = try? decodeAppUpdate(payload: event.payload) { apply(update) }
                     case "school-web-page", "school-web-notice":
                         web.receive(event.name, payload: event.payload)
                     // No screen here lists finder results; the catalog
@@ -405,6 +409,7 @@ final class AppModel {
                     try? session?.refreshWidgets()
                     scheduleRefresh(force: true)
                     if let next = try? session?.wakeDirective() { apply(next) }
+                    if let update = try? session?.appUpdate() { apply(update) }
                     web.refreshPages()
                     await refreshAccounts()
                     await refreshSyncSnapshot()
@@ -424,7 +429,6 @@ final class AppModel {
         guard let session else { return nil }
         contentRevision += 1
         if force {
-            announcementsReady = false
             answers = [:]
             dashboardReads.invalidate()
             timetableWeeks.invalidate()
@@ -482,26 +486,16 @@ final class AppModel {
                 sharedChoices = choices
             }
         }
-        announcementsReady = true
         if let newOverview {
             colors = newOverview.colors
             currentTerm = newOverview.currentTerm
             allTerms = newOverview.allTerms
         }
-        scheduleBoundary()
     }
 
-    /// Re-query when Core says the phase or hero changes next.
-    private func scheduleBoundary() {
-        boundaryTask?.cancel()
-        guard let raw = today?.nextBoundary, let at = Self.date(raw) else { return }
-        let delay = max(0, AppClock.until(at))
-        boundaryTask = Task {
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
-            dashboardReads.invalidate()
-            await scheduleRefresh()?.value
-        }
+    func todayBoundaryReached() async {
+        dashboardReads.invalidate()
+        await scheduleRefresh()?.value
     }
 
     func refreshAccounts() async {
@@ -614,6 +608,20 @@ final class AppModel {
         return detail
     }
 
+    /// The class-days editor's preview: the course's class days as `draft`
+    /// would leave them, numbered, without writing (Core's `ClassDays`).
+    /// With `edit`, Core makes that change first and the view carries the
+    /// next draft.
+    func classDays(_ courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = nil) async -> ClassDaysView? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+                .classDays(courseId: courseId, now: Self.timestamp(AppClock.now), draft: draft, edit: edit)
+            ]).value(),
+            case let .classDays(view)? = result.values.first
+        else { return nil }
+        return view
+    }
+
     func deadlineDisplay(at: String) async -> TaskDeadlineView? {
         guard let session,
             case let .schedule(result)? = try? await session.scheduleQuery(queries: [
@@ -697,26 +705,35 @@ final class AppModel {
     }
 
 
-    func answerAnnouncement(_ id: String) async {
-        await editWorkspace(.answerAnnouncement(id: id))
+    /// Closes a closable alert on this device; Core keeps it closed.
+    func dismissAnnouncement(_ id: String) async {
+        await editWorkspace(.dismissAnnouncement(id: id))
     }
 
     // MARK: Intents
 
+    // Every status change offers Undo, which commits the opposite change.
     func setHidden(_ item: DeadlineItem, _ hidden: Bool) async {
-        if await mark(item.assignmentId, hidden: hidden, pinned: nil), hidden {
-            undo = UndoAction(title: item.title, assignmentId: item.assignmentId)
+        if await mark(item.assignmentId, hidden: hidden, pinned: nil) {
+            undo = UndoAction(
+                text: t(hidden ? "app.hidTitle" : "app.shownTitle", ["title": item.title]),
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: !hidden, pinned: nil, completedAt: nil))
         }
     }
 
     func setPinned(_ item: DeadlineItem, _ pinned: Bool) async {
-        await mark(item.assignmentId, hidden: nil, pinned: pinned)
+        if await mark(item.assignmentId, hidden: nil, pinned: pinned) {
+            undo = UndoAction(
+                text: t(pinned ? "app.pinnedTitle" : "app.unpinnedTitle", ["title": item.title]),
+                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: nil, pinned: !pinned, completedAt: nil))
+        }
     }
 
-    func undoHide(_ operation: UndoAction) async {
+    /// Undo: commits the intent that puts back what the change replaced.
+    func applyUndo(_ operation: UndoAction) async {
         guard undo == operation else { return }
         undo = nil
-        await mark(operation.assignmentId, hidden: false, pinned: nil)
+        _ = await editWorkspace(operation.intent)
     }
 
     func dismissUndo(_ operation: UndoAction) {
@@ -756,43 +773,29 @@ final class AppModel {
         syncHint(.refresh(scope: .everything))
     }
 
-    /// Asks Core for a newer App Store release when a check is due (the
-    /// device's `appUpdateChecks`), or now (`manual`). Core decides whether a
-    /// check of its own offers the release over the page; either way it shows
-    /// in Settings › About with the App Store beside it. When the last check
-    /// ran is this device's wake bookkeeping, as on the desktop.
-    /// A launch always looks: each foregrounding within 12 hours of the last
-    /// check does not, but a cold start is rare enough on a phone that a
-    /// release dismissed earlier is offered again.
-    func checkForUpdate(manual: Bool = false, launch: Bool = false) async {
+    func checkForUpdate() async {
         guard let session, !checkingUpdate else { return }
         checkingUpdate = true
         defer { checkingUpdate = false }
-        let defaults = UserDefaults.standard
-        let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
-        guard
-            case let .appUpdate(checked, release, prompt) = try? await session.checkAppUpdate(
-                running: running, lastChecked: launch ? nil : defaults.string(forKey: Self.lastUpdateCheck), manual: manual
-            ).value(),
-            checked
-        else { return }
-        defaults.set(AppClock.now.formatted(.iso8601), forKey: Self.lastUpdateCheck)
-        availableUpdate = release
-        upToDate = manual && release == nil
-        updateOffer = prompt ? release : nil
+        _ = try? await session.checkAppUpdate().value()
     }
 
-    /// This device stops offering `version`; Core skips it in later checks.
+    private func apply(_ update: AppUpdate) {
+        self.update = update
+        updateOffer = update.prompt ? update.release : nil
+    }
+
+    /// "Later": Core stops offering `version` until the next launch.
     func closeUpdate(_ version: String) {
         if updateOffer?.version == version { updateOffer = nil }
+        try? session?.setAppUpdateAside(version: version)
     }
 
     func skipUpdate(_ version: String) async {
-        closeUpdate(version)
+        if updateOffer?.version == version { updateOffer = nil }
         await setPreference(.skippedAppVersion(version: version))
     }
 
-    private static let lastUpdateCheck = "lastAppUpdateCheck"
 
     /// Changes settings the screens show (`WorkspaceIntent.setPreferences`);
     /// each names only its own field, so writes need no ordering.
@@ -864,10 +867,14 @@ final class AppModel {
     }
 }
 
+/// A change the feedback capsule offers to undo: what it says, and the intent
+/// that puts back what the change replaced.
 struct UndoAction: Equatable {
     let id = UUID()
-    let title: String
-    let assignmentId: String
+    let text: String
+    let intent: WorkspaceIntent
+
+    static func == (a: UndoAction, b: UndoAction) -> Bool { a.id == b.id }
 }
 
 extension TimeZone {
@@ -939,21 +946,88 @@ extension AppModel {
         let previous = pendingSessionMark
         let markTask = Task {
             await previous?.value
-            await editWorkspace(.markSession(key: key, mark: mark))
+            // Undo puts back the record exactly as Core found it.
+            if await editWorkspace(.markSession(key: key, mark: mark)) {
+                undo = UndoAction(text: t(Self.sessionMarkedText(mark)), intent: .undoMarkSession(key: key))
+            }
         }
         pendingSessionMark = markTask
         await markTask.value
     }
+
+    private static func sessionMarkedText(_ mark: String) -> String {
+        switch mark {
+        case "exam": "app.markedExam"
+        case "quiz": "app.markedQuiz"
+        case "cancelled": "app.markedCancelled"
+        default: "app.markedClass"
+        }
+    }
 }
 
-// MARK: Course page: lesson marks
+// MARK: Course page: which lesson each class is
 
 extension AppModel {
-    /// Records `sectionId` as the lesson of the class at `occurrence` (Core's
-    /// `CourseContent.classAt`), as a double click on the desktop rail does.
-    /// `false` when Core did not take it.
-    func recordLesson(courseId: String, occurrence: String, sectionId: UInt64) async -> Bool {
-        await editWorkspace(.recordLesson(courseId: courseId, occurrence: occurrence, sectionId: sectionId))
+    /// Commits a change to which lesson a course's classes are
+    /// (`recordLesson`, `removeLessonMark`, `setLessonMarks`) and offers Undo
+    /// with `text`, which commits `undo`. `false` when Core did not take it.
+    func editLessons(_ intent: WorkspaceIntent, text: String, undo: WorkspaceIntent) async -> Bool {
+        guard await editWorkspace(intent) else { return false }
+        self.undo = UndoAction(text: text, intent: undo)
+        return true
+    }
+
+    /// What a search inside the course finds (Core's `CourseSearch`). Asked
+    /// fresh each time: an answer held under the course alone would be
+    /// another query's.
+    func courseSearch(_ id: String, query: String) async -> CourseSearch? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(
+                queries: [.courseSearch(courseId: id, query: query)]).value(),
+            case let .courseSearch(found)? = result.values.first
+        else { return nil }
+        return found
+    }
+}
+
+// MARK: Timetable: weekly events
+
+extension AppModel {
+    /// What a new weekly event starts as (Core's `NewEventDraft`): the
+    /// weekday and quarter of `day`, at `periods` when a cell chose them,
+    /// else 5–6限.
+    func newEventDraft(on day: Date, periods: Data? = nil) async -> NewEventDraft? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(
+                queries: [.newEventDraft(date: Self.civil(day), weekday: nil, periods: periods)]).value(),
+            case let .newEventDraft(draft)? = result.values.first
+        else { return nil }
+        return draft
+    }
+
+    /// Whether a weekly event's form can be saved, as saving judges it
+    /// (Core's `EventCheck`).
+    func eventCheck(title: String, days: [UInt8], startTime: String, endTime: String) async -> EventCheck? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+                .eventCheck(title: title, days: Data(days), startTime: startTime, endTime: endTime, color: nil)
+            ]).value(),
+            case let .eventCheck(check)? = result.values.first
+        else { return nil }
+        return check
+    }
+
+    /// Adds a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
+    /// desktop's event editor does; Core gives it a colour. `false` when Core
+    /// did not take it.
+    func addEvent(termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String) async -> Bool {
+        let draft: [String: Any] = [
+            "title": title, "room": room, "days": days.map(Int.init), "startTime": startTime, "endTime": endTime,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: draft),
+            let json = String(data: data, encoding: .utf8)
+        else { return false }
+        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: nil))
     }
 }
 

@@ -2,21 +2,17 @@ package app.isctcompanion.features.settings
 
 import app.isctcompanion.core.Preference
 import app.isctcompanion.design.BackButton
+import app.isctcompanion.design.TabPage
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.FormatSize
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Feedback
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Widgets
@@ -25,16 +21,11 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
 import android.appwidget.AppWidgetManager
-import android.content.ClipData
 import android.content.ComponentName
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,10 +50,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.delay
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -81,28 +73,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.SchoolAuthProfile
 import app.isctcompanion.core.SchoolBrowserHost
+import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SyncState
 import app.isctcompanion.core.WebRouter
-import app.isctcompanion.core.exportApplicationLogs
 import app.isctcompanion.widgets.AssignmentsWidgetReceiver
 import app.isctcompanion.widgets.ClassesWidgetReceiver
-import app.isctcompanion.core.feedbackFormUrl
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
-import app.isctcompanion.design.Guide
 import app.isctcompanion.design.GuideTip
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
-import java.io.IOException
 import java.time.Instant
-import java.time.LocalDate
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** 設定's pages below its root. Each is a destination of the tab's graph
  * ([SETTINGS_PAGE_ROUTE], App.kt), so system back and predictive back leave
@@ -114,6 +99,11 @@ internal sealed interface SettingsPage {
     data object StudyProfile : SettingsPage
     data object DataUpdates : SettingsPage
     data object Backup : SettingsPage
+    data object SiteStyles : SettingsPage
+    /** One school site of [SiteStyles]. */
+    data class SiteStyle(val site: SchoolSite) : SettingsPage
+    /** このアプリについて, or one of its pages ([AboutSubPage]). */
+    data class About(val page: AboutSubPage? = null) : SettingsPage
     data class Reset(val kind: ResetKind) : SettingsPage
 
     /** The route argument naming the page. */
@@ -124,6 +114,9 @@ internal sealed interface SettingsPage {
             StudyProfile -> "study-profile"
             DataUpdates -> "data-updates"
             Backup -> "backup"
+            SiteStyles -> "site-styles"
+            is SiteStyle -> "site-style:${site.name}"
+            is About -> page?.let { "about:${it.name}" } ?: "about"
             is Reset -> "reset:${kind.name}"
             is Account -> "account:${profile.name}"
         }
@@ -137,6 +130,9 @@ internal sealed interface SettingsPage {
                 "study-profile" -> StudyProfile
                 "data-updates" -> DataUpdates
                 "backup" -> Backup
+                "site-styles" -> SiteStyles
+                "site-style" -> runCatching { SiteStyle(SchoolSite.valueOf(parts[1])) }.getOrNull()
+                "about" -> if (parts.size < 2) About() else runCatching { About(AboutSubPage.valueOf(parts[1])) }.getOrNull()
                 "reset" -> runCatching { Reset(ResetKind.valueOf(parts[1])) }.getOrNull()
                 "account" -> runCatching { Account(SchoolAuthProfile.valueOf(parts[1])) }.getOrNull()
                 else -> null
@@ -177,6 +173,14 @@ internal fun SettingsPageScreen(key: String) {
         SettingsPage.StudyProfile -> SettingsFrame(t("settings.main.studyProfile"), back) { StudyProfilePage() }
         SettingsPage.DataUpdates -> SettingsFrame(t("settings.main.dataUpdates"), back) { DataUpdatesPage() }
         SettingsPage.Backup -> SettingsFrame(t("settings.main.backup"), back) { BackupPage() }
+        SettingsPage.SiteStyles -> SettingsFrame(t("settings.siteStyles.title"), back) {
+            SiteStylesPage { navigator.openSettingsPage(SettingsPage.SiteStyle(it)) }
+        }
+        is SettingsPage.SiteStyle -> SettingsFrame(WebRouter.name(page.site), back) { SiteStylePage(page.site) }
+        is SettingsPage.About -> when (val sub = page.page) {
+            null -> SettingsFrame(t("settings.main.about"), back) { AboutPage { navigator.openSettingsPage(it) } }
+            else -> SettingsFrame(t(sub.titleKey), back) { AboutSubPageContent(sub) }
+        }
         is SettingsPage.Reset -> {
             // A running reset holds the page, as on iOS: leaving would look
             // like it stopped while Core carries on.
@@ -192,24 +196,13 @@ internal fun SettingsPageScreen(key: String) {
     }
 }
 
+/** A settings page in the same title bar as every other tab ([TabPage]);
+ * the content stays above the keyboard. */
 @Composable
 private fun SettingsFrame(title: String, back: (() -> Unit)?, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Theme.colors.bg).imePadding()) {
-        Bar(title, back)
-        content()
+    TabPage(title, navigationIcon = { if (back != null) BackButton(back) }) {
+        Box(Modifier.fillMaxSize().imePadding()) { content() }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Bar(title: String, back: (() -> Unit)? = null) {
-    TopAppBar(
-        title = { Text(title) },
-        navigationIcon = {
-            if (back != null) BackButton(back)
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Theme.colors.bg),
-    )
 }
 
 @Composable
@@ -259,32 +252,18 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         MapCard()
         WebCard()
         WidgetCard()
-        // As on iOS: About holds the version, the tips and the logs; the
-        // destructive Reset group comes last.
+        Card(Modifier.padding(top = Theme.space8)) {
+            NavRow(t("settings.siteStyles.title"), null, Icons.Rounded.AutoFixHigh, Theme.colors.muted) {
+                open(SettingsPage.SiteStyles)
+            }
+        }
+        // As the system Settings: one row for the app, whose page holds the
+        // version, updates, tips, links and the logs; the destructive Reset
+        // group comes last.
         Spacer(Modifier.height(Theme.space4))
         SectionLabel(t("settings.main.about"))
         Card {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
-            ) {
-                SettingsIcon(Icons.Rounded.Info, Theme.colors.muted)
-                Text("IsctCompanion", color = Theme.colors.ink, modifier = Modifier.weight(1f))
-                Text(appVersion(context), color = Theme.colors.muted)
-            }
-            RowDivider(inset = ICON_ROW_INSET)
-            UpdateRows()
-            RowDivider(inset = ICON_ROW_INSET)
-            ActionRow(t("settings.main.showWelcomeAndTipsAgain"), Icons.Rounded.Lightbulb) { Guide.reset() }
-            RowDivider(inset = ICON_ROW_INSET)
-            ActionRow(t("about.feedback"), Icons.Rounded.Feedback) {
-                val url = feedbackFormUrl(appVersion(context), device())
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            }
-            GuideTip("feedback", "guide.feedbackHint")
-            RowDivider(inset = ICON_ROW_INSET)
-            LogsRow()
+            NavRow("IsctCompanion", appVersion(context), Icons.Rounded.Info, Theme.colors.muted) { open(SettingsPage.About()) }
         }
         ResetCard(open)
     }
@@ -322,87 +301,9 @@ private fun ResetRow(title: String, hint: String, color: Color, icon: ImageVecto
     }
 }
 
-/** Core formats and redacts the log; the shell names its build, and the
- * system document picker and clipboard deliver it. */
-@Composable
-private fun LogsRow() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val notices = LocalModel.current.notices
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val stream = context.contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
-                    stream.use { it.write(logText(context).toByteArray()) }
-                }
-            }.onFailure { notices.show(t("settings.main.exportFailedReason", "reason" to AppModel.describe(it))) }
-        }
-    }
-    // One row for both log actions, as a menu (iOS's Application logs row).
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        ActionRow(t("settings.main.applicationLogs"), Icons.Rounded.Description) { menu = true }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text(t("settings.main.saveToFile")) },
-                leadingIcon = { Icon(Icons.Rounded.Download, null) },
-                onClick = {
-                    menu = false
-                    save.launch("IsctCompanion-logs-${LocalDate.now()}.txt")
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(t("settings.schoolAccounts.copy")) },
-                leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                onClick = {
-                    menu = false
-                    // Android shows its own confirmation for every clipboard write.
-                    runCatching {
-                        context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText(t("settings.main.applicationLogs"), logText(context)))
-                    }.onFailure { notices.show(t("settings.otp.copyFailed")) }
-                },
-            )
-        }
-    }
-}
-
-private fun appVersion(context: Context): String =
-    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
-
-/** The system this build runs on, as the log and the feedback form name it. */
-private fun device() = "Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}"
-
-private fun logText(context: Context): String =
-    exportApplicationLogs("IsctCompanion ${appVersion(context)} · ${device()}")
-
-/** The update check: what it found, or a check now, and whether this device
- * checks on its own (Core reads `appUpdateChecks`; absent is on). */
-@Composable
-private fun UpdateRows() {
-    val model = LocalModel.current
-    val updater = model.updater
-    val scope = rememberCoroutineScope()
-    val release = updater.available
-    val title = when {
-        release != null -> t("appUpdate.prompt.available", "version" to release.version)
-        updater.upToDate -> t("appUpdate.upToDate")
-        else -> t("settings.about.checkForUpdates")
-    }
-    ActionRow(title, Icons.Rounded.SystemUpdate, enabled = !updater.checking && !updater.downloading) {
-        if (release != null) updater.install() else scope.launch { model.checkForUpdate(manual = true) }
-    }
-    RowDivider(inset = ICON_ROW_INSET)
-    SwitchRow(t("appUpdate.checkAutomatically"), model.preferences?.appUpdateChecks ?: true) { on ->
-        scope.launch { model.setPreference(Preference.AppUpdateChecks(on)) }
-    }
-}
-
 /** An action row; with an icon it reads as a settings row, as on iOS. */
 @Composable
-private fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolean = true, detail: String? = null, onClick: () -> Unit) {
+internal fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolean = true, detail: String? = null, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
@@ -454,20 +355,23 @@ private fun WidgetCard() {
     val context = LocalContext.current
     val widgets = context.getSystemService(AppWidgetManager::class.java) ?: return
     if (!widgets.isRequestPinAppWidgetSupported) return
-    // Each request pins one more widget, so a widget already on the Home
-    // screen is not offered again. The count is read again whenever the page
-    // resumes, and for a few seconds after a tap: some launchers place the
-    // widget without a prompt that pauses the app.
-    val scope = rememberCoroutineScope()
+    val pinned = "${context.packageName}.WIDGET_PINNED"
     var checks by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val listener = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { checks++ }
+        }
+        ContextCompat.registerReceiver(context, listener, IntentFilter(pinned), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(listener) }
+    }
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
     val receivers = listOf<Class<*>>(ClassesWidgetReceiver::class.java, AssignmentsWidgetReceiver::class.java)
     val placed = remember(checks, resumed) {
         receivers.filter { widgets.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }.toSet()
     }
     fun pin(receiver: Class<*>) {
-        widgets.requestPinAppWidget(ComponentName(context, receiver), null, null)
-        scope.launch { repeat(10) { delay(500); checks++ } }
+        val success = PendingIntent.getBroadcast(context, 0, Intent(pinned).setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE)
+        widgets.requestPinAppWidget(ComponentName(context, receiver), null, success)
     }
     @Composable
     fun PinRow(title: String, receiver: Class<*>) {

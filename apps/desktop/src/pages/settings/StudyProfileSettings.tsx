@@ -5,7 +5,12 @@ import { t } from "../../i18n";
 import type { StudyEnrollment, Workspace } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { UiButton, UiSelect } from "../../components/ui";
-import { Row, SettingsGroup, SettingsHeader } from "../../components/forms";
+import {
+  Row,
+  SettingsGroup,
+  SettingsHeader,
+  Toggle,
+} from "../../components/forms";
 import {
   useScheduleQuery,
   type AcademicYearIndex,
@@ -265,8 +270,25 @@ export function StudyProfileSettings({
           </p>
         )}
       </SettingsGroup>
-      {openSection && (
-        <SettingsGroup>
+      <SettingsGroup>
+        {/* What counts as an exam shapes the exam lists, not only their
+            reminders, so it lives with the study settings. */}
+        <Row
+          id="quizzes"
+          title="settings.main.countQuizzesAsExams"
+          hint={t("settings.main.quizzesAppearInUpcomingExams")}
+        >
+          <Toggle
+            checked={data.settings.notifications.quizzes}
+            onChange={(value) =>
+              update((draft) => {
+                draft.settings.notifications.quizzes = value;
+                return draft;
+              })
+            }
+          />
+        </Row>
+        {openSection && (
           <Row id="calendar" title="settings.academicCalendar.academicCalendar">
             <UiButton
               className="textButton"
@@ -275,8 +297,8 @@ export function StudyProfileSettings({
               {t("common.edit")} ›
             </UiButton>
           </Row>
-        </SettingsGroup>
-      )}
+        )}
+      </SettingsGroup>
     </>
   );
 }

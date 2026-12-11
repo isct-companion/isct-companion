@@ -206,7 +206,11 @@ struct OtpImportField: View {
                 photo = nil
                 Task { await readPhoto(item) }
             }
-            .confirmationDialog(t("settings.credentialImport.whichAccountShouldBeUsed"), isPresented: .constant(!choices.isEmpty), titleVisibility: .visible) {
+            .confirmationDialog(t("settings.credentialImport.whichAccountShouldBeUsed"), isPresented: Binding(
+                get: { !choices.isEmpty },
+                // A tap outside (an iPad popover) dismisses as Cancel does.
+                set: { if !$0 { choices = [] } }
+            ), titleVisibility: .visible) {
                 ForEach(Array(choices.enumerated()), id: \.offset) { _, account in
                     Button(Self.name(account)) { choose(account) }
                 }
@@ -532,7 +536,7 @@ struct MatrixImportSection: View {
 
     private func swatch(_ color: Color, _ text: String) -> some View {
         HStack(spacing: Theme.space2) {
-            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 12, height: 12)
+            RoundedRectangle(cornerRadius: Theme.radiusCourseMarker, style: .continuous).fill(color).frame(width: 12, height: 12)
             Text(text)
         }
     }
@@ -667,7 +671,7 @@ private struct MatrixGrid: View {
         )
         .privacySensitive()
         .frame(minWidth: 24, maxWidth: .infinity, minHeight: 44)
-        .background(fill(index), in: RoundedRectangle(cornerRadius: 5))
+        .background(fill(index), in: RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous))
     }
 
     private func fill(_ index: Int) -> Color {

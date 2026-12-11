@@ -270,7 +270,7 @@ fn matches_original_typescript_finder_traces() {
         suggestions
             .into_iter()
             .map(|suggestion| match suggestion {
-                Suggestion::Course { row } => json!({"kind":"course","course":row.course}),
+                Suggestion::Course { row, .. } => json!({"kind":"course","course":row.course}),
                 other => json!(other),
             })
             .collect::<Vec<_>>()
@@ -396,8 +396,40 @@ fn catalog_filters_work_with_published_course_levels_and_no_department() {
     assert!(typed.suggestions.iter().any(|s| matches!(
         s,
         Suggestion::Condition { condition, .. }
-            if condition.r#type == "dept" && condition.label == "物理学系"
+            if condition.r#type == "dept"
+                && condition.key == "physics"
+                && condition.label == "Physics"
     )));
+    // A key saved under the department's Japanese name still finds it, now
+    // under its English id.
+    let saved = finder_page(
+        &workspace,
+        vec![eligibility_offering("fresh", "CSC.T401")],
+        SubjectIndex::default(),
+        request(json!(["物理学系"]), ""),
+    )
+    .unwrap();
+    assert_eq!(saved.factors[0].alts[0].key, "physics");
+    // A course named by the typed word is still suggested when it misses a
+    // chosen condition (the physics course is 3Q), marked as outside it.
+    let outside = |quarter: &str| {
+        let page = finder_page(
+            &workspace,
+            vec![
+                json!({"id":"physics","year":2026,"code":"PHY.Q201","quarters":["3Q"],
+                "title":{"ja":"物理学演習"},"format":{"kinds":[]}}),
+            ],
+            SubjectIndex::default(),
+            request(json!([quarter]), "物理"),
+        )
+        .unwrap();
+        page.suggestions.iter().find_map(|s| match s {
+            Suggestion::Course { outside, .. } => Some(*outside),
+            _ => None,
+        })
+    };
+    assert_eq!(outside("3Q"), Some(false));
+    assert_eq!(outside("1Q"), Some(true));
     let excluded = finder_page(
         &workspace,
         vec![eligibility_offering("fresh", "CSC.T401")],

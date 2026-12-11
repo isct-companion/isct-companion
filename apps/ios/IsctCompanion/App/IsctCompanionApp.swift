@@ -260,6 +260,7 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { inbox.refresh() }
         }
+        .onDeadline(model.today?.nextBoundary) { await model.todayBoundaryReached() }
         .task(id: widgetURL) {
             guard let url = widgetURL else { return }
             defer { if widgetURL == url { widgetURL = nil } }

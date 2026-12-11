@@ -52,6 +52,7 @@ pub struct Core {
     pub(crate) reset_lease: crate::reset::ResetLease,
     finder: crate::course_query::FinderCache,
     pub(crate) widgets: Arc<crate::widgets::Publisher>,
+    app_updates: Arc<crate::app_updates::UpdateChecks>,
     /// Campus print sends wait here for the one before them
     /// (`Core::campus_print`).
     #[cfg(all(feature = "campus-printer", any(windows, target_os = "android")))]
@@ -114,6 +115,7 @@ struct StoreChanges {
     reminder_reads: Vec<WorkspaceChange>,
     plan: PlanHints,
     widgets: std::sync::Weak<crate::widgets::Publisher>,
+    app_updates: std::sync::Weak<crate::app_updates::UpdateChecks>,
     #[cfg(feature = "agent")]
     agent_access: std::sync::Weak<crate::deadlines::AgentAccess>,
 }
@@ -133,6 +135,12 @@ impl CommitObserver for StoreChanges {
             }
             if tables.contains("scheduled_tasks") {
                 runtime.scheduled_tasks_changed();
+            }
+        }
+        if tables.contains("settings") {
+            if let Some(app_updates) = self.app_updates.upgrade() {
+                app_updates.settings_changed();
+                self.plan.duties_changed();
             }
         }
         #[cfg(feature = "agent")]
@@ -242,6 +250,13 @@ impl Core {
         }
         let runtime = Arc::new(CoreRuntime::new(sync.hints()));
         let reminders = crate::schedule::ReminderService::new(store.clone());
+        let app_updates = Arc::new(crate::app_updates::UpdateChecks::new(
+            store.clone(),
+            events
+                .as_ref()
+                .map(|events| events.clone() as Arc<dyn EventSink>),
+        ));
+        sync.register(app_updates.clone());
         #[cfg(feature = "agent")]
         let agent_access = Arc::new(crate::deadlines::AgentAccess::new(store.clone()));
         // The demo scene has no school network at all: every sign-in ends
@@ -299,6 +314,7 @@ impl Core {
             reminder_reads: crate::schedule::REMINDER_FIELDS.to_vec(),
             plan: plan_hints.clone(),
             widgets: Arc::downgrade(&widgets),
+            app_updates: Arc::downgrade(&app_updates),
             #[cfg(feature = "agent")]
             agent_access: Arc::downgrade(&agent_access),
         }));
@@ -386,6 +402,7 @@ impl Core {
             reset_lease: Default::default(),
             finder: Default::default(),
             widgets,
+            app_updates,
             #[cfg(all(feature = "campus-printer", any(windows, target_os = "android")))]
             campus_print_turn: Default::default(),
         }
@@ -401,6 +418,12 @@ impl Core {
             self.widgets.changed();
             #[cfg(feature = "mobile-reminders")]
             self.refresh_reminder_port();
+        }
+        // The same fact tells the school web whether its page is seen.
+        if let Hint::Foreground | Hint::Background = hint {
+            if let Ok(browser) = self.school_browser() {
+                browser.app_focus(hint == Hint::Foreground);
+            }
         }
         self.sync.hint(hint);
     }
@@ -559,6 +582,47 @@ impl Core {
         self.sync.duties_changed();
     }
 
+    /// Schedule VPN session deadlines after the shell attaches the helper port.
+    #[cfg(feature = "campus-vpn")]
+    pub fn attach_vpn(
+        &self,
+        service: Arc<crate::vpn::VpnService>,
+        listener: Arc<dyn crate::vpn::VpnListener>,
+    ) {
+        let hints = self.sync.hints();
+        service.on_change(Box::new(move || hints.duties_changed()));
+        self.sync
+            .register(Arc::new(crate::vpn::VpnDeadlines { service, listener }));
+        self.sync.duties_changed();
+    }
+
+    pub fn start_app_updates(&self, running: String) {
+        self.app_updates.start(running);
+        self.sync.duties_changed();
+    }
+
+    /// A debug desktop build reads a loopback fixture's manifest instead of
+    /// the published one, for checking the native updater by hand.
+    #[cfg(all(debug_assertions, not(any(target_os = "ios", target_os = "android"))))]
+    pub fn use_app_update_fixture(&self, listing: String) {
+        self.app_updates.use_fixture(listing);
+    }
+
+    pub fn app_update(&self) -> Result<crate::app_updates::AppUpdate, crate::data::DataError> {
+        self.app_updates.current()
+    }
+
+    /// The person closed the prompt for `version` without choosing: it stays
+    /// available in Settings and is offered again on the next launch.
+    pub fn set_app_update_aside(&self, version: String) -> Result<(), crate::data::DataError> {
+        self.app_updates.set_aside(version)
+    }
+
+    /// A manual check bypasses the automatic schedule.
+    pub async fn check_app_update(&self) -> Result<(), crate::app_updates::AppUpdateError> {
+        self.app_updates.check(true).await
+    }
+
     /// When Core next has work, as last published (`wake-directive`).
     pub fn wake_directive(&self) -> WakeDirective {
         self.sync.wake_directive()
@@ -570,8 +634,8 @@ impl Core {
     }
 
     /// The shell's timer for directive `revision` fired. Never blocks.
-    pub fn deadline_reached(&self, revision: u64) {
-        self.sync.deadline_reached(revision);
+    pub fn deadline_reached(&self, revision: u64) -> bool {
+        self.sync.deadline_reached(revision)
     }
 
     /// An OS background opportunity (iOS BGTask, Android WorkManager) of at
@@ -654,6 +718,14 @@ impl Core {
         let engine = SchoolBrowserEngine::new(self.sessions.clone(), events, browser)?;
         let plan = self.sync.hints();
         engine.on_kyomu_left(Arc::new(move || plan.kyomu_web_left()));
+        let (plan, store) = (self.sync.hints(), self.store.clone());
+        engine.on_hand_in_left(Arc::new(move |activity| {
+            match store.lms_course_of(activity) {
+                Ok(Some(course)) => plan.hand_in_left(course),
+                Ok(None) => {}
+                Err(error) => crate::diagnostics::report("school_browser", &error),
+            }
+        }));
         *owner = Some(engine.clone());
         Ok(engine)
     }
@@ -668,6 +740,51 @@ impl Core {
     /// The school accounts' sessions.
     pub fn sessions(&self) -> &SchoolSessions {
         &self.sessions
+    }
+
+    /// Gives the school browser what this device applies to every site's
+    /// pages (`DataService::school_page_customization`), which reloads the
+    /// open ones a change reaches. Every shell calls it before it opens a
+    /// school site: a view passes through other sites' pages.
+    pub fn apply_school_page_styles(&self) {
+        let Ok(browser) = self.school_browser() else {
+            return;
+        };
+        for site in crate::school_browser::presets::SITES {
+            let applied = self
+                .store
+                .school_page_customization(site)
+                .map_err(|error| error.to_string())
+                .and_then(|styles| {
+                    browser
+                        .set_customization(site, styles)
+                        .map_err(|error| error.to_string())
+                });
+            if let Err(error) = applied {
+                log::warn!("[school-web] styles did not reach {site:?}: {error}");
+            }
+        }
+    }
+
+    /// The styles switch the page in front of `site` shows
+    /// (`SchoolWebPage::styles`): turns this device's styles for the site the
+    /// page belongs to on or off, the same setting as in Settings, and the
+    /// page shows the change at once.
+    pub fn set_school_page_styles(
+        &self,
+        site: crate::lifecycle::SchoolSite,
+        on: bool,
+    ) -> Result<crate::workspace::WorkspaceCommit, crate::data::DataError> {
+        let site = self
+            .school_browser()
+            .map_or(site, |browser| browser.styled_site(site));
+        let commit =
+            self.workspace
+                .mutate_commit(crate::workspace::WorkspaceIntent::SetPreferences {
+                    changes: vec![crate::schedule::Preference::SiteStylesOn { site, on }],
+                })?;
+        self.apply_school_page_styles();
+        Ok(commit)
     }
 
     pub fn school_browser(&self) -> Result<Arc<SchoolBrowserEngine>, SchoolBrowserError> {
@@ -746,9 +863,8 @@ impl Core {
         // Read before the data, so it is never newer than what was read.
         let seq = self.store.commit_seq();
         let reads = crate::schedule::reads_of(&queries);
-        // Only the tables the queries read (`WorkspaceQuery::reads`).
-        let mut fields = workspace_changes::loaded_fields(reads.iter().copied());
-        fields.extend(crate::schedule::listed_records(&queries));
+        // Only the tables the queries are computed from.
+        let fields = crate::schedule::loaded_fields(&queries);
         let (workspace, school, _) = self.store.view(&fields)?;
         let values = queries
             .into_iter()
@@ -784,6 +900,38 @@ impl Core {
             .page(&self.store, &workspace, &content_revision, request)?;
         page.seq = seq;
         Ok(page)
+    }
+
+    /// Builds the course finder for the quarter the planner opens on (the
+    /// overview's `courses_term`): the year's catalog and the person's
+    /// context, which the first search would otherwise wait for. A shell
+    /// that shows the finder calls it once its first page has rendered; a
+    /// search that comes in while it runs waits for this build, not its own.
+    pub fn prepare_finder(&self) -> Result<(), ReadModelError> {
+        let overview =
+            self.schedule_query(vec![crate::schedule::WorkspaceQuery::WorkspaceOverview {
+                term: String::new(),
+            }])?;
+        let Some(crate::schedule::WorkspaceQueryResult::WorkspaceOverview(overview)) =
+            overview.values.into_iter().next()
+        else {
+            return Ok(());
+        };
+        let term = overview.courses_term;
+        let year = u16::try_from(crate::schedule::Term::parse(&term)?.year).map_err(|_| {
+            ReadModelError::InvalidInput("The planner's quarter has no year.".into())
+        })?;
+        self.finder_query(crate::course_query::FinderRequest {
+            year,
+            term,
+            include_ineligible: false,
+            keys: overview.default_finder_keys,
+            input: String::new(),
+            action: None,
+            offset: 0,
+            limit: 0,
+        })?;
+        Ok(())
     }
 
     pub async fn shutdown(&self) {

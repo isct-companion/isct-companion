@@ -112,7 +112,9 @@ jobs:
           - runner: macos-15
             target: aarch64-apple-darwin
             bundles: app,dmg
-          - runner: macos-15
+          # Intel builds on an Intel runner, so its campus VPN payload is that
+          # host's own Homebrew openconnect, like Apple Silicon's.
+          - runner: macos-15-intel
             target: x86_64-apple-darwin
             bundles: app,dmg
           - runner: windows-latest
@@ -157,10 +159,10 @@ jobs:
       - name: Install Windows signing tool
         if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
         run: cargo install artifact-signing-cli --version 0.12.0 --locked
-      # Homebrew's openconnect is Apple Silicon only, so the Intel Mac build ships
-      # without the campus VPN and hides it.
-      - name: Build the campus VPN payload (Apple Silicon)
-        if: matrix.target == 'aarch64-apple-darwin'
+      # Homebrew no longer bottles for Intel, so on the Intel runner this builds
+      # openconnect's missing bottles from source.
+      - name: Build the campus VPN payload (macOS)
+        if: runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
@@ -185,9 +187,7 @@ jobs:
           if [[ -n "$APPLE_SIGNING_IDENTITY" ]]; then
             security delete-keychain "$keychain"
           fi
-          payload=apps/desktop/src-tauri/resources/vpn
-          [[ "$(lipo -archs "$payload/openconnect/bin/openconnect")" == arm64 ]]
-          "$payload/openconnect/bin/openconnect" --version
+          apps/desktop/src-tauri/resources/vpn/openconnect/bin/openconnect --version
       - name: Build the campus VPN payload (Windows)
         if: runner.os == 'Windows'
         env:
@@ -387,11 +387,11 @@ jobs:
               cp "$dir"/*.exe release-assets/
             fi
           done
-          # Only publish a manifest when every desktop target has a signed update.
+          # The app learns of a desktop release from this manifest alone, so
+          # a release without all three signed updates would reach no one.
           signed_count=$(find installers -name '*.sig' | wc -l | tr -d '[:space:]')
-          if [[ "$signed_count" != 0 ]]; then
-            test "$signed_count" = 3 || { echo 'Incomplete signed update set'; exit 1; }
-            python3 - <<'PYUPDATE'
+          test "$signed_count" = 3 || { echo "Desktop release needs 3 signed updates, found $signed_count"; exit 1; }
+          python3 - <<'PYUPDATE'
           import json, pathlib, datetime, os
           platforms = {}
           for target, platform in [('aarch64-apple-darwin','darwin-aarch64'),('x86_64-apple-darwin','darwin-x86_64'),('x86_64-pc-windows-msvc','windows-x86_64')]:
@@ -411,7 +411,6 @@ jobs:
           manifest = {'version':version, 'notes':'IsctCompanion desktop update', 'pub_date':datetime.datetime.now(datetime.timezone.utc).isoformat(), 'platforms':platforms}
           pathlib.Path('release-assets/latest.json').write_text(json.dumps(manifest, indent=2) + '\n')
           PYUPDATE
-          fi
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             test "$GITHUB_REF" = "refs/tags/v$version" || { echo 'Release tag must match artifact version'; exit 1; }
           fi
@@ -437,18 +436,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          packages=(updater-assets/*.app.tar.gz)
-          if [[ "${#packages[@]}" != 0 ]]; then
-            if ! gh release view "$UPDATER_TAG" > /dev/null 2>&1; then
-              # This persistent storage release is separate from version tags.
-              gh release create "$UPDATER_TAG" --target main \
-                --title 'Automatic desktop update packages' \
-                --notes 'For the in-app updater only. To install IsctCompanion, use the DMG, EXE or APK from the latest version release.' \
-                --prerelease --latest=false
-            fi
-            gh release upload "$UPDATER_TAG" "${packages[@]}" --clobber
+          if ! gh release view "$UPDATER_TAG" > /dev/null 2>&1; then
+            # This persistent storage release is separate from version tags.
+            gh release create "$UPDATER_TAG" --target main \
+              --title 'Automatic desktop update packages' \
+              --notes 'For the in-app updater only. To install IsctCompanion, use the DMG, EXE or APK from the latest version release.' \
+              --prerelease --latest=false
           fi
+          gh release upload "$UPDATER_TAG" updater-assets/*.app.tar.gz --clobber
       - name: Write the notes, upload and publish the release
         shell: bash
         run: |

@@ -3,13 +3,8 @@ import IsctCore
 import Observation
 import UIKit
 
-/// Which school page is on screen. Two entries share the resident views: the
-/// ウェブ tab (site picker) and pushes from a course or assignment. Opening a
-/// page asks Core (`openSchool`), which writes the account's sign-in into the
-/// views' store, then ensures and navigates the view; the visibility fact goes
-/// back to Core, which publishes the page on screen. What the screen says
-/// about the page (address, popups, Back and Forward, a failed load) is Core's
-/// `SchoolWebPage`, never read from the views.
+/// School screens send their presentation intents to Core. The host holds
+/// their resident views, and Core publishes the page shown by each site.
 @MainActor
 @Observable
 final class WebRouter {
@@ -26,9 +21,10 @@ final class WebRouter {
     }
 
     private(set) var tabSite: SchoolSite = WebRouter.firstSite
-    private(set) var loading: SchoolSite?
+    @ObservationIgnored var tabSurface = "web-tab-" + UUID().uuidString
     private(set) var error: String?
-    /// Bumped when a view appears for a site so containers re-attach it.
+    /// Bumped when Core presents a surface or a view appears, so containers
+    /// re-check what they hold.
     private(set) var attachRevision = 0
     private(set) var downloads: [URL] = []
     /// The page the person sees of each site: the higher `revision` of Core's
@@ -40,15 +36,14 @@ final class WebRouter {
     /// The failed load the person closed for each site, hidden until Core's
     /// notice changes.
     private var dismissed: [SchoolSite: SchoolWebFailure] = [:]
-    @ObservationIgnored private var visibleOwner: UUID?
     @ObservationIgnored weak var session: Session?
     @ObservationIgnored let browser: SchoolBrowserHost
-    @ObservationIgnored private var opened: Set<SchoolSite> = []
 
     init(browser: SchoolBrowserHost) {
         self.browser = browser
         browser.onOpenExternal = { url in UIApplication.shared.open(url) }
         browser.onDownload = { [weak self] file in self?.downloads.append(file) }
+        browser.onPresentationChanged = { [weak self] in self?.attachRevision += 1 }
         browser.onDownloadError = { [weak self] error in self?.error = AppModel.describe(error) }
     }
 
@@ -70,50 +65,28 @@ final class WebRouter {
     /// The ウェブ tab shows `site`, restoring its last page.
     func showTab(_ site: SchoolSite) {
         tabSite = site
-        open(site, target: nil, restore: true)
+        open(site, surface: tabSurface, entry: .resume)
     }
 
-    /// Opens `site` in its resident view. A site already open, or still
-    /// opening, keeps its page unless a target is given.
-    func open(_ site: SchoolSite, target: String?, restore: Bool = false) {
-        if restore, target == nil, loading == site || (opened.contains(site) && browser.webView(for: site) != nil) { return }
-        load(site) { try $0.openSchool(site: site, target: target) }
+    func open(_ site: SchoolSite, surface: String, entry: SchoolWebEntry) {
+        guard let session else { return }
+        do {
+            _ = try session.openSchool(site: site, surface: surface, entry: entry)
+            error = nil
+            Task { await readPage(site) }
+        } catch { self.error = AppModel.describe(error) }
     }
 
-    /// Opens the portal unchanged, so the person sets up OTP themselves.
+    func leave(_ surface: String) { try? session?.leaveSchool(surface: surface) }
+
     func showUnsigned(_ site: SchoolSite) {
         tabSite = site
-        load(site) { try $0.openSchoolUnsigned(site: site) }
+        open(site, surface: tabSurface, entry: .unsigned)
     }
 
-    /// Runs the same Core enrollment as desktop after Settings consent.
     func showOtpSetup(username: String) {
         tabSite = .sciencePortal
-        load(.sciencePortal) { try $0.openSchoolOtpSetup(username: username) }
-    }
-
-    /// Reattach and read Core's page after any opening operation.
-    private func load(_ site: SchoolSite, opening: (Session) throws -> IsctCore.Operation) {
-        guard let session else { return }
-        let operation: IsctCore.Operation
-        do { operation = try opening(session) }
-        catch {
-            self.error = AppModel.describe(error)
-            return
-        }
-        loading = site
-        error = nil
-        Task {
-            do {
-                _ = try await operation.value()
-                opened.insert(site)
-                attachRevision += 1
-                await readPage(site)
-            } catch {
-                self.error = AppModel.describe(error)
-            }
-            if loading == site { loading = nil }
-        }
+        open(tabSite, surface: tabSurface, entry: .otpSetup(username: username))
     }
 
     func otpIntent(_ otp: SchoolOtpEnrollment, _ intent: SchoolOtpIntent) {
@@ -124,43 +97,19 @@ final class WebRouter {
         }
     }
 
-    /// Tapping the bottom Web tab again opens the site's start page.
+    /// Tapping the bottom Web tab again, or re-selecting the open site,
+    /// opens the site's start page.
     func goHome(_ site: SchoolSite) {
         tabSite = site
-        open(site, target: try? schoolStartUrl(site: site))
+        if let url = try? schoolStartUrl(site: site) { open(site, surface: tabSurface, entry: .go(url: url)) }
     }
 
-    /// Re-selecting the open site uses the same action as the page menu’s Reload.
     func choose(_ site: SchoolSite) {
-        if site == tabSite, opened.contains(site) {
-            reload(site)
+        if site == tabSite, browser.webView(for: site) != nil {
+            goHome(site)
         } else {
             showTab(site)
         }
-        setVisible(site)
-    }
-
-    /// A web page appeared or disappeared on screen. Core publishes
-    /// `school-web-page` only for the site on screen, so once it is, the
-    /// snapshot fills in what changed while it was not.
-    private func setVisible(_ site: SchoolSite?) {
-        guard let browsing = try? session?.schoolBrowsing(site: site), let site else { return }
-        Task {
-            _ = try? await browsing.value()
-            await readPage(site)
-        }
-    }
-
-    func appear(_ site: SchoolSite, owner: UUID) {
-        visibleOwner = owner
-        setVisible(site)
-    }
-
-    func disappear(owner: UUID) {
-        // SwiftUI may mount the next page before unmounting the old one.
-        guard visibleOwner == owner else { return }
-        visibleOwner = nil
-        setVisible(nil)
     }
 
     /// Core's `schoolWebPage` snapshot of `site`. Events are already
@@ -215,6 +164,9 @@ final class WebRouter {
 
     func dismissFailure(_ site: SchoolSite) { dismissed[site] = pages[site]?.notice }
 
+    /// The person closed the opening or download error.
+    func dismissError() { error = nil }
+
     /// Core's `school-web-page` and `school-web-notice`.
     func receive(_ name: String, payload: String) {
         switch name {
@@ -242,6 +194,17 @@ final class WebRouter {
 
     /// "Cancel, I'll sign in myself" while Core signs `site`'s view in.
     func cancelSignIn(_ site: SchoolSite) { _ = try? session?.cancelSchoolSignIn(site: site) }
+
+    /// The page's styles switch (`SchoolWebPage.styles`): Core turns this
+    /// device's styles for the page's site on or off, the same setting as in
+    /// Settings, and reloads the open pages of that site.
+    func setStyles(_ site: SchoolSite, on: Bool) {
+        guard let session else { return }
+        Task {
+            do { _ = try await session.setSchoolPageStyles(site: site, on: on).value() }
+            catch { self.error = t("web.siteStylesCouldNotBeChanged") }
+        }
+    }
 
     func back(_ site: SchoolSite) { _ = try? session?.backSchool(site: site) }
     func forward(_ site: SchoolSite) { _ = try? session?.forwardSchool(site: site) }

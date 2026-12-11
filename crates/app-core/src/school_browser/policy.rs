@@ -192,7 +192,7 @@ pub fn browsing_target(
 /// such as the LMS `/login/` and `/auth/` pages. This is the single sign-in
 /// detector shared by the browser engine and the LMS downloaders.
 pub(crate) fn is_login_url(url: &Url) -> bool {
-    is_identity_login(url)
+    is_sign_in_page(url)
         || url.path_segments().is_some_and(|mut segments| {
             segments.any(|segment| segment == "login" || segment == "auth")
         })
@@ -203,6 +203,43 @@ pub(crate) fn is_login_url(url: &Url) -> bool {
 pub(crate) fn is_logout_url(url: &Url) -> bool {
     let path = url.path().to_ascii_lowercase();
     path.contains("logout") || path.contains("signout")
+}
+
+/// A page that asks for a sign-in: the identity provider's, or a site's own
+/// (`signed_out_site`).
+pub(crate) fn is_sign_in_page(url: &Url) -> bool {
+    is_identity_login(url) || signed_out_site(url).is_some()
+}
+
+/// The site whose missing or ended session shows as the page at `url`,
+/// instead of the identity provider's sign-in page; the site's entry page
+/// signs in with the account (`SchoolSite::start_url`).
+///
+/// TSUBAME answers every page with `/ptl/`, its sign-in by a mailed one-time
+/// code (`/ptl/requestLogin`), and writes a new session into the path
+/// (`/ptl/;jsessionid=…`), which it then answers 404. 教務Web sends a page to
+/// GetAccess's resource list with the page in `ReturnUrl`, which GetAccess
+/// never returns to: with the account signed in there, the list itself is
+/// shown. Without `ReturnUrl` the list is the Tokyo Tech portal's own page.
+pub(crate) fn signed_out_site(url: &Url) -> Option<SchoolSite> {
+    let path = url.path().split(';').next().unwrap_or_default();
+    match url.host_str()? {
+        "portal.t4.gsic.titech.ac.jp"
+            if matches!(path.trim_end_matches('/'), "/ptl" | "/ptl/requestLogin") =>
+        {
+            Some(SchoolSite::Tsubame)
+        }
+        "portal.nap.gsic.titech.ac.jp"
+            if path == "/GetAccess/ResourceList"
+                && url.query_pairs().any(|(key, value)| {
+                    key.eq_ignore_ascii_case("ReturnUrl")
+                        && value.to_ascii_lowercase().starts_with("/titech/")
+                }) =>
+        {
+            Some(SchoolSite::Kyomu)
+        }
+        _ => None,
+    }
 }
 
 /// An identity-provider page where saved credentials can be entered.
@@ -233,6 +270,8 @@ pub(crate) fn is_login_step(url: &Url) -> bool {
 pub enum DenyReason {
     /// The view (or its opener) is gone or was replaced.
     Closed,
+    /// A hidden site tried to open another window or app.
+    Background,
     /// Plain HTTP the person did not ask for. Nothing relaxes ATS or
     /// cleartext rules; a link the person follows goes to the system browser.
     Cleartext,

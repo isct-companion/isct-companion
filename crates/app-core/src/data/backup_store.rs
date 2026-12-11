@@ -205,21 +205,15 @@ fn merge_cloud_records(transaction: &Transaction<'_>, remote: &Value) -> Result<
     Ok(())
 }
 
-/// The settings rows a backup may carry, hashed as stored here.
 fn backup_settings(document: &Value) -> Vec<Value> {
-    document["tables"]["settings"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|row| row["key"].as_str().is_some_and(is_backup_setting))
-        .map(|row| {
-            let mut row = row.clone();
-            if let Ok(hash) = content_hash(&row["value"]) {
-                row["hash"] = Value::String(hash);
-            }
-            row
-        })
-        .collect()
+    let mut settings =
+        cloud_merge::backup_settings(cloud_merge::document_rows(document, "settings"));
+    for row in &mut settings {
+        if let Ok(hash) = content_hash(&row["value"]) {
+            row["hash"] = Value::String(hash);
+        }
+    }
+    settings
 }
 
 fn revision(row: &Value) -> u64 {

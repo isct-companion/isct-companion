@@ -567,7 +567,10 @@ fn persisted_account_status_does_not_unlock_keychain_or_persist_secrets() {
 }
 
 #[test]
-fn missing_vault_entry_replaces_stale_saved_metadata() {
+fn missing_vault_entry_keeps_saved_metadata_for_the_next_process() {
+    // An iCloud Keychain read that once came back empty (the item was there
+    // before and after) erased the saved metadata, and nothing read the vault
+    // again: the person had to type both accounts in once more.
     let dir = std::env::temp_dir().join(format!("school-missing-test-{}", uuid::Uuid::new_v4()));
     let path = dir.join("status.json");
     let vault = MemoryVault::default();
@@ -577,17 +580,31 @@ fn missing_vault_entry_replaces_stale_saved_metadata() {
             &verified_bundle(&test_credentials()),
         )
         .unwrap();
-    let original = SchoolAuthService::with_status_cache(vault, path.clone());
+    let original = SchoolAuthService::with_status_cache(vault.clone(), path.clone());
     assert!(original.status().unwrap().science.saved);
 
-    let restarted = SchoolAuthService::with_status_cache(MemoryVault::default(), path.clone());
-    assert!(restarted
+    let empty_read = SchoolAuthService::with_status_cache(MemoryVault::default(), path.clone());
+    assert!(empty_read
         .load(SchoolAuthProfile::Science)
         .unwrap()
         .is_none());
-    let status = restarted.status().unwrap();
+    // The form asks for every entry again, with the username filled in.
+    let status = empty_read.status().unwrap();
     assert!(!status.science.saved);
+    assert!(!status.science.has_otp);
+    assert_eq!(status.science.username, "test-user");
     assert_eq!(status.science.availability, CredentialAvailability::Missing);
+    // Not configured for the rest of this process: sync must not sign in
+    // again at once, forever.
+    assert!(!empty_read.configured(SchoolAuthProfile::Science));
+
+    let next = SchoolAuthService::with_status_cache(vault, path.clone());
+    assert_eq!(
+        next.status().unwrap().science.availability,
+        CredentialAvailability::SavedLocked
+    );
+    assert!(next.configured(SchoolAuthProfile::Science));
+    assert!(next.load(SchoolAuthProfile::Science).unwrap().is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -23,6 +23,7 @@ mod views;
 pub(crate) use campus_map_store::{campus_map_units, put_campus_map};
 pub(crate) use catalog_store::known_course_files;
 pub(crate) use course_keys::settle as settle_courses;
+pub(crate) use defaults::current_term_for;
 pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
@@ -450,13 +451,13 @@ impl WorkspaceWrite<'_, '_> {
         read_rows(self.transaction, table)
     }
 
-    pub(crate) fn answer_announcement(&self, id: &str) -> Result<(), DataError> {
-        let key = crate::announcements::ANSWERED;
+    pub(crate) fn dismiss_announcement(&self, id: &str) -> Result<(), DataError> {
+        let key = crate::announcements::DISMISSED;
         let current = read_setting(self.transaction, key)?.unwrap_or(Value::Null);
-        if let Some(answered) =
-            crate::announcements::answering(self.transaction, &current, id, crate::clock::now())?
+        if let Some(dismissed) =
+            crate::announcements::dismissing(self.transaction, &current, id, crate::clock::now())?
         {
-            self.save_setting(key, &answered)?;
+            self.save_setting(key, &dismissed)?;
         }
         Ok(())
     }
@@ -476,7 +477,7 @@ impl WorkspaceWrite<'_, '_> {
                 | "cloud"
                 | "importStatus"
                 | "recentSeen"
-                | crate::announcements::ANSWERED
+                | crate::announcements::DISMISSED
                 | "syncStatus"
                 | "logs"
         ) && settings::synced_preference(key).is_none()
@@ -606,18 +607,34 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
         save_setting(transaction, "devicePreferences", &device, device_id)?;
         save_setting(transaction, "cloud", &cloud, device_id)?;
     }
-    upsert_row(
-        transaction,
-        "scheduled_tasks",
-        &reference_refresh_task(device_id),
-        false,
-    )?;
-    upsert_row(
-        transaction,
-        "scheduled_tasks",
-        &lms_background_refresh_task(device_id),
-        false,
-    )?;
+    settings::migrate_legacy_preferences(transaction)?;
+    retire_builtin_refresh_tasks(transaction, device_id)?;
+    Ok(())
+}
+
+/// The built-in reference, LMS and school refresh tasks retired: the
+/// planner reads that data on its own (`crate::scheduler`). A stored one
+/// would show a switch and a last run that nothing behind it changes, so it
+/// is deleted, as a tombstone other devices take too.
+fn retire_builtin_refresh_tasks(
+    transaction: &Transaction<'_>,
+    device_id: &str,
+) -> Result<(), DataError> {
+    for mut task in read_rows(transaction, "scheduled_tasks")? {
+        let retired = matches!(
+            task["action"].as_str(),
+            Some("reference-refresh" | "lms-refresh" | "school-refresh")
+        );
+        if !retired || task["deletedAt"].is_string() {
+            continue;
+        }
+        let now = defaults::now();
+        task["rev"] = json!(task["rev"].as_u64().unwrap_or(0) + 1);
+        task["updatedAt"] = json!(now);
+        task["updatedBy"] = json!(device_id);
+        task["deletedAt"] = json!(now);
+        upsert_row(transaction, "scheduled_tasks", &task, false)?;
+    }
     Ok(())
 }
 
@@ -942,6 +959,50 @@ impl DataStore {
         let connection = self.open()?;
         Ok(read_setting(&connection, "devicePreferences")?
             .and_then(|value| value.pointer(pointer).cloned()))
+    }
+
+    /// What `site`'s pages take: this device's styles switch for the site,
+    /// off by default, and the CSS and script the person saved in the place
+    /// of the app's, empty while it is off or they kept the app's. A site
+    /// the app has no look for (`school_browser::presets`) has no switch.
+    pub fn school_page_customization(
+        &self,
+        site: crate::lifecycle::SchoolSite,
+    ) -> Result<crate::school_browser::SchoolPageCustomization, DataError> {
+        let Some(key) = crate::school_browser::presets::settings_key(site) else {
+            return Ok(Default::default());
+        };
+        let connection = self.open()?;
+        let on = read_setting(&connection, "devicePreferences")?
+            .and_then(|value| value.pointer(&format!("/siteConsents/{key}"))?.as_bool())
+            == Some(true);
+        let text = |field: &str| -> Result<String, DataError> {
+            if !on {
+                return Ok(String::new());
+            }
+            let row = format!("preference.customization.sites.{key}.{field}");
+            Ok(read_setting(&connection, &row)?
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default())
+        };
+        Ok(crate::school_browser::SchoolPageCustomization {
+            css: text("css")?,
+            javascript: text("js")?,
+            styles: Some(on),
+        })
+    }
+
+    /// The LMS course of the assignment or quiz `cmid`, when one is stored.
+    pub(crate) fn lms_course_of(&self, cmid: u64) -> Result<Option<u64>, DataError> {
+        let course: Option<Option<u64>> = self
+            .open()?
+            .query_row(
+                "SELECT lms_course_id FROM assignments WHERE lms_cmid=?1 AND missing_since IS NULL",
+                [cmid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(course.flatten())
     }
 
     pub fn agent_access_enabled(&self) -> Result<bool, DataError> {

@@ -1,8 +1,8 @@
 //! Calendar and schedule read models shared by every application shell.
 
 mod agenda_layout;
-mod assignment_board;
 pub(crate) mod alternation;
+mod assignment_board;
 mod calendar;
 mod civil;
 mod colors;
@@ -11,6 +11,7 @@ mod course_detail;
 mod course_scope;
 pub(crate) use course_scope::planned_courses;
 mod credits;
+mod event_draft;
 mod exam_courses;
 mod exams;
 mod ics;
@@ -21,10 +22,27 @@ mod profile_validation;
 mod range;
 mod reminders;
 mod rooms;
-pub use preferences::{NotificationChoices, Preference, Preferences, StudyProfileView};
+#[cfg(test)]
+pub(crate) use preferences::preferences as phone_preferences;
+#[cfg(test)]
+pub(crate) use preferences::site_style_source;
+pub use preferences::{
+    NotificationChoices, Preference, Preferences, SiteStyle, SiteStyleSource, StudyProfileView,
+};
 pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
 mod lecture_list;
+mod lesson_plan;
+#[cfg(test)]
+pub(crate) use course_content::class_days as preview_class_days;
+pub use course_content::ClassDaysView;
+pub(crate) use lesson_plan::{
+    class_day_span, course_classes, drafted_extra_dates, same_class as same_lesson_class,
+    stored_marks as stored_lesson_marks, with_class_draft,
+};
+pub use lesson_plan::{
+    ClassDayDraft, ClassDayEdit, ClassLesson, ClassStatus, DayMark, LessonAnchor, LessonSource,
+};
 mod requests;
 mod school;
 mod search;
@@ -57,19 +75,25 @@ pub use course_detail::CourseDetail;
 pub(crate) use course_scope::placement_terms;
 pub(crate) use course_scope::{course_terms, term_courses};
 pub(crate) use credits::declared_term_credits;
+pub(crate) use event_draft::event_problem;
+pub use event_draft::{EventCheck, EventProblem, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
-    adopted_exam_override, corrected_exam_override, exam_association, exam_views,
-    linked_exam_override, marked_session_override, removed_exam_override, ExamCorrection,
+    adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
+    exam_views, linked_exam_override, marked_session_override, removed_exam_override,
+    ExamCorrection,
 };
 pub(crate) use exams::{ExamAssociation, ExamView};
 pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
 pub(crate) use lecture_list::LectureList;
+pub(crate) use occurrence::extra_class_dates;
 #[cfg(test)]
 pub(crate) use occurrence::occurrences_on_date;
 pub use occurrence::PlanningWeek;
 pub(crate) use range::{calendar_between, TimetablePage};
 // Named by callers building a `WorkspaceQuery::TimetableWeeks`.
+pub(crate) use assignment_board::assignment_board;
+pub use assignment_board::AssignmentBoard;
 #[cfg(any(test, feature = "agent"))]
 pub(crate) use occurrence::schedule_problems;
 #[cfg(feature = "agent")]
@@ -80,18 +104,17 @@ pub(crate) use requests::ColorCourse;
 pub(crate) use school::SchoolReads;
 pub(crate) use school::{CatalogEntry, ExamTimetable};
 pub(crate) use search::subject_codes;
-pub use search::LectureSearch;
+pub use search::{CourseSearch, LectureSearch};
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub(crate) use tasks::assignment_state;
 pub(crate) use tasks::assignment_submitted;
 pub use tasks::TaskView;
 #[cfg(test)]
 use timing::timetable_axis;
-pub(crate) use timing::{clock_for_periods, validate_period_range};
+pub(crate) use timing::{clock_for_periods, course_check, validate_period_range};
+pub use timing::{CourseCheck, MeetingProblem};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;
-pub use assignment_board::AssignmentBoard;
-pub(crate) use assignment_board::assignment_board;
 pub(crate) use today::{recent_key, recent_version, unseen_recent, RECENT_DAYS};
 pub(crate) use today_agenda::TodayAgenda;
 pub(crate) use {
@@ -142,8 +165,7 @@ pub(crate) use {
     timing::teaching_periods, timing::validate_teaching_periods, timing::TimetableAxis,
 };
 pub(crate) use {
-    today::today_view, today::RecentKind, today::TodayClass,
-    today::TodayPhase, today::TodayView,
+    today::today_view, today::RecentKind, today::TodayClass, today::TodayPhase, today::TodayView,
 };
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
@@ -227,6 +249,23 @@ pub enum WorkspaceQuery {
         course_id: String,
         now: String,
     },
+    /// A course's class days as `draft` would leave them, numbered: the
+    /// class-days editor's preview (slotledger `3eb157`).
+    ClassDays {
+        course_id: String,
+        now: String,
+        #[serde(default)]
+        draft: ClassDayDraft,
+        /// A change to make to `draft` first; the view carries the result.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        edit: Option<ClassDayEdit>,
+    },
+    /// What a search inside one course's content finds.
+    CourseSearch {
+        course_id: String,
+        query: String,
+    },
     DeadlineDisplay {
         at: String,
         now: String,
@@ -296,6 +335,31 @@ pub enum WorkspaceQuery {
         date: String,
         profile: crate::contracts::AcademicProfile,
     },
+    /// A new weekly event added for the civil `date` (today, or a dated
+    /// timetable cell); `weekday` (1 = Monday) for a column without dates,
+    /// `periods` for a cell.
+    NewEventDraft {
+        date: String,
+        #[serde(default)]
+        weekday: Option<u8>,
+        #[serde(default)]
+        periods: Option<[u8; 2]>,
+    },
+    /// Whether a course's meetings can be saved, as saving judges them.
+    CourseCheck {
+        meetings: Vec<crate::contracts::Meeting>,
+    },
+    /// Whether a weekly event's form can be saved, as saving judges it.
+    EventCheck {
+        title: String,
+        days: Vec<u8>,
+        start_time: String,
+        end_time: String,
+        /// The colour the form picked, when it picks one.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        color: Option<String>,
+    },
     Glance {
         now: String,
     },
@@ -317,11 +381,17 @@ pub enum WorkspaceQuery {
     },
     /// The settings a phone shows, typed.
     Preferences,
+    /// The CSS and script a school site's pages take, for the desktop's
+    /// editor; the phones only switch and reset them.
+    SiteStyleSource {
+        site: SchoolSite,
+    },
     /// The study history the phones' study-profile screen edits.
     StudyProfile,
 }
 
 use crate::announcements::AnnouncementsView;
+use crate::lifecycle::SchoolSite;
 use crate::workspace_changes::WorkspaceChange::{self, *};
 
 /// Dated agendas: courses and everything else placed on a day.
@@ -377,11 +447,17 @@ impl WorkspaceQuery {
 
     fn fixed_reads(&self) -> &'static [WorkspaceChange] {
         match self {
-            Self::Records { .. } | Self::Preferences | Self::StudyProfile => &[Settings],
+            Self::Records { .. }
+            | Self::Preferences
+            | Self::SiteStyleSource { .. }
+            | Self::StudyProfile => &[Settings],
             Self::DisplayColor { .. }
+            | Self::EventCheck { .. }
+            | Self::CourseCheck { .. }
             | Self::ValidateAcademicProfile { .. }
             | Self::AcademicTermForDate { .. } => &[],
             Self::TeachingPeriods
+            | Self::NewEventDraft { .. }
             | Self::IntensiveDays { .. }
             | Self::AcademicYears { .. }
             | Self::CalendarState { .. }
@@ -463,6 +539,8 @@ impl WorkspaceQuery {
             Self::Today { .. }
             | Self::TodayAgenda { .. }
             | Self::CourseContent { .. }
+            | Self::ClassDays { .. }
+            | Self::CourseSearch { .. }
             | Self::Glance { .. } => &[
                 Courses,
                 Registrations,
@@ -480,18 +558,28 @@ impl WorkspaceQuery {
     }
 }
 
-/// The listed fields `Records` queries among `queries` name: read models do
-/// not load them (`workspace_changes::listed`), so the query loads them.
-pub(crate) fn listed_records(queries: &[WorkspaceQuery]) -> Vec<&'static str> {
-    queries
-        .iter()
-        .filter_map(|query| match query {
-            WorkspaceQuery::Records { fields } => Some(fields),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|field| crate::workspace_changes::listed(field))
-        .collect()
+/// The workspace fields `queries` are computed from (`DataStore::view`). A
+/// `Records` answer copies only the fields it names, besides those every
+/// view carries, so it loads only those: a page asking for its settings or
+/// its scheduled tasks does not merge every course again. Every other query
+/// loads what its reads feed (`workspace_changes::loaded_fields`). What an
+/// answer reads, and so when it is read again, is `WorkspaceQuery::reads`
+/// either way.
+pub(crate) fn loaded_fields(
+    queries: &[WorkspaceQuery],
+) -> std::collections::BTreeSet<&'static str> {
+    let mut loaded = std::collections::BTreeSet::new();
+    for query in queries {
+        match query {
+            WorkspaceQuery::Records { fields } => loaded.extend(
+                fields
+                    .iter()
+                    .filter_map(|field| crate::workspace_changes::loadable(field)),
+            ),
+            query => loaded.extend(crate::workspace_changes::loaded_fields(query.reads())),
+        }
+    }
+    loaded
 }
 
 /// The union of what `queries` read, sorted, for a page that caches them
@@ -600,6 +688,11 @@ pub enum WorkspaceQueryResult {
     CourseDetail(CourseDetail),
     AssignmentDetail(Option<AssignmentDetail>),
     CourseContent(Option<CourseContent>),
+    ClassDays(Option<ClassDaysView>),
+    CourseSearch(Option<CourseSearch>),
+    NewEventDraft(NewEventDraft),
+    EventCheck(EventCheck),
+    CourseCheck(CourseCheck),
     ExamAssociation(ExamAssociation),
     LectureSearch(LectureSearch),
     LectureList(LectureList),
@@ -621,6 +714,7 @@ pub enum WorkspaceQueryResult {
     ClassGroups(Vec<ClassGroupChoice>),
     Records(#[cfg_attr(feature = "ts", ts(type = "Record<string, unknown>"))] Value),
     Preferences(Preferences),
+    SiteStyleSource(SiteStyleSource),
     StudyProfile(StudyProfileView),
 }
 
@@ -725,7 +819,7 @@ pub fn query(
             crate::announcements::view(
                 &school.announcements,
                 workspace,
-                &school.answered_announcements,
+                &school.dismissed_announcements,
                 crate::clock::now(),
             ),
         )),
@@ -763,6 +857,43 @@ pub fn query(
                 parse_timestamp(&now)?,
             )?))
         }
+        WorkspaceQuery::ClassDays {
+            course_id,
+            now,
+            draft,
+            edit,
+        } => Ok(WorkspaceQueryResult::ClassDays(course_content::class_days(
+            workspace,
+            school,
+            &course_id,
+            &draft,
+            edit.as_ref(),
+            parse_timestamp(&now)?,
+        )?)),
+        WorkspaceQuery::CourseSearch { course_id, query } => {
+            Ok(WorkspaceQueryResult::CourseSearch(search::course_search(
+                workspace, &course_id, &query,
+            )?))
+        }
+        WorkspaceQuery::NewEventDraft {
+            date,
+            weekday,
+            periods,
+        } => Ok(WorkspaceQueryResult::NewEventDraft(
+            event_draft::new_event_draft(workspace, &date, weekday, periods)?,
+        )),
+        WorkspaceQuery::CourseCheck { meetings } => {
+            Ok(WorkspaceQueryResult::CourseCheck(course_check(&meetings)))
+        }
+        WorkspaceQuery::EventCheck {
+            title,
+            days,
+            start_time,
+            end_time,
+            color,
+        } => Ok(WorkspaceQueryResult::EventCheck(EventCheck {
+            problem: event_problem(&title, &days, &start_time, &end_time, color.as_deref()),
+        })),
         WorkspaceQuery::AssignmentDetail { assignment_id } => {
             Ok(WorkspaceQueryResult::AssignmentDetail(assignment_detail(
                 workspace,
@@ -881,6 +1012,9 @@ pub fn query(
         )?)),
         WorkspaceQuery::Preferences => Ok(WorkspaceQueryResult::Preferences(
             preferences::preferences(workspace)?,
+        )),
+        WorkspaceQuery::SiteStyleSource { site } => Ok(WorkspaceQueryResult::SiteStyleSource(
+            preferences::site_style_source(workspace, site)?,
         )),
         WorkspaceQuery::StudyProfile => Ok(WorkspaceQueryResult::StudyProfile(
             preferences::study_profile(workspace)?,
@@ -1004,11 +1138,8 @@ fn workspace_overview(
     let department_id = workspace
         .pointer("/settings/departmentId")
         .and_then(Value::as_str);
-    let department_name = department_id.and_then(crate::course_query::department_name_ja);
-    if let Some(name) = department_name {
-        if !name.is_empty() {
-            default_finder_keys.push(name);
-        }
+    if let Some(key) = department_id.and_then(crate::course_query::department_key) {
+        default_finder_keys.push(key);
     }
     Ok(WorkspaceOverview {
         term: term.clone(),
@@ -1129,6 +1260,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Preferences::decl(cfg),
         NotificationChoices::decl(cfg),
         Preference::decl(cfg),
+        preferences::SiteStyle::decl(cfg),
+        preferences::SiteStyleSource::decl(cfg),
         StudyProfileView::decl(cfg),
         reminders::AssignmentLeadOptions::decl(cfg),
         GlanceSnapshot::decl(cfg),
@@ -1146,6 +1279,14 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         HandInAvailability::decl(cfg),
         CourseContent::decl(cfg),
         course_content::LessonContent::decl(cfg),
+        ClassLesson::decl(cfg),
+        ClassStatus::decl(cfg),
+        ClassDayDraft::decl(cfg),
+        ClassDayEdit::decl(cfg),
+        DayMark::decl(cfg),
+        ClassDaysView::decl(cfg),
+        LessonAnchor::decl(cfg),
+        LessonSource::decl(cfg),
         course_content::LessonItem::decl(cfg),
         course_content::LessonItemKind::decl(cfg),
         course_content::CoursePost::decl(cfg),
@@ -1159,6 +1300,12 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         exams::ExamLinkCourse::decl(cfg),
         ExamAssociation::decl(cfg),
         LectureSearch::decl(cfg),
+        CourseSearch::decl(cfg),
+        NewEventDraft::decl(cfg),
+        EventCheck::decl(cfg),
+        CourseCheck::decl(cfg),
+        MeetingProblem::decl(cfg),
+        EventProblem::decl(cfg),
         TaskDeadlineView::decl(cfg),
         tasks::DeadlineState::decl(cfg),
         tasks::CountdownUnit::decl(cfg),
@@ -1172,7 +1319,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         today::RecentItem::decl(cfg),
         RecentKind::decl(cfg),
         TodayView::decl(cfg),
-        crate::announcements::AnnouncementLevel::decl(cfg),
+        crate::announcements::AnnouncementSeverity::decl(cfg),
         crate::announcements::AnnouncementLink::decl(cfg),
         crate::announcements::AnnouncementView::decl(cfg),
         crate::announcements::AnnouncementsView::decl(cfg),

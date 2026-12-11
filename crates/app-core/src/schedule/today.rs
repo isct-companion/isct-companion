@@ -468,7 +468,9 @@ pub(crate) fn today_view(
             .is_some_and(|due| due < limit)
     };
 
-    let mut items = unseen(workspace, now, &date).into_iter().map(|row| row.item);
+    let mut items = unseen(workspace, now, &date)
+        .into_iter()
+        .map(|row| row.item);
     let mut view = TodayView {
         date: date.clone(),
         term,

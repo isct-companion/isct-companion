@@ -46,13 +46,18 @@ import {
   workspaceRoutes,
 } from "./routes";
 import { notify } from "../components/notifications/notify";
-import { UiButton } from "../components/ui";
-import { t } from "../i18n";
+import {
+  ErrorBanner,
+  Tooltip,
+  TooltipProvider,
+  UiButton,
+} from "../components/ui";
+import { t, type MessageKey } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { desktopBridge } from "../platform/native";
 import { nativeOs } from "../platform/desktop-bridge";
 import { railPageOrder, shortcutHint, shortcutPage } from "../lib/shortcuts";
-import { hideNativeSchoolWeb } from "../platform/school-web-owner";
+import { hideNativeSchoolWeb } from "../platform/school-web-exit";
 import { type Page, type Section } from "../lib/route-contract";
 import { Today } from "../pages/today/TodayPage";
 import type { CourseEntry } from "../features/lms";
@@ -87,6 +92,7 @@ import type {
 } from "../generated/persistence";
 import { onWidgetRoute } from "../platform/widget-links";
 import { performAction } from "../platform/actions";
+import { listenForApplicationErrors } from "./application-errors";
 import { PageErrorBoundary } from "./PageErrorBoundary";
 import { KeptPage } from "./KeptPage";
 import type { AcademicProfile, TermId, Workspace } from "../lib/model";
@@ -108,6 +114,16 @@ const connectedSession = (session: SchoolProfileSession | undefined) =>
   session.state !== "refused";
 
 const pages = railPageOrder;
+/** What the Undo toast says after a session's mark changed. */
+const SESSION_MARKED: Record<
+  "exam" | "quiz" | "cancelled" | "class",
+  MessageKey
+> = {
+  exam: "app.markedExam",
+  quiz: "app.markedQuiz",
+  cancelled: "app.markedCancelled",
+  class: "app.markedClass",
+};
 // Home orients (today and the week); Lectures is where a course is studied.
 const icons: Record<Page, React.ReactElement> = {
   timetable: <CalendarDays aria-hidden strokeWidth={1.75} />,
@@ -134,8 +150,6 @@ const SHELL_RECORDS = [
   "syncStatus",
   "academicProfile",
   "lmsCourses",
-  "freshness",
-  "pageAvailability",
 ] as const;
 
 export function WorkspaceApp() {
@@ -151,11 +165,10 @@ export function WorkspaceApp() {
   const storeError = useWorkspace((state) => state.error);
   const data = useRecords(SHELL_RECORDS, storeReady);
   const sourceData = data;
-  const { value: announcements, pending: readingAnnouncements } =
-    useScheduleQuery<AnnouncementsView>(
-      { kind: "announcements" },
-      Boolean(desktopBridge && sourceData),
-    );
+  const { value: announcements } = useScheduleQuery<AnnouncementsView>(
+    { kind: "announcements" },
+    Boolean(desktopBridge && sourceData),
+  );
   const overview = useScheduleQuery<WorkspaceOverview>(
     { kind: "workspaceOverview", term: "" },
     Boolean(sourceData),
@@ -232,26 +245,7 @@ export function WorkspaceApp() {
     overview.value,
     page === "timetable",
   );
-  useEffect(() => {
-    const report = (message: string) => {
-      void desktopBridge
-        ?.recordApplicationError?.(message)
-        .catch(() => undefined);
-    };
-    const error = (event: ErrorEvent) => report(event.message);
-    const rejection = (event: PromiseRejectionEvent) =>
-      report(
-        event.reason instanceof Error
-          ? event.reason.message
-          : String(event.reason),
-      );
-    window.addEventListener("error", error);
-    window.addEventListener("unhandledrejection", rejection);
-    return () => {
-      window.removeEventListener("error", error);
-      window.removeEventListener("unhandledrejection", rejection);
-    };
-  }, []);
+  useEffect(listenForApplicationErrors, []);
   // Campus VPN reminders come whichever page is open; the system
   // notification is worded in the UI language.
   useEffect(
@@ -264,7 +258,7 @@ export function WorkspaceApp() {
       }),
     [],
   );
-  const section = (params.section ?? "accounts") as Section;
+  const section = (params.section ?? "general") as Section;
   const [mountedPages, setMountedPages] = useState<Page[]>([page]);
   if (!mountedPages.includes(page)) setMountedPages([...mountedPages, page]);
   const pageRef = useRef<Page>(page);
@@ -415,15 +409,14 @@ export function WorkspaceApp() {
       // Wordless until the workspace and its language are in: the language
       // is a workspace setting, so any text here could be the wrong one.
       <div className="loading" aria-busy={!storeError && !overview.error}>
-        {storeError ?? overview.error}
         {(storeError || overview.error) && (
-          <UiButton
-            onClick={() =>
+          <ErrorBanner
+            onRetry={() =>
               storeError ? void workspaceStore.initialize() : overview.retry?.()
             }
           >
-            {t("common.retry")}
-          </UiButton>
+            {storeError ?? overview.error}
+          </ErrorBanner>
         )}
       </div>
     );
@@ -610,12 +603,14 @@ export function WorkspaceApp() {
             data={data}
             sidebar={todayFolded ? undefined : todayToggle}
             active={page === "home" && !todayFolded}
-            announcements={announcements?.active}
+            announcements={announcements?.items}
             openExam={openExam}
             open={(courseId, _tab, context) => openLecture(courseId, context)}
-            openEvent={(event) =>
-              !readOnly &&
-              courseEditors.editEvent({ event, term: event.termId })
+            openEvent={
+              readOnly
+                ? undefined
+                : (event) =>
+                    courseEditors.editEvent({ event, term: event.termId })
             }
             openTask={(assignmentId) => {
               const assignment = data.assignments.find(
@@ -661,7 +656,20 @@ export function WorkspaceApp() {
                 : (block, as) =>
                     void workspaceActions
                       .mutate({ kind: "markSession", key: block.key, mark: as })
-                      .catch(notify.error)
+                      .then(
+                        () =>
+                          notify.undoable(
+                            t(SESSION_MARKED[as]),
+                            () =>
+                              void workspaceActions
+                                .mutate({
+                                  kind: "undoMarkSession",
+                                  key: block.key,
+                                })
+                                .catch(notify.error),
+                          ),
+                        notify.error,
+                      )
             }
             open={(block) => {
               if (block.kind === "exam" && block.termId)
@@ -763,8 +771,6 @@ export function WorkspaceApp() {
         }
         openAccounts={openAccounts}
         openAgents={() => void navigate(paths.settings("agent"))}
-        announcements={announcements ?? undefined}
-        readingAnnouncements={readingAnnouncements}
       />
       <CourseEditors
         data={data}
@@ -779,48 +785,60 @@ export function WorkspaceApp() {
       <aside className="rail">
         <nav aria-label={t("app.pages")}>
           {railPages.map((p) => (
-            <UiButton
-              className={page === p ? "active" : ""}
-              onClick={() => navigatePage(p)}
+            <Tooltip
               key={p}
-              onPointerEnter={
-                p === "lectures" ? () => setLectureRailHovered(true) : undefined
-              }
-              onPointerLeave={
-                p === "lectures"
-                  ? () => setLectureRailHovered(false)
-                  : undefined
-              }
-              onFocus={
-                p === "lectures" ? () => setLectureRailHovered(true) : undefined
-              }
-              onBlur={
-                p === "lectures"
-                  ? () => setLectureRailHovered(false)
-                  : undefined
-              }
-              title={`${navigation[p]} (${shortcutHint(p, nativeOs())})`}
+              side="right"
+              label={`${navigation[p]} (${shortcutHint(p, nativeOs())})`}
             >
-              {icons[p]}
-              <span>{navigation[p]}</span>
-            </UiButton>
+              <UiButton
+                className={page === p ? "active" : ""}
+                onClick={() => navigatePage(p)}
+                onPointerEnter={
+                  p === "lectures"
+                    ? () => setLectureRailHovered(true)
+                    : undefined
+                }
+                onPointerLeave={
+                  p === "lectures"
+                    ? () => setLectureRailHovered(false)
+                    : undefined
+                }
+                onFocus={
+                  p === "lectures"
+                    ? () => setLectureRailHovered(true)
+                    : undefined
+                }
+                onBlur={
+                  p === "lectures"
+                    ? () => setLectureRailHovered(false)
+                    : undefined
+                }
+              >
+                {icons[p]}
+                <span>{navigation[p]}</span>
+              </UiButton>
+            </Tooltip>
           ))}
         </nav>
         <div className="railUtilities">
           {(["settings", "about"] as const).map((p) => (
-            <UiButton
+            <Tooltip
               key={p}
-              className={`railUtility${page === p ? " active" : ""}`}
-              onClick={() => void navigate(pagePath(p))}
-              title={
+              side="right"
+              label={
                 shortcutHint(p, nativeOs())
                   ? `${navigation[p]} (${shortcutHint(p, nativeOs())})`
                   : navigation[p]
               }
             >
-              {icons[p]}
-              <span>{navigation[p]}</span>
-            </UiButton>
+              <UiButton
+                className={`railUtility${page === p ? " active" : ""}`}
+                onClick={() => void navigate(pagePath(p))}
+              >
+                {icons[p]}
+                <span>{navigation[p]}</span>
+              </UiButton>
+            </Tooltip>
           ))}
           <SchoolStatusDot
             scienceSession={scienceSession}
@@ -878,9 +896,9 @@ export default function App({
   // Router construction installs history listeners; reuse it through StrictMode renders.
   const [router] = useState(() => providedRouter ?? getDefaultRouter());
   return (
-    <>
+    <TooltipProvider>
       <Notifications />
       <RouterProvider router={router} />
-    </>
+    </TooltipProvider>
   );
 }

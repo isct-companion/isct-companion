@@ -66,7 +66,7 @@ struct TodayScreen: View {
     private func overview(_ now: Date) -> some View {
         Group {
             if !columns { header }
-            AnnouncementBanners(items: model.announcements?.active ?? [])
+            AnnouncementBanners(items: model.announcements?.items ?? [])
             if let problem = model.problem {
                 ProblemBanner(text: problem, dismiss: model.dismissProblem)
             } else if let problem = model.syncSnapshot?.problem {
@@ -174,12 +174,29 @@ private struct TodayContent: View {
         }
         if !today.recent.isEmpty {
             RecentLabel()
-            RecentCard(items: today.recent)
-            if !today.moreRecent.isEmpty {
-                DisclosureGroup(t("common.countMore", ["count": today.moreRecent.count])) {
-                    RecentCard(items: today.moreRecent)
-                }
-            }
+            RecentFeed(first: today.recent, more: today.moreRecent)
+        }
+    }
+}
+
+/// Rows of 新着 added each time the list reaches its end.
+private let recentPage = 30
+
+/// Core's first recent items, then the rest a page at a time as the list
+/// scrolls to its end: hundreds of rows never lay out at once. The marker is
+/// a row of its own, so the list makes it appear only when it is reached.
+private struct RecentFeed: View {
+    let first: [RecentItem]
+    let more: [RecentItem]
+    @State private var shown = 0
+
+    var body: some View {
+        RecentCard(items: first + more.prefix(shown))
+        if shown < more.count {
+            Color.clear
+                .frame(height: 1)
+                .listRowBackground(Color.clear)
+                .onAppear { shown = min(shown + recentPage, more.count) }
         }
     }
 }
@@ -503,8 +520,6 @@ private struct TonightHero: View {
                 } label: {
                     Label(t("today.openSubmissionPage"), systemImage: "arrow.up.forward.square")
                         .font(.body.weight(.semibold))
-                        .padding(.horizontal, Theme.rowX)
-                        .padding(.vertical, Theme.rowY)
                 }
                 .buttonStyle(CapsuleButtonStyle(level: .danger))
             }
@@ -567,8 +582,9 @@ private extension View {
 struct DeadlineLink<Content: View>: View {
     let item: DeadlineItem
     @ViewBuilder var label: Content
-    @Environment(AppModel.self) private var model
     @Environment(\.push) private var push
+    /// Bumped by every pin or hide, so each one answers with a tap.
+    @State private var acted = 0
 
     var body: some View {
         CardLink(route: AssignmentRoute(id: item.assignmentId)) {
@@ -584,19 +600,10 @@ struct DeadlineLink<Content: View>: View {
                     push(WebRouter.PushedPage(site: .scienceLms, target: url, title: item.title))
                 }
             }
-            if item.pinOffered {
-                Button {
-                    Task { await model.setPinned(item, !item.pinned) }
-                } label: {
-                    Label(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin")
-                }
-            }
-            Button(role: .destructive) {
-                Task { await model.setHidden(item, true) }
-            } label: {
-                Label(t("common.hide"), systemImage: "eye.slash")
-            }
+            AssignmentMarkButtons(item: item, hidden: false) { acted += 1 }
         }
+        // The same tap the 課題 list's pin and hide answer with.
+        .sensoryFeedback(.impact(weight: .light), trigger: acted)
     }
 }
 
@@ -657,6 +664,10 @@ struct MaterialRow: View {
 }
 
 /// Exams in the next two weeks, as Core lists them; a row opens its course.
+/// Today shows the first three exams and folds the rest, on every platform
+/// (desktop TodayPage, Android TodayScreen).
+private let foldedExams = 3
+
 private struct UpcomingExams: View {
     let exams: [ExamView]
 
@@ -664,9 +675,19 @@ private struct UpcomingExams: View {
         if !exams.isEmpty {
             SectionLabel(t("common.exam"))
             Card {
-                ForEach(Array(exams.enumerated()), id: \.element.key) { index, exam in
+                ForEach(Array(exams.prefix(foldedExams).enumerated()), id: \.element.key) { index, exam in
                     if index > 0 { RowDivider() }
                     row(exam)
+                }
+            }
+            if exams.count > foldedExams {
+                DisclosureGroup(t("common.countMore", ["count": exams.count - foldedExams])) {
+                    Card {
+                        ForEach(Array(exams.dropFirst(foldedExams).enumerated()), id: \.element.key) { index, exam in
+                            if index > 0 { RowDivider() }
+                            row(exam)
+                        }
+                    }
                 }
             }
         }
@@ -753,7 +774,6 @@ private struct ConnectCard: View {
                 Text(t("today.connectWithScienceTokyo"))
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, Theme.space6)
             }
             .buttonStyle(CapsuleButtonStyle())
         }

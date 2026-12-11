@@ -62,6 +62,59 @@ fn manual_is_quiet_auto_queues_each_save_and_pull_does_not_echo() {
     assert!(journal.upload_due(CloudProvider::GoogleDrive, now));
 }
 
+/// The restore list shows one row per version however many clouds hold it,
+/// names the device in words, and already leaves out what retention drops.
+#[test]
+fn history_lists_each_version_once_with_its_device_newest_first() {
+    let now: chrono::DateTime<chrono::Utc> = "2026-10-30T12:00:00Z".parse().unwrap();
+    let (drive, icloud) = (CloudProvider::GoogleDrive, CloudProvider::Icloud);
+    let (mac, pixel, ipad) = ("macos · d1cb098e", "Pixel 8", "Study iPad");
+    let versions = [
+        ("drive:3", drive, "2026-10-29T08:00:00Z", pixel, "b"),
+        ("icloud:7", icloud, "2026-10-30T11:00:00Z", mac, "a"),
+        ("drive:4", drive, "2026-10-30T11:00:00Z", mac, "a"),
+        ("icloud:6", icloud, "2026-10-29T20:00:00Z", ipad, "c"),
+        // Same day as "c" and past the newest three: retention drops it.
+        ("icloud:5", icloud, "2026-10-29T07:00:00Z", ipad, "d"),
+        // Older than four weeks.
+        ("icloud:1", icloud, "2026-09-01T00:00:00Z", ipad, "e"),
+    ]
+    .map(|(id, provider, saved_at, device, version)| CloudVersion {
+        id: id.into(),
+        provider,
+        saved_at: saved_at.into(),
+        device: device.into(),
+        version: version.into(),
+    });
+    let rows = history(&versions, now)
+        .into_iter()
+        .map(|entry| (entry.id, entry.device, entry.providers))
+        .collect::<Vec<_>>();
+    // The list opens on the newest five; the rest wait behind "Show older".
+    let daily = (0..8)
+        .map(|day| CloudVersion {
+            id: format!("icloud:{day}"),
+            provider: icloud,
+            saved_at: (now - chrono::Duration::days(day)).to_rfc3339(),
+            device: ipad.into(),
+            version: day.to_string(),
+        })
+        .collect::<Vec<_>>();
+    let older = history(&daily, now)
+        .iter()
+        .map(|entry| entry.older)
+        .collect::<Vec<_>>();
+    assert_eq!(older, [false, false, false, false, false, true, true, true]);
+    assert_eq!(
+        rows,
+        [
+            ("icloud:7".into(), "Mac".into(), vec![icloud, drive]),
+            ("icloud:6".into(), ipad.into(), vec![icloud]),
+            ("drive:3".into(), pixel.into(), vec![drive]),
+        ]
+    );
+}
+
 #[test]
 fn queue_retains_changes_and_restart_recovers_running_delivery() {
     let mut journal = journal();
@@ -992,7 +1045,7 @@ async fn pending_apply_survives_journal_failure_and_replays() {
 /// and giving Restore the exact prior document on either provider.
 #[tokio::test]
 async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
-    for provider in [CloudProvider::GoogleDrive, CloudProvider::Icloud] {
+    for (provider, legacy_schema) in [(CloudProvider::GoogleDrive, 7), (CloudProvider::Icloud, 8)] {
         let clouds = Arc::new(MemoryClouds::default());
         let source = Fixture::on("migration-source", &[provider], &clouds);
         source.add_event("remote only");
@@ -1005,7 +1058,14 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             let mut storage = clouds.0.lock().unwrap();
             let file = storage.get_mut(&provider).unwrap();
             file.format_version = 2;
-            file.document["schemaVersion"] = json!(8);
+            file.document["schemaVersion"] = json!(legacy_schema);
+            file.document["tables"]["settings"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({
+                    "key": "userPreferences", "value": {"theme": "moss", "notifications": {"classes": false}},
+                    "updatedAt": "2026-10-21T00:00:00Z", "updatedBy": "old-device", "rev": 30, "source": "user"
+                }));
             file.clone()
         };
 
@@ -1022,6 +1082,18 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
         assert_eq!(upgraded.format_version, 3);
         assert_eq!(upgraded.revision, old.revision + 1);
         assert_eq!(upgraded.previous[0].document, old.document);
+        let theme = |file: &document::CloudWorkspaceFile| {
+            file.document["tables"]["settings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["key"] == "preference.theme")
+                .map(|row| row["value"].clone())
+        };
+        assert_eq!(theme(&upgraded), Some(json!("moss")));
+        let settings = || device.store.load_workspace().unwrap()["settings"].clone();
+        assert_eq!(settings()["theme"], "moss");
+        assert_eq!(settings()["notifications"]["exams"], false);
         let old_version = state
             .versions
             .iter()
@@ -1038,6 +1110,21 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             upgraded.revision
         );
 
+        crate::workspace::WorkspaceService::new(device.store.clone())
+            .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+                shown: None,
+                edited: json!({"theme": "warm"}),
+            })
+            .unwrap();
+        device
+            .sync
+            .sync(device.services(), Direction::Upload)
+            .await
+            .unwrap();
+        assert_eq!(
+            theme(&clouds.0.lock().unwrap()[&provider]),
+            Some(json!("warm"))
+        );
         device
             .sync
             .restore(device.services(), old_version.id.clone())
@@ -1045,6 +1132,11 @@ async fn readable_cloud_copies_upgrade_once_and_remain_restorable() {
             .unwrap();
         assert_eq!(device.titles(), ["remote only"]);
         assert_eq!(clouds.titles(provider), ["remote only"]);
+        assert_eq!(settings()["theme"], "moss");
+        assert_eq!(
+            theme(&clouds.0.lock().unwrap()[&provider]),
+            Some(json!("moss"))
+        );
     }
 }
 

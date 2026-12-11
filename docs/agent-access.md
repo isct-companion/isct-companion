@@ -105,6 +105,15 @@ retrying a create.
 Availability follows the desktop agent access setting. The tool reads the same
 log buffer as the application log in Settings.
 
+In desktop development builds (`yarn desktop:dev` or `yarn desktop:build
+--debug`), a React page crash appears here even with interaction tracing off.
+Look for an `ERROR` entry with target `frontend` and a message starting with,
+for example, `[home] page crashed` for Today. The entry's `at` is the timestamp.
+The message includes the exception and the leading frames of its JavaScript
+and React component stacks when available. Read it before restarting the app.
+For clicks, IPC and other events leading up to a crash, start the dev server
+with `VITE_INTERACTION_TRACE=1` before reproducing it.
+
 ## Handing work in to the LMS
 
 Writing to the LMS needs a second switch under Allow local agents: **Allow

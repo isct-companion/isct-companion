@@ -97,7 +97,7 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
     // Each school page's CSS is a preference of its own too.
     mutate(
         &phone,
-        settings_patch(json!({"customization": {"sites": {"portal": {"css": "a {}"}}}})),
+        settings_patch(json!({"customization": {"sites": {"kyomu": {"css": "a {}"}}}})),
     );
     mutate(
         &mac,
@@ -125,7 +125,7 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
         assert_eq!(settings["notifications"]["classes"], false);
         assert_eq!(settings["theme"], "moss");
         let sites = &settings["customization"]["sites"];
-        assert_eq!(sites["portal"]["css"], "a {}");
+        assert_eq!(sites["kyomu"]["css"], "a {}");
         assert_eq!(sites["lms"]["css"], "b {}");
     }
     let shown = |service: &WorkspaceService| {
@@ -198,6 +198,94 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
     assert_eq!(service.read_back().unwrap().seq, deleted.seq);
 }
 
+/// A school site's pages take its styles only while this device's switch for
+/// the site is on, which it is not by default. What the person saves stands in
+/// the place of the app's, either part on its own; the app's own text, or
+/// none, keeps the app's, so later versions of it still arrive.
+#[test]
+fn site_styles_reach_a_school_page_only_while_switched_on() {
+    use crate::lifecycle::SchoolSite;
+    use crate::schedule::Preference;
+    use crate::school_browser::{presets, SchoolPageCustomization};
+    let service = service("site-styles");
+    let workspace = || service.read_back().unwrap().workspace;
+    let listed = |site| {
+        crate::schedule::phone_preferences(&workspace())
+            .unwrap()
+            .site_styles
+            .into_iter()
+            .find(|style| style.site == site)
+            .map(|style| (style.on, style.edited))
+    };
+    let pages = |site| service.store.school_page_customization(site).unwrap();
+    let source = |site| crate::schedule::site_style_source(&workspace(), site).unwrap();
+    let set = |change| {
+        mutate(
+            &service,
+            WorkspaceIntent::SetPreferences {
+                changes: vec![change],
+            },
+        )
+    };
+    let save = |site, css: &str, js: &str| {
+        set(Preference::SiteStyles {
+            site,
+            css: css.into(),
+            js: js.into(),
+        })
+    };
+    let lms = SchoolSite::ScienceLms;
+    let built_in = presets::of_site(lms).unwrap();
+    assert_eq!(listed(lms), Some((false, false)));
+    assert_eq!(source(lms).css, built_in.css);
+    // The app has no look for the library's site, so nothing to switch.
+    assert_eq!(listed(SchoolSite::Library), None);
+    assert_eq!(pages(SchoolSite::Library), Default::default());
+
+    save(lms, "body{zoom:1.1}", built_in.js);
+    assert_eq!(listed(lms), Some((false, true)));
+    assert_eq!(source(lms).css, "body{zoom:1.1}");
+    assert_eq!(source(lms).js, built_in.js);
+    // Saved but switched off: nothing reaches the page.
+    let off = SchoolPageCustomization {
+        styles: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(pages(lms), off);
+    set(Preference::SiteStylesOn {
+        site: lms,
+        on: true,
+    });
+    let on = SchoolPageCustomization {
+        styles: Some(true),
+        ..Default::default()
+    };
+    assert_eq!(
+        pages(lms),
+        SchoolPageCustomization {
+            css: "body{zoom:1.1}".into(),
+            ..on.clone()
+        }
+    );
+    // Reset.
+    save(lms, "", "");
+    assert_eq!(listed(lms), Some((true, false)));
+    assert_eq!(pages(lms), on);
+    assert_eq!(source(lms).css, built_in.css);
+
+    // Each site has its own.
+    assert_eq!(listed(SchoolSite::Kyomu), Some((false, false)));
+    assert_eq!(pages(SchoolSite::Kyomu), off);
+    // Or all of them at once.
+    for all in [true, false] {
+        set(Preference::AllSiteStylesOn { on: all });
+        for site in presets::SITES {
+            assert_eq!(listed(site), Some((all, false)));
+            assert_eq!(pages(site).styles, Some(all));
+        }
+    }
+}
+
 #[test]
 fn core_validates_every_settings_value() {
     let service = service("settings");
@@ -206,7 +294,8 @@ fn core_validates_every_settings_value() {
         settings_patch(json!({
             "departmentId": "cs",
             "textSize": "large",
-            "dataNoticeAcknowledgedAt": "2026-10-18T10:00:00Z"
+            "dataNoticeAcknowledgedAt": "2026-10-18T10:00:00Z",
+            "backgroundNoticeShown": true
         })),
     );
     assert_eq!(chosen.workspace["settings"]["departmentId"], "cs");
@@ -215,6 +304,7 @@ fn core_validates_every_settings_value() {
         chosen.workspace["settings"]["dataNoticeAcknowledgedAt"],
         "2026-10-18T10:00:00Z"
     );
+    assert_eq!(chosen.workspace["settings"]["backgroundNoticeShown"], true);
 
     // A null clears its field; the others stay.
     let cleared = mutate(&service, settings_patch(json!({"departmentId": null})));
@@ -643,6 +733,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             start_time: exam.start_time.clone(),
             end_time: exam.end_time.clone(),
             room: Some("Personal room".into()),
+            if_changed: false,
         },
     );
     let row = &stored(&edited)[0];
@@ -666,6 +757,23 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         ("2026-08-05", "Personal room", true)
     );
     assert_eq!(refreshed.source.room, "Updated source room");
+    // The form saved again with what it shows, for another reason (its
+    // course link), is no edit: the published change is not settled as the
+    // person's own. Changed values still save.
+    let shown = |room: &str| WorkspaceIntent::EditExam {
+        exam_key: second.into(),
+        date: Some(refreshed.date.clone()),
+        start_time: refreshed.start_time.clone(),
+        end_time: refreshed.end_time.clone(),
+        room: Some(room.into()),
+        if_changed: true,
+    };
+    let before = service.read_back().unwrap();
+    let same = mutate(&service, shown("Personal room"));
+    assert_eq!(stored(&same), stored(&before));
+    let moved = mutate(&service, shown("Another room"));
+    assert_eq!(view(&moved, second).room, "Another room");
+    mutate(&service, shown("Personal room"));
 
     let original = service.read_back().unwrap();
     for (date, start, end) in [
@@ -681,6 +789,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
                 start_time: start.map(Into::into),
                 end_time: end.map(Into::into),
                 room: None,
+                if_changed: false,
             })
             .is_err());
         assert_eq!(service.read_back().unwrap().seq, original.seq);
@@ -695,6 +804,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             start_time: None,
             end_time: None,
             room: None,
+            if_changed: false,
         },
     );
     let exam = view(&reset, second);
@@ -749,9 +859,32 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             start_time: None,
             end_time: None,
             room: Some("Mark room".into()),
+            if_changed: false,
         },
     );
     assert_eq!(view(&edited, second).mark.as_deref(), Some("cancelled"));
+    // Undo puts the record back as the last mark found it: the source kind
+    // drops the mark, and undoing that brings back the mark and the room.
+    mutate(
+        &service,
+        WorkspaceIntent::MarkSession {
+            key: second.into(),
+            mark: "exam".into(),
+        },
+    );
+    let undone = mutate(
+        &service,
+        WorkspaceIntent::UndoMarkSession { key: second.into() },
+    );
+    let exam = view(&undone, second);
+    assert_eq!(
+        (exam.status.as_str(), exam.room.as_str()),
+        ("cancelled", "Mark room")
+    );
+    // Only the last mark can be undone, and only once.
+    assert!(service
+        .mutate_commit(WorkspaceIntent::UndoMarkSession { key: second.into() })
+        .is_err());
     mutate(
         &service,
         WorkspaceIntent::EditExam {
@@ -760,6 +893,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             start_time: None,
             end_time: None,
             room: None,
+            if_changed: false,
         },
     );
     let restored = mutate(
@@ -835,6 +969,46 @@ fn course_batch_validation_happens_before_any_row_is_changed() {
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
     assert_eq!(service.read_back().unwrap().seq, original.seq);
+}
+
+/// The course form asks Core what saving would refuse (`CourseCheck`): the
+/// first meeting at fault and why, by the rule saving applies.
+#[test]
+fn a_course_form_is_judged_as_saving_judges_it() {
+    let service = service("course-check");
+    let original = service.read_back().unwrap();
+    let meeting = |periods: Value, start: &str, end: &str| json!({"days":[1],"periods":periods,"startTime":start,"endTime":end,"room":""});
+    let check = |meetings: Vec<Value>| {
+        crate::schedule::course_check(&serde_json::from_value::<Vec<_>>(json!(meetings)).unwrap())
+    };
+    let save = |meetings: Vec<Value>| {
+        service.apply(WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":meetings}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        })
+    };
+    let fine = vec![
+        meeting(json!([1, 2]), "08:50", "10:30"),
+        meeting(json!([]), "18:00", "19:00"),
+    ];
+    assert_eq!(check(fine.clone()).problem, None);
+    for (meetings, problem) in [
+        (
+            vec![fine[0].clone(), meeting(json!([]), "19:00", "18:00")],
+            crate::schedule::MeetingProblem::Times,
+        ),
+        (
+            vec![fine[0].clone(), meeting(json!([1, 3]), "08:50", "12:25")],
+            crate::schedule::MeetingProblem::Periods,
+        ),
+    ] {
+        let judged = check(meetings.clone());
+        assert_eq!((judged.problem, judged.meeting), (Some(problem), Some(1)));
+        assert!(save(meetings).is_err());
+        assert_eq!(service.read_back().unwrap().seq, original.seq);
+    }
+    assert!(save(fine).is_ok());
 }
 
 pub(crate) fn mutate(service: &WorkspaceService, intent: WorkspaceIntent) -> ReadBack {
@@ -1076,6 +1250,56 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     assert_eq!(overrides["title"], "Renamed");
     assert_eq!(overrides["color"], "#123456");
     assert_eq!(overrides["lessonLog"][0]["sectionId"], 3);
+    // Any class takes a lesson; the same class written in another offset
+    // replaces its mark; taking one back leaves the others; and the list read
+    // before a change (`CourseContent.marks`) is what Undo puts back.
+    let lesson_log =
+        |snapshot: &ReadBack| course(snapshot, &catalog_id)["overrides"]["lessonLog"].clone();
+    let marks_of = |snapshot: &ReadBack| -> Vec<crate::schedule::LessonAnchor> {
+        serde_json::from_value(lesson_log(snapshot)).unwrap()
+    };
+    let original = marks_of(&marked);
+    let set = |occurrence: &str, section_id| WorkspaceIntent::RecordLesson {
+        course_id: catalog_id.clone(),
+        occurrence: occurrence.into(),
+        section_id,
+    };
+    mutate(&service, set("2026-10-12T08:50:00+09:00", 4));
+    let replaced = mutate(&service, set("2026-10-04T23:50:00Z", 5));
+    assert_eq!(
+        lesson_log(&replaced),
+        json!([
+            {"occurrence":"2026-10-12T08:50:00+09:00","sectionId":4},
+            {"occurrence":"2026-10-04T23:50:00Z","sectionId":5}
+        ])
+    );
+    let before = marks_of(&replaced);
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveLessonMark {
+            course_id: catalog_id.clone(),
+            occurrence: "2026-10-12T08:50:00+09:00".into(),
+        },
+    );
+    assert_eq!(
+        lesson_log(&removed),
+        json!([{"occurrence":"2026-10-04T23:50:00Z","sectionId":5}])
+    );
+    let set_all = |marks| WorkspaceIntent::SetLessonMarks {
+        course_id: catalog_id.clone(),
+        marks,
+    };
+    assert_eq!(
+        lesson_log(&mutate(&service, set_all(Vec::new()))),
+        json!([])
+    );
+    assert_eq!(marks_of(&mutate(&service, set_all(before))).len(), 2);
+    let bad = crate::schedule::LessonAnchor {
+        occurrence: "2026-10-12".into(),
+        section_id: 1,
+    };
+    assert!(service.apply(set_all(vec![bad])).is_err());
+    assert_eq!(marks_of(&mutate(&service, set_all(original))).len(), 1);
 
     let edited = mutate(
         &service,
@@ -1200,7 +1424,7 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
     assert_eq!(course["meetings"][0]["room"], "West Hall");
     assert_eq!(course["meetings"][0]["roomNames"]["ja"], "西講義棟");
 
-    // A language change reprojects every quarter, including a non-current one.
+    // A language change shows every quarter in it, including a non-current one.
     let mut offering = service
         .store
         .catalog_offering("202600001")
@@ -1220,7 +1444,13 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
             offerings: vec![offering],
         },
     );
-    let japanese = mutate(&service, settings_patch(json!({"contentLanguage": "ja"})));
+    // The switch merges no course again: views pick each course's names and
+    // rooms in the language they read with.
+    let switched = service
+        .mutate_commit(settings_patch(json!({"contentLanguage": "ja"})))
+        .unwrap();
+    assert_eq!(switched.changes, [WorkspaceChange::Settings]);
+    let japanese = service.read_back().unwrap();
     let rows = japanese.workspace["courses"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {
@@ -1259,9 +1489,22 @@ fn subscription_toggle_is_one_checked_intent() {
     assert!(matches!(error, DataError::InvalidInput(_)));
 }
 
+/// A task of the person's own; a new store has none.
+fn add_export_task(service: &WorkspaceService) {
+    service
+        .store
+        .put_user_record(
+            "scheduled_tasks",
+            json!({"id":"backup","name":"Backup","action":"export",
+                "schedule":"RRULE:FREQ=DAILY;BYHOUR=3;BYMINUTE=0","enabled":true}),
+        )
+        .unwrap();
+}
+
 #[test]
 fn scheduled_task_run_is_committed_with_the_workspace_revision() {
     let service = service("scheduled-task-run");
+    add_export_task(&service);
     let original = service.read_back().unwrap();
     let task_id = original.workspace["scheduledTasks"][0]["id"]
         .as_str()
@@ -1327,6 +1570,7 @@ fn scheduled_task_run_is_committed_with_the_workspace_revision() {
 #[test]
 fn background_ingest_and_bookkeeping_do_not_conflict_with_user_edits() {
     let service = service("ingest-revision");
+    add_export_task(&service);
     let before = service.read_back().unwrap();
     // A school ingest and a scheduler run land between the person's
     // snapshot and their edit.
@@ -1411,6 +1655,141 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
         "schedule":[{"kind":"weekly","day":1,"periods":[1,2],"room":{"en":"W1"}}],
         "syllabusUrl":format!("https://syllabus.s.isct.ac.jp/courses/{id}")
     })
+}
+
+#[test]
+fn class_days_take_added_dates_and_cancel_like_the_timetable() {
+    let service = service("class-days");
+    let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();
+    profile["years"] = json!([{"academicYear":2026,"quarterStarts":{
+        "1Q":"2026-04-01","2Q":"2026-06-01","3Q":"2026-10-01","4Q":"2026-12-01"
+    }}]);
+    service
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+    let saved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"title":"Seminar","meetings":[{
+                "days":[1],"periods":[],"startTime":"08:50","endTime":"10:30","room":"Studio"
+            }]}),
+            term_id: "2026-1Q".into(),
+            editing: None,
+        },
+    );
+    let course_id = saved.workspace["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|course| course["title"] == "Seminar")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let course = |snapshot: &ReadBack, id: &str| {
+        snapshot.workspace["courses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|course| course["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    // Class days (slotledger `3eb157`), edited as a draft and saved at once.
+    use crate::schedule::ClassStatus;
+    let classes = |snapshot: &ReadBack| {
+        crate::schedule::course_classes(&snapshot.workspace, &snapshot.school, &course_id).unwrap()
+    };
+    let status_on = |snapshot: &ReadBack, date: &str| {
+        classes(snapshot)
+            .into_iter()
+            .find(|class| class.date == date)
+            .map(|class| class.status)
+    };
+    let before = service.read_back().unwrap();
+    let first = classes(&before)[0].clone();
+    let free = (1..7)
+        .map(|days| {
+            (chrono::NaiveDate::parse_from_str(&first.date, "%Y-%m-%d").unwrap()
+                + chrono::Duration::days(days))
+            .to_string()
+        })
+        .find(|date| status_on(&before, date).is_none())
+        .unwrap();
+    // The editor previews a draft without writing it: an added day, the
+    // first class cancelled, and the added day cancelled too.
+    let extra = format!("{course_id}-extra-{free}");
+    let mark = |key: &str, mark| crate::schedule::DayMark {
+        key: key.into(),
+        mark,
+    };
+    use crate::schedule::SessionMark;
+    let draft = crate::schedule::ClassDayDraft {
+        add: vec![free.clone()],
+        marks: vec![
+            mark(&first.keys[0], SessionMark::Exam),
+            mark(&extra, SessionMark::Cancelled),
+        ],
+        ..Default::default()
+    };
+    let now = chrono::DateTime::parse_from_rfc3339("2026-04-01T00:00:00+09:00").unwrap();
+    let preview = |snapshot: &ReadBack, draft: &crate::schedule::ClassDayDraft| {
+        crate::schedule::preview_class_days(
+            &snapshot.workspace,
+            &snapshot.school,
+            &course_id,
+            draft,
+            None,
+            now,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let shown = preview(&before, &draft);
+    let status_in = |view: &crate::schedule::ClassDaysView, date: &str| {
+        view.classes
+            .iter()
+            .find(|class| class.date == date)
+            .map(|class| class.status)
+    };
+    // The first class becomes an exam, which is no lesson, and the added
+    // day is cancelled at once.
+    assert_eq!(status_in(&shown, &free), Some(ClassStatus::Cancelled));
+    assert_eq!(status_in(&shown, &first.date), Some(ClassStatus::Exam));
+    assert_eq!(shown.held as usize, classes(&before).len() - 1);
+    assert_eq!(service.read_back().unwrap().seq, before.seq);
+    // The last Monday ends the quarter, so Quick add has no day to offer.
+    assert_eq!(preview(&before, &Default::default()).quick_add, None);
+    // Saving writes the whole draft at once; Undo puts back how it was.
+    let save = |draft: crate::schedule::ClassDayDraft| WorkspaceIntent::EditClassDays {
+        course_id: course_id.clone(),
+        draft,
+    };
+    let saved = mutate(&service, save(draft.clone()));
+    assert_eq!(
+        course(&saved, &course_id)["overrides"]["extraClasses"],
+        json!([free])
+    );
+    assert_eq!(status_on(&saved, &free), Some(ClassStatus::Cancelled));
+    assert_eq!(status_on(&saved, &first.date), Some(ClassStatus::Exam));
+    let undo = || WorkspaceIntent::UndoClassDays {
+        course_id: course_id.clone(),
+    };
+    let undone = mutate(&service, undo());
+    assert!(service.apply(undo()).is_err());
+    assert_eq!(status_on(&undone, &free), None);
+    assert_eq!(status_on(&undone, &first.date), Some(first.status));
+    // A day already on the list, or one outside the course's quarters, is
+    // not added.
+    let add = |date: &str| {
+        save(crate::schedule::ClassDayDraft {
+            add: vec![date.into()],
+            ..Default::default()
+        })
+    };
+    assert!(service.apply(add(&first.date)).is_err());
+    assert!(service.apply(add("2030-01-07")).is_err());
 }
 
 #[test]

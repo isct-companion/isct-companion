@@ -559,6 +559,8 @@ coded!(ResetError, |e| match e {
 coded!(AppUpdateError, |e| match e {
     AppUpdateError::Version(_) => C::Compatibility,
     AppUpdateError::Network(_) => C::Network,
+    AppUpdateError::Storage(error) => error.code(),
+    AppUpdateError::NotStarted => C::Unavailable,
 });
 coded!(ExportError, |_e| C::Callback);
 coded!(SchedulerError, |e| match e {

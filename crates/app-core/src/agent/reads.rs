@@ -555,7 +555,7 @@ impl Tool for Recommended {
         let admission = workspace
             .pointer("/academicProfile/admissionYear")
             .and_then(Value::as_i64);
-        // No read model loads the list (`workspace_changes::listed`).
+        // No read model loads the list (`Fields::listed` in `workspace_changes`).
         let rows = cx
             .store
             .table_rows("recommended_courses")?

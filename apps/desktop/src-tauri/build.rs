@@ -10,7 +10,11 @@ const TOOLS: &[(&str, &[&str])] = &[
     ),
     (
         "campus-vpn",
-        &["aarch64-apple-darwin", "x86_64-pc-windows-msvc"],
+        &[
+            "aarch64-apple-darwin",
+            "x86_64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        ],
     ),
     (
         "campus-printer",
@@ -43,11 +47,17 @@ fn plugin(tool: &str) -> tauri_build::InlinedPlugin {
         .default_permission(DefaultPermissionRule::AllowAllCommands)
 }
 
-fn build_widget_bridge() {
+fn build_macos_bridge() {
     use std::{env, path::PathBuf, process::Command};
 
-    let source = "../../apple-widgets/macOS/WidgetBridge.swift";
-    println!("cargo::rerun-if-changed={source}");
+    let sources = [
+        "../../apple-widgets/macOS/WidgetBridge.swift",
+        "../../apple-shared/NetworkPath.swift",
+        "src/system_events/SystemEvents.swift",
+    ];
+    for source in sources {
+        println!("cargo::rerun-if-changed={source}");
+    }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is missing"));
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("Target architecture is missing");
     let arch = match arch.as_str() {
@@ -69,14 +79,15 @@ fn build_widget_bridge() {
             "-static",
             "-o",
         ])
-        .arg(out.join("libisct_widget_bridge.a"))
-        .arg(source)
+        .arg(out.join("libisct_macos_bridge.a"))
+        .args(sources)
         .status()
         .expect("Could not start the Swift compiler");
-    assert!(status.success(), "Could not compile the WidgetKit bridge");
+    assert!(status.success(), "Could not compile the macOS bridge");
     println!("cargo::rustc-link-search=native={}", out.display());
-    println!("cargo::rustc-link-lib=static=isct_widget_bridge");
+    println!("cargo::rustc-link-lib=static=isct_macos_bridge");
     println!("cargo::rustc-link-lib=framework=WidgetKit");
+    println!("cargo::rustc-link-lib=framework=Network");
     // The bridge loads the Swift runtime as @rpath/libswiftCore.dylib; macOS
     // keeps it in /usr/lib/swift, which no rpath of the binary names otherwise.
     println!("cargo::rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
@@ -87,14 +98,15 @@ fn build_widget_bridge() {
 fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
     use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
-    let platform_fields = match os {
-        "macos" => [
+    let platform_fields: &[(&str, &str)] = match os {
+        "macos" => &[
             ("keep", "window.close.keepInDock"),
-            ("cancel", "common.cancel"),
+            ("background", "window.background.dock"),
         ],
-        "windows" => [
+        "windows" => &[
             ("keep", "window.close.minimizeToTray"),
             ("tray_show", "tray.show"),
+            ("background", "window.background.tray"),
         ],
         _ => return Ok(()),
     };
@@ -102,6 +114,7 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
         ("title", "window.close.prompt.title"),
         ("message", "window.close.prompt.message"),
         ("quit", "common.quit"),
+        ("cancel", "common.cancel"),
         ("remember", "window.close.prompt.remember"),
     ];
     let mut source = String::new();
@@ -116,7 +129,7 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
         }
         writeln!(source, "static {name}: NativeText = NativeText {{")?;
         writeln!(source, "    window: WindowText {{")?;
-        for (field, key) in fields.into_iter().chain(platform_fields) {
+        for &(field, key) in fields.iter().chain(platform_fields) {
             let value = catalog
                 .get(key)
                 .ok_or_else(|| format!("{language}: missing {key}"))?;
@@ -149,6 +162,10 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             writeln!(source, "    ],")?;
+            let leave = catalog
+                .get("web.leaveThisPage")
+                .ok_or_else(|| format!("{language}: missing web.leaveThisPage"))?;
+            writeln!(source, "    leave_page: {leave:?},")?;
         }
         writeln!(source, "}};")?;
     }
@@ -168,7 +185,7 @@ fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target = std::env::var("TARGET").expect("Rust target is missing");
     if os == "macos" {
-        build_widget_bridge();
+        build_macos_bridge();
     }
     if let Err(error) = write_native_text(&os) {
         panic!("Generating native desktop text failed: {error}");

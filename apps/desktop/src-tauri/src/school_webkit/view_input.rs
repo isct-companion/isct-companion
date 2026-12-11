@@ -1,5 +1,7 @@
 #[cfg(feature = "dev-school-drag-diagnostics")]
-use super::{in_front, MAIN_VIEWS, POPUPS};
+use super::{MAIN_VIEWS, POPUPS};
+#[cfg(feature = "dev-school-drag-diagnostics")]
+use app_core::school_browser::BrowserId;
 use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{msg_send, sel, MainThreadOnly};
 use objc2_app_kit::{NSApplication, NSEvent, NSResponder, NSView};
@@ -147,6 +149,19 @@ thread_local! {
     /// the drag. AppKit asks on every mouse move; a line is written only
     /// when the answer changes.
     static LAST_DRAG: Cell<Option<(usize, bool)>> = const { Cell::new(None) };
+}
+
+/// Whether `view` is the page in front of its site: the last popup opened
+/// over the view, or the view itself when none is open.
+#[cfg(feature = "dev-school-drag-diagnostics")]
+fn in_front(view: BrowserId) -> bool {
+    POPUPS.with_borrow(|popups| {
+        popups
+            .iter()
+            .rev()
+            .find(|popup| popup.id.site == view.site)
+            .is_none_or(|front| front.id == view)
+    })
 }
 
 /// Diagnostics for a file dragged over a school view or popup: which view

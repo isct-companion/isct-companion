@@ -14,7 +14,7 @@
       "keywords": "Science Tokyo,timetable,assignments,courses,study,calendar",
       "supportUrl": "https://github.com/isct-companion/isct-companion/issues",
       "marketingUrl": "https://github.com/isct-companion/isct-companion",
-      "privacyPolicyUrl": "https://github.com/isct-companion/isct-companion/blob/main/docs/legal/PRIVACY.md",
+      "privacyPolicyUrl": "https://isctcomp.app/en/privacy/",
       "whatsNew": null
     },
     "ja": {
@@ -24,7 +24,7 @@
       "keywords": "科学大,時間割,課題,授業,シラバス,学習,試験,東京工業大学",
       "supportUrl": "https://github.com/isct-companion/isct-companion/issues",
       "marketingUrl": "https://github.com/isct-companion/isct-companion",
-      "privacyPolicyUrl": "https://github.com/isct-companion/isct-companion/blob/main/docs/legal/PRIVACY.md",
+      "privacyPolicyUrl": "https://isctcomp.app/privacy/",
       "whatsNew": null
     },
     "zh-Hans": {
@@ -34,7 +34,7 @@
       "keywords": "科学大,课表,作业,课程,考试,学习计划,东京工业大学",
       "supportUrl": "https://github.com/isct-companion/isct-companion/issues",
       "marketingUrl": "https://github.com/isct-companion/isct-companion",
-      "privacyPolicyUrl": "https://github.com/isct-companion/isct-companion/blob/main/docs/legal/PRIVACY.md",
+      "privacyPolicyUrl": "https://isctcomp.app/zh/privacy/",
       "whatsNew": null
     }
   },

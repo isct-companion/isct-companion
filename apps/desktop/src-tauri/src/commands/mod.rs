@@ -1,6 +1,7 @@
 pub(crate) mod agent;
 pub(crate) mod backup;
 pub(crate) mod cloud;
+pub(crate) mod diagnostics;
 pub(crate) mod notifications;
 pub(crate) mod platform;
 pub(crate) mod read_models;

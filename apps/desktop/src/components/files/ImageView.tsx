@@ -4,6 +4,12 @@ import { t } from "../../i18n";
 import { useReleaseSource } from "./useReleaseSource";
 import { ReaderTools } from "./ReaderPane";
 import "./reader.css";
+import {
+  anchorAt,
+  restoreAnchor,
+  visibleCentre,
+  type ZoomAnchor,
+} from "./zoom-anchor";
 
 const MIN = 0.25;
 const MAX = 8;
@@ -31,11 +37,9 @@ export function ImageView({
   const [room, setRoom] = useState(0);
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
-  // Where the pointer was over the image when a zoom started, as a fraction,
-  // so the same spot stays under it after the size changes.
-  const anchor = useRef<
-    { fx: number; fy: number; x: number; y: number } | undefined
-  >(undefined);
+  // The spot under the pointer when a zoom started, kept there after the
+  // size changes (zoom-anchor.ts).
+  const anchor = useRef<ZoomAnchor | undefined>(undefined);
 
   useEffect(() => {
     const element = stage.current;
@@ -50,32 +54,16 @@ export function ImageView({
     const picture = image.current;
     const next = clamp(value);
     if (!element || !picture || next === zoomRef.current) return;
-    const box = element.getBoundingClientRect();
-    const bounds = picture.getBoundingClientRect();
-    const px = x ?? box.left + box.width / 2;
-    const py = y ?? box.top + box.height / 2;
-    anchor.current = {
-      fx: (px - bounds.left) / bounds.width,
-      fy: (py - bounds.top) / bounds.height,
-      x: px - box.left,
-      y: py - box.top,
-    };
+    const centre = visibleCentre(element);
+    anchor.current = anchorAt(picture, x ?? centre.x, y ?? centre.y);
     zoomRef.current = next;
     setZoom(next);
   };
 
   useLayoutEffect(() => {
-    const element = stage.current;
-    const picture = image.current;
     const point = anchor.current;
-    if (!element || !picture || !point) return;
     anchor.current = undefined;
-    const box = element.getBoundingClientRect();
-    const bounds = picture.getBoundingClientRect();
-    element.scrollLeft +=
-      bounds.left - box.left + point.fx * bounds.width - point.x;
-    element.scrollTop +=
-      bounds.top - box.top + point.fy * bounds.height - point.y;
+    if (point) restoreAnchor(point);
   }, [zoom]);
 
   // Ctrl-wheel (and trackpad pinch, which Chromium reports that way) and

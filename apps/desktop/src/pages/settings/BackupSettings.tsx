@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ErrorBanner,
-  Pagination,
+  FileButton,
   UiButton,
   UiInput,
 } from "../../components/ui";
@@ -14,8 +14,8 @@ import { workspaceActions } from "../../store/workspace";
 import { resolveCapabilities } from "../../platform/capabilities";
 import type {
   CloudSyncProvider,
+  CloudSyncHistoryEntry,
   CloudSyncState,
-  CloudSyncVersion,
 } from "../../platform/desktop-bridge";
 import { confirmAction } from "../../components/confirm";
 import {
@@ -55,7 +55,7 @@ export function BackupSettings({
     retry: () => void;
   }>();
   const [busy, setBusy] = useState(false);
-  const [versionPage, setVersionPage] = useState(1);
+  const [showOlder, setShowOlder] = useState(false);
   const bridge = desktopBridge;
   const syncAvailable =
     caps["cloud-sync"].support === "supported" &&
@@ -84,8 +84,7 @@ export function BackupSettings({
     };
   }, [syncAvailable, bridge]);
 
-  const when = (iso: string) =>
-    formatDay(iso, locale, { time: true });
+  const when = (iso: string) => formatDay(iso, locale, { time: true });
   const run = async (failure: MessageKey, action: () => Promise<void>) => {
     try {
       setFailure(undefined);
@@ -115,7 +114,9 @@ export function BackupSettings({
       const next = await bridge?.syncCloudNow?.(direction);
       if (next) setSync(next);
     });
-  const restoreVersion = (version: Pick<CloudSyncVersion, "id" | "savedAt">) =>
+  const restoreVersion = (
+    version: Pick<CloudSyncHistoryEntry, "id" | "savedAt">,
+  ) =>
     run("settings.backup.couldNotRestore", async () => {
       if (
         !(await confirmAction(
@@ -177,17 +178,9 @@ export function BackupSettings({
   // cloud version, so restoring over it cannot be undone from the list.
   const restoreWarning = (message: string) =>
     upToDate ? message : `${message} ${t("settings.backup.restoreIsFinal")}`;
-  const versions = [
-    ...new Map(
-      (sync?.versions ?? []).map((version) => [
-        version.version || version.id,
-        version,
-      ]),
-    ).values(),
-  ];
-  versions.sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
-  const versionPages = Math.max(1, Math.ceil(versions.length / 4));
-  const shownVersionPage = Math.min(versionPage, versionPages);
+  // Core merges the clouds' copies and thins them (cloud_sync::history).
+  const history = sync?.history ?? [];
+  const olderCount = history.filter((version) => version.older).length;
   const needsAttention = enabled.some((item) => item.error);
   const lastSynced = enabled
     .map((item) => item.lastSyncedAt)
@@ -311,45 +304,44 @@ export function BackupSettings({
           </Row>
         )}
       </SettingsGroup>
-      {versions.length > 0 && (
+      {history.length > 0 && (
         <SettingsGroup
           title="settings.backup.earlierVersions"
-          footer={t("settings.backup.historyKeepsHourlyThenDaily")}
+          footer={t("settings.backup.historyKeepsRecentDailyWeekly")}
         >
-          {versions
-            .slice((shownVersionPage - 1) * 4, shownVersionPage * 4)
-            .map((version) => (
-              <Row
-                key={version.id}
-                group
-                titleText={when(version.savedAt)}
-                hint={`${version.device} · ${(sync?.versions ?? [])
-                  .filter(
-                    (v) =>
-                      (v.version || v.id) === (version.version || version.id),
-                  )
-                  .map((v) => providerName[v.provider])
-                  .join(" / ")}`}
+          {(showOlder
+            ? history
+            : history.filter((version) => !version.older)
+          ).map((version) => (
+            <Row
+              key={version.id}
+              group
+              titleText={when(version.savedAt)}
+              hint={[
+                version.device,
+                version.providers.map((p) => providerName[p]).join(" / "),
+              ].join(" · ")}
+            >
+              <div className="actions">
+                <UiButton
+                  className="button small"
+                  disabled={busy || sync?.syncing}
+                  onClick={() => void restoreVersion(version)}
+                >
+                  {t("common.restore")}
+                </UiButton>
+              </div>
+            </Row>
+          ))}
+          {olderCount > 0 && !showOlder && (
+            <div className="actions">
+              <UiButton
+                className="textButton"
+                onClick={() => setShowOlder(true)}
               >
-                <div className="actions">
-                  <UiButton
-                    className="button small"
-                    disabled={busy || sync?.syncing}
-                    onClick={() => void restoreVersion(version)}
-                  >
-                    {t("common.restore")}
-                  </UiButton>
-                </div>
-              </Row>
-            ))}
-          {versionPages > 1 && (
-            <Pagination
-              size="sm"
-              value={shownVersionPage}
-              onChange={setVersionPage}
-              total={versionPages}
-              aria-label={t("settings.backup.earlierVersionPages")}
-            />
+                {t("settings.backup.showOlderVersions", { count: olderCount })}
+              </UiButton>
+            </div>
           )}
         </SettingsGroup>
       )}
@@ -378,19 +370,18 @@ export function BackupSettings({
             >
               {t("settings.backup.export")}
             </UiButton>
-            <label className="button small">
-              {t("settings.backup.import")}
-              <input
-                hidden
-                type="file"
-                accept="application/json,.json"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) void importFile(file);
-                }}
-              />
-            </label>
+            <FileButton
+              accept="application/json,.json"
+              onChange={(file) => {
+                if (file) void importFile(file);
+              }}
+            >
+              {(props) => (
+                <UiButton {...props} className="button small">
+                  {t("settings.backup.import")}
+                </UiButton>
+              )}
+            </FileButton>
           </div>
         </Row>
       </SettingsGroup>
@@ -470,6 +461,13 @@ function DriveCredentialSync({
     });
   const turnOff = () =>
     run("settings.backup.couldNotDisableCredentialSync", async () => {
+      if (
+        !(await confirmAction(
+          t("settings.backup.turnOffCredentialSyncConfirm"),
+          t("settings.backup.turnOff"),
+        ))
+      )
+        return;
       await desktopBridge!.clearCloudCredentialSyncPassword();
       reset();
       setConfigured(false);
@@ -554,6 +552,16 @@ function DriveCredentialSync({
                   }
                 />
               )}
+              {/* Cancel left, the primary action right. */}
+              {editing && (
+                <UiButton
+                  className="textButton"
+                  disabled={busy}
+                  onClick={reset}
+                >
+                  {t("common.cancel")}
+                </UiButton>
+              )}
               <UiButton
                 type="submit"
                 className="button small primary"
@@ -567,15 +575,6 @@ function DriveCredentialSync({
                       : "settings.backup.turnOn",
                 )}
               </UiButton>
-              {editing && (
-                <UiButton
-                  className="textButton"
-                  disabled={busy}
-                  onClick={reset}
-                >
-                  {t("common.cancel")}
-                </UiButton>
-              )}
             </>
           )}
           {!showFields && backupExists !== null && !configured && (

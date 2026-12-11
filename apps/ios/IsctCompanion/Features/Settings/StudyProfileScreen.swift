@@ -45,6 +45,18 @@ struct StudyProfileScreen: View {
                         Text(t("settings.main.usedForCourseSuggestionsAnd"))
                     }
                 }
+                // What counts as an exam is about one's studies, not about
+                // reminders: it decides Today's upcoming exams too (as on
+                // desktop and Android, under the study settings).
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { model.preferences?.notifications.quizzes == true },
+                        set: { on in Task { await model.setPreference(.quizzes(on: on)) } })
+                    ) {
+                        Text(t("settings.main.countQuizzesAsExams"))
+                        Text(t("settings.main.quizzesAppearInUpcomingExams"))
+                    }
+                }
             }
             .themedRows()
         }

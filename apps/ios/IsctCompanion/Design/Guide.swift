@@ -2,8 +2,9 @@ import SwiftUI
 import TipKit
 
 // First-run guidance (slotledger `approach/first-launch`): one welcome sheet,
-// then TipKit's one-time tips beside the controls they explain. TipKit owns
-// display frequency and persistence; tips wait until the sheet is closed.
+// then TipKit's one-time tips beside the controls they explain, at most one
+// new tip a day (`.daily`, as desktop and Android). TipKit owns display
+// frequency and persistence; tips wait until the sheet is closed.
 
 enum Guide {
     /// Whether the welcome sheet was closed on this device.
@@ -20,7 +21,7 @@ enum Guide {
             try? Tips.resetDatastore()
             UserDefaults.standard.removeObject(forKey: resetKey)
         }
-        try? Tips.configure([.displayFrequency(.immediate)])
+        try? Tips.configure([.displayFrequency(.daily)])
         welcomed = UserDefaults.standard.bool(forKey: welcomeKey)
     }
 
@@ -40,14 +41,11 @@ struct TimetableMarkTip: Tip {
 }
 
 struct LessonMarkTip: Tip {
+    /// The same guide id as the desktop and Android tips.
+    var id: String { "lesson-mark" }
     var title: Text { Text(t("guide.todaysLesson")) }
     var message: Text? { Text(t("guide.longPressALessonTo")) }
     var image: Image? { Image(systemName: "hand.tap") }
-    var rules: [Rule] { #Rule(Guide.$welcomed) { $0 == true } }
-}
-
-struct FeedbackTip: Tip {
-    var title: Text { Text(t("guide.feedbackHint")) }
     var rules: [Rule] { #Rule(Guide.$welcomed) { $0 == true } }
 }
 
@@ -68,16 +66,22 @@ struct WelcomeSheet: View {
                     .pickerStyle(.segmented)
                     .listRowBackground(Theme.surface)
                 } header: {
-                    Text(t("common.appLanguage"))
+                    VStack(alignment: .leading, spacing: Theme.space4) {
+                        Text(t("common.welcomeIntro"))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.muted)
+                            .textCase(nil)
+                        Text(t("common.appLanguage"))
+                    }
                 }
                 Section {
                     CourseLanguagePicker {
-                        Text(t("guide.courseAndSyllabusLanguage"))
+                        Text(t("common.courseAndSyllabusLanguage"))
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Theme.surface)
                 } header: {
-                    Text(t("guide.courseAndSyllabusLanguage"))
+                    Text(t("common.courseAndSyllabusLanguage"))
                 }
                 Section {
                     if model.needsAccount {
@@ -89,16 +93,13 @@ struct WelcomeSheet: View {
                                 .font(.body.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
+                        .buttonStyle(CapsuleButtonStyle())
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg)
+            .themedList()
             .navigationTitle(t("common.welcomeToIsctCompanion"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

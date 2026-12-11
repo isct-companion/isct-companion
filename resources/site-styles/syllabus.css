@@ -1,0 +1,827 @@
+/* Science Tokyo syllabus (syllabus.s.isct.ac.jp).
+ * Scoped to `data-isct-site="syllabus"`; built into Core
+ * (`school_browser::presets`) with syllabus.js.
+ *
+ * The site is a small set of named components (`l-` layout, `c-` component,
+ * `is-` variant) over one sheet of variables, so this works on those and
+ * never on a page, a school or a course:
+ *
+ *   Layout       .l-header (logo, languages, site name), .c-search-band,
+ *                .c-location-band (year and place), .l-container (one column
+ *                of 1000px, or .l-sidebar beside .l-main), .l-footer
+ *   Components   .c-h1 .c-h2 .c-h3 .c-p, .c-arrow-list-col (schools and
+ *                departments), .c-menu (the sidebar), .c-tab, .c-table (course
+ *                lists, class plans), .c-dl-2col (a course's facts),
+ *                .c-check-list, the search form
+ *
+ * What changes is the room things take: three bars become one, a course is a
+ * row instead of a block, and the list scrolls with the page instead of in a
+ * box of its own. The navy, the structure and every word stay. Paper keeps the
+ * site's own print layout, hence `screen`. */
+
+@media screen {
+  :root[data-isct-site="syllabus"] {
+    --sy-ink: #1d2433;
+    --sy-muted: #5a6578;
+    --sy-line: #dde2ec;
+    --sy-bg: #f5f7fb;
+    --sy-link: #2450a8;
+    --sy-tint: color-mix(in oklab, var(--var-color-brand) 6%, #fff);
+    --sy-tint-strong: color-mix(in oklab, var(--var-color-brand) 12%, #fff);
+    --sy-radius: 8px;
+    --sy-radius-sm: 6px;
+    --sy-bar: 48px;
+    --ui-accent: var(--sy-link);
+    --ui-ink: var(--sy-ink);
+    --ui-muted: var(--sy-muted);
+
+    /* The site's own scale, closer. */
+    --var-size-2: 10px;
+    --var-size-3: 12px;
+    --var-size-4: 16px;
+    --var-size-5: 18px;
+    --var-size-6: 18px;
+    --var-size-7: 18px;
+    --var-size-8: 24px;
+    --var-font-2: 13px;
+    --var-font-3: 13.5px;
+    --var-font-4: 14px;
+    --var-font-5: 15px;
+    --var-font-6: 19px;
+    --var-color-gray-dark: var(--sy-line);
+    --var-color-gray: var(--sy-tint);
+    --var-color-text: var(--sy-ink);
+    --var-color-text-light: var(--sy-muted);
+    --var-color-text-link: var(--sy-link);
+
+    & body {
+      background: var(--sy-bg);
+      color: var(--sy-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Segoe UI", sans-serif;
+      font-size: 13.5px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    & main a:not(.c-button) {
+      text-underline-offset: 3px;
+      text-decoration-thickness: from-font;
+    }
+
+    /* ---------- The bar ----------
+     * Logo, search (moved in by syllabus.js), languages, 詳細検索 and the
+     * site's name in one row. The house icon went to the same page as the
+     * logo. */
+    & .l-header {
+      border-bottom: 1px solid var(--sy-line);
+    }
+    & .l-header__primary {
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 14px;
+      box-sizing: border-box;
+      max-width: none;
+      min-height: var(--sy-bar);
+      padding: 6px 16px;
+    }
+    & .l-header__logo img {
+      display: block;
+      width: auto;
+      height: 26px;
+    }
+    & .l-header__description {
+      flex: none;
+    }
+    & .l-header__sub-nav {
+      align-items: center;
+      gap: 2px;
+      margin: 0;
+      & a {
+        display: block;
+        padding: 4px 7px;
+        border-radius: var(--sy-radius-sm);
+        color: var(--sy-muted);
+        font-size: 12px;
+        text-decoration: none;
+        &::before {
+          display: none;
+        }
+        &:hover {
+          background: var(--sy-tint);
+          color: var(--sy-ink);
+        }
+        &.is-current {
+          color: var(--sy-ink);
+        }
+      }
+      & .is-header-sub-nav-button a {
+        margin-left: 6px;
+        padding: 5px 10px;
+        background: var(--sy-tint-strong);
+        color: var(--var-color-brand);
+        font-weight: 600;
+      }
+    }
+    & .l-header__text {
+      color: var(--sy-muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    & .c-search-band:not(:has(.c-search)) {
+      display: none;
+    }
+    & .l-header .c-search {
+      order: 9;
+      flex: 1 1 100%;
+      border-radius: var(--sy-radius-sm);
+      & .c-search__input {
+        padding: 0;
+        border: 0;
+      }
+      & input {
+        box-sizing: border-box;
+        height: 32px;
+        margin: 0;
+        padding: 0 10px;
+        border: 1px solid var(--sy-line);
+        border-right: 0;
+        border-radius: var(--sy-radius-sm) 0 0 var(--sy-radius-sm);
+        background: var(--sy-bg);
+        color: var(--sy-ink);
+        font-size: 13px;
+        text-overflow: ellipsis;
+        &:focus {
+          outline: none;
+          border-color: var(--sy-link);
+          background: #fff;
+        }
+      }
+      & .c-search__button {
+        flex: none;
+        padding: 0 14px;
+        border: 0;
+        border-radius: 0 var(--sy-radius-sm) var(--sy-radius-sm) 0;
+        background: var(--var-color-brand);
+        color: #fff;
+        font-size: 12.5px;
+        font-weight: 600;
+        &:hover {
+          background: color-mix(in oklab, var(--var-color-brand) 88%, #fff);
+        }
+      }
+    }
+    /* The year and the place: a line of the page, no longer a third bar. On a
+     * phone it keeps its place at the top, for the menu button it holds. */
+    & .c-location-band {
+      border-bottom: 1px solid var(--sy-line);
+      background: #fff;
+    }
+    & .c-location__inner {
+      max-width: none;
+      min-height: 36px;
+    }
+    & .c-location__title {
+      margin-inline: 0;
+      padding: 8px 60px 8px 16px;
+      color: var(--sy-muted);
+      font-size: 12.5px;
+      & .c-location__year {
+        display: inline;
+        margin: 0 6px 0 0;
+        color: var(--sy-ink);
+      }
+    }
+    & .c-location__control-text {
+      color: var(--sy-muted);
+    }
+    & .c-location__control-icon span {
+      background: var(--sy-ink);
+    }
+
+    /* ---------- Page ---------- */
+    /* Clipped, not hidden: the table heads stick to the window through it. */
+    & .l-container {
+      overflow: clip;
+    }
+    & .l-container__inner {
+      max-width: 1280px;
+    }
+    & .l-main > :first-child {
+      margin-top: 16px;
+    }
+    & .c-h1 {
+      margin: 0;
+      padding: 0;
+      &::after {
+        display: none;
+      }
+    }
+    & .c-h2 {
+      padding: 0;
+      font-size: 15.5px;
+      &::before {
+        display: none;
+      }
+    }
+    & .c-h3 {
+      padding: 0;
+      border: 0;
+      font-size: 14px;
+    }
+    & .c-mainvisual {
+      display: none;
+    }
+    /* The other campus's search, a tag standing over the right edge. */
+    & .c-side-fixed {
+      position: static;
+      padding: 0 16px 20px;
+      & li {
+        writing-mode: horizontal-tb;
+      }
+      & li a {
+        width: fit-content;
+        margin: 0 auto;
+        padding: 6px 14px;
+        border: 0;
+        border-radius: var(--sy-radius-sm);
+        background: var(--sy-tint-strong);
+        color: var(--var-color-brand);
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+    }
+
+    /* ---------- Schools and departments ----------
+     * A card for each school with its departments, in as many columns as fit. */
+    & .c-arrow-list-col.is-list-level1 {
+      display: block;
+      columns: 4 208px;
+      column-gap: 12px;
+      margin-top: 8px;
+      & > li {
+        display: inline-block;
+        box-sizing: border-box;
+        width: 100%;
+        break-inside: avoid;
+        margin-bottom: 12px;
+        padding: 4px;
+        border: 1px solid var(--sy-line);
+        border-radius: var(--sy-radius);
+        background: #fff;
+        vertical-align: top;
+      }
+      & li.is-list-item-level1 > :is(a, .c-arrow-list-col__text) {
+        margin: 0;
+        padding: 4px 8px;
+        border-radius: var(--sy-radius-sm);
+        background: none;
+        color: var(--var-color-brand);
+        font-size: 13.5px;
+      }
+      & .c-arrow-list-col__child {
+        margin: 0;
+        padding: 0;
+      }
+      & li:not(.is-list-item-level1) {
+        padding: 0;
+        font-size: 13px;
+        font-weight: 400;
+        & > :is(a, .c-arrow-list-col__text) {
+          display: block;
+          padding: 2px 8px;
+          border-radius: var(--sy-radius-sm);
+          color: var(--sy-ink);
+          font-size: 13px;
+          text-decoration: none;
+          &::before {
+            display: none;
+          }
+        }
+        & > .c-arrow-list-col__text {
+          color: var(--sy-muted);
+          font-size: 12px;
+        }
+      }
+      & .is-list-level3 > li > a {
+        padding-left: 18px;
+      }
+      & li a:hover {
+        background: var(--sy-tint);
+        color: var(--var-color-brand);
+        opacity: 1;
+      }
+    }
+    /* Past years. */
+    & .c-arrow-list-col:not(.is-list-level1, .c-arrow-list-col__child) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      & li {
+        padding: 0;
+      }
+      & li a {
+        padding: 4px 12px;
+        border-radius: var(--sy-radius-sm);
+        background: #fff;
+        box-shadow: inset 0 0 0 1px var(--sy-line);
+        text-decoration: none;
+        &::before {
+          display: none;
+        }
+      }
+    }
+
+    /* ---------- Sidebar ---------- */
+    & .c-menu-tab__nav {
+      gap: 0;
+      margin-bottom: 8px;
+      padding: 3px;
+      border-radius: var(--sy-radius);
+      background: var(--sy-tint-strong);
+    }
+    & .c-menu-tab__nav-item {
+      padding: 5px 8px;
+      border: 0 !important;
+      border-radius: var(--sy-radius-sm);
+      font-size: 12.5px;
+      &[aria-selected="true"] {
+        background: #fff;
+        color: var(--var-color-brand);
+        box-shadow: 0 1px 2px #0000001a;
+      }
+      &[aria-selected="false"] {
+        background: none;
+        color: var(--sy-muted);
+      }
+    }
+    & .c-menu-tab__nav-body-title {
+      padding: 4px 10px;
+      background: none;
+      color: var(--sy-muted);
+      font-size: 12px;
+    }
+    & .c-menu,
+    & .c-menu__arrow-list,
+    & .c-summary-group {
+      overflow: clip;
+      border: 1px solid var(--sy-line);
+      border-radius: var(--sy-radius);
+      background: #fff;
+    }
+    & .c-menu__list {
+      border: 0;
+      & > li:first-child > .c-menu__list-summary > .c-menu__list-link {
+        border-top: 0;
+      }
+    }
+
+    /* ---------- Tabs over a list ---------- */
+    & .c-tab__nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px;
+      border-bottom: 1px solid var(--sy-line);
+      zoom: 1;
+    }
+    & .c-tab__nav-item {
+      min-height: 0;
+      margin-bottom: -1px;
+      padding: 6px 12px;
+      border: 0;
+      border-bottom: 2px solid transparent !important;
+      background: none !important;
+      color: var(--sy-muted) !important;
+      font-size: 13px;
+      font-weight: 600;
+      &:hover {
+        color: var(--var-color-brand) !important;
+      }
+      &[aria-selected="true"] {
+        border-bottom-color: var(--var-color-brand) !important;
+        color: var(--var-color-brand) !important;
+      }
+    }
+    & .c-tab__body {
+      margin-top: 8px;
+    }
+
+    /* ---------- Tables ----------
+     * Hairlines between rows only; the head in the bar's tint. */
+    & .c-table {
+      border: 1px solid var(--sy-line);
+      border-radius: var(--sy-radius);
+      background: #fff;
+      & :is(th, td) {
+        padding: 6px 10px;
+        border: 0;
+        border-top: 1px solid var(--sy-line);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      & thead th {
+        border-top: 0;
+        background: var(--sy-tint-strong);
+        color: var(--sy-muted);
+        font-size: 12px;
+        font-weight: 600;
+        &:first-child {
+          border-top-left-radius: 7px;
+        }
+        &:last-child {
+          border-top-right-radius: 7px;
+        }
+      }
+      & tbody tr:last-child td {
+        &:first-child {
+          border-bottom-left-radius: 7px;
+        }
+        &:last-child {
+          border-bottom-right-radius: 7px;
+        }
+      }
+      & .c-p {
+        margin: 0;
+        font-size: 13px;
+      }
+    }
+    /* A list of courses: it was a box of 70% of the window that scrolled
+     * inside the page. Now the page scrolls and the head stays in view. */
+    & .is-table-wrap-fixed {
+      height: auto;
+      overflow: visible;
+      &::before,
+      &::after {
+        display: none;
+      }
+      & :is(th, td) {
+        min-width: 0;
+      }
+      & td:has(> a) {
+        min-width: 12em;
+      }
+      & td > a {
+        color: var(--sy-link);
+        font-weight: 600;
+        text-decoration: none;
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+      & td:is(:first-child, :nth-child(n + 5)) {
+        color: var(--sy-muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      /* The department: whole words, so a short name stays on one line. */
+      & td:nth-child(4) {
+        min-width: 6.5em;
+        color: var(--sy-muted);
+        word-break: keep-all;
+      }
+      & thead th {
+        white-space: nowrap;
+        & br {
+          display: none;
+        }
+      }
+      & tbody tr:hover td {
+        background: var(--sy-tint);
+      }
+    }
+    & .isct-filter {
+      margin: 8px 0;
+    }
+    & .c-item-amount__number {
+      color: var(--sy-muted);
+      font-size: 12.5px;
+    }
+
+    /* A list with no room for its six columns (a phone, or English beside the
+     * menu) was 960px wide and scrolled sideways. There a course is a block of
+     * lines: its name, then who, where and when; the date says what it is
+     * (syllabus.js copies the column's head). */
+    & .l-main {
+      container: sy-main / inline-size;
+    }
+    @container sy-main (width < 760px) {
+      & .is-table-wrap-fixed {
+        & thead {
+          display: none;
+        }
+        & :is(table, tbody) {
+          display: block;
+        }
+        & tbody tr {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 1px 12px;
+          padding: 8px 12px;
+          &:not(:first-child) {
+            border-top: 1px solid var(--sy-line);
+          }
+        }
+        & td {
+          width: auto;
+          min-width: 0 !important;
+          padding: 0;
+          border: 0;
+          background: none !important;
+          color: var(--sy-muted);
+          font-size: 12.5px;
+          &:empty {
+            display: none;
+          }
+          &:has(a) {
+            order: -1;
+            flex: 1 0 100%;
+            font-size: 14px;
+          }
+          &:last-child[data-isct-head]::before {
+            content: attr(data-isct-head) " ";
+          }
+        }
+      }
+    }
+
+    @container sy-main (width >= 760px) {
+      /* The field at the end of the tabs' row. */
+      & [data-tab]:has(> .isct-filter) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        & > .c-tab__body {
+          grid-column: 1 / -1;
+          min-width: 0;
+        }
+        & > .isct-filter {
+          flex-direction: row-reverse;
+          margin: 0;
+          padding: 0 0 4px 12px;
+          border-bottom: 1px solid var(--sy-line);
+          & input {
+            width: 200px;
+          }
+        }
+      }
+    }
+
+    /* ---------- A course ----------
+     * Its facts as one card in two columns; then the text, in lines short
+     * enough to read. */
+    & .c-dl-2col {
+      gap: 0 24px;
+      margin-top: 12px;
+      padding: 6px 14px;
+      border: 1px solid var(--sy-line);
+      border-radius: var(--sy-radius);
+      background: #fff;
+      & .c-dl-2col__item {
+        grid-template-columns: 108px minmax(0, 1fr);
+        gap: 8px;
+        align-items: baseline;
+        padding: 4px 0;
+        border: 0;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      & dt {
+        color: var(--sy-muted);
+        font-size: 12px;
+        font-weight: 500;
+        & br {
+          display: none;
+        }
+      }
+      & dd {
+        font-weight: 500;
+      }
+    }
+    & .is-stack-editor > :is(.c-p, .c-ul) {
+      max-width: 52em;
+      margin-top: 4px;
+      line-height: 1.75;
+    }
+    & .is-stack-editor > .c-h3 {
+      margin-top: 18px;
+    }
+    & .c-check-list {
+      flex-direction: row;
+      gap: 6px;
+      margin-top: 6px;
+      & li {
+        padding: 3px 10px;
+        border-radius: var(--sy-radius-sm);
+        background: none;
+        box-shadow: inset 0 0 0 1px var(--sy-line);
+        color: var(--sy-muted);
+        font-size: 12.5px;
+        &::before,
+        &::after {
+          display: none;
+        }
+        &.is-check-list-checked {
+          background: var(--sy-tint-strong);
+          box-shadow: none;
+          color: var(--var-color-brand);
+          font-weight: 600;
+          &::before {
+            all: unset;
+            content: "✓ ";
+          }
+        }
+      }
+    }
+
+    /* ---------- Search form ---------- */
+    & form:has(.c-form-fieldset) {
+      padding: 12px 14px;
+      border: 1px solid var(--sy-line);
+      border-radius: var(--sy-radius);
+      background: #fff;
+    }
+    & .c-form-control:not([type="checkbox"], [type="radio"], select) {
+      padding: 4px 8px;
+    }
+    & .c-button {
+      min-height: 32px;
+      padding: 5px 16px;
+      border-radius: var(--sy-radius-sm);
+      font-size: 13px;
+    }
+
+    /* ---------- Foot ---------- */
+    & .l-footer {
+      border-top: 1px solid var(--sy-line);
+      background: none;
+    }
+    & .l-footer__inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 16px;
+      max-width: none;
+      padding: 10px 16px;
+      & img {
+        display: block;
+        width: auto;
+        height: 20px;
+        /* White, drawn for the navy. */
+        filter: brightness(0) opacity(0.45);
+      }
+      & :is(.l-footer__list a, .l-footer__copy) {
+        color: var(--sy-muted);
+        font-size: 11.5px;
+      }
+      & .l-footer__list a::before {
+        display: none;
+      }
+    }
+    & .l-footer__secondary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+    }
+
+    & :focus-visible {
+      outline: 2px solid var(--sy-link);
+      outline-offset: 2px;
+    }
+
+    /* ---------- Wide: the site's own line, 768px ---------- */
+    @media (width > 768px) {
+      & .l-header {
+        position: sticky;
+        top: 0;
+        z-index: var(--var-zindex-floating);
+      }
+      & .l-header__primary {
+        flex-wrap: nowrap;
+      }
+      & .l-header__description {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-left: auto;
+      }
+      & .l-header__text {
+        order: -1;
+        white-space: nowrap;
+      }
+      & .l-header .c-search {
+        order: 0;
+        flex: 0 1 460px;
+        min-width: 160px;
+      }
+      & .c-location-band {
+        position: static;
+        border: 0;
+        background: none;
+      }
+      & .c-location__inner {
+        min-height: 0;
+      }
+      & .c-location__title {
+        padding: 12px 16px 0;
+      }
+      & .c-location-band + .is-drawer-bg + .l-container .l-main > :first-child {
+        margin-top: 10px;
+      }
+      & .is-container-inner-2column {
+        grid-template-columns: 220px minmax(0, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+      /* The menu stays beside a long list and scrolls on its own. */
+      & .is-container-inner-2column .l-sidebar {
+        position: sticky;
+        top: var(--sy-bar);
+        max-width: none;
+        max-height: calc(100vh - var(--sy-bar));
+        margin: 0;
+        padding: 10px 0 20px;
+        box-sizing: border-box;
+        overflow-y: auto;
+        scrollbar-width: none;
+      }
+      & .c-menu__list .c-menu__list-link {
+        padding: 5px 28px 5px 12px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      & .c-menu__list-child {
+        margin: 0;
+        transition: none;
+        & .c-menu__list-link {
+          padding: 3px 12px 3px 22px;
+          font-size: 12.5px;
+          font-weight: 400;
+          &::before {
+            display: none;
+          }
+          &[aria-current="true"] {
+            color: var(--var-color-brand);
+            font-weight: 600;
+          }
+        }
+        &[aria-hidden="false"] {
+          padding-bottom: 4px;
+        }
+      }
+      & .c-menu__arrow-list li a {
+        padding: 5px 12px;
+        font-size: 12.5px;
+      }
+      & .c-menu__arrow-list li::before {
+        display: none;
+      }
+      & .is-table-wrap-fixed thead th {
+        top: var(--sy-bar);
+      }
+      /* The second tier of the facts lines up with the first. */
+      & .c-dl-2col .c-dl-2col__item {
+        width: calc(50% - 12px);
+      }
+    }
+    /* The site's name is also the page's title on a narrow bar. */
+    @media (768px < width <= 980px) {
+      & .l-header__text {
+        display: none;
+      }
+    }
+
+    /* ---------- Phone ---------- */
+    @media (width <= 768px) {
+      & .l-header__sub-nav {
+        margin-bottom: 2px;
+      }
+      & .c-tab__nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      & .c-tab__nav-item {
+        flex: none;
+        margin: 0;
+      }
+      & .c-arrow-list-col.is-list-level1 {
+        columns: 2 150px;
+        column-gap: 8px;
+        & > li {
+          margin-bottom: 8px;
+        }
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      & * {
+        transition: none !important;
+      }
+    }
+  }
+}
+
+/* The site prints without its search and menu; the search now sits in the
+ * header, which does print. */
+@media print {
+  :root[data-isct-site="syllabus"] .l-header .c-search {
+    display: none;
+  }
+}

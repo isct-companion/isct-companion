@@ -1,0 +1,1250 @@
+/* Science Tokyo LMS (Moodle 4 + Edwiser RemUI).
+ * Scoped to the page Core marks as `data-isct-site="science-lms"`: the LMS
+ * tab also passes through the sign-in pages of other hosts. Built into
+ * Core (`school_browser::presets`) with lms.js.
+ *
+ * Written against the theme's inheritance tree, not its pages. Every page
+ * uses one layout (body#page-<type>, body.path-<area> for the whole area,
+ * such as path-mod for every activity) and one theme stylesheet, so a rule
+ * for a layer reaches every page that inherits it:
+ *
+ *   Master page    fixed top bar (nav.navbar.fixed-top), drawers (.drawer,
+ *                  .drawer-left course index, .drawer-right blocks), the
+ *                  page header (#page-header), content (#region-main),
+ *                  footer
+ *   Page frame     secondary navigation (.moremenu tabs), activity header
+ *                  (.path-mod .activity-header), tertiary navigation
+ *   Containers     blocks (.block .block-content-area), course sections
+ *                  (.course-section .section-item), activity rows
+ *                  (.activity-item), list groups
+ *   Components     tables (.generaltable, table.table; each outermost one
+ *                  in a sideways-scrolling box from lms.js, `.isct-scroll`),
+ *                  file lists (the YUI tree), buttons, form controls,
+ *                  dropdowns, forum posts, cards, alerts, badges, pagination
+ *   Widgets        the timetable block, the course index, the timeline
+ *
+ * Measured over the 29 page types reachable from the dashboard (dashboard,
+ * course, section, forum, assignment, quiz and review, grades, calendar,
+ * profile, preferences …). No rule names a course or a page.
+ *
+ * The site keeps its own layout and behaviour; what changes is the visual
+ * language, taken from the app's design tokens (design/tokens): flat
+ * surfaces with a hairline, radii 6 (controls, chips) / 8 (cards, rows,
+ * panels), three button kinds (filled primary, tinted
+ * secondary, text), a tinted background for hover and for the selected
+ * item, no movement on hover. The site's own blue stays its accent. No text
+ * or control may disappear. `!important` only where the page writes inline
+ * styles (the timetable block, the accessibility widget's font sizes). */
+
+:root[data-isct-site="science-lms"] {
+  --isct-brand: #1c3177;
+  --isct-ink: #1d2433;
+  --isct-muted: #5a6578;
+  --isct-bg: #f3f5fa;
+  --isct-surface: #fff;
+  --isct-tint: color-mix(in oklab, var(--isct-brand) 7%, #fff);
+  --isct-line: color-mix(in oklab, var(--isct-brand) 12%, #e6e9f0);
+  /* The theme's own primary (buttons, links, the current section) is a
+   * brighter blue than the bar; both stay as the site has them. */
+  --isct-accent: #0051f9;
+  --isct-accent-deep: #0041c7;
+  --isct-accent-soft: color-mix(in oklab, var(--isct-accent) 9%, #fff);
+  --isct-soft: var(--isct-accent-soft);
+  --isct-surface-2: #f7f8fa;
+  --isct-radius: 8px;
+  --isct-radius-sm: 6px;
+  --isct-radius-chip: 6px;
+  --isct-shadow: 0 1px 2px #0000000a;
+  --isct-shadow-hover: 0 8px 24px #0000001a;
+  --isct-gap: 12px;
+  /* The theme's own bar height, 80px, which its drawers and dialogs follow. */
+  --navbar-height: 56px;
+  /* The left drawers (course index, site menu); the theme's are 372px. */
+  --isct-drawer: 256px;
+  --isct-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --ui-accent: var(--isct-accent);
+  --ui-ink: var(--isct-ink);
+  --ui-muted: var(--isct-muted);
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+
+  & body {
+    background: var(--isct-bg);
+    color: var(--isct-ink);
+    font-family: "Noto Sans", "Noto Sans JP", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "palt" 1;
+  }
+  & #page.drawers {
+    background: var(--isct-bg);
+  }
+
+  /* ---------- Master page · type ---------- */
+  & :is(h1, h2, h3, h4, .h1, .h2, .h3) {
+    color: var(--isct-ink);
+    letter-spacing: 0.01em;
+    text-wrap: balance;
+  }
+  & #page-header :is(h1, h2) {
+    margin-block: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+  & :is(#region-main, .block) {
+    font-size: 0.875rem;
+  }
+  & :is(p, .summarytext, .activity-description, .no-overflow) {
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+  & a {
+    text-underline-offset: 0.2em;
+    transition: color 0.15s var(--isct-ease);
+  }
+
+  /* ---------- Master page · top bar: the site's colour, one light shadow ----------
+   * The theme paints the blue on the logo and the right-hand group and
+   * leaves the bar itself white; the bar takes the colour so the room left
+   * of the logo (where the menu button now sits) is blue too. */
+  & nav.navbar.fixed-top {
+    background: var(--isct-brand) !important;
+    box-shadow: none;
+    height: var(--navbar-height);
+    & .navbar-brand {
+      height: var(--navbar-height);
+      & :is(.navbar-brand-logo, .logo) {
+        height: 32px;
+      }
+    }
+    & .sub-nav {
+      padding: 10px 16px !important;
+    }
+    /* Its icons are letters of a font: one size for all of them, centred in
+     * their buttons, so they grow together with the text and stay in the bar. */
+    & .edw-icon {
+      width: 1em;
+      height: 1em;
+      margin: 0;
+      font-size: 20px;
+      line-height: 1;
+    }
+    & :is(.navbar-toggler, .btn-open, .popover-region-toggle) {
+      display: grid !important;
+      place-items: center;
+      min-width: 36px;
+      min-height: 0;
+      height: 36px !important;
+      padding: 0 !important;
+      border-radius: var(--isct-radius-sm) !important;
+    }
+    /* The bar's right side: search, notices and account on one 36px row,
+     * closer together the narrower the window. */
+    & #usernavigation {
+      height: 36px;
+      gap: clamp(2px, 1vw, 12px) !important;
+      /* Clear of the count on the bell; no rule after the last item. */
+      & .usermenu-wrapper {
+        margin-left: 8px;
+        & > .divider:last-child {
+          display: none;
+        }
+      }
+      & > * {
+        height: 36px;
+      }
+      & .simplesearchform .input-group {
+        padding: 6px 10px;
+        border-radius: var(--isct-radius-sm);
+      }
+      & .userpicture {
+        width: 32px;
+        height: 32px;
+      }
+    }
+    & .simplesearchform :is(.collapse.show, .collapsing) {
+      height: var(--navbar-height);
+    }
+  }
+  & :is(#page, #page.drawers) {
+    margin-top: var(--navbar-height);
+  }
+  /* The theme sizes these from its 80px bar. */
+  & .drawerheader {
+    height: 48px;
+  }
+  & .drawercontent {
+    height: calc(100% - 48px);
+  }
+  & [data-region="right-hand-drawer"].drawer,
+  & [data-region="drawer"] {
+    top: var(--navbar-height) !important;
+    height: calc(100% - var(--navbar-height)) !important;
+  }
+  & .secondary-navigation .moremenu,
+  & .secondary-navigation .moremenu .nav-link {
+    height: 42px;
+  }
+  & nav.navbar .primary-navigation {
+    & :is(.navigation, .nav-link, .dropdown-toggle) {
+      height: 36px !important;
+    }
+    & .catselector-menu.nav-link {
+      border-radius: var(--isct-radius-sm) !important;
+    }
+    /* The open page's underline sits on the bar's lower edge. */
+    & .nav-link.active::before {
+      top: auto;
+      bottom: -10px;
+    }
+  }
+  & nav.navbar .primary-navigation .nav-link {
+    border-radius: var(--isct-radius-sm);
+    transition: background-color 0.2s var(--isct-ease);
+    &:hover {
+      background: rgb(255 255 255 / 0.1);
+    }
+  }
+
+  /* ---------- Containers · blocks and course sections ----------
+   * A block's title sits on the page background; its body is the card. */
+  & :is(.block .block-content-area, .section-item) {
+    border: 1px solid var(--isct-line) !important;
+    border-radius: var(--isct-radius) !important;
+    box-shadow: var(--isct-shadow);
+    background: var(--isct-surface);
+  }
+  & li.course-section {
+    margin-top: var(--isct-gap);
+  }
+  & .section-item {
+    padding: 12px 14px;
+  }
+  & .course-section-header .sectionname {
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  & .course-section .summarytext {
+    color: var(--isct-muted);
+    margin-block: 0.25rem 0.5rem;
+  }
+
+  /* Activity rows: hairline rows; hover tints, nothing moves. The whole
+   * row stays one link. */
+  & body:not(.editing) .activity-item {
+    border: 1px solid var(--isct-line) !important;
+    border-radius: var(--isct-radius) !important;
+    padding: 7px 10px !important;
+    background: var(--isct-surface);
+    transition: background-color 0.15s var(--isct-ease);
+    &:hover {
+      background: color-mix(in oklab, var(--isct-brand) 3%, #fff);
+    }
+  }
+  & .activity-list > li + li,
+  & ul.section > li + li {
+    margin-top: 6px;
+  }
+  & .activity-item .activityiconcontainer {
+    width: 32px;
+    height: 32px;
+    padding: 6px;
+    border-radius: var(--isct-radius-sm);
+    background: var(--isct-tint);
+    & img {
+      max-width: 20px;
+      max-height: 20px;
+    }
+  }
+  & .activity-item .activityname,
+  & .activity-item .activityname a {
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  /* States the theme marks with a grey fill (hidden from students): the
+   * app's secondary surface, so they still read apart from visible ones. */
+  & body:not(.editing) :is(.activity-item.hiddenactivity, .course-section.hidden .section-item) {
+    background: var(--isct-surface-2) !important;
+  }
+  & .activity-altcontent {
+    border-top: 1px dashed var(--isct-line);
+    color: var(--isct-muted);
+  }
+  & :is(.resourcelinkdetails, .activity-dates, .activity-information) {
+    font-size: 0.8125rem;
+    color: var(--isct-muted);
+  }
+
+  /* ---------- Components · tables (submission status, forum lists, grades) ----------
+   * Rules reach only the table's own rows (`> * > tr`): cells may hold other
+   * tables, such as the file tree of a submission. */
+  & :is(.generaltable, table.table) {
+    border: 1px solid var(--isct-line) !important;
+    border-collapse: separate !important;
+    border-spacing: 0;
+    border-radius: 8px;
+    background: var(--isct-surface);
+    /* Corners rounded per cell: overflow on the table could clip content. */
+    & > :first-child > tr:first-child > :first-child {
+      border-top-left-radius: 7px;
+    }
+    & > :first-child > tr:first-child > :last-child {
+      border-top-right-radius: 7px;
+    }
+    & > * > tr > :is(th, td) {
+      border: 0 !important;
+      border-bottom: 1px solid var(--isct-line) !important;
+      padding: 6px 10px;
+      vertical-align: middle;
+    }
+    & > :last-child > tr:last-child > :is(th, td) {
+      border-bottom: 0 !important;
+    }
+    & > thead > tr > th {
+      background: var(--isct-tint);
+      color: var(--isct-ink);
+      font-weight: 700;
+      font-size: 0.8125rem;
+      white-space: nowrap;
+    }
+    & > tbody > tr {
+      transition: background-color 0.15s var(--isct-ease);
+      &:hover {
+        background: color-mix(in oklab, var(--isct-brand) 4%, #fff);
+      }
+    }
+    /* Row labels of a key-value table (submission status). */
+    & > tbody > tr > th {
+      width: 28%;
+      color: var(--isct-muted);
+      font-weight: 600;
+    }
+    /* Names the theme cut with an ellipsis are shown whole. */
+    & .text-truncate {
+      white-space: normal !important;
+      overflow: visible !important;
+      text-overflow: clip !important;
+    }
+  }
+  /* File lists (an assignment's attachments, a submission's files) as file
+   * rows: a type-coloured icon square, the name, its date under it, a
+   * download mark; one file per row, in the site's own order and flow. The YUI tree's fixed 300px column
+   * put the date above the name, and its dotted connectors were drawing
+   * only. The link stays the name; the whole tile highlights on hover. */
+  /* The box lms.js puts around an outermost table: it scrolls sideways
+   * when the table is wider than the column. */
+  & #region-main .isct-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  & .ygtvtable {
+    width: 100%;
+  }
+  & .ygtvcell:is(.ygtvtn, .ygtvtm, .ygtvtp, .ygtvln, .ygtvlm, .ygtvlp, .ygtvdepthcell, .ygtvblankdepthcell) {
+    display: none;
+  }
+  & .ygtvcell {
+    white-space: normal !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+  & .ygtvchildren:has(> .ygtvitem .fileuploadsubmission) {
+    display: grid;
+    gap: 8px;
+    max-width: 560px;
+    margin: 8px 0;
+  }
+  & .ygtvcontent > div:has(> .fileuploadsubmission) {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) 20px;
+    grid-template-rows: auto auto;
+    column-gap: 10px;
+    align-items: center;
+    padding: 6px 10px;
+    border: 1px solid var(--isct-line);
+    border-radius: var(--isct-radius);
+    background: var(--isct-surface);
+    transition: background-color 0.15s var(--isct-ease);
+    &:hover {
+      background: color-mix(in oklab, var(--isct-brand) 3%, #fff);
+    }
+    /* A download mark at the end. */
+    &::after {
+      content: "";
+      grid-column: 3;
+      grid-row: 1 / span 2;
+      width: 18px;
+      height: 18px;
+      background: var(--isct-muted);
+      opacity: 0.55;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11m0 0l-4-4m4 4l4-4M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+  }
+  & .fileuploadsubmission {
+    display: contents !important;
+    & img {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      box-sizing: border-box;
+      width: 34px !important;
+      height: 34px !important;
+      max-width: none !important;
+      max-height: none !important;
+      margin: 0 !important;
+      padding: 8px;
+      border-radius: var(--isct-radius-sm);
+      background: color-mix(in oklab, #5c7d93 14%, #fff);
+    }
+    & img[src*="/f/pdf"] {
+      background: color-mix(in oklab, #d64545 14%, #fff);
+    }
+    & img:is([src*="/f/document"], [src*="/f/writer"]) {
+      background: color-mix(in oklab, #2f6fdb 14%, #fff);
+    }
+    & img:is([src*="/f/spreadsheet"], [src*="/f/calc"]) {
+      background: color-mix(in oklab, #1f9254 14%, #fff);
+    }
+    & img:is([src*="/f/archive"], [src*="/f/powerpoint"], [src*="/f/impress"]) {
+      background: color-mix(in oklab, #d9822b 14%, #fff);
+    }
+    & a {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: end;
+      font-weight: 600;
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+  }
+  & .fileuploadsubmissiontime {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    float: none !important;
+    width: auto !important;
+    min-width: 0 !important;
+    margin: 2px 0 0 !important;
+    padding: 0 !important;
+    white-space: normal !important;
+    color: var(--isct-muted);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Status colours carry meaning (submitted, overdue): kept, softened. */
+  & :is(.submissionstatussubmitted, .earlysubmission, .submissiongraded) {
+    background: color-mix(in oklab, #16a34a 12%, #fff) !important;
+    color: #14532d;
+  }
+  & :is(.overdue, .submissionstatusnew, .latesubmission) {
+    background: color-mix(in oklab, #dc2626 10%, #fff) !important;
+    color: #7f1d1d;
+  }
+
+  /* ---------- Components · controls, activity header, shared components ----------
+   * The theme's buttons (Bootstrap): .btn-primary is a #0051f9 fill,
+   * .btn-secondary/.btn-outline-primary a #0051f9 outline, .btn-outline-
+   * secondary a grey outline. In the app's kinds: primary stays the fill,
+   * the outlined ones become tinted (accent / neutral), .btn-link is text.
+   * Hover deepens; nothing moves. */
+  & .btn {
+    border-radius: var(--isct-radius-sm);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    box-shadow: none !important;
+    transition: background-color 0.15s var(--isct-ease), color 0.15s var(--isct-ease);
+  }
+  & #region-main .btn:is(.btn-primary, .btn-secondary, .btn-outline-primary, .btn-outline-secondary):not(.btn-icon) {
+    padding: 5px 12px;
+  }
+  & .btn-primary {
+    background: var(--isct-accent) !important;
+    border-color: var(--isct-accent) !important;
+    color: #fff !important;
+    &:hover {
+      background: var(--isct-accent-deep) !important;
+      border-color: var(--isct-accent-deep) !important;
+    }
+  }
+  & :is(.btn-secondary, .btn-outline-primary) {
+    background: var(--isct-accent-soft) !important;
+    border-color: transparent !important;
+    color: var(--isct-accent) !important;
+    &:hover {
+      background: color-mix(in oklab, var(--isct-accent) 15%, #fff) !important;
+    }
+  }
+  & .btn-outline-secondary {
+    background: var(--isct-surface-2) !important;
+    border-color: transparent !important;
+    color: var(--isct-ink) !important;
+    &:hover {
+      background: color-mix(in oklab, var(--isct-ink) 8%, #fff) !important;
+    }
+  }
+  & .btn-link {
+    &:hover {
+      background: var(--isct-accent-soft);
+      text-decoration: none;
+    }
+  }
+  /* The activity header (dates of an assignment or quiz): a grey box in
+   * the theme (.path-mod .activity-header), a card here. */
+  & .path-mod .activity-header:not(:empty) {
+    background: var(--isct-surface) !important;
+    border: 1px solid var(--isct-line);
+    border-radius: var(--isct-radius) !important;
+    padding: 8px 12px;
+  }
+  & .path-mod .activity-information .activity-dates {
+    border-bottom-color: var(--isct-line) !important;
+  }
+  /* The theme's list rows: the active one keeps the app's selected style. */
+  & .list-group-item.active {
+    background: var(--isct-accent-soft) !important;
+    border-color: transparent !important;
+    color: var(--isct-accent) !important;
+  }
+  & :focus-visible {
+    outline: 2px solid var(--isct-accent);
+    outline-offset: 2px;
+  }
+  & .dropdown-menu {
+    border: 1px solid var(--isct-line);
+    border-radius: 8px;
+    box-shadow: var(--isct-shadow-hover);
+    overflow: hidden;
+  }
+
+  /* The theme's other shared components, wherever a page uses them:
+   * forum posts (discussions, a user's posts), Bootstrap cards, alerts,
+   * badges and pagination. Their colours and contents stay; the square
+   * corners and grey frames take the app's shape. */
+  & .forumpost {
+    border: 1px solid var(--isct-line) !important;
+    border-radius: var(--isct-radius) !important;
+    background: var(--isct-surface);
+  }
+  & #region-main .card:not(.block, .block *) {
+    border-color: var(--isct-line);
+    border-radius: var(--isct-radius);
+  }
+  & .alert {
+    border-radius: var(--isct-radius);
+  }
+  & .badge {
+    border-radius: var(--isct-radius-chip);
+  }
+  & .pagination {
+    gap: 4px;
+    & .page-link {
+      border-radius: var(--isct-radius-sm) !important;
+    }
+  }
+
+  /* ---------- Widgets · timetable block (inline-styled table) ----------
+   * Drawn like the app's timetable: rows of one fixed height, each class a
+   * tinted block filling its cell, the course's colour picked from the
+   * app's eight-colour palette by the last digit of its course id (so a
+   * course keeps its colour), quiet headers. A name too long for the
+   * height grows its row; nothing is cut. */
+  & .block_tttimetable {
+    container: timetable / inline-size;
+    --tt-row: 3.1rem;
+
+    & .coursecontentcollapse > br {
+      display: none;
+    }
+    & .coursecontentcollapse > h5 {
+      margin-top: 10px;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+    & form.simplesearchform {
+      gap: 8px 12px;
+      align-items: center;
+      color: var(--isct-muted);
+    }
+    & div:has(> table) {
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: thin;
+    }
+    & table {
+      width: 100% !important;
+      min-width: 560px;
+      margin: 6px 0 !important;
+      border: 0 !important;
+      border-collapse: separate !important;
+      border-spacing: 3px;
+      table-layout: fixed !important;
+    }
+    & :is(th, td) {
+      border: 0 !important;
+      font-size: 13px !important;
+    }
+    & th {
+      background: transparent !important;
+      color: var(--isct-muted) !important;
+      font-weight: 600;
+      padding: 4px 2px 6px;
+    }
+    & th span {
+      font-size: 12px !important;
+    }
+    /* Today's day (marked by lms.js): the filled pill of the app's
+     * timetable head. The column itself stays plain. */
+    & th[data-isct-today] span {
+      display: inline-block;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--isct-accent);
+      color: #fff !important;
+    }
+    & tbody th {
+      background: var(--isct-surface) !important;
+      color: color-mix(in oklab, var(--isct-ink) 70%, #fff) !important;
+      font-size: 15px !important;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    & thead th:first-child,
+    & tbody th {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      width: 2.6em !important;
+      white-space: nowrap;
+    }
+    & td {
+      height: var(--tt-row);
+      background: color-mix(in oklab, var(--isct-brand) 3%, #f6f7fa);
+      border-radius: 6px;
+      vertical-align: top !important;
+      padding: 0 !important;
+      --c: #355ba7;
+      &:has(a[href$="1"], a[href$="9"]) { --c: #355ba7; }
+      &:has(a[href$="2"]) { --c: #4f8a8b; }
+      &:has(a[href$="3"]) { --c: #668879; }
+      &:has(a[href$="4"]) { --c: #7b8f3a; }
+      &:has(a[href$="5"]) { --c: #b0713f; }
+      &:has(a[href$="6"]) { --c: #a34e5d; }
+      &:has(a[href$="7"]) { --c: #806a9d; }
+      &:has(a[href$="8"], a[href$="0"]) { --c: #5c7d93; }
+    }
+    /* The cell's inner wrappers stretch so the block fills the cell. */
+    & td > div {
+      height: 100% !important;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    & td > div[style*="3.5em"] {
+      height: 100% !important;
+    }
+    & td div[style*="EDF7FF"] {
+      flex: 1 1 auto;
+      min-height: 100%;
+      box-sizing: border-box;
+      background: color-mix(in srgb, var(--c) 22%, #fff) !important;
+      border: 0 !important;
+      border-radius: 6px;
+      text-align: left !important;
+      padding: 4px 7px;
+      transition: filter 0.15s var(--isct-ease);
+      &:hover {
+        filter: brightness(0.96);
+      }
+    }
+    /* Two classes in one period share the cell. */
+    & td > div:has(> div[style*="EDF7FF"] + div + div[style*="EDF7FF"]) div[style*="EDF7FF"] {
+      min-height: 0;
+    }
+    & td a[style] {
+      display: block !important;
+      height: auto !important;
+      overflow: visible !important;
+      -webkit-line-clamp: unset !important;
+      /* Its inline 26px opened the lines of the 12px name inside it. */
+      font-size: inherit !important;
+      line-height: 1.35;
+      text-decoration: none;
+    }
+    & td a :is(font, span) {
+      color: color-mix(in srgb, var(--c) 40%, #1d2433) !important;
+      font-size: 12.5px !important;
+      font-weight: 600;
+      word-break: auto-phrase;
+    }
+    & td > div > div[style*="0.2em"] {
+      display: none;
+    }
+  }
+  /* A phone: the whole week in view, as the theme has it, so today is never
+   * off the edge. The columns are narrow; a name breaks where it has to. */
+  @container timetable (width < 600px) {
+    & .block_tttimetable {
+      & table {
+        min-width: 0;
+        border-spacing: 2px;
+      }
+      & :is(thead th:first-child, tbody th) {
+        width: 2em !important;
+      }
+      & th[data-isct-today] span {
+        padding-inline: 6px;
+      }
+      & td div[style*="EDF7FF"] {
+        padding: 3px;
+      }
+      & :is(td, td a font, td a span) {
+        font-size: 11px !important;
+        overflow-wrap: anywhere;
+      }
+    }
+  }
+
+  /* ---------- Widgets · course index drawer ----------
+   * Written against the theme's classes: .courseindex-section (a 3px left
+   * rule, blue on .current, the section the course marks as now),
+   * .courseindex-item (a hairline box; .pageitem is the page open now).
+   * These states stay, in the app's selected style: accent tint and accent
+   * text; the current section keeps a short accent bar at its title. */
+  & #theme_remui-drawers-courseindex .drawercontent {
+    padding: 0 8px 16px !important;
+  }
+  & #courseindex {
+    padding: 0;
+    & > div:has(> .course-heading) {
+      margin-bottom: 2px !important;
+      padding-inline: 10px;
+    }
+    & .course-heading {
+      color: var(--isct-muted);
+      font-size: 0.75rem !important;
+    }
+  }
+  & .courseindex {
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    /* A long name goes on to a second line, where it was cut off. */
+    & .courseindex-link {
+      overflow: visible;
+      white-space: normal !important;
+      overflow-wrap: anywhere;
+    }
+    /* The room for a completion mark, only where there is one. */
+    & .completioninfo:not(:has(*)) ~ .courseindex-name,
+    & .edw-section-content-wrapper:not(:has(.completioninfo *)) .courseindex-name {
+      margin-left: 0 !important;
+    }
+    & .courseindex-section-title .edw-icon {
+      width: 18px !important;
+      height: 18px !important;
+      font-size: 18px !important;
+    }
+  }
+  & .courseindex .courseindex-section {
+    border: 0 !important;
+    margin-bottom: 4px !important;
+    background: transparent !important;
+    & .courseindex-section-title {
+      position: relative;
+      background: transparent !important;
+      border: 0 !important;
+      border-radius: var(--isct-radius-sm);
+      padding: 5px 10px !important;
+      transition: background-color 0.15s var(--isct-ease);
+      &:hover {
+        background: var(--isct-surface-2) !important;
+      }
+      & .courseindex-link {
+        font-weight: 700;
+        color: var(--isct-ink) !important;
+      }
+    }
+    & .courseindex-sectioncontent {
+      margin: 1px 0 4px 14px;
+      padding: 0 0 0 6px !important;
+      border-left: 1px solid var(--isct-line);
+    }
+  }
+  & .courseindex .courseindex-section.current > .courseindex-section-title::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--isct-accent);
+  }
+  & .courseindex .courseindex-item:not(.courseindex-section-title) {
+    border: 0 !important;
+    border-radius: var(--isct-radius-sm);
+    padding: 4px 8px !important;
+    transition: background-color 0.15s var(--isct-ease);
+    &:hover {
+      background: var(--isct-surface-2);
+    }
+  }
+  /* .pageitem is the page open now (the theme bolds it, and fills a
+   * section title in half-opaque navy); .active the item a click selected. */
+  & .courseindex :is(.courseindex-item.active, .courseindex-item.pageitem, .courseindex-section-title.pageitem) {
+    background: var(--isct-accent-soft) !important;
+    & :is(a, .courseindex-link) {
+      color: var(--isct-accent) !important;
+      font-weight: 700;
+    }
+  }
+  /* A section with no activities shows its title only: the empty body was
+   * a blank white box. */
+  & .courseindex-item-content:not(:has(li)) {
+    display: none !important;
+  }
+
+  /* ---------- Master page · top bar and drawers ----------
+   * Drawers open under the top bar, not over it, so the bar and its
+   * buttons stay in reach. The site-menu button moves to the far left of
+   * the bar, ahead of the logo, where a menu button is expected. */
+  /* Order: bar (1046) over drawer (1045) over the drawer's backdrop
+   * (1044); real dialogs (1050) still cover the bar. */
+  & nav.navbar.fixed-top {
+    z-index: 1046 !important;
+  }
+  & .drawer {
+    top: var(--navbar-height) !important;
+    height: calc(100vh - var(--navbar-height)) !important;
+  }
+  /* A left drawer is as wide as a list of names needs, so a narrow pane keeps
+   * the page in sight beside it. A wide window makes room for an open one
+   * instead of covering the page: the same width again. */
+  & .drawer.drawer-left {
+    width: min(var(--isct-drawer), 80vw) !important;
+    max-width: none !important;
+    & .drawerheader {
+      padding: 8px 10px !important;
+      & .drawertoggle .edw-icon {
+        width: 18px;
+        height: 18px;
+        font-size: 18px;
+      }
+    }
+    /* The logo, on a navy block of its own: the bar above is the site's, and
+     * ダッシュボード in the list is where it led. */
+    & .drawerheader .navbar-brand {
+      display: none !important;
+    }
+    & .drawercontent .list-group {
+      padding-inline: 8px;
+      & .list-group-item {
+        padding: 6px 10px;
+        border-radius: var(--isct-radius-sm);
+        color: var(--isct-ink);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        line-height: 1.5;
+        & .edw-icon {
+          width: 18px;
+          height: 18px;
+          font-size: 18px;
+        }
+        & .list-group-item {
+          font-weight: 400;
+        }
+      }
+      & a.list-group-item:hover {
+        background: var(--isct-surface-2);
+      }
+    }
+  }
+  /* The site's links belong in the bar, and the theme folded them into a
+   * drawer below 1024px though they fit from 490px, with the search as its
+   * button and closer gaps. The menu button is then the course's alone, and
+   * goes on a page without a course. Narrower still, on a course's pages, the
+   * links head the course's drawer (lms.js), so there is one menu either way;
+   * the second button, at the page's edge, goes. */
+  @media (490px <= width < 1024px) {
+    &:not([data-isct-course]) nav.navbar.fixed-top {
+      padding-left: 12px !important;
+      & .navbar-toggler-wrapper {
+        display: none;
+      }
+    }
+    & nav.navbar.fixed-top {
+      & .sub-nav {
+        padding-inline: 8px !important;
+      }
+      & .primary-navigation {
+        display: flex !important;
+        & .more-nav {
+          flex-wrap: nowrap;
+          gap: 2px;
+        }
+        & .nav-link {
+          padding-inline: 8px !important;
+          font-size: 13px;
+          white-space: nowrap;
+        }
+      }
+    }
+    & .isct-site-nav {
+      display: none;
+    }
+  }
+  @media (490px <= width < 760px) {
+    & nav.navbar #usernavigation {
+      gap: 10px !important;
+      & .simplesearchform.d-sm-block {
+        display: none !important;
+      }
+      & .d-sm-none {
+        display: block !important;
+      }
+      & .usermenu-wrapper {
+        gap: 8px !important;
+        & > .divider {
+          display: none;
+        }
+      }
+      /* Closed, the notices' panel still widened the page. */
+      & .popover-region.collapsed .popover-region-container {
+        display: none;
+      }
+    }
+  }
+  & .drawercontent > .isct-site-nav {
+    margin-bottom: 10px;
+    padding: 0 0 8px !important;
+    border-bottom: 1px solid var(--isct-line);
+    border-radius: 0;
+  }
+  @media (width >= 1024px) {
+    & .isct-site-nav {
+      display: none;
+    }
+  }
+  @media (width < 1024px) {
+    &[data-isct-course] .drawer-toggler.drawer-left-toggle {
+      display: none !important;
+    }
+  }
+  @media (width >= 1024px) {
+    & #page.drawers.show-drawer-left,
+    & .show-drawer-left + #page-footer,
+    & .show-drawer-left .stickyfooter .sticky-footer-content-wrapper {
+      margin-left: var(--isct-drawer);
+    }
+  }
+  /* Year / Q as a table (lms.js): a year's row, its quarters in columns. */
+  & .category-wrapper[hidden] {
+    display: none !important;
+  }
+  & .catselector-menu + .dropdown-menu:has(.isct-terms) {
+    width: max-content !important;
+    min-width: 0 !important;
+    padding: 6px !important;
+    border: 1px solid var(--isct-line);
+    border-radius: var(--isct-radius);
+    box-shadow: var(--isct-shadow-hover);
+  }
+  & .isct-terms {
+    display: grid;
+    grid-template-columns: minmax(48px, 1fr) repeat(var(--terms), auto);
+    gap: 2px;
+    align-items: center;
+    & > a {
+      padding: 4px 8px;
+      border-radius: var(--isct-radius-sm);
+      color: var(--isct-ink);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      line-height: 1.5;
+      text-align: center;
+      text-decoration: none;
+      font-variant-numeric: tabular-nums;
+      &:hover {
+        background: var(--isct-surface-2);
+        color: var(--isct-accent);
+      }
+      &[aria-current="page"] {
+        background: var(--isct-accent-soft);
+        color: var(--isct-accent);
+        font-weight: 700;
+      }
+    }
+    & > .isct-term-year {
+      grid-column: 1;
+      font-weight: 700;
+      text-align: start;
+    }
+    & > .isct-term-all {
+      grid-column: 1 / -1;
+      color: var(--isct-muted);
+      text-align: start;
+    }
+    /* A category the school hid, which the theme fades. */
+    & > .catvisibility-0 {
+      opacity: 0.6;
+    }
+  }
+  & .drawer [data-isct-open] {
+    pointer-events: none;
+    & :is(.expanded-icon, .collapsed-icon) {
+      display: none !important;
+    }
+    & + .collapse {
+      display: block !important;
+      height: auto !important;
+      padding: 0 2px 6px !important;
+      overflow: visible;
+    }
+  }
+  & nav.navbar .navbar-toggler-wrapper {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    translate: 0 -50%;
+    z-index: 1;
+  }
+  & nav.navbar .navbar-toggler {
+    width: 36px;
+    height: 36px !important;
+    border-radius: 8px;
+    transition: background-color 0.15s var(--isct-ease);
+    &:hover {
+      background: rgb(255 255 255 / 0.12);
+    }
+  }
+  @media (width < 992px) {
+    & nav.navbar.fixed-top {
+      padding-left: 60px !important;
+    }
+  }
+  /* The course-index and block-drawer toggles keep their place at the
+   * page's edges and their icon (their label stays the tooltip and the
+   * screen-reader text). They take the app's icon-button shape instead of
+   * a half tab stuck to the edge: a 36px square on the surface, a hairline
+   * and the light shadow, so it reads on the grey page; hover tints. */
+  & .drawer-toggler .btn {
+    width: 32px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    display: grid !important;
+    place-items: center;
+    border: 1px solid var(--isct-line) !important;
+    border-radius: var(--isct-radius-sm) !important;
+    background: var(--isct-surface) !important;
+    color: var(--isct-brand) !important;
+    box-shadow: var(--isct-shadow) !important;
+    &:hover {
+      background: var(--isct-soft) !important;
+    }
+    /* The theme colours the icon glyph white for its blue tab. */
+    & :is(.icon, .edw-icon) {
+      margin: 0 !important;
+      color: var(--isct-brand) !important;
+      font-size: 18px !important;
+    }
+  }
+  & .drawer-toggler.drawer-left-toggle {
+    left: 6px !important;
+  }
+  & .drawer-toggler.drawer-right-toggle {
+    right: 6px !important;
+  }
+
+  /* ---------- Widgets · timeline block ---------- */
+  & .block_timeline {
+    & [data-region="event-list-content"] .list-group-item {
+      border: 0;
+      border-radius: 8px;
+      margin-block: 2px;
+      transition: background-color 0.2s var(--isct-ease);
+      &:hover {
+        background: var(--isct-tint);
+      }
+    }
+    & h5 {
+      font-weight: 700;
+    }
+  }
+
+  /* ---------- Master page · the room around the content ---------- */
+  & .main-inner {
+    margin-block: 14px !important;
+  }
+  & .block .block-content-area {
+    padding: 12px 14px !important;
+  }
+  & #page-header {
+    margin-bottom: 10px !important;
+    padding-block: 0 !important;
+  }
+
+  /* An activity's own panel (a submission, a quiz): the theme floats it on a
+   * wide shadow with 32px inside, and its status table in a second frame with
+   * a shadow of its own. One card with a hairline; the table is its rows. */
+  &:has(body.path-mod) #region-main > [role="main"]:not(:empty) {
+    padding: 14px 16px !important;
+    border: 1px solid var(--isct-line);
+    border-radius: var(--isct-radius);
+    box-shadow: none !important;
+    & > .container-fluid {
+      margin-bottom: 12px !important;
+      padding-inline: 0;
+      & > .row {
+        margin: 0;
+      }
+    }
+  }
+  & .generaltable {
+    box-shadow: none !important;
+    /* A table's name for screen readers still took an empty line above it. */
+    & > caption.accesshide {
+      position: absolute !important;
+    }
+  }
+  & .submissionstatustable {
+    margin-bottom: 0 !important;
+    & .submissionsummarytable {
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+    & .generaltable {
+      margin: 0 !important;
+      border: 0 !important;
+    }
+  }
+  & .activity-header :is(.activity-dates, .activity-description) {
+    padding-block: 6px !important;
+    & > .box {
+      padding-block: 0 !important;
+    }
+  }
+
+  /* ---------- Master page · footer ----------
+   * A navy block as tall as the window beside the workspace: the links one
+   * under another, then four empty columns, each with its rule. The links
+   * become one wrapping line on the page; parts with nothing in them are
+   * marked by lms.js. On a wide window the theme moves the links into the
+   * help button's popover, which keeps its own look. */
+  & #page-footer {
+    padding: 0;
+    border-top: 1px solid var(--isct-line);
+    background: none !important;
+    color: var(--isct-muted);
+    & .footer-container {
+      max-width: none;
+      margin: 0 !important;
+      padding: 10px 72px 14px 16px !important;
+      color: inherit;
+    }
+    & [data-isct-empty] {
+      display: none !important;
+    }
+    & .footer-container > .footer-content-popover {
+      flex-flow: row wrap;
+      gap: 2px 16px;
+      max-width: none;
+      margin: 0;
+      font-size: 0.75rem;
+      & :is(.footer-section, .footer-popover-section-links) {
+        flex-flow: row wrap;
+        align-items: center;
+        gap: 2px 16px;
+        padding: 0;
+        border: 0;
+      }
+      & .footer-popover-section-links {
+        gap: 4px;
+      }
+      & :is(a, .icon) {
+        color: var(--isct-muted);
+        font-size: inherit;
+      }
+      & a:hover {
+        color: var(--isct-brand);
+      }
+    }
+    /* The floating buttons (top, menu): 48px of black over the content. */
+    & .floating-buttons-wrapper {
+      margin-bottom: 14px !important;
+      padding-inline: 14px !important;
+      & .btn-floating {
+        width: 36px;
+        min-width: 0;
+        height: 36px;
+        padding: 0 !important;
+        border: 1px solid var(--isct-line) !important;
+        border-radius: var(--isct-radius) !important;
+        background: var(--isct-surface) !important;
+        color: var(--isct-brand) !important;
+        box-shadow: var(--isct-shadow);
+        & .edw-icon {
+          color: inherit !important;
+          font-size: 18px !important;
+        }
+      }
+    }
+  }
+
+  /* ---------- Responsive · narrow windows ---------- */
+  @media (width < 768px) {
+    & #page.drawers .container,
+    & #page.drawers #topofscroll {
+      padding-inline: 12px;
+      margin-inline: 0;
+      max-width: none;
+    }
+    /* A key-value table (row labels, no header row) gives its labels a
+     * column of their own width, where the table squeezed them to one
+     * character per line. */
+    & :is(.generaltable, table.table):not(:has(> thead)) {
+      display: block;
+      width: 100% !important;
+      & > tbody {
+        display: block;
+      }
+      & > tbody > tr {
+        display: grid;
+        grid-template-columns: 9em minmax(0, 1fr);
+        & > :is(th, td) {
+          display: block;
+          width: auto !important;
+          height: auto !important;
+          padding: 7px 8px !important;
+        }
+        & > th {
+          font-size: 0.8125rem;
+        }
+      }
+    }
+    & .submissionsummarytable {
+      width: 100% !important;
+    }
+  }
+
+  /* ---------- Motion ---------- */
+  & #region-main {
+    animation: isct-rise 0.4s var(--isct-ease) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & *,
+    & *::before,
+    & *::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@keyframes isct-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

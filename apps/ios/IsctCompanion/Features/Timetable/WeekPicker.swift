@@ -10,6 +10,7 @@ struct WeekPicker: View {
     let monday: Date
     let pick: (Date) -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var shown: TimetableYear?
 
     /// Nothing while the academic calendar is unknown: a week is only 休み
@@ -62,11 +63,16 @@ struct WeekPicker: View {
                     Button(t("timetable.previousYear"), systemImage: "chevron.left") { Task { await step(-1) } }
                     Button(t("timetable.nextYear"), systemImage: "chevron.right") { Task { await step(1) } }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                // Done where every sheet has it; 今日 moves below the list.
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(t("common.done")) { dismiss() }
+                }
+                ToolbarItem(placement: .bottomBar) {
                     Button(t("timetable.backToToday")) { pick(TimetableScreen.monday(of: AppClock.now)) }
                 }
             }
         }
+        .appNoticeFlow()
     }
 
     private func row(_ week: TimetableWeek, in year: TimetableYear) -> some View {

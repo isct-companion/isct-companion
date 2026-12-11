@@ -11,12 +11,6 @@
 .pastExamsTitle .uiSegments {
   margin-inline-end: auto;
 }
-.pastExamsTitle .pageBarRight {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-left: auto;
-}
 .examAccount {
   max-width: 260px;
   overflow: hidden;
@@ -186,33 +180,6 @@ section + section > .examListHeading {
 }
 .examPanelTrigger:disabled {
   opacity: 0.55;
-}
-.examPanelContent {
-  overflow: hidden;
-}
-.examPanelContent[data-state="open"] {
-  animation: examPanelOpen var(--motion-duration-base)
-    var(--motion-easing-standard);
-}
-.examPanelContent[data-state="closed"] {
-  animation: examPanelClose var(--motion-duration-base)
-    var(--motion-easing-standard);
-}
-@keyframes examPanelOpen {
-  from {
-    height: 0;
-  }
-  to {
-    height: var(--radix-accordion-content-height);
-  }
-}
-@keyframes examPanelClose {
-  from {
-    height: var(--radix-accordion-content-height);
-  }
-  to {
-    height: 0;
-  }
 }
 .examPanelContent > * {
   margin-inline-start: var(--space-7);
@@ -494,6 +461,19 @@ ol.examUploadFiles {
 }
 .examSiteLink:hover {
   background: var(--accent-soft);
+}
+/* The page's name keeps its room: in a narrow column the site link folds
+   to its globe (its name stays as the link's label and tooltip). */
+.examTitleRow {
+  container: examTitle / inline-size;
+}
+.examTitleRow > h1 {
+  flex: 0 0 auto;
+}
+@container examTitle (max-width: 420px) {
+  .examSiteLink > span {
+    display: none;
+  }
 }
 
 /* A request in the right pane: what is wanted, then what to do. */

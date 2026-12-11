@@ -8,6 +8,7 @@ export type Page =
   | "settings"
   | "about";
 export type Section =
+  | "general"
   | "accounts"
   | "study"
   | "notifications"

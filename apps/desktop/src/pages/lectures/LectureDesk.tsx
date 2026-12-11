@@ -1,8 +1,13 @@
 import { dayShort } from "../../components/timetable/timetable";
 import { TitleRow, TitlebarNav } from "../../components/TitleRow";
-import { BookOpen } from "lucide-react";
+import { BookOpen, ListChecks } from "lucide-react";
 import { DueChip } from "../../components/DueChip";
-import { CloseButton, Input, EmptyState, Skeleton } from "../../components/ui";
+import {
+  EmptyState,
+  SearchInput,
+  SegmentedControl,
+  Skeleton,
+} from "../../components/ui";
 import "./lectures.css";
 import {
   ResizableWorkspace,
@@ -203,6 +208,17 @@ function LectureDeskBody({
       ? schedule?.exams?.find((exam) => exam.key === examKey)
       : undefined;
 
+  // Whether the assignment list has anything to pick, in this quarter or,
+  // across quarters, in the whole record.
+  const assignmentGroups = allAssignments
+    ? taskView?.record
+    : taskView?.byTerm[shownTerm];
+  const hasAssignments = Boolean(
+    assignmentGroups &&
+    Object.entries(assignmentGroups).some(
+      ([group, ids]) => group !== "hiddenIds" && ids.length > 0,
+    ),
+  );
   const needle = query.trim().toLowerCase();
   const shown = needle
     ? courses.filter((course) => search?.courseIds.includes(course.id))
@@ -280,13 +296,12 @@ function LectureDeskBody({
               setListFocused(false);
           }}
         >
-          <TitleRow
-            nav
-            sidebar={!collapsed || floating ? sidebarToggle : undefined}
-            className="lectureListHeader"
-          >
-            <h1>{t("lectures.lectureDesk")}</h1>
-          </TitleRow>
+          {/* Folded, the content's title row carries these buttons. */}
+          {!collapsed && (
+            <TitleRow nav sidebar={sidebarToggle} className="lectureListHeader">
+              <h1>{t("common.lectures")}</h1>
+            </TitleRow>
+          )}
           <UiSelect
             className="lectureTerm"
             aria-label={t("common.quarter")}
@@ -314,48 +329,31 @@ function LectureDeskBody({
             ]}
           />
           <div
-            className="dueScope lectureMode"
+            className="lectureModeGroup"
             role="group"
             aria-label={t("lectures.show")}
           >
-            {(["lectures", "assignments", "exams"] as const).map((item) => (
-              <button
-                type="button"
-                key={item}
-                aria-pressed={mode === item}
-                onClick={() => {
-                  setMode(item);
-                  setQuery("");
-                }}
-              >
-                {t(
-                  item === "lectures"
-                    ? "common.lectures"
-                    : item === "exams"
-                      ? "common.exams"
-                      : "common.assignments",
-                )}
-              </button>
-            ))}
+            <SegmentedControl
+              className="lectureMode"
+              size="xs"
+              value={mode}
+              onChange={(item) => {
+                setMode(item as typeof mode);
+                setQuery("");
+              }}
+              data={[
+                { value: "lectures", label: t("common.lectures") },
+                { value: "assignments", label: t("common.assignments") },
+                { value: "exams", label: t("common.exams") },
+              ]}
+            />
           </div>
-          <Input
+          <SearchInput
             className="lectureFilter"
-            type="search"
             aria-label={t("common.filter")}
             placeholder={t("lectures.filter")}
             value={query}
-            rightSectionPointerEvents="all"
-            rightSection={
-              query ? (
-                <CloseButton
-                  aria-label={t("common.clear")}
-                  onClick={() => setQuery("")}
-                  size="sm"
-                />
-              ) : null
-            }
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+            onChange={setQuery}
           />
           {mode === "exams" && (
             <LectureExamList
@@ -440,9 +438,14 @@ function LectureDeskBody({
               <TitleRow className="lectureEmptyHeader">{contentStart}</TitleRow>
             )}
             {/* The list says when there is nothing to choose. */}
-            {!entry && shown.length > 0 && (
+            {!entry && mode === "lectures" && shown.length > 0 && (
               <EmptyState icon={BookOpen}>
                 {t("common.chooseACourse")}
+              </EmptyState>
+            )}
+            {!entry && mode === "assignments" && hasAssignments && (
+              <EmptyState icon={ListChecks}>
+                {t("lectures.chooseAnAssignment")}
               </EmptyState>
             )}
             {retained.map((item) => (

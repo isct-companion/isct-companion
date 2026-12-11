@@ -11,7 +11,7 @@ pub(crate) use matching::run;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
 pub(crate) use personal::replaceable_drafts;
-pub(crate) use {catalog::department_name_ja, catalog::FinderCatalog, catalog::FinderDepartment};
+pub(crate) use {catalog::department_key, catalog::FinderCatalog, catalog::FinderDepartment};
 pub(crate) use {matching::suggest, matching::IndexedCourse};
 pub(crate) use {
     personal::clashes, personal::clashing_courses, personal::total_credits, personal::BusySlot,
@@ -245,6 +245,16 @@ impl FinderCache {
         Ok(personal)
     }
 }
+#[cfg(test)]
+impl FinderCache {
+    /// The catalog a search would reuse now, if one is built.
+    pub(crate) fn built(&self) -> Option<Arc<FinderCatalog>> {
+        lock(&self.catalog)
+            .as_ref()
+            .map(|(_, catalog)| catalog.clone())
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

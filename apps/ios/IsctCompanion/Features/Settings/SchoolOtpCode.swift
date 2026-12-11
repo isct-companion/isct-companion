@@ -49,7 +49,6 @@ private struct SchoolOtpCodeSheet: View {
                               systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, Theme.space6)
                     }
                     .buttonStyle(CapsuleButtonStyle())
                 } else if unavailable {
@@ -70,6 +69,7 @@ private struct SchoolOtpCodeSheet: View {
             }
         }
         .task(id: scenePhase) { await update() }
+        .appNoticeFlow()
     }
 
     private func update() async {
@@ -114,6 +114,8 @@ private struct SchoolOtpCodeSheet: View {
 /// Grouped as authenticators show it: 123 456.
 private struct OtpDigits: View {
     let otp: String
+    /// Authenticator-sized digits that still follow Dynamic Type.
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 42
 
     var body: some View {
         let half = otp.index(otp.startIndex, offsetBy: otp.count / 2)
@@ -121,7 +123,7 @@ private struct OtpDigits: View {
             Text(otp[..<half])
             Text(otp[half...])
         }
-        .font(.system(size: 42, weight: .semibold, design: .rounded).monospacedDigit())
+        .font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
         .foregroundStyle(Theme.ink)
         .lineLimit(1)
         .minimumScaleFactor(0.6)

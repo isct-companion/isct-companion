@@ -9,6 +9,9 @@ import { fetchRecords, useRecords } from "../platform/records";
 import { desktopBridge } from "../platform/native";
 import { notify } from "../components/notifications/notify";
 
+/** How long after launch Core starts building the course finder. */
+const FINDER_DELAY_MS = 1500;
+
 export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
   const [schedulerState, setSchedulerState] =
     useState<CapabilityRuntime["background"]["scheduler"]>("off");
@@ -101,6 +104,19 @@ export function useWorkspaceRuntime(sourceData: Workspace | undefined) {
     cleaned.current = true;
     void cleanMaterials(retentionDays(sourceData.settings)).catch(
       () => undefined,
+    );
+  }, [Boolean(sourceData)]);
+  // Once per launch, a moment after the first page has read what it shows:
+  // Core builds the course finder's catalog, which the first search would
+  // otherwise wait for. (WKWebView has no requestIdleCallback.)
+  const finderPrepared = useRef(false);
+  useEffect(() => {
+    if (!sourceData || finderPrepared.current || !desktopBridge) return;
+    finderPrepared.current = true;
+    const bridge = desktopBridge;
+    setTimeout(
+      () => void bridge.prepareFinder().catch(() => undefined),
+      FINDER_DELAY_MS,
     );
   }, [Boolean(sourceData)]);
   return { schedulerState, nativeCapabilities, nativeCapabilitiesReady };

@@ -91,10 +91,12 @@ pub(crate) struct Inputs {
     pub(crate) tokyo_configured: bool,
     pub(crate) allow_cellular: bool,
     pub(crate) references: Vec<ReferenceWatch>,
+    /// Every official dataset the person can follow, for its status row.
+    pub(crate) subscriptions: Vec<crate::reference_refresh::Subscription>,
 }
 
 impl Inputs {
-    fn configured(&self, profile: SchoolAuthProfile) -> bool {
+    pub(crate) fn configured(&self, profile: SchoolAuthProfile) -> bool {
         match profile {
             SchoolAuthProfile::Science => self.science_configured,
             SchoolAuthProfile::TokyoTech => self.tokyo_configured,

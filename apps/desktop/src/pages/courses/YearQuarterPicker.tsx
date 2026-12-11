@@ -3,7 +3,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { TermId } from "../../lib/model";
 import { t } from "../../i18n";
 
-/** One expanded year; hovering changes navigation, never the displayed schedule. */
+/** One expanded year. Clicking a year opens its quarters (hover does not,
+ * so the toolbar never shifts under a passing pointer); opening a year
+ * changes navigation, never the displayed schedule. */
 export function YearQuarterPicker({
   terms,
   selected,
@@ -35,9 +37,6 @@ export function YearQuarterPicker({
           <div
             key={year}
             className={`yearQuarterGroup${open ? " expanded" : ""}${selectedYear ? " selectedYear" : ""}`}
-            onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") setExpanded(year);
-            }}
           >
             <button
               className="yearQuarterYear"
@@ -54,6 +53,14 @@ export function YearQuarterPicker({
             >
               <span>{year}</span>
               {selectedYear && !open && <small>{selected.split("-")[1]}</small>}
+              {!open && (
+                <ChevronRight
+                  className="yearQuarterChevron"
+                  size={12}
+                  strokeWidth={1.75}
+                  aria-hidden
+                />
+              )}
             </button>
             <div
               className="yearQuarterDrawer"
@@ -71,12 +78,9 @@ export function YearQuarterPicker({
                   {groupTerms.map((term, index) => (
                     <span className="yearQuarterStep" key={term}>
                       {index > 0 && (
-                        <ChevronRight
-                          className="yearQuarterChevron"
-                          size={12}
-                          strokeWidth={1.75}
-                          aria-hidden
-                        />
+                        <span className="yearQuarterSeparator" aria-hidden>
+                          ·
+                        </span>
                       )}
                       <button
                         type="button"

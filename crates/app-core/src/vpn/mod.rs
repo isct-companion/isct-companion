@@ -1,7 +1,8 @@
 //! Campus VPN decisions: what state the person sees, what a connect or a
-//! disconnect asks of the helper, and how the helper's report becomes that
-//! state. The helper socket and the desktop shell live behind `VpnPort`;
-//! nothing here does IO.
+//! disconnect asks of the helper, how the helper's report becomes that
+//! state, and when the session's end needs a look ([`VpnDeadlines`], a duty
+//! of the `PlanEngine`). The helper socket and the desktop shell live behind
+//! `VpnPort` and `VpnListener`; nothing here does IO.
 
 pub mod f5;
 
@@ -15,7 +16,7 @@ use std::sync::{
     Arc, Mutex, MutexGuard,
 };
 use thiserror::Error;
-use vpn_protocol::{Ending, HelperState, SessionCookie, HELPER_REVISION};
+use vpn_protocol::{HelperState, SessionCookie, HELPER_REVISION};
 
 /// Failures the person can act on. `code` is the stable name the UI keys its
 /// guidance on, e.g. "helper_not_installed" leads to the install step.
@@ -113,33 +114,27 @@ pub struct HelperReport {
     pub expires_at: Option<DateTime<Utc>>,
     /// The answering helper's revision.
     pub revision: u32,
-    /// Why the helper ended the last tunnel itself.
-    pub ended: Option<Ending>,
     /// The file the helper runs from, when it says.
     pub program: Option<PathBuf>,
 }
 
 /// What the person is told without asking: once before the session's end,
-/// once when the tunnel ends without a disconnect, when the helper ended one
-/// left unused with connections still open, and when on-demand connecting
-/// gives up.
+/// once when the tunnel ends without a disconnect, and when on-demand
+/// connecting gives up.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VpnNotice {
     EndingSoon {
         minutes: i64,
     },
     Ended,
-    /// Half an hour without use, ended though connections (a forgotten SSH)
-    /// were still open through it. Told even with on-demand on: those
-    /// connections are cut.
-    Unused,
     /// Signing in again cannot help; `code` is `VpnError::code`.
     DemandStopped {
         code: &'static str,
     },
 }
 
-/// One periodic check's outcome.
+/// One check's outcome: at a deadline of the session, or after the network
+/// or the helper's standby said the tunnel may have changed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VpnCheck {
     pub state: VpnState,
@@ -147,8 +142,8 @@ pub struct VpnCheck {
 }
 
 /// A tunnel up this long proves the sign-in works; the counts restart. It
-/// must stay shorter than the helper's idle disconnect (5 minutes), or every
-/// tunnel ended for being unused would count as one that did not last.
+/// must stay shorter than the helper's idle disconnect (15 minutes), or every
+/// tunnel ended for being idle would count as one that did not last.
 const STABLE_MINUTES: i64 = 3;
 /// Logins the school accepted whose tunnel did not last, in a row, before
 /// on-demand connecting gives up rather than keep posting the password.
@@ -371,8 +366,17 @@ pub fn project(report: HelperReport, own_helper: Option<&Path>) -> VpnState {
 pub struct VpnService {
     port: Arc<dyn VpnPort>,
     state: Mutex<VpnState>,
+    // A split tunnel can end at the helper without changing the Mac's default network path.
+    #[cfg(target_os = "macos")]
+    status_due: Mutex<Option<DateTime<Utc>>>,
     /// The end the ending reminder was given for, so it comes once.
     warned: Mutex<Option<DateTime<Utc>>>,
+    /// The end a check at or after it already looked at: a tunnel the helper
+    /// still reports up past it is left to the network's events.
+    end_checked: Mutex<Option<DateTime<Utc>>>,
+    /// Told after every change of state, so Core's duty sees the next
+    /// deadline (`Core::attach_vpn`).
+    changed: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
     /// On while on-demand connecting is: a standby demand may sign in.
     on_demand: Mutex<Option<Attempts>>,
     logging_in: Arc<AtomicBool>,
@@ -390,7 +394,11 @@ impl VpnService {
         Self {
             port,
             state: Mutex::new(VpnState::Disconnected),
+            #[cfg(target_os = "macos")]
+            status_due: Mutex::new(None),
             warned: Mutex::new(None),
+            end_checked: Mutex::new(None),
+            changed: std::sync::OnceLock::new(),
             on_demand: Mutex::new(None),
             logging_in: Arc::new(AtomicBool::new(false)),
             on_campus: AtomicBool::new(false),
@@ -592,12 +600,41 @@ impl VpnService {
             .map(crate::net::Host::name)
     }
 
-    /// The periodic check while a tunnel is up: the helper's state and the
-    /// reminder due at `now`.
+    pub fn next_due(&self) -> Option<DateTime<Utc>> {
+        let session = match self.state() {
+            VpnState::Connected {
+                expires_at: Some(end),
+                ..
+            } => {
+                if *lock(&self.warned) != Some(end) && crate::clock::now() < end {
+                    Some(end - Duration::minutes(ENDING_NOTICE_MINUTES))
+                } else {
+                    (*lock(&self.end_checked) != Some(end)).then_some(end)
+                }
+            }
+            _ => None,
+        };
+        #[cfg(target_os = "macos")]
+        let session = session.into_iter().chain(*lock(&self.status_due)).min();
+        session
+    }
+
+    pub(crate) fn on_change(&self, changed: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.changed.set(changed);
+    }
+
     pub fn watch(&self, now: DateTime<Utc>) -> VpnCheck {
         let before = self.state();
+        if let VpnState::Connected {
+            expires_at: Some(end),
+            ..
+        } = before
+        {
+            if now >= end {
+                *lock(&self.end_checked) = Some(end);
+            }
+        }
         let report = self.port.status();
-        let ended = report.as_ref().ok().and_then(|report| report.ended);
         let state = self.store(self.settle(report));
         if matches!(state, VpnState::Connected { .. }) {
             if let Some(attempts) = lock(&self.on_demand).as_mut() {
@@ -605,13 +642,9 @@ impl VpnService {
             }
         }
         // With on-demand on, an ending is not news: the next use brings the
-        // tunnel back, and an unused one is ended on purpose.
+        // tunnel back.
         let notice = self
             .notice(&before, &state, now)
-            .map(|notice| match (notice, ended) {
-                (VpnNotice::Ended, Some(Ending::Unused)) => VpnNotice::Unused,
-                (notice, _) => notice,
-            })
             .filter(|notice| *notice != VpnNotice::Ended || !self.on_demand());
         VpnCheck { state, notice }
     }
@@ -669,12 +702,54 @@ impl VpnService {
     }
 
     fn store(&self, next: VpnState) -> VpnState {
-        *self.lock() = next.clone();
+        {
+            let mut state = self.lock();
+            #[cfg(target_os = "macos")]
+            {
+                *lock(&self.status_due) = matches!(next, VpnState::Connected { .. })
+                    .then(|| crate::clock::now() + Duration::seconds(15));
+            }
+            *state = next.clone();
+        }
+        if let Some(changed) = self.changed.get() {
+            changed();
+        }
         next
     }
 
     fn lock(&self) -> MutexGuard<'_, VpnState> {
         lock(&self.state)
+    }
+}
+
+pub trait VpnListener: Send + Sync {
+    fn checked(&self, check: VpnCheck);
+}
+
+pub(crate) struct VpnDeadlines {
+    pub(crate) service: Arc<VpnService>,
+    pub(crate) listener: Arc<dyn VpnListener>,
+}
+
+impl crate::plan::Duty for VpnDeadlines {
+    fn name(&self) -> &'static str {
+        "campus-vpn"
+    }
+    fn work(&self) -> crate::plan::BackgroundWork {
+        crate::plan::BackgroundWork::Local
+    }
+    fn next_due(&self) -> Option<DateTime<Utc>> {
+        self.service.next_due()
+    }
+    fn run(self: Arc<Self>) -> crate::net::BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let service = self.service.clone();
+            // The helper's socket blocks.
+            match tokio::task::spawn_blocking(move || service.watch(crate::clock::now())).await {
+                Ok(check) => self.listener.checked(check),
+                Err(error) => crate::diagnostics::report("campus-vpn", &error),
+            }
+        })
     }
 }
 

@@ -499,7 +499,7 @@ describe("shared workspace routes", () => {
   });
 
   it("replaces a route this workspace, platform or developer setting cannot show", () => {
-    const accounts = paths.settings("accounts");
+    const settingsHome = paths.settings("general");
     const cases: [
       string,
       Parameters<typeof routeRedirect>[1],
@@ -507,8 +507,8 @@ describe("shared workspace routes", () => {
     ][] = [
       ["/", {}, paths.home()],
       ["/unknown?q=c&view=week", {}, `${paths.home()}?q=c&view=week`],
-      [paths.settings(), {}, accounts],
-      ["/settings/bad", {}, accounts],
+      [paths.settings(), {}, settingsHome],
+      ["/settings/bad", {}, settingsHome],
       [paths.lectures("missing"), { courses: [] }, paths.lectures()],
       [
         paths.lectures("deleted", "a"),
@@ -519,22 +519,23 @@ describe("shared workspace routes", () => {
       [
         paths.settings("files"),
         { context: { ...desktop, platform: "browser-preview" } },
-        accounts,
+        settingsHome,
       ],
       [
         paths.settings("diagnostics"),
         { context: { ...desktop, developer: false } },
-        accounts,
+        settingsHome,
       ],
+      // Experimental features no longer wait for developer options.
       [
         paths.settings("extensions"),
         { context: { ...desktop, developer: false } },
-        accounts,
+        undefined,
       ],
       [
         paths.settings("extensions"),
         { context: { ...desktop, extensionsAvailable: false } },
-        accounts,
+        settingsHome,
       ],
       // The academic calendar is nested under Study, not a top-level section.
       [paths.settings("calendar"), { context: desktop }, undefined],
@@ -562,7 +563,7 @@ describe("shared workspace routes", () => {
       });
 
       expect(router.state.location.pathname).toBe(
-        initial === "/settings" ? paths.settings("accounts") : paths.home(),
+        initial === "/settings" ? paths.settings("general") : paths.home(),
       );
       expect(router.state.location.search).toBe("?q=c&view=week");
       expect(router.state.historyAction).toBe("REPLACE");
@@ -772,6 +773,7 @@ const snapshot = (generation: number, done: number): SyncSnapshot => ({
     },
   ],
   sources: [],
+  references: [],
 });
 
 describe("Tauri bridge contract", () => {
@@ -840,13 +842,14 @@ describe("Tauri bridge contract", () => {
       revision: 7,
       url: "https://lms.s.isct.ac.jp/2025/my/",
       popups: 1,
-      back: "yes",
-      forward: "unknown",
+      back: true,
+      forward: false,
       notice: { url: null, reason: "offline" },
       access: { kind: "problem", problem: "storage" },
       signIn: false,
       outside: false,
       otp: null,
+      styles: null,
     };
     const seam = listenerSeam();
     const bridge = createTauriDesktopBridge(
@@ -1091,6 +1094,7 @@ const syncOf = (
   attention: { primary, problem: null, busy: primary?.kind === "active" },
   runs,
   sources: [],
+  references: [],
 });
 
 describe("sync snapshot surfaces", () => {

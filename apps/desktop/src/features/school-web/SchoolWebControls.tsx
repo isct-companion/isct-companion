@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { DownloadNotice, WebNotice } from "../../components/DownloadNotice";
-import { UiButton } from "../../components/ui";
+import { Tooltip, UiButton } from "../../components/ui";
 import { t, type MessageKey } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
 import type { SchoolSite } from "../../generated/persistence";
@@ -273,39 +273,42 @@ export function SchoolWebNavigation({
   return (
     <>
       {desktopBridge?.schoolWebBack && (
-        <UiButton
-          type="button"
-          className={className.back}
-          title={t("common.previousPage")}
-          aria-label={t("common.previousPage")}
-          disabled={page?.back === "no"}
-          onClick={() => run(desktopBridge?.schoolWebBack)}
-        >
-          {icons.back}
-        </UiButton>
+        <Tooltip label={t("common.previousPage")}>
+          <UiButton
+            type="button"
+            className={className.back}
+            aria-label={t("common.previousPage")}
+            disabled={!page?.back}
+            onClick={() => run(desktopBridge?.schoolWebBack)}
+          >
+            {icons.back}
+          </UiButton>
+        </Tooltip>
       )}
       {desktopBridge?.schoolWebForward && (
-        <UiButton
-          type="button"
-          className={className.forward}
-          title={t("common.nextPage")}
-          aria-label={t("common.nextPage")}
-          disabled={page?.forward === "no"}
-          onClick={() => run(desktopBridge?.schoolWebForward)}
-        >
-          {icons.forward}
-        </UiButton>
+        <Tooltip label={t("common.nextPage")}>
+          <UiButton
+            type="button"
+            className={className.forward}
+            aria-label={t("common.nextPage")}
+            disabled={!page?.forward}
+            onClick={() => run(desktopBridge?.schoolWebForward)}
+          >
+            {icons.forward}
+          </UiButton>
+        </Tooltip>
       )}
       {desktopBridge?.reloadSchoolWeb && (
-        <UiButton
-          type="button"
-          className={className.reload}
-          title={t("common.reload")}
-          aria-label={t("common.reload")}
-          onClick={() => run(desktopBridge?.reloadSchoolWeb)}
-        >
-          {icons.reload}
-        </UiButton>
+        <Tooltip label={t("common.reload")}>
+          <UiButton
+            type="button"
+            className={className.reload}
+            aria-label={t("common.reload")}
+            onClick={() => run(desktopBridge?.reloadSchoolWeb)}
+          >
+            {icons.reload}
+          </UiButton>
+        </Tooltip>
       )}
     </>
   );

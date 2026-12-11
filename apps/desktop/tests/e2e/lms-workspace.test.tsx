@@ -198,7 +198,7 @@ describe("an assignment's workspace folder", () => {
       waitFor(() =>
         required(
           host.querySelector<HTMLButtonElement>(
-            '[aria-label="Delete workspace"]',
+            '[aria-label="Delete assignment folder"]',
           ),
           "the workspace card",
         ),
@@ -229,7 +229,7 @@ describe("an assignment's workspace folder", () => {
     submitEmpty = false;
     folder = null;
     await click(await button("Upload to LMS draft"));
-    const create = await button("Create workspace");
+    const create = await button("Create assignment folder");
     await click(await button("View in LMS"));
     expect(lms).toEqual([draft, undefined]);
 
@@ -459,13 +459,14 @@ describe("the LMS view in the reader", () => {
       revision: 3,
       url: forum,
       popups: 0,
-      back: "no",
-      forward: "unknown",
+      back: false,
+      forward: false,
       notice: null,
       access: null,
       signIn: false,
       outside: false,
       otp: null,
+      styles: null,
     };
     let snapshot: Record<string, unknown> = page;
     const core = await installComponentHost({
@@ -480,7 +481,7 @@ describe("the LMS view in the reader", () => {
               url: (args.entry as { url?: string }).url ?? forum,
               phase: "pageLoaded",
             };
-          case "hide_school_web":
+          case "leave_school_web":
           case "set_school_web_bounds":
           case "school_web_back":
           case "close_school_web_popup":
@@ -510,7 +511,7 @@ describe("the LMS view in the reader", () => {
       expect(core.listenerCount("school-web-page")).toBeGreaterThan(0),
     );
     await act(async () => {
-      core.emit("school-web-page", { ...page, revision: 5, back: "yes" });
+      core.emit("school-web-page", { ...page, revision: 5, back: true });
       core.emit("school-web-page", { ...page, revision: 4 });
     });
     await click(first.host.querySelector('button[aria-label="Previous page"]'));
@@ -537,7 +538,7 @@ describe("the LMS view in the reader", () => {
       ...page,
       revision: 9,
       popups: 1,
-      back: "yes",
+      back: true,
       notice: { url: forum, reason: "unreachable" },
     };
     const later = await view(reader(true));

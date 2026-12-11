@@ -1,13 +1,18 @@
 import type { ReactNode } from "react";
 import { t, type MessageKey } from "../../i18n";
 
+/** How the tool stands, as the colour of its status line (never a badge):
+ * ok when it works, warn when the person has something to do, danger when
+ * it failed; none for a neutral state. */
+export type ToolTone = "ok" | "accent" | "warn" | "danger";
+
 /** One tool: what it is, how it stands now and what can be done about it. */
 export function ToolCard({
   icon,
   title,
   info,
-  badge,
   status,
+  tone,
   note,
   actions,
   children,
@@ -16,9 +21,8 @@ export function ToolCard({
   title: MessageKey;
   /** Beside the title: what a curious reader can look up, on hover. */
   info?: ReactNode;
-  /** At the header's end: the state in a word. */
-  badge?: ReactNode;
   status?: ReactNode;
+  tone?: ToolTone;
   note?: MessageKey;
   actions: ReactNode;
   children?: ReactNode;
@@ -29,9 +33,12 @@ export function ToolCard({
         {icon}
         <h3>{t(title)}</h3>
         {info}
-        {badge && <span className="toolCardBadge">{badge}</span>}
       </header>
-      {status && <div className="toolCardStatus">{status}</div>}
+      {status && (
+        <div className="toolCardStatus" data-tone={tone}>
+          {status}
+        </div>
+      )}
       {note && <p className="toolCardNote">{t(note)}</p>}
       {children}
       <div className="toolCardActions">{actions}</div>

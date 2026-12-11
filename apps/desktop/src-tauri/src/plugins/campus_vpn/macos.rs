@@ -8,7 +8,8 @@
 //! socket.
 use super::helper::{converse, io_error, Install};
 use app_core::vpn::{HelperReport, VpnError};
-use objc2_foundation::NSString;
+use block2::RcBlock;
+use objc2_foundation::{NSError, NSString};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use std::{io::ErrorKind, os::unix::net::UnixStream, path::Path, path::PathBuf, time::Duration};
 use vpn_protocol::{Request, SOCKET_PATH};
@@ -98,55 +99,64 @@ fn connect_error(error: std::io::Error) -> VpnError {
 /// confirms the old record, which launchd keeps resolving to the deleted
 /// copy. That is `Install::Stuck`, never `Ready`; only the person can reset
 /// the record (`sfltool resetbtm`, then a restart).
+///
+/// Only an enabled or waiting registration exists to take away. macOS 15
+/// reports a daemon that was never registered as not found, not as not
+/// registered, and unregistering it fails with "record not found".
 pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
     let service = daemon();
-    if unsafe { service.status() } != SMAppServiceStatus::NotRegistered {
-        if let Err(error) = unsafe { service.unregisterAndReturnError() } {
-            log::warn!(
-                "[vpn] the old helper registration did not go: {}",
-                error.localizedDescription()
-            );
-        }
-        // Unregistering finishes in the background. Registering before it
-        // has can leave launchd holding the old copy's path.
-        let mut released = false;
-        for _ in 0..REGISTER_ATTEMPTS {
-            if unsafe { service.status() } == SMAppServiceStatus::NotRegistered {
-                released = true;
-                break;
+    let replacing = registered(&service);
+    if replacing {
+        let (done, completion) = std::sync::mpsc::channel();
+        let callback = RcBlock::new(move |error: *mut NSError| {
+            if let Some(error) = unsafe { error.as_ref() } {
+                log::warn!(
+                    "[vpn] unregistering the old helper: {}",
+                    error.localizedDescription()
+                );
             }
-            std::thread::sleep(SETTLE);
-        }
-        if !released {
+            let _ = done.send(());
+        });
+        unsafe { service.unregisterWithCompletionHandler(&callback) };
+        if completion.recv_timeout(Duration::from_secs(5)).is_err() || registered(&service) {
             return Ok(Install::Stuck);
         }
     }
-    // A daemon that still needs approval in Login Items is registered all
-    // the same, yet register fails with EPERM ("Operation not permitted");
-    // an already registered one fails too. The status says where it stands.
-    // Right after an unregister register can still fail with EPERM while the
-    // status reads not registered; it settles within a few seconds.
-    let mut registered = Ok(());
-    for _ in 0..REGISTER_ATTEMPTS {
-        registered = unsafe { service.registerAndReturnError() };
+    let started = std::time::Instant::now();
+    loop {
+        let registered = unsafe { service.registerAndReturnError() };
         match unsafe { service.status() } {
             SMAppServiceStatus::Enabled => return Ok(Install::Ready),
             SMAppServiceStatus::RequiresApproval => {
                 unsafe { SMAppService::openSystemSettingsLoginItems() };
                 return Ok(Install::NeedsApproval);
             }
-            _ => std::thread::sleep(SETTLE),
+            // After replacing a helper, launchd can still return EPERM for a
+            // few seconds even though its status already reads NotRegistered.
+            SMAppServiceStatus::NotRegistered
+                if replacing
+                    && registered.is_err()
+                    && started.elapsed() < Duration::from_secs(5) =>
+            {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            _ => {
+                return Err(match registered {
+                    Err(error) => format!(
+                        "the campus VPN helper could not be registered: {}",
+                        error.localizedDescription()
+                    ),
+                    Ok(()) => "the campus VPN helper could not be registered".into(),
+                })
+            }
         }
     }
-    Err(match registered {
-        Err(error) => format!(
-            "the campus VPN helper could not be registered: {}",
-            error.localizedDescription()
-        ),
-        Ok(()) => "the campus VPN helper could not be registered".into(),
-    })
 }
 
-/// Status reads and register attempts while an unregister settles.
-const REGISTER_ATTEMPTS: usize = 10;
-const SETTLE: Duration = Duration::from_millis(500);
+/// Whether the system holds a registration of the daemon.
+fn registered(service: &SMAppService) -> bool {
+    matches!(
+        unsafe { service.status() },
+        SMAppServiceStatus::Enabled | SMAppServiceStatus::RequiresApproval
+    )
+}

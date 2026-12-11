@@ -11,10 +11,12 @@
     )
 )]
 
+pub mod about;
 #[cfg(feature = "agent")]
 pub mod agent;
 pub mod announcements;
 pub mod app_updates;
+mod backoff;
 pub mod backup;
 #[cfg(feature = "campus-map")]
 pub mod campus_map;
@@ -50,7 +52,6 @@ pub mod error_code;
 pub mod events;
 pub mod exam_share;
 pub mod feedback;
-#[cfg(feature = "desktop-workspaces")]
 pub(crate) mod html_text;
 pub mod kyomu_guide;
 pub(crate) mod kyomu_ingest;

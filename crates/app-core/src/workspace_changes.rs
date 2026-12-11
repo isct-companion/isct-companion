@@ -198,13 +198,18 @@ pub(crate) fn loaded_fields(
     loaded
 }
 
-/// The field `name` names among those no query computes from
-/// (`Fields::listed`), for a `Records` query that loads it.
-pub(crate) fn listed(name: &str) -> Option<&'static str> {
-    WorkspaceChange::ALL
+/// The field `name` names among those a view can load, including those no
+/// query computes from (`Fields::listed`), for a `Records` query that loads
+/// only what it names.
+pub(crate) fn loadable(name: &str) -> Option<&'static str> {
+    loaded_fields(WorkspaceChange::ALL)
         .into_iter()
-        .filter_map(WorkspaceChange::fields)
-        .flat_map(|fields| fields.listed.iter().copied())
+        .chain(
+            WorkspaceChange::ALL
+                .into_iter()
+                .filter_map(WorkspaceChange::fields)
+                .flat_map(|fields| fields.listed.iter().copied()),
+        )
         .find(|field| *field == name)
 }
 

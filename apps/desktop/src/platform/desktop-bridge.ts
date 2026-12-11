@@ -4,11 +4,11 @@ import type {
   WorkspaceIntent,
 } from "../lib/workspace-intents";
 import type { FinderRequest } from "./finder-contract";
-import type { FinderPage } from "../generated/persistence";
 import type { Localized } from "../lib/model";
-import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { Channel, Resource, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
+  FinderPage,
   SchoolPageAvailability,
   SyncHint,
   SyncSnapshot,
@@ -64,6 +64,7 @@ export {
 } from "./desktop-bridge/campus-tools";
 export type {
   CloudSyncProvider,
+  CloudSyncHistoryEntry,
   CloudSyncState,
   CloudSyncVersion,
 } from "./desktop-bridge/cloud-sync";
@@ -100,6 +101,9 @@ export type WorkspaceChangedEvent = {
    * with an older `seq` is stale. */
   seq: number;
 };
+/** The project's pages (Core's `about::ProjectLink`). */
+export type ProjectLink =
+  "website" | "source" | "license" | "notice" | "privacy" | "data" | "sponsor";
 export const nativeOs = (): NativeOs | undefined =>
   typeof window === "undefined"
     ? undefined
@@ -202,8 +206,6 @@ export type AgentConnection =
 export interface AppUpdateStatus {
   phase:
     | "idle"
-    | "checking"
-    | "unpublished"
     | "current"
     | "available"
     | "downloading"
@@ -218,6 +220,8 @@ export interface AppUpdateStatus {
   lastInstall?: AppLastInstall | null;
   /** Whether Core offers this version in the update prompt. */
   prompt?: boolean;
+  /** The changes the version's release notes list, for the prompt. */
+  notes?: string[];
 }
 export type AppLastInstall =
   | { outcome: "installed"; version: string }
@@ -232,7 +236,6 @@ export type ApplicationLog = {
 };
 export type ApplicationLogSnapshot = {
   entries: ApplicationLog[];
-  cursor: number;
   dropped: boolean;
 };
 
@@ -243,22 +246,29 @@ export interface DesktopBridge
     SchoolWebBridge,
     CampusToolsBridge,
     CloudSyncBridge {
-  applicationLogs?(after?: number): Promise<ApplicationLogSnapshot>;
+  watchApplicationLogs?(
+    receive: (page: ApplicationLogSnapshot) => void,
+    failed: () => void,
+  ): () => void;
   /** The retained log as plain text for a bug report. */
   exportApplicationLogs?(): Promise<string>;
   /** Copies the retained log to the system clipboard from the shell. */
   copyApplicationLogs?(): Promise<boolean>;
   recordApplicationError?(message: string): Promise<void>;
-  checkAppUpdate?(
-    manual: boolean,
-    download?: boolean,
-    version?: string,
-  ): Promise<AppUpdateStatus>;
-  appUpdateState?(): Promise<AppUpdateStatus>;
+  /** The person's check; Core checks on its own schedule otherwise. */
+  checkAppUpdate?(): Promise<void>;
+  /** The prompt for `version` was closed without a choice. */
+  setAppUpdateAside?(version: string): Promise<void>;
+  /** Fetches and verifies the signed bundle of `version`, the release Core found. */
+  downloadAppUpdate?(version: string): Promise<boolean>;
+  /** Every change of phase or download progress. */
+  onAppUpdateStatus?(callback: (status: AppUpdateStatus) => void): () => void;
   installAppUpdate?(version?: string): Promise<void>;
   /** Commits one intent; answers what it changed and its commit sequence. */
   mutateWorkspace(intent: WorkspaceIntent): Promise<CoreWorkspaceCommit>;
   finderQuery(request: FinderRequest): Promise<FinderPage>;
+  /** Builds the finder's catalog ahead of the first search. */
+  prepareFinder(): Promise<void>;
   scheduleQuery(queries: readonly unknown[]): Promise<{
     values: { kind: string; value: unknown }[];
     /** The changes the values read (`WorkspaceQuery::reads`). */
@@ -273,8 +283,13 @@ export interface DesktopBridge
   os?: NativeOs;
   getRuntimeCapabilities(): Promise<NativeCapabilitySnapshot>;
   openExternal(url: string): Promise<void>;
-  /** Opens the feedback form in the system browser, this build filled in. */
-  openFeedbackForm(): Promise<void>;
+  /** Opens the feedback form for `topic` in `language`, the UI language
+   * shown. A report of wrong data is the same form (Core's `feedback::Topic`). */
+  openFeedbackForm(topic: "general" | "data", language: string): Promise<void>;
+  /** Opens one of the project's pages; Core keeps their addresses. */
+  openProjectLink(link: ProjectLink): Promise<void>;
+  /** The system this build runs on, as the log and the feedback form name it. */
+  deviceDescription(): Promise<string>;
   notify(title: string, body: string): Promise<boolean>;
   requestNotificationPermission(): Promise<NotificationPermission>;
   getNotificationPermission(): Promise<NotificationPermission>;
@@ -288,13 +303,11 @@ export interface DesktopBridge
   onCatalogChanged?(
     callback: (event: { year: number; version: number }) => void,
   ): () => void;
-  /** A shell fact or intent for Core's sync planner; never waits for a read. */
   syncHint?(hint: SyncHint): Promise<void>;
   /** Core's sync snapshot now. */
   syncSnapshot?(): Promise<SyncSnapshot>;
   /** The current snapshot, then every `sync-snapshot` event. */
   onSyncSnapshot?(callback: (snapshot: SyncSnapshot) => void): () => void;
-  /** Saves a validated workspace export under app-owned local storage. */
   /** Asks where to save an exported file; false when the person cancels. */
   saveFile(name: string, contents: string): Promise<boolean>;
   /** Local MCP server state; reconciles the listener with the setting first. */
@@ -307,16 +320,47 @@ export function createTauriDesktopBridge(
 ): DesktopBridge {
   const commands = createBridgeCommands(invoke);
   const { invokeCommand, result, booleanCommand } = commands;
+  const syncSnapshot = async () => {
+    const snapshot = await invokeCommand("sync_snapshot");
+    if (!isSyncSnapshot(snapshot))
+      throw new Error("sync_snapshot returned an invalid result.");
+    return snapshot;
+  };
   return {
     runtime: "tauri",
     os: nativeOs(),
-    checkAppUpdate: (manual: boolean, download = false, version?: string) =>
-      result<AppUpdateStatus>("check_app_update", {
-        manual,
-        download,
-        version,
-      }),
-    applicationLogs: (after) => result("application_logs", { after }),
+    checkAppUpdate: () => invokeCommand<void>("check_app_update"),
+    setAppUpdateAside: (version) =>
+      invokeCommand<void>("set_app_update_aside", { version }),
+    downloadAppUpdate: (version) =>
+      booleanCommand("download_app_update", { version }),
+    onAppUpdateStatus: (callback) =>
+      subscribe<AppUpdateStatus>(
+        listen,
+        "app-update-status",
+        (payload) => (typeof payload?.phase === "string" ? payload : undefined),
+        callback,
+        () => result<AppUpdateStatus>("app_update_state"),
+      ),
+    watchApplicationLogs: (receive, failed) => {
+      let closed = false;
+      const updates = new Channel<ApplicationLogSnapshot>((page) => {
+        if (!closed) receive(page);
+      });
+      const registration = invokeCommand<number>("watch_application_logs", {
+        updates,
+      });
+      void registration.catch(() => {
+        if (!closed) failed();
+        closed = true;
+      });
+      // The view can close before the native resource ID arrives.
+      return () => {
+        if (closed) return;
+        closed = true;
+        quietly(() => registration.then((id) => new Resource(id).close()));
+      };
+    },
     exportApplicationLogs: async () =>
       requireString(
         "export_application_logs",
@@ -324,21 +368,25 @@ export function createTauriDesktopBridge(
       ),
     copyApplicationLogs: () => booleanCommand("copy_application_logs"),
     recordApplicationError: (message) =>
-      result("application_error", { message }),
-    appUpdateState: () => result<AppUpdateStatus>("app_update_state"),
+      invokeCommand<void>("application_error", { message }),
     installAppUpdate: (version) =>
       invokeCommand<void>("install_app_update", { version }),
     mutateWorkspace: (intent) => result("mutate_workspace", { intent }),
     finderQuery: (request) => result("finder_query", { request }),
+    prepareFinder: () => invokeCommand<void>("prepare_finder"),
     ...pastExamsCommands(commands, listen),
     scheduleQuery: (queries) => result("schedule_query", { queries }),
     getRuntimeCapabilities: () => result("runtime_capabilities"),
     openExternal: async (url) => {
       await invokeCommand("open_external", { url });
     },
-    openFeedbackForm: async () => {
-      await invokeCommand("open_feedback_form");
+    openFeedbackForm: async (topic, language) => {
+      await invokeCommand("open_feedback_form", { topic, language });
     },
+    openProjectLink: async (link) => {
+      await invokeCommand("open_project_link", { link });
+    },
+    deviceDescription: () => invokeCommand<string>("device_description"),
     notify: (title, body) => booleanCommand("notify", { title, body }),
     requestNotificationPermission: async () => {
       const value = await invokeCommand("request_notification_permission");
@@ -395,41 +443,15 @@ export function createTauriDesktopBridge(
     syncHint: async (hint) => {
       await invokeCommand("sync_hint", { hint });
     },
-    syncSnapshot: async () => {
-      const value = await invokeCommand("sync_snapshot");
-      if (!isSyncSnapshot(value))
-        throw new Error("sync_snapshot returned an invalid result.");
-      return value;
-    },
-    onSyncSnapshot: (callback) => {
-      let disposed = false;
-      let unlisten: (() => void) | undefined;
-      let version = 0;
-      void listen<unknown>("sync-snapshot", (payload) => {
-        if (!disposed && isSyncSnapshot(payload)) {
-          version++;
-          callback(payload);
-        }
-      })
-        .then(async (fn) => {
-          if (disposed) {
-            quietly(fn);
-            return;
-          }
-          unlisten = fn;
-          // Listen first, then read: a run may finish before the shell mounts.
-          // A late read never replaces an event that arrived meanwhile.
-          const currentVersion = version;
-          const value = await invokeCommand("sync_snapshot");
-          if (!disposed && currentVersion === version && isSyncSnapshot(value))
-            callback(value);
-        })
-        .catch(() => undefined);
-      return () => {
-        disposed = true;
-        if (unlisten) quietly(unlisten);
-      };
-    },
+    syncSnapshot,
+    onSyncSnapshot: (callback) =>
+      subscribe<SyncSnapshot>(
+        listen,
+        "sync-snapshot",
+        (value) => (isSyncSnapshot(value) ? value : undefined),
+        callback,
+        syncSnapshot,
+      ),
 
     saveFile: (name, contents) =>
       booleanCommand("save_file", { name, contents }),
@@ -457,7 +479,7 @@ declare global {
 let bridge: DesktopBridge | undefined;
 export function getDesktopBridge(): DesktopBridge | undefined {
   if (bridge) return bridge;
-  if ("__TAURI_INTERNALS__" in window)
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window)
     return (bridge = createTauriDesktopBridge(
       (command, payload) => tauriInvoke<unknown>(command, payload),
       async <T>(event: string, callback: (payload: T) => void) => {

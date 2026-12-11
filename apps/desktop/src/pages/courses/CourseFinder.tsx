@@ -1,7 +1,7 @@
 import { errorText } from "../../lib/error-text";
 import { SearchX, Check, ChevronRight, X } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Paper, EmptyState, Skeleton } from "../../components/ui";
+import { Checkbox, Paper, EmptyState, Skeleton } from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { UiButton } from "../../components/ui";
@@ -13,6 +13,7 @@ import {
   type Suggestion,
 } from "../../lib/course-query";
 import type { TermId } from "../../lib/model";
+import { creditText } from "../../lib/academic";
 import type { FinderRowView } from "../../platform/finder-query";
 import type { CourseEligibility } from "../../generated/persistence";
 import { runsFor } from "../../platform/sync";
@@ -371,7 +372,7 @@ export function CourseFinder({
               {firstDownload
                 ? t("courses.downloadingTheYearCourseCatalog", { year })
                 : view
-                  ? `${stored} ${t("courses.finder.stored")}`
+                  ? t("courses.finder.catalogCount", { count: stored })
                   : t("common.loading")}
             </span>
           )}
@@ -450,8 +451,10 @@ export function CourseFinder({
             title={t("courses.finder.pasteCodesHint")}
             autoComplete="off"
             spellCheck={false}
+            // The pills on screen, not the keys: before the first search
+            // the default keys have no pills yet and the box would be blank.
             placeholder={
-              finder.keys.length || pendingPills.length
+              factors.length || pendingPills.length
                 ? ""
                 : t("courses.titleCode34Teacher")
             }
@@ -505,7 +508,11 @@ export function CourseFinder({
                     id={`course-finder-s${i}`}
                     role="option"
                     aria-selected={i === active}
-                    className="finderSuggestion"
+                    className={
+                      s.kind === "course" && s.outside
+                        ? "finderSuggestion outside"
+                        : "finderSuggestion"
+                    }
                     onMouseEnter={() => setActive(i)}
                     onClick={() => apply(s)}
                   >
@@ -562,7 +569,9 @@ export function CourseFinder({
                             ? t("courses.onTimetable")
                             : selected.has(s.row.course.id)
                               ? t("courses.selected")
-                              : t("courses.enterToSelect")}
+                              : s.outside
+                                ? t("courses.finder.outsideFilters")
+                                : t("courses.enterToSelect")}
                         </small>
                       </>
                     )}
@@ -603,10 +612,15 @@ export function CourseFinder({
       </div>
 
       <div className="finderStatus">
-        <span>
-          {total} {t("courses.finder.countCourses")} {filteredByText}
-          {duplicates > 0 && ` · ${t("courses.finder.duplicatesMerged")}`}
-        </span>
+        {/* No count until Core has searched: "0 courses" would read as an
+            empty catalog. */}
+        {view && (
+          <span>
+            {t("courses.finder.countCourses", { count: total })}{" "}
+            {filteredByText}
+            {duplicates > 0 && ` · ${t("courses.finder.duplicatesMerged")}`}
+          </span>
+        )}
         {(error || finder.error) && (
           <span className="finderError">{error || finder.error}</span>
         )}
@@ -659,14 +673,13 @@ export function CourseFinder({
                 }}
                 className={`finderRow${isPlaced ? " placed" : ""}${activeId === course.id ? " active" : ""}`}
               >
-                <input
-                  type="checkbox"
+                <Checkbox
                   id={`finder-${course.id}`}
                   aria-label={t("courses.select")}
                   checked={selected.has(course.id)}
                   disabled={isPlaced || blocked || readOnly}
                   title={blocked ? unavailableLabel(row) : undefined}
-                  onChange={() => toggle(row)}
+                  onCheckedChange={() => toggle(row)}
                 />
                 <button
                   type="button"
@@ -679,7 +692,7 @@ export function CourseFinder({
                   <small>
                     <code>{course.code}</code> · {schedule(course)} ·{" "}
                     {course.quarters.join(" ")}
-                    {` · ${course.credits.lecture}-${course.credits.exercise}-${course.credits.lab}`}
+                    {` · ${creditText(course.credits, t)}`}
                     {matched.length > 0 && <em> · {matched.join(" / ")}</em>}
                   </small>
                   <span className="finderBadges">
@@ -690,7 +703,7 @@ export function CourseFinder({
                           ? " ◎"
                           : rec.mark
                             ? " ○"
-                            : " 教務"}
+                            : ` ${t("syncStatus.source.kyomu")}`}
                       </i>
                     )}
                     {clash && <i className="clash">{t("courses.conflict")}</i>}

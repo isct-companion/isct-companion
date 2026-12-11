@@ -3,6 +3,7 @@ mod otp_types;
 pub use otp_types::*;
 mod policy;
 mod port;
+pub(crate) mod presets;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
@@ -82,12 +83,12 @@ pub struct SchoolWebPage {
     pub revision: u64,
     /// `None` until the view has a page.
     pub url: Option<String>,
-    /// Popups open over the view (hosts with inline popups).
+    /// Popups open over the view.
     pub popups: usize,
-    /// What the app's Back does: step back, or close a popup at the start of
-    /// its history.
-    pub back: SchoolWebStep,
-    pub forward: SchoolWebStep,
+    /// Whether the app's Back does something: step back, or close a popup
+    /// at the start of its history. When it does not, Core sends nothing.
+    pub back: bool,
+    pub forward: bool,
     /// The page in front did not load.
     pub notice: Option<SchoolWebFailure>,
     /// A web operation runs for the view, or what its last one left to say.
@@ -100,17 +101,11 @@ pub struct SchoolWebPage {
     /// so a shell offers Open in browser plainly.
     pub outside: bool,
     pub otp: Option<SchoolOtpEnrollment>,
-}
-
-/// Whether the app's Back or Forward does something for the page in front.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum SchoolWebStep {
-    Yes,
-    /// Core sends nothing; the button is disabled.
-    No,
-    /// The host does not report history; the engine is asked anyway.
-    Unknown,
+    /// The site's styles (experimental), the app's own look and the person's
+    /// CSS and script: whether this device applies them, or `None` when
+    /// there are none, so a shell shows the switch only where it does
+    /// something.
+    pub styles: Option<bool>,
 }
 
 /// A load of the page in front that failed. It stays until that view or
@@ -122,6 +117,13 @@ pub struct SchoolWebFailure {
     /// The address it was going to, offered for Retry and Open in browser.
     pub url: Option<String>,
     pub reason: LoadFailure,
+}
+
+/// The app screen currently presenting a resident school view.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SchoolWebSurface {
+    pub site: SchoolSite,
+    pub id: String,
 }
 
 /// How a surface brings a site's view on screen. Every open records the
@@ -158,8 +160,14 @@ pub struct SchoolWebResult {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolPageCustomization {
+    /// The person's own in the place of the app's (`presets`); empty while
+    /// they keep the app's or this device's switch for the site is off.
     pub css: String,
     pub javascript: String,
+    /// The switch the site's pages show (`SchoolWebPage::styles`): `None`
+    /// when the app has no look for the site.
+    #[serde(default)]
+    pub styles: Option<bool>,
 }
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]

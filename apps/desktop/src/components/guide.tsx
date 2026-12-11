@@ -1,16 +1,18 @@
 import { nativeOs } from "../platform/desktop-bridge";
+import { desktopBridge } from "../platform/native";
 import { Button, Group, Modal, Popover, Stack, Text, UiButton } from "./ui";
 import { useLocalStorage } from "usehooks-ts";
-import { useState } from "react";
-import { ExternalLink } from "./ExternalLink";
-import { t, type MessageKey } from "../i18n";
+import { useLayoutEffect, useState } from "react";
+import { ExternalCue } from "./ExternalLink";
+import i18n, { t, type MessageKey } from "../i18n";
 import type { Workspace } from "../lib/model";
 import { Choice } from "./forms";
 import "./guide.css";
 
 /**
  * First-run guidance: one welcome sheet, then one-time tips anchored to the
- * control they explain. Radix Popover and Dialog are enough for a single
+ * control they explain, at most one new tip a day (as TipKit's `.daily` on
+ * iOS), so a first session is not a tour. Radix Popover and Dialog are enough for a single
  * anchored hint; a step-by-step tour library would add a mode the app does
  * not want. What has been seen is a per-device convenience, so it stays in
  * this window's storage and never syncs (the phone has its own tips).
@@ -18,10 +20,18 @@ import "./guide.css";
 export const GUIDE_KEY = "isct-companion-guide";
 
 /** Every tip, so tests and "Show tips again" can name them all. */
-export const TIPS = ["lesson-mark", "timetable-marks", "feedback"] as const;
+export const TIPS = ["lesson-mark", "timetable-marks"] as const;
 export type TipId = (typeof TIPS)[number];
 
-type GuideState = { welcome?: boolean; tips?: string[] };
+/** `today`: the tip that took the day's one showing, and on which day. */
+type GuideState = {
+  welcome?: boolean;
+  tips?: string[];
+  today?: { day: string; tip: string };
+};
+
+/** This device's calendar day; the guide is per device, not per campus. */
+const localDay = () => new Date().toLocaleDateString("sv");
 
 function useGuide() {
   return useLocalStorage<GuideState>(GUIDE_KEY, {});
@@ -55,7 +65,20 @@ export function GuideTip({
   children: React.ReactElement;
 }) {
   const [guide, setGuide] = useGuide();
-  const opened = guide.welcome === true && !guide.tips?.includes(id);
+  const day = localDay();
+  const due = guide.welcome === true && !guide.tips?.includes(id);
+  const free = guide.today?.day !== day || guide.today.tip === id;
+  const opened = due && free;
+  // The first tip on screen today takes the day's showing, before paint, so
+  // a second one mounted with it never flashes.
+  useLayoutEffect(() => {
+    if (!opened || guide.today?.day === day) return;
+    setGuide((current) =>
+      current.today?.day === day
+        ? current
+        : { ...current, today: { day, tip: id } },
+    );
+  }, [opened, day, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const dismiss = () =>
     setGuide((current) => ({
       ...current,
@@ -87,11 +110,8 @@ export function GuideTip({
   );
 }
 
-const ISSUES_URL = "https://github.com/isct-companion/Isct-Data/issues";
-
-/** The data notice in one line, with the full text one click away. Closing
- * the sheet that shows it is the acknowledgement, as it always was. */
-/** The data notice in one line, its full text behind "View details". */
+/** The data notice in one line, its full text behind "View details". Closing
+ * the sheet that shows it is the acknowledgement. */
 export function DataNoticeLine() {
   const [details, setDetails] = useState(false);
   return (
@@ -110,9 +130,17 @@ export function DataNoticeLine() {
           <p>{t("dataNotice.muchOfThisDataIs")}</p>
           <p>
             {t("dataNotice.ifSomethingIsWrongRight")}{" "}
-            <ExternalLink href={ISSUES_URL}>
+            <UiButton
+              className="textButton"
+              onClick={() =>
+                void desktopBridge
+                  ?.openFeedbackForm("data", i18n.language)
+                  .catch(() => undefined)
+              }
+            >
               {t("dataNotice.reportADataProblem")}
-            </ExternalLink>
+              <ExternalCue />
+            </UiButton>
           </p>
           <p>{t("dataNotice.isctcompanionIsNotResponsibleFor")}</p>
         </>
@@ -174,6 +202,9 @@ export function WelcomeSheet({
       classNames={{ body: "welcomeSheet" }}
     >
       <Stack gap="space-7">
+        <Text size="sm" c="dimmed">
+          {t("common.welcomeIntro")}
+        </Text>
         <div className="welcomeRow">
           <Text fw={600} size="sm">
             {t("common.appLanguage")}
@@ -191,7 +222,7 @@ export function WelcomeSheet({
         <div className="welcomeRow">
           <div>
             <Text fw={600} size="sm">
-              {t("guide.courseAndSyllabusLanguage")}
+              {t("common.courseAndSyllabusLanguage")}
             </Text>
             <Text size="xs" c="dimmed">
               {t("guide.canDifferFromTheApp")}
@@ -221,7 +252,7 @@ export function WelcomeSheet({
           }}
         >
           <b>{t("guide.useWithClaudeCodexOr")}</b>
-          <span>{t("guide.connectAnAIAssistantOver")} →</span>
+          <span>{t("guide.connectAnAIAssistantOver")} ›</span>
         </button>
         {noticeNeeded && <DataNoticeLine />}
         <Group justify="flex-end" gap="space-4">

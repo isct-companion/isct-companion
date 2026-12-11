@@ -5,6 +5,8 @@ import {
   ChevronRight,
   ChevronUp,
   CircleHelp,
+  Search,
+  X,
 } from "lucide-react";
 import {
   Checkbox as Check,
@@ -15,16 +17,20 @@ import {
   Select as SelectPrimitive,
   Popover as PopoverPrimitive,
   Tooltip as TooltipPrimitive,
+  Slot,
 } from "radix-ui";
 import { Command } from "cmdk";
 import {
+  createContext,
   forwardRef,
+  useContext,
   useId,
   useRef,
   useState,
   useEffect,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -127,6 +133,16 @@ export const UiButton = forwardRef<
     />
   );
 });
+/** The cue that a button opens a menu or popover: it turns over while the
+ * trigger's `aria-expanded` (set by Radix) is true. */
+export const DisclosureChevron = () => (
+  <ChevronDown
+    className="uiDisclosureChevron"
+    size={14}
+    strokeWidth={1.75}
+    aria-hidden
+  />
+);
 /** A text button that folds and unfolds the rows under it. */
 export function FoldToggle({
   open,
@@ -160,7 +176,7 @@ export const CloseButton = ({ size, ...props }: ButtonProps) => (
     className={cx("uiClose", props.className)}
     aria-label={props["aria-label"] ?? t("common.close")}
   >
-    ×
+    <X size={16} strokeWidth={1.75} aria-hidden />
   </Button>
 );
 
@@ -247,6 +263,47 @@ export const TextInput = forwardRef<HTMLInputElement, InputProps & FieldProps>(
     );
   },
 );
+/** The one search field: a magnifier while empty, a clear button once typed
+ * in, and Escape clears it too. */
+export const SearchInput = forwardRef<
+  HTMLInputElement,
+  Omit<InputProps, "value" | "onChange" | "type" | "rightSection"> & {
+    value: string;
+    onChange: (value: string) => void;
+  }
+>(function SearchInput({ value, onChange, onKeyDown, ...props }, ref) {
+  return (
+    <Input
+      {...props}
+      ref={ref}
+      type="search"
+      value={value}
+      onChange={(event) => onChange(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (!event.defaultPrevented && event.key === "Escape" && value) {
+          event.preventDefault();
+          onChange("");
+        }
+      }}
+      rightSection={
+        value ? (
+          <CloseButton
+            aria-label={t("common.clear")}
+            onClick={() => onChange("")}
+          />
+        ) : (
+          <Search
+            className="uiSearchGlyph"
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden
+          />
+        )
+      }
+    />
+  );
+});
 export const UiInput = forwardRef<
   HTMLInputElement,
   InputHTMLAttributes<HTMLInputElement>
@@ -344,6 +401,64 @@ export function Switch({
     control
   );
 }
+const InTooltipProvider = createContext(false);
+/** The app's one tooltip timing, so moving between controls skips the delay. */
+export function TooltipProvider({ children }: { children: ReactNode }) {
+  return (
+    <TooltipPrimitive.Provider delayDuration={500} skipDelayDuration={300}>
+      <InTooltipProvider.Provider value>{children}</InTooltipProvider.Provider>
+    </TooltipPrimitive.Provider>
+  );
+}
+/**
+ * The one hover/focus hint (in place of a native `title`): names an icon
+ * button, shows a shortcut or explains a status mark. The trigger keeps its
+ * own accessible name; the hint repeats it for pointer users.
+ */
+export function Tooltip({
+  label,
+  side = "bottom",
+  delayDuration,
+  className,
+  arrow,
+  children,
+  ...forwarded
+}: {
+  label: ReactNode;
+  side?: "top" | "right" | "bottom" | "left";
+  delayDuration?: number;
+  className?: string;
+  arrow?: boolean;
+  children: ReactElement;
+}) {
+  // Props and ref an outer `asChild` (a popover anchor or trigger) hands
+  // the tooltip pass on to the element it wraps.
+  const layer = usePageLayer();
+  const provided = useContext(InTooltipProvider);
+  if (label == null || label === "")
+    return <Slot.Root {...forwarded}>{children}</Slot.Root>;
+  const tip = (
+    <TooltipPrimitive.Root delayDuration={delayDuration}>
+      <TooltipPrimitive.Trigger asChild {...forwarded}>
+        {children}
+      </TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Portal container={layer}>
+        <TooltipPrimitive.Content
+          className={cx("uiTooltip", className)}
+          side={side}
+          sideOffset={6}
+          collisionPadding={12}
+        >
+          {label}
+          {arrow && <TooltipPrimitive.Arrow className="uiPopoverArrow" />}
+        </TooltipPrimitive.Content>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
+  );
+  // App mounts the provider; a component mounted on its own (a test probe)
+  // gets one of its own instead of Radix throwing.
+  return provided ? tip : <TooltipProvider>{tip}</TooltipProvider>;
+}
 /**
  * A small "?" that explains something on hover or keyboard focus, so the
  * explanation stays out of the way of those who do not need it.
@@ -355,27 +470,18 @@ export function InfoTip({
   label: string;
   children: ReactNode;
 }) {
-  const layer = usePageLayer();
   return (
-    <TooltipPrimitive.Provider delayDuration={150}>
-      <TooltipPrimitive.Root>
-        <TooltipPrimitive.Trigger asChild>
-          <button type="button" className="uiInfoTip" aria-label={label}>
-            <CircleHelp size={15} strokeWidth={1.75} aria-hidden />
-          </button>
-        </TooltipPrimitive.Trigger>
-        <TooltipPrimitive.Portal container={layer}>
-          <TooltipPrimitive.Content
-            className="uiPopover uiInfoTipContent"
-            sideOffset={6}
-            collisionPadding={12}
-          >
-            {children}
-            <TooltipPrimitive.Arrow className="uiPopoverArrow" />
-          </TooltipPrimitive.Content>
-        </TooltipPrimitive.Portal>
-      </TooltipPrimitive.Root>
-    </TooltipPrimitive.Provider>
+    <Tooltip
+      label={children}
+      delayDuration={150}
+      className="uiPopover uiInfoTipContent"
+      side="top"
+      arrow
+    >
+      <button type="button" className="uiInfoTip" aria-label={label}>
+        <CircleHelp size={15} strokeWidth={1.75} aria-hidden />
+      </button>
+    </Tooltip>
   );
 }
 export const Radio = Object.assign(

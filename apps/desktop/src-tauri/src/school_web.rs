@@ -8,7 +8,9 @@ use crate::school_browser_native::SCHOOL_DATA_STORE;
 pub(crate) use crate::school_browser_native::{
     SchoolWebController, SchoolWebPolicy, SchoolWebResult, WebBounds,
 };
-use tauri::webview::{PageLoadEvent, WebviewBuilder};
+#[cfg(target_os = "macos")]
+use tauri::webview::PageLoadEvent;
+use tauri::webview::WebviewBuilder;
 use tauri::{AppHandle, Manager, Position, Size, WebviewUrl};
 use url::Url;
 pub(crate) type NativeWebview = tauri::Webview;
@@ -97,55 +99,43 @@ pub(crate) fn go(webview: &NativeWebview, back: bool) -> Result<(), String> {
             })
             .map_err(|error| error.to_string())
     }
-    // Until the WebView2 host exists, the page's own history API.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     webview
-        .eval(if back {
-            "history.back()"
-        } else {
-            "history.forward()"
-        })
+        .with_webview(move |platform| crate::school_webview2::step(&platform.controller(), back))
         .map_err(|error| error.to_string())
 }
 
 /// A resident school view. School pages get no script of the app's: only
 /// Core's own page scripts, which Core evaluates itself. The
-/// platform host decides navigation and windows (`school_webkit/mod.rs`; the
-/// Windows interim's wry callbacks in `school_windows.rs`).
+/// platform host decides navigation and windows (`school_webkit/mod.rs`,
+/// `school_webview2/mod.rs`).
 pub(crate) fn create_webview(
     app: &AppHandle,
     site: SchoolSite,
-    target: &str,
-    bounds: WebBounds,
-    visible: bool,
+    start: Url,
     callbacks: ViewCallbacks,
-    #[cfg(windows)] interim: crate::school_windows::Interim,
 ) -> Result<NativeWebview, String> {
     let main = app
         .get_window("main")
         .ok_or("Main window is unavailable.")?;
-    let start = Url::parse(target).map_err(|_| "School URL is invalid.")?;
     let builder = school_profile(
         app,
         WebviewBuilder::new(site.webview_label(), WebviewUrl::External(start)),
     )?
-    .on_page_load(move |_, payload| {
+    .on_download(move |_, event| (callbacks.download)(event));
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_page_load(move |_, payload| {
         if payload.event() == PageLoadEvent::Finished {
             (callbacks.loaded)(payload.url().as_str());
         }
-    })
-    .on_download(move |_, event| (callbacks.download)(event));
+    });
     #[cfg(windows)]
-    let builder = interim.attach(app, builder);
-    let bounds = if visible {
-        bounds.sanitized()
-    } else {
-        WebBounds {
-            x: 0.0,
-            y: 0.0,
-            width: 1.0,
-            height: 1.0,
-        }
+    let builder = crate::school_webview2::decided_by_host(builder, site.webview_label());
+    let bounds = WebBounds {
+        x: 0.,
+        y: 0.,
+        width: 1.,
+        height: 1.,
     };
     let (position, size) = placement(&main, &bounds)?;
     main.add_child(builder, position, size)

@@ -58,12 +58,23 @@ pub(super) struct Visit {
     /// The page is a sign-in page and the account's saved credentials may
     /// sign it in: the manual way out when the automatic one got stuck.
     pub(super) offer: bool,
+    /// The LMS activity whose work the page on screen hands in.
+    handing_in: Option<u64>,
 }
 
 fn on_provider(url: &Url) -> bool {
     url.host_str()
         .and_then(SchoolAuthProfile::for_auth_host)
         .is_some()
+}
+
+/// The identity provider also hosts these two ordinary portal pages, where a
+/// trip ends in any site's view.
+fn is_portal_page(url: &Url) -> bool {
+    [SchoolSite::SciencePortal, SchoolSite::TokyoPortal]
+        .iter()
+        .filter_map(|site| Url::parse(site.start_url()).ok())
+        .any(|entry| entry.origin() == url.origin() && entry.path() == url.path())
 }
 
 impl Visit {
@@ -74,7 +85,7 @@ impl Visit {
         }
         let url = &request.url;
         let submits_sign_in =
-            matches!(request.kind, NavigationKind::FormSubmit) && is_identity_login(url);
+            matches!(request.kind, NavigationKind::FormSubmit) && is_sign_in_page(url);
         if submits_sign_in
             || matches!(request.kind, NavigationKind::BackForward)
             || is_logout_url(url)
@@ -83,7 +94,7 @@ impl Visit {
             return;
         }
         let link = matches!(request.kind, NavigationKind::Link);
-        if (request.user_gesture || link) && !is_identity_login(url) {
+        if (request.user_gesture || link) && !is_sign_in_page(url) {
             self.allow();
             self.asked = link.then(|| reopen_url(url.as_str())).flatten();
         }
@@ -115,22 +126,20 @@ impl Visit {
     }
 
     /// A main-frame page arrived. The identity provider's pages and sign-in
-    /// routes leave the visit as it was.
-    pub(super) fn arrived(&mut self, url: &Url) {
+    /// routes leave the visit as it was. Answers the LMS activity whose
+    /// hand-in page it left: what the person did there may have changed it.
+    pub(super) fn arrived(&mut self, url: &Url) -> Option<u64> {
         self.offer = false;
-        // The identity provider also hosts these two ordinary portal pages.
-        let portal = [SchoolSite::SciencePortal, SchoolSite::TokyoPortal]
-            .iter()
-            .filter_map(|site| Url::parse(site.start_url()).ok())
-            .any(|entry| entry.origin() == url.origin() && entry.path() == url.path());
-        if (on_provider(url) && !portal) || is_login_url(url) {
-            return;
+        if (on_provider(url) && !is_portal_page(url)) || is_login_url(url) {
+            return None;
         }
         self.hold = false;
         self.asked = None;
         if let Some(last) = reopen_url(url.as_str()) {
             self.last = Some(last);
         }
+        let now = super::super::submission::handing_in(url);
+        std::mem::replace(&mut self.handing_in, now).filter(|left| Some(*left) != now)
     }
 
     /// Where the App's Reload opens: the page the person's link asked for,
@@ -152,6 +161,9 @@ impl Visit {
 pub(super) enum Landing {
     /// The identity provider's sign-in page.
     SignIn,
+    /// The site's own sign-in page: its session ended, and its entry page
+    /// signs in with the account (`signed_out_site`).
+    SignedOut,
     /// Anywhere else but the provider's hand-off pages.
     Arrived,
     Failed,
@@ -163,9 +175,16 @@ impl Landing {
         if is_identity_login(url) {
             return Some(Self::SignIn);
         }
-        // The provider's own site (the Science Tokyo portal on Extic) is a
-        // destination; its other pages are the trip.
-        if on_provider(url) && SchoolSite::for_url(url.as_str()) != Some(site) {
+        if signed_out_site(url) == Some(site) {
+            return Some(Self::SignedOut);
+        }
+        // The provider's own site (the Science Tokyo portal on Extic) and
+        // the portal pages it hosts are destinations; its other pages are
+        // the trip.
+        if on_provider(url)
+            && !is_portal_page(url)
+            && SchoolSite::for_url(url.as_str()) != Some(site)
+        {
             return None;
         }
         Some(Self::Arrived)
@@ -415,20 +434,16 @@ impl Inner {
                     return Some(SchoolWebProblem::Storage);
                 }
             }
-            if self.open_and_land(plan, landed).await? != Landing::SignIn {
-                return None;
+            match self.open_and_land(plan, landed).await? {
+                Landing::SignIn => {}
+                Landing::SignedOut => return self.still_signed_out(plan),
+                Landing::Arrived | Landing::Failed => return None,
             }
             // Nothing saved to sign in with: the page is the person's.
-            let session = self.sessions.snapshot();
-            if session.profile(plan.profile).state == SchoolSessionState::NotConfigured {
+            if !self.configured(plan) {
                 return None;
             }
-            self.state.with(|state| {
-                if let Some(visit) = state.visit_mut(plan.browser) {
-                    visit.spend();
-                }
-            });
-            self.cover(plan, true);
+            self.take_over(plan);
         }
         // ② The identity: as it is, verified, or signed in (the one chance).
         let ready = match self
@@ -450,8 +465,10 @@ impl Inner {
         if !self.still(plan) {
             return None;
         }
-        if self.open_and_land(plan, landed).await? != Landing::SignIn {
-            return None;
+        match self.open_and_land(plan, landed).await? {
+            Landing::SignIn => {}
+            Landing::SignedOut => return self.still_signed_out(plan),
+            Landing::Arrived | Landing::Failed => return None,
         }
         // ④ The page asks for a sign-in although the identity was written.
         if ready.signed_in {
@@ -477,20 +494,67 @@ impl Inner {
         }
         match self.open_and_land(plan, landed).await? {
             Landing::SignIn => Some(SchoolWebProblem::StillSignIn),
+            Landing::SignedOut => self.still_signed_out(plan),
             Landing::Arrived | Landing::Failed => None,
         }
     }
 
-    /// Opens the target and waits for where it arrives. `None`: it could not
-    /// be sent. A landing still queued from before says nothing about this
-    /// navigation.
+    /// Whether the account has something saved to sign in with.
+    fn configured(&self, plan: &Plan) -> bool {
+        self.sessions.snapshot().profile(plan.profile).state != SchoolSessionState::NotConfigured
+    }
+
+    /// An App link's page asked for a sign-in: from here the operation is
+    /// the visit's one automatic recovery, out of the person's sight.
+    fn take_over(&self, plan: &Plan) {
+        self.state.with(|state| {
+            if let Some(visit) = state.visit_mut(plan.browser) {
+                visit.spend();
+            }
+        });
+        self.cover(plan, true);
+    }
+
+    /// What to say when the site stays on its own sign-in page: nothing
+    /// without an account, whose page it then is.
+    fn still_signed_out(&self, plan: &Plan) -> Option<SchoolWebProblem> {
+        self.configured(plan)
+            .then_some(SchoolWebProblem::StillSignIn)
+    }
+
+    /// Opens the target and answers where it arrives. A target that ends on
+    /// the site's own sign-in page goes through the site's entry page, which
+    /// signs in with the account, and is then opened again; the entry page
+    /// landing on the identity provider answers `SignIn` like any target.
     async fn open_and_land(
         &self,
         plan: &Plan,
         landed: &mut mpsc::UnboundedReceiver<Landing>,
     ) -> Option<Landing> {
+        let landing = self.open_url(plan, &plan.target, landed).await?;
+        let entry = Url::parse(plan.site.start_url()).ok()?;
+        if landing != Landing::SignedOut || plan.target == entry || !self.configured(plan) {
+            return Some(landing);
+        }
+        self.take_over(plan);
+        let entered = self.open_url(plan, &entry, landed).await?;
+        if entered != Landing::Arrived || is_sign_in_page(&plan.target) {
+            return Some(entered);
+        }
+        self.open_url(plan, &plan.target, landed).await
+    }
+
+    /// Opens `url` and waits for where it arrives. `None`: it could not be
+    /// sent. A landing still queued from before says nothing about this
+    /// navigation.
+    async fn open_url(
+        &self,
+        plan: &Plan,
+        url: &Url,
+        landed: &mut mpsc::UnboundedReceiver<Landing>,
+    ) -> Option<Landing> {
         while landed.try_recv().is_ok() {}
-        self.open_target(plan)?;
+        self.send(plan, url.clone())?;
         Some(landed.recv().await.unwrap_or(Landing::Failed))
     }
 
@@ -569,8 +633,7 @@ impl Inner {
             })
     }
 
-    fn open_target(&self, plan: &Plan) -> Option<()> {
-        let url = plan.target.clone();
+    fn send(&self, plan: &Plan, url: Url) -> Option<()> {
         log::info!(target: "app_core::school_browser", "web operation {} opens host={} path={}", plan.id, url.host_str().unwrap_or("-"), url.path());
         let action = self
             .dispatch_for(plan.browser, BrowserAction::Navigate(url), Some(plan.id))
@@ -706,8 +769,8 @@ impl Inner {
             SchoolSessionState::Unavailable => Some(SchoolWebProblem::Unreachable),
             _ => None,
         };
-        let shown = self.shown(browser);
         let recover = self.state.with(|state| {
+            let shown = state.shown(browser);
             let idle = state.views.get(&site).is_some_and(|view| view.op.is_none());
             let visit = state.visit_mut(browser)?;
             visit.offer = offer;

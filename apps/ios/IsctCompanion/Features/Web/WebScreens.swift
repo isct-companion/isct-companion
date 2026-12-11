@@ -2,14 +2,10 @@ import IsctCore
 import SwiftUI
 import WebKit
 
-/// Hosts a site's resident WKWebView while on screen and parks it afterwards,
-/// so its page, scroll position and session survive tab and route changes.
-/// The ウェブ tab and pushed pages share one view per site: whichever
-/// container is in the window holds it, and a container that leaves the
-/// window (a covered tab, a popped page) hands it back to the parking window,
-/// where WebKit keeps it running.
-private struct ResidentWebView: UIViewRepresentable {
+/// Hosts the retained page only while this surface owns it.
+private struct SiteWebView: UIViewRepresentable {
     let site: SchoolSite
+    let surface: String
     let host: SchoolBrowserHost
     /// Changes when Core created a view, so the container attaches it.
     let revision: Int
@@ -24,6 +20,7 @@ private struct ResidentWebView: UIViewRepresentable {
 
     func updateUIView(_ container: Container, context: Context) {
         container.site = site
+        container.surface = surface
         container.refresh = refresh
         container.claim()
     }
@@ -35,8 +32,9 @@ private struct ResidentWebView: UIViewRepresentable {
     final class Container: UIView {
         let host: SchoolBrowserHost
         var site: SchoolSite?
+        var surface: String?
         var refresh: (() -> Void)?
-        /// One per container: the resident view carries it while held here.
+        /// One per container: the site's view carries it while held here.
         /// The spinner stays until the reloaded page has loaded.
         private lazy var refreshControl: UIRefreshControl = {
             let control = UIRefreshControl()
@@ -83,14 +81,18 @@ private struct ResidentWebView: UIViewRepresentable {
             if window == nil { release() } else { claim() }
         }
 
-        /// Shows this container's site, parking any other site it held. The
+        /// Shows this container's site, detaching any other site it held. The
         /// host keeps a site's popups next to its view (`arrangePopups`), so
-        /// parking a view takes its popups along and parking a popup alone
+        /// detaching a view takes its popups along and detaching a popup alone
         /// does nothing.
         func claim() {
             guard window != nil, let site else { return }
+            guard let front = host.presented, front.id == surface, front.site == site else {
+                release()
+                return
+            }
             for case let held as WKWebView in subviews where held !== host.webView(for: site) {
-                host.park(held)
+                host.detach(held)
             }
             guard let webView = host.webView(for: site), webView.superview !== self else { return }
             webView.frame = bounds
@@ -137,26 +139,28 @@ private struct ResidentWebView: UIViewRepresentable {
             refreshControl.endRefreshing()
         }
 
-        /// Returns whatever view it holds to the parking window.
+        /// Detaches whatever view it holds; out of the window, its page is hidden.
         func release() {
             observations = []
             if awaitingLoad { finishRefresh() }
             progress.alpha = 0
             for case let held as WKWebView in subviews {
                 if held.scrollView.refreshControl === refreshControl { held.scrollView.refreshControl = nil }
-                host.park(held)
+                host.detach(held)
             }
         }
     }
 }
 
-/// ウェブ tab: one resident view per site under a standard navigation bar.
+/// ウェブ tab: one view per site under a standard navigation bar.
 /// The title is the site and its menu switches sites (long-pressing the tab
 /// does too); back and forward sit leading, page actions in the trailing
 /// menu, and a pull reloads. Tapping the tab again returns the site home.
 struct WebTabScreen: View {
     @Environment(WebRouter.self) private var web
-    @State private var visibilityOwner = UUID()
+    /// This instance's surface: SwiftUI may build a new tab screen before the
+    /// old one disappears.
+    @State private var surface = "web-tab-\(UUID().uuidString)"
 
     var body: some View {
         ZStack {
@@ -164,17 +168,18 @@ struct WebTabScreen: View {
             // Safari does, left the bars clear on iOS 18: they only draw
             // their material once they see a SwiftUI scroll view scrolled,
             // and the web view's scrolling is UIKit's.
-            ResidentWebView(
+            SiteWebView(
                 site: web.tabSite,
+                surface: surface,
                 host: web.browser,
                 revision: web.attachRevision,
                 refresh: { web.reload(web.tabSite) }
             )
-            if web.loading == web.tabSite && web.browser.webView(for: web.tabSite) == nil {
+            if web.browser.webView(for: web.tabSite) == nil && web.error == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if let error = web.error {
-                ProblemNote(text: error).padding(.top, Theme.space6).frame(maxHeight: .infinity, alignment: .top)
+                WebProblem(text: error, dismiss: web.dismissError)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { PageBars(site: web.tabSite) }
@@ -198,26 +203,45 @@ struct WebTabScreen: View {
             ToolbarItemGroup(placement: .topBarLeading) {
                 Button { web.back(web.tabSite) } label: { Image(systemName: "chevron.backward") }
                     .accessibilityLabel(t("common.previousPage"))
-                    .disabled(off(web.pages[web.tabSite]?.back))
+                    .disabled(web.pages[web.tabSite]?.back != true)
                 Button { web.forward(web.tabSite) } label: { Image(systemName: "chevron.forward") }
                     .accessibilityLabel(t("common.nextPage"))
-                    .disabled(off(web.pages[web.tabSite]?.forward))
+                    .disabled(web.pages[web.tabSite]?.forward != true)
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                StylesButton(site: web.tabSite)
                 PageActions(site: web.tabSite)
             }
         }
         .onAppear {
+            web.tabSurface = surface
             web.showTab(web.tabSite)
-            web.appear(web.tabSite, owner: visibilityOwner)
         }
-        .onDisappear { web.disappear(owner: visibilityOwner) }
+        .onDisappear { web.leave(surface) }
     }
 }
 
-/// Whether a Back or Forward button is off: only when Core says it would do
-/// nothing (`unknown` stays on), or before Core's page is read.
-private func off(_ step: SchoolWebStep?) -> Bool { (step ?? .no) == .no }
+/// The site's styles, the app's look and the person's own, on
+/// or off: shown only when Core's page has a switch, that is when there are
+/// some. Tinted while on; Core reloads the page when it turns.
+private struct StylesButton: View {
+    let site: SchoolSite
+    @Environment(WebRouter.self) private var web
+
+    var body: some View {
+        if let on = web.pages[site]?.styles {
+            let label = t(on ? "web.turnOffSiteStyles" : "web.turnOnSiteStyles")
+            Button { web.setStyles(site, on: !on) } label: {
+                Image(systemName: "wand.and.sparkles")
+                    .symbolVariant(on ? .fill : .none)
+            }
+            .tint(on ? Theme.accent : nil)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(on ? .isSelected : [])
+            .help(label)
+        }
+    }
+}
 
 /// The page menu both web screens share: reload, share, Safari and text size.
 private struct PageActions: View {
@@ -302,25 +326,23 @@ struct WebPageScreen: View {
     let page: WebRouter.PushedPage
     @Environment(WebRouter.self) private var web
     @Environment(InboxModel.self) private var inbox
-    @State private var visibilityOwner = UUID()
+    /// This screen's own surface for Core, so a page leaving late changes
+    /// nothing for the next one.
+    @State private var surface = "web-page-" + UUID().uuidString
 
     var body: some View {
         ZStack {
-            ResidentWebView(
+            SiteWebView(
                 site: page.site,
+                surface: surface,
                 host: web.browser,
                 revision: web.attachRevision,
                 refresh: { web.reload(page.site) }
             )
             if let id = page.uploadId, inbox.failedUpload == id {
-                VStack(spacing: Theme.space4) {
-                    ProblemNote(text: t("failure.theDraftUploadFailed"))
-                    Button(t("common.retry")) { inbox.retryUpload(id) }
-                }
-                .padding(Theme.space6)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface))
+                WebProblem(text: t("failure.theDraftUploadFailed"), retry: { inbox.retryUpload(id) })
             } else if let error = web.error {
-                ProblemNote(text: error)
+                WebProblem(text: error, dismiss: web.dismissError)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { PageBars(site: page.site) }
@@ -329,23 +351,21 @@ struct WebPageScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                StylesButton(site: page.site)
                 PageActions(site: page.site)
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 Button { web.back(page.site) } label: { Image(systemName: "chevron.backward") }
                     .accessibilityLabel(t("common.previousPage"))
-                    .disabled(off(web.pages[page.site]?.back))
+                    .disabled(web.pages[page.site]?.back != true)
                 Spacer()
                 Button { web.forward(page.site) } label: { Image(systemName: "chevron.forward") }
                     .accessibilityLabel(t("common.nextPage"))
-                    .disabled(off(web.pages[page.site]?.forward))
+                    .disabled(web.pages[page.site]?.forward != true)
             }
         }
-        .onAppear {
-            web.open(page.site, target: page.target)
-            web.appear(page.site, owner: visibilityOwner)
-        }
+        .onAppear { web.open(page.site, surface: surface, entry: page.target.map { .return(url: $0) } ?? .resume) }
         .task(id: page.uploadId) {
             if let id = page.uploadId { await inbox.waitForUpload(id, web: web) }
         }
@@ -354,7 +374,7 @@ struct WebPageScreen: View {
                 web.cancelHandIn(id)
                 inbox.closeUpload(id)
             }
-            web.disappear(owner: visibilityOwner)
+            web.leave(surface)
         }
     }
 }
@@ -506,13 +526,17 @@ private struct PageBars: View {
     }
 }
 
-private struct ProblemNote: View {
+/// A problem over the page: the app's problem banner, at the top edge under
+/// the page bars, where it covers the least of the page and can be closed.
+private struct WebProblem: View {
     let text: String
+    var dismiss: (() -> Void)? = nil
+    var retry: (() -> Void)? = nil
+
     var body: some View {
-        Text(text)
-            .font(.subheadline)
-            .padding(Theme.space6)
-            .background(Theme.dangerSoft, in: RoundedRectangle(cornerRadius: Theme.radiusSurface))
-            .padding()
+        ProblemBanner(text: text, dismiss: dismiss, retry: retry)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.top, Theme.space6)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 }

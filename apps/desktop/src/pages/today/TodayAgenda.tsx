@@ -49,13 +49,15 @@ export function TodayAgenda({
     context?: { date: string; startTime: string; endTime: string },
   ) => void;
   openExam?: (key: string, term: string) => void;
-  openEvent: (event: PersonalEvent) => void;
+  /** Absent when the workspace is read-only: personal rows then do nothing,
+   * so they take no press. */
+  openEvent?: (event: PersonalEvent) => void;
 }) {
   const [allClasses, setAllClasses] = useState(false);
   const openBlock = (block: Occurrence, button: HTMLButtonElement) => {
     if (block.kind === "event") {
       const event = data.events.find((item) => item.id === block.id);
-      if (event) openEvent(event);
+      if (event) openEvent?.(event);
     } else if (block.kind === "exam") {
       // An exam opens on Lecture Desk's exam view; without its term it
       // opens its course, never a lecture under the exam's own id.
@@ -103,6 +105,7 @@ export function TodayAgenda({
         className={`dayAgendaRow ${block.kind}${focus ? " focus" : ""}${day ? " nextClass" : ""}${selected(block) ? " selected" : ""}${block.conflict ? " conflict" : ""}`}
         aria-current={selected(block) ? "true" : undefined}
         style={{ "--course": block.color } as React.CSSProperties}
+        disabled={block.kind === "event" && !openEvent}
         onClick={(event) => openBlock(block, event.currentTarget)}
         key={block.key}
       >

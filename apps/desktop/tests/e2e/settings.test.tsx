@@ -279,9 +279,7 @@ describe("School accounts", () => {
       });
       const science = account(mounted, "science");
       await click(
-        science.querySelector<HTMLButtonElement>(
-          '[aria-label="Copy OTP setup"]',
-        )!,
+        science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
         expect(mounted.core.commands("copy_school_otp")[0]?.args).toEqual({
@@ -289,16 +287,14 @@ describe("School accounts", () => {
         }),
       );
       await clickButton(science, "Change");
-      await chooseOtpPath(science, "Import existing OTP");
+      await chooseOtpPath(science, "Import the one you have");
       await scanFile(science, PNG());
       await click(
         await wait(() => buttonIn(document.body, "School · School account")),
       );
       expect(revoke).toHaveBeenCalledWith("blob:qr-test");
       await click(
-        science.querySelector<HTMLButtonElement>(
-          '[aria-label="Copy OTP setup"]',
-        )!,
+        science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
         expect(mounted.core.commands("copy_school_otp").at(-1)?.args).toEqual({
@@ -327,7 +323,10 @@ describe("School accounts", () => {
           }),
       );
       const mounted = await mountAccounts();
-      await chooseOtpPath(account(mounted, "science"), "Import existing OTP");
+      await chooseOtpPath(
+        account(mounted, "science"),
+        "Import the one you have",
+      );
       await clickButton(account(mounted, "science"), "Scan QR");
       await wait(() => expect(qrVideo).toHaveBeenCalled());
       const close = document.querySelector<HTMLButtonElement>(
@@ -383,13 +382,13 @@ describe("School accounts", () => {
       const password = science.querySelector<HTMLInputElement>(
         'input[autocomplete="current-password"]',
       )!;
-      const connectAndSettle = async (calls: number) => {
+      const connectAndSettle = async (calls: number, enabled = true) => {
         await clickButton(science, "Connect");
         await wait(() =>
           expect(mounted.core.commands("connect_school")).toHaveLength(calls),
         );
         await wait(() =>
-          expect(buttonIn(science, "Connect").disabled).toBe(false),
+          expect(buttonIn(science, "Connect").disabled).toBe(!enabled),
         );
       };
       await typeInto(password, "new-secret");
@@ -406,8 +405,9 @@ describe("School accounts", () => {
       await connectAndSettle(2);
       expect(password.value).toBe("new-secret");
 
-      // Only a connection saves the draft, and the form empties.
-      await connectAndSettle(3);
+      // Only a connection saves the draft, and the form empties; with nothing
+      // changed since, Connect has nothing to do and is greyed out.
+      await connectAndSettle(3, false);
       expect(mounted.core.commands("connect_school")[2].args).toMatchObject({
         credentials: { password: "new-secret" },
       });
@@ -702,7 +702,7 @@ describe("Matrix input", () => {
 });
 
 it(
-  "keeps the application log bounded, pauses following while reading older entries, and exports it",
+  "virtualizes the application log, pauses following while scrolling back, and exports it",
   async () => {
     const entries = Array.from({ length: 1500 }, (_, index) => ({
       id: index + 1,
@@ -713,12 +713,14 @@ it(
     }));
     app = await mountSettings(paths.settings("developer"), {
       handle: (command, args) => {
-        if (command === "application_logs")
-          return {
-            entries: args.after ? [] : entries,
+        if (command === "watch_application_logs") {
+          (args.updates as { onmessage: (page: unknown) => void }).onmessage({
+            entries,
             cursor: 1500,
             dropped: false,
-          };
+          });
+          return 1;
+        }
         if (command === "export_application_logs") return "exported log text";
         if (command === "save_file" || command === "copy_application_logs")
           return true;
@@ -786,6 +788,15 @@ function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
         provider: "icloud",
         savedAt: "2026-10-12T02:00:00Z",
         device: "MacBook",
+      },
+    ],
+    history: [
+      {
+        id: "v1",
+        savedAt: "2026-10-12T02:00:00Z",
+        device: "MacBook",
+        providers: ["icloud"],
+        older: false,
       },
     ],
     ...overrides,
@@ -892,8 +903,8 @@ describe("Backup", () => {
         direction: "upload",
       });
 
-      await wait(() => expect(buttonIn(pane, "Pull").disabled).toBe(false));
-      await clickButton(pane, "Pull");
+      await wait(() => expect(buttonIn(pane, "Download").disabled).toBe(false));
+      await clickButton(pane, "Download");
       await wait(() =>
         expect(mounted.core.commands("sync_cloud_now")).toHaveLength(2),
       );
@@ -1436,6 +1447,79 @@ describe("Academic calendar profile", () => {
   );
 });
 
+describe("Page redesign", () => {
+  it(
+    "edits the app's own source, keeps a refused edit, and resets to it",
+    async () => {
+      const builtIn = { css: ".card {}\n", js: "boxWideTables();\n" };
+      let own = { css: "", js: "" };
+      let rejectSave = true;
+      const mounted = await mountSettings(paths.settings("extensions"), {
+        capabilities: { schoolWeb: true },
+        queries: {
+          preferences: () => ({
+            siteStyles: [
+              { site: "kyomu", on: false, edited: Boolean(own.css || own.js) },
+            ],
+          }),
+          siteStyleSource: () => ({
+            css: own.css || builtIn.css,
+            js: own.js || builtIn.js,
+          }),
+        },
+        handle: (command) => {
+          if (command === "mutate_workspace" && rejectSave)
+            throw new Error("Cannot save styles");
+          return undefined;
+        },
+        apply: (intent) => {
+          if (intent.kind !== "setPreferences") return;
+          for (const change of intent.changes)
+            if (change.name === "siteStyles")
+              own = {
+                css: change.css === builtIn.css ? "" : change.css,
+                js: change.js === builtIn.js ? "" : change.js,
+              };
+        },
+      });
+      app = mounted;
+      const pane = await wait(() => settingsPane(mounted));
+      const fold = await wait(() => {
+        const trigger = pane.querySelector(".siteEditorTrigger");
+        expect(trigger).not.toBeNull();
+        return trigger;
+      });
+      await click(fold);
+      const css = () => pane.querySelector("textarea")!;
+      await wait(() => expect(css()?.value).toBe(builtIn.css));
+      expect(buttonIn(pane, "Reset").disabled).toBe(true);
+
+      await typeInto(css(), ".card { margin: 0 }");
+      await clickButton(pane, "Save");
+      await flush();
+      expect(css().value).toBe(".card { margin: 0 }");
+      expect(buttonIn(pane, "Save").disabled).toBe(false);
+      // Folding the editors loses no edit either.
+      await click(fold);
+      await click(fold);
+      await wait(() => expect(css()?.value).toBe(".card { margin: 0 }"));
+
+      rejectSave = false;
+      await clickButton(pane, "Save");
+      await wait(() =>
+        expect(own).toEqual({ css: ".card { margin: 0 }", js: "" }),
+      );
+      await wait(() => expect(buttonIn(pane, "Save").disabled).toBe(true));
+      await clickButton(pane, "Reset");
+      await answerDialog("Reset");
+      await wait(() => expect(css().value).toBe(builtIn.css));
+      expect(own).toEqual({ css: "", js: "" });
+      expect(buttonIn(pane, "Reset").disabled).toBe(true);
+    },
+    TIMEOUT,
+  );
+});
+
 describe("Course files", () => {
   it(
     "removes month-old workspaces only after the in-app confirmation",
@@ -1447,7 +1531,7 @@ describe("Course files", () => {
       });
       app = mounted;
       const pane = await wait(() => settingsPane(mounted));
-      const remove = "Remove month-old workspaces";
+      const remove = "Remove month-old assignment folders";
       await wait(() => buttonIn(pane, remove));
 
       await clickButton(pane, remove);
@@ -1605,30 +1689,52 @@ describe("Notification preferences", () => {
 
 describe("About page", () => {
   it(
-    "opens each of its links in the browser",
+    "opens each of its links, on the page and in its dialogs, through Core",
     async () => {
       app = await mountSettings(paths.about());
       const opened = new Set<unknown>();
-      for (const row of ["website", "github", "license", "sponsor"]) {
-        const button = await wait(() => {
-          const found = app!.host.querySelector<HTMLButtonElement>(
-            `button[data-setting="${row}"]`,
-          );
-          expect(found).not.toBeNull();
-          return found!;
-        });
+      // Core keeps the addresses; the page names the link it wants.
+      const open = async (button: HTMLButtonElement) => {
         await click(button);
         await wait(() =>
-          expect(app!.core.commands("open_external")).toHaveLength(
+          expect(app!.core.commands("open_project_link")).toHaveLength(
             opened.size + 1,
           ),
         );
-        const { url } = app.core.commands("open_external").at(-1)!.args;
-        expect(url).toMatch(/^https:\/\//);
-        opened.add(url);
+        opened.add(app!.core.commands("open_project_link").at(-1)!.args.link);
+      };
+      const find = (scope: ParentNode, selector: string) =>
+        wait(() => {
+          const found = scope.querySelector<HTMLButtonElement>(selector);
+          expect(found).not.toBeNull();
+          return found!;
+        });
+      for (const row of ["website", "github", "sponsor"])
+        await open(await find(app.host, `button[data-setting="${row}"]`));
+      for (const [sheet, links] of [
+        ["sources", ["data"]],
+        ["privacy", ["privacy"]],
+        ["licenses", ["license", "notice"]],
+      ] as const) {
+        await click(await find(app.host, `button[data-setting="${sheet}"]`));
+        const dialog = await wait(() => openDialog());
+        for (const link of links)
+          await open(await find(dialog, `button[data-link="${link}"]`));
+        await click(await find(dialog, "button[aria-label]"));
+        await wait(() =>
+          expect(document.querySelector('[role="dialog"]')).toBeNull(),
+        );
       }
-      // Each row has its own destination.
-      expect(opened.size).toBe(4);
+      // Each link has its own destination.
+      expect([...opened].sort()).toEqual([
+        "data",
+        "license",
+        "notice",
+        "privacy",
+        "source",
+        "sponsor",
+        "website",
+      ]);
     },
     TIMEOUT,
   );
@@ -1689,7 +1795,7 @@ describe("Campus VPN", () => {
       // Left to the default OS: the page has no platform branch for this,
       // and a macOS binary also starts its widget links, which the scripted
       // host does not serve.
-      const status = { address: null, expiresAt: null, keepUntil: null };
+      const status = { address: null, expiresAt: null };
       const waiting = {
         ...status,
         state: "error",

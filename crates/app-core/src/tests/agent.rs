@@ -778,6 +778,7 @@ fn seed_personal_schedule(fixture: &Fixture) {
         start_time: None,
         end_time: None,
         room: Some("W2".into()),
+        if_changed: false,
     });
     // Sync can bring a row the editor would refuse.
     let broken = json!({"id":"broken","targetKey":key("2026-11-09"),"targetKind":"course","periods":[5,3],

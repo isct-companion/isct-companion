@@ -15,6 +15,8 @@
   /* The window's top row: traffic lights on macOS, then each column's
      header (lib.rs centres the lights in it). */
   --titlebar: 46px;
+  /* Windows' caption button width (app/WindowControls.tsx). */
+  --caption-button: 46px;
   --text: 1;
 }
 :root[data-text-size="small"] {
@@ -25,6 +27,12 @@
 }
 * {
   box-sizing: border-box;
+  /* One quiet scrollbar for every pane, thin even where Windows always
+     shows scrollbars; a strip that hides its own says so locally. */
+  scrollbar-width: thin;
+}
+:root {
+  scrollbar-color: var(--line-strong) transparent;
 }
 html,
 body {
@@ -74,45 +82,9 @@ summary,
   -webkit-user-select: none;
   user-select: none;
 }
-/* Web select menus share shell tokens even when portalled outside the page. */
-.uiSelect {
-  min-width: 0;
-}
+/* A select field looks like a text field (ui.css), in the row's size. */
 .uiSelect .uiInput {
-  background: var(--surface-3);
-  border-color: var(--line);
-  color: var(--ink);
   font-size: calc(var(--type-row-size) * var(--text));
-  border-radius: var(--radius-control);
-  cursor: default;
-}
-.uiSelect .uiInput:focus {
-  border-color: var(--accent);
-}
-.uiSelect .uiInput:focus-visible {
-  outline: none;
-}
-.uiSelect .uiInputSection {
-  color: var(--muted);
-}
-.uiSelectDropdown {
-  background: var(--surface);
-  border-color: var(--line);
-  color: var(--ink);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--shadow);
-}
-.uiSelectDropdown .uiSelectOption {
-  font-size: calc(var(--type-row-size) * var(--text));
-  border-radius: var(--radius-control);
-}
-.uiSelectDropdown .uiSelectOption[data-highlighted],
-.uiSelectDropdown .uiSelectOption[data-state="checked"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.uiSelectDropdown .uiSelectGroupLabel {
-  color: var(--muted);
 }
 .muted {
   color: var(--muted);
@@ -144,8 +116,8 @@ summary,
   padding: var(--titlebar) var(--space-4) var(--space-5);
   background: transparent;
 }
-/* Without a title bar of our own (Windows draws its own above the page)
-   the rail needs no room for traffic lights. */
+/* Without traffic lights (Windows keeps its caption buttons at the right)
+   the rail needs no room above its pages. */
 :root:not([data-os="macos"]) .rail {
   padding-top: var(--space-5);
 }
@@ -239,7 +211,8 @@ summary,
   display: flex;
   flex-direction: column;
   gap: 0;
-  animation: enter var(--motion-duration-base) var(--motion-easing-standard);
+  /* Short, so a click right after switching pages lands on a settled page. */
+  animation: enter var(--motion-duration-fast) var(--motion-easing-standard);
 }
 @keyframes enter {
   from {
@@ -255,30 +228,6 @@ summary,
     opacity: 0;
     transform: translate3d(14px, 0, 0);
   }
-}
-.pageBar {
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-6);
-}
-.pageBar h1 {
-  font-size: calc(var(--type-title-size) * var(--text));
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-.pageBar h1 + span {
-  display: block;
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
-  margin-top: var(--space-1);
-}
-.pageBarRight {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
 }
 /* ---------- controls ---------- */
 .search {
@@ -630,11 +579,15 @@ summary,
 /* A class not held: grey, striped and struck through; stripes mean nothing
    else. A holiday column is flat grey and draws its classes this way. Last
    of the block styles, so it wins over the kind and the selection. */
-.ttBlock.cancelled {
-  --course: var(--muted) !important;
-  background:
+:root {
+  /* A class not held, wherever one is drawn (also .classDayChip.off). */
+  --not-held-fill:
     repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 8px),
     color-mix(in srgb, var(--muted) 10%, var(--surface));
+}
+.ttBlock.cancelled {
+  --course: var(--muted) !important;
+  background: var(--not-held-fill);
   color: var(--muted);
   box-shadow: none;
 }
@@ -714,10 +667,18 @@ summary,
   font-size: calc(var(--type-block-size) * var(--text));
   white-space: nowrap;
 }
-.courseListTools button:hover,
+.courseListTools button:not(:disabled):hover,
 .courseListTools button.active {
   background: var(--surface-3);
   color: var(--ink);
+}
+/* Hand-styled outline buttons dim like .uiButton:disabled and do not
+   highlight on hover while they cannot be pressed. */
+.courseListTools button:disabled,
+.intensiveToggle:disabled,
+.weekLength:disabled,
+.finderAdd:disabled {
+  opacity: 0.55;
 }
 .scroll {
   flex: 1;
@@ -1320,10 +1281,10 @@ summary,
 .siteEditor textarea {
   width: 100%;
   min-height: 120px;
-  background: #171918;
-  color: #e6e8e2;
-  border: 1px solid #2c2f2e;
-  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
   padding: var(--space-5);
   font:
     calc(12px * var(--text))/1.5 ui-monospace,
@@ -1332,32 +1293,55 @@ summary,
     monospace;
   resize: vertical;
 }
+/* A kind of school page: its name folds the editors, its switch beside it. */
 .siteEditor {
   border-bottom: 1px solid var(--line);
-  padding: var(--space-4) 0;
 }
-/* The grid sits inside <details>, not on it: WebKit lays details content out
-   through an internal slot, and the open editor overlapped the next row. */
+.siteEditor > h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin: 0;
+}
+.siteEditorTrigger {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+  text-align: start;
+  cursor: default;
+}
+.siteEditorTrigger > svg {
+  color: var(--muted);
+  transition: transform var(--motion-duration-base)
+    var(--motion-easing-standard);
+}
+.siteEditorTrigger[data-state="open"] > svg {
+  transform: rotate(90deg);
+}
 .siteEditorBody {
   display: grid;
   gap: var(--space-4);
-  padding-top: var(--space-4);
+  padding-bottom: var(--space-6);
 }
-.siteEditor summary {
-  cursor: default;
+.siteEditorOwn {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: var(--space-5);
-  padding: var(--space-2) 0;
-  list-style: none;
 }
-.siteEditor summary::-webkit-details-marker {
-  display: none;
+.siteEditorOwn p {
+  margin: 0 auto 0 0;
+  color: var(--muted);
+  font-size: calc(var(--type-note-size) * var(--text));
 }
-.siteEditor summary b {
-  flex: 1;
-  font-size: calc(var(--type-row-size) * var(--text));
+.siteEditor textarea {
+  min-height: 240px;
 }
 .siteEditor label {
   display: grid;
@@ -1472,7 +1456,8 @@ summary,
   height: 70vh;
   min-height: 360px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
+  /* The school's page assumes the web's white canvas, in either theme. */
   background: #fff;
 }
 .syllabusOutside {
@@ -1783,13 +1768,24 @@ summary,
 .zoomValue:hover {
   color: var(--ink);
 }
-.webOpenOutside {
+.webOpenOutside,
+.webStyles {
   display: grid;
   place-items: center;
   width: 30px !important;
   height: 30px !important;
 }
-.webWorkspace > .webNotice {
+/* On: the app's selected state, accent text on the accent tint. */
+.webStyles[data-state="on"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.webStyles[data-state="on"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+.webWorkspace > .webNotice,
+.webWorkspace > .uiBanner {
   margin: var(--space-3) var(--space-3) 0;
 }
 .webWorkspace {
@@ -1873,7 +1869,7 @@ summary,
   padding: var(--space-2) var(--space-4);
   cursor: default;
 }
-.intensiveToggle:hover {
+.intensiveToggle:not(:disabled):hover {
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -2073,6 +2069,11 @@ summary,
 .finderSuggestion small.zero {
   color: var(--danger);
 }
+/* A course the chosen filters leave out (Core's `outside`): still offered
+   by name, below the ones that fit and quieter. */
+.finderSuggestion.outside > span {
+  color: var(--muted);
+}
 .finderSuggestion mark,
 .finderRow mark {
   background: var(--warn-soft);
@@ -2140,9 +2141,6 @@ summary,
 .finderRow.placed .finderMain {
   opacity: 0.6;
 }
-.finderRow input {
-  accent-color: var(--accent);
-}
 .finderMain {
   display: grid;
   gap: 1px;
@@ -2174,7 +2172,7 @@ summary,
   cursor: default;
   white-space: nowrap;
 }
-.finderAdd:hover {
+.finderAdd:not(:disabled):hover {
   background: var(--accent);
   color: var(--surface);
 }
@@ -2327,7 +2325,7 @@ summary,
 }
 .coursePanelLinks .officialLink {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 3px var(--space-2) 3px var(--space-5);
 }
 .coursePanelFoot {
@@ -2391,7 +2389,7 @@ summary,
   border-color: var(--warn);
   color: var(--warn);
 }
-.finderAdd.replace:hover {
+.finderAdd.replace:not(:disabled):hover {
   background: var(--warn);
   color: var(--surface);
 }
@@ -2425,29 +2423,6 @@ summary,
   flex-wrap: wrap;
   gap: var(--space-5);
 }
-.dueScope {
-  display: inline-flex;
-  flex-shrink: 0;
-  max-width: 100%;
-  margin-left: auto;
-  padding: var(--space-1);
-  gap: var(--space-1);
-  border-radius: 7px;
-  background: var(--surface-3);
-}
-.dueScope > button {
-  padding: var(--space-1) 9px;
-  white-space: nowrap;
-  border-radius: 5px;
-  color: var(--muted);
-  font-size: calc(var(--type-block-size) * var(--text));
-  line-height: 1.5;
-}
-.dueScope > button[aria-pressed="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 1px 2px #0000001a;
-}
 /* Submitted ahead of the deadline: green; past and never submitted: red;
    past and submitted: gray. */
 .dueRow.done {
@@ -2464,9 +2439,12 @@ summary,
   opacity: 0.4;
 }
 
-/* Today: assignment rows (title + course stacked, deadline aligned right) */
+/* Today: assignment rows (title + course stacked, deadline aligned right).
+   Hide floats over the deadline on hover instead of reserving a column, so
+   the deadline chips line up at the row's right edge. */
 .dueRow {
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  position: relative;
+  grid-template-columns: 10px minmax(0, 1fr);
 }
 .dueAssignment {
   min-width: 0;
@@ -2486,21 +2464,36 @@ summary,
   display: grid;
   gap: 3px;
 }
-.dueRow .textButton {
+.dueRow > .uiButton.dueHide {
+  position: absolute;
+  top: 50%;
+  right: var(--space-row-x);
+  transform: translateY(-50%);
+  background: var(--surface);
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--motion-duration-fast) var(--motion-easing-standard);
 }
-.dueRow .textButton:focus-visible {
+.dueRow > .uiButton.dueHide:focus-visible {
   opacity: 1;
+  pointer-events: auto;
 }
 @media (hover: hover) and (pointer: fine) {
-  .dueRow:hover .textButton {
+  .dueRow:hover > .uiButton.dueHide {
     opacity: 1;
+    pointer-events: auto;
   }
 }
+/* Without hover the button stays visible in its own column. */
 @media (hover: none) {
-  .dueRow .textButton {
+  .dueRow {
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+  }
+  .dueRow > .uiButton.dueHide {
+    position: static;
+    transform: none;
     opacity: 1;
+    pointer-events: auto;
   }
 }
 .moreToggle {
@@ -2522,7 +2515,6 @@ summary,
   color: var(--accent);
   font: inherit;
   padding: var(--space-1) 0;
-  cursor: pointer;
   text-align: left;
   min-width: 0;
   overflow: hidden;
@@ -2536,7 +2528,7 @@ summary,
   flex: none;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-chip);
   color: var(--muted);
   text-align: center;
 }
@@ -2559,7 +2551,7 @@ summary,
   color: var(--muted);
   background: transparent;
 }
-.weekLength:hover {
+.weekLength:not(:disabled):hover {
   color: var(--ink);
   border-color: var(--line-strong);
 }
@@ -2598,14 +2590,6 @@ summary,
   margin-left: auto;
   min-width: 0;
 }
-/* The timetable's title row: its actions to the right. */
-.timetableTitle .pageBarRight {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-  min-width: 0;
-}
 .coursesSide {
   gap: var(--space-6);
 }
@@ -2639,7 +2623,7 @@ summary,
 }
 .academicTermCredits b {
   color: var(--ink);
-  font-size: calc(20px * var(--text));
+  font-size: calc(var(--type-title-size) * var(--text));
   font-variant-numeric: tabular-nums;
 }
 .academicTermCredits small {
@@ -2655,8 +2639,8 @@ summary,
   display: grid;
   gap: var(--space-2);
   margin-bottom: var(--space-5);
-  padding: 9px var(--space-5);
-  border-radius: 6px;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-chip);
   background: var(--surface-2);
   color: var(--ink);
   font-size: calc(var(--type-block-size) * var(--text));
@@ -2698,20 +2682,12 @@ summary,
   gap: var(--space-4);
   margin-top: var(--space-6);
 }
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 .academicSummaryTrigger {
   display: inline-flex;
   align-items: center;
   min-height: 26px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--surface);
   font-size: calc(var(--type-note-size) * var(--text));
   white-space: nowrap;
@@ -2877,6 +2853,10 @@ summary,
   background: var(--accent);
 }
 .yearQuarterChevron {
+  flex: none;
+  color: var(--muted);
+}
+.yearQuarterSeparator {
   flex: none;
   color: var(--muted);
   opacity: 0.45;
@@ -3294,6 +3274,43 @@ textarea.codeArea {
   width: 17px;
   height: 17px;
 }
+/* ---------- Windows caption buttons (app/WindowControls.tsx) ----------
+   Windows' own geometry: 46px-wide buttons the height of the title row,
+   10px glyphs; above every overlay, as the system's buttons are. */
+.windowControls {
+  position: fixed;
+  z-index: 1000;
+  top: 0;
+  right: 0;
+  display: flex;
+  height: var(--titlebar);
+}
+.windowControls button {
+  width: var(--caption-button);
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-size: 10px;
+  transition: background-color var(--motion-duration-fast);
+}
+.windowControls button:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.windowControls button:active {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+/* Close turns the danger colour with light ink, as Windows' does. */
+.windowControls .windowClose:hover,
+.windowControls .windowClose:active {
+  background: var(--danger);
+  color: var(--accent-ink);
+}
+/* A title row under the buttons (WindowControls marks it) ends before them. */
+.titleRow[data-under-caption] {
+  padding-inline-end: calc(3 * var(--caption-button) + var(--space-4));
+}
 /* A column below its title row: the part that scrolls. */
 .pageBody {
   flex: 1;
@@ -3458,7 +3475,6 @@ textarea.codeArea {
   border: 0;
   background: transparent;
 }
-.paneToolbar .mantine-Input-wrapper input,
 .paneToolbar input[type="date"] {
   height: 30px;
   min-height: 30px;

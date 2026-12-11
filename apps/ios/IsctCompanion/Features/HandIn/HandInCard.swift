@@ -36,7 +36,7 @@ struct HandInCard: View {
             .padding(.horizontal, Theme.space8)
             .padding(.bottom, Theme.space6)
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
         .handInTarget(assignment: assignment.assignmentId, title: assignment.title, availability: assignment.handInAvailability)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {

@@ -54,6 +54,7 @@ internal fun BackupPage() {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var showOlder by remember { mutableStateOf(false) }
     val state = model.backup.state
     val locked = busy || state?.syncing == true
     fun run(work: suspend () -> Unit) {
@@ -145,14 +146,17 @@ internal fun BackupPage() {
             Spacer(Modifier.height(Theme.space4))
             BackupCredentials { failure = it }
         }
-        val versions = state?.versions.orEmpty().sortedByDescending { it.savedAt }
-        if (versions.isNotEmpty()) {
+        // Core merges the clouds' copies and thins them (cloud_sync::history).
+        val history = state?.history.orEmpty()
+        if (history.isNotEmpty()) {
+            val older = history.count { it.older }
             Spacer(Modifier.height(Theme.space4))
             SectionLabel(t("settings.backup.earlierVersions"))
             Card {
-                versions.forEachIndexed { index, version ->
+                (if (showOlder) history else history.filterNot { it.older }).forEachIndexed { index, version ->
                     if (index > 0) RowDivider(inset = Theme.rowX)
-                    RestoreRow(Format.due(version.savedAt), version.device, !locked) {
+                    val detail = (listOf(version.device) + version.providers.map(::providerName)).joinToString(" · ")
+                    RestoreRow(Format.due(version.savedAt), detail, !locked) {
                         model.notices.confirm(
                             t("settings.backup.restoreTheVersionFromDate", "date" to Format.due(version.savedAt)),
                             t("common.restore"),
@@ -166,8 +170,12 @@ internal fun BackupPage() {
                         }
                     }
                 }
+                if (older > 0 && !showOlder) {
+                    RowDivider(inset = Theme.rowX)
+                    Action(t("settings.backup.showOlderVersions", "count" to older), true) { showOlder = true }
+                }
             }
-            Footer(t("settings.backup.historyKeepsHourlyThenDaily"))
+            Footer(t("settings.backup.historyKeepsRecentDailyWeekly"))
         }
         Spacer(Modifier.height(Theme.space4))
         SectionLabel(t("settings.backup.backupFile"))

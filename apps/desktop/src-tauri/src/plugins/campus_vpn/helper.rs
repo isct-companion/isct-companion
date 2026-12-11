@@ -1,9 +1,7 @@
-//! The helper's local socket behind app-core's `VpnPort`, and the watch that
-//! checks a tunnel that is up. Decisions and the APM sign-in stay in
-//! app-core; this file and its platform halves (`macos.rs`: launchd and a
-//! Unix socket, `windows.rs`: a service and a named pipe) do the IO.
-//! Blocking calls run under `spawn_blocking`.
-use app_core::vpn::{HelperReport, VpnCheck, VpnError, VpnNotice, VpnPort, VpnService, VpnState};
+//! Blocking IPC to the VPN helper over a Unix socket or Windows named pipe.
+use app_core::vpn::{
+    HelperReport, VpnCheck, VpnError, VpnListener, VpnNotice, VpnPort, VpnService, VpnState,
+};
 use std::{
     io::{BufRead, BufReader, ErrorKind, Read, Write},
     sync::Arc,
@@ -71,7 +69,6 @@ pub(crate) fn converse(
             .expires
             .and_then(|at| chrono::DateTime::from_timestamp(at, 0)),
         revision: reply.revision,
-        ended: reply.ended,
         program: reply.program.map(std::path::PathBuf::from),
     })
 }
@@ -127,9 +124,6 @@ pub(crate) fn service(own_helper: Option<std::path::PathBuf>) -> Arc<VpnService>
     })
 }
 
-/// How often a tunnel that is up is checked: a local socket read.
-const WATCH_EVERY: Duration = Duration::from_secs(15);
-
 /// What the webview hears without asking: the state after each check, and a
 /// reminder when Core says one is due. The page words the reminder in the UI
 /// language and shows it as a system notification.
@@ -154,7 +148,6 @@ impl From<VpnNotice> for NoticePayload {
                 ..plain("ending")
             },
             VpnNotice::Ended => plain("ended"),
-            VpnNotice::Unused => plain("unused"),
             VpnNotice::DemandStopped { code } => Self {
                 code: Some(code),
                 ..plain("demandStopped")
@@ -193,31 +186,54 @@ pub(crate) fn tell(
     }
 }
 
-/// Reads the helper once at launch (a tunnel may have outlived the app), then
-/// checks it while a tunnel is up.
-pub(crate) fn watch(app: tauri::AppHandle) {
+struct Tell(tauri::AppHandle);
+
+impl VpnListener for Tell {
+    fn checked(&self, check: VpnCheck) {
+        use tauri::Manager;
+        let service = self.0.state::<Arc<VpnService>>();
+        tell(&self.0, &service, check.state, check.notice);
+    }
+}
+
+/// Reads the helper once at launch (a tunnel may have outlived the app) and
+/// hands Core the session's deadlines.
+pub(crate) fn start(app: tauri::AppHandle) {
     use tauri::Manager;
+    let service = app.state::<Arc<VpnService>>().inner().clone();
+    crate::core_ports::core(&app).attach_vpn(service.clone(), Arc::new(Tell(app.clone())));
     tauri::async_runtime::spawn(async move {
-        let service = app.state::<Arc<VpnService>>().inner().clone();
         let first = service.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || first.refresh()).await;
-        let mut ticks = tokio::time::interval(WATCH_EVERY);
-        loop {
-            ticks.tick().await;
-            if !matches!(
-                service.state(),
-                VpnState::Connected { .. } | VpnState::Connecting
-            ) {
-                continue;
-            }
-            let checking = service.clone();
-            let Ok(VpnCheck { state, notice }) = tauri::async_runtime::spawn_blocking(move || {
-                checking.watch(app_core::clock::now())
-            })
-            .await
-            else {
-                continue;
-            };
+        if let Ok(state) = tauri::async_runtime::spawn_blocking(move || first.refresh()).await {
+            tell(&app, &service, state, None);
+        }
+    });
+}
+
+/// The tunnel may have changed (the network path moved, the helper's
+/// standby says a tunnel came or went): checks it now if one is up.
+pub(crate) fn check(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    // The system's first network report may come before the plugin is set up.
+    let Some(service) = app
+        .try_state::<Arc<VpnService>>()
+        .map(|state| state.inner().clone())
+    else {
+        return;
+    };
+    if !matches!(
+        service.state(),
+        VpnState::Connected { .. } | VpnState::Connecting
+    ) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let checking = service.clone();
+        if let Ok(VpnCheck { state, notice }) =
+            tauri::async_runtime::spawn_blocking(move || checking.watch(app_core::clock::now()))
+                .await
+        {
             tell(&app, &service, state, notice);
         }
     });

@@ -4,12 +4,20 @@
 use super::helper::{converse, io_error, Install};
 use app_core::vpn::{HelperReport, VpnError};
 use std::{
-    fs::OpenOptions, io::ErrorKind, os::windows::ffi::OsStrExt, path::Path, sync::mpsc, thread,
-    time::Duration,
+    fs::OpenOptions,
+    io::ErrorKind,
+    os::windows::ffi::OsStrExt,
+    path::Path,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
 };
 use vpn_protocol::{Request, PIPE_PATH, SERVICE_NAME};
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_PIPE_BUSY};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_CANCELLED, ERROR_PIPE_BUSY, ERROR_SEM_TIMEOUT,
+};
+use windows::Win32::System::Pipes::WaitNamedPipeW;
 use windows::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS,
 };
@@ -56,26 +64,40 @@ pub(crate) fn standby_stream() -> Result<std::fs::File, VpnError> {
 }
 
 fn open_pipe() -> Result<std::fs::File, VpnError> {
-    for _ in 0..20 {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let name = HSTRING::from(PIPE_PATH);
+    loop {
         match OpenOptions::new().read(true).write(true).open(PIPE_PATH) {
             Ok(pipe) => return Ok(pipe),
-            // Every instance is serving another request for a moment.
             Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) => {
-                thread::sleep(Duration::from_millis(100));
+                // Another client may take the instance between notification and open.
+                let remaining = deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis() as u32;
+                if remaining == 0 {
+                    return Err(VpnError::Timeout);
+                }
+                if !unsafe { WaitNamedPipeW(&name, remaining) }.as_bool() {
+                    return Err(pipe_error(std::io::Error::last_os_error()));
+                }
             }
-            // No pipe: either the installer never ran or the service is not
-            // running, which the service manager tells apart.
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                return Err(if service_registered() {
-                    VpnError::HelperUnreachable("the helper is not running".into())
-                } else {
-                    VpnError::HelperNotInstalled
-                });
-            }
-            Err(error) => return Err(io_error(error)),
+            Err(error) => return Err(pipe_error(error)),
         }
     }
-    Err(VpnError::Timeout)
+}
+
+fn pipe_error(error: std::io::Error) -> VpnError {
+    if error.raw_os_error() == Some(ERROR_SEM_TIMEOUT.0 as i32) {
+        VpnError::Timeout
+    } else if error.kind() == ErrorKind::NotFound {
+        if service_registered() {
+            VpnError::HelperUnreachable("the helper is not running".into())
+        } else {
+            VpnError::HelperNotInstalled
+        }
+    } else {
+        io_error(error)
+    }
 }
 
 fn service_registered() -> bool {

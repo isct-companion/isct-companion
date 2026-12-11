@@ -86,7 +86,6 @@
   text-align: left;
   background: none;
   color: var(--ink);
-  cursor: pointer;
 }
 .examCourseLink:hover {
   color: var(--accent);
@@ -117,10 +116,6 @@
 }
 .lectureExamScope {
   margin-bottom: var(--space-6);
-}
-.lectureExamScope p {
-  color: var(--muted);
-  font-size: calc(var(--type-note-size) * var(--text));
 }
 .lectureCourseContent {
   height: 100%;

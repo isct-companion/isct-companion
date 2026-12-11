@@ -1,7 +1,12 @@
 #![recursion_limit = "256"]
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-compile_error!("The IsctCompanion desktop app is built for macOS and Windows only (AGENTS.md).");
+#[cfg(not(any(
+    target_os = "macos",
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+compile_error!(
+    "The IsctCompanion desktop app is built for macOS and 64-bit x64 Windows 10 or later only (AGENTS.md)."
+);
 // The demo scene runs only as the demo app: `build.rs` ties this crate's
 // `demo` feature to the demo identifier, and this ties Core's to this one.
 const _: () = assert!(
@@ -57,8 +62,9 @@ mod school_web;
 #[cfg(target_os = "macos")]
 mod school_webkit;
 #[cfg(windows)]
-mod school_windows;
+mod school_webview2;
 mod secrets;
+mod system_events;
 #[cfg(target_os = "macos")]
 mod traffic_lights_macos;
 #[cfg(target_os = "macos")]
@@ -338,14 +344,18 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             widgets_macos::widget_frontend_ready,
             commands::platform::check_app_update,
+            commands::platform::set_app_update_aside,
+            commands::platform::download_app_update,
             commands::platform::app_update_state,
             commands::platform::install_app_update,
             commands::platform::runtime_capabilities,
-            commands::platform::application_logs,
-            commands::platform::export_application_logs,
-            commands::platform::open_feedback_form,
-            commands::platform::copy_application_logs,
-            commands::platform::application_error,
+            commands::diagnostics::watch_application_logs,
+            commands::diagnostics::export_application_logs,
+            commands::diagnostics::open_feedback_form,
+            commands::diagnostics::open_project_link,
+            commands::diagnostics::device_description,
+            commands::diagnostics::copy_application_logs,
+            commands::diagnostics::application_error,
             lms_files::course_storage_info,
             lms_files::choose_course_storage,
             lms_files::save_course_note,
@@ -368,7 +378,6 @@ pub fn run() {
             commands::matrix_camera::begin_matrix_camera,
             commands::matrix_camera::track_matrix_camera_frame,
             commands::matrix_camera::capture_matrix_keyframe,
-            commands::matrix_camera::poll_matrix_camera,
             commands::matrix_camera::process_matrix_camera,
             commands::matrix_camera::stop_matrix_camera,
             commands::school::open_external,
@@ -376,9 +385,11 @@ pub fn run() {
             commands::school::configure_school_web_policy,
             commands::school::open_school_site,
             commands::school::school_web_page,
+            commands::school::set_school_page_styles,
             commands::school::school_otp_intent,
             commands::school::set_school_web_bounds,
             commands::school::hide_school_web,
+            commands::school::leave_school_web,
             commands::school::reload_school_web,
             commands::school::cancel_school_web_sign_in,
             commands::school::navigate_school_web,
@@ -424,6 +435,7 @@ pub fn run() {
             commands::cloud::clear_cloud_credential_sync_password,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
+            commands::read_models::prepare_finder,
             commands::workspace::mutate_workspace,
             commands::workspace::run_scheduled_task,
             commands::reset::reset_caches,
@@ -539,6 +551,12 @@ pub fn run() {
                 let window = window
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true);
+                // Windows has no overlay title bar in Tauri, so the window
+                // drops its frame and the page draws the same top row with
+                // its own caption buttons (app/WindowControls.tsx). The
+                // frameless window keeps its resize edges and shadow.
+                #[cfg(target_os = "windows")]
+                let window = window.decorations(false).shadow(true);
                 window
                     .title("IsctCompanion")
                     .inner_size(1280.0, 820.0)
@@ -626,22 +644,16 @@ pub fn run() {
             if let tauri::RunEvent::Reopen { .. } = &event {
                 window_close::show_main(app);
             }
-            if matches!(&event, tauri::RunEvent::Resumed) {
-                tauri::async_runtime::block_on(core_ports::runtime(app).resume());
-                core_ports::core(app).sync_hint(app_core::plan::Hint::Resume);
-            }
-
-            let foreground = match &event {
-                tauri::RunEvent::Resumed => Some(true),
-                tauri::RunEvent::WindowEvent {
-                    label,
-                    event: tauri::WindowEvent::Focused(focused),
-                    ..
-                } if label == "main" => Some(*focused),
-                _ => None,
-            };
-            if let Some(foreground) = foreground {
-                core_ports::core(app).sync_hint(core_ports::lifecycle_hint(foreground));
+            if let tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Focused(foreground),
+                ..
+            } = &event
+            {
+                if label != "main" {
+                    return;
+                }
+                core_ports::core(app).sync_hint(core_ports::lifecycle_hint(*foreground));
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     cloud_sync::CloudSync::changed(&app).await;

@@ -64,19 +64,37 @@ pub(super) fn document_rows<'a>(doc: &'a Value, table: &str) -> &'a [Value] {
         .unwrap_or_default()
 }
 
-fn rows(a: &Value, b: &Value, table: &str, key: &str) -> Value {
-    let mut records = BTreeMap::<String, Value>::new();
-    let left = document_rows(a, table);
-    let right = document_rows(b, table);
-    for row in left.iter().chain(right) {
-        let Some(id) = row[key].as_str() else {
-            continue;
-        };
-        if records.get(id).is_none_or(|old| compare(row, old).is_gt()) {
-            records.insert(id.into(), row.clone());
-        }
+fn rows(a: &Value, b: &Value, table: &str) -> Value {
+    let mut records = BTreeMap::new();
+    for row in document_rows(a, table)
+        .iter()
+        .chain(document_rows(b, table))
+    {
+        keep_latest(&mut records, row, "id");
     }
     Value::Array(records.into_values().collect())
+}
+
+fn keep_latest(records: &mut BTreeMap<String, Value>, row: &Value, key: &str) {
+    let Some(id) = row[key].as_str() else { return };
+    if records.get(id).is_none_or(|old| compare(row, old).is_gt()) {
+        records.insert(id.into(), row.clone());
+    }
+}
+
+/// Normalize old preference bundles before comparing the same individual
+/// preferences from multiple copies or applying a local restore.
+pub(super) fn backup_settings<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Vec<Value> {
+    let mut records = BTreeMap::new();
+    for row in rows {
+        if row["key"].as_str().is_some_and(super::is_backup_setting) {
+            keep_latest(&mut records, row, "key");
+        }
+        for setting in super::settings::legacy_preference_rows(row) {
+            keep_latest(&mut records, &setting, "key");
+        }
+    }
+    records.into_values().collect()
 }
 
 pub(super) fn same_content(left: &Value, right: &Value) -> bool {
@@ -99,17 +117,12 @@ pub(crate) fn merge(a: &Value, b: &Value) -> Value {
     // This whitelist is also used by backup/import: device state and school
     // caches cannot enter sync even through an older or foreign cloud copy.
     for table in crate::data::USER_BACKUP_TABLES {
-        tables.insert((*table).into(), rows(a, b, table, "id"));
+        tables.insert((*table).into(), rows(a, b, table));
     }
-    let mut settings = rows(a, b, "settings", "key");
-    if let Some(settings) = settings.as_array_mut() {
-        settings.retain(|row| {
-            row["key"]
-                .as_str()
-                .is_some_and(crate::data::is_backup_setting)
-        });
-    }
-    tables.insert("settings".into(), settings);
+    let settings = document_rows(a, "settings")
+        .iter()
+        .chain(document_rows(b, "settings"));
+    tables.insert("settings".into(), Value::Array(backup_settings(settings)));
     let exported_at = [&a["exportedAt"], &b["exportedAt"]]
         .into_iter()
         .find(|value| value.is_string())

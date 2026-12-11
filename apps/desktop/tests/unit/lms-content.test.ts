@@ -105,6 +105,10 @@ describe("LMS file classification", () => {
     expect(extension(lms("README"))).toBe("");
     expect(extension(lms("lecture.HEIC"))).toBe("heic");
     expect(extension(lms("talk.M4A"))).toBe("m4a");
+    // A page script names the LMS page, not the file: never "PHP".
+    expect(
+      extension("https://lms.s.isct.ac.jp/2025/mod/resource/view.php?id=42"),
+    ).toBe("");
     // A name that cannot be parsed as a URL is still read as a path.
     expect(extension("notes.MD")).toBe("md");
     // A suffix longer than eight characters is not an extension.
@@ -592,7 +596,10 @@ describe("Live Matrix camera ownership", () => {
     });
     const video = document.createElement("video");
     let currentTime = 1;
+    let nextFrame: (() => void) | undefined;
     Object.defineProperties(video, {
+      requestVideoFrameCallback: { value: (ready: () => void) => { nextFrame = ready; return 1; } },
+      cancelVideoFrameCallback: { value: () => { nextFrame = undefined; } },
       videoWidth: { value: 1920 },
       videoHeight: { value: 1080 },
       readyState: { value: 2 },
@@ -627,7 +634,12 @@ describe("Live Matrix camera ownership", () => {
       draw,
       reads,
       stroke,
-      advance: (time: number) => (currentTime = time),
+      advance: (time: number) => {
+        currentTime = time;
+        const ready = nextFrame;
+        nextFrame = undefined;
+        ready?.();
+      },
     };
   }
   function streamPort() {
@@ -682,7 +694,6 @@ describe("Live Matrix camera ownership", () => {
     const { core, channels } = installHostWithChannels({
       handle: (command) => {
         if (command === "begin_matrix_camera") return "camera-1";
-        if (command === "poll_matrix_camera") return capturing;
         if (command === "track_matrix_camera_frame")
           return new Promise((resolve) => {
             deliver = resolve;
@@ -741,7 +752,6 @@ describe("Live Matrix camera ownership", () => {
     expect(stroke).toHaveBeenCalledTimes(1);
     expect(core.commands("capture_matrix_keyframe")).toHaveLength(1);
     expect(core.commands("track_matrix_camera_frame")).toHaveLength(2);
-    expect(core.commands("poll_matrix_camera")).toHaveLength(1); // deadlines advance during a video stall
     advance(5);
     await vi.advanceTimersByTimeAsync(100);
     expect(core.commands("track_matrix_camera_frame")).toHaveLength(3);

@@ -7,6 +7,7 @@
 //! an LMS worker keeps its transport open across keys; a one-off read
 //! queued for the lane takes the next free slot first.
 mod lease;
+mod wake;
 
 use lease::{Gate, LeaseControl, LeaseWriter};
 pub(crate) use lease::{Gated, KeyEnd, Lease};
@@ -118,10 +119,12 @@ enum ManualTarget {
     /// The current-term courses of an LMS refresh, once its course list
     /// was read.
     LmsCurrentCourses,
-    /// The registered and declared courses, after the person used the
-    /// 教務 web page, where registration happens (`d/wdhvm1`): each key with
-    /// the resource revision a read must have been leased at.
-    KyomuConfirmation(Vec<(Key, u64)>),
+    /// What the person may have changed on a school page of `0`'s account:
+    /// the registered and declared courses after the 教務 web page, where
+    /// registration happens (`d/wdhvm1`), a course's assignments after a page
+    /// that hands work in. Each key with the resource revision a read must
+    /// have been leased at.
+    Confirmation(SchoolAuthProfile, Vec<(Key, u64)>),
 }
 
 /// Someone wants a key read (`d/jsc8fm`): a refresh press, a confirmation
@@ -221,6 +224,7 @@ struct State {
     background_next: Option<DateTime<Utc>>,
     announcement_boundary: Option<DateTime<Utc>>,
     duties: Vec<Slot>,
+    last_deadline_wake: Option<DateTime<Utc>>,
     /// One-off reads waiting for a slot of their lane.
     reads: VecDeque<Pending>,
     /// Every queued or running one-off read, by key, with its answer.
@@ -276,16 +280,17 @@ impl PlanHints {
     /// there is read again at once (`d/wdhvm1`).
     pub(crate) fn kyomu_web_left(&self) {
         if let Some(shared) = self.0.upgrade() {
-            let engine = PlanEngine(shared);
-            // What the person did there is a write to the school's data: a
-            // read leased before now neither commits nor answers it.
             let keys = ["registrations", "declared"].map(|page| Key::new(Dataset::KyomuPage, page));
-            let revisions = engine.0.gate.bump_resources(&keys);
-            let keys = keys.into_iter().zip(revisions).collect();
-            guard(&engine.0.state)
-                .requests
-                .push((ManualTarget::KyomuConfirmation(keys), Instant::now()));
-            engine.reevaluate();
+            PlanEngine(shared).confirm(SchoolAuthProfile::TokyoTech, keys.into());
+        }
+    }
+
+    /// The person left a page that hands work in to `lms_course_id`: its
+    /// assignments' states are read again at once.
+    pub(crate) fn hand_in_left(&self, lms_course_id: u64) {
+        if let Some(shared) = self.0.upgrade() {
+            let key = Key::lms_assignments(lms_course_id);
+            PlanEngine(shared).confirm(SchoolAuthProfile::Science, vec![key]);
         }
     }
 
@@ -388,6 +393,7 @@ impl PlanEngine {
                 background_next: None,
                 announcement_boundary: None,
                 duties: Vec::new(),
+                last_deadline_wake: None,
                 reads: VecDeque::new(),
                 answers: HashMap::new(),
                 running: HashMap::new(),
@@ -414,35 +420,6 @@ impl PlanEngine {
     /// A duty brought its next time forward: look again now.
     pub(crate) fn duties_changed(&self) {
         self.0.wake.notify_one();
-    }
-
-    /// The shell's timer for `revision` fired. A stale revision only costs
-    /// one look; the plan is evaluated again only when its own time came.
-    pub(crate) fn deadline_reached(&self, revision: u64) {
-        self.ensure_started();
-        {
-            let mut state = guard(&self.0.state);
-            if state
-                .plan_next
-                .into_iter()
-                .chain(state.announcement_boundary)
-                .any(|at| at <= crate::clock::now())
-            {
-                state.evaluate = true;
-            }
-        }
-        log::debug!(target: "app_core::plan", "deadline {revision} reached");
-        self.0.wake.notify_one();
-    }
-
-    /// The directive as last published.
-    pub(crate) fn wake_directive(&self) -> WakeDirective {
-        self.0.directive.borrow().clone()
-    }
-
-    /// Every directive from now on, for a shell timer in this process.
-    pub(crate) fn wake_directives(&self) -> watch::Receiver<WakeDirective> {
-        self.0.directive.subscribe()
     }
 
     /// An LMS write starts on `key`'s resource: a read leased before now
@@ -730,6 +707,18 @@ impl PlanEngine {
         }
     }
 
+    /// Reads `keys` again after the person used the school's own page. What
+    /// they did there is a write to the school's data: a read leased before
+    /// now neither commits nor answers it.
+    fn confirm(&self, profile: SchoolAuthProfile, keys: Vec<Key>) {
+        let revisions = self.0.gate.bump_resources(&keys);
+        let keys = keys.into_iter().zip(revisions).collect();
+        guard(&self.0.state)
+            .requests
+            .push((ManualTarget::Confirmation(profile, keys), Instant::now()));
+        self.reevaluate();
+    }
+
     /// Takes in one shell fact or intent. Never blocks on I/O.
     pub(crate) fn hint(&self, hint: Hint) {
         self.ensure_started();
@@ -897,10 +886,9 @@ impl PlanEngine {
     }
 
     #[cfg(test)]
-    /// Whether the shell last reported its app in front and running.
+    /// Foreground is reported synchronously; a process resume can still be in flight.
     pub(crate) fn in_front(&self) -> bool {
-        let state = guard(&self.0.state);
-        state.facts.foreground && !state.facts.suspended
+        guard(&self.0.state).facts.foreground
     }
 
     /// Evaluates once more, then waits until no key is leased, none the
@@ -1132,8 +1120,8 @@ impl PlanEngine {
                     .into_iter()
                     .map(|key| (key, None))
                     .collect(),
-                ManualTarget::KyomuConfirmation(keys) => {
-                    if inputs.tokyo_configured {
+                ManualTarget::Confirmation(profile, keys) => {
+                    if inputs.configured(*profile) {
                         for (key, revision) in keys {
                             want_after(&mut state, key.clone(), None, at, *revision);
                         }
@@ -1534,139 +1522,6 @@ impl PlanEngine {
         self.0
             .version
             .send_modify(|version| *version = version.wrapping_add(1));
-    }
-
-    /// The earliest deadline of the plan and every duty, and what an OS
-    /// background opportunity would find due, sent when it changed.
-    fn publish_directive(&self) {
-        let now = crate::clock::now();
-        let (plan, background_plan, waiting, duties, failures, announcement) = {
-            let state = guard(&self.0.state);
-            let instant = Instant::now();
-            // A failed run without a retry time leaves the snapshot then.
-            let failures = state
-                .batches
-                .iter()
-                .filter(|batch| {
-                    snapshot::shows_run(batch.group.dataset)
-                        && batch.idle()
-                        && batch.failed.values().all(|failed| failed.retry.is_none())
-                        && !batch.failed.is_empty()
-                })
-                .filter_map(|batch| batch.finished_at)
-                .map(|at| {
-                    now + chrono::Duration::from_std(
-                        FAILURE_SHOWN.saturating_sub(instant.saturating_duration_since(at)),
-                    )
-                    .unwrap_or_default()
-                })
-                .min();
-            let waiting = state.plan.iter().any(|candidate| {
-                candidate.held.is_none() && planner::can_run_in_background(candidate.key.dataset)
-            }) || !state.reads.is_empty();
-            let duties = state
-                .duties
-                .iter()
-                .map(|slot| (slot.duty.clone(), slot.running))
-                .collect::<Vec<_>>();
-            let announcement = state
-                .announcement_boundary
-                .filter(|_| state.facts.foreground);
-            (
-                state.plan_next,
-                state.background_next,
-                waiting,
-                duties,
-                failures,
-                announcement,
-            )
-        };
-        // Work waiting only for a lane slot needs no timer (a read ending
-        // wakes the engine), but an OS opportunity would find it due.
-        let mut network = plan;
-        let mut background_network = background_plan;
-        let mut local: Option<DateTime<Utc>> = None;
-        let earliest = |slot: &mut Option<DateTime<Utc>>, at: DateTime<Utc>| {
-            *slot = Some(slot.map_or(at, |current| current.min(at)));
-        };
-        for (duty, running) in duties {
-            let Some(at) = (!running).then(|| duty.next_due()).flatten() else {
-                continue;
-            };
-            match duty.work() {
-                BackgroundWork::Network => {
-                    earliest(&mut network, at);
-                    earliest(&mut background_network, at);
-                }
-                BackgroundWork::Local => earliest(&mut local, at),
-            }
-        }
-        // Whole seconds, rounded up: every shell parses them, and a timer
-        // never fires before the work is due.
-        let second = |at: DateTime<Utc>| {
-            DateTime::from_timestamp(
-                at.timestamp() + i64::from(at.timestamp_subsec_nanos() > 0),
-                0,
-            )
-            .unwrap_or(at)
-        };
-        let network = network.map(second);
-        let background_network = background_network.map(second);
-        let local = local.map(second);
-        let at = [
-            network,
-            local,
-            failures.map(second),
-            announcement.map(second),
-        ]
-        .into_iter()
-        .flatten()
-        .min();
-        let background = [
-            (
-                BackgroundWork::Network,
-                background_network
-                    .into_iter()
-                    .chain(waiting.then(|| second(now)))
-                    .min(),
-            ),
-            (BackgroundWork::Local, local),
-        ]
-        .into_iter()
-        .filter_map(|(work, earliest)| {
-            earliest.map(|earliest| BackgroundRequest {
-                work,
-                earliest: earliest.max(second(now)),
-            })
-        })
-        .collect::<Vec<_>>();
-        let mut published = None;
-        self.0.directive.send_if_modified(|current| {
-            // Only a move of the deadline or of what is asked of the OS is
-            // news; a past deadline renewed to now is the same one.
-            let same_at = match (current.at, at) {
-                (Some(current), Some(at)) => current == at || (current <= now && at <= now),
-                (current, at) => current == at,
-            };
-            let same_background = current.background.len() == background.len()
-                && current.background.iter().zip(&background).all(|(a, b)| {
-                    a.work == b.work
-                        && (a.earliest == b.earliest || (a.earliest <= now && b.earliest <= now))
-                });
-            if same_at && same_background {
-                return false;
-            }
-            *current = WakeDirective {
-                revision: current.revision.wrapping_add(1),
-                at,
-                background,
-            };
-            published = Some(current.clone());
-            true
-        });
-        if let (Some(directive), Some(events)) = (published, self.0.events.get()) {
-            let _ = events.emit(CoreEvent::WakeDirective(directive));
-        }
     }
 }
 
@@ -2150,6 +2005,7 @@ fn load_inputs(
     let science_configured = auth.configured(SchoolAuthProfile::Science);
     let tokyo_configured = auth.configured(SchoolAuthProfile::TokyoTech);
     let followed = crate::reference_refresh::followed(&workspace);
+    let subscriptions = crate::reference_refresh::subscriptions(&workspace);
     store.write(None, |transaction| {
         let states = sync_state::list(transaction, None)?
             .into_iter()
@@ -2185,6 +2041,7 @@ fn load_inputs(
             tokyo_configured,
             allow_cellular,
             references,
+            subscriptions,
         })
     })
 }

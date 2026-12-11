@@ -92,46 +92,49 @@ struct ExamUploadSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                // An empty selection is where the sheet starts, not a mistake;
-                // the disabled send button says enough.
-                if !running, upload?.phase != .pending, checkedFiles == uploadFiles,
-                   let reason = readiness?.reasonKey,
-                   !(uploadFiles.isEmpty && reason == "error.exam-share-upload-no-files") {
-                    Section { Text(t(reason)).foregroundStyle(Theme.danger) }
-                }
-                if let stageLabel {
-                    Section {
-                        if let upload, upload.phase == .transferring, upload.total > 0 {
-                            ProgressView(stageLabel, value: Double(upload.sent), total: Double(upload.total))
-                        } else {
-                            ProgressView(stageLabel)
+                Group {
+                    // An empty selection is where the sheet starts, not a mistake;
+                    // the disabled send button says enough.
+                    if !running, upload?.phase != .pending, checkedFiles == uploadFiles,
+                       let reason = readiness?.reasonKey,
+                       !(uploadFiles.isEmpty && reason == "error.exam-share-upload-no-files") {
+                        Section { Text(t(reason)).foregroundStyle(Theme.danger) }
+                    }
+                    if let stageLabel {
+                        Section {
+                            if let upload, upload.phase == .transferring, upload.total > 0 {
+                                ProgressView(stageLabel, value: Double(upload.sent), total: Double(upload.total))
+                            } else {
+                                ProgressView(stageLabel)
+                            }
                         }
                     }
-                }
-                if upload?.phase == .pending {
-                    Section {
-                        Button(t("examShare.upload.recover"), systemImage: "arrow.clockwise") {
-                            Task { await perform(.recoverUpload) }
+                    if upload?.phase == .pending {
+                        Section {
+                            Button(t("examShare.upload.recover"), systemImage: "arrow.clockwise") {
+                                Task { await perform(.recoverUpload) }
+                            }
+                            .disabled(running)
+                        } footer: {
+                            Text(t("examShare.upload.pending"))
                         }
-                        .disabled(running)
-                    } footer: {
-                        Text(t("examShare.upload.pending"))
+                    }
+                    if let form = Binding($form), let choices {
+                        Group {
+                            fileFields
+                            classificationFields(form.draft, choices)
+                            subjectFields(form.wrappedValue, choices)
+                            teacherFields(form, choices)
+                            sourceFields(form.draft, choices)
+                            noteField(form.draft, choices)
+                        }
+                        .disabled(formDisabled)
+                    }
+                    if let problem {
+                        Section { Text(problem).foregroundStyle(Theme.danger) }
                     }
                 }
-                if let form = Binding($form), let choices {
-                    Group {
-                        fileFields
-                        classificationFields(form.draft, choices)
-                        subjectFields(form.wrappedValue, choices)
-                        teacherFields(form, choices)
-                        sourceFields(form.draft, choices)
-                        noteField(form.draft, choices)
-                    }
-                    .disabled(formDisabled)
-                }
-                if let problem {
-                    Section { Text(problem).foregroundStyle(Theme.danger) }
-                }
+                .themedRows()
             }
             .themedList()
             .navigationTitle(entry.title)
@@ -151,7 +154,7 @@ struct ExamUploadSheet: View {
                         if running {
                             ProgressView()
                         } else {
-                            Button(t("common.submit")) { Task { await submit() } }.disabled(!canSubmit)
+                            Button(t("examShare.upload.title")) { Task { await submit() } }.disabled(!canSubmit)
                         }
                     }
                 }
@@ -604,24 +607,26 @@ private struct ExamUploadSubjectPicker: View {
     var body: some View {
         NavigationStack {
             List {
-                if let problem { Text(problem).foregroundStyle(Theme.danger) }
-                if busy { ProgressView().frame(maxWidth: .infinity) }
-                if results?.isEmpty == true { Text(t("examShare.noItems")).foregroundStyle(Theme.muted) }
-                ForEach(results ?? [], id: \.code) { subject in
-                    Button {
-                        Task {
-                            await perform {
-                                try await pick(subject)
-                                dismiss()
+                Group {
+                    if let problem { Text(problem).foregroundStyle(Theme.danger) }
+                    if busy { ProgressView().frame(maxWidth: .infinity) }
+                    if results?.isEmpty == true { Text(t("examShare.noItems")).foregroundStyle(Theme.muted) }
+                    ForEach(results ?? [], id: \.code) { subject in
+                        Button {
+                            Task {
+                                await perform {
+                                    try await pick(subject)
+                                    dismiss()
+                                }
                             }
+                        } label: {
+                            ExamListRow(title: subject.name, meta: [subject.code])
                         }
-                    } label: {
-                        ExamListRow(title: subject.name, meta: [subject.code])
+                        .disabled(selected.contains(subject.code))
                     }
-                    .disabled(selected.contains(subject.code))
                 }
+                .themedRows()
             }
-            .themedRows()
             .themedList()
             .searchable(text: $query, prompt: t("examShare.search"))
             .examMaxLength(limit, $query)

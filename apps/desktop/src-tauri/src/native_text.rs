@@ -7,11 +7,12 @@ pub(crate) struct WindowText {
     pub message: &'static str,
     pub quit: &'static str,
     pub keep: &'static str,
-    #[cfg(target_os = "macos")]
     pub cancel: &'static str,
     #[cfg(target_os = "windows")]
     pub tray_show: &'static str,
     pub remember: &'static str,
+    /// Said once, the first time the closed window keeps the app running.
+    pub background: &'static str,
 }
 
 /// The sign-in sheet a school page's HTTP authentication raises
@@ -33,6 +34,9 @@ pub(crate) struct NativeText {
     pub sign_in: SignInText,
     #[cfg(target_os = "windows")]
     campus_print: &'static [(&'static str, &'static str)],
+    /// What a school page's `beforeunload` asks (school_webview2/dialogs.rs).
+    #[cfg(target_os = "windows")]
+    pub leave_page: &'static str,
 }
 
 include!(concat!(env!("OUT_DIR"), "/native_text.rs"));

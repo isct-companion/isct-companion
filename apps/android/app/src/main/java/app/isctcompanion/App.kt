@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as IsctApplication
         val model = app.model
-        model.browser.attachParking(this)
+        model.browser.attachActivity(this)
         model.drive.attach(this)
         if (savedInstanceState == null) receiveShared(intent)
         widgetLink = savedInstanceState?.getString("widgetLink")

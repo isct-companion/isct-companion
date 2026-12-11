@@ -126,6 +126,7 @@ fn inputs(states: Vec<(Key, KeyState)>) -> Inputs {
         tokyo_configured: true,
         allow_cellular: false,
         references: Vec::new(),
+        subscriptions: Vec::new(),
     }
 }
 
@@ -1358,7 +1359,15 @@ fn snapshot_wire_names_match_the_shell_contract() {
     let snapshot = SyncSnapshot {
         generation: 2,
         resetting: false,
-        attention: Default::default(),
+        attention: SyncAttention {
+            primary: Some(SyncWork::Active { run: "r".into() }),
+            problem: Some(SyncAttentionProblem::Account {
+                profile: crate::school_auth::SchoolAuthProfile::TokyoTech,
+                presentation: None,
+                retry_at: Some(now()),
+            }),
+            busy: true,
+        },
         runs: vec![RunView {
             run: "r".into(),
             dataset: "lms.course".into(),
@@ -1392,8 +1401,15 @@ fn snapshot_wire_names_match_the_shell_contract() {
             }),
         }],
         sources: Vec::new(),
+        references: Vec::new(),
     };
     let wire = serde_json::to_value(&snapshot).unwrap();
+    assert_eq!(wire["attention"]["primary"]["kind"], "active");
+    assert_eq!(wire["attention"]["problem"]["profile"], "tokyo-tech");
+    assert_eq!(
+        wire["attention"]["problem"]["retryAt"],
+        serde_json::json!(now())
+    );
     assert_eq!(wire["runs"][0]["priority"], "interactive");
     assert_eq!(wire["runs"][0]["held"]["kind"], "host-paused");
     assert_eq!(wire["runs"][0]["failure"]["keysFailed"], 1);
@@ -1704,15 +1720,15 @@ async fn an_expired_background_window_frees_the_kyomu_slot_for_resume() {
 /// A duty that is due once, counting its runs.
 struct Once {
     work: BackgroundWork,
-    due: std::sync::Mutex<bool>,
+    due: std::sync::Mutex<Option<DateTime<Utc>>>,
     runs: std::sync::atomic::AtomicUsize,
 }
 
 impl Once {
-    fn new(work: BackgroundWork) -> Arc<Self> {
+    fn new(work: BackgroundWork, at: DateTime<Utc>) -> Arc<Self> {
         Arc::new(Self {
             work,
-            due: std::sync::Mutex::new(true),
+            due: std::sync::Mutex::new(Some(at)),
             runs: std::sync::atomic::AtomicUsize::new(0),
         })
     }
@@ -1729,11 +1745,11 @@ impl Duty for Once {
         self.work
     }
     fn next_due(&self) -> Option<DateTime<Utc>> {
-        self.due.lock().unwrap().then_some(DateTime::UNIX_EPOCH)
+        *self.due.lock().unwrap()
     }
     fn run(self: Arc<Self>) -> crate::net::BoxFuture<'static, ()> {
         Box::pin(async move {
-            *self.due.lock().unwrap() = false;
+            *self.due.lock().unwrap() = None;
             self.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         })
     }
@@ -1752,12 +1768,32 @@ async fn a_suspended_engine_runs_only_what_its_opportunity_allows() {
     engine.hint(Hint::Network {
         network: Network::Offline,
     });
-    let local = Once::new(BackgroundWork::Local);
-    let network = Once::new(BackgroundWork::Network);
+    let local = Once::new(BackgroundWork::Local, DateTime::UNIX_EPOCH);
+    let network = Once::new(BackgroundWork::Network, DateTime::UNIX_EPOCH);
     engine.register(local.clone());
     engine.register(network.clone());
+    let later = DateTime::from_timestamp(crate::clock::now().timestamp() + 3600, 0).unwrap();
+    engine.register(Once::new(BackgroundWork::Local, later));
+    let mut directives = engine.wake_directives();
     engine.start(&tokio::runtime::Handle::current()).unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let revision = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        directives.wait_for(|d| d.at == Some(DateTime::UNIX_EPOCH)),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .revision;
+    assert!(engine.deadline_reached(revision));
+    let revision = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        directives.wait_for(|d| d.at == Some(later)),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .revision;
+    assert!(!engine.deadline_reached(revision));
     assert_eq!((local.runs(), network.runs()), (0, 0));
 
     engine.begin_opportunity("local".into(), false);

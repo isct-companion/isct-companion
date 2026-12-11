@@ -135,6 +135,7 @@ pub struct NewWindowRequest {
 #[derive(Clone, Copy, Debug, uniffi::Enum)]
 pub enum DenyReason {
     Closed,
+    Background,
     Cleartext,
     Credentials,
     Scheme,
@@ -146,6 +147,7 @@ impl From<browser::DenyReason> for DenyReason {
         use browser::DenyReason as R;
         match reason {
             R::Closed => Self::Closed,
+            R::Background => Self::Background,
             R::Cleartext => Self::Cleartext,
             R::Credentials => Self::Credentials,
             R::Scheme => Self::Scheme,
@@ -183,19 +185,12 @@ pub enum NewWindowDecision {
         reason: DenyReason,
     },
 }
-/// What the host reports; Core stands in for the rest.
-#[derive(Clone, Copy, Debug, uniffi::Record)]
-pub struct HostCapabilities {
-    /// Shows popups inside the web pane over their opener.
-    pub inline_popups: bool,
-}
-
 /// Callbacks enqueue native UI work and return promptly. BrowserEvents correlates
 /// the completion. A callback must never synchronously wait for the UI thread.
 #[uniffi::export(rust, foreign)]
 pub trait NativeBrowser: Send + Sync {
-    fn capabilities(&self) -> HostCapabilities;
     fn attach(&self, events: Arc<BrowserEvents>) -> Result<(), SdkError>;
+    fn present(&self, front: Option<crate::types::SchoolWebSurface>) -> Result<(), SdkError>;
     fn ensure(&self, browser: BrowserId, initial_url: String) -> Result<(), SdkError>;
     fn dispatch(&self, command: BrowserCommand) -> Result<(), SdkError>;
     fn dispose(&self, browser: BrowserId) -> Result<(), SdkError>;
@@ -221,6 +216,10 @@ impl BrowserEvents {
 }
 #[uniffi::export]
 impl BrowserEvents {
+    pub fn can_present_ui(&self, browser: BrowserId) -> Result<bool, SdkError> {
+        Ok(self.listener()?.can_present_ui(project_input(browser)?))
+    }
+
     pub fn page_loaded(
         &self,
         page: PageId,
@@ -384,12 +383,6 @@ fn dispatch_error(e: SdkError) -> browser::BrowserError {
     browser::BrowserError::Dispatch(e.to_string())
 }
 impl browser::SchoolBrowser for Browser {
-    fn capabilities(&self) -> browser::HostCapabilities {
-        let capabilities = self.native.capabilities();
-        browser::HostCapabilities {
-            inline_popups: capabilities.inline_popups,
-        }
-    }
     fn attach(
         &self,
         listener: Weak<dyn browser::SchoolBrowserListener>,
@@ -401,6 +394,14 @@ impl browser::SchoolBrowser for Browser {
             .map_err(|_| browser::BrowserError::Stopped)? = Some(listener);
         self.native
             .attach(self.events.clone())
+            .map_err(dispatch_error)
+    }
+    fn present(
+        &self,
+        front: Option<browser::SchoolWebSurface>,
+    ) -> Result<(), browser::BrowserError> {
+        self.native
+            .present(project(front).map_err(dispatch_error)?)
             .map_err(dispatch_error)
     }
     fn ensure(&self, id: browser::BrowserId, initial: Url) -> Result<(), browser::BrowserError> {
@@ -542,8 +543,6 @@ pub struct CloudObject {
 #[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait NativeCloud: Send + Sync {
-    /// The name cloud version lists show for this device, if the OS gives one.
-    fn device_name(&self) -> Option<String>;
     fn disconnect(&self, provider: CloudProvider) -> Result<(), SdkError>;
     async fn read(&self, provider: CloudProvider) -> Result<Option<CloudObject>, SdkError>;
     /// `expected` is the tag of the object last read, or none when nothing
@@ -822,8 +821,8 @@ impl DriveAuthorization for SharedDrive {
 pub(crate) fn cloud_stores(
     native: Option<Arc<dyn NativeCloud>>,
     drive: Option<Arc<DriveAuth>>,
+    name: Option<String>,
 ) -> Result<DocumentCloud<Providers>, SdkError> {
-    let name = native.as_ref().and_then(|native| native.device_name());
     let mut stores = Providers::default();
     if let Some(native) = native {
         stores = stores.with(

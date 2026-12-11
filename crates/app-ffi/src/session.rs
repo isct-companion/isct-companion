@@ -27,9 +27,6 @@ use std::{
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::sync::CancellationToken;
 
-/// The mobile shells' one web screen, the presenter of every site it opens.
-const WEB_SURFACE: &str = "web";
-
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct SessionConfig {
     pub data_directory: String,
@@ -42,6 +39,9 @@ pub struct SessionConfig {
     pub start_suspended: bool,
     pub cloud_providers: Vec<CloudProvider>,
     pub authorized_cloud_providers: Vec<CloudProvider>,
+    /// The name the restore list shows for this device (the name the person
+    /// gave it in the OS), if the OS gives one.
+    pub device_name: Option<String>,
 }
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct Capabilities {
@@ -58,6 +58,7 @@ impl Drop for RuntimeOwner {
     }
 }
 pub(crate) struct Inner {
+    pub app_version: String,
     pub core: Arc<Core>,
     pub events: Arc<Events>,
     pub tasks: RuntimeTasks,
@@ -462,64 +463,32 @@ impl Session {
             })
         })
     }
-    /// Shows the site's view on the app's one web screen: at `target` as an
-    /// app link, or as the person left it.
+    /// Dispatch the UI intent in arrival order. Network and WebView work
+    /// continue on their existing transports after this returns.
     pub fn open_school(
         &self,
         site: SchoolSite,
-        target: Option<String>,
-    ) -> Result<Arc<Operation>, SdkError> {
-        let entry = match target {
-            Some(url) => app_core::school_browser::SchoolWebEntry::Go { url },
-            None => app_core::school_browser::SchoolWebEntry::Resume,
-        };
-        self.start(false, move |i, _| async move {
-            Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(project_input(site)?, WEB_SURFACE, entry)
-                        .await?,
-                )?,
-            })
-        })
+        surface: String,
+        entry: SchoolWebEntry,
+    ) -> Result<SchoolWebResult, SdkError> {
+        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
+            return Err(SdkError::Closed);
+        }
+        let browser = self.inner.core.school_browser()?;
+        // A view passes through other sites' pages, so every site's styles
+        // reach the browser before any opens.
+        self.inner.core.apply_school_page_styles();
+        project(browser.open(project_input(site)?, &surface, project_input(entry)?)?)
     }
-    /// Opens `site`'s start page as it is, with no sign-in: Core writes no
-    /// identity, so the person signs in on the page by hand (the Connect
-    /// form's App OTP entry for the Science Tokyo portal).
-    pub fn open_school_unsigned(&self, site: SchoolSite) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(
-                            project_input(site)?,
-                            WEB_SURFACE,
-                            app_core::school_browser::SchoolWebEntry::Unsigned,
-                        )
-                        .await?,
-                )?,
-            })
-        })
+
+    pub fn leave_school(&self, surface: String) -> Result<(), SdkError> {
+        if *self.inner.gate.lock().map_err(|_| SdkError::Closed)? {
+            return Err(SdkError::Closed);
+        }
+        self.inner.core.school_browser()?.leave(&surface)?;
+        Ok(())
     }
-    /// Settings consent starts the shared visible OTP enrollment; sign-in stays manual.
-    pub fn open_school_otp_setup(&self, username: String) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            Ok(OperationResult::SchoolWeb {
-                result: project(
-                    i.core
-                        .school_browser()?
-                        .open(
-                            app_core::lifecycle::SchoolSite::SciencePortal,
-                            WEB_SURFACE,
-                            app_core::school_browser::SchoolWebEntry::OtpSetup { username },
-                        )
-                        .await?,
-                )?,
-            })
-        })
-    }
+
     pub fn school_otp_intent(
         &self,
         id: u64,
@@ -540,6 +509,22 @@ impl Session {
         self.blocking(move |i| {
             Ok(OperationResult::SchoolWebPage {
                 page: project(i.core.school_browser()?.page(project_input(site)?))?,
+            })
+        })
+    }
+    /// The styles switch a school page shows (`SchoolWebPage::styles`):
+    /// turns this device's styles for the site of the page in front on or off
+    /// and reloads the open pages of that site. Answers the commit like
+    /// `mutate_commit`; the page's new switch arrives as `school-web-page`.
+    pub fn set_school_page_styles(
+        &self,
+        site: SchoolSite,
+        on: bool,
+    ) -> Result<Arc<Operation>, SdkError> {
+        self.blocking(move |i| {
+            let commit = i.core.set_school_page_styles(project_input(site)?, on)?;
+            Ok(OperationResult::Committed {
+                commit: project(commit)?,
             })
         })
     }
@@ -859,7 +844,11 @@ async fn initialize(
     core.runtime.attach_cloud(sync.clone())?;
     let transport: Arc<dyn app_core::cloud_sync::CloudTransport> =
         if native_cloud.is_some() || drive.is_some() {
-            Arc::new(cloud_stores(native_cloud, drive.clone())?)
+            Arc::new(cloud_stores(
+                native_cloud,
+                drive.clone(),
+                config.device_name.clone(),
+            )?)
         } else {
             Arc::new(NoCloud)
         };
@@ -869,6 +858,11 @@ async fn initialize(
         events: events.clone(),
     };
     let inner = Arc::new(Inner {
+        app_version: if config.app_version.is_empty() {
+            "0.0.0".into()
+        } else {
+            config.app_version
+        },
         core,
         events,
         tasks: RuntimeTasks::default(),

@@ -65,18 +65,31 @@ pub(crate) fn runtime_capabilities(
 pub(crate) async fn check_app_update(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-    manual: bool,
-    download: bool,
-    version: Option<String>,
-) -> Result<crate::desktop_updates::UpdateStatus, CommandError> {
+) -> Result<(), CommandError> {
     crate::require_local_main(&webview)?;
     Ok(crate::core_ports::runtime(&app)
-        .run(crate::desktop_updates::check(
-            app.clone(),
-            manual,
-            download,
-            version,
-        ))
+        .run(crate::desktop_updates::check(app.clone()))
+        .await
+        .map_err(coded)??)
+}
+#[tauri::command]
+pub(crate) fn set_app_update_aside(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    version: String,
+) -> Result<(), CommandError> {
+    crate::require_local_main(&webview)?;
+    Ok(crate::desktop_updates::set_aside(&app, version)?)
+}
+#[tauri::command]
+pub(crate) async fn download_app_update(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    version: String,
+) -> Result<bool, CommandError> {
+    crate::require_local_main(&webview)?;
+    Ok(crate::core_ports::runtime(&app)
+        .run(crate::desktop_updates::download(app.clone(), version))
         .await
         .map_err(coded)??)
 }
@@ -99,93 +112,4 @@ pub(crate) fn install_app_update(
         &app,
         version.as_deref(),
     )?)
-}
-
-#[tauri::command]
-pub(crate) fn application_logs(
-    webview: tauri::Webview,
-    after: Option<u64>,
-) -> Result<app_core::diagnostics::LogSnapshot, CommandError> {
-    require_local_main(&webview)?;
-    app_core::diagnostics::snapshot(after).map_err(coded)
-}
-
-#[cfg(target_os = "macos")]
-fn os_version() -> String {
-    let v = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
-    format!(
-        "macOS {}.{}.{}",
-        v.majorVersion, v.minorVersion, v.patchVersion
-    )
-}
-
-#[cfg(target_os = "windows")]
-fn os_version() -> String {
-    let v = windows_version::OsVersion::current();
-    format!("Windows {}.{}.{}", v.major, v.minor, v.build)
-}
-
-/// The system this build runs on, as the log and the feedback form name it.
-fn device() -> String {
-    format!("{} · {}", os_version(), std::env::consts::ARCH)
-}
-
-fn application_logs_text(app: &tauri::AppHandle) -> Result<String, CommandError> {
-    let about = format!(
-        "IsctCompanion {} · {}",
-        app.package_info().version,
-        device()
-    );
-    app_core::diagnostics::export_text(&about).map_err(coded)
-}
-
-/// Opens the feedback form in the system browser, this build filled in.
-#[tauri::command]
-pub(crate) fn open_feedback_form(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-) -> Result<(), CommandError> {
-    use tauri_plugin_opener::OpenerExt;
-    require_local_main(&webview)?;
-    let url = app_core::feedback::form_url(&app.package_info().version.to_string(), &device());
-    Ok(app
-        .opener()
-        .open_url(url, None::<&str>)
-        .map_err(|_| "The feedback form could not be opened.".to_string())?)
-}
-
-/// The retained log as text, for the Save dialog.
-#[tauri::command]
-pub(crate) fn export_application_logs(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-) -> Result<String, CommandError> {
-    require_local_main(&webview)?;
-    application_logs_text(&app)
-}
-
-/// Writes from the shell: after an awaited IPC call WebKit no longer treats
-/// `navigator.clipboard.writeText` as part of the click and may reject it.
-#[tauri::command]
-pub(crate) fn copy_application_logs(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-) -> Result<bool, CommandError> {
-    use tauri_plugin_clipboard_manager::ClipboardExt;
-    require_local_main(&webview)?;
-    app.clipboard()
-        .write_text(application_logs_text(&app)?)
-        .map_err(|_| "settings.diagnostics.copyLogsFailed".to_string())?;
-    Ok(true)
-}
-
-#[tauri::command]
-pub(crate) fn application_error(
-    webview: tauri::Webview,
-    message: String,
-) -> Result<(), CommandError> {
-    require_local_main(&webview)?;
-    let message: String = message.chars().take(2048).collect();
-    app_core::diagnostics::report("frontend", &message);
-    Ok(())
 }

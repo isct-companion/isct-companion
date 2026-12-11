@@ -28,8 +28,7 @@ use std::{
 use tokio::sync::Mutex;
 
 /// The public Isct-Data index every reference subscription starts from.
-pub const PUBLIC_INDEX: &str =
-    "https://raw.githubusercontent.com/isct-companion/Isct-Data/main/index.json";
+pub const PUBLIC_INDEX: &str = "https://data.isctcomp.app/index.json";
 /// Every reference dataset kind a subscription can follow.
 pub const REFERENCE_KINDS: [&str; 5] = [
     "calendar",
@@ -450,18 +449,17 @@ impl IndexProbes {
 /// public index, always, the subject registry, the course catalog of the
 /// academic year being viewed and the campus map.
 pub(crate) fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
-    let followed = REFERENCE_KINDS.iter().filter_map(|kind| {
-        let year = subscription_year(workspace, kind)?;
-        let row = subscription_row(workspace, kind);
-        if row.is_some_and(|row| row["enabled"].as_bool() == Some(false)) {
-            return None;
-        }
-        let index_url = row
-            .and_then(|row| row["url"].as_str())
-            .and_then(normalized_index)
-            .unwrap_or_else(|| PUBLIC_INDEX.to_string());
-        Some(((*kind).to_string(), year_scope(kind, year), index_url))
-    });
+    let followed = subscriptions(workspace)
+        .into_iter()
+        .filter_map(|subscription| {
+            let key = subscription.key()?;
+            let (_, scope) = parse_key(&key.key)?;
+            let index_url = subscription_row(workspace, subscription.kind)
+                .and_then(|row| row["url"].as_str())
+                .and_then(normalized_index)
+                .unwrap_or_else(|| PUBLIC_INDEX.to_string());
+            Some((subscription.kind.to_string(), scope, index_url))
+        });
     let public = |kind: &str, scope| (kind.to_string(), scope, PUBLIC_INDEX.to_string());
     let followed = followed
         .chain(std::iter::once(public(SUBJECTS_KIND, FileScope::Subjects)))
@@ -973,35 +971,48 @@ pub(crate) fn academic_year(workspace: &Value) -> Option<i32> {
         .filter(|year| *year > 0)
 }
 
-/// The settings view uses the same year selection as every reference refresh.
-/// How the kind's file was last read is the sync engine's freshness of its
-/// key; the subscription row says only whether it is on and where from.
+/// One official dataset the person can follow: its year by
+/// `subscription_year`, and whether its subscription is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Subscription {
+    pub(crate) kind: &'static str,
+    pub(crate) year: Option<i32>,
+    pub(crate) enabled: bool,
+}
+
+impl Subscription {
+    /// The freshness key it reads; `None` when off or without a year.
+    pub(crate) fn key(self) -> Option<Key> {
+        let year = self.year.filter(|_| self.enabled)?;
+        Some(reference_key(self.kind, year_scope(self.kind, year)))
+    }
+}
+
+/// Every [`REFERENCE_KINDS`] entry, in order, as the settings and every
+/// reference refresh choose it.
+pub(crate) fn subscriptions(workspace: &Value) -> Vec<Subscription> {
+    REFERENCE_KINDS
+        .iter()
+        .map(|kind| Subscription {
+            kind,
+            year: subscription_year(workspace, kind),
+            enabled: subscription_row(workspace, kind)
+                .and_then(|row| row["enabled"].as_bool())
+                .unwrap_or(true),
+        })
+        .collect()
+}
+
+/// The settings view of each subscription: its year, switch and addresses.
+/// How its file was last read is the sync snapshot's `references` status.
 pub(crate) fn subscription_views(workspace: &Value) -> Value {
     let mut views = serde_json::Map::new();
-    for kind in REFERENCE_KINDS {
+    for subscription in subscriptions(workspace) {
+        let kind = subscription.kind;
         let row = subscription_row(workspace, kind);
-        let year = subscription_year(workspace, kind);
-        let enabled = row.and_then(|row| row["enabled"].as_bool()).unwrap_or(true);
-        let fresh = year.and_then(|year| {
+        let fresh = subscription.year.and_then(|year| {
             workspace["freshness"].get(format!("{}/{kind}/{year}", Dataset::Reference.name()))
         });
-        let state = if !enabled {
-            json!({"state":"off"})
-        } else if year.is_none() {
-            json!({"state":"no-year"})
-        } else if let Some(error) = fresh
-            .and_then(|fresh| fresh["lastError"].as_str())
-            .filter(|s| !s.is_empty())
-        {
-            json!({"state":"error", "reason":crate::plan::failure_reason(error)})
-        } else if let Some(fetched) = fresh
-            .and_then(|fresh| fresh["fetchedAt"].as_str())
-            .filter(|raw| timestamp(Some(raw)).is_some())
-        {
-            json!({"state":"current", "fetchedAt":fetched})
-        } else {
-            json!({"state":"pending"})
-        };
         let url = row
             .and_then(|row| row["url"].as_str())
             .filter(|url| url.starts_with("https://"))
@@ -1009,7 +1020,7 @@ pub(crate) fn subscription_views(workspace: &Value) -> Value {
         let data_url = fresh.and_then(|fresh| fresh.get("source")).cloned();
         views.insert(
             kind.into(),
-            json!({"year":year,"enabled":enabled,"state":state,"url":url,"dataUrl":data_url}),
+            json!({"year":subscription.year,"enabled":subscription.enabled,"url":url,"dataUrl":data_url}),
         );
     }
     Value::Object(views)
@@ -1021,12 +1032,6 @@ fn subscription_row<'a>(workspace: &'a Value, kind: &str) -> Option<&'a Value> {
             row["kind"].as_str() == Some(kind) && row.get("deletedAt").is_none_or(Value::is_null)
         })
     })
-}
-
-fn timestamp(value: Option<&str>) -> Option<DateTime<Utc>> {
-    value
-        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
-        .map(|value| value.with_timezone(&Utc))
 }
 
 fn not_modified() -> Value {

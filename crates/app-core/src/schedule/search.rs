@@ -16,6 +16,22 @@ pub struct LectureSearch {
     pub exam_keys: Vec<String>,
 }
 
+/// What a search inside one course finds, in Core's `CourseContent` terms.
+/// A section whose own title or text matches brings all of its items and
+/// assignments; otherwise only the matching ones show.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CourseSearch {
+    /// `LessonContent.section` of each section with something found, in
+    /// course order.
+    pub sections: Vec<i32>,
+    /// The items to show, by `LessonItem.material_id`.
+    pub material_ids: Vec<String>,
+    /// The assignments to show, in sections and outside any.
+    pub assignment_ids: Vec<String>,
+}
+
 fn normalized(value: &str) -> String {
     value.nfkc().flat_map(char::to_lowercase).collect()
 }
@@ -151,6 +167,109 @@ fn matches(fields: &[Value], query: &str) -> bool {
                 && normalized.iter().flat_map(|value| value.split(|c: char| !c.is_alphanumeric()))
                     .any(|word| strsim::damerau_levenshtein(word, &part) <= 1))
         })
+}
+
+/// The visible text of LMS HTML, in every language it carries: `original`
+/// is the whole text when a language filter shortened `preferred`.
+fn html_field(preferred: &str, original: Option<&str>) -> Value {
+    Value::String(crate::html_text::plain_text(original.unwrap_or(preferred)))
+}
+
+/// Searches one course's content: section titles and text, item titles and
+/// bodies (a file's description too), and assignment titles and
+/// descriptions. `None` when the course is not there.
+pub(super) fn course_search(
+    workspace: &Value,
+    course_id: &str,
+    query: &str,
+) -> Result<Option<CourseSearch>, super::ScheduleError> {
+    let Some(layout) = super::course_content::course_layout(workspace, course_id)? else {
+        return Ok(None);
+    };
+    let assignment_hit = |id: &str| {
+        super::visible_by_id(workspace, "assignments", id).is_some_and(|assignment| {
+            matches(
+                &[
+                    assignment["title"].clone(),
+                    assignment["details"].clone(),
+                    html_field(
+                        super::course_detail::assignment_source_html(workspace, assignment),
+                        None,
+                    ),
+                ],
+                query,
+            )
+        })
+    };
+    let mut result = CourseSearch::default();
+    for lesson in &layout.lessons {
+        let whole = matches(
+            &[
+                serde_json::json!(lesson.title),
+                Value::String(lesson.label.clone()),
+                html_field(
+                    &lesson.summary_html,
+                    lesson.original_summary_html.as_deref(),
+                ),
+            ],
+            query,
+        );
+        let items: Vec<&str> = lesson
+            .items
+            .iter()
+            .filter(|item| {
+                whole || {
+                    let reader = layout.material_reader_html.get(&item.material_id);
+                    matches(
+                        &[
+                            Value::String(item.title.clone()),
+                            html_field(
+                                item.body_html.as_deref().unwrap_or_default(),
+                                item.original_body_html.as_deref(),
+                            ),
+                            reader.map_or(Value::Null, |html| {
+                                html_field(&html.preferred, html.original.as_deref())
+                            }),
+                        ],
+                        query,
+                    )
+                    // A forum is found by any of its posts.
+                    || item.posts.iter().any(|post| {
+                        matches(
+                            &[
+                                Value::String(post.title.clone()),
+                                html_field(&post.body.preferred, post.body.original.as_deref()),
+                            ],
+                            query,
+                        )
+                    })
+                }
+            })
+            .map(|item| item.material_id.as_str())
+            .collect();
+        let assignments: Vec<&String> = lesson
+            .assignment_ids
+            .iter()
+            .filter(|id| whole || assignment_hit(id))
+            .collect();
+        if whole || !items.is_empty() || !assignments.is_empty() {
+            result.sections.push(lesson.section);
+            result
+                .material_ids
+                .extend(items.into_iter().map(str::to_owned));
+            result
+                .assignment_ids
+                .extend(assignments.into_iter().cloned());
+        }
+    }
+    result.assignment_ids.extend(
+        layout
+            .other_assignment_ids
+            .iter()
+            .filter(|id| assignment_hit(id))
+            .cloned(),
+    );
+    Ok(Some(result))
 }
 
 pub(super) fn lecture_search(

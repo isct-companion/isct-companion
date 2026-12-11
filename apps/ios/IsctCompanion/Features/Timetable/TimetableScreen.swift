@@ -5,7 +5,9 @@ import SwiftUI
 /// Monday–Friday, whatever quarter the week is in; the title opens a picker
 /// that names each week's quarter (`TimetableYear`). A long press marks one
 /// session as an exam, a quiz or 休講 (choosing the checked mark again makes
-/// it a plain class); adding and planning courses stay on desktop.
+/// it a plain class). A weekly event is added from 「＋」 (today) or a long
+/// press on an empty cell (that day and periods); adding and planning
+/// courses stay on desktop.
 struct TimetableScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
@@ -14,6 +16,7 @@ struct TimetableScreen: View {
     @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
+    @State private var newEvent: NewEventRequest?
     @State private var dragOffset: CGFloat = 0
     /// The turn whose strip is still gliding, numbered so that a turn landed
     /// early never lands again when its animation ends.
@@ -64,7 +67,8 @@ struct TimetableScreen: View {
                     exportTerm: shownTerm,
                     atThisWeek: monday == thisWeek,
                     openPicker: { showsPicker = true },
-                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } }
+                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } },
+                    addEvent: { newEvent = NewEventRequest(day: AppClock.now) }
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
@@ -117,6 +121,10 @@ struct TimetableScreen: View {
                 showsPicker = false
             }
             .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $newEvent) { request in
+            NewEventSheet(request: request)
+                .presentationDetents([.large])
         }
         .sheet(item: $examDetails) { selection in
             TimetableExamDetails(selection: selection) { id in
@@ -336,6 +344,7 @@ struct TimetableScreen: View {
                 skeleton(day, rowHeight: rowHeight).clipShape(shape)
             }
             if let axis {
+                emptyCells(day, axis: axis, rowHeight: rowHeight)
                 GeometryReader { column in
                     ForEach(blocks, id: \.key) { block in
                         // Core's grid: a block timed inside periods fills the
@@ -356,6 +365,25 @@ struct TimetableScreen: View {
                     }
                 }
                 if today { NowLine(axis: axis, rowHeight: rowHeight) }
+            }
+        }
+    }
+
+    /// One cell per teaching block under the classes: a long press adds a
+    /// weekly event there, as a right click on the desktop timetable does.
+    private func emptyCells(_ day: Date, axis: TimetableAxis, rowHeight: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            ForEach(axis.rows.filter { $0.periods?.count == 2 }, id: \.top) { row in
+                Color.clear
+                    .frame(height: CGFloat(row.bottom - row.top) * rowHeight)
+                    .contentShape(.rect)
+                    .contextMenu {
+                        Button(t("timetable.addWeeklyEventHere"), systemImage: "calendar.badge.plus") {
+                            newEvent = NewEventRequest(day: day, periods: row.periods)
+                        }
+                    }
+                    .padding(.top, CGFloat(row.top) * rowHeight)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
         }
     }
