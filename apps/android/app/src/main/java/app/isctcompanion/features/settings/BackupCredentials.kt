@@ -35,10 +35,9 @@ import kotlinx.coroutines.launch
 
 /** 登录凭据: school logins in an encrypted Google Drive file, the desktop's
  * credential sync. Core decides whether a password restores the backup or
- * encrypts a new one, and keeps the password only when that succeeded.
- * A success is a snackbar; [onFailure] gets only errors, null to clear one. */
+ * encrypts a new one, and keeps the password only when that succeeded. */
 @Composable
-internal fun BackupCredentials(onFailure: (String?) -> Unit) {
+internal fun BackupCredentials() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val length = remember { credentialPasswordLength() }
@@ -69,29 +68,28 @@ internal fun BackupCredentials(onFailure: (String?) -> Unit) {
         confirmPassword = ""
         editing = false
     }
-    fun run(failure: String, work: suspend () -> Unit) {
+    fun run(work: suspend () -> Unit) {
         scope.launch {
             busy = true
-            onFailure(null)
             try {
                 work()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                onFailure(t(failure) + "\n" + AppModel.describe(error))
+                model.notices.show(AppModel.describe(error))
             } finally {
                 busy = false
             }
         }
     }
-    fun save() = run("settings.backup.couldNotEnableCredentialSync") {
+    fun save() = run {
         model.backup.enableCredentialBackup(password)
         reset()
         configured = true
         exists = true
         model.notices.show(t("settings.backup.loginCredentialsHaveBeenSynced"))
     }
-    fun turnOff() = run("settings.backup.couldNotDisableCredentialSync") {
+    fun turnOff() = run {
         model.backup.disableCredentialBackup()
         reset()
         configured = false

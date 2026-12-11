@@ -13,7 +13,6 @@ struct BackupScreen: View {
     @State private var busy = false
     @State private var exporting: ExportFile?
     @State private var importing = false
-    @State private var failure: String?
     @State private var showOlder = false
 
     private var state: SyncState? { model.backup.state }
@@ -24,13 +23,10 @@ struct BackupScreen: View {
     var body: some View {
         Form {
             Group {
-                if let message = failure ?? model.backup.failure {
-                    ProblemBanner(text: message)
-                }
                 syncSection
                 // As on the desktop: with Drive on, school logins can follow in an
                 // encrypted file, for devices without iCloud Keychain.
-                if driveOn { BackupCredentials { failure = $0 } }
+                if driveOn { BackupCredentials() }
                 // Core merges the clouds' copies and thins them (cloud_sync::history).
                 if let history = state?.history, !history.isEmpty {
                     let older = history.filter(\.older).count
@@ -51,7 +47,7 @@ struct BackupScreen: View {
                     }
                 }
                 Section {
-                    Button(t("settings.backup.export")) { Task { await export() } }
+                    Button(t("settings.backup.export")) { run { try await export() } }
                     Button(t("settings.backup.import")) { importing = true }
                 } header: {
                     Text(t("settings.backup.backupFile"))
@@ -72,7 +68,7 @@ struct BackupScreen: View {
             guard case let .success(url) = result else { return }
             model.notices.confirm(title: t("settings.backup.restoreThisFileOnAll"),
                                   action: t("common.restore"), destructive: true) {
-                Task { await importFile(url) }
+                run { await importFile(url) }
             }
         }
         .appNoticeFlow(busy || importing || exporting != nil)
@@ -83,7 +79,7 @@ struct BackupScreen: View {
             ForEach(providers, id: \.provider) { provider in
                 Toggle(isOn: Binding(
                     get: { provider.enabled },
-                    set: { on in run { await model.backup.setEnabled(provider.provider, on) } })
+                    set: { on in run { try await model.backup.setEnabled(provider.provider, on) } })
                 ) {
                     VStack(alignment: .leading, spacing: Theme.space1) {
                         Text(Self.name(provider.provider))
@@ -98,7 +94,7 @@ struct BackupScreen: View {
             if providers.contains(where: \.enabled) {
                 Toggle(isOn: Binding(
                     get: { state?.automatic ?? false },
-                    set: { on in run { await model.backup.setAutomatic(on) } })
+                    set: { on in run { try await model.backup.setAutomatic(on) } })
                 ) {
                     // iCloud is on from the start, so off has to say that nothing syncs.
                     VStack(alignment: .leading, spacing: Theme.space1) {
@@ -110,7 +106,7 @@ struct BackupScreen: View {
                 }
                 .disabled(locked)
                 HStack {
-                    Button(t("settings.backup.upload")) { run { await model.backup.sync(.upload) } }
+                    Button(t("settings.backup.upload")) { run { try await model.backup.sync(.upload) } }
                         .buttonStyle(.borderless)
                     Spacer()
                     if state?.syncing == true {
@@ -118,7 +114,7 @@ struct BackupScreen: View {
                         Text(t("settings.backup.syncing")).foregroundStyle(Theme.muted)
                         Spacer()
                     }
-                    Button(t("settings.backup.pull")) { run { await model.backup.sync(.pull) } }
+                    Button(t("settings.backup.pull")) { run { try await model.backup.sync(.pull) } }
                         .buttonStyle(.borderless)
                 }
                 .disabled(locked)
@@ -164,10 +160,8 @@ struct BackupScreen: View {
                     action: t("common.restore"), destructive: true
                 ) {
                     run {
-                        do {
-                            try await model.backup.restore(id)
-                            model.notices.show(t("settings.backup.restoredTheEarlierVersion"))
-                        } catch { failure = AppModel.describe(error) }
+                        try await model.backup.restore(id)
+                        model.notices.show(t("settings.backup.restoredTheEarlierVersion"))
                     }
                 }
             }
@@ -177,31 +171,29 @@ struct BackupScreen: View {
         }
     }
 
-    private func run(_ work: @escaping () async -> Void) {
+    /// A failed action shows as a toast: the button may be a scroll away from
+    /// the top of the page. What stays wrong shows in the provider's row.
+    private func run(_ work: @escaping () async throws -> Void) {
         Task {
-            failure = nil
             busy = true
-            await work()
+            do { try await work() } catch { model.notices.show(AppModel.describe(error)) }
             busy = false
         }
     }
 
-    private func export() async {
-        guard let text = await model.backup.export() else { return }
+    private func export() async throws {
+        guard let text = try await model.backup.export() else { return }
         exporting = ExportFile(data: Data(text.utf8))
     }
 
     private func importFile(_ url: URL) async {
-        failure = nil
-        busy = true
-        defer { busy = false }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             try await model.backup.importBackup(try Data(contentsOf: url))
             model.notices.show(t("settings.backup.backupRestored"))
         } catch {
-            failure = t("settings.backup.importFailedReason", ["reason": AppModel.describe(error)])
+            model.notices.show(t("settings.backup.importFailedReason", ["reason": AppModel.describe(error)]))
         }
     }
 }

@@ -32,12 +32,12 @@ import app.isctcompanion.core.Direction
 import app.isctcompanion.core.ProviderState
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
-import app.isctcompanion.design.NoticeBanner
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,15 +53,23 @@ internal fun BackupPage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
     var showOlder by remember { mutableStateOf(false) }
     val state = model.backup.state
     val locked = busy || state?.syncing == true
+    // A failed action shows as a toast: the button may be a scroll away from
+    // the top of the page. What stays wrong shows in the provider's row.
     fun run(work: suspend () -> Unit) {
         scope.launch {
-            failure = null
             busy = true
-            try { work() } finally { busy = false }
+            try {
+                work()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                model.notices.show(AppModel.describe(error))
+            } finally {
+                busy = false
+            }
         }
     }
     LaunchedEffect(Unit) { model.backup.refresh() }
@@ -75,7 +83,7 @@ internal fun BackupPage() {
                     val stream = context.contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
                     stream.use { it.write(text.toByteArray()) }
                 }
-            }.onFailure { failure = t("settings.main.exportFailedReason", "reason" to AppModel.describe(it)) }
+            }.onFailure { model.notices.show(t("settings.main.exportFailedReason", "reason" to AppModel.describe(it))) }
         }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -89,13 +97,12 @@ internal fun BackupPage() {
                     }
                     model.backup.importBackup(text)
                 }.onSuccess { model.notices.show(t("settings.backup.backupRestored")) }
-                    .onFailure { failure = t("settings.backup.importFailedReason", "reason" to AppModel.describe(it)) }
+                    .onFailure { model.notices.show(t("settings.backup.importFailedReason", "reason" to AppModel.describe(it))) }
             }
         }
     }
 
     Page {
-        (failure ?: model.backup.failure)?.let { NoticeBanner(Theme.colors.dangerSoft) { Text(it, color = Theme.colors.danger) } }
         SectionLabel(t("settings.backup.sync"))
         Card {
             val providers = state?.providers.orEmpty()
@@ -147,7 +154,7 @@ internal fun BackupPage() {
         // encrypted file (Android has no iCloud Keychain).
         if (state?.providers.orEmpty().any { it.provider == CloudProvider.GOOGLE_DRIVE && it.enabled }) {
             Spacer(Modifier.height(Theme.space4))
-            BackupCredentials { failure = it }
+            BackupCredentials()
         }
         // Core merges the clouds' copies and thins them (cloud_sync::history).
         val history = state?.history.orEmpty()
@@ -166,9 +173,8 @@ internal fun BackupPage() {
                             destructive = true,
                         ) {
                             run {
-                                runCatching { model.backup.restore(version.id) }
-                                    .onSuccess { model.notices.show(t("settings.backup.restoredTheEarlierVersion")) }
-                                    .onFailure { failure = AppModel.describe(it) }
+                                model.backup.restore(version.id)
+                                model.notices.show(t("settings.backup.restoredTheEarlierVersion"))
                             }
                         }
                     }

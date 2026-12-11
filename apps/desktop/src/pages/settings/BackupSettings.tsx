@@ -1,10 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  ErrorBanner,
-  FileButton,
-  UiButton,
-  UiInput,
-} from "../../components/ui";
+import { FileButton, UiButton, UiInput } from "../../components/ui";
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { errorText } from "../../lib/error-text";
@@ -50,10 +45,6 @@ export function BackupSettings({
   const locale = data.settings.locale;
   const [sync, setSync] = useState<CloudSyncState | null>(null);
   const [syncError, setSyncError] = useState<string>();
-  const [failure, setFailure] = useState<{
-    message: string;
-    retry: () => void;
-  }>();
   const [busy, setBusy] = useState(false);
   const [showOlder, setShowOlder] = useState(false);
   const bridge = desktopBridge;
@@ -85,16 +76,14 @@ export function BackupSettings({
   }, [syncAvailable, bridge]);
 
   const when = (iso: string) => formatDay(iso, locale, { time: true });
+  // A failed action shows as a toast: the button may be a scroll away from the
+  // top of the page. What stays wrong shows in the provider's row.
   const run = async (failure: MessageKey, action: () => Promise<void>) => {
     try {
-      setFailure(undefined);
       setBusy(true);
       await action();
     } catch (error) {
-      setFailure({
-        message: errorText(error) ?? t(failure),
-        retry: () => void run(failure, action),
-      });
+      notify(errorText(error) ?? t(failure));
     } finally {
       setBusy(false);
     }
@@ -145,17 +134,15 @@ export function BackupSettings({
       ))
     )
       return;
-    setFailure(undefined);
     try {
       await workspaceActions.importData(await file.text());
       notify(t("settings.backup.backupRestored"));
     } catch (error) {
-      setFailure({
-        message: t("settings.backup.importFailedReason", {
+      notify(
+        t("settings.backup.importFailedReason", {
           reason: errorText(error) ?? t("common.unknownError"),
         }),
-        retry: () => void importFile(file),
-      });
+      );
     }
   };
   const providers = sync?.providers ?? [];
@@ -191,11 +178,6 @@ export function BackupSettings({
   return (
     <>
       <SettingsHeader title="settings.main.backup" />
-      {failure && (
-        <ErrorBanner onRetry={busy ? undefined : failure.retry}>
-          {failure.message}
-        </ErrorBanner>
-      )}
       <SettingsGroup
         title="settings.backup.sync"
         footer={

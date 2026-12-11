@@ -9,7 +9,6 @@ final class CloudBackup {
     private(set) var state: SyncState?
     private let session: @MainActor () -> Session?
     private let refreshWorkspace: @MainActor () async -> Void
-    private(set) var failure: String?
 
     init(
         session: @escaping @MainActor () -> Session?,
@@ -28,16 +27,16 @@ final class CloudBackup {
 
     /// Turning Drive on first shows Google's sign-in; Core keeps it off with
     /// the reason if the sign-in fails.
-    func setEnabled(_ provider: CloudProvider, _ enabled: Bool) async {
-        await cloudOperation { try $0.setCloudEnabled(provider: provider, enabled: enabled) }
+    func setEnabled(_ provider: CloudProvider, _ enabled: Bool) async throws {
+        try await cloudOperation { try $0.setCloudEnabled(provider: provider, enabled: enabled) }
     }
 
-    func setAutomatic(_ automatic: Bool) async {
-        await cloudOperation { try $0.setCloudAutomatic(enabled: automatic) }
+    func setAutomatic(_ automatic: Bool) async throws {
+        try await cloudOperation { try $0.setCloudAutomatic(enabled: automatic) }
     }
 
-    func sync(_ direction: Direction) async {
-        await cloudOperation { try $0.syncCloud(direction: direction) }
+    func sync(_ direction: Direction) async throws {
+        try await cloudOperation { try $0.syncCloud(direction: direction) }
         await refreshWorkspace()
     }
 
@@ -50,16 +49,10 @@ final class CloudBackup {
     }
 
     /// The current workspace as a backup file (the desktop's Export…).
-    func export() async -> String? {
-        guard let session = session() else { return nil }
-        failure = nil
-        do {
-            guard case let .text(value) = try await session.exportBackup().value() else { return nil }
-            return value
-        } catch {
-            failure = AppModel.describe(error)
-            return nil
-        }
+    func export() async throws -> String? {
+        guard let session = session() else { throw SdkError.Closed }
+        guard case let .text(value) = try await session.exportBackup().value() else { return nil }
+        return value
     }
 
     /// Whether this device holds the school-login backup's password; nil
@@ -101,16 +94,16 @@ final class CloudBackup {
         await refreshWorkspace()
     }
 
-    private func cloudOperation(_ start: (Session) throws -> IsctCore.Operation) async {
-        guard let session = session() else { return }
-        failure = nil
+    private func cloudOperation(_ start: (Session) throws -> IsctCore.Operation) async throws {
+        guard let session = session() else { throw SdkError.Closed }
         do {
             if case let .cloud(snapshot) = try await start(session).value() {
                 state = snapshot
             }
         } catch {
-            failure = AppModel.describe(error)
+            // A refused switch goes back to what Core kept.
             await refresh()
+            throw error
         }
     }
 

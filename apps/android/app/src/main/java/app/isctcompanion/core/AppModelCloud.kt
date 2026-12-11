@@ -10,8 +10,6 @@ internal class CloudBackup(
     private val session: () -> Session?,
     private val refreshWorkspace: suspend () -> Unit,
 ) {
-    var failure: String? by mutableStateOf(null)
-        private set
     var state: SyncState? by mutableStateOf(null)
         private set
 
@@ -43,14 +41,8 @@ internal class CloudBackup(
 
     /** The current workspace as a backup file (the desktop's Export…). */
     suspend fun export(): String? {
-        val session = session() ?: return null
-        failure = null
-        return try {
-            (session.exportBackup().value() as? OperationResult.Text)?.value
-        } catch (error: Exception) {
-            failure = AppModel.describe(error)
-            null
-        }
+        val session = session() ?: throw SdkException.Closed()
+        return (session.exportBackup().value() as? OperationResult.Text)?.value
     }
 
     /** Imports a backup file; Core saves a recovery file first and publishes
@@ -94,13 +86,15 @@ internal class CloudBackup(
     }
 
     private suspend fun cloudOperation(start: (Session) -> Operation) {
-        val session = session() ?: return
-        failure = null
+        val session = session() ?: throw SdkException.Closed()
         try {
             (start(session).value() as? OperationResult.Cloud)?.let { state = it.state }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
-            failure = AppModel.describe(error)
+            // A refused switch goes back to what Core kept.
             refresh()
+            throw error
         }
     }
 

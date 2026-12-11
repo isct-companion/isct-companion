@@ -6,7 +6,6 @@ import SwiftUI
 /// decides whether a password restores the backup or encrypts a new one, and
 /// keeps the password only when that succeeded.
 struct BackupCredentials: View {
-    let failed: (String?) -> Void
     @Environment(AppModel.self) private var model
     private let length = credentialPasswordLength()
     @State private var configured = false
@@ -94,14 +93,14 @@ struct BackupCredentials: View {
     }
 
     private func save() {
-        run("settings.backup.couldNotEnableCredentialSync") {
+        run {
             try await model.backup.enableCredentialBackup(password)
             finish(configured: true, notice: "settings.backup.loginCredentialsHaveBeenSynced")
         }
     }
 
     private func turnOff() {
-        run("settings.backup.couldNotDisableCredentialSync") {
+        run {
             try await model.backup.disableCredentialBackup()
             // Only this device's password is removed; the Drive file stays unlockable.
             finish(configured: false, notice: "settings.backup.loginCredentialSyncIsDisabled")
@@ -115,11 +114,10 @@ struct BackupCredentials: View {
         model.notices.show(t(notice))
     }
 
-    private func run(_ failure: String, _ work: @escaping () async throws -> Void) {
+    private func run(_ work: @escaping () async throws -> Void) {
         Task {
             busy = true
-            failed(nil)
-            do { try await work() } catch { failed(t(failure) + "\n" + AppModel.describe(error)) }
+            do { try await work() } catch { model.notices.show(AppModel.describe(error)) }
             busy = false
         }
     }

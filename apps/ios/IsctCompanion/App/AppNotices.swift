@@ -181,7 +181,7 @@ private struct FeedbackCapsule: View {
         Group {
             if interactive {
                 HStack {
-                    Text(text).lineLimit(2)
+                    Text(text).lineLimit(4)
                     if let undo {
                         Spacer()
                         Button(t("common.undo"), action: undo).fontWeight(.semibold)
