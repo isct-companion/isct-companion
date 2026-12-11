@@ -2611,7 +2611,7 @@ export type DeadlineItem = {
   pinned: boolean;
   /**
    * Whether a swipe or menu may pin or unpin it: pinning it would show it
-   * in a pinned group, or it is pinned already and can always be unpinned.
+   * in a pinned group (hidden work shows in none), or it is pinned already.
    */
   pinOffered: boolean;
   submitted: boolean;

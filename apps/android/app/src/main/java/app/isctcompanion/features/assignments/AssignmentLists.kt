@@ -235,7 +235,7 @@ private fun rememberSwipeState(): SwipeToDismissBoxState {
 private fun rememberDismiss(
     state: SwipeToDismissBoxState,
     item: DeadlineItem,
-    act: suspend (SwipeToDismissBoxValue, DeadlineItem) -> Unit,
+    act: (SwipeToDismissBoxValue, DeadlineItem) -> Unit,
 ): (SwipeToDismissBoxValue) -> Unit {
     val scope = rememberCoroutineScope()
     val latestItem by rememberUpdatedState(item)
@@ -243,7 +243,7 @@ private fun rememberDismiss(
     return remember(state, scope) {
         { direction ->
             scope.launch { state.reset() }
-            scope.launch { latestAct(direction, latestItem) }
+            latestAct(direction, latestItem)
         }
     }
 }

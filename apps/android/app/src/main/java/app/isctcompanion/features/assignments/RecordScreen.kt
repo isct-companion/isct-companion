@@ -48,7 +48,7 @@ fun RecordScreen() {
     val term = selected ?: model.currentTerm
     var quarterRecord by remember(term) { mutableStateOf<DeadlineGroups?>(null) }
     var unfolded by rememberSaveable(term) { mutableStateOf(false) }
-    var hiddenOpen by rememberSaveable { mutableStateOf(false) }
+    var hiddenOpen by rememberSaveable(term) { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
     LaunchedEffect(term, model.contentRevision) {
         if (term != null && term != ALL_QUARTERS) quarterRecord = model.board(term)?.record

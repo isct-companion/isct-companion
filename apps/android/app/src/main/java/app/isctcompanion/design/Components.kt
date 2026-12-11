@@ -48,6 +48,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -233,7 +236,6 @@ fun DeadlineRow(
 fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean = false, content: @Composable () -> Unit) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     Box(
         Modifier.combinedClickable(
@@ -265,18 +267,18 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
             if (hidden) {
                 MenuItem(t("common.restore"), Icons.Rounded.Visibility) {
                     menu = false
-                    scope.launch { model.setHidden(item, false) }
+                    model.setHidden(item, false)
                 }
             } else {
                 if (item.pinOffered) {
                     MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
                         menu = false
-                        scope.launch { model.setPinned(item, !item.pinned) }
+                        model.setPinned(item, !item.pinned)
                     }
                 }
                 MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
                     menu = false
-                    scope.launch { model.setHidden(item, true) }
+                    model.setHidden(item, true)
                 }
             }
         }
@@ -489,11 +491,16 @@ fun PageSubtitle(text: String) {
 }
 
 /** The muted row that folds a secondary part of a list open and shut, the
- * phone's counterpart of the desktop `FoldToggle`. */
+ * phone's counterpart of the desktop `FoldToggle`. TalkBack reads its state
+ * from the expand or collapse action, as the desktop's `aria-expanded`. */
 @Composable
 fun FoldToggle(open: Boolean, label: String, onToggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = Theme.space4),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .semantics { if (open) collapse { onToggle(); true } else expand { onToggle(); true } }
+            .padding(vertical = Theme.space4),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.space2),
     ) {

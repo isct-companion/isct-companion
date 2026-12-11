@@ -941,7 +941,7 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     // A pin is offered exactly where pinning shows the work in a pinned
     // group, and work already pinned can always be unpinned.
     for row in data["assignments"].as_array().unwrap() {
-        if !super::visible(row) || row["hidden"] == true {
+        if !super::visible(row) {
             continue;
         }
         let id = row["id"].as_str().unwrap();
