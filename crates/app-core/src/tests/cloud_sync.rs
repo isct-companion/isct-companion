@@ -1325,6 +1325,50 @@ async fn copies_started_separately_merge_across_providers_and_every_device_conve
 /// A Mac with both providers stays open while the iPhone writes to iCloud.
 /// Without a local edit on the Mac, its hourly remote check must still bring
 /// the change to the Drive-only Android phone, within the hourly upload limit.
+/// A cloud the person turns on syncs from then on. One that is on already,
+/// as iCloud is from the start, leaves the automatic switch as it was.
+#[tokio::test]
+async fn turning_a_cloud_on_starts_automatic_sync() {
+    use CloudProvider::{GoogleDrive as Drive, Icloud};
+    struct SignedIn;
+    impl CloudSignIn for SignedIn {
+        fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
+            Ok(true)
+        }
+        fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+    let clouds = Arc::new(MemoryClouds::default());
+    let windows = Fixture::on("turn-on-windows", &[Drive], &clouds);
+    windows.add_event("windows");
+    windows
+        .sync
+        .sync(windows.services(), Direction::Upload)
+        .await
+        .unwrap();
+
+    let mac = Fixture::on("turn-on-mac", &[Drive, Icloud], &clouds);
+    mac.add_event("mac");
+    let set = |provider, on| {
+        mac.sync
+            .set_enabled(mac.services(), provider, on, &SignedIn)
+    };
+    assert!(!set(Drive, false).await.unwrap().automatic);
+    assert!(!set(Icloud, true).await.unwrap().automatic);
+    assert!(set(Drive, true).await.unwrap().automatic);
+    mac.sync.resume(mac.services()).await.unwrap();
+    assert_eq!(clouds.titles(Drive), ["mac", "windows"]);
+    mac.sync.resume(mac.services()).await.unwrap();
+    assert_eq!(mac.titles(), ["mac", "windows"]);
+
+    mac.sync.set_automatic(mac.services(), false).await.unwrap();
+    assert!(!set(Drive, true).await.unwrap().automatic);
+    for device in [windows, mac] {
+        device.sync.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn a_device_with_both_providers_relays_on_its_remote_checks_without_a_local_edit() {
     use CloudProvider::{GoogleDrive as Drive, Icloud};

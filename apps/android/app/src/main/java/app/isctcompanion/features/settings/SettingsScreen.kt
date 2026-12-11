@@ -337,11 +337,13 @@ internal fun Footer(text: String, color: Color = Theme.colors.muted) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(horizontal = Theme.space8))
 }
 
-/** Off, or when the cloud copy last synced; every connected provider counts,
- * so a Drive-only phone reads the same as an iCloud one. */
+/** Off, not syncing on its own, or when the cloud copy last synced; every
+ * connected provider counts, so a Drive-only phone reads the same as an
+ * iCloud one. */
 private fun backupSummary(cloud: SyncState?): String {
     val enabled = cloud?.providers.orEmpty().filter { it.enabled }
     if (enabled.isEmpty()) return t("settings.main.off")
+    if (cloud?.automatic != true) return t("settings.backup.notAutomatic")
     val synced = enabled.mapNotNull { it.lastSyncedAt }.maxByOrNull { Format.date(it) ?: Instant.EPOCH }
     return synced?.let { t("settings.backup.syncedDate", "date" to Format.due(it)) } ?: enabled.joinToString(" · ") { providerName(it.provider) }
 }

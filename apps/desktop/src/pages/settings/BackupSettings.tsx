@@ -269,7 +269,11 @@ export function BackupSettings({
                   date: when(item.lastSyncedAt),
                 })
               ) : (
-                t("settings.backup.waitingForTheFirstSync")
+                t(
+                  sync?.automatic
+                    ? "settings.backup.waitingForTheFirstSync"
+                    : "settings.backup.notAutomatic",
+                )
               )
             }
           >

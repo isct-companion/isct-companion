@@ -653,6 +653,9 @@ impl CloudSync {
                 journal
                     .uploaded_at
                     .insert(provider, chrono::DateTime::UNIX_EPOCH.to_rfc3339());
+                // Someone who turns a cloud on expects it to sync. iCloud
+                // starts enabled on its own, so it alone starts nothing.
+                journal.state.automatic = true;
             }
             row.enabled = enabled;
             row.error = None;

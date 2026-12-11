@@ -108,13 +108,12 @@ struct BackupScreen: View {
                     get: { state?.automatic ?? false },
                     set: { on in run { await model.backup.setAutomatic(on) } })
                 ) {
-                    // Off needs no words: the Upload and Pull buttons sit right below.
+                    // iCloud is on from the start, so off has to say that nothing syncs.
                     VStack(alignment: .leading, spacing: Theme.space1) {
                         Text(t("settings.backup.syncAutomatically"))
-                        if state?.automatic == true {
-                            Text(t("settings.backup.pullsOtherDevicesChangesWhen"))
-                                .font(.subheadline).foregroundStyle(Theme.muted)
-                        }
+                        Text(t(state?.automatic == true
+                            ? "settings.backup.pullsOtherDevicesChangesWhen" : "settings.backup.uploadAndPullByHand"))
+                            .font(.subheadline).foregroundStyle(Theme.muted)
                     }
                 }
                 .disabled(locked)
@@ -164,7 +163,7 @@ struct BackupScreen: View {
         }
         guard provider.enabled else { return nil }
         return provider.lastSyncedAt.map { t("settings.backup.syncedDate", ["date": Format.due($0)]) }
-            ?? t("settings.backup.waitingForTheFirstSync")
+            ?? t(state?.automatic == true ? "settings.backup.waitingForTheFirstSync" : "settings.backup.notAutomatic")
     }
 
     private func restoreRow(_ title: String, detail: String?, id: String, savedAt: String) -> some View {

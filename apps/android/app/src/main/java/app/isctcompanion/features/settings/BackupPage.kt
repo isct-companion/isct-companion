@@ -105,7 +105,7 @@ internal fun BackupPage() {
                 SwitchRow(
                     title = providerName(provider.provider),
                     checked = provider.enabled,
-                    detail = providerDetail(provider),
+                    detail = providerDetail(provider, state?.automatic == true),
                     enabled = !locked,
                     detailColor = if (provider.error != null) Theme.colors.danger else Theme.colors.muted,
                     compact = false,
@@ -207,12 +207,13 @@ internal fun providerName(provider: CloudProvider) = when (provider) {
 
 /** The provider's own reason (signed out, declined consent, offline): without
  * it every failure looks the same. A declined sign-in leaves the switch off. */
-private fun providerDetail(provider: ProviderState): String? {
+private fun providerDetail(provider: ProviderState, automatic: Boolean): String? {
     provider.error?.let {
         return t("settings.backup.couldNotUpdateThisCloud") + "\n" + it
     }
     if (!provider.enabled) return null
-    return provider.lastSyncedAt?.let { t("settings.backup.syncedDate", "date" to Format.due(it)) } ?: t("settings.backup.waitingForTheFirstSync")
+    return provider.lastSyncedAt?.let { t("settings.backup.syncedDate", "date" to Format.due(it)) }
+        ?: t(if (automatic) "settings.backup.waitingForTheFirstSync" else "settings.backup.notAutomatic")
 }
 
 @Composable

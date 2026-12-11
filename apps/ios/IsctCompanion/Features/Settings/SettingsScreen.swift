@@ -176,10 +176,15 @@ struct SettingsScreen: View {
         return parts.isEmpty ? t("settings.main.off") : parts.joined(separator: " · ")
     }
 
+    /// Off, not syncing on its own, or when a connected cloud last synced.
     private var backupSummary: String {
-        let icloud = model.backup.state?.providers.first { $0.provider == .icloud }
-        guard icloud?.enabled == true else { return t("settings.main.off") }
-        return icloud?.lastSyncedAt.map { t("settings.backup.syncedDate", ["date": Format.due($0)]) } ?? "iCloud"
+        let enabled = model.backup.state?.providers.filter(\.enabled) ?? []
+        guard !enabled.isEmpty else { return t("settings.main.off") }
+        guard model.backup.state?.automatic == true else { return t("settings.backup.notAutomatic") }
+        let synced = enabled.compactMap(\.lastSyncedAt)
+            .max { (AppModel.date($0) ?? .distantPast) < (AppModel.date($1) ?? .distantPast) }
+        return synced.map { t("settings.backup.syncedDate", ["date": Format.due($0)]) }
+            ?? t("settings.backup.waitingForTheFirstSync")
     }
 
     private var dataSummary: String {
