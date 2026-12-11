@@ -105,9 +105,12 @@ fn open(
                         id,
                         PopupRecord {
                             page: AtomicU64::new(0),
-                            window: Some(window.clone()),
+                            window: window.clone(),
                         },
                     );
+                }
+                if let Err(error) = native.show_popup_windows() {
+                    log::warn!("[school-web] popup visibility: {error}");
                 }
                 let gone = weak.clone();
                 window.on_window_event(move |event| {
@@ -154,6 +157,7 @@ fn popup_window(
     // The opener's environment and profile: one cookie store, and the
     // posted form and `window.opener` carry over.
     .window_features(features)
+    .visible(false)
     .title(url.host_str().unwrap_or_default())
     .on_page_load(move |_, payload| {
         if payload.event() == PageLoadEvent::Finished {

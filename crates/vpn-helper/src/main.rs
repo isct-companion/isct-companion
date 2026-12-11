@@ -25,7 +25,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
-use vpn_protocol::{Ending, HelperState, Reply, Request, SessionCookie, HELPER_REVISION};
+use vpn_protocol::{HelperState, Reply, Request, SessionCookie, HELPER_REVISION};
 
 const DEFAULT_SERVER: &str = "apm.nap.gsic.titech.ac.jp";
 /// The only subnet sent through the tunnel; the default route stays put.
@@ -50,9 +50,6 @@ struct Inner {
     routed: bool,
     error: Option<String>,
     expires: Option<i64>,
-    /// Why the helper ended the last tunnel itself; kept past `clear` until
-    /// the next start or stop.
-    ended: Option<Ending>,
     /// The publisher sites' addresses (`Request::Routes`), kept across
     /// tunnels: the app sets them, not a connection.
     publishers_v4: Vec<std::net::Ipv4Addr>,
@@ -190,7 +187,6 @@ fn new_state() -> State {
         tun_index: None,
         routed: false,
         error: None,
-        ended: None,
         expires: None,
         publishers_v4: Vec::new(),
         publishers_v6: Vec::new(),
@@ -221,11 +217,7 @@ fn handle(reader: impl Read, mut writer: impl Write, cfg: &Config, state: &State
         Ok(Request::Start { cookie }) => start(cfg, state, &cookie),
         // It writes its own lines until the app hangs up.
         Ok(Request::Standby { bypass }) => return ondemand::serve(writer, cfg, state, bypass),
-        Ok(Request::Stop) => {
-            let reply = stop(cfg, state);
-            state.lock().unwrap().ended = None;
-            reply
-        }
+        Ok(Request::Stop) => stop(cfg, state),
         Ok(Request::Status) => status(cfg, state),
         Ok(Request::Routes { v4, v6 }) => {
             {
@@ -247,11 +239,7 @@ fn handle(reader: impl Read, mut writer: impl Write, cfg: &Config, state: &State
 
 fn start(cfg: &Config, state: &State, cookie: &SessionCookie) -> Reply {
     let _ = stop(cfg, state);
-    {
-        let mut st = state.lock().unwrap();
-        st.clear();
-        st.ended = None;
-    }
+    state.lock().unwrap().clear();
 
     let mut cmd = Command::new(&cfg.openconnect);
     cmd.arg("--protocol=f5")
@@ -318,7 +306,6 @@ fn start(cfg: &Config, state: &State, cookie: &SessionCookie) -> Reply {
                     pid: Some(pid),
                     expires: st.expires,
                     revision: HELPER_REVISION,
-                    ended: None,
                     program: None,
                 })
             } else {
@@ -431,7 +418,6 @@ fn status(cfg: &Config, state: &State) -> Reply {
         pid: st.child.as_ref().map(|c| c.id()),
         expires: st.expires.filter(|_| st.routed),
         revision: HELPER_REVISION,
-        ended: st.ended,
         program: own_program(),
     }
 }

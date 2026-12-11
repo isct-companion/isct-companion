@@ -133,23 +133,21 @@ this is easy to miss. macOS keeps popups in the main view's superview
 
 ### The rule table
 
-Keyed by the view's role: **User** while the person is looking at the site
-(`schoolBrowsing`), **Automation** for a hidden view. A popup has its
-opener's role.
+A popup follows its site’s presentation. Hidden pages can finish loading.
 
-| Request                                                              | User                                                                | Automation                                                            |
+| Request                                                              | Foreground                                                                | Hidden                                                            |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `about:blank`, `about:srcdoc`, `blob:`; `data:` below the main frame | Allow                                                               | Allow                                                                 |
 | `data:` in the main frame, `file:`, `javascript:`, other schemes     | Deny `scheme`                                                       | Deny `scheme`                                                         |
 | User name or password in the URL                                     | Deny `credentials`                                                  | Deny `credentials`                                                    |
-| HTTPS                                                                | Allow                                                               | Allow on adapter sites and identity providers, else Deny `automation` |
-| Plain HTTP, main frame, by a link, form, gesture or `Unknown`        | External                                                            | Deny `automation`                                                     |
-| Plain HTTP otherwise                                                 | Deny `cleartext`, shown as a notice                                 | Deny `automation`                                                     |
+| HTTPS                                                                | Allow                                                               | Allow |
+| Plain HTTP, main frame, by a link, form, gesture or `Unknown`        | External                                                            | Deny `background`                                                     |
+| Plain HTTP otherwise                                                 | Deny `cleartext`, shown as a notice                                 | Deny `cleartext`                                                     |
 | `FormResubmit`, reload, main frame                                   | Deny `resubmission`; Core loads the URL with GET and shows a notice | the same, no notice                                                   |
 | `FormResubmit`, back/forward, main frame                             | SkipEntry                                                           | SkipEntry                                                             |
 | `FormResubmit`, subframe                                             | Deny `resubmission`                                                 | Deny `resubmission`                                                   |
-| New window, HTTPS or local document                                  | Popup (at most 8 per view)                                          | Deny `hidden`                                                         |
-| New window, plain HTTP                                               | as navigation                                                       | Deny `hidden`                                                         |
+| New window, HTTPS or local document                                  | Popup (at most 8 per view)                                          | Deny `background`                                                         |
+| New window, plain HTTP                                               | as navigation                                                       | Deny `background`                                                         |
 
 A person's new POST (a button, a form, `__doPostBack`) is always allowed:
 教務Web pages, paging included, are postbacks. Only the engine resending an
@@ -165,9 +163,9 @@ host list. What may be written to disk as a restore record, or compared as a
 page identity, is `restore_record`: an automation target without fragment and
 with only bounded identifying query parameters.
 
-Files: a view the person is looking at may save any HTTP(S), `blob:` or
-`data:` file; a hidden view only files from adapter sites
-(`download_permitted`). A popup with no committed page whose load became a
+Files: on iOS and Android only the site in front saves files, whichever of
+its pages handed the transfer over; any other transfer stops at the host. On
+the desktop a download must pass `download_permitted`. A popup with no committed page whose load became a
 `Saved` download has nothing to show, so Core closes it (`dispose`), as a
 browser closes an empty download tab; a `Shown` file, or a popup that already
 had a page, stays.
@@ -184,7 +182,7 @@ disposes a view's popups before the view.
 
 OTP enrollment on every platform shares Core's state machine and
 `adpt-isct/assets/otp-enrollment.js`. Settings consent starts
-`openSchoolOtpSetup(username)`; the school sign-in stays manual. Before
+`openSchool(site, surface, OtpSetup(username))`; the school sign-in stays manual. Before
 executing `EvaluateOtp` on the UI thread, the host checks that the exact
 main document is current, finished loading and visible in the foreground,
 then calls `otpScriptAllowed(page, actionId, url)`. It sends the script's
@@ -202,7 +200,7 @@ view (hosts with `inlinePopups`), the view itself otherwise.
 
 | App command        | What Core does                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Address bar, Retry | `Navigate` the page in front, as a browser loads a typed address in the window it was typed in             |
+| Address bar, Retry | `Navigate` the page in front, as a browser loads a typed address in the window it was typed in; claims nothing, and answers `false` for a site not in front, which the surface then `open`s as itself |
 | Back               | A popup at the start of a known history closes; history known to have no step: nothing; otherwise `GoBack` |
 | Forward            | History known to have no step: nothing; otherwise `GoForward`                                              |
 | Reload             | `Navigate` the page in front to its last school page, on every host (below)                                |
@@ -223,11 +221,13 @@ in first and then opens that same page.
 
 ## Surfaces and entries
 
-A surface is an app page that shows a site's view: on the desktop the Web page
-(`web`) and every mounted LMS reader in Lectures (`reader-1`, `reader-2`, …);
-on iOS and Android their one web screen (`web`, fixed by `app-ffi`). A surface
-brings the view on screen with `open(site, surface, entry)`, and Core records
-it as the site's **presenter**:
+The desktop Web page, each LMS reader, each mobile web tab instance and each
+pushed course or assignment page has its own surface ID. Core claims the
+foreground for `open(site, surface, entry)`. Only the presenting surface's
+`leave(surface)` releases it; the desktop's `hide_school_web` (a native
+route takes the window) is `leave_screen()`, which releases any claim. The
+host applies `present(front)` to its resident view and popups. Mobile hosts detach them from the window and keep
+the objects. Windows hides the site's separate popup windows with its view.
 
 - `Resume`: the view as it is, popups and a form in progress included; the
   restored or start page when the view has none.
@@ -239,11 +239,8 @@ it as the site's **presenter**:
   elsewhere; if another surface showed the view in between, it is `Go(url)`.
   Core does not compare URLs.
 
-The desktop Web page resumes when switched to and goes for links from Today,
-a course panel or Settings, and for choosing the site already shown (back to
-its start page). A reader goes to its activity when it mounts and returns to
-it when shown again. On iOS and Android `openSchool(site, target)` is `Go`
-with a target and `Resume` without. A closed view forgets its presenter.
+A web tab resumes when selected. Re-selecting the current site reloads it.
+A reader returns to its activity with `Return(url)`.
 
 Popups stay when a surface leaves: they are part of the view, so a 教務Web
 dialog filled halfway is still there when the person comes back.
@@ -339,15 +336,20 @@ Nothing is injected into a school page to show these.
 
 ## Page dialogs and printing
 
-`alert`, `confirm` and `prompt` are shown natively for the view or popup the
-person is looking at, titled with the initiating frame's origin, and answered
-Cancel for a hidden view without any UI. `window.print()` opens the system
-print panel for the foreground view only (WebKit: the private
-`_webView:printFrame:pdfFirstPageSize:completionHandler:`). Android WebView
-has no hook for a page's `window.print()`, so the page's button does
-nothing there and the app's page menu prints the page on screen through
-`PrintManager`. A `beforeunload` question is shown the same way, and a
-hidden view always leaves.
+Core chooses the foreground school page. Leaving its surface hides the view
+and its popups; returning reuses them. A page dialog must leave the current
+screen usable while its school page is hidden.
+
+Windows uses WebView2's default script dialogs. A pending confirmation can
+reappear with its page. On Android the default dialog belongs to the Activity,
+so the host lets WebView handle foreground requests and answers hidden ones
+immediately (Cancel, or Leave for `beforeunload`). On macOS and iOS the
+`WKUIDelegate` supplies the alert, confirmation and text input panels for
+the visible page.
+
+On macOS `window.print()` opens the system print panel for the foreground
+view. Android prints the visible page through the app's page menu and
+`PrintManager`; its WebView has no hook for `window.print()`.
 
 A file input (`<input type=file>`) chooses files only for the page in front of
 the view on screen, in a main view and a popup alike; anything else chooses
@@ -430,5 +432,5 @@ request body, so a file that answered a POST is fetched again with GET, and
 The iOS host reports `becameDownload` as `Saved`: it writes every file and
 previews it outside the web view. The Windows WebView2 host
 (`NavigationStarting`, `NewWindowRequested` with a deferral and the same
-environment, `ScriptDialogOpening`, `DownloadStarting`, its own record of
+environment, `DownloadStarting`, its own record of
 POST entries) replaces the interim later.

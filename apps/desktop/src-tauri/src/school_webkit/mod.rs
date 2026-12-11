@@ -115,8 +115,8 @@ pub(crate) struct Request {
 /// The shell side of one school view and the popups its pages open. Every
 /// call arrives on the main thread.
 pub(crate) trait Host {
-    /// Whether this is the school view the person is looking at.
-    fn foreground(&self) -> bool;
+    /// Whether Core allows this view or popup to present native UI.
+    fn can_present_ui(&self, view: BrowserId) -> bool;
     fn dialog_opened(&self) -> Box<dyn Fn()>;
     fn navigation(&self, view: BrowserId, request: Request) -> NavigationDecision;
     fn new_window(
@@ -320,16 +320,15 @@ thread_local! {
     static POPUPS: RefCell<Vec<Popup>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Whether `view` is the page in front of its site: the last popup opened
-/// over the view, or the view itself when none is open.
-fn in_front(view: BrowserId) -> bool {
-    POPUPS.with_borrow(|popups| {
-        popups
-            .iter()
-            .rev()
-            .find(|popup| popup.id.site == view.site)
-            .is_none_or(|front| front.id == view)
-    })
+fn dialog_window(
+    host: &dyn Host,
+    id: BrowserId,
+    view: &WKWebView,
+) -> Option<Retained<objc2_app_kit::NSWindow>> {
+    if !host.can_present_ui(id) || view.isHiddenOrHasHiddenAncestor() {
+        return None;
+    }
+    view.window().filter(|window| window.isVisible())
 }
 
 struct PopupIvars {
@@ -554,8 +553,7 @@ define_class!(
             _size: NSSize,
             handler: &DynBlock<dyn Fn()>,
         ) {
-            let window = web_view.window().filter(|window| window.isVisible());
-            if let (true, Some(window)) = (self.ivars().host.foreground(), window) {
+            if let Some(window) = dialog_window(&*self.ivars().host, self.ivars().view, web_view) {
                 let operation =
                     unsafe { web_view.printOperationWithPrintInfo(&NSPrintInfo::sharedPrintInfo()) };
                 // WebKit prints blank pages unless the operation's view has
@@ -1043,10 +1041,7 @@ impl SchoolNavigationDelegate {
         reply: Rc<Reply<NSURLCredential>>,
     ) {
         let mtm = self.mtm();
-        if !self.ivars().host.foreground() {
-            return reply.send(None);
-        }
-        let Some(window) = web_view.window().filter(|window| window.isVisible()) else {
+        let Some(window) = dialog_window(&*self.ivars().host, self.ivars().view, web_view) else {
             return reply.send(None);
         };
         let text = self.ivars().host.sign_in_text();

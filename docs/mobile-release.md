@@ -128,6 +128,9 @@ writer:
   `https://api.isctcomp.app/app-store/webhook`. The API Worker stores the
   version Apple reports ready for distribution. Configure its secrets on the
   `isct-companion-api` Worker. The update offer opens the App Store.
+- The desktop app reads `https://api.isctcomp.app/version/desktop`
+  ([desktop release](desktop-release.md)). Every platform's prompt shows the
+  notes `https://api.isctcomp.app/release-notes/<version>.md` serves.
 - A listing the app cannot read, a missing one (404) included, is never
   taken for "up to date": Core keeps the last answer, retries with the
   shared backoff, and a check the person starts says it failed.

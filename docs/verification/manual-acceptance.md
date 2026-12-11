@@ -226,7 +226,7 @@ an unverified area becomes an assumed-good one.
 | `DESKTOP-SCHOOL-LOAD-FAILURE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-HTTP-EXTERNAL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-SCHOOL-PRINT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
-| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
+| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_windows.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
 | `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/GeneralSettings.tsx |
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
@@ -2293,7 +2293,7 @@ The print panel is native UI on a real school page; it is a glance.
 
 **Preconditions**
 
-macOS desktop build of this commit, signed in to the Tokyo Tech Portal
+macOS or Windows desktop build of this commit, signed in to the Tokyo Tech Portal
 and TSUBAME.
 
 **Steps**
@@ -2315,10 +2315,13 @@ and TSUBAME.
      confirmation sheet is the evidence.
 3. On any school page that raises an alert, read it and press OK;
    then leave the school view and let a background refresh run.
-   - *Why:* alert() goes through the same delegate and must show and return.
-     A view the person is not looking at raises no dialog and gets
-     Cancel, so background work must never put a sheet over the app.
-4. In Settings, choose another course folder, then cancel the
+   - *Why:* The alert must show and return. A hidden school page must leave
+     the current app screen usable.
+4. On Windows, open a school popup in its own window. Trigger a page
+   dialog there, then switch away from the school site and return.
+   - *Why:* The dialog belongs to the requesting window. Switching sites hides
+     its popup and returning reuses its document and form.
+5. In Settings, choose another course folder, then cancel the
    picker; export a backup and save it.
    - *Why:* The file dialogs now come from rfd instead of the dialog plugin; a
      picker that does not open, ignores Cancel, or saves without the
@@ -2332,7 +2335,7 @@ folder picker and save panel attached to the main window.
 
 **Expected**
 
-Both school pages show the native confirmation sheet and honour
+Both school pages show the confirmation dialog and honour
 Cancel; the alert shows and closes on OK; no sheet appears while the
 school view is hidden; the
 folder picker titled "Course materials and notes" keeps the old folder
@@ -2351,6 +2354,7 @@ headless suite runs.
 - `apps/desktop/src-tauri/src/native_dialog.rs`
 - `apps/desktop/src-tauri/src/school_web.rs`
 - `apps/desktop/src-tauri/src/school_webkit/**`
+- `apps/desktop/src-tauri/src/school_windows.rs`
 - `apps/desktop/src-tauri/src/school_browser_native.rs`
 - `apps/desktop/src-tauri/src/school_downloads.rs`
 - `apps/desktop/src-tauri/src/commands/backup.rs`
@@ -2946,8 +2950,10 @@ build has is in the Campus VPN suite.
 **Preconditions**
 
 A signed and notarized macOS build, off campus, with a working school
-login. Clash or Tailscale running if the person normally uses them. The
-campus VPN helper not yet installed for the first run.
+login. Run once on Apple Silicon and once on an Intel Mac: each ships
+its own openconnect and libraries, built on a runner of that
+architecture. Clash or Tailscale running if the person normally uses
+them. The campus VPN helper not yet installed for the first run.
 
 **Steps**
 
@@ -3091,26 +3097,22 @@ Run once on macOS and once on Windows.
    - *Why:* The first packets carry the standby address, not the one F5 assigns;
      only the held connection being dialled again through the tunnel lets
      them succeed without a retry.
-3. Leave the tunnel unused for more than 5 minutes, then use ssh again.
-   Once, with on-demand off, press Connect and leave it unused too.
+3. Leave an ssh session at its prompt with ServerAliveInterval 30 for
+   more than 15 minutes without typing, then use ssh again. Once, with
+   on-demand off, press Connect and leave the tunnel unused too.
    - *Why:* The school asks for disconnecting as soon as possible: the helper
-     must end any unused tunnel, a demanded one without a notice, and
-     standby must take the routes back so the next use reconnects.
-4. Keep an ssh session open at its prompt for more than 5 minutes, once
-   with ServerAliveInterval 30 for more than 30 minutes, without typing.
-   - *Why:* An open connection must keep the tunnel past the idle time, or an
-     SSH dies mid-session; but keepalives alone must not hold one of the
-     school's few VPN ports past half an hour, which ends with a notice.
-     The connection check reads the system's TCP table, which only a
-     real tunnel address fills.
-5. On ScienceTokyo or ScienceTokyoX with automatic management on, open
+     must end a tunnel without real traffic after 15 minutes, a demanded
+     one without a notice, and standby must take the routes back so the
+     next use reconnects. Only a real tunnel's interface counters show
+     that an SSH's keepalives stay under what counts as use.
+4. On ScienceTokyo or ScienceTokyoX with automatic management on, open
    the card, check the routes, and reach a campus host; then press
    Connect with automatic management off.
    - *Why:* On campus the school's network reaches campus hosts already: standby
      must let the routes go and sign in for nothing, and a press must ask
      before taking one of the few VPN ports. Leaving the campus network
      must bring standby back within seconds.
-6. Off campus, with automatic management on and no tunnel up, open
+5. Off campus, with automatic management on and no tunnel up, open
    https://www.sciencedirect.com/ and a paper the library subscribes
    to; then add nature.com from the card's pencil and open a Nature
    article. On macOS check `route -n get www.sciencedirect.com` (the
@@ -3122,10 +3124,10 @@ Run once on macOS and once on Windows.
      refused so a browser on an IPv6 network falls back to the tunnel.
      Windows leaves IPv6 alone, so there an IPv6 network may still go
      around the tunnel.
-7. Save a wrong password in the school account, then reach a campus host.
+6. Save a wrong password in the school account, then reach a campus host.
    - *Why:* A refused password must turn on-demand off with one notice, not post
      the password again on every connection.
-8. Quit the app (and once, force-quit it), then check the routes again.
+7. Quit the app (and once, force-quit it), then check the routes again.
    - *Why:* Standby lives only on the app's connection to the helper; a route
      left behind sends campus traffic into an interface nobody serves.
 
@@ -3136,10 +3138,9 @@ results, `netstat -rn -f inet` or `route print`, and the helper log.
 
 **Expected**
 
-First use connects within the sign-in time and succeeds, an idle tunnel
-ends after 5 minutes (quietly when it was demanded), an open ssh keeps
-it until 30 minutes without real traffic and then ends with the unused
-notice, a subscribed paper opens in full through the tunnel and an added
+First use connects within the sign-in time and succeeds, a tunnel with
+only ssh keepalives or nothing at all ends after 15 minutes (quietly
+when it was demanded), a subscribed paper opens in full through the tunnel and an added
 publisher works too, on campus the card says no VPN is needed with campus routes on
 the physical interface and a press asks first, a refused password
 stops it once, and no standby route or
@@ -8187,10 +8188,9 @@ Tokyo Tech Portal and TSUBAME.
 
 1. On the ポータル site, tap the logout link and press キャンセル in the
    dialog that appears.
-   - *Why:* The views run in a context wrapper, not an Activity, so WebView's
-     own dialogs never appeared and confirm() answered Cancel unseen.
-     The host now shows the app's dialog titled with the page's origin;
-     staying signed in after キャンセル means the answer reaches the page.
+   - *Why:* WebView uses the Activity attached to the resident view to display
+     its default confirmation. Staying signed in after キャンセル
+     verifies that the answer reaches the page.
 2. On TSUBAME, open the password change form and press its submit
    button; stop at the confirmation and press キャンセル without
    changing the password.
@@ -8209,7 +8209,7 @@ other screens during the background refresh.
 
 **Expected**
 
-Each dialog shows the page's origin as its title and the page's text;
+The visible page shows its confirmation;
 キャンセル keeps the Portal session and the TSUBAME password unchanged;
 no dialog appears outside ウェブ.
 
@@ -9007,12 +9007,12 @@ school account configured.
 
 **Where to look**
 
-The Settings row and the public GitHub privacy policy opened by the system.
+The Settings row and the privacy policy page opened by the system.
 
 **Expected**
 
-The localized row opens docs/legal/PRIVACY.md in the public repository
-without requiring school or GitHub sign-in.
+The localized row opens isctcomp.app/privacy/, which shows
+docs/legal/PRIVACY.md, without requiring any sign-in.
 
 **Why this is manual**
 
@@ -9973,7 +9973,7 @@ Tech Portal and TSUBAME.
      button do nothing. An alert is the evidence.
 3. Leave ウェブ for another tab and pull to refresh Today so a
    background school refresh runs.
-   - *Why:* A view that is parked off screen raises no alert and gets Cancel;
+   - *Why:* A hidden view raises no alert and gets Cancel;
      background work must never put an alert over another screen.
 
 **Where to look**
@@ -10044,8 +10044,8 @@ the LMS, with a course whose material includes a PDF.
    - *Why:* A popup used to be a subview of its opener's web view, and WebKit
      answers a drag at the outermost web view under it, so the file
      went to the page underneath. Popups are siblings of their view
-     now, and must stay over it, at its size, after the view is parked
-     and taken back or resized.
+     now, and must stay over it, at its size, after the view is detached
+     and attached again or resized.
 
 **Where to look**
 
@@ -10678,7 +10678,7 @@ exercise the owner check. Keep working email access for resetting.
    school site or leave the web screen, then return. On each phone, also put the app in
    the background while it is checking the settings, then resume.
    Check the school's settings before starting another enrollment.
-   - *Why:* Native script execution is queued. A parked or background view,
+   - *Why:* Native script execution is queued. A hidden or background view,
      replaced main document or expired authorization must not mutate
      the school's authenticator settings through a delayed command.
 

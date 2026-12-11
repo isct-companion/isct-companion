@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
-use vpn_protocol::{Ending, StandbyEvent, STANDBY_HEARTBEAT_SECS};
+use vpn_protocol::{StandbyEvent, STANDBY_HEARTBEAT_SECS};
 
 /// The campus network the tunnel carries, as `CAMPUS_NET` names it.
 const CAMPUS: (Ipv4Addr, u8) = (Ipv4Addr::new(131, 112, 0, 0), 16);
@@ -38,21 +38,10 @@ const DIAL_WAIT: Duration = Duration::from_secs(15);
 /// app's back-off decides whether each one signs in.
 const DEMAND_EVERY: Duration = Duration::from_secs(15);
 const TICK: Duration = Duration::from_millis(500);
-/// How long a tunnel with no use and no open connection is kept, growing a
-/// step each time one is wanted again soon after being ended for it, so a
-/// person who keeps coming back is not signed in over and over. Core's count
-/// of tunnels that did not last restarts after 3 minutes up, which must stay
-/// shorter than the first step.
-const IDLE_STEPS: [Duration; 3] = [
-    Duration::from_secs(5 * 60),
-    Duration::from_secs(10 * 60),
-    Duration::from_secs(15 * 60),
-];
-/// A tunnel started within this of an idle ending was ended too early.
-const SOON_AGAIN: Duration = Duration::from_secs(10 * 60);
-/// A tunnel without use for this long is ended even with connections open:
-/// they are forgotten ones, kept up by keepalives alone.
-const UNUSED: Duration = Duration::from_secs(30 * 60);
+/// A tunnel with less than `USE_BYTES` in every `USE_WINDOW` for this long
+/// is ended, connections or not: the same 15 minutes F5's own on-demand
+/// client waits on real traffic before it disconnects.
+const IDLE: Duration = Duration::from_secs(15 * 60);
 /// Use is at least this much traffic within `USE_WINDOW`; less is
 /// keepalives (an SSH `ServerAliveInterval` sends some tens of bytes).
 const USE_BYTES: u64 = 2 * 1024;
@@ -342,60 +331,45 @@ async fn relay_udp(mut stream: IpStackUdpStream, plane: Arc<Plane>) {
     }
 }
 
-/// One reading of the tunnel up: openconnect's pid, the bytes its interface
-/// has carried, and whether a TCP connection is open through it.
+/// One reading of the tunnel up: openconnect's pid and the bytes its
+/// interface has carried.
 #[derive(Clone, Copy)]
 pub(crate) struct Reading {
     pub(crate) pid: u32,
     pub(crate) bytes: u64,
-    pub(crate) open: bool,
 }
 
-/// The tunnel watched and when it was last used or held a connection.
+/// The tunnel watched and when it was last used.
 struct Watched {
     pid: u32,
     /// The counter at the start of the current `USE_WINDOW`, and that start.
     window: (u64, Instant),
     used: Instant,
-    held: Instant,
 }
 
-/// Decides when a tunnel is no longer used. Kept in the helper's memory: a
-/// restarted helper begins again at the first idle step.
+/// Decides when a tunnel is no longer used.
 #[derive(Default)]
 pub(crate) struct Idleness {
     watched: Option<Watched>,
-    step: usize,
-    idle_ended: Option<Instant>,
 }
 
 impl Idleness {
-    /// The tunnel as read at `now` (`None` while none is up); `Some` when it
+    /// The tunnel as read at `now` (`None` while none is up); true when it
     /// is to be ended.
-    pub(crate) fn observe(&mut self, now: Instant, reading: Option<Reading>) -> Option<Ending> {
+    pub(crate) fn observe(&mut self, now: Instant, reading: Option<Reading>) -> bool {
         let Some(reading) = reading else {
             self.watched = None;
-            return None;
+            return false;
         };
         let watched = match self.watched.as_mut() {
             Some(watched) if watched.pid == reading.pid => watched,
             _ => {
-                let again = self
-                    .idle_ended
-                    .take()
-                    .is_some_and(|ended| now.duration_since(ended) <= SOON_AGAIN);
-                self.step = if again {
-                    (self.step + 1).min(IDLE_STEPS.len() - 1)
-                } else {
-                    0
-                };
                 self.watched = Some(Watched {
                     pid: reading.pid,
                     window: (reading.bytes, now),
                     used: now,
-                    held: now,
                 });
-                return None;
+                return false;
             }
         };
         if reading.bytes.wrapping_sub(watched.window.0) >= USE_BYTES {
@@ -404,22 +378,11 @@ impl Idleness {
         } else if now.duration_since(watched.window.1) >= USE_WINDOW {
             watched.window = (reading.bytes, now);
         }
-        if reading.open {
-            watched.held = now;
+        if now.duration_since(watched.used) < IDLE {
+            return false;
         }
-        let quiet = now.duration_since(watched.used.max(watched.held));
-        let ending = if now.duration_since(watched.used) >= UNUSED {
-            // Forgotten rather than paused: the next tunnel starts afresh.
-            self.step = 0;
-            Ending::Unused
-        } else if quiet >= IDLE_STEPS[self.step] {
-            self.idle_ended = Some(now);
-            Ending::Idle
-        } else {
-            return None;
-        };
         self.watched = None;
-        Some(ending)
+        true
     }
 }
 
@@ -432,42 +395,26 @@ pub(crate) fn watch_idle(cfg: Config, state: State) {
             std::thread::sleep(IDLE_CHECK);
             // A tunnel that ended on its own takes the IPv6 refusals with it.
             publisher_routes::sync(&cfg, &state);
-            let tunnel = {
-                let st = state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                st.child
-                    .as_ref()
-                    .map(|child| (child.id(), st.address.clone()))
-            };
-            let reading = match (tunnel, current_tunnel(&cfg, &state)) {
-                (Some((pid, address)), Some(index)) => {
+            let pid = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .child
+                .as_ref()
+                .map(|child| child.id());
+            let reading = match (pid, current_tunnel(&cfg, &state)) {
+                (Some(pid), Some(index)) => {
                     // A counter that cannot be read is no reason to end it.
                     let Some(bytes) = platform::traffic(index) else {
                         continue;
                     };
-                    let open = address
-                        .and_then(|address| address.parse().ok())
-                        .is_some_and(platform::has_connections);
-                    Some(Reading { pid, bytes, open })
+                    Some(Reading { pid, bytes })
                 }
                 _ => None,
             };
-            let Some(ending) = idleness.observe(Instant::now(), reading) else {
-                continue;
-            };
-            log(
-                &cfg,
-                match ending {
-                    Ending::Idle => "tunnel idle; disconnecting",
-                    Ending::Unused => "tunnel unused for 30 minutes; disconnecting",
-                },
-            );
-            let _ = stop(&cfg, &state);
-            state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .ended = Some(ending);
+            if idleness.observe(Instant::now(), reading) {
+                log(&cfg, "tunnel idle for 15 minutes; disconnecting");
+                let _ = stop(&cfg, &state);
+            }
         }
     });
 }

@@ -56,6 +56,8 @@ struct FakeBrowser {
     covers: Mutex<Vec<(BrowserId, bool)>>,
     /// A host like the Windows interim: popups as separate windows.
     plain_host: AtomicBool,
+    /// Every surface Core put in front, `None` for none.
+    presented: Mutex<Vec<Option<SchoolWebSurface>>>,
 }
 
 impl FakeBrowser {
@@ -141,6 +143,11 @@ impl SchoolBrowser for FakeBrowser {
         Ok(())
     }
 
+    fn present(&self, front: Option<SchoolWebSurface>) -> Result<(), BrowserError> {
+        self.presented.lock().unwrap().push(front);
+        Ok(())
+    }
+
     fn shutdown(&self) -> BrowserFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }
@@ -174,7 +181,12 @@ async fn leaving_kyomu_confirms_once_per_visit() {
         (None, 2),
         (None, 2),
     ] {
-        engine.user_browsing(site).unwrap();
+        match site {
+            Some(site) => {
+                engine.open(site, "web", SchoolWebEntry::Resume).unwrap();
+            }
+            None => engine.leave("web").unwrap(),
+        }
         assert_eq!(exits.load(Ordering::Relaxed), expected);
     }
     engine.shutdown().await;
@@ -198,7 +210,6 @@ async fn leaving_a_page_that_hands_work_in_tells_its_activity_once() {
             "page",
             SchoolWebEntry::Go { url: url.clone() },
         )
-        .await
         .unwrap();
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
     let pages = [
@@ -285,7 +296,6 @@ async fn assignment_upload_targets_the_edit_page_once_and_rejects_other_destinat
                 url: target.clone(),
             },
         )
-        .await
         .unwrap();
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
     // Follow the URL actually sent to the native browser, not a synthetic target.
@@ -547,7 +557,6 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
                 url: official.into(),
             },
         )
-        .await
         .unwrap();
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
     let listener = browser.listener();
@@ -733,7 +742,6 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
     assert_eq!(
         engine
             .open(site, "web", SchoolWebEntry::Resume)
-            .await
             .unwrap()
             .url,
         external
@@ -814,7 +822,6 @@ async fn kyomu_open() -> (
                 url: KYOMU_HOME.into(),
             },
         )
-        .await
         .unwrap();
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
     browser.listener().page_loaded(PageLoaded {
@@ -939,7 +946,6 @@ async fn core_exit_does_not_wait_for_a_native_write_that_never_answers() {
                 url: "https://lms.s.isct.ac.jp/2025/my/".into(),
             },
         )
-        .await
         .unwrap();
     store.handed(1).await;
     assert!(browser.covers.lock().unwrap().is_empty());
@@ -994,7 +1000,7 @@ async fn a_view_stays_covered_over_a_write_that_outlives_its_operation() {
     .unwrap();
     let go = |url: &str| SchoolWebEntry::Go { url: url.into() };
 
-    engine.open(SITE, "web", go(HOME)).await.unwrap();
+    engine.open(SITE, "web", go(HOME)).unwrap();
     browser.navigation(0).await;
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
     let listener = browser.listener();
@@ -1021,7 +1027,7 @@ async fn a_view_stays_covered_over_a_write_that_outlives_its_operation() {
     let before = navigations(&browser).len();
 
     // The person's App link supersedes it, and shows nothing yet.
-    engine.open(SITE, "web", go(COURSE)).await.unwrap();
+    engine.open(SITE, "web", go(COURSE)).unwrap();
     drain().await;
     assert_eq!(last_cover(), Some(true));
     assert_eq!(engine.page(SITE).access, Some(SchoolWebAccess::SigningIn));
@@ -1043,10 +1049,7 @@ async fn a_view_stays_covered_over_a_write_that_outlives_its_operation() {
     land(SIGN_IN);
     store.handed(handed + 1).await;
     let before = navigations(&browser).len();
-    engine
-        .open(SITE, "web", SchoolWebEntry::Unsigned)
-        .await
-        .unwrap();
+    engine.open(SITE, "web", SchoolWebEntry::Unsigned).unwrap();
     drain().await;
     assert_eq!(navigations(&browser).len(), before);
     assert_eq!(last_cover(), Some(true));
@@ -1106,7 +1109,7 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     .unwrap();
     let open = |url: &str| SchoolWebEntry::Go { url: url.into() };
 
-    engine.open(SITE, "web", open(HOME)).await.unwrap();
+    engine.open(SITE, "web", open(HOME)).unwrap();
     browser.navigation(0).await;
     assert!(browser.covers.lock().unwrap().is_empty());
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
@@ -1182,17 +1185,14 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
         BrowserAction::Navigate(Url::parse(COURSE).unwrap())
     );
 
-    engine
-        .open(SITE, "web", SchoolWebEntry::Unsigned)
-        .await
-        .unwrap();
+    engine.open(SITE, "web", SchoolWebEntry::Unsigned).unwrap();
     land(SIGN_IN);
     drain().await;
     recovered(&browser, 3).await;
 
     // An App link recovers only once its page asked: it stays uncovered until
     // then, and an earlier hold does not outlast the link.
-    engine.open(SITE, "web", open(COURSE)).await.unwrap();
+    engine.open(SITE, "web", open(COURSE)).unwrap();
     drain().await;
     recovered(&browser, 3).await;
     land(SIGN_IN);
@@ -1237,7 +1237,6 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     };
     engine
         .open(SITE, "web", SchoolWebEntry::Go { url: GROUP.into() })
-        .await
         .unwrap();
     assert_eq!(opened(1).await, GROUP);
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
@@ -1283,7 +1282,6 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     // Still signed out after the entry: said once, not tried again.
     engine
         .open(SITE, "web", SchoolWebEntry::Go { url: GROUP.into() })
-        .await
         .unwrap();
     assert_eq!(opened(7).await, GROUP);
     land(SIGNED_OUT);
@@ -1320,7 +1318,6 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     // link's page opened again, as for any page that lands there.
     engine
         .open(SITE, "web", SchoolWebEntry::Go { url: GROUP.into() })
-        .await
         .unwrap();
     assert_eq!(opened(9).await, GROUP);
     land(SIGNED_OUT);
@@ -1406,9 +1403,9 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
     };
     let (kyomu, portal) = (SchoolSite::Kyomu, SchoolSite::TokyoPortal);
 
-    go(kyomu, STUDENT).await.unwrap();
+    go(kyomu, STUDENT).unwrap();
     assert_eq!(opened(kyomu, 1).await, STUDENT);
-    go(portal, portal.start_url()).await.unwrap();
+    go(portal, portal.start_url()).unwrap();
     assert_eq!(opened(portal, 1).await, portal.start_url());
     land(kyomu, SIGN_IN);
     land(portal, SIGN_IN);
@@ -1425,7 +1422,7 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
     assert_eq!(engine.page(kyomu).access, None);
 
     // The entry ends on the menu too: said, and not waited for.
-    go(kyomu, STUDENT).await.unwrap();
+    go(kyomu, STUDENT).unwrap();
     assert_eq!(opened(kyomu, 5).await, STUDENT);
     land(kyomu, MENU);
     assert_eq!(opened(kyomu, 6).await, kyomu.start_url());
@@ -1490,6 +1487,8 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
     };
     assert_eq!(popup.site, site);
     assert_ne!(popup, id);
+    assert!(listener.can_present_ui(popup));
+    assert!(!listener.can_present_ui(id));
     listener.page_loaded(PageLoaded {
         page: PageId {
             browser: popup,
@@ -1548,6 +1547,8 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
     }));
     // window.close() in the picker closes it and the window it opened.
     listener.closed(popup);
+    assert!(!listener.can_present_ui(nested));
+    assert!(listener.can_present_ui(id));
     assert_eq!(*browser.disposed.lock().unwrap(), [nested]);
     assert_eq!(popups_open(&events), [0, 1, 2, 0]);
     assert!(urls(&events).last().unwrap().ends_with("postback.aspx"));
@@ -1654,7 +1655,6 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
                 url: activity.into(),
             },
         )
-        .await
         .unwrap();
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
     let listener = browser.listener();
@@ -1773,7 +1773,11 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
         cause: None,
         url: Url::parse(elsewhere).unwrap(),
     });
-    engine.user_browsing(None).unwrap();
+    engine.leave(reader).unwrap();
+    assert_eq!(
+        listener.new_window(window(opener, file)),
+        NewWindowDecision::Deny(DenyReason::Background)
+    );
     let before = navigations();
     engine
         .open(
@@ -1783,20 +1787,29 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
                 url: activity.into(),
             },
         )
-        .await
         .unwrap();
     assert_eq!(engine.page(site).popups, 1);
     assert_eq!(navigations(), before);
 
     // Web showed the view in between, as it was; the reader then goes back
     // to its own activity.
-    engine.user_browsing(None).unwrap();
-    engine
-        .open(site, "web", SchoolWebEntry::Resume)
-        .await
-        .unwrap();
+    engine.leave(reader).unwrap();
+    engine.open(site, "web", SchoolWebEntry::Resume).unwrap();
     assert_eq!(engine.page(site).popups, 1);
-    engine.user_browsing(None).unwrap();
+    engine.leave(reader).unwrap();
+    assert_eq!(
+        browser
+            .presented
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .id,
+        "web"
+    );
+    engine.leave("web").unwrap();
     engine
         .open(
             site,
@@ -1805,7 +1818,6 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
                 url: activity.into(),
             },
         )
-        .await
         .unwrap();
     assert_eq!(engine.page(site).popups, 0);
     assert_eq!(browser.disposed.lock().unwrap().last(), Some(&popup));
@@ -1827,7 +1839,6 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
                 url: activity.into(),
             },
         )
-        .await
         .unwrap();
     assert_eq!(engine.page(site).popups, 0);
     assert_eq!(browser.disposed.lock().unwrap().last(), Some(&popup));
@@ -1907,7 +1918,6 @@ async fn a_form_the_engine_would_send_again_is_never_resubmitted() {
                 url: KYOMU_HOME.into(),
             },
         )
-        .await
         .unwrap();
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
     let opener = PageId {
@@ -1976,10 +1986,9 @@ async fn a_failed_load_the_person_sees_becomes_a_notice() {
     assert_eq!(notice(), shown(LoadFailure::HostNotFound));
 
     // Another surface showing the view finds it too.
-    engine.user_browsing(None).unwrap();
+    engine.leave_screen().unwrap();
     engine
         .open(site, "reader-1", SchoolWebEntry::Resume)
-        .await
         .unwrap();
     assert_eq!(notice(), shown(LoadFailure::HostNotFound));
 
@@ -2003,6 +2012,13 @@ async fn a_failed_load_the_person_sees_becomes_a_notice() {
     failed(id, 7, LoadFailure::Unreachable);
     assert!(engine.navigate(site, campus).unwrap());
     assert_eq!(notice(), None);
+    // Retry keeps the reader's claim: its leave still takes the view away.
+    engine.leave("reader-1").unwrap();
+    assert_eq!(browser.presented.lock().unwrap().last(), Some(&None));
+    assert!(!engine.navigate(site, campus).unwrap());
+    engine
+        .open(site, "reader-1", SchoolWebEntry::Resume)
+        .unwrap();
     failed(id, 8, LoadFailure::Offline);
     assert_eq!(notice(), shown(LoadFailure::Offline));
     listener.closed(id);
@@ -2016,6 +2032,9 @@ async fn a_failed_load_the_person_sees_becomes_a_notice() {
 #[tokio::test]
 async fn a_closed_or_unavailable_view_is_replaced_by_a_new_generation() {
     let (engine, browser, _, _) = engine();
+    engine
+        .open(SchoolSite::Kyomu, "web", SchoolWebEntry::Resume)
+        .unwrap();
     browser.unavailable.store(true, Ordering::Release);
     assert!(engine.navigate(SchoolSite::Kyomu, KYOMU_HOME).is_err());
     assert!(engine.navigate(SchoolSite::Kyomu, KYOMU_HOME).unwrap());
@@ -2048,6 +2067,9 @@ async fn a_panic_while_state_was_locked_does_not_stop_the_engine() {
     .join();
     assert!(poisoned.is_err());
     assert_eq!(engine.page(SchoolSite::Kyomu).url, None);
+    engine
+        .open(SchoolSite::Kyomu, "web", SchoolWebEntry::Resume)
+        .unwrap();
     assert!(engine
         .navigate(
             SchoolSite::Kyomu,
@@ -2097,8 +2119,8 @@ impl HandClock {
 
 // The school may end a session while its page is out of the person's sight.
 // A page back in sight after REFRESH_AFTER_AWAY, with the app (the shells'
-// Foreground/Background) or with its site (desktop's Resume, the phones'
-// visibility fact), is opened again as the app's Reload opens it, so an
+// Foreground/Background) or with its site (a surface's `open` after
+// `leave`), is opened again as the app's Reload opens it, so an
 // ended session shows on return and recovers there, not when the person
 // sends a form. A shorter absence, a clock set back, or an entry that opens
 // a page anyway opens nothing more.
@@ -2117,7 +2139,6 @@ async fn a_page_back_in_sight_after_time_away_is_opened_again() {
     let second = std::time::Duration::from_secs(1);
     engine
         .open(SITE, "web", SchoolWebEntry::Go { url: HOME.into() })
-        .await
         .unwrap();
     let id = *browser.current.lock().unwrap().keys().next().unwrap();
     browser.listener().page_loaded(PageLoaded {
@@ -2158,33 +2179,25 @@ async fn a_page_back_in_sight_after_time_away_is_opened_again() {
     drain().await;
     assert_eq!(opened(), Vec::<String>::new(), "a clock set back");
 
-    // The site left the screen while the app stayed in front.
-    engine.user_browsing(None).unwrap();
+    // The surface left the screen while the app stayed in front.
+    engine.leave("web").unwrap();
     clock.pass(REFRESH_AFTER_AWAY);
-    engine
-        .open(SITE, "web", SchoolWebEntry::Resume)
-        .await
-        .unwrap();
-    assert_eq!(opened(), [HOME], "the desktop's Resume");
-    engine.user_browsing(None).unwrap();
-    clock.pass(REFRESH_AFTER_AWAY);
-    engine.user_browsing(Some(SITE)).unwrap();
-    assert_eq!(opened(), [HOME], "the phones' visibility fact");
+    engine.open(SITE, "web", SchoolWebEntry::Resume).unwrap();
+    assert_eq!(opened(), [HOME], "a surface's Resume");
 
     // Time away counts from when the page left sight, whichever went first.
-    engine.user_browsing(None).unwrap();
+    engine.leave("web").unwrap();
     clock.pass(REFRESH_AFTER_AWAY);
     engine.app_focus(false);
     engine.app_focus(true);
-    engine.user_browsing(Some(SITE)).unwrap();
+    engine.open(SITE, "web", SchoolWebEntry::Resume).unwrap();
     drain().await;
     assert_eq!(opened(), [HOME]);
 
-    engine.user_browsing(None).unwrap();
+    engine.leave("web").unwrap();
     clock.pass(REFRESH_AFTER_AWAY);
     engine
         .open(SITE, "web", SchoolWebEntry::Go { url: COURSE.into() })
-        .await
         .unwrap();
     assert_eq!(opened(), [COURSE], "an App link opens only its page");
     engine.shutdown().await;
@@ -2238,7 +2251,6 @@ async fn time_away_reopens_nothing_the_person_or_core_is_in_the_middle_of() {
 
     engine
         .open(SchoolSite::ScienceLms, "web", go(HOME))
-        .await
         .unwrap();
     let lms = view(SchoolSite::ScienceLms);
     land(lms, SIGN_IN);
@@ -2291,7 +2303,6 @@ async fn time_away_reopens_nothing_the_person_or_core_is_in_the_middle_of() {
             "web",
             go(SchoolSite::Syllabus.start_url()),
         )
-        .await
         .unwrap();
     let syllabus = view(SchoolSite::Syllabus);
     land(syllabus, SchoolSite::Syllabus.start_url());
@@ -2308,7 +2319,6 @@ async fn time_away_reopens_nothing_the_person_or_core_is_in_the_middle_of() {
                 username: "student".into(),
             },
         )
-        .await
         .unwrap();
     let portal = browser.navigation(before + 1).await.browser;
     land(portal, "https://isct.ex-tic.com/idm/user/mfa_setting/");
@@ -2325,7 +2335,6 @@ async fn time_away_reopens_nothing_the_person_or_core_is_in_the_middle_of() {
     let engine = clock.engine(verified_sessions(store.clone()), browser.clone());
     engine
         .open(SchoolSite::ScienceLms, "web", go(HOME))
-        .await
         .unwrap();
     let lms = browser.navigation(0).await.browser;
     browser.listener().page_loaded(PageLoaded {
@@ -2340,7 +2349,6 @@ async fn time_away_reopens_nothing_the_person_or_core_is_in_the_middle_of() {
     store.gate.send_replace(false);
     engine
         .open(SchoolSite::ScienceLms, "web", go(COURSE))
-        .await
         .unwrap();
     store.handed(2).await;
     away(&engine);

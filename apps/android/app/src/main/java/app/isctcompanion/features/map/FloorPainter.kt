@@ -5,6 +5,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -64,6 +65,8 @@ internal class FloorPainter(private val view: MapView) {
      * style once it is loaded. */
     private var appearance: Pair<FloorMapIcons, Boolean>? = null
     private var scenery: SceneStyle? = null
+    /** The appearance shown without a base map, which is tried only once. */
+    private var plainFor: Pair<FloorMapIcons, Boolean>? = null
     /** The style the blue dot was last attached to. */
     private var positionStyle: Style? = null
     /** Whether the camera is tilted for the stack. */
@@ -122,6 +125,10 @@ internal class FloorPainter(private val view: MapView) {
             }
         }
         view.addOnDidFinishRenderingFrameListener(frameDrawn)
+        // A base map that cannot be read (offline, the provider down) leaves
+        // a plain background: Core's scene is the map, the streets only
+        // frame it.
+        view.addOnDidFailLoadingMapListener { plain() }
         map.addOnCameraIdleListener {
             if (personMoving && !tilted && !doubleTap && (panned(map) || kotlin.math.abs(map.cameraPosition.zoom - startZoom) > 0.01)) report(map)
             personMoving = false
@@ -247,17 +254,34 @@ internal class FloorPainter(private val view: MapView) {
             // the matching base map and draws everything again.
             appearance = next
             scenery = null
-            map.setStyle(Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE)) { loaded ->
-                if (appearance == next && this.map != null) {
-                    scenery = SceneStyle(loaded, icons)
-                    render()
-                }
-            }
+            show(next, Style.Builder().fromUri(if (dark) DARK_STYLE else LIGHT_STYLE))
             return
         }
         val scenery = scenery ?: return
         showPosition(map, scenery.style)
         if (scenery.draw(scene?.layers.orEmpty(), scene?.marks.orEmpty(), scene?.dataHash)) place()
+    }
+
+    private fun show(next: Pair<FloorMapIcons, Boolean>, style: Style.Builder) {
+        map?.setStyle(style) { loaded ->
+            if (appearance == next && this.map != null) {
+                scenery = SceneStyle(loaded, next.first)
+                render()
+            }
+        }
+    }
+
+    /** The current appearance without a base map: its background colour,
+     * and the provider's glyphs for Core's labels while they can be read. */
+    private fun plain() {
+        val next = appearance ?: return
+        if (scenery != null || plainFor == next) return
+        plainFor = next
+        val background = "#" + (next.first.palette.bg.toArgb() and 0xFFFFFF).toString(16).padStart(6, '0')
+        show(next, Style.Builder().fromJson(
+            "{\"version\":8,\"glyphs\":\"$GLYPHS\",\"sources\":{},\"layers\":" +
+                "[{\"id\":\"background\",\"type\":\"background\",\"paint\":{\"background-color\":\"$background\"}}]}"
+        ))
     }
 
     private fun raise() {
@@ -432,8 +456,11 @@ internal class FloorPainter(private val view: MapView) {
         const val FRAMING_MS = 400
         /** How the stack is seen: degrees from straight down. */
         const val STACK_TILT = 55.0
-        /** OpenFreeMap's quiet styles. */
-        const val LIGHT_STYLE = "https://tiles.openfreemap.org/styles/positron"
-        const val DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
+        /** OpenFreeMap's quiet styles and glyphs, asked for through the
+         * API Worker (Homepage `workers/api/src/basemap.ts`), which redirects
+         * to the provider so it can change without a release. */
+        const val LIGHT_STYLE = "https://api.isctcomp.app/basemap/light"
+        const val DARK_STYLE = "https://api.isctcomp.app/basemap/dark"
+        const val GLYPHS = "https://api.isctcomp.app/basemap/fonts/{fontstack}/{range}.pbf"
     }
 }

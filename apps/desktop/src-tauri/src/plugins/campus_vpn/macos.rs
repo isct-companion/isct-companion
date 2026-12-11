@@ -99,9 +99,13 @@ fn connect_error(error: std::io::Error) -> VpnError {
 /// confirms the old record, which launchd keeps resolving to the deleted
 /// copy. That is `Install::Stuck`, never `Ready`; only the person can reset
 /// the record (`sfltool resetbtm`, then a restart).
+///
+/// Only an enabled or waiting registration exists to take away. macOS 15
+/// reports a daemon that was never registered as not found, not as not
+/// registered, and unregistering it fails with "record not found".
 pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
     let service = daemon();
-    let replacing = unsafe { service.status() } != SMAppServiceStatus::NotRegistered;
+    let replacing = registered(&service);
     if replacing {
         let (done, completion) = std::sync::mpsc::channel();
         let callback = RcBlock::new(move |error: *mut NSError| {
@@ -114,9 +118,7 @@ pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
             let _ = done.send(());
         });
         unsafe { service.unregisterWithCompletionHandler(&callback) };
-        if completion.recv_timeout(Duration::from_secs(5)).is_err()
-            || unsafe { service.status() } != SMAppServiceStatus::NotRegistered
-        {
+        if completion.recv_timeout(Duration::from_secs(5)).is_err() || registered(&service) {
             return Ok(Install::Stuck);
         }
     }
@@ -149,4 +151,12 @@ pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
             }
         }
     }
+}
+
+/// Whether the system holds a registration of the daemon.
+fn registered(service: &SMAppService) -> bool {
+    matches!(
+        unsafe { service.status() },
+        SMAppServiceStatus::Enabled | SMAppServiceStatus::RequiresApproval
+    )
 }
