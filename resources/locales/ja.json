@@ -1545,6 +1545,7 @@
   "web.enterASchoolURL": "学内サイトのアドレスを入力してください。",
   "web.enterAnHTTPOrHTTPS": "認証情報を含まない HTTP / HTTPS のURLを入力してください。",
   "web.invalidAddress": "無効なアドレスです",
+  "web.leaveThisPage": "このページを離れますか？",
   "web.more": "その他",
   "web.openInSchoolWindow": "別ウィンドウで開く",
   "web.openSite": "{{site}}を開く",

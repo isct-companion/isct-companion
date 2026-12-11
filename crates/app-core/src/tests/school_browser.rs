@@ -1686,8 +1686,7 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
             .filter(|command| matches!(command.command, BrowserAction::Navigate(_)))
             .count()
     };
-    // A host that reports history: the view's first page has nowhere to go,
-    // and the app sends nothing.
+    // The view's first page has nowhere to go, and the app sends nothing.
     listener.history_changed(id, History::default());
     let page = engine.page(site);
     assert_eq!((page.back, page.forward), (false, false));

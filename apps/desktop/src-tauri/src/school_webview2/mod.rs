@@ -24,10 +24,10 @@
 //!   popup's frame and visibility with its view (`arrange_popups`).
 //!   `window.close()` closes a popup, or forgets a main view.
 //! - Page dialogs: `alert()`, `confirm()`, `prompt()` and `beforeunload` as
-//!   native dialogs owned by the main window, only for the page in front of
-//!   the view the person is looking at; any other is answered at once
-//!   without accepting, except that a page off screen may always be left
-//!   (`dialogs.rs`).
+//!   native dialogs owned by the main window, only for the page Core has in
+//!   front (`can_present_ui`) while the window is on screen; any other is
+//!   answered at once without accepting, except that a page off screen may
+//!   always be left (`dialogs.rs`).
 //! - Files: `<input type=file>` and printing stay WebView2's own (no host
 //!   hook exists). Downloads go through tauri's `on_download` for each
 //!   webview; a popup Core closes while its file is being written is hidden
@@ -201,19 +201,18 @@ pub(crate) fn decided_by_host(builder: WebviewBuilder<Wry>, label: &str) -> Webv
     })
 }
 
-/// Installs the host on a new main view and sends it to `url`. Runs on the
-/// main thread, before the view has loaded anything.
+/// Installs the host on a new main view, which is still on `about:blank`.
+/// Runs on the main thread. A main view an earlier install left (the shell
+/// timed out waiting for it) is dropped first.
 pub(crate) fn install(
     platform: &PlatformWebview,
     webview: NativeWebview,
     id: BrowserId,
     host: SiteHost,
-    url: &Url,
 ) -> Result<(), String> {
     VIEWS.with_borrow_mut(|views| views.retain(|ctx| ctx.popup || ctx.id.site != id.site));
-    let ctx = attach(platform, webview, id, Rc::new(host), false).map_err(|e| e.message())?;
-    // SAFETY: on the main thread, with this view's live engine.
-    unsafe { ctx.core.Navigate(&HSTRING::from(url.as_str())) }.map_err(|e| e.message())
+    attach(platform, webview, id, Rc::new(host), false).map_err(|e| e.message())?;
+    Ok(())
 }
 
 /// Forgets a main view the shell closed.
@@ -799,10 +798,10 @@ pub(crate) fn arrange_popups(placement: Placement) {
 }
 
 /// Takes a popup off the screen and out of the registry; one still writing a
-/// download is hidden and closed when it ends. False when it was not open.
-pub(crate) fn close_popup(id: BrowserId) -> bool {
+/// download is hidden and closed when it ends.
+pub(crate) fn close_popup(id: BrowserId) {
     let Some(ctx) = find(id).filter(|ctx| ctx.popup) else {
-        return false;
+        return;
     };
     let downloading = {
         let mut state = ctx.state.borrow_mut();
@@ -818,7 +817,6 @@ pub(crate) fn close_popup(id: BrowserId) -> bool {
         }
     }
     log::info!("[school-web] popup closed site={:?}", id.site);
-    true
 }
 
 /// Sets the zoom of `site`'s popups, as the app's zoom sets the view's.
@@ -831,20 +829,19 @@ pub(crate) fn zoom_popups(site: SchoolSite, scale: f64) {
     });
 }
 
-/// A command for a popup; false when it is not open.
-pub(crate) fn popup_command(id: BrowserId, command: Command) -> bool {
-    let Some(ctx) = find(id) else {
-        return false;
-    };
-    let sent = match command {
+/// A command for a popup, if it is still open.
+pub(crate) fn popup_command(id: BrowserId, command: Command) {
+    let Some(ctx) = find(id) else { return };
+    // SAFETY: on the main thread, with the popup's live engine.
+    let _ = match command {
         Command::Navigate(url) => unsafe { ctx.core.Navigate(&HSTRING::from(url.as_str())) },
         Command::GoBack => unsafe { ctx.core.GoBack() },
         Command::GoForward => unsafe { ctx.core.GoForward() },
         Command::Evaluate(script) => {
-            return ctx.webview.eval(script).is_ok();
+            let _ = ctx.webview.eval(script);
+            return;
         }
     };
-    sent.is_ok()
 }
 
 /// Steps a main view through the engine's own history. Runs on the main

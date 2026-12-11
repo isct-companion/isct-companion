@@ -4,11 +4,11 @@ use super::policy::{
 };
 use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
-    DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision,
-    NavigationKind, NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded,
-    SchoolBrowser, SchoolBrowserError, SchoolBrowserListener, SchoolPageCustomization,
-    SchoolWebAccess, SchoolWebEntry, SchoolWebFailure, SchoolWebNotice, SchoolWebPage,
-    SchoolWebProblem, SchoolWebResult,
+    DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision, NavigationKind,
+    NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded, SchoolBrowser,
+    SchoolBrowserError, SchoolBrowserListener, SchoolPageCustomization, SchoolWebAccess,
+    SchoolWebEntry, SchoolWebFailure, SchoolWebNotice, SchoolWebPage, SchoolWebProblem,
+    SchoolWebResult,
 };
 use super::{OtpScript, SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
@@ -203,11 +203,7 @@ impl State {
     /// The view or popup the app's toolbar acts on for `site`.
     fn front(&self, site: SchoolSite) -> Option<BrowserId> {
         let view = self.views.get(&site)?;
-        Some(
-            view.popups
-                .last()
-                .map_or(view.id, |popup| popup.id),
-        )
+        Some(view.popups.last().map_or(view.id, |popup| popup.id))
     }
 
     /// Whose styles the page the person sees of `site` takes: a view passes
@@ -545,9 +541,7 @@ impl SchoolBrowserEngine {
     /// `school-web-page` first and then reads this, keeping the higher
     /// revision.
     pub fn page(&self, site: SchoolSite) -> SchoolWebPage {
-        self.0
-            .state
-            .with(|state| state.stamp_page(site).0)
+        self.0.state.with(|state| state.stamp_page(site).0)
     }
 
     /// What `site`'s pages take from now on, in every view. A page already
@@ -703,12 +697,10 @@ impl SchoolBrowserEngine {
     fn front_history(&self, site: SchoolSite) -> Option<(BrowserId, bool, History)> {
         self.0.state.with(|state| {
             let view = state.views.get(&site)?;
-            Some(
-                match view.popups.last() {
-                    Some(popup) => (popup.id, true, popup.history),
-                    None => (view.id, false, view.history),
-                },
-            )
+            Some(match view.popups.last() {
+                Some(popup) => (popup.id, true, popup.history),
+                None => (view.id, false, view.history),
+            })
         })
     }
 
@@ -1155,7 +1147,7 @@ impl Inner {
             self.otp_page(&event);
             return;
         }
-        // The opener behind an inline popup does not move the page on screen.
+        // The opener behind a popup does not move the page on screen.
         if foreground {
             self.publish_page(event.page.browser.site);
         }

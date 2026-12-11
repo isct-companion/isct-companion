@@ -10,8 +10,8 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     DialogBoxIndirectParamW, EndDialog, GetAncestor, GetDlgItem, GetDlgItemTextW,
-    GetWindowLongPtrW, MessageBoxW, SetDlgItemTextW, SetWindowLongPtrW, DLGTEMPLATE, GA_ROOT,
-    GWLP_USERDATA, IDOK, MB_OK, MB_OKCANCEL, WM_COMMAND, WM_INITDIALOG,
+    GetWindowLongPtrW, IsWindowVisible, MessageBoxW, SetDlgItemTextW, SetWindowLongPtrW,
+    DLGTEMPLATE, GA_ROOT, GWLP_USERDATA, IDOK, MB_OK, MB_OKCANCEL, WM_COMMAND, WM_INITDIALOG,
 };
 
 /// The page's origin, which names a dialog's source as browsers do.
@@ -23,8 +23,9 @@ fn origin_label(uri: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Shows a page dialog for the page in front of the view the person sees;
-/// any other is answered without accepting, as a closed dialog would be.
+/// Shows a page dialog for the page Core has in front, while the main window
+/// is on screen; any other is answered without accepting, as a closed dialog
+/// would be.
 pub(super) fn show_dialog(key: u64) {
     let Some(Pending::Dialog {
         args,
@@ -38,12 +39,13 @@ pub(super) fn show_dialog(key: u64) {
     // SAFETY: on the main thread, with the dialog's live arguments and its
     // own deferral.
     let _ = unsafe { args.Kind(&mut kind) };
-    match ctx
+    let shown = ctx
         .upgrade()
         .filter(|ctx| ctx.host.can_present_ui(ctx.id))
-    {
-        Some(ctx) => {
-            if let Err(error) = run_dialog(&ctx, &args, kind) {
+        .and_then(|ctx| Some((owner_window(&ctx)?, ctx)));
+    match shown {
+        Some((owner, ctx)) => {
+            if let Err(error) = run_dialog(&ctx, owner, &args, kind) {
                 log::warn!("[school-web] page dialog: {}", error.message());
             }
         }
@@ -56,16 +58,28 @@ pub(super) fn show_dialog(key: u64) {
     let _ = unsafe { deferral.Complete() };
 }
 
+/// The main window `ctx`'s dialogs are modal to, while it is on screen: one
+/// hidden to the tray shows none, as on macOS.
+fn owner_window(ctx: &Ctx) -> Option<HWND> {
+    let mut window = HWND::default();
+    // SAFETY: on the main thread, with the view's live controller.
+    unsafe {
+        ctx.controller.ParentWindow(&mut window).ok()?;
+        let root = GetAncestor(window, GA_ROOT);
+        IsWindowVisible(root).as_bool().then_some(root)
+    }
+}
+
 fn run_dialog(
     ctx: &Ctx,
+    owner: HWND,
     args: &ICoreWebView2ScriptDialogOpeningEventArgs,
     kind: COREWEBVIEW2_SCRIPT_DIALOG_KIND,
 ) -> windows::core::Result<()> {
-    // SAFETY: on the main thread, with the dialog's live arguments and the
-    // view's controller; the dialogs are modal to the main window.
+    // SAFETY: on the main thread, with the dialog's live arguments; the
+    // dialogs are modal to the main window.
     let message = string(|value| unsafe { args.Message(value) })?;
     let title = origin_label(&string(|value| unsafe { args.Uri(value) })?);
-    let owner = unsafe { GetAncestor(self_window(&ctx.controller)?, GA_ROOT) };
     let closed = ctx.host.dialog_opened();
     let answer = match kind {
         COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT => {
@@ -112,13 +126,6 @@ fn run_dialog(
         }
     }
     Ok(())
-}
-
-fn self_window(controller: &ICoreWebView2Controller) -> windows::core::Result<HWND> {
-    let mut window = HWND::default();
-    // SAFETY: on the main thread, with the view's live controller.
-    unsafe { controller.ParentWindow(&mut window) }?;
-    Ok(window)
 }
 
 const PROMPT_EDIT: i32 = 100;
