@@ -1833,7 +1833,7 @@
       }
     }
     & .modal-body {
-      padding: 4px 0 16px !important;
+      padding: 4px 8px 16px !important;
       background: transparent !important;
       border: 0 !important;
     }

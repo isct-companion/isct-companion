@@ -2,6 +2,46 @@
  * stylesheet on every LMS page. It adds elements and attributes and may move
  * a table into a box it adds; it never removes or hides the page's content. */
 
+// The theme's accessibility widget measures every text as the page loads and
+// writes the size back inline, also while the person has it at 100%. The
+// text then no longer follows the window or a stylesheet, and on Android,
+// where a measured size includes the app's text size, it grew by that again
+// at every level of nesting. At 100% the sizes come off again.
+const frozen = [...document.querySelectorAll("[data-asw-orgfontsize]")]
+  .map((element) => ({
+    element,
+    measured: Number(element.dataset.aswOrgfontsize),
+  }))
+  .filter(
+    ({ element, measured }) => parseFloat(element.style.fontSize) === measured,
+  );
+if (frozen.length) {
+  const sizeOf = (element) => parseFloat(getComputedStyle(element).fontSize);
+  const probe = document.createElement("span");
+  probe.style.fontSize = "100px";
+  document.body.append(probe);
+  const textSize = sizeOf(probe) / 100;
+  probe.remove();
+  const looks = document.querySelectorAll(":root > style");
+  for (const look of looks) look.disabled = true;
+  for (const { element } of frozen) element.style.removeProperty("font-size");
+  // The widget's own pass again, in its order (it drops the fraction): a size
+  // the stylesheets do not give was written in the content, by a teacher.
+  const written = frozen.filter(({ element, measured }) => {
+    const own = Math.floor(sizeOf(element)) !== measured;
+    element.style.fontSize = `${measured}px`;
+    return own;
+  });
+  for (const { element } of frozen) {
+    element.style.removeProperty("font-size");
+    // Measured afresh, should the person use the widget.
+    element.removeAttribute("data-asw-orgfontsize");
+  }
+  for (const { element, measured } of written)
+    element.style.fontSize = `${Math.ceil(measured / textSize - 0.01)}px`;
+  for (const look of looks) look.disabled = false;
+}
+
 // The notification preferences and report tables; the theme's
 // .table-responsive and the timetable block already scroll.
 boxWideTables("#region-main table:not(table table)");

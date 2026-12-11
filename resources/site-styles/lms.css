@@ -121,19 +121,42 @@
     & .sub-nav {
       padding: 10px 16px !important;
     }
-    /* The bar's right side: search, notices and account on one 36px row. */
+    /* Its icons are letters of a font: one size for all of them, centred in
+     * their buttons, so they grow together with the text and stay in the bar. */
+    & .edw-icon {
+      width: 1em;
+      height: 1em;
+      margin: 0;
+      font-size: 20px;
+      line-height: 1;
+    }
+    & :is(.navbar-toggler, .btn-open, .popover-region-toggle) {
+      display: grid !important;
+      place-items: center;
+      min-width: 36px;
+      min-height: 0;
+      height: 36px !important;
+      padding: 0 !important;
+      border-radius: var(--isct-radius-sm) !important;
+    }
+    /* The bar's right side: search, notices and account on one 36px row,
+     * closer together the narrower the window. */
     & #usernavigation {
       height: 36px;
+      gap: clamp(2px, 1vw, 12px) !important;
+      /* Clear of the count on the bell; no rule after the last item. */
+      & .usermenu-wrapper {
+        margin-left: 8px;
+        & > .divider:last-child {
+          display: none;
+        }
+      }
       & > * {
         height: 36px;
       }
       & .simplesearchform .input-group {
         padding: 6px 10px;
         border-radius: var(--isct-radius-sm);
-      }
-      & .popover-region-toggle {
-        height: 36px;
-        padding: 6px 0;
       }
       & .userpicture {
         width: 32px;
@@ -644,12 +667,14 @@
       height: auto !important;
       overflow: visible !important;
       -webkit-line-clamp: unset !important;
+      /* Its inline 26px opened the lines of the 12px name inside it. */
+      font-size: inherit !important;
+      line-height: 1.35;
       text-decoration: none;
     }
     & td a :is(font, span) {
       color: color-mix(in srgb, var(--c) 40%, #1d2433) !important;
       font-size: 12.5px !important;
-      line-height: 1.35;
       font-weight: 600;
       word-break: auto-phrase;
     }
@@ -657,9 +682,27 @@
       display: none;
     }
   }
-  @container timetable (width < 520px) {
-    & .block_tttimetable :is(td, td a font, td a span) {
-      font-size: 12px !important;
+  /* A phone: the whole week in view, as the theme has it, so today is never
+   * off the edge. The columns are narrow; a name breaks where it has to. */
+  @container timetable (width < 600px) {
+    & .block_tttimetable {
+      & table {
+        min-width: 0;
+        border-spacing: 2px;
+      }
+      & :is(thead th:first-child, tbody th) {
+        width: 2em !important;
+      }
+      & th[data-isct-today] span {
+        padding-inline: 6px;
+      }
+      & td div[style*="EDF7FF"] {
+        padding: 3px;
+      }
+      & :is(td, td a font, td a span) {
+        font-size: 11px !important;
+        overflow-wrap: anywhere;
+      }
     }
   }
 
