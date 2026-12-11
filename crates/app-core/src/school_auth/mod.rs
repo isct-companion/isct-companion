@@ -783,8 +783,12 @@ impl SchoolAuthService {
         .map_err(|_| SchoolAuthError::storage("School credentials could not be encoded."))
     }
 
-    /// Validates and replaces the native credential bundle after Rust has
-    /// authenticated and decrypted it. No plaintext is returned to the UI.
+    /// Adds the logins of a credential backup, once Rust has authenticated and
+    /// decrypted it, and returns every account saved now. A login this device
+    /// already has stays, unless the school refused it: the backup may be
+    /// older, and an account it lacks is no sign-out. The bundle synchronizes
+    /// through iCloud Keychain, so dropping one would drop it on every Apple
+    /// device. No plaintext is returned to the UI.
     pub(crate) fn import_sync_payload(
         &self,
         payload: &str,
@@ -803,7 +807,13 @@ impl SchoolAuthService {
         let mut accounts = self.lock()?;
         accounts.stale = true;
         self.unlock_accounts(&mut accounts)?;
-        let payload = self.write_accounts(&bundle.accounts)?;
+        let mut merged = bundle.accounts;
+        for (profile, credentials) in &accounts.verified {
+            if accounts.refusal(*profile).is_none() || !merged.contains_key(profile) {
+                merged.insert(*profile, credentials.clone());
+            }
+        }
+        let payload = self.write_accounts(&merged)?;
         // Drops the refusals of the credentials the import replaced.
         self.adopt(&mut accounts, Some(payload))?;
         self.note(&accounts);
@@ -819,7 +829,7 @@ impl SchoolAuthService {
                 },
             );
         }
-        Ok(bundle.accounts.into_keys().collect())
+        Ok(merged.into_keys().collect())
     }
 
     /// The school accepted `credentials`: they become the verified,

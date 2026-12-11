@@ -242,7 +242,7 @@ pub enum CredentialBackupError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BackupOutcome {
-    /// The existing backup opened and its logins replaced this device's.
+    /// The existing backup opened and the logins this device lacked were added.
     Restored,
     /// This device's verified logins were encrypted and uploaded.
     Uploaded,

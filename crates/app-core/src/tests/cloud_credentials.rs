@@ -234,4 +234,79 @@ mod backup {
         assert!(!first.configured().unwrap());
         assert!(first.exists().await.unwrap());
     }
+
+    /// A backup adds what this device lacks. It neither signs out an account
+    /// it does not hold nor puts an older password over one that works, and it
+    /// does replace one the school refused.
+    #[tokio::test]
+    async fn restoring_keeps_the_logins_this_device_already_has() {
+        use SchoolAuthProfile::{Science, TokyoTech};
+        let login = |profile, password: &str| SchoolCredentials {
+            username: "student".into(),
+            password: password.into(),
+            otp_secret: if profile == Science {
+                "JBSWY3DPEHPK3PXP".into()
+            } else {
+                String::new()
+            },
+            matrix: if profile == TokyoTech {
+                "A".repeat(70)
+            } else {
+                String::new()
+            },
+        };
+        let device = |logins: &[(SchoolAuthProfile, &str)]| {
+            let auth = Arc::new(SchoolAuthService::new(MemoryVault::default()));
+            for (profile, password) in logins {
+                auth.promote(*profile, &login(*profile, password)).unwrap();
+            }
+            auth
+        };
+        let restored = |auth: Arc<SchoolAuthService>, files: MemoryFiles| async move {
+            let vault = MemoryVault::default();
+            let school = SchoolSessions::new(None, auth);
+            let outcome = CredentialBackup::new(&vault, &files)
+                .enable(NEW, &school)
+                .await
+                .unwrap();
+            assert_eq!(outcome, BackupOutcome::Restored);
+            let bundle: serde_json::Value =
+                serde_json::from_str(&school.export_credentials().unwrap()).unwrap();
+            bundle["accounts"].clone()
+        };
+        let backup = || async {
+            let files = MemoryFiles::default();
+            let school = SchoolSessions::new(None, device(&[(Science, "old")]));
+            CredentialBackup::new(&MemoryVault::default(), &files)
+                .enable(NEW, &school)
+                .await
+                .unwrap();
+            files
+        };
+        let accounts = restored(
+            device(&[(Science, "current"), (TokyoTech, "tech")]),
+            backup().await,
+        )
+        .await;
+        assert_eq!(accounts.as_object().unwrap().len(), 2, "{accounts}");
+        assert!(accounts.to_string().contains("current"));
+        assert!(accounts.to_string().contains("tech"));
+        assert!(!accounts.to_string().contains("old"));
+
+        let accounts = restored(device(&[(TokyoTech, "tech")]), backup().await).await;
+        assert!(accounts.to_string().contains("tech"));
+        assert!(accounts.to_string().contains("old"));
+
+        let refused = device(&[(Science, "current")]);
+        let problem = crate::school_session::SchoolSignInProblem {
+            kind: crate::school_session::SchoolSignInProblemKind::InvalidCredentials,
+            message: "The ID or password was not accepted.".into(),
+        };
+        assert!(refused
+            .record_refusal(Science, &login(Science, "current"), &problem)
+            .unwrap());
+        let accounts = restored(refused, backup().await).await;
+        assert!(accounts.to_string().contains("old"));
+        assert!(!accounts.to_string().contains("current"));
+    }
 }

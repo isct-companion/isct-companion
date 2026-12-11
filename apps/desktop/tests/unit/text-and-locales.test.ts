@@ -23,14 +23,11 @@ const KEY_SHAPE = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9-]+)+$/;
  * show `error.<code>`; every shell reads Core's sync label keys with `lookup`;
  * a campus map amenity is named after the key Core gives it; past-exam labels
  * are named after the API word Core passes on (role, occasion, report reason,
- * request status, and an upload's provenance and answer source); a sync
- * conflict's field and value are named by Core. */
+ * request status, and an upload's provenance and answer source). */
 const KEYS_BUILT_AT_RUNTIME = [
   "error.",
   "sync.run.",
   "sync.current.",
-  "syncConflicts.field.",
-  "syncConflicts.value.",
   "campusMap.amenity.",
   "examShare.occasion.",
   "examShare.requestStatus.",
