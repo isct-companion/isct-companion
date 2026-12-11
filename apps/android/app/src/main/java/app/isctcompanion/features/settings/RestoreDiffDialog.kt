@@ -27,7 +27,7 @@ import app.isctcompanion.core.RestorePreview
 import app.isctcompanion.core.RestoreText
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
-import app.isctcompanion.design.courseColor
+import app.isctcompanion.design.parseCourseColor
 import app.isctcompanion.design.t
 
 /** What restoring a version changes, as a diff: what comes back, what reads
@@ -115,7 +115,7 @@ private fun show(value: RestoreText): AnnotatedString = when (value) {
     is RestoreText.Text -> AnnotatedString(value.text)
     is RestoreText.Label -> AnnotatedString(t(value.key))
     is RestoreText.Date -> AnnotatedString(Format.dayTitle(value.date))
-    is RestoreText.Color -> AnnotatedString("●", SpanStyle(color = courseColor(value.color)))
+    is RestoreText.Color -> AnnotatedString("●", SpanStyle(color = parseCourseColor(value.color) ?: Color.Unspecified))
 }
 
 private fun kindName(kind: RestoreKind): String = when (kind) {
