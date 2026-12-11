@@ -2946,8 +2946,10 @@ build has is in the Campus VPN suite.
 **Preconditions**
 
 A signed and notarized macOS build, off campus, with a working school
-login. Clash or Tailscale running if the person normally uses them. The
-campus VPN helper not yet installed for the first run.
+login. Run once on Apple Silicon and once on an Intel Mac: each ships
+its own openconnect and libraries, built on a runner of that
+architecture. Clash or Tailscale running if the person normally uses
+them. The campus VPN helper not yet installed for the first run.
 
 **Steps**
 

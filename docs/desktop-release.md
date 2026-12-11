@@ -110,7 +110,12 @@ synchronizable Keychain access in the distributed desktop app.
 
 macOS bundles require Xcode and XcodeGen for the WidgetKit extension.
 The extension is signed before Tauri places it in `Contents/PlugIns`.
-Campus VPN is built for Apple Silicon and Windows x64.
+Campus VPN is built for both Macs and Windows x64. Each Mac target builds on
+a runner of its own architecture (`macos-15`, `macos-15-intel`), and
+`yarn desktop:vpn` there bundles that host's Homebrew openconnect; Homebrew
+no longer bottles for Intel, so the Intel runner builds openconnect and its
+libraries from source. A Mac bundle carries the payload only for the host's
+own target.
 For a standalone development bundle, run
 `yarn desktop:build --debug --bundles app`. The app and widget use the same
 Apple Development identity as `yarn desktop:dev`. A Mac with one valid
