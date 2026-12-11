@@ -203,10 +203,10 @@ struct WebTabScreen: View {
             ToolbarItemGroup(placement: .topBarLeading) {
                 Button { web.back(web.tabSite) } label: { Image(systemName: "chevron.backward") }
                     .accessibilityLabel(t("common.previousPage"))
-                    .disabled(off(web.pages[web.tabSite]?.back))
+                    .disabled(web.pages[web.tabSite]?.back != true)
                 Button { web.forward(web.tabSite) } label: { Image(systemName: "chevron.forward") }
                     .accessibilityLabel(t("common.nextPage"))
-                    .disabled(off(web.pages[web.tabSite]?.forward))
+                    .disabled(web.pages[web.tabSite]?.forward != true)
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 StylesButton(site: web.tabSite)
@@ -220,10 +220,6 @@ struct WebTabScreen: View {
         .onDisappear { web.leave(surface) }
     }
 }
-
-/// Whether a Back or Forward button is off: only when Core says it would do
-/// nothing (`unknown` stays on), or before Core's page is read.
-private func off(_ step: SchoolWebStep?) -> Bool { (step ?? .no) == .no }
 
 /// The site's styles, the app's look and the person's own, on
 /// or off: shown only when Core's page has a switch, that is when there are
@@ -362,11 +358,11 @@ struct WebPageScreen: View {
             ToolbarItemGroup(placement: .bottomBar) {
                 Button { web.back(page.site) } label: { Image(systemName: "chevron.backward") }
                     .accessibilityLabel(t("common.previousPage"))
-                    .disabled(off(web.pages[page.site]?.back))
+                    .disabled(web.pages[page.site]?.back != true)
                 Spacer()
                 Button { web.forward(page.site) } label: { Image(systemName: "chevron.forward") }
                     .accessibilityLabel(t("common.nextPage"))
-                    .disabled(off(web.pages[page.site]?.forward))
+                    .disabled(web.pages[page.site]?.forward != true)
             }
         }
         .onAppear { web.open(page.site, surface: surface, entry: page.target.map { .return(url: $0) } ?? .resume) }

@@ -9,7 +9,7 @@ use crate::{
     },
     school_browser::{
         LoadFailure, SchoolWebAccess, SchoolWebFailure, SchoolWebNotice, SchoolWebPage,
-        SchoolWebProblem, SchoolWebStep,
+        SchoolWebProblem,
     },
     school_service::{IngestOutcome, IngestState},
 };
@@ -61,8 +61,8 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 revision: 9,
                 url: Some(url.clone()),
                 popups: 2,
-                back: SchoolWebStep::Yes,
-                forward: SchoolWebStep::Unknown,
+                back: true,
+                forward: false,
                 notice: Some(SchoolWebFailure {
                     url: Some(url.clone()),
                     reason: LoadFailure::HostNotFound,
@@ -80,8 +80,8 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 "/site": "science-lms",
                 "/revision": 9,
                 "/popups": 2,
-                "/back": "yes",
-                "/forward": "unknown",
+                "/back": true,
+                "/forward": false,
                 "/notice/reason": "host-not-found",
                 "/notice/url": url,
                 "/access/problem": "still-sign-in",

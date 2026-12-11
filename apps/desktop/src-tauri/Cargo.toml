@@ -131,12 +131,14 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
     "Win32_System_WinRT",
     "Win32_UI_Controls",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-collections = "0.3"
 # WebView2's cookie manager: the identity cookies Core writes into the school
-# store (school_cookies.rs). The version wry already uses.
+# store (school_cookies.rs), and the school-view host's engine events
+# (school_webview2/mod.rs). The version wry already uses.
 webview2-com = "0.39"
 # The tray icon that keeps a closed window's app running (window_close_windows.rs).
 tauri = { version = "2.12", features = ["protocol-asset", "tray-icon"] }

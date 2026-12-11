@@ -162,6 +162,10 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             writeln!(source, "    ],")?;
+            let leave = catalog
+                .get("web.leaveThisPage")
+                .ok_or_else(|| format!("{language}: missing web.leaveThisPage"))?;
+            writeln!(source, "    leave_page: {leave:?},")?;
         }
         writeln!(source, "}};")?;
     }

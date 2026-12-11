@@ -1545,6 +1545,7 @@
   "web.enterASchoolURL": "Enter the address of a school page.",
   "web.enterAnHTTPOrHTTPS": "Enter an HTTP or HTTPS URL without embedded credentials.",
   "web.invalidAddress": "Invalid address",
+  "web.leaveThisPage": "Leave this page?",
   "web.more": "More",
   "web.openInSchoolWindow": "Open in a separate window",
   "web.openSite": "Open {{site}}",

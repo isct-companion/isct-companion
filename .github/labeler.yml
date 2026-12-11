@@ -28,7 +28,7 @@ platform:windows:
   - changed-files:
       - any-glob-to-any-file:
           - apps/desktop/src-tauri/src/**/*_windows.rs
-          - apps/desktop/src-tauri/src/school_windows.rs
+          - apps/desktop/src-tauri/src/school_webview2/**
           - apps/desktop/src-tauri/src/plugins/campus_vpn/windows.rs
           - apps/desktop/src-tauri/tauri.windows.conf.json
           - scripts/desktop/*-windows.mjs
@@ -142,7 +142,8 @@ area:school-web:
           - crates/app-core/src/school_browser/**
           - apps/desktop/src/{features/school-web,pages/web}/**
           - apps/desktop/src-tauri/src/school_webkit/**
-          - apps/desktop/src-tauri/src/{school_browser_native,school_web,school_windows}.rs
+          - apps/desktop/src-tauri/src/{school_browser_native,school_web}.rs
+          - apps/desktop/src-tauri/src/school_webview2/**
           - apps/ios/IsctCompanion/Features/Web/**
           - apps/ios/IsctCompanion/Core/{SchoolBrowserHost,WebRouter}.swift
           - apps/android/app/src/main/java/app/isctcompanion/features/web/**

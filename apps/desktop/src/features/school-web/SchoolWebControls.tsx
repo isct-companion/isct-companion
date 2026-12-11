@@ -278,7 +278,7 @@ export function SchoolWebNavigation({
             type="button"
             className={className.back}
             aria-label={t("common.previousPage")}
-            disabled={page?.back === "no"}
+            disabled={!page?.back}
             onClick={() => run(desktopBridge?.schoolWebBack)}
           >
             {icons.back}
@@ -291,7 +291,7 @@ export function SchoolWebNavigation({
             type="button"
             className={className.forward}
             aria-label={t("common.nextPage")}
-            disabled={page?.forward === "no"}
+            disabled={!page?.forward}
             onClick={() => run(desktopBridge?.schoolWebForward)}
           >
             {icons.forward}

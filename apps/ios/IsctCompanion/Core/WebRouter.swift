@@ -97,16 +97,16 @@ final class WebRouter {
         }
     }
 
-    /// Tapping the bottom Web tab again opens the site's start page.
+    /// Tapping the bottom Web tab again, or re-selecting the open site,
+    /// opens the site's start page.
     func goHome(_ site: SchoolSite) {
         tabSite = site
         if let url = try? schoolStartUrl(site: site) { open(site, surface: tabSurface, entry: .go(url: url)) }
     }
 
-    /// Re-selecting the open site uses the same action as the page menu’s Reload.
     func choose(_ site: SchoolSite) {
         if site == tabSite, browser.webView(for: site) != nil {
-            reload(site)
+            goHome(site)
         } else {
             showTab(site)
         }

@@ -770,7 +770,7 @@ impl Inner {
             _ => None,
         };
         let recover = self.state.with(|state| {
-            let shown = state.shown(browser, self.capabilities.inline_popups);
+            let shown = state.shown(browser);
             let idle = state.views.get(&site).is_some_and(|view| view.op.is_none());
             let visit = state.visit_mut(browser)?;
             visit.offer = offer;

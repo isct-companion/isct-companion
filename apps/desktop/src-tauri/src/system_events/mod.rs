@@ -38,7 +38,7 @@ extern "C" fn clock_changed() {
     app.state::<core_ports::DesktopRuntime>().rearm();
 }
 
-#[cfg(target_os = "macos")]
+/// Whether the system reports a route to the internet.
 pub(crate) fn online() -> bool {
     LAST.lock()
         .is_ok_and(|last| matches!(*last, Some(Network::Wifi | Network::Cellular)))

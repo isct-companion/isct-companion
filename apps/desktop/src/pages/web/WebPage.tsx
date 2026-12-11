@@ -213,10 +213,26 @@ function WebBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [site, embedded, active, requestKey, modalOpen, attempt]);
 
+  /** Re-selecting the site's tab opens its start page, as on the phones: a
+   * sign-out leaves the LMS view on the portal, which Reload would reopen.
+   * Core closes the popups over the view first. */
+  const goHome = () => {
+    if (!desktopBridge || schoolWebExit.pending) return;
+    const start = official[site].url;
+    setAddress(start);
+    setFailure(undefined);
+    void desktopBridge
+      .openSchoolSite(site, boundsOf(host.current), surface, {
+        kind: "go",
+        url: start,
+      })
+      .catch(failed);
+  };
+
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
     if (next === site && embedded) {
-      void desktopBridge?.reloadSchoolWeb?.(site).catch(failed);
+      goHome();
       return;
     }
     localStorage.setItem(ACTIVE_SITE, next);

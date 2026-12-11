@@ -89,7 +89,6 @@ import app.isctcompanion.core.SchoolWebEntry
 import app.isctcompanion.core.SchoolWebAccess
 import app.isctcompanion.core.SchoolWebFailure
 import app.isctcompanion.core.SchoolWebProblem
-import app.isctcompanion.core.SchoolWebStep
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Theme
 import java.util.UUID
@@ -204,19 +203,15 @@ private fun openInBrowser(context: Context, url: String) {
     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 }
 
-/** Whether Core's Back or Forward does something for the page in front:
- * all but `no` (`unknown` stays on), and nothing before Core's page is read. */
-private fun goes(step: SchoolWebStep?): Boolean = step != null && step != SchoolWebStep.NO
-
 /** Core's Back and Forward, enabled as its page says. */
 @Composable
 private fun HistoryButtons(site: SchoolSite) {
     val web = LocalModel.current.web
     val page = web.pages[site]
-    IconButton(onClick = { web.back(site) }, enabled = goes(page?.back)) {
+    IconButton(onClick = { web.back(site) }, enabled = page?.back == true) {
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, t("common.previousPage"))
     }
-    IconButton(onClick = { web.forward(site) }, enabled = goes(page?.forward)) {
+    IconButton(onClick = { web.forward(site) }, enabled = page?.forward == true) {
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, t("common.nextPage"))
     }
 }
@@ -227,7 +222,7 @@ private fun HistoryButtons(site: SchoolSite) {
 @Composable
 private fun HistoryBack(site: SchoolSite, onExhausted: (() -> Unit)?) {
     val web = LocalModel.current.web
-    val back = goes(web.pages[site]?.back)
+    val back = web.pages[site]?.back == true
     BackHandler(enabled = back || onExhausted != null) {
         if (back) web.back(site) else onExhausted?.invoke()
     }
@@ -326,7 +321,7 @@ private fun FailedPage(site: SchoolSite, failure: SchoolWebFailure) {
         Text(t(failureText(failure.reason)), style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
             TextButton(onClick = { web.retry(site) }) { Text(t("web.reopenThisPage")) }
-            if (goes(web.pages[site]?.back)) TextButton(onClick = { web.back(site) }) { Text(t("common.back")) }
+            if (web.pages[site]?.back == true) TextButton(onClick = { web.back(site) }) { Text(t("common.back")) }
             failure.url?.let { url -> TextButton(onClick = { openInBrowser(context, url) }) { Text(t("common.openInBrowser")) } }
         }
     }

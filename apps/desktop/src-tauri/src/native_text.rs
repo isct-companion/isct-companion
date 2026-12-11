@@ -34,6 +34,9 @@ pub(crate) struct NativeText {
     pub sign_in: SignInText,
     #[cfg(target_os = "windows")]
     campus_print: &'static [(&'static str, &'static str)],
+    /// What a school page's `beforeunload` asks (school_webview2/dialogs.rs).
+    #[cfg(target_os = "windows")]
+    pub leave_page: &'static str,
 }
 
 include!(concat!(env!("OUT_DIR"), "/native_text.rs"));

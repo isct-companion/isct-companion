@@ -62,7 +62,7 @@ mod school_web;
 #[cfg(target_os = "macos")]
 mod school_webkit;
 #[cfg(windows)]
-mod school_windows;
+mod school_webview2;
 mod secrets;
 mod system_events;
 #[cfg(target_os = "macos")]
