@@ -45,8 +45,8 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     // Main-thread state.
     private val views = mutableStateMapOf<SchoolSite, Tab>()
     private val tabs = mutableMapOf<BrowserId, Tab>()
-    /** The site on screen, as Core last presented it: the one answer to
-     * whether a page may ask the person anything or hand over a file. */
+    /** The surface Core last put in front: the screen that holds its site's
+     * front page, and the only site whose pages hand over files. */
     var presented by mutableStateOf<SchoolWebSurface?>(null)
         private set
     /** The activity in front. Views outlive it, so each holds it through a
@@ -227,7 +227,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         tab.webView.webViewClient = tab.client
         tab.webView.webChromeClient = tab.chrome
         tab.webView.setDownloadListener(tab.downloads)
-        // Out of any parent until a screen showing its site attaches it.
     }
 
     private fun perform(command: BrowserCommand) {

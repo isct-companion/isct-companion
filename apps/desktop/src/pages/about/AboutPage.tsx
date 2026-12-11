@@ -260,7 +260,9 @@ export function About({
                 id="feedback"
                 label={t("about.feedback")}
                 icon={MessageSquareText}
-                onClick={() => void desktopBridge?.openFeedbackForm("general", i18n.language)}
+                onClick={() =>
+                  void desktopBridge?.openFeedbackForm("general", i18n.language)
+                }
               />
               <LinkChip
                 id="sponsor"

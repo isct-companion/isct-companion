@@ -395,7 +395,7 @@ fun WebTabScreen() {
     val web = LocalModel.current.web
     // This instance's surface: a new tab screen may start before the old one
     // is disposed.
-    val surface = remember { "web-tab-${java.util.UUID.randomUUID()}" }
+    val surface = remember { "web-tab-${UUID.randomUUID()}" }
     DisposableEffect(Unit) {
         web.tabSurface = surface
         web.showTab(web.tabSite)

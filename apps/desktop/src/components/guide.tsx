@@ -110,9 +110,8 @@ export function GuideTip({
   );
 }
 
-/** The data notice in one line, with the full text one click away. Closing
- * the sheet that shows it is the acknowledgement, as it always was. */
-/** The data notice in one line, its full text behind "View details". */
+/** The data notice in one line, its full text behind "View details". Closing
+ * the sheet that shows it is the acknowledgement. */
 export function DataNoticeLine() {
   const [details, setDetails] = useState(false);
   return (

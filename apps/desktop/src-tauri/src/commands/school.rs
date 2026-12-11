@@ -52,9 +52,6 @@ pub(crate) fn configure_school_web_policy(
 /// Shows `site`'s view for `surface`, the app page presenting it, entering
 /// as `entry` says (Core decides what that means for the view).
 #[tauri::command]
-// Tauri supplies the first two parameters and the remaining fields preserve
-// the established IPC command shape.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn open_school_site(
     webview: tauri::Webview,
     controller: tauri::State<'_, SchoolWebController>,

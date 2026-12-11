@@ -150,7 +150,6 @@ impl Session {
             })
         })
     }
-
     pub fn reload_school(&self, site: SchoolSite) -> Result<Arc<Operation>, SdkError> {
         self.blocking(move |i| {
             Ok(OperationResult::Flag {

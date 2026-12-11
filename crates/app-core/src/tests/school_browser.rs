@@ -56,7 +56,7 @@ struct FakeBrowser {
     covers: Mutex<Vec<(BrowserId, bool)>>,
     /// A host like the Windows interim: popups as separate windows.
     plain_host: AtomicBool,
-    /// Every site Core put on screen.
+    /// Every surface Core put in front, `None` for none.
     presented: Mutex<Vec<Option<SchoolWebSurface>>>,
 }
 
@@ -143,8 +143,8 @@ impl SchoolBrowser for FakeBrowser {
         Ok(())
     }
 
-    fn present(&self, site: Option<SchoolWebSurface>) -> Result<(), BrowserError> {
-        self.presented.lock().unwrap().push(site);
+    fn present(&self, front: Option<SchoolWebSurface>) -> Result<(), BrowserError> {
+        self.presented.lock().unwrap().push(front);
         Ok(())
     }
 

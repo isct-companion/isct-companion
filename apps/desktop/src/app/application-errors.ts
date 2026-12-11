@@ -1,9 +1,7 @@
-import { getDesktopBridge } from "../platform/desktop-bridge";
+import { desktopBridge } from "../platform/native";
 
 function report(message: string) {
-  void getDesktopBridge()
-    ?.recordApplicationError?.(message)
-    .catch(() => undefined);
+  void desktopBridge?.recordApplicationError?.(message).catch(() => undefined);
 }
 
 export function listenForApplicationErrors() {

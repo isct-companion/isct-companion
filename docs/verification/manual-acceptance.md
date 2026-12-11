@@ -9973,7 +9973,7 @@ Tech Portal and TSUBAME.
      button do nothing. An alert is the evidence.
 3. Leave ウェブ for another tab and pull to refresh Today so a
    background school refresh runs.
-   - *Why:* A view that is parked off screen raises no alert and gets Cancel;
+   - *Why:* A hidden view raises no alert and gets Cancel;
      background work must never put an alert over another screen.
 
 **Where to look**
@@ -10044,8 +10044,8 @@ the LMS, with a course whose material includes a PDF.
    - *Why:* A popup used to be a subview of its opener's web view, and WebKit
      answers a drag at the outermost web view under it, so the file
      went to the page underneath. Popups are siblings of their view
-     now, and must stay over it, at its size, after the view is parked
-     and taken back or resized.
+     now, and must stay over it, at its size, after the view is detached
+     and attached again or resized.
 
 **Where to look**
 
@@ -10678,7 +10678,7 @@ exercise the owner check. Keep working email access for resetting.
    school site or leave the web screen, then return. On each phone, also put the app in
    the background while it is checking the settings, then resume.
    Check the school's settings before starting another enrollment.
-   - *Why:* Native script execution is queued. A parked or background view,
+   - *Why:* Native script execution is queued. A hidden or background view,
      replaced main document or expired authorization must not mutate
      the school's authenticator settings through a delayed command.
 

@@ -118,9 +118,7 @@ pub(crate) fn run_install(_resources: &Path) -> Result<Install, String> {
             let _ = done.send(());
         });
         unsafe { service.unregisterWithCompletionHandler(&callback) };
-        if completion.recv_timeout(Duration::from_secs(5)).is_err()
-            || registered(&service)
-        {
+        if completion.recv_timeout(Duration::from_secs(5)).is_err() || registered(&service) {
             return Ok(Install::Stuck);
         }
     }

@@ -6,6 +6,8 @@ import UIKit
 import WebKit
 
 /// Native storage and UI transport for Core's resident views and popup trees.
+/// Port methods arrive on Core workers and only enqueue main-thread work.
+///
 /// - Navigation: `decidePolicyFor` reports URL, frame and navigation
 ///   type (`.formResubmitted` with whether it travels through history) and
 ///   applies Allow / External / Deny / SkipEntry.
@@ -44,10 +46,11 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
     /// Disposed views and popups whose files are still being written; each
     /// leaves once its last transfer ends.
     @MainActor private var finishing: Set<SchoolPage> = []
-    /// The site on screen, as Core decided (`present`): the one answer to
-    /// whether a page may raise a dialog or save a file.
+    /// The surface Core put in front (`present`): the screen that holds its
+    /// site's view, and the only site whose pages save files.
     @MainActor private(set) var presented: SchoolWebSurface?
-    /// A view was created, so the screen holding its site attaches it.
+    /// Core presented a surface or a view was created, so screens re-check
+    /// what they hold.
     @MainActor var onPresentationChanged: (() -> Void)?
     @MainActor var onOpenExternal: ((URL) -> Void)?
     @MainActor var onDownload: ((URL) -> Void)?

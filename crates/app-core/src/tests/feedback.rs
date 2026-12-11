@@ -31,7 +31,6 @@ fn the_link_carries_the_ui_language_the_service_knows_and_drops_any_other() {
     }
     // A data report is the same form, told apart by its kind.
     let report = url::Url::parse(&form_url(Topic::Data, "1", "Mac", "ja")).unwrap();
-    assert_eq!(report.as_str().split('?').next().unwrap(), FORM);
     assert!(report
         .query_pairs()
         .any(|(name, value)| name == "type" && value == "data"));

@@ -7,7 +7,7 @@
 // openconnect comes from a Homebrew keg (`--openconnect <keg>`, default
 // `brew --prefix openconnect`). Its libraries are found the way Homebrew
 // would, copied next to it, and every reference is rewritten to
-// @loader_path, so nothing under /opt/homebrew is needed at run time. Each
+// @loader_path, so nothing under Homebrew's prefix is needed at run time. Each
 // formula's license files and SPDX license go along for the notices
 // (`third-party-notices.mjs`).
 //

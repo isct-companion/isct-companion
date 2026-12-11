@@ -807,7 +807,9 @@ it("forwards a caught render error with its page and both stacks to native diagn
     </PageErrorBoundary>,
   );
   const message = core.commands("application_error")[0]?.args.message;
-  expect(message).toContain("home");
+  // The prefix docs/agent-access.md tells agents to look for; a bare "home"
+  // would also match a CI runner's /home/ paths in the stack.
+  expect(message).toMatch(/^\[home\] page crashed/);
   expect(message).toContain("missing course");
   expect(message).toContain("readTodayValue"); // JavaScript frame
   expect(message).toContain("TodayPage"); // React ancestor outside that call stack

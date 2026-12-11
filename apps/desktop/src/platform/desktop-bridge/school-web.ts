@@ -259,7 +259,8 @@ export function schoolWebCommands(
     },
     setSchoolWebBounds: (bounds) =>
       booleanCommand("set_school_web_bounds", { bounds }),
-    leaveSchoolWeb: (surface) => booleanCommand("leave_school_web", { surface }),
+    leaveSchoolWeb: (surface) =>
+      booleanCommand("leave_school_web", { surface }),
     hideSchoolWeb: () => booleanCommand("hide_school_web"),
     schoolOtpIntent: (id, intent) =>
       booleanCommand("school_otp_intent", { id, intent }),

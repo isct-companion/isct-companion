@@ -23,7 +23,8 @@ final class WebRouter {
     private(set) var tabSite: SchoolSite = WebRouter.firstSite
     @ObservationIgnored var tabSurface = "web-tab-" + UUID().uuidString
     private(set) var error: String?
-    /// Bumped when a view appears for a site so containers re-attach it.
+    /// Bumped when Core presents a surface or a view appears, so containers
+    /// re-check what they hold.
     private(set) var attachRevision = 0
     private(set) var downloads: [URL] = []
     /// The page the person sees of each site: the higher `revision` of Core's
