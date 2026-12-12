@@ -384,6 +384,19 @@ impl Things {
                 .or_else(|| defaults["settings"].pointer(pointer).cloned())
                 .unwrap_or_default();
             let (name, detail, field, shown) = preference(key, &value);
+            // Code is compared as the code it is, not as it was laid out.
+            let value = match key.strip_prefix("preference.siteStyle.") {
+                Some(style) => {
+                    let language = crate::code::Language::of_part(
+                        style.rsplit_once('.').map_or("", |(_, part)| part),
+                    );
+                    let code = |part: &str| {
+                        crate::code::normal(language, value[part].as_str().unwrap_or_default())
+                    };
+                    json!({"text": code("text"), "base": code("base")})
+                }
+                None => value,
+            };
             self.0.insert(
                 (RestoreKind::Settings, (*key).into()),
                 Thing {

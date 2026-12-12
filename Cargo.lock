@@ -111,6 +111,7 @@ dependencies = [
  "capture-gate",
  "chrono",
  "cookie_store",
+ "cssparser 0.38.0",
  "data-encoding",
  "ego-tree",
  "encoding_rs",

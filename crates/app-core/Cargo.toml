@@ -59,6 +59,8 @@ unicode-normalization = "0.1"
 strsim = "0.11"
 merge3 = { version = "0.2", default-features = false }
 scraper = "0.29"
+# Already built for `scraper`: what a site style's CSS is (`code`).
+cssparser = "0.38"
 ego-tree = "0.11"
 ring = "0.17"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
