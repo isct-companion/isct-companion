@@ -22,7 +22,7 @@
   width: auto; padding: var(--space-4) var(--space-5) var(--space-4) var(--space-6); border: 0; border-radius: var(--radius-control); background: none;
   color: var(--ink); text-align: left; cursor: default; position: relative;
 }
-.lectureRow::before { content: ""; position: absolute; left: 3px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--course, var(--muted)); opacity: .55; }
+.lectureRow::before { content: ""; position: absolute; left: 3px; top: 10px; bottom: 10px; width: 3px; border-radius: 999px; background: var(--course, var(--muted)); opacity: .55; }
 .lectureRow:hover { background: var(--surface-2); }
 .lectureRow.selected { background: var(--surface-3); }
 .lectureRow.selected::before, .lectureRow.now::before { opacity: 1; }
@@ -55,7 +55,7 @@
   top: calc(var(--titlebar) + var(--space-3)); bottom: var(--space-3); left: var(--space-3);
   width: min(280px, calc(100% - 2 * var(--space-3))); padding-block: var(--space-2) var(--space-5);
   border: 1px solid var(--line); border-radius: var(--radius-panel);
-  background: var(--surface); box-shadow: 0 12px 40px #0003;
+  background: var(--surface); box-shadow: var(--shadow);
   visibility: hidden; pointer-events: none;
 }
 .lectureDesk[data-sidebar-floating="true"] .lectureList { visibility: visible; pointer-events: auto; }

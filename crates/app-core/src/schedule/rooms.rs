@@ -1,8 +1,21 @@
-//! Whether an exam meets somewhere other than its course's classes. The
+//! The rooms a school room string names: the short form a block shows, and
+//! whether an exam meets somewhere other than its course's classes. The
 //! school writes one room string per meeting and per exam row, sometimes
 //! several rooms in one (`S8-108,109`, `W8E-307、W8E-308`), and the two
 //! sources spell the same room with different widths and hyphens.
 use unicode_normalization::UnicodeNormalization;
+
+/// Between two rooms of one string, in any width the school writes.
+const SEPARATORS: [char; 10] = [',', '，', '、', '､', '/', '／', ';', '；', '・', '･'];
+
+/// The first room of a string, as the school spells it. A block is too narrow
+/// for several; the course page lists them all.
+pub(super) fn first_room(raw: &str) -> &str {
+    raw.split(SEPARATORS)
+        .map(str::trim)
+        .find(|room| !room.is_empty())
+        .unwrap_or_default()
+}
 
 /// The rooms one string names, each in one spelling: NFKC, no whitespace,
 /// upper case, one kind of hyphen. A bare `109` after `S8-108` is `S8-109`.
@@ -16,7 +29,7 @@ fn rooms(raw: &str) -> Vec<String> {
         })
         .collect();
     let mut out: Vec<String> = Vec::new();
-    for room in normalized.split([',', '、', '/', ';', '・']) {
+    for room in normalized.split(SEPARATORS) {
         if room.is_empty() {
             continue;
         }

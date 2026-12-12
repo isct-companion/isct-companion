@@ -8,7 +8,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../../i18n";
-import { safeContent, safeUrl } from "./content";
+import { contentCards, safeUrl } from "./content";
 import { LmsIcon } from "./LmsIcon";
 import { onSignedIn, thumbnailUrl } from "./thumbnails";
 
@@ -108,7 +108,7 @@ export const RichContent = memo(function RichContent({
   openLink: (url: string, title: string, anchor?: Element) => void;
   folders?: LinkedFolders;
 }) {
-  const content = useMemo(() => safeContent(html), [html]);
+  const content = useMemo(() => contentCards(html), [html]);
   const renderedHtml = useMemo(() => ({ __html: content }), [content]);
   const element = useRef<HTMLDivElement>(null);
   const foldersNow = useRef(folders);

@@ -21,8 +21,8 @@ struct NewEventSheet: View {
     @State private var title = ""
     @State private var room = ""
     @State private var days: Set<UInt8> = []
-    @State private var start = Date()
-    @State private var end = Date()
+    @State private var start = AppClock.now
+    @State private var end = AppClock.now
     @State private var ready = false
     @State private var busy = false
     /// Core's answer for the form as it is (`EventCheck`); none yet until

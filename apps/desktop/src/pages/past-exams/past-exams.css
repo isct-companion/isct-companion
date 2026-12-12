@@ -57,7 +57,7 @@
   min-width: 0;
   display: grid;
   gap: var(--space-1);
-  padding: 7px var(--space-5);
+  padding: var(--space-3) var(--space-5);
   border: 0;
   border-radius: inherit;
   background: transparent;
@@ -206,7 +206,7 @@ section + section > .examListHeading {
   align-items: center;
   gap: var(--space-3);
   max-width: 100%;
-  padding: 3px var(--space-2) 3px var(--space-5);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5);
   border: 1px solid var(--line);
   border-radius: 999px;
   font-size: calc(var(--type-note-size) * var(--text));
@@ -362,7 +362,7 @@ ol.examUploadFiles {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 3px 11px;
+  padding: var(--space-1) var(--space-6);
   border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   border-radius: 999px;
   background: var(--accent-soft);
@@ -451,8 +451,8 @@ ol.examUploadFiles {
 .examSiteLink {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-5);
   border-radius: var(--radius-control);
   color: var(--accent);
   font-size: calc(var(--type-note-size) * var(--text));
@@ -482,7 +482,7 @@ ol.examUploadFiles {
   align-content: start;
   gap: var(--space-5);
   max-width: 640px;
-  padding: var(--space-10) 28px;
+  padding: var(--space-10) var(--space-11);
 }
 .examRequest > header {
   display: grid;

@@ -15,7 +15,13 @@ import java.time.Instant
 import kotlinx.coroutines.delay
 
 private val clockOffset = clockOffsetMs()
+
+/** The app's one wall clock, Core's (`app_core::clock`), as iOS's `AppClock.now`. */
 internal fun screenNow(): Instant = Instant.now().plusMillis(clockOffset)
+
+/** The system clock's reading when Core's clock reaches [at], for system
+ * schedulers such as AlarmManager. */
+internal fun systemTime(at: Instant): Instant = at.minusMillis(clockOffset)
 
 internal suspend fun waitUntil(at: Instant) {
     val remaining = Duration.between(screenNow(), at)

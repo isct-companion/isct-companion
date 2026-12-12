@@ -50,7 +50,7 @@ internal fun ThemeCard() {
     Card(Modifier.padding(top = Theme.space8)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.space6),
         ) {
             IconHeading(t("settings.main.theme"), Icons.Rounded.Palette, Theme.colors.accent, Modifier.weight(1f))
             Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
@@ -90,15 +90,9 @@ internal fun LanguageCard() {
     Card(Modifier.padding(top = Theme.space8)) {
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
             IconHeading(t("common.language"), Icons.Rounded.Translate, Theme.colors.accent)
-            Choices(
-                listOf("en" to "English", "ja" to "日本語", "zh" to "中文"),
-                preferences?.locale ?: "en",
-            ) { set(Preference.Locale(it)) }
+            AppLanguageChoices { set(it) }
             IconHeading(t("common.courseAndSyllabusLanguage"), Icons.AutoMirrored.Rounded.MenuBook, Theme.colors.accent, Modifier.padding(top = Theme.space3))
-            Choices(
-                listOf("auto" to t("common.automatic"), "en" to "English", "ja" to "日本語"),
-                preferences?.contentLanguage ?: "auto",
-            ) { set(Preference.ContentLanguage(it)) }
+            CourseLanguageChoices { set(it) }
             Text(
                 t("settings.main.courseNamesRoomsAndSyllabus"),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,

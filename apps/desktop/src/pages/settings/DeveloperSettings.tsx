@@ -6,6 +6,7 @@ import { DEFAULT_TEACHING_PERIODS } from "../../generated/persistence";
 import type { AcademicProfile, Workspace } from "../../lib/model";
 import { scheduleQuery } from "../../platform/core-query";
 import { tokyoDate } from "../../lib/civil-date";
+import { wallNow } from "../../platform/use-clock";
 import {
   Row,
   SettingsGroup,
@@ -158,7 +159,7 @@ function ProfileEditor({
   const nextYear = (years: number[]) =>
     years.length
       ? Math.max(...years) + 1
-      : Number(tokyoDate(new Date()).slice(0, 4));
+      : Number(tokyoDate(new Date(wallNow())).slice(0, 4));
   return (
     <div className="profileForm">
       <p className="settingsNote">

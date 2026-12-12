@@ -90,6 +90,7 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
         for room in ["M-B107", "S-B101"] {
             assert!(shared.room.contains(room), "{}", shared.room);
         }
+        assert_eq!(shared.short_room, "M-B107 / S-B101");
         // Without a published schedule the shared block stays weekly.
         assert!(!alternation(shared).scheduled && alternation(shared).turn.is_none());
         let pair = alternation(shared).pair.as_ref().unwrap();

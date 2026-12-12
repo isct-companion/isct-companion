@@ -90,7 +90,7 @@ hr {
 }
 code {
   padding: 0.1em 0.35em;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   background: var(--md-surface);
   font:
     0.9em / 1.5 ui-monospace,
@@ -101,7 +101,7 @@ code {
 }
 pre {
   padding: var(--space-6) var(--space-7);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--md-surface);
   overflow-x: auto;
 }

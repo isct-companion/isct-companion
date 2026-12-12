@@ -36,7 +36,6 @@ fun WelcomeSheet(onClosed: () -> Unit, openSync: () -> Unit, connect: () -> Unit
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val preferences = model.preferences
     fun set(change: Preference) = scope.launch { model.setPreference(change) }
     fun close(then: () -> Unit = {}) {
         scope.launch { state.hide() }.invokeOnCompletion {
@@ -59,15 +58,9 @@ fun WelcomeSheet(onClosed: () -> Unit, openSync: () -> Unit, connect: () -> Unit
             }
             Text(t("common.welcomeIntro"), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
             SectionLabel(t("common.appLanguage"))
-            Choices(
-                listOf("en" to "English", "ja" to "日本語", "zh" to "中文"),
-                preferences?.locale ?: "en",
-            ) { set(Preference.Locale(it)) }
+            AppLanguageChoices { set(it) }
             SectionLabel(t("common.courseAndSyllabusLanguage"))
-            Choices(
-                listOf("auto" to t("common.automatic"), "en" to "English", "ja" to "日本語"),
-                preferences?.contentLanguage ?: "auto",
-            ) { set(Preference.ContentLanguage(it)) }
+            CourseLanguageChoices { set(it) }
             if (model.needsAccount) {
                 Card(Modifier.padding(top = Theme.space4)) {
                     NavRow(t("syncPrompt.used"), t("syncPrompt.bringOver")) { close(openSync) }

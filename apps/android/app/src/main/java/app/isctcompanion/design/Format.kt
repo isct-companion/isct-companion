@@ -3,6 +3,7 @@ package app.isctcompanion.design
 import app.isctcompanion.core.CountdownUnit
 import app.isctcompanion.core.DeadlineState
 import app.isctcompanion.core.TaskDeadlineView
+import app.isctcompanion.shared.screenNow
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -49,7 +50,7 @@ object Format {
 
     fun tokyo(instant: Instant): ZonedDateTime = instant.atZone(Tokyo)
 
-    fun today(now: Instant = Instant.now()): LocalDate = tokyo(now).toLocalDate()
+    fun today(now: Instant = screenNow()): LocalDate = tokyo(now).toLocalDate()
 
     /** A complete Tokyo date followed by the localized weekday. */
     fun dayTitle(civil: String): String = civilDate(civil)?.let(::dayTitle).orEmpty()
@@ -66,7 +67,7 @@ object Format {
     }
 
     /** `今日 23:59`, `Tomorrow 23:59`, `2026/10/18 (Sun) 23:59` */
-    fun due(raw: String?, now: Instant = Instant.now()): String {
+    fun due(raw: String?, now: Instant = screenNow()): String {
         val due = date(raw) ?: return t("common.noDeadline")
         val day = tokyo(due).toLocalDate()
         val today = today(now)

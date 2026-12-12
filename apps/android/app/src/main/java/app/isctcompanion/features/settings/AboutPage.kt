@@ -56,6 +56,7 @@ import app.isctcompanion.core.exportApplicationLogs
 import app.isctcompanion.core.feedbackFormUrl
 import app.isctcompanion.core.projectLinkUrl
 import app.isctcompanion.design.Card
+import app.isctcompanion.design.Format
 import app.isctcompanion.design.Guide
 import app.isctcompanion.design.Localizer
 import app.isctcompanion.design.RowDivider
@@ -63,7 +64,6 @@ import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import java.io.IOException
-import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -262,7 +262,7 @@ private fun LogsRow() {
                 leadingIcon = { Icon(Icons.Rounded.Download, null) },
                 onClick = {
                     menu = false
-                    save.launch("IsctCompanion-logs-${LocalDate.now()}.txt")
+                    save.launch("IsctCompanion-logs-${Format.civil(Format.today())}.txt")
                 },
             )
             DropdownMenuItem(

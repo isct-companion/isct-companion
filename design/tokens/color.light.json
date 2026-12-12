@@ -18,7 +18,18 @@
     "warn": { "$value": "#8a5a0b" },
     "warn-soft": { "$value": "#fff3d6" },
     "ok": { "$value": "#24733f" },
-    "ok-soft": { "$value": "#e1f3e7" }
+    "ok-soft": { "$value": "#e1f3e7" },
+    "paper": { "$value": "#ffffff", "$description": "Behind school pictures, PDF pages and QR codes: paper stays white in both themes" },
+    "file": {
+      "$description": "Tint of a file's icon tile by document type, as course colours identify the course; the same in both themes",
+      "pdf": { "$value": "#d4483b", "$description": "PDF" },
+      "image": { "$value": "#2f9e6e", "$description": "Pictures" },
+      "media": { "$value": "#8b5cf6", "$description": "Video and audio" },
+      "doc": { "$value": "#3b6fd8", "$description": "Word-processor documents and LMS pages" },
+      "slides": { "$value": "#e0782f", "$description": "Slides" },
+      "sheet": { "$value": "#1f8a4c", "$description": "Spreadsheets" },
+      "text": { "$value": "#5b6b82", "$description": "Text, code, archives and other files" }
+    }
   },
   "hero": {
     "$type": "number",

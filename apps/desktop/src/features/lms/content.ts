@@ -1,135 +1,30 @@
 import { extension, fileFamily, previewKind } from "../../lib/file-types";
 import { t } from "../../i18n";
-/** Render a bounded, inert subset of teacher HTML. No scripts, forms or styles. */
-export function safeContent(html: string): string {
-  const source = new DOMParser().parseFromString(
-    html.slice(0, 100000),
-    "text/html",
-  );
-  source
-    .querySelectorAll(
-      "script,style,iframe,object,embed,form,input,button,textarea,select,svg",
-    )
-    .forEach((n) => n.remove());
-  // Cached imports can still contain Moodle's own expand/collapse controls.
-  for (const link of [...source.getElementsByTagName("a")]) {
-    const href = safeUrl(link.getAttribute("href"));
-    if (!href) continue;
-    const url = new URL(href);
-    if (
-      url.hostname === "lms.s.isct.ac.jp" &&
-      url.pathname.endsWith("/course/view.php") &&
-      (href.endsWith("#") || /^#coursecontentcollapse\d+$/.test(url.hash))
-    )
-      link.remove();
+
+/**
+ * Teacher HTML as the desktop lays it out: links to pictures and files become
+ * cards, and a list of only files a card grid. Core has already made the HTML
+ * safe (`schedule::lms_html`); this adds markup and removes nothing for
+ * safety. Links are checked again when one is opened.
+ */
+export function contentCards(html: string): string {
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  for (const link of body.querySelectorAll<HTMLElement>("a[href]")) {
+    const url = safeUrl(link.getAttribute("href"));
+    if (!url) continue;
+    if (previewKind(url) === "image") {
+      const placeholder = document.createElement("span");
+      placeholder.dataset.imageSrc = url;
+      placeholder.dataset.imageAlt = link.textContent || t("lms.image");
+      link.classList.add("lmsImageCard", "lmsAttachmentCard");
+      link.replaceChildren(placeholder, caption(placeholder.dataset.imageAlt));
+    } else if (new URL(url).pathname.includes("/pluginfile.php/")) {
+      link.className = "lmsAttachmentCard";
+      fileCard(link, url);
+    }
   }
-  const out = document.createElement("div");
-  const tags = new Set([
-    "ARTICLE",
-    "TIME",
-    "P",
-    "DIV",
-    "SPAN",
-    "BR",
-    "B",
-    "STRONG",
-    "I",
-    "EM",
-    "U",
-    "S",
-    "UL",
-    "OL",
-    "LI",
-    "TABLE",
-    "THEAD",
-    "TBODY",
-    "TR",
-    "TH",
-    "TD",
-    "PRE",
-    "CODE",
-    "BLOCKQUOTE",
-    "H2",
-    "H3",
-    "H4",
-    "H5",
-    "HR",
-    "A",
-  ]);
-  const copy = (node: Node, parent: HTMLElement) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      parent.append(document.createTextNode(node.textContent ?? ""));
-      return;
-    }
-    if (!(node instanceof Element)) return;
-    if (node.tagName === "IMG") {
-      const url = safeUrl(node.getAttribute("src"));
-      if (url && !new URL(url).pathname.includes("/theme/image.php/")) {
-        const link = document.createElement("a");
-        link.href = url;
-        link.className = "lmsAttachmentCard";
-        link.textContent = node.getAttribute("alt") || t("lms.image");
-        const placeholder = document.createElement("span");
-        placeholder.dataset.imageSrc = url;
-        placeholder.dataset.imageAlt = link.textContent;
-        if (parent.tagName === "A") {
-          parent.classList.add("lmsImageCard");
-          parent.append(placeholder, caption(link.textContent));
-        } else {
-          link.classList.add("lmsImageCard");
-          link.replaceChildren(placeholder, caption(link.textContent));
-          parent.append(link);
-        }
-      }
-      return;
-    }
-    const el = tags.has(node.tagName)
-      ? document.createElement(node.tagName.toLowerCase())
-      : parent;
-    if (el !== parent) {
-      if (node.tagName === "A") {
-        const url = safeUrl(node.getAttribute("href"));
-        if (url) {
-          el.setAttribute("href", url);
-          if (new URL(url).pathname.includes("/pluginfile.php/"))
-            el.className = "lmsAttachmentCard";
-        }
-      }
-      for (const attr of ["colspan", "rowspan"]) {
-        const value = node.getAttribute(attr);
-        if (/^\d{1,2}$/.test(value ?? "")) el.setAttribute(attr, value!);
-      }
-      // Core marks where the course is in a lesson schedule table.
-      if (node.tagName === "TR")
-        for (const mark of node.classList)
-          if (/^lmsRow(?:Past|Now|Off)$/.test(mark)) el.classList.add(mark);
-      parent.append(el);
-    }
-    node.childNodes.forEach((child) => copy(child, el));
-    if (node.tagName === "A" && el !== parent) {
-      const url = el.getAttribute("href");
-      if (
-        url &&
-        previewKind(url) === "image" &&
-        !el.querySelector("[data-image-src]")
-      ) {
-        const placeholder = document.createElement("span");
-        placeholder.dataset.imageSrc = url;
-        placeholder.dataset.imageAlt = el.textContent || t("lms.image");
-        el.classList.add("lmsImageCard", "lmsAttachmentCard");
-        el.replaceChildren(placeholder, caption(placeholder.dataset.imageAlt));
-      } else if (
-        url &&
-        el.classList.contains("lmsAttachmentCard") &&
-        !el.classList.contains("lmsImageCard")
-      ) {
-        fileCard(el, url);
-      }
-    }
-  };
-  source.body.childNodes.forEach((node) => copy(node, out));
-  fileLists(out);
-  return out.innerHTML;
+  fileLists(body);
+  return body.innerHTML;
 }
 
 function caption(text: string) {

@@ -6,7 +6,7 @@ import { useLayoutEffect, useState } from "react";
 import { ExternalCue } from "./ExternalLink";
 import i18n, { t, type MessageKey } from "../i18n";
 import type { Workspace } from "../lib/model";
-import { Choice } from "./forms";
+import { AppLanguageChoice, ContentLanguageChoice } from "./language-choices";
 import "./guide.css";
 
 /**
@@ -233,13 +233,8 @@ export function WelcomeSheet({
           <Text fw={600} size="sm">
             {t("common.appLanguage")}
           </Text>
-          <Choice
+          <AppLanguageChoice
             value={settings.locale}
-            options={[
-              { value: "en", label: "English" },
-              { value: "ja", label: "日本語" },
-              { value: "zh", label: "中文" },
-            ]}
             onChange={(locale) => set("locale", locale)}
           />
         </div>
@@ -252,13 +247,8 @@ export function WelcomeSheet({
               {t("guide.canDifferFromTheApp")}
             </Text>
           </div>
-          <Choice
-            value={settings.contentLanguage ?? "auto"}
-            options={[
-              { value: "auto", label: t("common.automatic") },
-              { value: "en", label: "English" },
-              { value: "ja", label: "日本語" },
-            ]}
+          <ContentLanguageChoice
+            value={settings.contentLanguage}
             onChange={(language) => set("contentLanguage", language)}
           />
         </div>
