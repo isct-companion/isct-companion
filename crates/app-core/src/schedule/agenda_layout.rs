@@ -4,6 +4,7 @@ use chrono::{NaiveTime, Timelike};
 
 use super::alternation;
 use super::occurrence::{mark_conflicts, overlap};
+use super::rooms::first_room;
 use super::{GridSlot, Occurrence, OccurrenceKind, ScheduleError, SessionMark, TeachingPeriod};
 
 pub(super) fn finalize_agenda(
@@ -48,10 +49,33 @@ pub(super) fn finalize_agenda(
             .then(a.key.cmp(&b.key))
     });
     place_on_grid(&mut blocks, periods);
+    name_short_rooms(&mut blocks);
     for block in &mut blocks {
         block.mark = session_mark(block);
     }
     Ok(blocks)
+}
+
+/// Fills `short_room` once paired blocks are joined and every room is final.
+pub(super) fn name_short_rooms(blocks: &mut [Occurrence]) {
+    for block in blocks {
+        block.short_room = short_room(block);
+    }
+}
+
+fn short_room(block: &Occurrence) -> String {
+    // A personal event has no course slot, only its own room.
+    let mut rooms: Vec<&str> = if block.course_id.is_some() {
+        block
+            .course_slots()
+            .map(|slot| first_room(slot.room))
+            .collect()
+    } else {
+        vec![first_room(&block.room)]
+    };
+    rooms.retain(|room| !room.is_empty());
+    rooms.dedup();
+    rooms.join(" / ")
 }
 
 fn session_mark(block: &Occurrence) -> Option<SessionMark> {

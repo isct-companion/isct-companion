@@ -18,7 +18,17 @@
     "warn": { "$value": "#e0ad4a" },
     "warn-soft": { "$value": "#3a2f16" },
     "ok": { "$value": "#6fc48b" },
-    "ok-soft": { "$value": "#1e3526" }
+    "ok-soft": { "$value": "#1e3526" },
+    "paper": { "$value": "#ffffff" },
+    "file": {
+      "pdf": { "$value": "#d4483b" },
+      "image": { "$value": "#2f9e6e" },
+      "media": { "$value": "#8b5cf6" },
+      "doc": { "$value": "#3b6fd8" },
+      "slides": { "$value": "#e0782f" },
+      "sheet": { "$value": "#1f8a4c" },
+      "text": { "$value": "#5b6b82" }
+    }
   },
   "hero": {
     "$type": "number",

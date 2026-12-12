@@ -2,6 +2,7 @@ use super::{
     course_occurrence, mark_conflicts, meeting_clock, occurs_on_weekday, overlap,
     personal_occurrence, scheduled_courses, Occurrence, OccurrenceKind,
 };
+use crate::schedule::agenda_layout::name_short_rooms;
 use crate::schedule::{
     add_days, alternation, array, teaching_periods, text, visible, ScheduleError, Term,
     TimetableAxis,
@@ -154,6 +155,7 @@ pub(crate) fn planning_week(workspace: &Value, term: &str) -> Result<PlanningWee
                 .cmp(&right.start_time)
                 .then(left.key.cmp(&right.key))
         });
+        name_short_rooms(&mut blocks);
         days.push(PlanningDay { day, blocks });
     }
     let carry_over = if events.is_empty() {

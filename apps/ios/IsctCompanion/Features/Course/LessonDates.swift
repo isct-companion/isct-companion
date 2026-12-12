@@ -116,7 +116,7 @@ struct LessonDatesSheet: View {
     @State private var undo: ClassDayDraft?
     @State private var redo: ClassDayDraft?
     @State private var view: ClassDaysView?
-    @State private var adding = Date()
+    @State private var adding = AppClock.now
     /// Select mode and the days picked in it.
     @State private var selecting = false
     @State private var picked: Set<String> = []
