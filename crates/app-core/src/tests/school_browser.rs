@@ -56,6 +56,8 @@ struct FakeBrowser {
     covers: Mutex<Vec<(BrowserId, bool)>>,
     /// Every surface Core put in front, `None` for none.
     presented: Mutex<Vec<Option<SchoolWebSurface>>>,
+    /// Every set of document-start scripts Core sent (`set_look`).
+    looks: Mutex<Vec<Vec<String>>>,
 }
 
 impl FakeBrowser {
@@ -132,6 +134,11 @@ impl SchoolBrowser for FakeBrowser {
 
     fn cover(&self, browser: BrowserId, covered: bool) -> Result<(), BrowserError> {
         self.covers.lock().unwrap().push((browser, covered));
+        Ok(())
+    }
+
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), BrowserError> {
+        self.looks.lock().unwrap().push(scripts);
         Ok(())
     }
 
@@ -742,8 +749,9 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
         external
     );
 
-    // Back on a school page, the person's CSS arrives with the page marked
-    // by its site, which is how one CSS kind scopes rules per site.
+    // Back on a school page. The person's CSS went to the views to put in
+    // from the start of each document, with the page marked by its site,
+    // which is how one CSS kind scopes rules per site.
     listener.page_loaded(PageLoaded {
         page: PageId {
             browser: id,
@@ -752,25 +760,18 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
         cause: None,
         url: Url::parse(official).unwrap(),
     });
-    let styled = || {
-        browser.commands.lock().unwrap().iter().any(|command| {
-            matches!(
-                &command.command,
-                BrowserAction::Eval(script)
-                    if script.contains(r#"isctSite="science-lms""#)
-                        // In the place of the app's sheet, not over it.
-                        && script.contains("body{color:red}")
-                        && !script.contains("--isct-brand")
-            )
-        })
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while !styled() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the customization arrives with its site marker");
+    {
+        let looks = browser.looks.lock().unwrap();
+        let sheets = &looks.last().expect("the looks went to the views")[0];
+        assert!(sheets.contains("dataset.isctSite=site"));
+        assert!(sheets.contains(r#"{"science-lms":["#));
+        // In the place of the app's sheet, not over it.
+        assert!(sheets.contains("body{color:red}") && !sheets.contains("--isct-brand"));
+    }
+    // Nothing comes after the page has loaded: that was the unstyled moment.
+    assert!(!browser.commands.lock().unwrap().iter().any(|command| {
+        matches!(&command.command, BrowserAction::Eval(script) if script.contains("isctSite"))
+    }));
 
     // The view moved on to another site's page: that site's styles and
     // switch count there, not the view's own.
@@ -1493,14 +1494,9 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
         url: Url::parse(picker).unwrap(),
     });
     url_shown(&events, picker).await;
-    // It takes the site's styles as the view does.
-    let styled = |id| {
-        browser.commands.lock().unwrap().iter().any(|command| {
-            command.browser == id
-                && matches!(&command.command, BrowserAction::Eval(script) if script.contains(r#"isctSite="kyomu""#))
-        })
-    };
-    assert!(styled(popup));
+    // It takes the site's styles as the view does: the shells run the
+    // looks in every view and popup.
+    assert!(browser.looks.lock().unwrap().last().unwrap()[0].contains(r#"{"kyomu":["#));
     // A late report of an older page, and the opener's own postback behind
     // the popup, leave the address on the popup.
     for (sequence, path) in [(1, "stale.aspx"), (3, "postback.aspx")] {
@@ -1532,11 +1528,16 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
     // Turning the styles off reloads the page in front; setting the same
     // again does not.
     let reloads = || navigations(&browser).len();
+    let looks = || browser.looks.lock().unwrap().clone();
     let before = reloads();
+    let sent = looks().len();
     engine.set_customization(site, styles(true)).unwrap();
     assert_eq!(reloads(), before);
+    assert_eq!(looks().len(), sent);
     engine.set_customization(site, styles(false)).unwrap();
     assert_eq!(reloads(), before + 1);
+    // The pages from now on take no look, before the reload shows one.
+    assert_eq!(looks().last(), Some(&Vec::new()));
     assert!(browser.commands.lock().unwrap().iter().any(|command| {
         command.browser == nested && matches!(command.command, BrowserAction::Navigate(_))
     }));

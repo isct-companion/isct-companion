@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 // The app's looks reach the pages they were written for and no other: never
 // a sign-in page, where the person types a password, and never another
@@ -50,4 +51,48 @@ fn a_built_in_look_reaches_only_the_pages_it_was_written_for() {
     ] {
         assert!(site_of_page(&Url::parse(raw).unwrap()).is_none(), "{raw}");
     }
+}
+
+// The looks reach a page from the start of its document. Only the sites
+// switched on are in them; a person's broken script is a script of its own,
+// so the sheets still apply; and the same switches give the same scripts, so
+// Core sends again (and reloads) only on a change.
+#[test]
+fn the_document_scripts_carry_only_the_sites_switched_on() {
+    let mut own = HashMap::new();
+    assert!(document_scripts(&own).is_empty());
+    own.insert(
+        SchoolSite::Syllabus,
+        SchoolPageCustomization {
+            styles: Some(false),
+            ..Default::default()
+        },
+    );
+    own.insert(
+        SchoolSite::Kyomu,
+        SchoolPageCustomization {
+            styles: Some(true),
+            css: "body{color:red}".into(),
+            javascript: "if (".into(),
+        },
+    );
+    own.insert(
+        SchoolSite::ScienceLms,
+        SchoolPageCustomization {
+            styles: Some(true),
+            ..Default::default()
+        },
+    );
+    let scripts = document_scripts(&own);
+    let [sheets, lms, kyomu] = scripts.as_slice() else {
+        panic!("one script of sheets and one per site switched on");
+    };
+    assert!(sheets.contains(r#""kyomu":["#) && sheets.contains(r#""science-lms":["#));
+    assert!(!sheets.contains(r#""syllabus":["#));
+    // The person's sheet stands in the place of the app's.
+    assert!(sheets.contains("body{color:red}") && !sheets.contains(&json(KYOMU.css)));
+    assert!(sheets.contains(&json(LMS.css)) && !sheets.contains("if ("));
+    assert!(lms.contains(r#"!=="science-lms")return"#) && lms.contains(LMS.js));
+    assert!(kyomu.contains(r#"!=="kyomu")return"#) && kyomu.contains("if ("));
+    assert_eq!(document_scripts(&own), scripts);
 }

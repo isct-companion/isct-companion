@@ -42,6 +42,10 @@
 //!   views and are saved through the shell in popups. Private API: if WebKit renames a
 //!   selector its feature goes back to doing nothing; nothing crashes.
 //!
+//! - Looks: the sites' looks (`set_look`) are user scripts at document start
+//!   in each main view's content controller, which WebKit gives the view's
+//!   popups too, so they run before the page's own scripts and first paint.
+//!
 //! WebKit caches which delegate methods exist when a delegate is set, so each
 //! shim also answers `respondsToSelector:` for wry's methods and forwards them.
 
@@ -84,8 +88,8 @@ use objc2_foundation::{
 use objc2_web_kit::{
     WKBackForwardListItem, WKDownload, WKDownloadDelegate, WKFrameInfo, WKNavigation,
     WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKUIDelegate, WKWebView,
-    WKWebViewConfiguration, WKWindowFeatures,
+    WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKUIDelegate,
+    WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -1181,6 +1185,54 @@ thread_local! {
     static MAIN_VIEWS: RefCell<Vec<(BrowserId, Weak<WKWebView>)>> = const { RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// The sites' looks every main view runs (`set_look`).
+    static LOOK: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Puts the sites' looks in place of the earlier ones, in every main view
+/// and in those installed later. A popup runs its view's: WebKit builds it
+/// from the opener's configuration, content controller included.
+pub(crate) fn set_look(scripts: Vec<String>) {
+    let old = LOOK.replace(scripts.clone());
+    let views: Vec<_> =
+        MAIN_VIEWS.with_borrow(|views| views.iter().filter_map(|(_, view)| view.load()).collect());
+    for view in views {
+        replace_look(&view, &old, &scripts);
+    }
+}
+
+/// Swaps the user scripts with `old`'s sources for `new`'s, keeping wry's
+/// own and their order. WebKit can only take all of them out at once.
+fn replace_look(web_view: &WKWebView, old: &[String], new: &[String]) {
+    if old == new {
+        return;
+    }
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let controller = unsafe { web_view.configuration().userContentController() };
+    let kept: Vec<_> = unsafe { controller.userScripts() }
+        .iter()
+        .filter(|script| !old.contains(&unsafe { script.source() }.to_string()))
+        .collect();
+    unsafe { controller.removeAllUserScripts() };
+    for script in kept {
+        unsafe { controller.addUserScript(&script) };
+    }
+    for source in new {
+        let script = unsafe {
+            WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                mtm.alloc(),
+                &NSString::from_str(source),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+            )
+        };
+        unsafe { controller.addUserScript(&script) };
+    }
+}
+
 /// Builds the popup WebKit asked for from its own configuration, covering
 /// the opener inside the web pane, following its size and its zoom.
 fn open_popup(
@@ -1342,6 +1394,7 @@ pub(crate) unsafe fn install(
     web_view: *mut c_void,
     view: BrowserId,
     host: Rc<SiteHost>,
+    built_with: &[String],
 ) -> Option<DelegateHandle> {
     let mtm = MainThreadMarker::new()?;
     let web_view = unsafe { (web_view as *const WKWebView).as_ref() }?;
@@ -1351,6 +1404,9 @@ pub(crate) unsafe fn install(
         views.retain(|(id, web_view)| id.site != view.site && web_view.load().is_some());
         views.push((view, Weak::new(web_view)));
     });
+    // The view was built with the looks of then (`create_webview`), which a
+    // change since replaces.
+    LOOK.with_borrow(|look| replace_look(web_view, built_with, look));
     let ui = unsafe { web_view.UIDelegate() }.map(|original| {
         let shim = SchoolUiDelegate::new(mtm, Some(original), host.clone(), view);
         unsafe { web_view.setUIDelegate(Some(ProtocolObject::from_ref(&*shim))) };

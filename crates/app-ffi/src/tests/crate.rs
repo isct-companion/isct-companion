@@ -910,6 +910,9 @@ impl crate::ports::NativeBrowser for BrowserFixture {
     fn cover(&self, _: BrowserId, _: bool) -> Result<(), SdkError> {
         Ok(())
     }
+    fn set_look(&self, _: Vec<String>) -> Result<(), SdkError> {
+        Ok(())
+    }
     fn shutdown(&self) -> Result<(), SdkError> {
         Err(SdkError::Callback {
             detail: "test shutdown failure".into(),

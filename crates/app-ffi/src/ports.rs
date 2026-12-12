@@ -198,6 +198,12 @@ pub trait NativeBrowser: Send + Sync {
     /// Core signs it in (`covered`), or gives it back; the screen shows Core's
     /// sign-in panel (the page's `access`) in its place.
     fn cover(&self, browser: BrowserId, covered: bool) -> Result<(), SdkError>;
+    /// The scripts every view and popup runs at the start of each document,
+    /// in the main frame only, before the page's own scripts: `WKUserScript`
+    /// at `.atDocumentStart`, `WebViewCompat.addDocumentStartJavaScript`.
+    /// They replace the ones sent before, in the views and popups open now
+    /// and in those created later; an empty list runs nothing.
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), SdkError>;
     fn shutdown(&self) -> Result<(), SdkError>;
 }
 #[derive(uniffi::Object)]
@@ -437,6 +443,9 @@ impl browser::SchoolBrowser for Browser {
         self.native
             .cover(project(id).map_err(dispatch_error)?, covered)
             .map_err(dispatch_error)
+    }
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), browser::BrowserError> {
+        self.native.set_look(scripts).map_err(dispatch_error)
     }
     fn shutdown(&self) -> browser::BrowserFuture<'_, ()> {
         Box::pin(async move {

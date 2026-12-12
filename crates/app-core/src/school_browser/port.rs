@@ -235,6 +235,13 @@ pub trait SchoolBrowser: Send + Sync {
     /// input layer while Core signs it in (`covered`), or gives it back.
     /// The surface shows Core's sign-in panel in its place.
     fn cover(&self, browser: BrowserId, covered: bool) -> Result<(), BrowserError>;
+    /// The scripts every view and popup runs at the start of each document,
+    /// in the main frame, before the page's own scripts and its first paint
+    /// (the sites' looks). They replace the ones sent before, in the views
+    /// and popups open now and in those created later; an empty list runs
+    /// nothing. A page already open keeps what it ran: Core reloads the ones
+    /// a change reaches.
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), BrowserError>;
     fn shutdown(&self) -> BrowserFuture<'_, ()>;
 }
 

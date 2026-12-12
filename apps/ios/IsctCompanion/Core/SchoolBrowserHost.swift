@@ -24,6 +24,10 @@ import WebKit
 ///   and Forward do, closing a popup at the start of its history included.
 /// - Page dialogs and `window.print()` appear only for a page on screen; a
 ///   hidden view gets Cancel and prints nothing.
+/// - Looks: the sites' looks Core sends (`setLook`) are user scripts at
+///   document start in each view's content controller, which WebKit gives
+///   the view's popups too, so they run before the page's own scripts and
+///   its first paint.
 /// - Load failures, cancellations included, go to Core, which decides what
 ///   the web screen shows (`school-web-page`).
 final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
@@ -49,6 +53,9 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
     /// The surface Core put in front (`present`): the screen that holds its
     /// site's view, and the only site whose pages save files.
     @MainActor private(set) var presented: SchoolWebSurface?
+    /// The sites' looks Core sent (`setLook`), for every view and popup from
+    /// the start of each document.
+    @MainActor private var look: [String] = []
     /// Core presented a surface or a view was created, so screens re-check
     /// what they hold.
     @MainActor var onPresentationChanged: (() -> Void)?
@@ -82,6 +89,14 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
 
     func present(front: SchoolWebSurface?) throws {
         DispatchQueue.main.async { self.presented = front; self.onPresentationChanged?() }
+    }
+
+    func setLook(scripts: [String]) throws {
+        try admit()
+        DispatchQueue.main.async {
+            self.look = scripts
+            for page in self.views.values { self.addScripts(to: page.webView.configuration.userContentController) }
+        }
     }
 
     /// While Core signs a view in, it and its popups are out of sight and
@@ -202,6 +217,17 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
         }
     }
 
+    /// The scripts of a view and its popups, in place of those it had.
+    @MainActor private func addScripts(to controller: WKUserContentController) {
+        controller.removeAllUserScripts()
+        // Larger text without zooming the layout, so fixed-width pages still fit.
+        controller.addUserScript(
+            WKUserScript(source: Self.textScaleScript(textScale), injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+        for source in look {
+            controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+    }
+
     @MainActor private func create(_ id: BrowserId, _ initialUrl: String) {
         if views[id.site]?.id == id { return }
         if let previous = views[id.site] { discard(previous.id) }
@@ -210,9 +236,7 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
         // into it before opening one (`WebCookieSeed`).
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-        // Larger text without zooming the layout, so fixed-width pages still fit.
-        configuration.userContentController.addUserScript(
-            WKUserScript(source: Self.textScaleScript(textScale), injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+        addScripts(to: configuration.userContentController)
         let page = SchoolPage(id: id, parent: nil, webView: WKWebView(frame: .zero, configuration: configuration), host: self)
         views[id.site] = page
         onPresentationChanged?()

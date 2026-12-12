@@ -80,6 +80,10 @@ struct Inner {
     kyomu_left: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Told the LMS activity (cmid) whose hand-in page the person left.
     hand_in_left: Mutex<Option<HandInLeft>>,
+    /// The document-start scripts last sent to the views
+    /// (`SchoolBrowser::set_look`). Held while sending, so the last change
+    /// is the last sent.
+    look: Mutex<Vec<String>>,
     clock: Clock,
 }
 
@@ -396,6 +400,7 @@ impl SchoolBrowserEngine {
             restore_io: Mutex::new(()),
             kyomu_left: Mutex::new(None),
             hand_in_left: Mutex::new(None),
+            look: Mutex::new(Vec::new()),
             clock,
         });
         let listener: Arc<dyn SchoolBrowserListener> = Arc::new(Listener(Arc::downgrade(&inner)));
@@ -571,6 +576,8 @@ impl SchoolBrowserEngine {
                 showing,
             )
         });
+        // The pages from now on take the looks from their first paint.
+        self.0.send_look()?;
         // The page's styles switch follows at once.
         self.0.publish_page(site);
         for (view, loaded) in showing {
@@ -1017,27 +1024,18 @@ impl Inner {
         self.page_available(event);
     }
 
-    /// The styles of the site a page belongs to (`SchoolWebPage::styles`),
-    /// on a page that loaded in a view or popup of any site. The page carries
-    /// its site, which the CSS scopes its rules with
-    /// (`[data-isct-site="kyomu"]`).
-    fn style_page(&self, browser: BrowserId, url: &Url) {
-        let Some(site) = super::presets::site_of_page(url) else {
-            return;
-        };
-        let own = self
+    /// Sends the sites' looks for the pages from now on, when they changed
+    /// (`presets::document_scripts`).
+    fn send_look(&self) -> Result<(), BrowserError> {
+        let mut sent = self.look.guard();
+        let scripts = self
             .state
-            .with(|state| state.customizations.get(&site).cloned())
-            .filter(|own| own.styles == Some(true));
-        let Some((sheets, script)) = own.and_then(|own| super::presets::look(site, &own)) else {
-            return;
-        };
-        let (Ok(sheets), Ok(site)) = (serde_json::to_string(&sheets), serde_json::to_string(&site))
-        else {
-            return;
-        };
-        let _ = self.dispatch_eval(browser, format!("(()=>{{const d=document.documentElement;d.dataset.isctSite={site};for(const css of {sheets}){{const s=document.createElement('style');s.textContent=css;d.appendChild(s)}}}})()"), false);
-        let _ = self.dispatch_eval(browser, script, false);
+            .with(|state| super::presets::document_scripts(&state.customizations));
+        if *sent != scripts {
+            self.browser.set_look(scripts.clone())?;
+            *sent = scripts;
+        }
+        Ok(())
     }
 
     fn left_hand_in(&self, activity: Option<u64>) {
@@ -1050,8 +1048,8 @@ impl Inner {
         });
     }
 
-    /// A popup's page moves the address the person sees and takes the site's
-    /// styles; Core runs nothing else in it, keeps no restore record, and
+    /// A popup's page moves the address the person sees (its look came with
+    /// the document, `send_look`); Core runs nothing else in it, keeps no restore record, and
     /// only recovers its sign-in page.
     fn popup_loaded(self: &Arc<Self>, event: PageLoaded) {
         if self.tasks.is_closed() {
@@ -1079,7 +1077,6 @@ impl Inner {
         if let Some(left) = moved {
             self.left_hand_in(left);
             self.publish_page(browser.site);
-            self.style_page(browser, &event.url);
             if let Some(landing) = Landing::of(browser.site, &event.url) {
                 self.landed(browser, event.cause, landing);
                 if matches!(landing, Landing::SignIn | Landing::SignedOut) {
@@ -1167,7 +1164,6 @@ impl Inner {
         if official_loaded.is_none() {
             return;
         }
-        self.style_page(event.page.browser, &event.url);
         let _ = self.inject_submission(event.page.browser, event.url.as_str());
         if let Some(guide) = guide {
             let _ = self.dispatch_eval(event.page.browser, guide, false);

@@ -28,6 +28,9 @@
 //!   front (`can_present_ui`) while the window is on screen; any other is
 //!   answered at once without accepting, except that a page off screen may
 //!   always be left (`dialogs.rs`).
+//! - Looks: the sites' looks (`set_look`) are scripts WebView2 runs as each
+//!   document is created (`AddScriptToExecuteOnDocumentCreated`), in every
+//!   view and popup, before the page's own scripts and first paint.
 //! - Files: `<input type=file>` and printing stay WebView2's own (no host
 //!   hook exists). Downloads go through tauri's `on_download` for each
 //!   webview; a popup Core closes while its file is being written is hidden
@@ -101,6 +104,8 @@ struct State {
     /// Core closed the popup while a download ran: hidden, closed when the
     /// last one ends.
     closing: bool,
+    /// The ids WebView2 gave this engine's look scripts (`set_look`).
+    look: Vec<String>,
 }
 
 /// A school view or popup and its engine.
@@ -136,6 +141,68 @@ thread_local! {
     /// their engines are.
     static VIEWS: RefCell<Vec<Rc<Ctx>>> = const { RefCell::new(Vec::new()) };
     static PENDING: RefCell<(u64, HashMap<u64, Pending>)> = RefCell::new((0, HashMap::new()));
+    /// The sites' looks every view and popup runs (`set_look`), numbered so
+    /// a script added for an older set is taken out again when WebView2
+    /// answers.
+    static LOOK: RefCell<(u64, Vec<String>)> = const { RefCell::new((0, Vec::new())) };
+}
+
+/// Puts the sites' looks in place of the earlier ones, in every view and
+/// popup open and in those attached later. Runs on the main thread.
+pub(crate) fn set_look(scripts: Vec<String>) {
+    LOOK.with_borrow_mut(|(generation, look)| {
+        *generation += 1;
+        *look = scripts;
+    });
+    for ctx in VIEWS.with_borrow(|views| views.clone()) {
+        let old = std::mem::take(&mut ctx.state.borrow_mut().look);
+        for id in old {
+            // SAFETY: on the main thread, on this engine's own script.
+            if let Err(error) = unsafe {
+                ctx.core
+                    .RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id))
+            } {
+                log::warn!("[school-web] look not removed: {error}");
+            }
+        }
+        add_look(&ctx);
+    }
+}
+
+/// Adds the current looks to an engine; they run from its next document on.
+fn add_look(ctx: &Rc<Ctx>) {
+    let (generation, scripts) = LOOK.with_borrow(Clone::clone);
+    for script in scripts {
+        let view = Rc::downgrade(ctx);
+        let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+            move |result: windows::core::Result<()>, id: String| {
+                let Some(ctx) = view.upgrade() else {
+                    return Ok(());
+                };
+                if let Err(error) = result {
+                    log::warn!("[school-web] look not added: {error}");
+                    return Ok(());
+                }
+                if LOOK.with_borrow(|(current, _)| *current) == generation {
+                    ctx.state.borrow_mut().look.push(id);
+                } else {
+                    // SAFETY: WebView2 answers on the main thread.
+                    unsafe {
+                        ctx.core
+                            .RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id))
+                    }?;
+                }
+                Ok(())
+            },
+        ));
+        // SAFETY: on the main thread, on this engine.
+        if let Err(error) = unsafe {
+            ctx.core
+                .AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script), &handler)
+        } {
+            log::warn!("[school-web] look not added: {error}");
+        }
+    }
 }
 
 fn find(id: BrowserId) -> Option<Rc<Ctx>> {
@@ -358,6 +425,8 @@ fn attach(
             &mut token,
         )?;
     }
+    // Before the first document, as the handlers above.
+    add_look(&ctx);
     VIEWS.with_borrow_mut(|views| views.push(ctx.clone()));
     Ok(ctx)
 }
