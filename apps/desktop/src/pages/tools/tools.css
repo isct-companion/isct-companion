@@ -118,7 +118,7 @@
   display: inline-grid;
   place-items: center;
   margin-left: auto;
-  padding: 3px;
+  padding: var(--space-1);
   border: 0;
   border-radius: var(--radius-chip);
   background: none;

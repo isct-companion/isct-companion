@@ -562,7 +562,7 @@ final class AppModel {
     /// The quarter's courses as Core lists them for the course list.
     func lectureList(_ term: String) async -> LectureList? {
         guard case let .lectureList(view)? = await answer(
-            .lectureList(term: term, now: Self.timestamp(Date())), key: "lectureList/\(term)")
+            .lectureList(term: term, now: Self.timestamp(AppClock.now)), key: "lectureList/\(term)")
         else { return nil }
         return view
     }
@@ -666,7 +666,7 @@ final class AppModel {
     /// A course's page as of now: exams already over are left out.
     func courseDetail(_ id: String) async -> CourseDetail? {
         guard case let .courseDetail(detail)? = await answer(
-            .courseDetail(courseId: id, now: Self.timestamp(Date())), key: "courseDetail/\(id)")
+            .courseDetail(courseId: id, now: Self.timestamp(AppClock.now)), key: "courseDetail/\(id)")
         else { return nil }
         return detail
     }
@@ -689,7 +689,7 @@ final class AppModel {
     private func answer(_ query: WorkspaceQuery, key: String) async -> WorkspaceQueryResult? {
         guard let session else { return nil }
         let held = answers[key]
-        if let held, held.validUntil.map({ Date() < $0 }) ?? true,
+        if let held, held.validUntil.map({ AppClock.now < $0 }) ?? true,
             let version = try? session.readVersion(reads: held.reads), version <= held.seq
         {
             return held.value

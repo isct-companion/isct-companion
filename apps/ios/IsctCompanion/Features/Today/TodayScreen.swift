@@ -447,7 +447,7 @@ private struct CurrentClassHero: View {
             HStack {
                 // The first room only, so the line never wraps; every room is
                 // on the course page.
-                Text(([inProgress(item.occurrence), Format.periods(item.periods), BlockText.firstRoom(item.occurrence.room)] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(([inProgress(item.occurrence), Format.periods(item.periods), item.occurrence.shortRoom] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(tint)
                     .lineLimit(1)

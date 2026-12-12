@@ -490,13 +490,13 @@ textarea.uiInput {
 }
 .uiSegments {
   display: inline-flex;
-  padding: 3px;
-  gap: 3px;
+  padding: var(--space-1);
+  gap: var(--space-1);
   border-radius: var(--radius-control);
   background: var(--surface-3);
 }
 .uiSegment {
-  padding: 5px var(--space-5);
+  padding: var(--space-3) var(--space-5);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -518,7 +518,7 @@ textarea.uiInput {
 }
 .uiSegments[data-size="xs"] .uiSegment {
   font-size: calc(var(--type-note-size) * var(--text));
-  padding: 3px 7px;
+  padding: var(--space-2) var(--space-4);
 }
 /* A filter chip is a control, but sized and lettered as a tag. */
 .uiChip {
@@ -597,7 +597,7 @@ textarea.uiInput {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: 7px 28px 7px var(--space-5);
+  padding: var(--space-3) var(--space-11) var(--space-3) var(--space-5);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -628,7 +628,7 @@ textarea.uiInput {
   right: 8px;
 }
 .uiSelectGroupLabel {
-  padding: var(--space-3) var(--space-5) 3px;
+  padding: var(--space-3) var(--space-5) var(--space-1);
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }

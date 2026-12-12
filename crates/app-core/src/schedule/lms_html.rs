@@ -1,6 +1,6 @@
-//! Teacher HTML from LMS as a bounded, inert subset every shell can render:
-//! the rules of the desktop's `safeContent` (`features/lms/content.ts`), so
-//! desktop and mobile show the same text. No scripts, forms or styles; links
+//! Teacher HTML from LMS as a bounded, inert subset every shell can render.
+//! This is the only place it is made safe: the shells show what Core gives
+//! and lay it out their own way. No scripts, forms or styles; links
 //! only over https; images become links to themselves. Also what Core reads
 //! from that HTML for a lesson: its one-line summary, whether a label is only
 //! pictures, and where the course is in a lesson schedule table.
@@ -17,7 +17,7 @@ use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
 use unicode_normalization::UnicodeNormalization;
 
-/// Longest source read, as on desktop.
+/// Longest source read.
 const MAX_SOURCE: usize = 100_000;
 
 /// Elements kept as they are; any other element gives way to its children.
@@ -381,7 +381,7 @@ pub(crate) fn image_only(html: &str) -> bool {
         .all(|text| text.trim().is_empty())
 }
 
-/// An absolute https URL, as desktop's `safeUrl` accepts.
+/// An absolute https URL.
 fn safe_url(raw: Option<&str>) -> Option<url::Url> {
     url::Url::parse(raw?)
         .ok()

@@ -2657,6 +2657,7 @@ fn calendar_shows_usual_rooms_when_an_enrolled_course_has_an_exam_elsewhere() {
     let fluid_on = |data: &Value| exam_on(data, "2026-11-26", fluid_key);
     let fluid = fluid_on(&data);
     assert_eq!(fluid.room, "W2-401,W2-402");
+    assert_eq!(fluid.short_room, "W2-401");
     assert_eq!(fluid.usual_room.as_deref(), Some("M-278"));
 
     // The user's spelling of the regular room does not change whether it matches.

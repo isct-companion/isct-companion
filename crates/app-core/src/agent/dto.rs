@@ -326,6 +326,7 @@ impl From<crate::schedule::Occurrence> for Occurrence {
             title,
             subtitle,
             room,
+            short_room: _,
             start_time,
             end_time,
             end_date,
