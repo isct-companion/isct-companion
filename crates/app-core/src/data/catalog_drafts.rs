@@ -97,8 +97,7 @@ pub(super) fn project_courses(
             Some(row) => {
                 let mut course = row.clone();
                 if let Some(offering) = catalog.get(offering) {
-                    course["meetings"] =
-                        crate::workspace::catalog_meetings(offering, language, teaching)?;
+                    course["meetings"] = crate::workspace::catalog_meetings(offering, teaching)?;
                 }
                 course
             }

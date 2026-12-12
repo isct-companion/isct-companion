@@ -67,6 +67,8 @@ pub struct SchoolReads {
     /// Shared by every view until the exams change: no user intent changes
     /// it.
     pub(crate) exams: Arc<ExamTimetable>,
+    /// Rooms a catalog read changed, for the reminder plan.
+    pub(crate) room_changes: Vec<crate::data::course_rooms::RoomChange>,
     pub(crate) announcements: Vec<crate::announcements::Announcement>,
     pub(crate) dismissed_announcements: Vec<String>,
 }
@@ -96,6 +98,7 @@ impl SchoolReads {
                     )
                 })
                 .collect(),
+            room_changes: Vec::new(),
             announcements: Vec::new(),
             dismissed_announcements: Vec::new(),
             exams: Arc::new(ExamTimetable::new(

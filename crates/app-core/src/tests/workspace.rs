@@ -1381,19 +1381,19 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
 fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_ranges() {
     let service = service("catalog-course");
     service
-            .store
-            .catalog_upsert_offerings(&[json!({
-                "id":"202600001", "year":2026, "quarters":["3Q"],
-                "code":"CSC.T363", "title":{"ja":"演習","en":"Exercise"},
-                "instructors":[{"ja":"教員一","en":"Teacher One"},{"ja":"教員二","en":"Teacher Two"}],
-                "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202600001",
-                "credits":{"lecture":0,"exercise":1.5,"lab":0.5},
-                "instructionLanguage":"ja", "format":{"kinds":["exercise"]}, "media":{},
-                "academicUnit":{}, "intensive":false, "fetchedAt":{},
-                "content":{"summary":{"ja":"内容"}},
-                "schedule":[{"kind":"weekly","day":2,"periods":[5,8],"room":{"ja":"西講義棟","en":"West Hall"}}]
-            })])
-            .unwrap();
+        .store
+        .catalog_upsert_offerings(&[json!({
+            "id":"202600001", "year":2026, "quarters":["3Q"],
+            "code":"CSC.T363", "title":{"ja":"演習","en":"Exercise"},
+            "instructors":[{"ja":"教員一","en":"Teacher One"},{"ja":"教員二","en":"Teacher Two"}],
+            "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202600001",
+            "credits":{"lecture":0,"exercise":1.5,"lab":0.5},
+            "instructionLanguage":"ja", "format":{"kinds":["exercise"]}, "media":{},
+            "academicUnit":{}, "intensive":false, "fetchedAt":{},
+            "content":{"summary":{"ja":"内容"}},
+            "schedule":[{"kind":"weekly","day":2,"periods":[5,8],"room":{"ja":"西講義棟"}}]
+        })])
+        .unwrap();
     let next = service
             .apply(WorkspaceIntent::AddCatalogCourses {
                     term_id: "2026-3Q".into(),
@@ -1405,7 +1405,7 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
                         "credits":{"lecture":0,"exercise":1.5,"lab":0.5},
                         "instructionLanguage":"ja",
                         "content":{"summary":{"ja":"内容"}},
-                        "schedule":[{"kind":"weekly","day":2,"periods":[5,8],"room":{"ja":"西講義棟","en":"West Hall"}}]
+                        "schedule":[{"kind":"weekly","day":2,"periods":[5,8],"room":{"ja":"西講義棟"}}]
                     })],
                 })
             .unwrap();
@@ -1421,8 +1421,7 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
     assert_eq!(course["creditSplit"]["exercise"], 1.5);
     assert_eq!(course["meetings"][0]["startTime"], "13:30");
     assert_eq!(course["meetings"][0]["endTime"], "17:05");
-    assert_eq!(course["meetings"][0]["room"], "West Hall");
-    assert_eq!(course["meetings"][0]["roomNames"]["ja"], "西講義棟");
+    assert_eq!(course["meetings"][0]["room"], "西講義棟");
 
     // A language change shows every quarter in it, including a non-current one.
     let mut offering = service

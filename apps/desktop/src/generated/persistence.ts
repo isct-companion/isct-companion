@@ -45,7 +45,6 @@ export type Meeting = {
   endTime: string;
   termIds?: Array<string>;
   room: string;
-  roomNames?: Localized;
   validFrom?: string;
   validTo?: string;
 };

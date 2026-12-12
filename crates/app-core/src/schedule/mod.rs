@@ -101,6 +101,7 @@ pub(crate) use occurrence::ScheduleProblem;
 pub use range::TimetableMode;
 pub(crate) use reminders::ReminderChanges;
 pub(crate) use requests::ColorCourse;
+pub(crate) use rooms::same_rooms;
 pub(crate) use school::SchoolReads;
 pub(crate) use school::{CatalogEntry, ExamTimetable};
 pub(crate) use search::subject_codes;

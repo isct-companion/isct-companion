@@ -7,6 +7,7 @@ mod changes;
 mod connection;
 pub(crate) mod course_keys;
 mod course_merge;
+pub(crate) mod course_rooms;
 pub(crate) use course_merge::lms_terms;
 mod defaults;
 mod lms_store;
@@ -61,7 +62,6 @@ use uuid::Uuid;
 use versioned::{content_hash, VersionedValue};
 
 const COLLECTIONS: &[(&str, &str)] = &[
-    ("memberships", "memberships"),
     ("assignments", "assignments"),
     ("materials", "lms_items"),
     ("events", "personal_events"),
@@ -82,8 +82,6 @@ const COLLECTIONS: &[(&str, &str)] = &[
 /// School record tables: rows a sync no longer finds keep
 /// `missing_since` and are hidden from reads.
 const SCHOOL_CACHE_TABLES: &[&str] = &[
-    "timetable_courses",
-    "memberships",
     "assignments",
     "offerings",
     "lms_courses",

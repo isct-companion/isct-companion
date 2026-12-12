@@ -87,10 +87,10 @@ fn retired_flat_files_go_after_the_grace_period_and_ledger_generations_stay() {
 /// School tables of an older format of this build are upgraded in place
 /// (`migrations::upgrade_school`): 1.4.0's 1/2 (no change times or due marks
 /// in `dataset_state`, no announcements), main's 3/4 (whose `dataset_state`
-/// lacked both newer columns) and 5/6. The rows stay, 教務's offerings among
+/// lacked both newer columns) 5/6 and later ones. The rows stay, 教務's offerings among
 /// them, the sync records of
-/// 教務's course search go, and every other key falls due so the first sync
-/// reads it again. Those of a newer format are not read: they are emptied in
+/// 教務's course search go, and below 9/10 every other key falls due so the
+/// first sync reads it again. Those of a newer format are not read: they are emptied in
 /// one transaction (with no freshness, which would call the lost rows fresh),
 /// every user row stays, and the file stays where it is. Another user format,
 /// or a file that is not a database, is refused with the file as it was:
@@ -119,14 +119,14 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         migrations::SCHOOL_SCHEMA_VERSION,
     );
 
-    for from in [school - 6, school - 4, school - 2] {
+    for from in [school - 8, school - 6, school - 4, school - 2] {
         let older = match from {
-            _ if from == school - 6 => {
+            _ if from == school - 8 => {
                 "ALTER TABLE dataset_state DROP COLUMN changed_at;
                  ALTER TABLE dataset_state DROP COLUMN due_marks;
                  DROP TABLE announcements;"
             }
-            _ if from == school - 4 => {
+            _ if from == school - 6 => {
                 "ALTER TABLE dataset_state DROP COLUMN changed_at;
                  ALTER TABLE dataset_state DROP COLUMN due_marks;"
             }
@@ -136,6 +136,8 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .unwrap()
             .execute_batch(&format!(
                 "DROP TABLE subjects; DROP TABLE subject_codes; DROP TABLE catalog_files; {older}
+                 CREATE TABLE timetable_courses(id TEXT PRIMARY KEY);
+                 CREATE TABLE memberships(id TEXT PRIMARY KEY);
                  INSERT OR REPLACE INTO offerings(id,value,hash,updated_at,updated_by,rev)
                    VALUES('202501234','{{\"id\":\"202501234\",\"year\":2025}}','h',
                           '2025-10-01T00:00:00Z','catalog',1);
@@ -147,7 +149,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             ))
             .unwrap();
         set_version(user, from);
-        if from == school - 6 {
+        if from == school - 8 {
             let database = rusqlite::Connection::open(&path).unwrap();
             database
                 .execute_batch(
@@ -196,16 +198,23 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             ["kyomu.page"],
             "format {from}"
         );
-        assert!(!states[0].due_marks.is_empty(), "format {from}");
-        let (runs, subjects): (i64, i64) = rusqlite::Connection::open(&path)
+        // 9/10 stored the same rows, so nothing is read again.
+        assert_eq!(
+            states[0].due_marks.is_empty(),
+            from == school - 2,
+            "format {from}"
+        );
+        let (runs, subjects, unwritten): (i64, i64, i64) = rusqlite::Connection::open(&path)
             .unwrap()
             .query_row(
-                "SELECT (SELECT COUNT(*) FROM sync_runs), (SELECT COUNT(*) FROM subjects)",
+                "SELECT (SELECT COUNT(*) FROM sync_runs), (SELECT COUNT(*) FROM subjects),
+                        (SELECT COUNT(*) FROM sqlite_master
+                         WHERE name IN ('timetable_courses','memberships'))",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .unwrap();
-        assert_eq!((runs, subjects), (0, 0), "format {from}");
+        assert_eq!((runs, subjects, unwritten), (0, 0, 0), "format {from}");
         drop(store);
     }
 

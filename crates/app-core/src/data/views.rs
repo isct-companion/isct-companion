@@ -303,6 +303,11 @@ impl DataStore {
             SchoolReads {
                 catalog,
                 exams: exams.timetable.clone(),
+                room_changes: if fields.contains("courses") {
+                    course_rooms::changes(connection)?
+                } else {
+                    Vec::new()
+                },
                 dismissed_announcements: if fields.contains("announcements") {
                     read_setting(connection, crate::announcements::DISMISSED)?
                         .map(serde_json::from_value)
@@ -572,8 +577,8 @@ impl DataStore {
                 }
             }
         }
-        // Courses read in the content language; `names` and `roomNames`
-        // keep both for the next switch.
+        // Courses read in the content language; `names` keeps both for the
+        // next switch.
         let language = crate::locale::ContentLanguage::of(&workspace);
         let shown = |names: Option<&Value>, stored: &Value| {
             crate::locale::pick(names, language)
@@ -595,9 +600,6 @@ impl DataStore {
                 }
             }
             course["color"] = crate::schedule::display_color(course).into();
-            for meeting in course["meetings"].as_array_mut().into_iter().flatten() {
-                meeting["room"] = shown(meeting.get("roomNames"), &meeting["room"]).into();
-            }
         }
         let today_jst = crate::schedule::japan_today(crate::clock::now());
         workspace["currentTerm"] = Value::String(

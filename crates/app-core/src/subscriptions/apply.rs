@@ -5,7 +5,7 @@ use super::{
 use crate::data::{offering_course_id, versioned::content_hash};
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 fn apply_row(
     tx: &Transaction<'_>,
@@ -425,6 +425,11 @@ pub(crate) fn apply_courses(
             candidates.push(id);
         }
     }
+    let before = if unchanged_groups.len() < manifest.files.len() {
+        crate::data::course_rooms::own_offerings(tx)?
+    } else {
+        HashMap::new()
+    };
     let mut changed = 0;
     for file in manifest
         .files
@@ -450,6 +455,7 @@ pub(crate) fn apply_courses(
             crate::clock::now().to_rfc3339()
         })
         .map_err(SubscriptionError::from)?;
+    crate::data::course_rooms::record_changes(tx, &before)?;
     tx.execute("DELETE FROM catalog_files WHERE year=?1", [year])
         .map_err(SubscriptionError::from)?;
     for listed in &manifest.files {

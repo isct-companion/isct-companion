@@ -92,8 +92,6 @@ fn odd_records_beside_a_captured_course_list_still_commit() {
             .unwrap()
     };
     assert_eq!(count("lms_courses"), read.courses.len() as i64);
-    assert_eq!(count("timetable_courses"), 0);
-    assert_eq!(count("memberships"), 0);
 }
 
 #[test]

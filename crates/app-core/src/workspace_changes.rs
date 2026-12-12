@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkspaceChange {
-    /// Timetable courses and memberships, the LMS course list, and the
-    /// person's own courses and course edits.
+    /// The LMS course list, the person's own courses and course edits, and
+    /// the rooms the school changed.
     Courses,
     /// LMS course contents.
     Materials,
@@ -115,7 +115,7 @@ impl WorkspaceChange {
         match self {
             Courses => fields(true, &["lmsCourses"], &["lmsCourses"]),
             Registrations => fields(
-                true,
+                false,
                 &["registrations"],
                 &["registrations", "registrationStates"],
             ),
@@ -238,7 +238,7 @@ pub(crate) fn fed_fields(change: WorkspaceChange) -> Option<Vec<&'static str>> {
 }
 
 struct Fields {
-    /// The course projection merges LMS, 教務, catalog and calendar rows into
+    /// The course projection merges LMS, catalog and the person's rows into
     /// courses and rewrites course ids in the rows that point at them, so a
     /// change that feeds it re-reads every projected field.
     projected: bool,
@@ -274,8 +274,6 @@ enum Owner {
 /// table is over-refreshed rather than missed; the test that lists every
 /// table of the store fails until it is added.
 const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
-    ("timetable_courses", &[Courses], Owner::Cache),
-    ("memberships", &[Courses], Owner::Cache),
     ("lms_courses", &[Courses], Owner::Cache),
     ("manual_courses", &[Courses], Owner::User),
     ("manual_memberships", &[Courses], Owner::User),
@@ -301,6 +299,7 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("subject_codes", &[Finder], Owner::Cache),
     // Bookkeeping of the catalog's files; the offerings carry the change.
     ("catalog_files", &[], Owner::Cache),
+    ("room_changes", &[Courses], Owner::Cache),
     ("academic_calendar", &[Calendar], Owner::Cache),
     ("important_dates", &[Calendar], Owner::Cache),
     ("class_schedules", &[Calendar], Owner::Cache),

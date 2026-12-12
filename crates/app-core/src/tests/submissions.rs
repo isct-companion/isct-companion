@@ -254,7 +254,7 @@ impl Fixture {
         store
             .write(None, |transaction| {
                 for (table, id, value) in [
-                    ("timetable_courses", "2026-c1", &course),
+                    ("manual_courses", "2026-c1", &course),
                     ("assignments", ASSIGNMENT, &assignment),
                 ] {
                     transaction

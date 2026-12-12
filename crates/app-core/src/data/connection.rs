@@ -221,6 +221,8 @@ pub(crate) fn commit_then<T, U, E: From<DataError>>(
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         super::course_merge::refresh(&transaction, &written, &inputs)?;
+        #[cfg(debug_assertions)]
+        super::course_rooms::check(&transaction, &written)?;
         let touched = touched
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

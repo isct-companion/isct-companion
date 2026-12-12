@@ -1253,8 +1253,8 @@ itself, where courses are still being edited, is not yet observed.
 8. On Timetable, rename an LMS-placed course of the current quarter and
    change its colour, then use the manual 教務Web refresh and Refresh now,
    and look at the course and at the own-course list.
-   - *Why:* The LMS grid owns a course's day, periods and times; the 教務Web
-     registration adds its official room only where the LMS left none. The
+   - *Why:* The LMS grid owns a course's day, periods and times, and the syllabus
+     catalog its room; the 教務Web registration changes neither. The
      course moving to the registration's day, losing the rename or colour, or
      appearing as a copy among the person's own courses is the failure; its
      tests on hand-built kyomu payloads and LMS enrolments were removed.

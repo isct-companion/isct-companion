@@ -150,7 +150,7 @@ pub(crate) fn plan_catalog_courses(
         let draft = match descriptor {
             Some(previous) => {
                 let mut refreshed = previous.clone();
-                refreshed["meetings"] = catalog_meetings(&offering, language, &teaching_periods)?;
+                refreshed["meetings"] = catalog_meetings(&offering, &teaching_periods)?;
                 if refreshed["meetings"] != previous["meetings"] {
                     write.put("manual_courses", refreshed, revision(previous))?
                 } else {
@@ -288,18 +288,11 @@ pub(crate) fn meetings_from_grid(
                 .and_then(Value::as_array)
                 .is_some_and(|days| days.iter().any(|value| value.as_u64() == Some(day)))
         });
-        let mut meeting = json!({
+        meetings.push(json!({
             "days":[day], "periods":(from..=to).collect::<Vec<_>>(),
             "startTime":start_time, "endTime":end_time,
             "room":twin.and_then(|twin| twin.get("room")).cloned().unwrap_or_else(|| json!(""))
-        });
-        if let Some(names) = twin
-            .and_then(|twin| twin.get("roomNames"))
-            .filter(|names| !names.is_null())
-        {
-            meeting["roomNames"] = names.clone();
-        }
-        meetings.push(meeting);
+        }));
     }
     Ok(Value::Array(meetings))
 }
@@ -383,15 +376,15 @@ pub(crate) fn planned_catalog_course(
         "title":pick(offering.get("title"), language).unwrap_or_default(), "instructor":instructor, "credits":total,
         "creditSplit":credits,
         "instructionLanguage":normalize_language(offering.get("instructionLanguage").and_then(Value::as_str)),
-        "color":"#556b8d", "meetings":catalog_meetings(offering, language, teaching_periods)?,
+        "color":"#556b8d", "meetings":catalog_meetings(offering, teaching_periods)?,
         "url":offering.get("syllabusUrl"),
         "source":{"provider":"kyomu","externalId":offering_id}
     }))
 }
 
+/// The offering's weekly slots, each with its room as the syllabus prints it.
 pub(crate) fn catalog_meetings(
     offering: &Value,
-    language: ContentLanguage,
     teaching_periods: &[crate::schedule::TeachingPeriod],
 ) -> Result<Value, DataError> {
     let mut meetings = Vec::new();
@@ -430,9 +423,8 @@ pub(crate) fn catalog_meetings(
         ];
         let (start_time, end_time) = crate::schedule::clock_for_periods(teaching_periods, bounds)
             .map_err(|error| DataError::from(error.to_string()))?;
-        let room_names = entry.get("room").cloned();
-        let room = pick(room_names.as_ref(), language).unwrap_or_default();
-        meetings.push(json!({"days":[day],"periods":periods,"startTime":start_time,"endTime":end_time,"room":room,"roomNames":room_names}));
+        let room = crate::data::course_rooms::printed_room(entry).unwrap_or_default();
+        meetings.push(json!({"days":[day],"periods":periods,"startTime":start_time,"endTime":end_time,"room":room}));
     }
     Ok(Value::Array(meetings))
 }

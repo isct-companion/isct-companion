@@ -1,11 +1,11 @@
 //! Merged courses (`approach/derived-rows-in-write-transaction`).
 //!
-//! A course merges its LMS rows, its catalog offering, 教務 rooms and the
-//! person's own course record. The merge runs inside the transaction that
-//! writes one of those sources, for the courses that write touched only, and
-//! its rows land in `merged_rows`; reads take them as they are. A
-//! course's rows are its merged record and the memberships and terms its LMS
-//! quarters imply. The school timetable is built first. Draft descriptions
+//! A course merges its LMS rows, its catalog offering and the person's own
+//! course record. Its rooms are the catalog's, as the syllabus prints them.
+//! The merge runs inside the transaction that writes one of those sources, for
+//! the courses that write touched only, and its rows land in `merged_rows`;
+//! reads take them as they are. A course's rows are its merged record and the
+//! memberships and terms its LMS quarters imply. The school timetable is built first. Draft descriptions
 //! then supply courses or quarters that have only a personal plan.
 use super::*;
 use rusqlite::hooks::Action;
@@ -21,10 +21,7 @@ pub(super) type Touched = (Action, String, i64);
 const SOURCES: &[&str] = &[
     "lms_courses",
     "offerings",
-    "registrations",
-    "timetable_courses",
     "manual_courses",
-    "memberships",
     "manual_memberships",
     "plan_items",
     "course_keys",
@@ -32,16 +29,16 @@ const SOURCES: &[&str] = &[
 ];
 
 /// The derivation saved in `merge_state`, rebuilt after the rules change.
-const PROJECTION_VERSION: i64 = 4;
+const PROJECTION_VERSION: i64 = 5;
 
 /// What every merged course is computed with from the settings rows: the
 /// teaching periods. Read before and after a write that touched settings;
 /// only a change of these merges every course again.
 ///
-/// The content language is not one. A merged course keeps its titles,
-/// instructors and rooms in both languages (`names`, `roomNames`) and every
-/// view picks them in the language it reads with (`DataStore::view_from`),
-/// so switching it merges nothing: the text a merge picked is never shown.
+/// The content language is not one. A merged course keeps its titles and
+/// instructors in both languages (`names`) and every view picks them in the
+/// language it reads with (`DataStore::view_from`), so switching it merges
+/// nothing: the text a merge picked is never shown. A room has one name.
 #[derive(PartialEq)]
 pub(super) struct Inputs(Vec<Value>);
 
@@ -170,12 +167,8 @@ fn courses_fed_by(
     let mut ids = Vec::new();
     match table {
         "lms_courses" => ids.extend(lms_course_id(transaction, value)?),
-        "offerings" | "registrations" => {
-            let offering = if table == "offerings" {
-                text(value, "id")
-            } else {
-                text(value, "offeringId")
-            };
+        "offerings" => {
+            let offering = text(value, "id");
             let year = year_of(value, "year")
                 .or_else(|| offering.get(..4).and_then(|year| year.parse().ok()));
             ids.extend(keyed(
@@ -187,7 +180,7 @@ fn courses_fed_by(
             ids.extend(catalog_drafts::course_id(transaction, value)?);
         }
         "plan_items" => ids.extend(catalog_drafts::course_id(transaction, value)?),
-        "timetable_courses" | "manual_courses" => {
+        "manual_courses" => {
             ids.push(text(value, "id").to_owned());
             ids.extend(keyed(year_of(value, "year").and_then(|year| {
                 course_keys::offering_key(year, text(value, "offeringId"))
@@ -230,10 +223,6 @@ enum Pushed {
 /// Merges the courses `ids` names, or every course, and replaces their rows.
 fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Result<(), DataError> {
     let wanted = |id: &str| ids.is_none_or(|ids| ids.contains(id));
-    let timetable: Vec<Value> = read_visible_rows(transaction, "timetable_courses")?
-        .into_iter()
-        .filter(|row| wanted(text(row, "id")))
-        .collect();
     let saved = editable_rows(transaction, "manual_courses", "", [])?;
     let manual: Vec<_> = saved
         .iter()
@@ -257,27 +246,20 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
         .collect();
     let mut workspace = empty_workspace();
     DataStore::settings_into(transaction, &mut workspace)?;
-    let placed = |table: &str| -> Result<Vec<Value>, DataError> {
-        Ok(read_visible_rows(transaction, table)?
-            .into_iter()
-            .filter(|row| wanted(text(row, "courseId")))
-            .collect())
-    };
-    let mut memberships = placed("memberships")?;
-    let lms_choices = placed("manual_memberships")?;
-    memberships.extend(
-        lms_choices
-            .iter()
-            .filter(|row| lms_visibility::hides_lms_timetable(row, &lms_choices))
-            .cloned(),
-    );
+    let mut lms_choices = read_visible_rows(transaction, "manual_memberships")?;
+    lms_choices.retain(|row| wanted(text(row, "courseId")));
+    let memberships = lms_choices
+        .iter()
+        .filter(|row| lms_visibility::hides_lms_timetable(row, &lms_choices))
+        .cloned()
+        .collect();
     let mut plans = read_rows(transaction, "plan_items")?;
     plans.retain(|row| row["deletedAt"].is_null());
     catalog_drafts::project_plan_courses(transaction, &mut plans)?;
     plans.retain(|row| wanted(text(row, "courseId")));
     workspace["memberships"] = Value::Array(memberships);
     workspace["terms"] = json!([]);
-    workspace["courses"] = Value::Array(timetable.iter().chain(&manual).cloned().collect());
+    workspace["courses"] = Value::Array(manual);
     let mut pushed = Vec::new();
     let teaching = crate::schedule::teaching_periods(&workspace)?;
     let mut lms_links = HashMap::new();
@@ -287,7 +269,6 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
             lms_links.insert(lms_id, id);
         }
     }
-    let registrations = read_visible_rows(transaction, "registrations")?;
     let mut offering_ids: BTreeSet<&str> = lms_courses
         .iter()
         .map(|lms| text(lms, "offeringId"))
@@ -304,7 +285,6 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
         &mut workspace,
         &catalog,
         lms_courses,
-        &registrations,
         &user_courses,
         &teaching,
         (&mut lms_links, &mut pushed),
@@ -404,13 +384,10 @@ fn merge(transaction: &Transaction<'_>, ids: Option<&BTreeSet<String>>) -> Resul
             _ => None,
         })
         .collect();
-    let in_timetable: HashSet<&str> = timetable.iter().map(|row| text(row, "id")).collect();
     let mut rows: Vec<(&str, String, String, String)> = Vec::new();
     for course in array(&workspace, "courses") {
         let id = text(course, "id");
-        let order = if in_timetable.contains(id) {
-            format!("0:{id}")
-        } else if user_courses.contains(id) {
+        let order = if user_courses.contains(id) {
             format!("1:{id}")
         } else {
             format!("2:{}", origin.get(id).copied().unwrap_or(id))
@@ -528,7 +505,6 @@ fn project_lms_timetable(
     workspace: &mut Value,
     offerings: &HashMap<String, Value>,
     lms_courses: &[Value],
-    registrations: &[Value],
     user_courses: &HashSet<String>,
     teaching: &[crate::schedule::TeachingPeriod],
     (links, pushed): (&mut HashMap<u64, String>, &mut Vec<Pushed>),
@@ -613,29 +589,13 @@ fn project_lms_timetable(
                 if let Some(grid) = lms["timetables"].get(term).filter(|v| v.is_array()) {
                     let metadata = catalog
                         .as_ref()
-                        .map(|offering| {
-                            crate::workspace::catalog_meetings(
-                                offering,
-                                crate::locale::ContentLanguage::of(workspace),
-                                teaching,
-                            )
-                        })
+                        .map(|offering| crate::workspace::catalog_meetings(offering, teaching))
                         .transpose()?
                         .unwrap_or_else(|| course["meetings"].clone());
                     let mut meetings =
                         crate::workspace::meetings_from_grid(grid, &metadata, teaching)?;
-                    let offering = Some(offering_id)
-                        .filter(|id| !id.is_empty())
-                        .unwrap_or_else(|| text(&course, "offeringId"));
                     for meeting in meetings.as_array_mut().into_iter().flatten() {
                         meeting["termIds"] = json!([term]);
-                        if text(meeting, "room").is_empty() {
-                            if let Some(room) =
-                                registration_room(registrations, offering, term, meeting)
-                            {
-                                meeting["room"] = room.into();
-                            }
-                        }
                     }
                     let clocks = course["meetings"]
                         .as_array_mut()
@@ -692,39 +652,6 @@ fn project_lms_timetable(
         links.insert(lms_id, id);
     }
     Ok(lms_terms)
-}
-
-/// The 教務 registration room for an LMS slot without a syllabus room. Only
-/// the same offering, quarter and weekday with overlapping periods counts, so
-/// a disagreeing official schedule never lends its room to another slot.
-fn registration_room<'a>(
-    registrations: &'a [Value],
-    offering_id: &str,
-    term: &str,
-    meeting: &Value,
-) -> Option<&'a str> {
-    const DAYS: [&str; 7] = ["日", "月", "火", "水", "木", "金", "土"];
-    let quarter = term.split_once('-')?.1;
-    let day = DAYS.get(usize::try_from(array(meeting, "days").first()?.as_u64()?).ok()?)?;
-    let span = |row: &Value| {
-        let periods = array(row, "periods").iter().filter_map(Value::as_u64);
-        periods.clone().min().zip(periods.max())
-    };
-    let (from, to) = span(meeting)?;
-    if offering_id.is_empty() {
-        return None;
-    }
-    registrations
-        .iter()
-        .filter(|row| text(row, "offeringId") == offering_id)
-        .flat_map(|row| array(row, "schedule"))
-        .find(|slot| {
-            text(slot, "quarter") == quarter
-                && text(slot, "day") == *day
-                && span(slot).is_some_and(|(start, end)| start <= to && from <= end)
-        })
-        .map(|slot| text(slot, "room"))
-        .filter(|room| !room.is_empty())
 }
 
 /// Quarters an LMS course is on. Category metadata bootstraps old caches; a

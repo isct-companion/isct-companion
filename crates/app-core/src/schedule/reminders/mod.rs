@@ -21,6 +21,7 @@ use crate::locale::{pick, ContentLanguage};
 
 #[cfg(any(test, feature = "mobile-reminders"))]
 mod mobile;
+mod room_changes;
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub use {
     mobile::ReminderDeliveryPlan, mobile::ReminderPort, mobile::ReminderPortFacts,
@@ -744,6 +745,11 @@ fn notification_plan_with_tracked(
                 }
             }
         }
+    }
+    if classes {
+        items.extend(room_changes::notices(
+            workspace, school, language, now, horizon,
+        ));
     }
     if preferences.assignments {
         for assignment in array(workspace, "assignments")

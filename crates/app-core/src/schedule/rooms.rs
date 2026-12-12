@@ -1,7 +1,8 @@
-//! Whether an exam meets somewhere other than its course's classes. The
-//! school writes one room string per meeting and per exam row, sometimes
-//! several rooms in one (`S8-108,109`, `W8E-307、W8E-308`), and the two
-//! sources spell the same room with different widths and hyphens.
+//! Whether two room strings name the same rooms, and whether an exam meets
+//! somewhere other than its course's classes. The school writes one room string
+//! per meeting and per exam row, sometimes several rooms in one (`S8-108,109`,
+//! `W8E-307、W8E-308`), and the two sources spell the same room with different widths and hyphens.
+use std::collections::BTreeSet;
 use unicode_normalization::UnicodeNormalization;
 
 /// The rooms one string names, each in one spelling: NFKC, no whitespace,
@@ -34,6 +35,12 @@ fn rooms(raw: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether two strings name the same rooms, whatever their spelling or order.
+pub(crate) fn same_rooms(a: &str, b: &str) -> bool {
+    let [a, b] = [a, b].map(|raw| rooms(raw).into_iter().collect::<BTreeSet<_>>());
+    a == b
 }
 
 /// The course's usual rooms if any of the exam rooms is outside that set.
