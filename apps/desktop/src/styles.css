@@ -819,6 +819,11 @@ summary,
   border-radius: 9px;
   background: var(--surface-2);
 }
+/* A school course's meeting: its time as text, the room, and the way back to
+   the school's room. */
+.meetingRow.schoolTime {
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 0.8fr) auto;
+}
 .meetingRow .timeRange {
   grid-column: 1 / -1;
   display: flex;

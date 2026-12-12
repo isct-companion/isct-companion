@@ -261,12 +261,15 @@ export function CourseEditor({
       timetable?.kind === "lms" ? timetableChoice : onTimetable;
     void submission.run(async () => {
       // Core judges the meetings as saving would (`CourseCheck`); saving
-      // checks again, so a form Core has not answered for still saves.
-      const check = await scheduleQuery<CourseCheck | null>({
-        kind: "courseCheck",
-        meetings,
-      });
-      if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
+      // checks again, so a form Core has not answered for still saves. A
+      // school course's times are the school's, with nothing here to correct.
+      if (canEditSchedule) {
+        const check = await scheduleQuery<CourseCheck | null>({
+          kind: "courseCheck",
+          meetings,
+        });
+        if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
+      }
       await onSave({ ...values, meetings, onTimetable: timetableChange });
     });
   };
@@ -437,7 +440,12 @@ export function CourseEditor({
           </div>
           <div className="meetingRows">
             {rows.map((row, index) => (
-              <div className="meetingRow" key={index}>
+              <div
+                className={
+                  canEditSchedule ? "meetingRow" : "meetingRow schoolTime"
+                }
+                key={index}
+              >
                 {canEditSchedule ? (
                   <>
                     <DayChips
