@@ -1473,10 +1473,11 @@ checks:
           wrong.
       - action: |
           Open an LMS course page. Click LMS in the site list again and
-          watch the page reload. Follow a link and use Back to return.
+          watch the LMS start page open. Follow a link and use Back to return.
         reason: |
-          The selected site acts as a browser tab. Re-selecting it uses
-          Reload, and Back follows the history of that tab.
+          The selected site acts as a browser tab. Re-selecting it opens the
+          start page, the way back from a sign-out that left the view on the
+          Portal, and Back follows the history of that tab.
       - action: |
           Go Back and Forward with the app's buttons across a page reached by
           a 教務Web postback (a 学期 or page switch on the 成績 list).
@@ -1553,8 +1554,8 @@ checks:
       Forward, the download list, the OS file manager, the file panel as a
       sheet on the app window, and the draft area's file list.
     expected: |
-      Each site opens in its own view. Re-selecting LMS reloads the course
-      page. Back and Forward move through
+      Each site opens in its own view. Re-selecting LMS opens the LMS
+      start page. Back and Forward move through
       the pages without the 教務Web error page or a resent form, and the OS
       reveals the saved file. On macOS the LMS draft area accepts Finder
       files, in the main view and in a popup, before and after switching
@@ -1722,11 +1723,12 @@ checks:
           opens the last page with a GET on every platform, so nothing needs
           to be refused and no notice appears.
       - action: |
-          Do the same on the Windows build.
+          Do the same on the Windows build, then switch the 学期 again and
+          press F5 inside the page.
         reason: |
-          The Windows host reports no navigation facts at all; Reload must
-          still be the same GET, because it no longer depends on what a host
-          reports.
+          WebView2 tells the host neither a form from a link nor the method,
+          so the Windows host takes F5 and Ctrl+R itself and runs the app's
+          Reload; the engine's own reload would send the form again.
       - action: |
           Signed in to the LMS, open a forum discussion from a course's
           announcements, then press the app's Reload.
@@ -1749,7 +1751,7 @@ checks:
     covers:
       - crates/app-core/src/school_browser/policy.rs
       - apps/desktop/src-tauri/src/school_webkit/**
-      - apps/desktop/src-tauri/src/school_windows.rs
+      - apps/desktop/src-tauri/src/school_webview2/**
       - apps/desktop/src/pages/web/WebPage.tsx
     verified: null
 
@@ -1883,11 +1885,11 @@ checks:
           The alert must show and return. A hidden school page must leave
           the current app screen usable.
       - action: |
-          On Windows, open a school popup in its own window. Trigger a page
+          On Windows, open a school popup over the page. Trigger a page
           dialog there, then switch away from the school site and return.
         reason: |
-          The dialog belongs to the requesting window. Switching sites hides
-          its popup and returning reuses its document and form.
+          Only the page Core has in front raises a dialog. Switching sites
+          hides the popup and returning reuses its document and form.
       - action: |
           In Settings, choose another course folder, then cancel the
           picker; export a backup and save it.
@@ -1915,7 +1917,7 @@ checks:
       - apps/desktop/src-tauri/src/native_dialog.rs
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src-tauri/src/school_webkit/**
-      - apps/desktop/src-tauri/src/school_windows.rs
+      - apps/desktop/src-tauri/src/school_webview2/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src-tauri/src/commands/backup.rs
@@ -5038,7 +5040,7 @@ checks:
       carry over to another engine.
     covers:
       - apps/desktop/src-tauri/src/school_cookies.rs
-      - apps/desktop/src-tauri/src/school_windows.rs
+      - apps/desktop/src-tauri/src/school_webview2/**
     verified: null
 
 
@@ -6935,8 +6937,8 @@ checks:
           the title; follow another link and tap the ウェブ tab in the bottom
           bar.
         reason: |
-          Re-selecting the site in the title menu uses Reload. Tapping the
-          bottom Web tab again opens the site's start page, as on iOS.
+          Re-selecting the site in the title menu and tapping the bottom Web
+          tab again both open the site's start page, as on iOS and desktop.
       - action: |
           At the top of a page, pull down; then scroll down a long page and
           pull again.
@@ -6954,8 +6956,8 @@ checks:
     observe: The ウェブ tab, a pushed school page and 設定 › ウェブ on the device.
     expected: |
       The bars match the iOS layout, the size and first site survive a
-      relaunch and match in both places. Re-selecting the site and pulling
-      at the top both use Reload. Re-selecting the bottom Web tab goes home.
+      relaunch and match in both places. Pulling at the top uses Reload.
+      Re-selecting the site or the bottom Web tab goes home.
     why_manual: |
       A person sees the page, its text size and the pull spinner at a glance
       in the real WebView; the start URLs are Core's and covered by its

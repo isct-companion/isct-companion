@@ -54,8 +54,6 @@ struct FakeBrowser {
     disposed: Mutex<Vec<BrowserId>>,
     /// Every `cover` Core sent.
     covers: Mutex<Vec<(BrowserId, bool)>>,
-    /// A host like the Windows interim: popups as separate windows.
-    plain_host: AtomicBool,
     /// Every surface Core put in front, `None` for none.
     presented: Mutex<Vec<Option<SchoolWebSurface>>>,
 }
@@ -100,12 +98,6 @@ async fn settle(attempt: usize) {
 }
 
 impl SchoolBrowser for FakeBrowser {
-    fn capabilities(&self) -> HostCapabilities {
-        HostCapabilities {
-            inline_popups: !self.plain_host.load(Ordering::Acquire),
-        }
-    }
-
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError> {
         self.listener.lock().unwrap().replace(listener);
         Ok(())
@@ -715,13 +707,16 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
         None,
         "Core's navigation clears it"
     );
-    // Back and Forward are the engine's own history. This host never says
-    // where it can go, so the app asks the engine anyway.
-    let shown = engine.page(site);
-    assert_eq!(
-        (shown.back, shown.forward),
-        (SchoolWebStep::Unknown, SchoolWebStep::Unknown)
+    // Back and Forward are the engine's own history, as the host reports it.
+    listener.history_changed(
+        id,
+        History {
+            back: true,
+            forward: true,
+        },
     );
+    let shown = engine.page(site);
+    assert_eq!((shown.back, shown.forward), (true, true));
     assert!(engine.back(site).unwrap());
     assert!(engine.forward(site).unwrap());
     let steps: Vec<_> = browser
@@ -1691,14 +1686,10 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
             .filter(|command| matches!(command.command, BrowserAction::Navigate(_)))
             .count()
     };
-    // A host that reports history: the view's first page has nowhere to go,
-    // and the app sends nothing.
+    // The view's first page has nowhere to go, and the app sends nothing.
     listener.history_changed(id, History::default());
     let page = engine.page(site);
-    assert_eq!(
-        (page.back, page.forward),
-        (SchoolWebStep::No, SchoolWebStep::No)
-    );
+    assert_eq!((page.back, page.forward), (false, false));
     assert!(!engine.back(site).unwrap());
     assert!(!engine.forward(site).unwrap());
     assert_eq!(steps(), 0);
@@ -1732,7 +1723,7 @@ async fn a_file_window_gives_way_to_back_and_to_app_links() {
     let page = engine.page(site);
     assert_eq!(
         (page.popups, page.back, page.forward),
-        (1, SchoolWebStep::Yes, SchoolWebStep::No),
+        (1, true, false),
         "Back closes the file window"
     );
     assert!(engine.back(site).unwrap());
@@ -1903,32 +1894,6 @@ async fn a_form_the_engine_would_send_again_is_never_resubmitted() {
         post(NavigationKind::FormResubmit { from_history: true }, false),
         NavigationDecision::Deny(DenyReason::Resubmission)
     );
-    engine.shutdown().await;
-
-    // On a host whose popups are separate windows the toolbar stays on the
-    // view.
-    let plain = FakeBrowser::default();
-    plain.plain_host.store(true, Ordering::Release);
-    let (engine, browser, _, _) = engine_on(Arc::new(SchoolAuthService::new(EmptyVault)), plain);
-    engine
-        .open(
-            SchoolSite::Kyomu,
-            "web",
-            SchoolWebEntry::Go {
-                url: KYOMU_HOME.into(),
-            },
-        )
-        .unwrap();
-    let id = *browser.current.lock().unwrap().keys().next().unwrap();
-    let opener = PageId {
-        browser: id,
-        sequence: 0,
-    };
-    let NewWindowDecision::Popup(_) = browser.listener().new_window(window(opener, result)) else {
-        panic!("no window");
-    };
-    assert!(engine.back(SchoolSite::Kyomu).unwrap());
-    assert_eq!(browser.commands.lock().unwrap().last().unwrap().browser, id);
     engine.shutdown().await;
 }
 

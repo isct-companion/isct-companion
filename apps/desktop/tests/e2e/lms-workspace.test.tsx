@@ -459,8 +459,8 @@ describe("the LMS view in the reader", () => {
       revision: 3,
       url: forum,
       popups: 0,
-      back: "no",
-      forward: "unknown",
+      back: false,
+      forward: false,
       notice: null,
       access: null,
       signIn: false,
@@ -511,7 +511,7 @@ describe("the LMS view in the reader", () => {
       expect(core.listenerCount("school-web-page")).toBeGreaterThan(0),
     );
     await act(async () => {
-      core.emit("school-web-page", { ...page, revision: 5, back: "yes" });
+      core.emit("school-web-page", { ...page, revision: 5, back: true });
       core.emit("school-web-page", { ...page, revision: 4 });
     });
     await click(first.host.querySelector('button[aria-label="Previous page"]'));
@@ -538,7 +538,7 @@ describe("the LMS view in the reader", () => {
       ...page,
       revision: 9,
       popups: 1,
-      back: "yes",
+      back: true,
       notice: { url: forum, reason: "unreachable" },
     };
     const later = await view(reader(true));

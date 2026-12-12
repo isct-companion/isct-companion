@@ -891,11 +891,6 @@ async fn callback_errors_keep_their_category_and_last_session_drop_releases_port
 #[derive(Default)]
 struct BrowserFixture(Mutex<Option<Arc<crate::ports::BrowserEvents>>>);
 impl crate::ports::NativeBrowser for BrowserFixture {
-    fn capabilities(&self) -> crate::ports::HostCapabilities {
-        crate::ports::HostCapabilities {
-            inline_popups: true,
-        }
-    }
     fn attach(&self, e: Arc<crate::ports::BrowserEvents>) -> Result<(), SdkError> {
         *self.0.lock().unwrap() = Some(e);
         Ok(())

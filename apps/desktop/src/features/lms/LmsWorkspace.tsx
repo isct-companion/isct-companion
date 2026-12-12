@@ -54,7 +54,7 @@ import {
 import { useLmsReader } from "./useLmsReader";
 import { LmsAssignmentCard } from "./LmsAssignmentCard";
 import { ContextMenu, Tooltip, UiButton } from "../../components/ui";
-import { CalendarDays, Files } from "lucide-react";
+import { CalendarDays, Files, Globe } from "lucide-react";
 import {
   ClassDatePicker,
   LessonDatesDialog,
@@ -181,6 +181,7 @@ export function LmsWorkspaceBody({
     now: timelineNow,
   }).value;
   const syllabus = courseDetail?.syllabusUrl;
+  const lmsPage = courseDetail?.lmsUrl;
   // Exams first; the timetable's exam-week classes follow as their own group.
   const courseExams = [
     ...(courseDetail?.exams ?? []),
@@ -711,6 +712,21 @@ export function LmsWorkspaceBody({
                     {shownDate(entry.date)}{" "}
                     {entry.startTime && `· ${entry.startTime}–${entry.endTime}`}
                   </span>
+                )}
+                {lmsPage && (
+                  <button
+                    type="button"
+                    className="lmsRefresh"
+                    aria-pressed={selected === `official:${lmsPage}`}
+                    onClick={() =>
+                      openPage(
+                        { site: "science-lms", url: lmsPage },
+                        course.title,
+                      )
+                    }
+                  >
+                    <Globe size={14} strokeWidth={1.75} aria-hidden /> LMS
+                  </button>
                 )}
                 {syllabus && (
                   <button

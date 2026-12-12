@@ -83,12 +83,12 @@ pub struct SchoolWebPage {
     pub revision: u64,
     /// `None` until the view has a page.
     pub url: Option<String>,
-    /// Popups open over the view (hosts with inline popups).
+    /// Popups open over the view.
     pub popups: usize,
-    /// What the app's Back does: step back, or close a popup at the start of
-    /// its history.
-    pub back: SchoolWebStep,
-    pub forward: SchoolWebStep,
+    /// Whether the app's Back does something: step back, or close a popup
+    /// at the start of its history. When it does not, Core sends nothing.
+    pub back: bool,
+    pub forward: bool,
     /// The page in front did not load.
     pub notice: Option<SchoolWebFailure>,
     /// A web operation runs for the view, or what its last one left to say.
@@ -106,17 +106,6 @@ pub struct SchoolWebPage {
     /// there are none, so a shell shows the switch only where it does
     /// something.
     pub styles: Option<bool>,
-}
-
-/// Whether the app's Back or Forward does something for the page in front.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum SchoolWebStep {
-    Yes,
-    /// Core sends nothing; the button is disabled.
-    No,
-    /// The host does not report history; the engine is asked anyway.
-    Unknown,
 }
 
 /// A load of the page in front that failed. It stays until that view or

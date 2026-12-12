@@ -99,7 +99,7 @@ impl SchoolUiDelegate {
         dialog: Dialog<'_>,
         reply: Rc<Reply<NSString>>,
     ) {
-        let Some(window) = dialog_window(&*self.ivars().host, self.ivars().view, web_view) else {
+        let Some(window) = dialog_window(&self.ivars().host, self.ivars().view, web_view) else {
             return;
         };
         let alert = NSAlert::new(self.mtm());
@@ -159,7 +159,7 @@ impl SchoolUiDelegate {
         reply: Rc<Reply<NSArray<NSURL>>>,
     ) {
         let view = self.ivars().view;
-        let Some(window) = dialog_window(&*self.ivars().host, view, web_view) else {
+        let Some(window) = dialog_window(&self.ivars().host, view, web_view) else {
             return;
         };
         // A sheet already on the window (another panel, a page dialog) keeps it.

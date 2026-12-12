@@ -222,11 +222,11 @@ an unverified area becomes an assumed-good one.
 | `OCR-CAMERA-GEOMETRY` | ocr | 理工学系 1年生・初学期 | —<br>not run | crates/app-ocr/src/engine/grid/**<br>crates/app-ocr/src/engine/vendor/**<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs |
 | `DESKTOP-SCHOOL-WEBVIEW` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/mod.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-POPUPS` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src/pages/web/WebPage.tsx<br>apps/desktop/src/features/lms/OfficialLmsView.tsx<br>apps/desktop/src/features/school-web/** |
-| `DESKTOP-SCHOOL-NO-RESUBMIT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/policy.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_windows.rs<br>apps/desktop/src/pages/web/WebPage.tsx |
+| `DESKTOP-SCHOOL-NO-RESUBMIT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/policy.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_webview2/**<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-LOAD-FAILURE` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src/pages/web/WebPage.tsx |
 | `DESKTOP-SCHOOL-HTTP-EXTERNAL` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
 | `DESKTOP-SCHOOL-PRINT` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
-| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_windows.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
+| `DESKTOP-SCHOOL-NATIVE-CONFIRM` | desktop | 理工学系 3年生・履修計画期 | —<br>not run | apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/native_dialog.rs<br>apps/desktop/src-tauri/src/school_web.rs<br>apps/desktop/src-tauri/src/school_webkit/**<br>apps/desktop/src-tauri/src/school_webview2/**<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src-tauri/src/school_downloads.rs<br>apps/desktop/src-tauri/src/commands/backup.rs<br>apps/desktop/src-tauri/src/lms_files.rs |
 | `DESKTOP-CLOSE-WINDOW` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/window_close.rs<br>apps/desktop/src-tauri/src/window_close_macos.rs<br>apps/desktop/src-tauri/src/window_close_windows.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src/pages/settings/GeneralSettings.tsx |
 | `DESKTOP-NARROW-WINDOW` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/App.tsx<br>apps/desktop/src/app/routes.ts<br>apps/desktop/src/styles.css |
 | `DESKTOP-PAGE-OVERLAYS` | desktop | Narrow window, keyboard only | —<br>not run | apps/desktop/src/app/KeptPage.tsx<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/components/guide.tsx<br>apps/desktop/src/components/timetable/timetable.tsx<br>apps/desktop/src/components/ui/overlays.tsx<br>apps/desktop/src/pages/today/CalendarView.tsx<br>apps/desktop/src/styles.css<br>apps/desktop/src/pages/lectures/lectures.css<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx<br>apps/desktop/src/pages/lectures/LectureExams.tsx |
@@ -280,7 +280,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-WEB-RELOAD-SIGN-IN` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/operation.rs<br>crates/app-core/src/school_browser/engine/mod.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/desktop/src/features/school-web/SchoolWebControls.tsx<br>apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
 | `SCHOOL-WEB-RETURN-REOPENS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/school_browser/engine/mod.rs<br>crates/app-core/src/facade.rs<br>apps/desktop/src-tauri/src/lib.rs<br>apps/ios/IsctCompanion/Core/AppModel.swift<br>apps/android/app/src/main/java/app/isctcompanion/App.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt |
 | `SCHOOL-WEB-SIGN-OUT-ONE-ACCOUNT` | school | Two devices, interrupted work | —<br>not run | crates/app-core/src/school_session/web.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift |
-| `DESKTOP-SCHOOL-COOKIES-WINDOWS` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_windows.rs |
+| `DESKTOP-SCHOOL-COOKIES-WINDOWS` | desktop | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_webview2/** |
 | `IOS-CREDENTIAL-SOURCE-TILES` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift |
 | `MOBILE-OTP-AUTHENTICATOR-EXPORT` | native | 理工学系 1年生・初学期 | —<br>not run | apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>crates/app-ffi/src/session.rs |
 | `DESKTOP-HIDDEN-VIEW-KEYBOARD-FOCUS` | native | Narrow window, keyboard only | —<br>not run | apps/desktop/src-tauri/src/school_webkit/** |
@@ -1894,9 +1894,10 @@ A Signed in account; at least one course with downloadable material.
      another site's view, means the rule table or the site mapping is
      wrong.
 2. Open an LMS course page. Click LMS in the site list again and
-   watch the page reload. Follow a link and use Back to return.
-   - *Why:* The selected site acts as a browser tab. Re-selecting it uses
-     Reload, and Back follows the history of that tab.
+   watch the LMS start page open. Follow a link and use Back to return.
+   - *Why:* The selected site acts as a browser tab. Re-selecting it opens the
+     start page, the way back from a sign-out that left the view on the
+     Portal, and Back follows the history of that tab.
 3. Go Back and Forward with the app's buttons across a page reached by
    a 教務Web postback (a 学期 or page switch on the 成績 list).
    - *Why:* Back and Forward are WebKit's own history now. A page served from
@@ -1963,8 +1964,8 @@ sheet on the app window, and the draft area's file list.
 
 **Expected**
 
-Each site opens in its own view. Re-selecting LMS reloads the course
-page. Back and Forward move through
+Each site opens in its own view. Re-selecting LMS opens the LMS
+start page. Back and Forward move through
 the pages without the 教務Web error page or a resent form, and the OS
 reveals the saved file. On macOS the LMS draft area accepts Finder
 files, in the main view and in a popup, before and after switching
@@ -2135,10 +2136,11 @@ at hand, signed in to 教務Web.
      this page is used. The app's Reload never asks the engine: Core
      opens the last page with a GET on every platform, so nothing needs
      to be refused and no notice appears.
-2. Do the same on the Windows build.
-   - *Why:* The Windows host reports no navigation facts at all; Reload must
-     still be the same GET, because it no longer depends on what a host
-     reports.
+2. Do the same on the Windows build, then switch the 学期 again and
+   press F5 inside the page.
+   - *Why:* WebView2 tells the host neither a form from a link nor the method,
+     so the Windows host takes F5 and Ctrl+R itself and runs the app's
+     Reload; the engine's own reload would send the form again.
 3. Signed in to the LMS, open a forum discussion from a course's
    announcements, then press the app's Reload.
    - *Why:* Reload reopens the page the person was on, its discussion id
@@ -2167,7 +2169,7 @@ Core's and tested there.
 
 - `crates/app-core/src/school_browser/policy.rs`
 - `apps/desktop/src-tauri/src/school_webkit/**`
-- `apps/desktop/src-tauri/src/school_windows.rs`
+- `apps/desktop/src-tauri/src/school_webview2/**`
 - `apps/desktop/src/pages/web/WebPage.tsx`
 
 **Last recorded** never run
@@ -2332,10 +2334,10 @@ and TSUBAME.
    then leave the school view and let a background refresh run.
    - *Why:* The alert must show and return. A hidden school page must leave
      the current app screen usable.
-4. On Windows, open a school popup in its own window. Trigger a page
+4. On Windows, open a school popup over the page. Trigger a page
    dialog there, then switch away from the school site and return.
-   - *Why:* The dialog belongs to the requesting window. Switching sites hides
-     its popup and returning reuses its document and form.
+   - *Why:* Only the page Core has in front raises a dialog. Switching sites
+     hides the popup and returning reuses its document and form.
 5. In Settings, choose another course folder, then cancel the
    picker; export a backup and save it.
    - *Why:* The file dialogs now come from rfd instead of the dialog plugin; a
@@ -2369,7 +2371,7 @@ headless suite runs.
 - `apps/desktop/src-tauri/src/native_dialog.rs`
 - `apps/desktop/src-tauri/src/school_web.rs`
 - `apps/desktop/src-tauri/src/school_webkit/**`
-- `apps/desktop/src-tauri/src/school_windows.rs`
+- `apps/desktop/src-tauri/src/school_webview2/**`
 - `apps/desktop/src-tauri/src/school_browser_native.rs`
 - `apps/desktop/src-tauri/src/school_downloads.rs`
 - `apps/desktop/src-tauri/src/commands/backup.rs`
@@ -5775,7 +5777,7 @@ carry over to another engine.
 **Covers**
 
 - `apps/desktop/src-tauri/src/school_cookies.rs`
-- `apps/desktop/src-tauri/src/school_windows.rs`
+- `apps/desktop/src-tauri/src/school_webview2/**`
 
 **Last recorded** never run
 
@@ -7843,8 +7845,8 @@ needed, the SSO login page is enough.
 4. Follow a link inside the page, then pick the shown site again from
    the title; follow another link and tap the ウェブ tab in the bottom
    bar.
-   - *Why:* Re-selecting the site in the title menu uses Reload. Tapping the
-     bottom Web tab again opens the site's start page, as on iOS.
+   - *Why:* Re-selecting the site in the title menu and tapping the bottom Web
+     tab again both open the site's start page, as on iOS and desktop.
 5. At the top of a page, pull down; then scroll down a long page and
    pull again.
    - *Why:* A pull at the top shows the spinner and reloads through Core; mid
@@ -7863,8 +7865,8 @@ The ウェブ tab, a pushed school page and 設定 › ウェブ on the device.
 **Expected**
 
 The bars match the iOS layout, the size and first site survive a
-relaunch and match in both places. Re-selecting the site and pulling
-at the top both use Reload. Re-selecting the bottom Web tab goes home.
+relaunch and match in both places. Pulling at the top uses Reload.
+Re-selecting the site or the bottom Web tab goes home.
 
 **Why this is manual**
 

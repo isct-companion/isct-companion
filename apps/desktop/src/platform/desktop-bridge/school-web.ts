@@ -55,10 +55,6 @@ export type SchoolWebProblem =
 type SchoolWebAccess =
   { kind: "signing-in" } | { kind: "problem"; problem: SchoolWebProblem };
 
-/** Whether the app's Back or Forward does something for the page in front;
- * "unknown" when the host does not report history. */
-type SchoolWebStep = "yes" | "no" | "unknown";
-
 /** A load of the page in front that failed; Core clears it. */
 type SchoolWebFailure = {
   url: string | null;
@@ -73,8 +69,9 @@ export type SchoolWebPage = {
   url: string | null;
   /** Popups open over the view. */
   popups: number;
-  back: SchoolWebStep;
-  forward: SchoolWebStep;
+  /** Whether the app's Back or Forward does something for the page in front. */
+  back: boolean;
+  forward: boolean;
   notice: SchoolWebFailure | null;
   access: SchoolWebAccess | null;
   /** The page in front is a sign-in page Core is not signing in now, and the
@@ -123,7 +120,6 @@ export type SchoolWebBounds = {
   width: number;
   height: number;
 };
-const schoolWebSteps: readonly unknown[] = ["yes", "no", "unknown"];
 const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
   if (!value || typeof value !== "object") return false;
   const page = value as Record<string, unknown>;
@@ -135,8 +131,8 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     Number.isSafeInteger(page.revision) &&
     (page.url === null || typeof page.url === "string") &&
     Number.isSafeInteger(page.popups) &&
-    schoolWebSteps.includes(page.back) &&
-    schoolWebSteps.includes(page.forward) &&
+    typeof page.back === "boolean" &&
+    typeof page.forward === "boolean" &&
     typeof page.signIn === "boolean" &&
     typeof page.outside === "boolean" &&
     (page.styles === null || typeof page.styles === "boolean") &&

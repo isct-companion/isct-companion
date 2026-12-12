@@ -79,9 +79,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
 
     // NativeBrowser (Core worker threads)
 
-    /** Popups show inside the web screen over their opener. */
-    override fun capabilities() = HostCapabilities(inlinePopups = true)
-
     override fun attach(events: BrowserEvents) {
         synchronized(lock) { this.events = events }
     }

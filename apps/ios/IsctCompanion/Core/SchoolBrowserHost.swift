@@ -59,10 +59,6 @@ final class SchoolBrowserHost: NSObject, NativeBrowser, @unchecked Sendable {
 
     // MARK: NativeBrowser (Core worker threads)
 
-    func capabilities() -> HostCapabilities {
-        HostCapabilities(inlinePopups: true)
-    }
-
     func attach(events: BrowserEvents) throws {
         lock.withLock { self.events = events }
     }
