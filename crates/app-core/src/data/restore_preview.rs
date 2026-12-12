@@ -624,20 +624,45 @@ fn fields(table: &str, row: &Value) -> Fields {
         fields.insert(name, (value.clone(), shown.into_iter().collect()));
     }
     for (group, parts) in groups {
-        let shown = match group {
-            "when" => row["startTime"]
-                .as_str()
-                .zip(row["endTime"].as_str())
-                .map(|(start, end)| text(format!("{start}–{end}"))),
-            "credits" => row["credits"]
-                .as_f64()
-                .map(|credits| text(credits.to_string())),
-            _ => None,
+        // What a group reads, and the parts that reading says. Two records
+        // that read the same are no change, so a reading that leaves out a
+        // part the record has is no reading: the part shows by name only.
+        let (shown, says): (Vec<RestoreText>, &[&str]) = match group {
+            "when" => {
+                let days = row["days"].as_array().into_iter().flatten();
+                let days = days
+                    .filter_map(Value::as_u64)
+                    .filter(|day| (1..=7).contains(day));
+                let hours = row["startTime"]
+                    .as_str()
+                    .zip(row["endTime"].as_str())
+                    .map(|(start, end)| text(format!("{start}–{end}")));
+                let shown = days
+                    .map(|day| label(format!("restorePreview.weekday.{day}")))
+                    .chain(hours)
+                    .collect();
+                (shown, &["days", "startTime", "endTime"])
+            }
+            "credits" => {
+                let split = ["lecture", "exercise", "lab"]
+                    .map(|part| row["creditSplit"][part].as_f64().unwrap_or_default());
+                let split = split
+                    .iter()
+                    .any(|credits| *credits > 0.0)
+                    .then(|| text(split.map(|credits| credits.to_string()).join("-")));
+                let total = row["credits"]
+                    .as_f64()
+                    .map(|credits| text(credits.to_string()));
+                (
+                    total.into_iter().chain(split).collect(),
+                    &["credits", "creditSplit"],
+                )
+            }
+            _ => (Vec::new(), &[]),
         };
-        fields.insert(
-            Some(field(group)),
-            (Value::Object(parts), shown.into_iter().collect()),
-        );
+        let complete = parts.keys().all(|part| says.contains(&part.as_str()));
+        let shown = if complete { shown } else { Vec::new() };
+        fields.insert(Some(field(group)), (Value::Object(parts), shown));
     }
     if !other.is_empty() {
         fields.insert(Some(field("other")), (Value::Object(other), Vec::new()));

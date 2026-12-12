@@ -163,7 +163,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
 #[test]
 fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     let laptop = Fixture::new();
-    laptop.add_event("kept");
+    let kept = laptop.add_event("kept");
     let deleted = laptop.add_event("deleted by mistake");
     let old = laptop.backup.snapshot().unwrap();
     laptop
@@ -206,6 +206,11 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         "assignment_marks",
         json!({"id": "pin", "sourceKey": "lms:2", "hidden": false, "pinned": true}),
     );
+    // Another weekday at the same hours is another time.
+    put(
+        "personal_events",
+        json!({"id": kept, "title": "kept", "kind": "event", "termId": "2026-3Q", "room": "", "days": [2], "startTime": "10:00", "endTime": "11:00"}),
+    );
     let head = laptop.backup.snapshot().unwrap();
     let preview = || laptop.backup.preview(&old, &head).unwrap();
     let text = |text: &str| json!({"kind": "text", "text": text});
@@ -237,6 +242,16 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
                     {"name": label("restorePreview.field.color"), "before": [{"kind": "color", "color": "#123456"}], "after": []},
                     {"name": label("restorePreview.field.title"), "before": [text("Mine")], "after": []},
                 ],
+            },
+            {
+                "category": label("restorePreview.kind.events"),
+                "name": text("kept"),
+                "detail": text("2026-3Q"),
+                "fields": [{
+                    "name": label("restorePreview.field.when"),
+                    "before": [label("restorePreview.weekday.2"), text("10:00–11:00")],
+                    "after": [label("restorePreview.weekday.1"), text("10:00–11:00")],
+                }],
             },
             {
                 "category": label("restorePreview.kind.assignments"),
