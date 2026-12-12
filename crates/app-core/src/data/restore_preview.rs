@@ -106,12 +106,14 @@ struct Thing {
     name: RestoreText,
     detail: Option<RestoreText>,
     fields: Fields,
-    /// What a part is without the person's record, by label: the school's
+    /// What a part reads without the person's record, by label: the school's
     /// course name, the day as the timetable has it.
-    defaults: Fields,
+    defaults: Defaults,
 }
-/// What a part is, compared, and what to show of it. Only the value decides
-/// whether a part changed: the words may leave out what they cannot say.
+type Defaults = BTreeMap<Option<String>, Vec<RestoreText>>;
+/// The stored data, compared, and what to show of it. Only the data decides
+/// whether a part changed; the words only show it, and may leave out what
+/// they cannot say.
 type Part = (Value, Vec<RestoreText>);
 type Fields = BTreeMap<Option<String>, Part>;
 pub(super) struct Things(BTreeMap<(RestoreKind, String), Thing>);
@@ -148,8 +150,8 @@ fn switch(on: bool) -> RestoreText {
 struct Names<'a> {
     workspace: &'a Value,
     courses: BTreeMap<String, (String, Option<String>)>,
-    /// Each course as it is without the person's changes to it.
-    defaults: BTreeMap<String, Fields>,
+    /// Each course as it reads without the person's changes to it.
+    defaults: BTreeMap<String, Defaults>,
     /// Offerings a plan names, from the catalogue descriptions kept with it.
     offerings: BTreeMap<String, String>,
 }
@@ -192,29 +194,16 @@ impl<'a> Names<'a> {
             let term = course["termId"].as_str().map(str::to_owned);
             let instructor = pick(course.pointer("/names/instructor"), language)
                 .or_else(|| course["instructor"].as_str());
-            // As the person's record stores the same parts, to compare.
             let defaults = [
-                (
-                    "title",
-                    Some(title).map(|title| (json!(title), text(title))),
-                ),
-                (
-                    "instructor",
-                    instructor.map(|name| (json!(name), text(name))),
-                ),
-                (
-                    "color",
-                    color(&course["color"]).map(|shown| (course["color"].clone(), shown)),
-                ),
+                ("title", Some(text(title))),
+                ("instructor", instructor.map(text)),
+                ("color", color(&course["color"])),
             ];
             names.defaults.insert(
                 id.into(),
                 defaults
                     .into_iter()
-                    .filter_map(|(name, part)| {
-                        let (value, shown) = part?;
-                        Some((Some(field(name)), (value, vec![shown])))
-                    })
+                    .filter_map(|(name, shown)| Some((Some(field(name)), vec![shown?])))
                     .collect(),
             );
             names.courses.insert(id.into(), (title.into(), term));
@@ -365,10 +354,8 @@ impl Things {
             "manual_courses" | "course_overrides" | "manual_memberships" => {
                 names.defaults.get(&key).cloned().unwrap_or_default()
             }
-            "assignment_marks" => {
-                Fields::from([(None, (json!([]), vec![label("restorePreview.unmarked")]))])
-            }
-            _ => Fields::new(),
+            "assignment_marks" => Defaults::from([(None, vec![label("restorePreview.unmarked")])]),
+            _ => Defaults::new(),
         };
         let thing = self.0.entry((kind, key)).or_insert(Thing {
             exists,
@@ -397,12 +384,6 @@ impl Things {
                 .or_else(|| defaults["settings"].pointer(pointer).cloned())
                 .unwrap_or_default();
             let (name, detail, field, shown) = preference(key, &value);
-            // A page style is the text the page gets, in whatever line breaks
-            // a system saved it; the copy it was merged against is not shown.
-            let value = match key.starts_with("preference.siteStyle.") {
-                true => json!(crate::merge::lf(value["text"].as_str().unwrap_or_default())),
-                false => value,
-            };
             self.0.insert(
                 (RestoreKind::Settings, (*key).into()),
                 Thing {
@@ -413,7 +394,7 @@ impl Things {
                         field.map(str::to_owned),
                         (value, shown.into_iter().collect()),
                     )]),
-                    defaults: Fields::new(),
+                    defaults: Defaults::new(),
                 },
             );
         }
@@ -446,7 +427,7 @@ impl Things {
                     name: label(name),
                     detail: None,
                     fields,
-                    defaults: Fields::new(),
+                    defaults: Defaults::new(),
                 },
             );
         }
@@ -457,9 +438,7 @@ impl Things {
 /// In the key of a class the person added to a course.
 const EXTRA: &str = "-extra-";
 
-/// What a day of a class or exam is: everything a record can change of it,
-/// so two days are the same exactly when these are.
-#[derive(Serialize, PartialEq)]
+/// A day of a class or exam as the timetable makes it, to show.
 struct Day {
     date: String,
     start: String,
@@ -488,13 +467,21 @@ fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
     } else {
         held(None)
     };
-    let part = |held: &Held| -> Part {
-        let value = match held {
-            Ok(day) => serde_json::to_value(day).unwrap_or_default(),
-            Err(instead) => json!(instead),
-        };
-        (value, reading(held, &base, day))
-    };
+    // The record itself, but for which day it names: one day can be named
+    // in more than one way. A class the person added and changed nothing of
+    // is there all the same.
+    let value = change.map_or_else(
+        || json!("added"),
+        |change| {
+            let mut value = records::content_value(change);
+            if let Some(value) = value.as_object_mut() {
+                for key in ["id", "targetKey", "targetKind", "sourceKey"] {
+                    value.remove(key);
+                }
+            }
+            value
+        },
+    );
     Thing {
         exists: false,
         name: names
@@ -505,8 +492,8 @@ fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
             .and_then(|record| record["base"]["date"].as_str())
             .or(day)
             .map(date),
-        fields: BTreeMap::from([(None, part(&held(change)))]),
-        defaults: BTreeMap::from([(None, part(&base))]),
+        fields: BTreeMap::from([(None, (value, reading(&held(change), &base, day)))]),
+        defaults: BTreeMap::from([(None, reading(&base, &base, day))]),
     }
 }
 
@@ -864,17 +851,18 @@ fn differences(old: Option<&Thing>, new: Option<&Thing>) -> Vec<RestoreField> {
     labels
         .into_iter()
         .filter_map(|name| {
-            // A side without the record reads what there is without it.
             let default = old
                 .or(new)
                 .and_then(|thing| thing.defaults.get(name))
                 .cloned()
                 .unwrap_or_default();
+            // A side without the record has no data, and reads what there
+            // is without it.
             let part = |thing: Option<&Thing>| {
                 thing
                     .and_then(|thing| thing.fields.get(name))
                     .cloned()
-                    .unwrap_or_else(|| default.clone())
+                    .unwrap_or_else(|| (Value::Null, default.clone()))
             };
             let (old, new) = (part(old), part(new));
             if old.0 == new.0 {

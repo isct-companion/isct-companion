@@ -174,6 +174,17 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .store
         .put_user_record("schedule_overrides", exam("Calculus"))
         .unwrap();
+    // A page style: the same text over another copy of the app's style
+    // makes another page.
+    let style = |base: &str| {
+        crate::workspace::WorkspaceService::new(laptop.store.clone())
+            .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
+                shown: None,
+                edited: json!({"customization": {"sites": {"lms": {"css": {"text": "a{border-radius:17px}", "base": base}}}}}),
+            })
+            .unwrap();
+    };
+    style("a{border-radius:8px}");
     let old = laptop.backup.snapshot().unwrap();
     laptop
         .store
@@ -216,6 +227,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         json!({"id": "pin", "sourceKey": "lms:2", "hidden": false, "pinned": true}),
     );
     put("schedule_overrides", exam("Calculus retake"));
+    style("a{border-radius:17px}");
     // Another weekday at the same hours is another time.
     put(
         "personal_events",
@@ -292,6 +304,12 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
                     "before": [label("settings.main.off")],
                     "after": [label("settings.extensions.on")],
                 }],
+            },
+            {
+                "category": label("restorePreview.kind.settings"),
+                "name": label("settings.siteStyles.title"),
+                "detail": label("web.site.scienceLms"),
+                "fields": [{"name": label("restorePreview.css"), "before": [], "after": []}],
             },
         ])
     );
