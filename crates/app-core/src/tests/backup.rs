@@ -165,6 +165,15 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     let laptop = Fixture::new();
     let kept = laptop.add_event("kept");
     let deleted = laptop.add_event("deleted by mistake");
+    // A correction to an exam, of which a later edit renames it only.
+    let exam = |title: &str| {
+        json!({"id": "exam", "targetKey": "exam:calculus", "targetKind": "exam", "room": "W9-202", "title": title, "hidden": false,
+            "base": {"date": "2026-11-12", "startTime": "10:45", "endTime": "12:25", "room": "W9-101", "term": "2026-3Q", "code": "MTH.A201", "kind": "exam", "title": "Calculus", "courseId": null}})
+    };
+    laptop
+        .store
+        .put_user_record("schedule_overrides", exam("Calculus"))
+        .unwrap();
     let old = laptop.backup.snapshot().unwrap();
     laptop
         .store
@@ -206,6 +215,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         "assignment_marks",
         json!({"id": "pin", "sourceKey": "lms:2", "hidden": false, "pinned": true}),
     );
+    put("schedule_overrides", exam("Calculus retake"));
     // Another weekday at the same hours is another time.
     put(
         "personal_events",
@@ -251,6 +261,16 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
                     "name": label("restorePreview.field.when"),
                     "before": [label("restorePreview.weekday.2"), text("10:00–11:00")],
                     "after": [label("restorePreview.weekday.1"), text("10:00–11:00")],
+                }],
+            },
+            {
+                "category": label("restorePreview.kind.timetable"),
+                "name": text("Calculus"),
+                "detail": {"kind": "date", "date": "2026-11-12"},
+                "fields": [{
+                    "name": null,
+                    "before": [text("10:45–12:25"), text("W9-202"), text("Calculus retake")],
+                    "after": [text("10:45–12:25"), text("W9-202")],
                 }],
             },
             {

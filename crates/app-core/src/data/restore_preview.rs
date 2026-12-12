@@ -106,12 +106,12 @@ struct Thing {
     name: RestoreText,
     detail: Option<RestoreText>,
     fields: Fields,
-    /// What a part reads without the person's record, by label: the school's
-    /// course name, the room the class is held in.
-    defaults: Defaults,
+    /// What a part is without the person's record, by label: the school's
+    /// course name, the day as the timetable has it.
+    defaults: Fields,
 }
-type Defaults = BTreeMap<Option<String>, Vec<RestoreText>>;
-/// The stored value, to compare, and what to show of it.
+/// What a part is, compared, and what to show of it. Only the value decides
+/// whether a part changed: the words may leave out what they cannot say.
 type Part = (Value, Vec<RestoreText>);
 type Fields = BTreeMap<Option<String>, Part>;
 pub(super) struct Things(BTreeMap<(RestoreKind, String), Thing>);
@@ -148,8 +148,8 @@ fn switch(on: bool) -> RestoreText {
 struct Names<'a> {
     workspace: &'a Value,
     courses: BTreeMap<String, (String, Option<String>)>,
-    /// Each course as it reads without the person's changes to it.
-    defaults: BTreeMap<String, Defaults>,
+    /// Each course as it is without the person's changes to it.
+    defaults: BTreeMap<String, Fields>,
     /// Offerings a plan names, from the catalogue descriptions kept with it.
     offerings: BTreeMap<String, String>,
 }
@@ -192,16 +192,29 @@ impl<'a> Names<'a> {
             let term = course["termId"].as_str().map(str::to_owned);
             let instructor = pick(course.pointer("/names/instructor"), language)
                 .or_else(|| course["instructor"].as_str());
+            // As the person's record stores the same parts, to compare.
             let defaults = [
-                ("title", Some(text(title))),
-                ("instructor", instructor.map(text)),
-                ("color", color(&course["color"])),
+                (
+                    "title",
+                    Some(title).map(|title| (json!(title), text(title))),
+                ),
+                (
+                    "instructor",
+                    instructor.map(|name| (json!(name), text(name))),
+                ),
+                (
+                    "color",
+                    color(&course["color"]).map(|shown| (course["color"].clone(), shown)),
+                ),
             ];
             names.defaults.insert(
                 id.into(),
                 defaults
                     .into_iter()
-                    .filter_map(|(name, shown)| Some((Some(field(name)), vec![shown?])))
+                    .filter_map(|(name, part)| {
+                        let (value, shown) = part?;
+                        Some((Some(field(name)), (value, vec![shown])))
+                    })
                     .collect(),
             );
             names.courses.insert(id.into(), (title.into(), term));
@@ -214,6 +227,11 @@ impl<'a> Names<'a> {
             || (label("restorePreview.unknownCourse"), None),
             |(title, term)| (text(title), term.clone().map(text)),
         )
+    }
+
+    /// A course's name, by id.
+    fn title(&self, id: Option<&str>) -> Option<String> {
+        self.courses.get(id?).map(|(title, _)| title.clone())
     }
 
     /// The course a class session's key starts with.
@@ -347,8 +365,10 @@ impl Things {
             "manual_courses" | "course_overrides" | "manual_memberships" => {
                 names.defaults.get(&key).cloned().unwrap_or_default()
             }
-            "assignment_marks" => Defaults::from([(None, vec![label("restorePreview.unmarked")])]),
-            _ => Defaults::new(),
+            "assignment_marks" => {
+                Fields::from([(None, (json!([]), vec![label("restorePreview.unmarked")]))])
+            }
+            _ => Fields::new(),
         };
         let thing = self.0.entry((kind, key)).or_insert(Thing {
             exists,
@@ -377,6 +397,12 @@ impl Things {
                 .or_else(|| defaults["settings"].pointer(pointer).cloned())
                 .unwrap_or_default();
             let (name, detail, field, shown) = preference(key, &value);
+            // A page style is the text the page gets, in whatever line breaks
+            // a system saved it; the copy it was merged against is not shown.
+            let value = match key.starts_with("preference.siteStyle.") {
+                true => json!(crate::merge::lf(value["text"].as_str().unwrap_or_default())),
+                false => value,
+            };
             self.0.insert(
                 (RestoreKind::Settings, (*key).into()),
                 Thing {
@@ -387,7 +413,7 @@ impl Things {
                         field.map(str::to_owned),
                         (value, shown.into_iter().collect()),
                     )]),
-                    defaults: Defaults::new(),
+                    defaults: Fields::new(),
                 },
             );
         }
@@ -420,7 +446,7 @@ impl Things {
                     name: label(name),
                     detail: None,
                     fields,
-                    defaults: Defaults::new(),
+                    defaults: Fields::new(),
                 },
             );
         }
@@ -431,100 +457,138 @@ impl Things {
 /// In the key of a class the person added to a course.
 const EXTRA: &str = "-extra-";
 
-/// What the day of a class or exam looks like with the person's `change` to
-/// it: cancelled, or when and where it is held.
+/// What a day of a class or exam is: everything a record can change of it,
+/// so two days are the same exactly when these are.
+#[derive(Serialize, PartialEq)]
+struct Day {
+    date: String,
+    start: String,
+    end: String,
+    room: String,
+    title: String,
+    course: Option<String>,
+    cancelled: bool,
+    /// `class`, `exam` or `quiz`.
+    kind: &'static str,
+}
+/// A day held, or the label of what there is instead: no class, hidden.
+type Held = Result<Day, &'static str>;
+
+/// The day of a class or exam with the person's `change` to it, against the
+/// day without it.
 fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
-    let day = key
-        .get(key.len().saturating_sub(10)..)
-        .filter(|day| crate::schedule::parse_civil_date(day).is_ok());
-    let base = change
-        .map(|change| &change["base"])
-        .filter(|base| base.is_object());
-    let held = |change: Option<&Value>| match base {
-        Some(base) => exam(base, change),
-        None => class(names.workspace, key, day, change),
+    let day = crate::schedule::key_date(key);
+    let recorded = change.filter(|change| change["base"].is_object());
+    let held = |change: Option<&Value>| match recorded {
+        Some(record) => exam(names, record, change),
+        None => class(names, key, change),
     };
-    let shown = held(change);
+    let base = if key.contains(EXTRA) {
+        Err("restorePreview.noClass")
+    } else {
+        held(None)
+    };
+    let part = |held: &Held| -> Part {
+        let value = match held {
+            Ok(day) => serde_json::to_value(day).unwrap_or_default(),
+            Err(instead) => json!(instead),
+        };
+        (value, reading(held, &base, day))
+    };
     Thing {
         exists: false,
         name: names
             .session(key)
-            .or_else(|| base?["title"].as_str().map(text))
+            .or_else(|| recorded?["base"]["title"].as_str().map(text))
             .unwrap_or_else(|| label("restorePreview.unknownCourse")),
-        detail: base
-            .and_then(|base| base["date"].as_str())
+        detail: recorded
+            .and_then(|record| record["base"]["date"].as_str())
             .or(day)
             .map(date),
-        // Compared as it shows: two records of one day may read the same.
-        fields: BTreeMap::from([(None, (json!(shown), shown))]),
-        defaults: BTreeMap::from([(
-            None,
-            if key.contains(EXTRA) {
-                vec![label("restorePreview.noClass")]
-            } else {
-                held(None)
-            },
-        )]),
+        fields: BTreeMap::from([(None, part(&held(change)))]),
+        defaults: BTreeMap::from([(None, part(&base))]),
     }
 }
 
-fn class(
-    workspace: &Value,
-    key: &str,
-    day: Option<&str>,
-    change: Option<&Value>,
-) -> Vec<RestoreText> {
-    let Ok(Some(session)) = crate::schedule::session_with(workspace, key, change) else {
-        let hidden = change.is_some_and(|change| change["hidden"] == true);
-        return vec![label(if hidden {
-            "restorePreview.noClass"
-        } else {
-            "restorePreview.class"
-        })];
-    };
-    if session.cancelled == Some(true) {
-        return vec![label("lessonDates.cancelled")];
-    }
-    let mark = match change.and_then(|change| change["mark"].as_str()) {
-        Some("exam") => Some("lessonDates.exam"),
-        Some("quiz") => Some("lessonDates.quiz"),
-        _ => None,
-    };
-    let moved = (Some(session.date.as_str()) != day).then_some(session.date.as_str());
-    let mut shown = mark.map(label).into_iter().collect::<Vec<_>>();
-    shown.extend(place(
-        moved,
-        &session.start_time,
-        &session.end_time,
-        &session.room,
-    ));
-    shown
-}
-
-/// A published exam with the person's correction to it.
-fn exam(base: &Value, change: Option<&Value>) -> Vec<RestoreText> {
+/// A class session as the timetable holds it with `change`.
+fn class(names: &Names<'_>, key: &str, change: Option<&Value>) -> Held {
     if change.is_some_and(|change| change["hidden"] == true) {
-        return vec![label("assignments.hidden")];
+        return Err("restorePreview.noClass");
     }
-    let part = |name: &str| {
-        change
-            .and_then(|change| change[name].as_str())
-            .or_else(|| base[name].as_str())
-            .unwrap_or_default()
+    let Ok(Some(session)) = crate::schedule::session_with(names.workspace, key, change) else {
+        return Err("restorePreview.class");
     };
-    let day = part("date");
-    place(
-        (day != base["date"]).then_some(day),
-        part("startTime"),
-        part("endTime"),
-        part("room"),
-    )
+    let kind = match (session.kind, session.quiz) {
+        (crate::schedule::OccurrenceKind::Exam, Some(true)) => "quiz",
+        (crate::schedule::OccurrenceKind::Exam, _) => "exam",
+        _ => "class",
+    };
+    Ok(Day {
+        date: session.date,
+        start: session.start_time,
+        end: session.end_time,
+        room: session.room,
+        title: session.title,
+        course: names.title(session.course_id.as_deref()),
+        cancelled: session.cancelled == Some(true),
+        kind,
+    })
 }
 
-fn place(moved: Option<&str>, start: &str, end: &str, room: &str) -> Vec<RestoreText> {
-    let hours = (!start.is_empty()).then(|| text(format!("{start}–{end}")));
-    let room = (!room.is_empty()).then(|| text(room));
-    [moved.map(date), hours, room]
+/// A published exam as its correction recorded it, with the correction
+/// `change` when there is one.
+fn exam(names: &Names<'_>, record: &Value, change: Option<&Value>) -> Held {
+    if change.is_some_and(|change| change["hidden"] == true) {
+        return Err("assignments.hidden");
+    }
+    let Some(view) = crate::schedule::recorded_exam(names.workspace, record, change.is_some())
+    else {
+        return Err("restorePreview.class");
+    };
+    let kind = match view.kind.as_str() {
+        "quiz" => "quiz",
+        "class" => "class",
+        _ => "exam",
+    };
+    Ok(Day {
+        date: view.date,
+        start: view.start_time.unwrap_or_default(),
+        end: view.end_time.unwrap_or_default(),
+        room: view.room,
+        title: view.title,
+        course: names.title(view.course_id.as_deref()),
+        cancelled: view.status == "cancelled",
+        kind,
+    })
+}
+
+/// What a day reads: cancelled, or its hours and room, with what else sets
+/// it apart from the day without the person's change (`base`).
+fn reading(held: &Held, base: &Held, day: Option<&str>) -> Vec<RestoreText> {
+    let held = match held {
+        Err(instead) => return vec![label(*instead)],
+        Ok(held) if held.cancelled => return vec![label("lessonDates.cancelled")],
+        Ok(held) => held,
+    };
+    let base = base.as_ref().ok();
+    let apart = |part: fn(&Day) -> &str| base.is_some_and(|base| part(base) != part(held));
+    let kind = (held.kind != base.map_or("class", |base| base.kind)).then(|| {
+        label(match held.kind {
+            "exam" => "lessonDates.exam",
+            "quiz" => "lessonDates.quiz",
+            _ => "restorePreview.class",
+        })
+    });
+    let reference = base.map(|base| base.date.as_str()).or(day);
+    let moved = (reference != Some(held.date.as_str())).then(|| date(&held.date));
+    let hours = (!held.start.is_empty()).then(|| text(format!("{}–{}", held.start, held.end)));
+    let room = (!held.room.is_empty()).then(|| text(&held.room));
+    let title = apart(|day| &day.title).then(|| text(&held.title));
+    let course = base
+        .is_some_and(|base| base.course != held.course)
+        .then(|| held.course.as_deref().map(text))
+        .flatten();
+    [kind, moved, hours, room, title, course]
         .into_iter()
         .flatten()
         .collect()
@@ -624,24 +688,18 @@ fn fields(table: &str, row: &Value) -> Fields {
         fields.insert(name, (value.clone(), shown.into_iter().collect()));
     }
     for (group, parts) in groups {
-        // What a group reads, and the parts that reading says. Two records
-        // that read the same are no change, so a reading that leaves out a
-        // part the record has is no reading: the part shows by name only.
-        let (shown, says): (Vec<RestoreText>, &[&str]) = match group {
+        let shown = match group {
             "when" => {
                 let days = row["days"].as_array().into_iter().flatten();
                 let days = days
                     .filter_map(Value::as_u64)
-                    .filter(|day| (1..=7).contains(day));
+                    .filter(|day| (1..=7).contains(day))
+                    .map(|day| label(format!("restorePreview.weekday.{day}")));
                 let hours = row["startTime"]
                     .as_str()
                     .zip(row["endTime"].as_str())
                     .map(|(start, end)| text(format!("{start}–{end}")));
-                let shown = days
-                    .map(|day| label(format!("restorePreview.weekday.{day}")))
-                    .chain(hours)
-                    .collect();
-                (shown, &["days", "startTime", "endTime"])
+                days.chain(hours).collect()
             }
             "credits" => {
                 let split = ["lecture", "exercise", "lab"]
@@ -653,15 +711,10 @@ fn fields(table: &str, row: &Value) -> Fields {
                 let total = row["credits"]
                     .as_f64()
                     .map(|credits| text(credits.to_string()));
-                (
-                    total.into_iter().chain(split).collect(),
-                    &["credits", "creditSplit"],
-                )
+                total.into_iter().chain(split).collect()
             }
-            _ => (Vec::new(), &[]),
+            _ => Vec::new(),
         };
-        let complete = parts.keys().all(|part| says.contains(&part.as_str()));
-        let shown = if complete { shown } else { Vec::new() };
         fields.insert(Some(field(group)), (Value::Object(parts), shown));
     }
     if !other.is_empty() {
@@ -821,15 +874,18 @@ fn differences(old: Option<&Thing>, new: Option<&Thing>) -> Vec<RestoreField> {
                 thing
                     .and_then(|thing| thing.fields.get(name))
                     .cloned()
-                    .unwrap_or((json!(default), default.clone()))
+                    .unwrap_or_else(|| default.clone())
             };
             let (old, new) = (part(old), part(new));
-            // What reads the same is no change, however it is stored.
-            let same = old.0 == new.0 || (!old.1.is_empty() && old.1 == new.1);
-            (!same).then(|| RestoreField {
+            if old.0 == new.0 {
+                return None;
+            }
+            // Words that cannot tell the two apart say only that it changed.
+            let told = old.1 != new.1;
+            Some(RestoreField {
                 name: name.as_ref().map(label),
-                before: old.1,
-                after: new.1,
+                before: if told { old.1 } else { Vec::new() },
+                after: if told { new.1 } else { Vec::new() },
             })
         })
         .collect()

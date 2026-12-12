@@ -825,6 +825,27 @@ fn removed_view(change: &Value, term: &str, courses: &[&Value]) -> Option<ExamVi
     })
 }
 
+/// A corrected exam as the published facts its correction recorded read, with
+/// the correction applied when `corrected`, as the timetable applies it: what
+/// a restore preview compares. None when the record names no published day.
+pub(crate) fn recorded_exam(
+    workspace: &Value,
+    change: &Value,
+    corrected: bool,
+) -> Option<ExamView> {
+    let term = change
+        .pointer("/base/term")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let courses = term_courses(workspace, term);
+    let mut view = removed_view(change, term, &courses)?;
+    if corrected {
+        let teaching = teaching_periods(workspace).unwrap_or_default();
+        apply_override(&mut view, change, &courses, &teaching);
+    }
+    Some(view)
+}
+
 /// The exam as published, before the user's corrections: a row of the
 /// timetable, or the last published facts of a corrected exam that left it.
 fn published_source<'a>(

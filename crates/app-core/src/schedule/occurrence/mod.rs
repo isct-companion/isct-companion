@@ -615,7 +615,7 @@ pub(crate) fn session_with(
 }
 
 /// The civil date a class session key ends with.
-pub(super) fn key_date(key: &str) -> Option<&str> {
+pub(crate) fn key_date(key: &str) -> Option<&str> {
     key.get(key.len().saturating_sub(10)..)
         .filter(|date| parse_civil_date(date).is_ok())
 }
