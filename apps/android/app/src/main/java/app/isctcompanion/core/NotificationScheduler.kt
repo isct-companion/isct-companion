@@ -16,8 +16,7 @@ import app.isctcompanion.BackgroundWake
 import app.isctcompanion.MainActivity
 import app.isctcompanion.R
 import app.isctcompanion.design.Format
-import app.isctcompanion.shared.screenNow
-import app.isctcompanion.shared.systemTime
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -94,7 +93,7 @@ class NotificationScheduler(
         val refreshed = mutableSetOf<String>()
         val registrations = plan.register.mapNotNull { item ->
             val at = Format.date(item.at) ?: return@mapNotNull null
-            val now = screenNow()
+            val now = Instant.now()
             if (alarms == null || at <= now) return@mapNotNull null
             val previous = observed[item.key]
             val previousAt = Format.date(previous?.at)
@@ -174,16 +173,16 @@ class NotificationScheduler(
     private fun installAlarm(context: Context, manager: AlarmManager?, key: String, alarm: StoredAlarm): Boolean =
         attempt("register alarm") {
             val at = Format.date(alarm.at) ?: return@attempt false
-            val now = screenNow()
+            val now = Instant.now()
             val previousAt = Format.date(observed[key]?.at)
             if (manager == null || at <= now || (previousAt != null && previousAt <= now)) return@attempt false
             val existing = pendingIntent(context, key, alarm.token)
             val intent = existing ?: pendingIntent(context, key, alarm.token, install = true) ?: return@attempt false
             try {
                 if (alarm.exact) {
-                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, systemTime(at).toEpochMilli(), intent)
+                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent)
                 } else {
-                    manager.setWindow(AlarmManager.RTC_WAKEUP, systemTime(at).toEpochMilli(), WINDOW_MS, intent)
+                    manager.setWindow(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), WINDOW_MS, intent)
                 }
             } catch (error: Exception) {
                 if (existing == null) intent.cancel()

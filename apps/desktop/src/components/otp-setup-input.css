@@ -99,7 +99,7 @@
 .otpQr {
   width: 240px;
   height: 240px;
-  background: var(--paper);
+  background: #fff;
 }
 
 .schoolOtpCode {
@@ -133,7 +133,7 @@
   color: var(--line-strong);
 }
 .schoolOtpCodeDigits:focus-visible {
-  border-radius: var(--radius-chip);
+  border-radius: 4px;
   outline: 2px solid var(--accent);
   outline-offset: 4px;
 }

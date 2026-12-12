@@ -15,6 +15,7 @@ import androidx.compose.foundation.overscroll
 import androidx.compose.foundation.rememberOverscrollEffect
 import kotlin.math.abs
 import app.isctcompanion.features.assignments.todayAssignments
+import app.isctcompanion.features.timetable.firstRoom
 import app.isctcompanion.design.t
 import app.isctcompanion.core.OccurrenceKind
 import app.isctcompanion.core.SchoolAuthProfile
@@ -506,7 +507,7 @@ private fun CurrentClassHero(item: TodayClass, now: Instant) {
                     item.occurrence.quiz == true -> t("today.quizInProgress")
                     else -> t("today.examInProgress")
                 },
-                Format.periods(item.periods), item.occurrence.shortRoom,
+                Format.periods(item.periods), firstRoom(item.occurrence.room),
             ).filter { it.isNotEmpty() }.joinToString(" · "),
             tint,
         ) {

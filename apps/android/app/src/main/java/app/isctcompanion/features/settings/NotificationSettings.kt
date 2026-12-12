@@ -1,7 +1,6 @@
 package app.isctcompanion.features.settings
 
 import androidx.compose.material3.TextButton
-import android.icu.text.ListFormatter
 import android.provider.Settings
 import android.content.Intent
 import android.Manifest
@@ -25,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.NotificationScheduler
 import app.isctcompanion.design.Card
-import app.isctcompanion.design.Localizer
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -128,8 +126,7 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
                 RowDivider(inset = Theme.rowX)
                 NavRow(
                     t("settings.main.remindMe"),
-                    choices.assignmentLeadMinutes.map(UInt::toInt).sortedDescending().map(ReminderLeads::label)
-                        .let { ListFormatter.getInstance(Localizer.locale).format(it) },
+                    choices.assignmentLeadMinutes.map(UInt::toInt).sortedDescending().joinToString("、", transform = ReminderLeads::label),
                     onClick = openLeads,
                 )
             }
