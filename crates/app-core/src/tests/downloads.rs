@@ -129,7 +129,7 @@ impl DownloadTransport for FakeTransport {
         &'a self,
         _session: Session,
         _url: &'a Url,
-        mut file: File,
+        file: &'a mut File,
         _limit: Option<u64>,
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, Fetched> {
@@ -147,7 +147,6 @@ impl DownloadTransport for FakeTransport {
                     file.write_all(&bytes)
                         .await
                         .map_err(|_| FetchError::Network)?;
-                    file.flush().await.map_err(|_| FetchError::Network)?;
                     Ok(Fetched::Saved)
                 }
                 DownloadStep::PartialThenError(bytes) => {
@@ -204,7 +203,7 @@ impl DownloadTransport for FakeTransport {
         _session: Session,
         _url: &'a Url,
         _referer: Option<&'a Url>,
-        mut file: File,
+        file: &'a mut File,
         _tasks: RuntimeTasks,
     ) -> FetchFuture<'a, SchoolResponse> {
         Box::pin(async move {
