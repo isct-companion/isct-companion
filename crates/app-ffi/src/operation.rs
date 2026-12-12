@@ -55,6 +55,12 @@ pub enum OperationResult {
     Cloud {
         state: SyncState,
     },
+    CredentialBackup {
+        state: CredentialBackupState,
+    },
+    RestorePreview {
+        preview: RestorePreview,
+    },
     File {
         file: LocalFile,
     },

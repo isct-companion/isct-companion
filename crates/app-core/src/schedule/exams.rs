@@ -14,7 +14,7 @@ use crate::locale::{pick, ContentLanguage};
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -418,12 +418,8 @@ fn session_override_base(workspace: &Value, key: &str) -> Map<String, Value> {
 /// Whether the published sources alone (calendar closures, 休講, the 演習
 /// rotation) cancel this session, judged without the user's own record.
 fn source_cancels_session(workspace: &Value, key: &str) -> Result<bool, ScheduleError> {
-    for term in super::placement_terms(workspace).collect::<BTreeSet<_>>() {
-        if let Some(block) = CourseSessions::new(workspace, term, None)?.original(key)? {
-            return Ok(block.cancelled == Some(true));
-        }
-    }
-    Ok(false)
+    Ok(super::session_with(workspace, key, None)?
+        .is_some_and(|session| session.cancelled == Some(true)))
 }
 
 /// The stored correction after linking the exam to `course_id`, or to no
@@ -829,6 +825,27 @@ fn removed_view(change: &Value, term: &str, courses: &[&Value]) -> Option<ExamVi
     })
 }
 
+/// A corrected exam as the published facts its correction recorded read, with
+/// the correction applied when `corrected`, as the timetable applies it: what
+/// a restore preview compares. None when the record names no published day.
+pub(crate) fn recorded_exam(
+    workspace: &Value,
+    change: &Value,
+    corrected: bool,
+) -> Option<ExamView> {
+    let term = change
+        .pointer("/base/term")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let courses = term_courses(workspace, term);
+    let mut view = removed_view(change, term, &courses)?;
+    if corrected {
+        let teaching = teaching_periods(workspace).unwrap_or_default();
+        apply_override(&mut view, change, &courses, &teaching);
+    }
+    Some(view)
+}
+
 /// The exam as published, before the user's corrections: a row of the
 /// timetable, or the last published facts of a corrected exam that left it.
 fn published_source<'a>(
@@ -999,14 +1016,19 @@ fn apply_override(
     // the one the user corrected and does not already agree with the user.
     if view.conflict.is_none() {
         if let Some(base) = change.get("base").and_then(base_schedule) {
+            use crate::merge::{three_way, Changed::Conflict};
             let source = &view.source;
-            let date =
-                filled("date").is_some() && base.date != source.date && source.date != view.date;
+            let clock = |start: &Option<String>, end: &Option<String>| (start.clone(), end.clone());
+            let date = filled("date").is_some()
+                && three_way(&base.date, &view.date, &source.date) == Conflict;
             let time = timed
-                && (&base.start_time, &base.end_time) != (&source.start_time, &source.end_time)
-                && (&source.start_time, &source.end_time) != (&view.start_time, &view.end_time);
-            let room =
-                filled("room").is_some() && base.room != source.room && source.room != view.room;
+                && three_way(
+                    &clock(&base.start_time, &base.end_time),
+                    &clock(&view.start_time, &view.end_time),
+                    &clock(&source.start_time, &source.end_time),
+                ) == Conflict;
+            let room = filled("room").is_some()
+                && three_way(&base.room, &view.room, &source.room) == Conflict;
             if date || time || room {
                 view.conflict = Some(ExamConflict {
                     base,

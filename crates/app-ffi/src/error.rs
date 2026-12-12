@@ -121,6 +121,7 @@ pub(crate) fn coded(error: &(impl Coded + ?Sized)) -> SdkError {
         | C::CloudPasswordLength
         | C::CloudPasswordWrong
         | C::CloudCredentialFile
+        | C::CloudCredentialMissing
         | C::CloudTooLarge
         | C::OtpImportInvalid
         | C::OtpImportMultiple

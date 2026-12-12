@@ -123,7 +123,11 @@ function SiteStyleEditor({
   return (
     <div className="siteEditorBody">
       <div className="siteEditorOwn">
-        <p>{t("settings.siteStyles.own")}</p>
+        <p>
+          {source && source.kept > 0
+            ? t("settings.siteStyles.kept", { count: source.kept })
+            : t("settings.siteStyles.own")}
+        </p>
         <UiButton
           className="textButton"
           disabled={!edited && !dirty}

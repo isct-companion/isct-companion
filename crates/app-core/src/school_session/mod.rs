@@ -816,6 +816,11 @@ impl SchoolSessions {
         self.0.auth.export_sync_payload()
     }
 
+    /// A credential backup's payload with this device's logins put over it.
+    pub(crate) fn export_credentials_over(&self, payload: &str) -> Result<String, SchoolAuthError> {
+        self.0.auth.export_sync_payload_over(payload)
+    }
+
     /// Forgets the account's credentials and signs it out of this device,
     /// behind the account barrier: admission closes, its sign-in and reads
     /// are stopped and waited for (a Connect the school already accepted

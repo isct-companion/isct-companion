@@ -25,6 +25,7 @@ export function WorkspaceDialogs({
   connected,
   openAccounts,
   openAgents,
+  openSync,
 }: {
   settings: Workspace["settings"];
   update: (edit: (draft: Workspace) => Workspace) => void;
@@ -32,6 +33,7 @@ export function WorkspaceDialogs({
   connected: boolean;
   openAccounts: () => void;
   openAgents: () => void;
+  openSync: () => void;
 }) {
   // Answered here but not yet stored: the notice must not queue again while
   // the write is on its way.
@@ -119,6 +121,7 @@ export function WorkspaceDialogs({
           connected={connected}
           openAccounts={openAccounts}
           openAgents={openAgents}
+          openSync={openSync}
           noticeNeeded={needsDataNotice}
           close={() => {
             if (needsDataNotice) acknowledgeDataNotice();

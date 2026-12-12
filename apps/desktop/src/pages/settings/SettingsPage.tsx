@@ -28,6 +28,7 @@ import { AppearanceSettings } from "./AppearanceSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { AutomationSettings } from "./AutomationSettings";
 import { BackupSettings } from "./BackupSettings";
+import { CloudBackups } from "./CloudBackups";
 import { DataUpdatesSettings } from "./DataUpdatesSettings";
 import { DeveloperSettings, useDeveloperMode } from "./DeveloperSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
@@ -214,7 +215,11 @@ function SettingsBody({
     ) : current === "accounts" ? (
       <>
         <SettingsHeader title="settings.main.schoolAccounts" />
-        <SchoolAccounts notify={notify} showLoginPage={showLoginPage} />
+        <SchoolAccounts
+          notify={notify}
+          showLoginPage={showLoginPage}
+          openSync={() => setSection("backup")}
+        />
       </>
     ) : current === "study" ? (
       <StudyProfileSettings
@@ -244,7 +249,19 @@ function SettingsBody({
     ) : current === "files" ? (
       <FilesSettings data={data} update={update} />
     ) : current === "backup" ? (
-      <BackupSettings data={data} update={update} caps={caps} notify={notify} />
+      <BackupSettings
+        data={data}
+        caps={caps}
+        notify={notify}
+        openBackups={() => open("cloud-backups")}
+      />
+    ) : current === "cloud-backups" ? (
+      <CloudBackups
+        data={data}
+        caps={caps}
+        notify={notify}
+        back={() => open("backup")}
+      />
     ) : current === "sources" || current === "automation" ? (
       <DataUpdatesSettings
         data={data}

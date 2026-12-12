@@ -16,6 +16,7 @@ export type Section =
   | "appearance"
   | "files"
   | "backup"
+  | "cloud-backups"
   | "sources"
   | "automation"
   | "developer"

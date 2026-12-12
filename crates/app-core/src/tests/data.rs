@@ -105,7 +105,6 @@ fn a_retired_cloud_provider_reads_and_saves_as_none() {
     let store = store("retired-provider");
     let mut cloud = store.load_workspace().unwrap()["settings"]["cloud"].clone();
     cloud["provider"] = json!("onedrive");
-    cloud["conflict"] = json!("keep-current");
     store
         .write(None, |transaction| {
             records::save_setting(transaction, "cloud", &cloud, "old-device").map(|_| ())
@@ -113,7 +112,6 @@ fn a_retired_cloud_provider_reads_and_saves_as_none() {
         .unwrap();
     let workspace = store.load_workspace().unwrap();
     assert_eq!(workspace["settings"]["cloud"]["provider"], "none");
-    assert_eq!(workspace["settings"]["cloud"]["conflict"], "keep-current");
     store.put_workspace_setting("cloud", cloud).unwrap();
     assert_eq!(
         store.load_workspace().unwrap()["settings"]["cloud"]["provider"],

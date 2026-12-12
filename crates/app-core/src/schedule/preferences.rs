@@ -56,6 +56,9 @@ pub struct SiteStyle {
 pub struct SiteStyleSource {
     pub css: String,
     pub js: String,
+    /// Places the app changed since the person saved theirs that they had
+    /// changed too, and which stay theirs until they save again.
+    pub kept: u32,
 }
 
 /// The reminder switches and times as stored, each resolved to one value.
@@ -149,8 +152,8 @@ pub enum Preference {
         on: bool,
     },
     /// The person's CSS and script in the place of the app's for a school
-    /// site; either one blank or the same as the app's keeps the app's, which
-    /// later versions update.
+    /// site; either one blank or the same as the app's keeps the app's. What
+    /// later versions of the app change is merged into theirs.
     SiteStyles {
         site: SchoolSite,
         css: String,
@@ -204,11 +207,13 @@ impl Preference {
                 else {
                     return json!({});
                 };
+                // The app's own text saved unchanged on any system is no edit.
                 let own = |text: &str, preset: &str| {
+                    let [text, preset] = [text, preset].map(crate::merge::lf);
                     if text == preset || text.trim().is_empty() {
-                        String::new()
+                        json!({ "text": "", "base": "" })
                     } else {
-                        text.to_owned()
+                        json!({ "text": text, "base": preset })
                     }
                 };
                 json!({ "customization": { "sites": { key: {
@@ -283,21 +288,22 @@ pub(crate) fn preferences(workspace: &Value) -> Result<Preferences, ScheduleErro
                     == Some(true),
                 edited: ["css", "js"]
                     .iter()
-                    .any(|field| !own_site_text(settings, site, field).is_empty()),
+                    .any(|field| !own_site_text(settings, site, field).text.is_empty()),
             })
             .collect(),
     })
 }
 
-/// What the person saved in the place of the app's `css` or `js` for `site`.
-fn own_site_text<'a>(settings: &'a Value, site: SchoolSite, field: &str) -> &'a str {
-    presets::settings_key(site)
-        .and_then(|key| {
-            settings
-                .pointer(&format!("/customization/sites/{key}/{field}"))?
-                .as_str()
-        })
-        .unwrap_or_default()
+/// The person's `css` or `js` for `site`, brought up to the app's.
+fn own_site_text(settings: &Value, site: SchoolSite, field: &str) -> crate::merge::MergedText {
+    let own = presets::settings_key(site)
+        .and_then(|key| settings.pointer(&format!("/customization/sites/{key}/{field}")))
+        .unwrap_or(&Value::Null);
+    let preset = presets::of_site(site).map_or("", |preset| match field {
+        "css" => preset.css,
+        _ => preset.js,
+    });
+    presets::updated(own, preset)
 }
 
 pub(crate) fn site_style_source(
@@ -306,13 +312,18 @@ pub(crate) fn site_style_source(
 ) -> Result<SiteStyleSource, ScheduleError> {
     let preset = presets::of_site(site)
         .ok_or_else(|| ScheduleError::InvalidInput("the app has no look for this site".into()))?;
-    let text = |field: &str, preset: &str| {
-        let own = own_site_text(&workspace["settings"], site, field);
-        if own.is_empty() { preset } else { own }.to_owned()
+    let part = |field: &str, preset: &str| {
+        let mut own = own_site_text(&workspace["settings"], site, field);
+        if own.text.is_empty() {
+            own.text = preset.to_owned();
+        }
+        own
     };
+    let (css, js) = (part("css", preset.css), part("js", preset.js));
     Ok(SiteStyleSource {
-        css: text("css", preset.css),
-        js: text("js", preset.js),
+        kept: u32::try_from(css.conflicts + js.conflicts).unwrap_or(u32::MAX),
+        css: css.text,
+        js: js.text,
     })
 }
 

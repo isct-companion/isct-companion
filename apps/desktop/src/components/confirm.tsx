@@ -15,7 +15,7 @@ export type Choice<T extends string> = {
   variant?: "filled" | "default" | "subtle" | "light";
 };
 type Confirmation = {
-  message: string;
+  message: ReactNode;
   title?: string;
   choices: Choice<string>[];
   resolve: (choice: string | null) => void;
@@ -38,7 +38,7 @@ export const useConfirmationPending = () =>
 /** In-app Radix Dialog: only the confirm button resolves true. Never use
  * window.confirm: the native shell replaces it with an asynchronous API. */
 export function confirmAction(
-  message: string,
+  message: ReactNode,
   confirmLabel: string,
   { title, danger = true }: { title?: string; danger?: boolean } = {},
 ) {
@@ -54,7 +54,7 @@ export function confirmAction(
 /** As `confirmAction`, with buttons of its own: resolves the chosen id, or
  * null when the dialog is closed without one. */
 export function chooseAction<T extends string>(
-  message: string,
+  message: ReactNode,
   choices: Choice<T>[],
   { title }: { title?: string } = {},
 ) {
