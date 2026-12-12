@@ -2,10 +2,6 @@ import { t } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { nativeOs } from "../../platform/desktop-bridge";
 import {
-  AppLanguageChoice,
-  ContentLanguageChoice,
-} from "../../components/language-choices";
-import {
   Choice,
   Row,
   SettingsGroup,
@@ -40,8 +36,13 @@ export function GeneralSettings({
       <SettingsHeader title="settings.general.title" />
       <SettingsGroup>
         <Row id="language" group title="common.language">
-          <AppLanguageChoice
+          <Choice
             value={data.settings.locale}
+            options={[
+              { value: "en", label: "English" },
+              { value: "ja", label: "日本語" },
+              { value: "zh", label: "中文" },
+            ]}
             onChange={(locale) => set("locale", locale)}
           />
         </Row>
@@ -50,8 +51,13 @@ export function GeneralSettings({
           group
           title="common.courseAndSyllabusLanguage"
         >
-          <ContentLanguageChoice
-            value={data.settings.contentLanguage}
+          <Choice
+            value={data.settings.contentLanguage ?? "auto"}
+            options={[
+              { value: "auto", label: t("common.automatic") },
+              { value: "en", label: "English" },
+              { value: "ja", label: "日本語" },
+            ]}
             onChange={(language) => set("contentLanguage", language)}
           />
         </Row>

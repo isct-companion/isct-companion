@@ -44,7 +44,7 @@ import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.shared.Thumbnail
-import app.isctcompanion.shared.screenNow
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -65,7 +65,7 @@ internal fun InboxSheet() {
     val selection = SharedInbox.selection ?: return
     var started by remember(selection) { mutableStateOf(false) }
     var error by remember(selection) { mutableStateOf<String?>(null) }
-    val now = remember(selection) { screenNow() }
+    val now = remember(selection) { Instant.now() }
 
     fun give(target: SharedInbox.Target) {
         error = null

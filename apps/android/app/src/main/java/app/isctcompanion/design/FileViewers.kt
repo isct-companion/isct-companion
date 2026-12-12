@@ -1,6 +1,5 @@
 package app.isctcompanion.design
 
-import app.isct.design.IsctTokens
 import app.isctcompanion.core.openInAnotherApp
 import android.content.Context
 import android.content.Intent
@@ -298,7 +297,7 @@ private fun PdfPage(pdf: PdfPages, index: Int, ratio: Float, pixels: Int) {
     val bitmap by produceState<Bitmap?>(null, pdf, index, pixels) {
         value = runCatching { pdf.render(index, pixels) }.getOrNull()
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(IsctTokens.colorPaper)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(androidx.compose.ui.graphics.Color.White)) {
         bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
     }
 }

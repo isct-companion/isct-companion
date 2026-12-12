@@ -3,7 +3,6 @@ import { errorText } from "../lib/error-text";
 import { tokyoDate } from "../lib/civil-date";
 import { desktopBridge } from "./native";
 import { saveExportFile } from "./save-export";
-import { wallNow } from "./use-clock";
 
 /** Saving and copying Core's redacted log, from wherever a page offers it. */
 export const applicationLogs = {
@@ -14,7 +13,7 @@ export const applicationLogs = {
     ),
   save: (notify: (message: string) => void) =>
     void saveExportFile(
-      `IsctCompanion-logs-${tokyoDate(new Date(wallNow()))}.txt`,
+      `IsctCompanion-logs-${tokyoDate(new Date())}.txt`,
       () => desktopBridge!.exportApplicationLogs!(),
       notify,
     ),

@@ -80,9 +80,7 @@ export function WorkspaceDialogs({
   const acknowledgeDataNotice = () => {
     setDataNoticeAnswered(true);
     void workspaceActions
-      .setSettings({
-        dataNoticeAcknowledgedAt: new Date(wallNow()).toISOString(),
-      })
+      .setSettings({ dataNoticeAcknowledgedAt: new Date().toISOString() })
       .catch((error) => {
         notify.error(error);
         setDataNoticeAnswered(false);
