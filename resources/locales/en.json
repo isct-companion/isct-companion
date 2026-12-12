@@ -136,6 +136,7 @@
   "courses.common": "Common",
   "courses.conditions": "Conditions",
   "courses.conflict": "Conflict",
+  "courses.conflictAddConfirm": "This clashes with a course already on the timetable; both will sit side by side in those periods. Add it anyway?",
   "courses.conflictsCount": "Conflicts: {{count}}",
   "courses.copyCountWeeklyEventsFrom": "Copy {{count}} weekly events from {{term}}",
   "courses.courseApprovalAfterTheResearch": "Course approval after the research proposal presentation must be confirmed",

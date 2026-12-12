@@ -123,6 +123,7 @@ export function WeekTimetable({
   activeSlots,
   actionsFor,
   zoom,
+  marksConflicts,
 }: {
   days: DayColumn[];
   axis?: TimetableAxis;
@@ -142,6 +143,9 @@ export function WeekTimetable({
   /** A click on a class opens its course page, so the block morphs into
    * that page's title (`course-zoom`). */
   zoom?: boolean;
+  /** Rings blocks Core marks as clashing (the planner, where a new course
+   * can land on another). */
+  marksConflicts?: boolean;
 }) {
   const rows = axis ? axisRows(axis) : [];
   const nowOffset =
@@ -338,6 +342,7 @@ export function WeekTimetable({
                     block.planned ? "planned" : "",
                     cancelled ? "cancelled" : "",
                     block.quiz ? "quiz" : "",
+                    marksConflicts && block.conflict ? "conflict" : "",
                     block.sourceChanged ? "sourceChanged" : "",
                     compactNotice ? "ttBlockCompactNotice" : "",
                     selectedId === block.id ? "selected" : "",

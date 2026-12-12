@@ -169,7 +169,9 @@ impl From<DataError> for ReferenceError {
 impl From<SubscriptionError> for ReferenceError {
     fn from(error: SubscriptionError) -> Self {
         match error {
-            SubscriptionError::Validation(message) => Self::InvalidInput(message),
+            SubscriptionError::Validation(message) | SubscriptionError::NotPublished(message) => {
+                Self::InvalidInput(message)
+            }
             SubscriptionError::Network(message) => Self::Network(message),
             SubscriptionError::Storage(message) => Self::Storage(message),
         }
@@ -679,10 +681,44 @@ impl ReferenceReader {
         } else {
             &no_files
         };
-        let fetched = self
+        let fetched = match self
             .transport
             .fetch(kind, index_url, scope, &index_hash, known_hash, known_files)
-            .await?;
+            .await
+        {
+            // Isct-Data has not published this year's file (2025 has no
+            // catalog; a new year starts with its calendar). Stored rows stay
+            // and the read counts as current until the index changes, so it
+            // neither fails nor retries.
+            Err(SubscriptionError::NotPublished(_)) => {
+                let now = (self.clock)();
+                let unpublished = Validator {
+                    index_url: index_url.to_string(),
+                    index_hash: index_hash.clone(),
+                    file_hash: "unpublished".into(),
+                    rows: 0,
+                    data_url: index_url.to_string(),
+                }
+                .encode();
+                write(None, &mut |transaction: &Transaction<'_>| {
+                    sync_state::set_cursor(transaction, key, None)?;
+                    sync_state::commit(
+                        transaction,
+                        key,
+                        Commit {
+                            validator: Some(&unpublished),
+                            outcome: Outcome::Unavailable,
+                            message: None,
+                        },
+                        now,
+                    )?;
+                    record(transaction, RunOutcome::Unchanged, 0, index_url, None)?;
+                    Ok(Read::Current(not_modified()))
+                })?;
+                return Ok(Read::Current(not_modified()));
+            }
+            fetched => fetched?,
+        };
         if lease.is_cancelled() {
             return Err(ReferenceError::Cancelled);
         }

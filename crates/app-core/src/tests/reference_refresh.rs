@@ -568,6 +568,29 @@ async fn failed_read_keeps_rows_and_backs_off_until_a_retry_succeeds() {
     assert!(recovered.fetched_at.is_some());
 }
 
+#[tokio::test]
+async fn a_year_the_index_does_not_publish_is_read_without_failing() {
+    // 2025 has no course catalog on Isct-Data; viewing a 2025 quarter must
+    // not leave the refresh failing and retrying.
+    let store = store("not-published");
+    put_subscription(&store, "calendar", true, json!({"year":2025}));
+    let transport = Arc::new(FakeTransport::default());
+    transport.respond(
+        "calendar",
+        [FakeResponse::Err(SubscriptionError::NotPublished(
+            "calendar year is not published in this index".into(),
+        ))],
+    );
+    let reader = reader(transport.clone());
+    assert!(matches!(
+        read(&store, &reader, &IndexProbes::default(), "calendar", 2025).await,
+        KeyEnd::Done { changed: 0 }
+    ));
+    let state = state(&store, "calendar", 2025).unwrap();
+    assert_eq!((state.failures, state.last_error), (0, None));
+    assert!(!due(&store, "calendar", 2025).is_due());
+}
+
 /// Cancels the lease while the file downloads, as a reset or shutdown does.
 struct CancellingTransport {
     cancel: tokio_util::sync::CancellationToken,

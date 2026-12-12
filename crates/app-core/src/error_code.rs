@@ -544,7 +544,9 @@ coded!(DiagnosticsError, |e| match e {
     DiagnosticsError::AlreadyConfigured => C::Internal,
 });
 coded!(SubscriptionError, |e| match e {
-    SubscriptionError::Validation(_) => C::SubscriptionInvalid,
+    SubscriptionError::Validation(_) | SubscriptionError::NotPublished(_) => {
+        C::SubscriptionInvalid
+    }
     SubscriptionError::Network(_) => C::Network,
     SubscriptionError::Storage(_) => C::Storage,
 });

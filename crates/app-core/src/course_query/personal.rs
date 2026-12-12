@@ -77,6 +77,23 @@ pub(crate) fn clashing_courses(course: &Value, placed: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// The plan drafts adding `course` replaces: those it clashes with, and only
+/// when every course it clashes with is one. A course that also clashes with a
+/// registered course is added beside them, so a replacement never keeps a clash.
+/// `replaceable` is the part of `placed` that `replaceable_drafts` returns.
+pub(crate) fn replaced_drafts(
+    course: &Value,
+    placed: &[Value],
+    replaceable: &[Value],
+) -> Vec<Value> {
+    let drafts = clashing_courses(course, replaceable);
+    if drafts.len() == clashing_courses(course, placed).len() {
+        drafts
+    } else {
+        Vec::new()
+    }
+}
+
 /// The study guide's marks for the person's cohort and department
 /// (`academicProfile.admissionYear`, `settings.departmentId`), by every code
 /// they name: a row's printed `code`, its `codeAlias`, and every other code
@@ -262,7 +279,7 @@ impl FinderPersonal {
             .map(|c| {
                 (
                     text(c, "id").to_string(),
-                    clashing_courses(c, &replaceable)
+                    replaced_drafts(c, &placed, &replaceable)
                         .iter()
                         .map(|v| text(v, "id").to_string())
                         .collect(),

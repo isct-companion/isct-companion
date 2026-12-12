@@ -135,7 +135,8 @@ pub(crate) fn plan_catalog_courses(
                 crate::schedule::array(current, "memberships"),
                 term_id,
             );
-            let victims = crate::course_query::clashing_courses(&offering, &replaceable);
+            let victims =
+                crate::course_query::replaced_drafts(&offering, &placed_courses, &replaceable);
             for plan in plans.iter_mut().filter(|row| {
                 is_live(row)
                     && row["termId"] == term_id
