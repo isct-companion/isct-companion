@@ -11,6 +11,9 @@ use std::sync::Arc;
 pub(crate) struct CatalogEntry {
     pub code: String,
     pub format: ClassFormat,
+    /// The rooms its slots without a weekly time name, as the syllabus
+    /// prints them: an intensive course's, or one still unscheduled.
+    pub untimed_rooms: Vec<String>,
 }
 
 /// The published exam timetable: its visible rows that name a term
@@ -67,6 +70,8 @@ pub struct SchoolReads {
     /// Shared by every view until the exams change: no user intent changes
     /// it.
     pub(crate) exams: Arc<ExamTimetable>,
+    /// What the school's rooms are called.
+    pub(crate) rooms: crate::rooms::Rooms,
     /// Rooms a catalog read changed, for the reminder plan.
     pub(crate) room_changes: Vec<crate::data::course_rooms::RoomChange>,
     pub(crate) announcements: Vec<crate::announcements::Announcement>,
@@ -94,10 +99,15 @@ impl SchoolReads {
                         CatalogEntry {
                             code: text(offering, "code"),
                             format,
+                            untimed_rooms: crate::data::course_rooms::untimed_rooms(offering),
                         },
                     )
                 })
                 .collect(),
+            rooms: crate::rooms::Rooms::new(
+                Arc::default(),
+                crate::locale::ContentLanguage::of(workspace),
+            ),
             room_changes: Vec::new(),
             announcements: Vec::new(),
             dismissed_announcements: Vec::new(),

@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum WorkspaceChange {
-    /// The LMS course list, the person's own courses and course edits, and
-    /// the rooms the school changed.
+    /// The LMS course list, the person's own courses and course edits, the
+    /// rooms the school changed and what its rooms are called.
     Courses,
     /// LMS course contents.
     Materials,
@@ -300,6 +300,8 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     // Bookkeeping of the catalog's files; the offerings carry the change.
     ("catalog_files", &[], Owner::Cache),
     ("room_changes", &[Courses], Owner::Cache),
+    // Read models name courses', exams' and offerings' rooms with it.
+    ("room_table", &[Courses, Exams, Finder], Owner::Cache),
     ("academic_calendar", &[Calendar], Owner::Cache),
     ("important_dates", &[Calendar], Owner::Cache),
     ("class_schedules", &[Calendar], Owner::Cache),

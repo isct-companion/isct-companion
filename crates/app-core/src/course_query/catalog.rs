@@ -1,5 +1,6 @@
 use super::IndexedCourse;
 use crate::locale::{ContentLanguage, Localized};
+use crate::rooms::Rooms;
 #[cfg(not(feature = "demo"))]
 use crate::schedule::text_or_empty as text;
 use serde::{Deserialize, Serialize};
@@ -158,11 +159,8 @@ pub(crate) struct FinderCatalog {
     pub(super) language: ContentLanguage,
 }
 impl FinderCatalog {
-    pub(crate) fn new(
-        offerings: Vec<Value>,
-        subjects: SubjectIndex,
-        language: ContentLanguage,
-    ) -> Self {
+    pub(crate) fn new(offerings: Vec<Value>, subjects: SubjectIndex, rooms: &Rooms) -> Self {
+        let language = rooms.language();
         let courses = offerings
             .into_iter()
             .filter_map(normalize_offering)
@@ -175,7 +173,7 @@ impl FinderCatalog {
                     course["syllabusUrl"] = url.into();
                     course
                 };
-                IndexedCourse::new(course, language)
+                IndexedCourse::new(course, rooms)
             })
             .collect();
         Self {

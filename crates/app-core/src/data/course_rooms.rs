@@ -13,10 +13,10 @@
 use super::*;
 use crate::{
     locale::{pick, ContentLanguage},
-    schedule::{array, same_rooms, scheduled_courses, text_or_empty as text, Term},
+    rooms::RoomTable,
+    schedule::{array, enrolled, text_or_empty as text, visible, Term},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// How long a change is worth telling, e.g. once notifications are allowed.
 /// Shorter than the reminder log keeps a delivered key.
@@ -28,25 +28,53 @@ pub(crate) const ROOM_CHANGE_DAYS: i64 = 2;
 pub(crate) struct RoomChange {
     pub(crate) offering_id: String,
     pub(crate) changed_at: DateTime<Utc>,
-    /// Each room before and after, as the syllabus prints them.
+    /// The rooms of each changed slot before and after (`slot_rooms`).
     pub(crate) rooms: Vec<(String, String)>,
 }
 
-/// The stored offerings of the courses the person takes in the current or the
-/// next quarter, to compare with after a catalog write. A course they only plan
-/// is left out: `planItems` is not read, so nothing places it on a timetable.
+impl RoomChange {
+    /// The changes that name another room by `table`. One kept before there
+    /// was a table, or before it could read a spelling, may turn out to be none.
+    pub(crate) fn told<'a>(
+        &'a self,
+        table: &'a RoomTable,
+    ) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.rooms
+            .iter()
+            .map(|(old, new)| (old.as_str(), new.as_str()))
+            .filter(|(old, new)| !table.same(old, new))
+    }
+}
+
+/// The courses the person takes in the current or the next quarter: whose
+/// room changes are kept, and still told when the notice goes out. One they
+/// only plan or have withdrawn from is none of them.
+pub(crate) fn taken_courses(workspace: &Value) -> Result<Vec<&Value>, DataError> {
+    let current = Term::parse(text(workspace, "currentTerm")).map_err(|e| e.to_string())?;
+    let terms = [current, current.next()].map(|term| term.to_string());
+    let ids: BTreeSet<_> = array(workspace, "memberships")
+        .iter()
+        .filter(|row| enrolled(row) && terms.iter().any(|term| term == text(row, "termId")))
+        .map(|row| text(row, "courseId"))
+        .collect();
+    Ok(array(workspace, "courses")
+        .iter()
+        .filter(|row| visible(row) && ids.contains(text(row, "id")))
+        .collect())
+}
+
+/// The stored offerings of the person's courses, to compare with after a
+/// catalog write.
 pub(crate) fn own_offerings(
     transaction: &Transaction<'_>,
 ) -> Result<HashMap<String, Value>, DataError> {
     let fields = BTreeSet::from(["courses", "memberships"]);
     let (workspace, _) = DataStore::view_from(transaction, Some(&fields))?;
-    let current = Term::parse(text(&workspace, "currentTerm")).map_err(|e| e.to_string())?;
-    let ids: BTreeSet<String> = [current, current.next()]
-        .iter()
-        .flat_map(|term| scheduled_courses(&workspace, &term.to_string()))
-        .map(|course| text(&course, "offeringId").to_owned())
+    let ids: BTreeSet<_> = taken_courses(&workspace)?
+        .into_iter()
+        .map(|course| text(course, "offeringId"))
         .collect();
-    let mut offerings = course_merge::offerings_by_id(transaction, ids.iter().map(String::as_str))?;
+    let mut offerings = course_merge::offerings_by_id(transaction, ids)?;
     // Older versions stored 教務's catalog, which spells rooms its own way.
     offerings.retain(|_, offering| offering["catalogFile"].is_string());
     Ok(offerings)
@@ -58,11 +86,12 @@ pub(crate) fn record_changes(
     before: &HashMap<String, Value>,
 ) -> Result<(), DataError> {
     let after = course_merge::offerings_by_id(transaction, before.keys().map(String::as_str))?;
+    let table = room_table_store::read_room_table(transaction)?;
     let now = crate::clock::now();
     for (id, old) in before {
         let rooms = after
             .get(id)
-            .map(|new| changed_rooms(old, new))
+            .map(|new| changed_rooms(&table, old, new))
             .unwrap_or_default();
         if rooms.is_empty() {
             continue;
@@ -89,43 +118,48 @@ pub(super) fn changes(connection: &Connection) -> Result<Vec<RoomChange>, DataEr
     rows
 }
 
-/// The rooms that differ between two versions of an offering, for the weekly
-/// slots both have. A slot without a room (mostly live online) has none to
-/// name on one side, so it is no room change.
-fn changed_rooms(old: &Value, new: &Value) -> Vec<(String, String)> {
-    let after = weekly_rooms(new);
+/// The rooms that differ between two versions of an offering, for the slots
+/// both have, intensive and unscheduled ones too. A slot without a room
+/// (mostly live online) has none to name on one side, so it is no room change.
+fn changed_rooms(table: &RoomTable, old: &Value, new: &Value) -> Vec<(String, String)> {
     let mut changed = Vec::new();
-    for (slot, old) in weekly_rooms(old) {
-        let Some(new) = after.get(&slot) else {
-            continue;
-        };
-        let pair = (old, new.clone());
-        if !same_rooms(&pair.0, &pair.1) && !changed.contains(&pair) {
+    for slot in array(old, "schedule") {
+        let pair = (slot_rooms(old, slot), slot_rooms(new, slot));
+        if !pair.0.is_empty()
+            && !pair.1.is_empty()
+            && !table.same(&pair.0, &pair.1)
+            && !changed.contains(&pair)
+        {
             changed.push(pair);
         }
     }
     changed
 }
 
-/// The rooms of each weekly slot that names one, by day and periods.
-fn weekly_rooms(offering: &Value) -> BTreeMap<(u64, String), String> {
-    let mut rooms = BTreeMap::<_, String>::new();
+/// The rooms `offering` names for `slot`, as the syllabus prints them and in
+/// its order. It may list one slot once for each of its rooms.
+pub(crate) fn slot_rooms(offering: &Value, slot: &Value) -> String {
+    let mut rooms = Vec::new();
     for entry in array(offering, "schedule") {
-        let (Some(day), Some(room)) = (
-            entry["day"].as_u64().filter(|_| entry["kind"] == "weekly"),
-            printed_room(entry),
-        ) else {
-            continue;
-        };
-        rooms
-            .entry((day, entry["periods"].to_string()))
-            .and_modify(|rooms| {
-                rooms.push_str(" / ");
-                rooms.push_str(room);
-            })
-            .or_insert_with(|| room.to_owned());
+        let same = ["kind", "label", "day", "periods"]
+            .iter()
+            .all(|field| entry[field] == slot[field]);
+        if let Some(room) = printed_room(entry).filter(|room| same && !rooms.contains(room)) {
+            rooms.push(room);
+        }
     }
-    rooms
+    rooms.join(", ")
+}
+
+/// The rooms `offering` names for slots without a weekly time, as the
+/// syllabus prints them.
+pub(crate) fn untimed_rooms(offering: &Value) -> Vec<String> {
+    array(offering, "schedule")
+        .iter()
+        .filter(|entry| entry["kind"] != "weekly")
+        .filter_map(printed_room)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The room of a catalog schedule entry. The syllabus prints it in Japanese
@@ -149,6 +183,7 @@ pub(super) fn check(
     {
         return Ok(());
     }
+    let table = room_table_store::read_room_table(transaction)?;
     let registrations = read_visible_rows(transaction, "registrations")?;
     let catalog = course_merge::offerings_by_id(
         transaction,
@@ -174,7 +209,7 @@ pub(super) fn check(
                 !printed.is_empty(),
                 "the syllabus names no room for {id} where 教務 names {room}"
             );
-            if !printed.iter().any(|printed| same_rooms(printed, room)) {
+            if !printed.iter().any(|printed| table.same(printed, room)) {
                 log::info!(target: "app_core::data", "{id}: the syllabus names {printed:?}, 教務 {room}");
             }
         }

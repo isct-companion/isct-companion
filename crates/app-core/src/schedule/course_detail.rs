@@ -21,6 +21,9 @@ pub struct CourseDetail {
     pub title: String,
     pub code: Option<String>,
     pub meetings: Vec<CourseMeeting>,
+    /// Its distinct rooms: the meetings', then those of slots without a
+    /// weekly time.
+    pub rooms: Vec<CourseRoom>,
     pub material_ids: Vec<String>,
     pub sections: Vec<i32>,
     pub assignment_ids: Vec<String>,
@@ -57,6 +60,53 @@ pub struct CourseMeeting {
     pub start_time: String,
     pub end_time: String,
     pub room: String,
+    /// As shown (`Occurrence::room_label`).
+    #[serde(default)]
+    pub room_label: String,
+}
+
+/// One of a course's rooms, as its page lists them under the times.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CourseRoom {
+    /// The school's own text, or the person's, which the map opens with.
+    pub room: String,
+    /// As shown (`Occurrence::room_label`).
+    pub label: String,
+    /// The line that says more than the times above it: the label with the
+    /// building, the room's name and the school's own text, or the label
+    /// alone of a room without a weekly time.
+    pub line: Option<String>,
+}
+
+/// The distinct rooms of `course`, in order.
+fn rooms(school: &SchoolReads, course: &Value) -> Vec<CourseRoom> {
+    let timed = array(course, "meetings")
+        .iter()
+        .filter_map(|meeting| text(meeting, "room"))
+        .map(|raw| (school.rooms.of_course(course, raw), true));
+    let untimed = text(course, "offeringId")
+        .and_then(|id| school.offering(id))
+        .into_iter()
+        .flat_map(|offering| &offering.untimed_rooms)
+        .map(|raw| (school.rooms.printed(raw), false));
+    let mut rooms = Vec::<CourseRoom>::new();
+    for (room, timed) in timed.chain(untimed) {
+        if room.label.is_empty() || rooms.iter().any(|known| known.label == room.label) {
+            continue;
+        }
+        let line = match room.place {
+            Some(place) => Some(format!("{} · {place}", room.label)),
+            None => (!timed).then(|| room.label.clone()),
+        };
+        rooms.push(CourseRoom {
+            room: room.raw,
+            label: room.label,
+            line,
+        });
+    }
+    rooms
 }
 
 impl CourseDetail {
@@ -189,7 +239,12 @@ pub(crate) fn course_detail(
         meetings: array(course, "meetings")
             .iter()
             .filter_map(|meeting| serde_json::from_value(meeting.clone()).ok())
+            .map(|meeting: CourseMeeting| CourseMeeting {
+                room_label: school.rooms.of_course(course, &meeting.room).label,
+                ..meeting
+            })
             .collect(),
+        rooms: rooms(school, course),
         material_ids: ids(materials),
         sections,
         assignment_ids: ids(assignments),

@@ -274,7 +274,9 @@ export function ExamEditor({
           name="room"
           label={t("common.room")}
           defaultValue={exam.room}
-          description={sourceHint(exam.room !== source.room, source.room)}
+          description={
+            sourceHint(exam.room !== source.room, source.room) ?? exam.roomPlace
+          }
         />
         <div className="examEditorActions">
           {(!published || exam.courseId) && (

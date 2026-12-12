@@ -234,6 +234,7 @@ export function planningWeekFor(
         title: row.title,
         subtitle: row.code,
         room: meeting.room ?? "",
+        roomLabel: meeting.room ?? "",
         startTime: meeting.startTime ?? "15:25",
         endTime: meeting.endTime ?? "17:05",
         color: row.color,

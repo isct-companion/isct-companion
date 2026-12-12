@@ -284,20 +284,23 @@ struct CourseDetailScreen: View {
 
     // MARK: Header
 
-    /// The course's distinct room strings, in meeting order.
-    private var rooms: [String] {
-        var seen = Set<String>()
-        return (detail?.meetings ?? []).map(\.room).filter { !$0.isEmpty && seen.insert($0).inserted }
-    }
-
-    /// The way to the campus map, one chip per room string; a chip shows only
-    /// once Core can place its string.
+    /// Where each room is, and the way to the campus map: one chip per room,
+    /// shown only once Core can place it.
+    @ViewBuilder
     private var roomLinks: some View {
+        let rooms = detail?.rooms ?? []
+        ForEach(rooms, id: \.label) { room in
+            if let line = room.line {
+                Text(line)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+            }
+        }
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.space4) {
-                ForEach(rooms, id: \.self) { room in
-                    RoomMapButton(room: room) {
-                        LinkChip(title: room, icon: "map").lineLimit(1)
+                ForEach(rooms, id: \.label) { room in
+                    RoomMapButton(room: room.room) {
+                        LinkChip(title: room.label, icon: "map").lineLimit(1)
                     }
                 }
             }
@@ -315,7 +318,7 @@ struct CourseDetailScreen: View {
             }
             let day = Int(meeting.days.first ?? 0)
             parts.append([days[min(max(day, 0), 6)], periods ?? "\(meeting.startTime)–\(meeting.endTime)"].joined(separator: " "))
-            if !meeting.room.isEmpty { parts.append(meeting.room) }
+            if !meeting.roomLabel.isEmpty { parts.append(meeting.roomLabel) }
         }
         return parts.joined(separator: " · ")
     }
@@ -342,7 +345,7 @@ struct CourseDetailScreen: View {
         } else if let start = exam.startTime, let end = exam.endTime {
             when += " \(start)–\(end)"
         }
-        return ([exam.kind == "quiz" ? t("common.quiz") : t("common.exam"), when] + (exam.room.isEmpty ? [] : [exam.room])).joined(separator: " · ")
+        return ([exam.kind == "quiz" ? t("common.quiz") : t("common.exam"), when] + (exam.roomLabel.isEmpty ? [] : [exam.roomLabel])).joined(separator: " · ")
     }
 
     @ViewBuilder

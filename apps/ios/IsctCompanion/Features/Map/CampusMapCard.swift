@@ -39,15 +39,17 @@ struct CampusMapCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.space6) {
-            Text(subtitle)
-                .font(.subheadline)
-                .foregroundStyle(Theme.muted)
-            if card.roomUnplaced {
-                note(t("campusMap.notOnFloorPlans"))
-            } else if card.noFloorPlans {
-                note(t("campusMap.noFloorPlans"))
+            if card.kind != .question {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                if card.roomUnplaced {
+                    note(t("campusMap.notOnFloorPlans"))
+                } else if card.noFloorPlans {
+                    note(t("campusMap.noFloorPlans"))
+                }
+                actions
             }
-            actions
             if !card.entrances.isEmpty {
                 entrances(card.entrances)
             }
@@ -66,7 +68,7 @@ struct CampusMapCardView: View {
         switch card.kind {
         case .building:
             parts.append(t("campusMap.kind.building"))
-        case .room:
+        case .room, .question:
             if card.buildingName != card.title { parts.append(card.buildingName) }
         }
         if let level = card.levelName { parts.append(level) }
@@ -178,7 +180,7 @@ struct CampusMapCardView: View {
         }
     }
 
-    /// Every room an ambiguous spelling names; one is shown at a time.
+    /// Every place the room string names; one is shown at a time.
     private func candidates(_ candidates: [CampusMapCandidate]) -> some View {
         VStack(alignment: .leading, spacing: Theme.space3) {
             Text(t("campusMap.chooseRoom"))

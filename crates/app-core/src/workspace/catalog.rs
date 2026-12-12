@@ -247,8 +247,8 @@ fn tombstone_plan(write: &WorkspaceWrite<'_, '_>, plan: &Value) -> Result<Value,
         .ok_or_else(|| DataError::storage("the catalog plan was not found"))
 }
 
-/// Meetings from the LMS timetable grid, with the syllabus room for the same
-/// weekday when known.
+/// Meetings from the LMS timetable grid, with the syllabus room of the slot
+/// they overlap when known.
 pub(crate) fn meetings_from_grid(
     grid: &Value,
     syllabus: &Value,
@@ -287,6 +287,10 @@ pub(crate) fn meetings_from_grid(
                 .get("days")
                 .and_then(Value::as_array)
                 .is_some_and(|days| days.iter().any(|value| value.as_u64() == Some(day)))
+                && crate::schedule::array(meeting, "periods")
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .any(|period| (start..=end).contains(&period))
         });
         meetings.push(json!({
             "days":[day], "periods":(from..=to).collect::<Vec<_>>(),
@@ -382,7 +386,8 @@ pub(crate) fn planned_catalog_course(
     }))
 }
 
-/// The offering's weekly slots, each with its room as the syllabus prints it.
+/// The offering's weekly slots, each with its rooms as the syllabus prints
+/// them.
 pub(crate) fn catalog_meetings(
     offering: &Value,
     teaching_periods: &[crate::schedule::TeachingPeriod],
@@ -423,8 +428,12 @@ pub(crate) fn catalog_meetings(
         ];
         let (start_time, end_time) = crate::schedule::clock_for_periods(teaching_periods, bounds)
             .map_err(|error| DataError::from(error.to_string()))?;
-        let room = crate::data::course_rooms::printed_room(entry).unwrap_or_default();
-        meetings.push(json!({"days":[day],"periods":periods,"startTime":start_time,"endTime":end_time,"room":room}));
+        let room = crate::data::course_rooms::slot_rooms(offering, entry);
+        let meeting = json!({"days":[day],"periods":periods,"startTime":start_time,"endTime":end_time,"room":room});
+        // A slot listed once for each of its rooms is one meeting.
+        if !meetings.contains(&meeting) {
+            meetings.push(meeting);
+        }
     }
     Ok(Value::Array(meetings))
 }

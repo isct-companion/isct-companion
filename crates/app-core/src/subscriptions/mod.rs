@@ -13,8 +13,9 @@ pub(crate) use courses::CourseFile;
 pub(crate) use courses::{printed_codes, validate_course_file, CourseManifest, CourseManifestFile};
 pub(crate) use feeds::{
     validate_academic_calendar, validate_class_schedules, validate_departments, validate_exam_feed,
-    validate_important_dates, validate_subjects, AcademicCalendar, ClassSchedules, Departments,
-    ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry,
+    validate_important_dates, validate_room_table, validate_subjects, AcademicCalendar,
+    ClassSchedules, Departments, ExamFeedKind, ImportantDates, PublishedExamFeed, RoomTableFile,
+    SubjectRegistry,
 };
 
 use crate::data::DataError;

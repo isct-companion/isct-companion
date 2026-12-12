@@ -186,6 +186,7 @@ fun CourseDetailScreen(courseId: String) {
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
                 Links(detail, title, courseId)
+                RoomPlaces(detail)
                 RoomLinks(detail)
             }
             val lessons = content?.lessons.orEmpty()
@@ -485,7 +486,7 @@ private fun subtitle(detail: CourseDetail?): String {
             ?.let { Format.periods(byteArrayOf(it.first(), it.last())) }
         val day = meeting.days.firstOrNull()?.toInt() ?: 0
         parts.add("${Format.weekday(day)} ${periods ?: "${meeting.startTime}–${meeting.endTime}"}")
-        meeting.room.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        meeting.roomLabel.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
     }
     return parts.joinToString(" · ")
 }
@@ -497,7 +498,7 @@ private fun examLine(exam: ExamView): String {
     val start = exam.startTime
     val end = exam.endTime
     if (periods != null) time += " $periods" else if (start != null && end != null) time += " $start–$end"
-    return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.room.ifEmpty { null })).joinToString(" · ")
+    return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.roomLabel.ifEmpty { null })).joinToString(" · ")
 }
 
 @Composable
@@ -515,14 +516,23 @@ private fun Links(detail: CourseDetail?, title: String, courseId: String) {
     }
 }
 
-/** The way to the campus map, one chip per distinct room string in meeting
- * order; a chip shows only once Core can place its string. */
+/** Where each room is. */
+@Composable
+private fun RoomPlaces(detail: CourseDetail?) {
+    for (room in detail?.rooms.orEmpty()) {
+        room.line?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+        }
+    }
+}
+
+/** The way to the campus map, one chip per room; a chip shows only once Core
+ * can place it. */
 @Composable
 private fun RoomLinks(detail: CourseDetail?) {
-    val rooms = detail?.meetings.orEmpty().map { it.room }.filter { it.isNotEmpty() }.distinct()
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        for (room in rooms) {
-            RoomMapButton(room, Modifier.clip(CircleShape)) { LinkChip(room, Icons.Rounded.Map) }
+        for (room in detail?.rooms.orEmpty()) {
+            RoomMapButton(room.room, Modifier.clip(CircleShape)) { LinkChip(room.label, Icons.Rounded.Map) }
         }
     }
 }

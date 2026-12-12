@@ -1,9 +1,9 @@
 use super::{
     courses::course_path_group, validate_academic_calendar, validate_class_schedules,
     validate_course_file, validate_departments, validate_exam_feed, validate_important_dates,
-    validate_subjects, AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile,
-    Departments, ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry,
-    SubscriptionError,
+    validate_room_table, validate_subjects, AcademicCalendar, ClassSchedules, CourseManifest,
+    CourseManifestFile, Departments, ExamFeedKind, ImportantDates, PublishedExamFeed,
+    RoomTableFile, SubjectRegistry, SubscriptionError,
 };
 use crate::data::versioned::content_hash;
 use reqwest::{Client, Url};
@@ -61,6 +61,9 @@ struct SubscriptionIndex {
     /// The subject registry by format version; this app reads only `"1"`.
     #[serde(default)]
     subjects: BTreeMap<String, IndexedSource>,
+    /// The room table by format version; this app reads only `"1"`.
+    #[serde(default)]
+    rooms: BTreeMap<String, IndexedSource>,
     /// The campus map by format version; this app reads only `"1"`.
     #[cfg(feature = "campus-map")]
     #[serde(default)]
@@ -429,6 +432,23 @@ impl SubscriptionClient {
         self.fetch_indexed_text(&base, source, known_hash)
             .await?
             .validate(|raw| validate_subjects(raw))
+    }
+
+    /// The room table of format 1.
+    pub(crate) async fn fetch_rooms(
+        &self,
+        index_url: &str,
+        expected_index_hash: Option<&str>,
+        known_hash: Option<&str>,
+    ) -> Result<ReferenceFetch<RoomTableFile>, SubscriptionError> {
+        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
+        let source = index
+            .rooms
+            .get(&crate::rooms::FORMAT_VERSION.to_string())
+            .ok_or("the room table of format 1 is not published in this index")?;
+        self.fetch_indexed_text(&base, source, known_hash)
+            .await?
+            .validate(|raw| validate_room_table(raw))
     }
 
     /// The year's course catalog. Its hash covers the list of files and

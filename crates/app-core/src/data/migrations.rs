@@ -32,10 +32,11 @@ pub const USER_SCHEMA_VERSION: i64 = 3;
 /// Versions 11/12 drop `timetable_courses` and `memberships`, which nothing
 /// wrote (a course and its memberships are `merged_rows`), and add
 /// `room_changes`.
+/// Versions 13/14 add `room_table`.
 #[cfg(not(feature = "campus-map"))]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 11;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 13;
 #[cfg(feature = "campus-map")]
-pub const SCHOOL_SCHEMA_VERSION: i64 = 12;
+pub const SCHOOL_SCHEMA_VERSION: i64 = 14;
 /// From this format on, an upgrade changes no stored row: nothing is read again.
 const SAME_ROWS_FROM: i64 = 9;
 pub(super) const STORE_VERSION: i64 = store_version(USER_SCHEMA_VERSION, SCHOOL_SCHEMA_VERSION);
@@ -95,6 +96,7 @@ pub(crate) const CACHE_TABLES: &[&str] = &[
     "subject_codes",
     "catalog_files",
     "room_changes",
+    "room_table",
     "merged_rows",
     "merge_state",
     #[cfg(feature = "campus-map")]
@@ -303,7 +305,8 @@ CREATE TABLE class_schedules (
 /// registry (`d/ty6xqz`), every subject id with the subject it was merged into
 /// and the subject each printed code belongs to, and the stored copy of each
 /// course file of a year, the hash it was read at and how many offerings it
-/// had (7/8); and the room changes the reminder plan tells (11/12).
+/// had (7/8); the room changes the reminder plan tells (11/12); and the room
+/// table's file (`data::room_table_store`, 13/14).
 const ADDED_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS announcements (
   format INTEGER PRIMARY KEY, data TEXT NOT NULL
@@ -315,6 +318,9 @@ CREATE TABLE IF NOT EXISTS catalog_files (
   PRIMARY KEY (year, source)
 );
 CREATE TABLE IF NOT EXISTS room_changes (offering_id TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS room_table (
+  format INTEGER PRIMARY KEY, data TEXT NOT NULL, rooms INTEGER NOT NULL
+);
 "#;
 
 /// The campus map's file (`data::campus_map_store`), only in builds that
@@ -386,7 +392,7 @@ fn create_school(connection: &Connection) -> Result<(), DataError> {
 }
 
 /// Brings school tables of an older format of this build (1/2 of 1.4.0, 3/4,
-/// 5/6, 7/8, 9/10) forward in place, inside the caller's transaction: every school row
+/// 5/6, 7/8, 9/10, 11/12) forward in place, inside the caller's transaction: every school row
 /// stays, so an upgrade is not seen even offline or signed out. Returns
 /// `false` for any other format (a newer one, or the other build's).
 ///
@@ -396,7 +402,8 @@ fn create_school(connection: &Connection) -> Result<(), DataError> {
 /// records of 教務's course search (`catalog.official`, which no longer
 /// exists) go. Below 9/10 every other key falls due now, so the first sync
 /// reads again what an older version stored while its rows stay on screen;
-/// 9/10 stored what this format stores, beside two tables nothing wrote.
+/// from 9/10 on a store holds what this format stores, beside two tables
+/// nothing wrote (9/10).
 ///
 /// The offerings 教務 stored stay: they name the courses on the timetable
 /// until Isct-Data's course file of their year replaces them (`apply_courses`

@@ -1,6 +1,10 @@
 use super::*;
 use crate::course_query::catalog::normalize_offering;
 use crate::study_profile::CourseEligibilityStatus;
+/// Rooms read without a table, in English.
+fn english() -> Rooms {
+    Rooms::new(Arc::default(), ContentLanguage::En)
+}
 fn eligibility_offering(id: &str, code: &str) -> Value {
     json!({
         "id":id, "year":2026, "code":code, "quarters":["3Q"],
@@ -241,7 +245,7 @@ fn matches_original_typescript_finder_traces() {
         .unwrap()
         .iter()
         .cloned()
-        .map(|course| IndexedCourse::new(course, crate::locale::ContentLanguage::En))
+        .map(|course| IndexedCourse::new(course, &english()))
         .collect();
     let courses: Vec<_> = indexed.iter().collect();
     // Rows read in the content language; the traces predate that and name
@@ -327,8 +331,7 @@ fn teacher_room_and_overlap_filters_run_on_the_stored_catalog() {
         course("wrong-time", "Tanaka", "W9-324", [5, 6]),
         course("wrong-teacher", "Suzuki", "W9-324", [3, 4]),
     ];
-    let courses =
-        courses.map(|course| IndexedCourse::new(course, crate::locale::ContentLanguage::En));
+    let courses = courses.map(|course| IndexedCourse::new(course, &english()));
     let rows = run(&courses.iter().collect::<Vec<_>>(), &factors, &context, "");
     let rows: Vec<_> = rows.iter().map(|m| &m.course.course).collect();
     assert_eq!(

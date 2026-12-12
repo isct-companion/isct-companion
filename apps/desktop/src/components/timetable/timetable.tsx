@@ -49,7 +49,7 @@ export type Block = {
   termId?: string;
   title: string;
   subtitle?: string;
-  room: string;
+  roomLabel: string;
   startTime: string;
   endTime: string;
   color: string;
@@ -103,7 +103,7 @@ function blockHalves(
       id: course.courseId,
       title: course.title,
       subtitle: course.code,
-      room: course.room,
+      roomLabel: course.roomLabel,
       color: course.color,
       startTime: course.startTime,
       endTime: course.endTime,
@@ -321,7 +321,7 @@ export function WeekTimetable({
                 block.title,
                 block.subtitle,
                 snapped ? times : (periodsLabel(block.periods) ?? times),
-                block.room,
+                block.roomLabel,
                 roomNotice,
                 block.sourceChanged &&
                   t("exam.thePublishedTimetableChangedAfter"),
@@ -404,11 +404,13 @@ export function WeekTimetable({
                     <small className="ttRoom">{times}</small>
                   ) : (
                     !block.usualRoom &&
-                    block.room && <small className="ttRoom">{block.room}</small>
+                    block.roomLabel && (
+                      <small className="ttRoom">{block.roomLabel}</small>
+                    )
                   )}
                   {roomNotice && !compactNotice && (
                     <Tag tone="warn" className="ttRoom ttRoomElsewhere">
-                      {block.room}
+                      {block.roomLabel}
                     </Tag>
                   )}
                   {block.alternation && (

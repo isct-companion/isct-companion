@@ -2316,6 +2316,11 @@ summary,
 .coursePanelBody > dl > dd {
   margin: 0;
 }
+/* Where each of the course's rooms is, under its times. */
+.coursePanelBody > dl > dd small {
+  display: block;
+  color: var(--muted);
+}
 /* Where the course goes next: Lectures for studying, the LMS page. */
 .coursePanelLinks {
   display: flex;

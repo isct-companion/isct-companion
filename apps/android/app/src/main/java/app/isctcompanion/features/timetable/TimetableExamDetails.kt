@@ -22,11 +22,12 @@ internal data class TimetableExamDetails(
     val date: String,
     val time: String,
     val room: String,
+    val roomPlace: String?,
     val roomNote: String?,
     val sourceNote: String?,
 ) {
     val accessibilityText: String
-        get() = listOfNotNull(kind, title, date, time, room, roomNote, sourceNote)
+        get() = listOfNotNull(kind, title, date, time, room, roomPlace, roomNote, sourceNote)
             .filter { it.isNotEmpty() }.joinToString(", ")
 }
 
@@ -36,7 +37,8 @@ internal fun examDetails(block: Occurrence): TimetableExamDetails = TimetableExa
     title = block.title,
     date = Format.dayTitle(block.date),
     time = "${block.startTime}–${block.endTime}",
-    room = block.room,
+    room = block.roomLabel,
+    roomPlace = block.roomPlace,
     roomNote = block.usualRoom?.let { t("timetable.notTheUsualRoom", "room" to it) },
     sourceNote = if (block.sourceChanged == true) t("common.timetableChanged") else null,
 )
@@ -57,6 +59,9 @@ internal fun TimetableExamDialog(details: TimetableExamDetails, dismiss: () -> U
                     Column {
                         Text(t("common.room"), style = MaterialTheme.typography.labelLarge)
                         Text(details.room)
+                        details.roomPlace?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+                        }
                     }
                 }
                 details.roomNote?.let { Text(it, color = Theme.colors.warn) }

@@ -6132,8 +6132,9 @@ between the first period's start and the last period's end (Tokyo time).
 6. Find a two-period class with a long English title and one whose
    room field lists several rooms.
    - *Why:* The title fills the block's height instead of stopping at three
-     lines over empty space, and only the first room shows; a cut title
-     over blank space or a room list ending in … is the old layout.
+     lines over empty space, and the rooms stay on one line, cut with …
+     where they do not fit; a cut title over blank space or only the
+     first room of a list is the old layout.
 7. Long press a class and choose 試験にする, then 休講にする, then
    通常の授業に戻す, reopening the menu each time.
    - *Why:* Each mark is Core's MarkSession and must redraw at once: a deeper
@@ -6396,8 +6397,8 @@ several rooms.
 **Steps**
 
 1. On 今日, read the in-class line and the 課題 header.
-   - *Why:* The in-class line names one room on one line, and 課題 stays on one
-     line beside the quarter note and すべて表示; a header broken as
+   - *Why:* The in-class line stays on one line, its rooms cut with … where
+     they do not fit, and 課題 stays on one line beside the quarter note and すべて表示; a header broken as
      "課/題" or "Assign-ments" is the old size.
 2. Open ウェブ, tap the site name in the navigation bar and pick another
    site; then use ‹ ›, the … menu and pull down on the page.
@@ -7509,7 +7510,8 @@ desktop app on the same workspace.
 **Steps**
 
 1. Open the course from 時間割 and read the header.
-   - *Why:* Code · day and periods · room, one orange 試験 line per visible exam
+   - *Why:* Code · day and periods · room code, a line with each room's building
+     and the school's own text, one orange 試験 line per visible exam
      (struck through when cancelled), and LMS / シラバス chips that open the
      in-app pages.
 2. Swipe the lesson page left and right, then tap a lesson chip.
@@ -7691,9 +7693,9 @@ The Android app with an exam linked to a course within the next 14 days
      room); it is absent with no exams, and a row opens its course.
 2. During a session marked 試験にする (mark the current class in
    時間割 if no exam is running), read the top card of 今日.
-   - *Why:* The hero says 試験中, not 授業中, with the periods and only the
-     first of several rooms, as on iOS; 授業中 or a wrapped room list
-     means the occurrence kind is ignored.
+   - *Why:* The hero says 試験中, not 授業中, with the periods and the rooms on
+     one line, cut with … where they do not fit, as on iOS; 授業中 means
+     the occurrence kind is ignored.
 3. Pull to refresh and watch the title bar, then tap the indicator.
    - *Why:* A ring while a counted run reads, a spinner otherwise, a check for a
      moment when it finishes; the sheet lists each source's last update

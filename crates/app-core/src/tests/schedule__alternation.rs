@@ -113,7 +113,7 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
         )
         .unwrap(),
     );
-    let week = planning_week(&data, "2026-3Q").unwrap();
+    let week = planning_week(&data, &Default::default(), "2026-3Q").unwrap();
     check(&week.days[4].blocks);
     assert_eq!(week.conflict_count, 1);
     // The lab's own timeline still finds the shared block.

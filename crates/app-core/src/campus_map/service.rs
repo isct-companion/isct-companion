@@ -5,8 +5,8 @@ use super::*;
 /// cover, so opening one replaces any other, and a page the shell left
 /// without closing is dropped by the next `open`. An open takes its id when
 /// it is asked for and installs its page only if no later open or close came
-/// meanwhile. The parsed file is kept
-/// while the stored hash stays the same. Active pages rebind by stable ID.
+/// meanwhile. The parsed file is kept while it and the room table stay the
+/// same. Active pages rebind by stable ID.
 pub struct CampusMapService {
     store: DataStore,
     loaded: Mutex<Option<Arc<Map>>>,
@@ -37,8 +37,11 @@ impl CampusMapService {
             *loaded = None;
             return Ok(None);
         };
+        // A newer table names other places, so it makes another map.
+        let rooms = self.store.room_table_version();
+        let version = |hash: &str| format!("{hash}-{rooms}");
         if let Some(map) = loaded.as_ref() {
-            if map.hash == hash {
+            if map.hash == version(&hash) {
                 return Ok(Some(map.clone()));
             }
         }
@@ -46,7 +49,8 @@ impl CampusMapService {
             *loaded = None;
             return Ok(None);
         };
-        let map = Arc::new(Map::new(export::read(&gz)?, hash)?);
+        let table = self.store.room_table()?;
+        let map = Arc::new(Map::new(export::read(&gz)?, table, version(&hash))?);
         *loaded = Some(map.clone());
         Ok(Some(map))
     }
@@ -90,7 +94,8 @@ impl CampusMapService {
     }
 
     /// Opens the reserved page on a room string, its first target chosen and
-    /// the camera framed on it; on none, nothing selected and the main
+    /// the camera framed on it, or none chosen where the string does not say
+    /// which is meant; on no string, nothing selected and the main
     /// campus in view. A page a later open or close superseded is answered
     /// but never installed.
     pub fn open(&self, page: u64, room: Option<&str>) -> Result<CampusMapScene, CampusMapError> {
@@ -136,7 +141,7 @@ impl CampusMapService {
             return Ok(None);
         };
         let map = self.map()?.ok_or(CampusMapError::Unavailable)?;
-        if current.data_hash() != map.hash {
+        if !current.draws(&map) {
             current.replace_map(map);
         }
         Ok(Some(read(current)))

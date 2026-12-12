@@ -30,7 +30,7 @@ const SOURCES: &[&str] = &[
 ];
 
 /// The derivation saved in `merge_state`, rebuilt after the rules change.
-const PROJECTION_VERSION: i64 = 5;
+const PROJECTION_VERSION: i64 = 6;
 
 /// What every merged course is computed with from the settings rows: the
 /// teaching periods. Read before and after a write that touched settings;

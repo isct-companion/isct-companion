@@ -15,6 +15,7 @@ pub(crate) mod lms_visibility;
 mod overlays;
 mod records;
 mod reset_store;
+mod room_table_store;
 mod schedule_overrides;
 mod school_projection;
 mod settings;
@@ -29,6 +30,7 @@ pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
 pub(crate) use records::{lms_course_code, offering_course_id, resolve_course_id};
+pub(crate) use room_table_store::{put_room_table, room_table_rooms};
 use settings::*;
 pub(crate) use settings::{apply_form_edit, apply_preferences};
 
@@ -655,6 +657,8 @@ pub struct DataStore {
     /// Moves after every commit that changed `offerings`; catalog read
     /// caches key on it (see [`DataStore::catalog_version`]).
     catalog_version: Arc<AtomicU64>,
+    /// The parsed room table (`shared_rooms`).
+    rooms: Arc<room_table_store::SharedRooms>,
     commit_seq: CommitSeq,
     table_versions: TableVersions,
 }
@@ -734,6 +738,7 @@ impl DataStore {
             root,
             observer: changes::Observer::default(),
             catalog_version: Arc::default(),
+            rooms: Arc::default(),
             commit_seq: CommitSeq::default(),
             table_versions: TableVersions::default(),
         };

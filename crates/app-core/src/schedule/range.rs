@@ -131,7 +131,7 @@ pub(super) fn calendar_between_with_options(
         .filter(|term| Term::parse(term).is_ok())
         .map(|term| {
             Ok((
-                CourseSessions::new(workspace, term, None)?,
+                CourseSessions::new(workspace, &school.rooms, term, None)?,
                 super::exams::published_sessions_by_date(workspace, school, term),
             ))
         })

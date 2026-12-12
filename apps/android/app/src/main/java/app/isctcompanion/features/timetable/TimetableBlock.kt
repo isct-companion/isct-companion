@@ -186,7 +186,7 @@ internal fun Block(
                     cancelled -> t("common.noClass")
                     snapped -> "${block.startTime.removePrefix("0")}–${block.endTime.removePrefix("0")}"
                     usual != null -> null
-                    else -> firstRoom(block.room)
+                    else -> block.roomLabel
                 }
                 if (line != null) {
                     Text(
@@ -195,7 +195,7 @@ internal fun Block(
                     )
                 } else if (usual != null) {
                     Tag(
-                        block.room, color = Theme.colors.warn, soft = Theme.colors.warnSoft,
+                        block.roomLabel, color = Theme.colors.warn, soft = Theme.colors.warnSoft,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -253,10 +253,6 @@ internal fun ExamTag(quiz: Boolean, tint: Color) {
         Tag(t("common.exam"), color = tint, variant = TagVariant.Solid)
     }
 }
-
-/** The first of several rooms joined by commas; every room stays on the course page. */
-internal fun firstRoom(room: String): String =
-    room.split(',', '、', '，').firstOrNull()?.trim() ?: room
 
 /** Diagonal stripes over a class that does not take place, in the
  * timetable and on a class day (`ClassDayChip`). */

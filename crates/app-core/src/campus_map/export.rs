@@ -1,6 +1,7 @@
 //! The Isct-Data campus map export, format 3, as published: gzip of one JSON
 //! object. Only this format is read; any other `formatVersion` is refused
-//! before its fields are looked at.
+//! before its fields are looked at. Its rooms' codes and its `aliases` are for
+//! released versions and are not read: the room table names rooms here.
 use super::{CampusMapError, FORMAT_VERSION, MAX_JSON_BYTES};
 use crate::locale::Localized;
 use serde::Deserialize;
@@ -108,7 +109,7 @@ pub(super) type Position = [f64; 2];
 pub(super) type Rings = Vec<Vec<Position>>;
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Export {
     #[allow(dead_code)]
     pub(crate) format_version: u32,
@@ -119,7 +120,6 @@ pub(super) struct Export {
     pub(crate) amenities: Vec<Amenity>,
     pub(crate) linework: Vec<Linework>,
     pub(crate) rooms: Vec<Room>,
-    pub(crate) aliases: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -201,10 +201,9 @@ pub(super) struct Linework {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Room {
     pub id: String,
-    pub code: String,
     pub building_id: String,
     pub(crate) level_id: Option<String>,
     pub(crate) unit_ids: Vec<String>,

@@ -716,7 +716,10 @@ describe("web-page residency", () => {
           courses: [course],
           planItems: [planItemFor(course)],
         }),
-        queries: { ...shellQueries(), courseDetail: { lmsUrl: url } },
+        queries: {
+          ...shellQueries(),
+          courseDetail: { meetings: [], rooms: [], lmsUrl: url },
+        },
       }),
       { route: paths.timetable() },
     );

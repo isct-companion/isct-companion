@@ -10,7 +10,8 @@ use super::{
     array, clock_for_periods, display_color, teaching_periods, term_courses, text, visible,
     OccurrenceKind, ScheduleError, TeachingPeriod,
 };
-use crate::locale::{pick, ContentLanguage};
+use crate::locale::pick;
+use crate::rooms::Rooms;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -43,7 +44,14 @@ pub struct ExamView {
     pub start_time: Option<String>,
     pub end_time: Option<String>,
     pub periods: Option<[u8; 2]>,
+    /// The exam timetable's text or the person's, which the form edits.
     pub room: String,
+    /// As shown (`Occurrence::room_label`).
+    pub room_label: String,
+    /// The building, the room's name and the school's own text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub room_place: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub notes: Option<String>,
@@ -190,7 +198,7 @@ pub(crate) fn corrected_exam_override(
     correction: ExamCorrection,
 ) -> Result<Option<Value>, ScheduleError> {
     let Ok((view, _)) = published_source(workspace, school, key) else {
-        return corrected_session_override(workspace, key, correction);
+        return corrected_session_override(workspace, school, key, correction);
     };
     let source = &view.source;
     let mut row = override_base(workspace, school, &view);
@@ -227,13 +235,14 @@ pub(crate) fn corrected_exam_override(
 /// fields move that session, and the mark stays.
 fn corrected_session_override(
     workspace: &Value,
+    school: &SchoolReads,
     key: &str,
     correction: ExamCorrection,
 ) -> Result<Option<Value>, ScheduleError> {
     let view = existing_override(workspace, key)
         .and_then(|change| {
             let term = session_term(workspace, change)?;
-            let sessions = CourseSessions::new(workspace, &term, None).ok()?;
+            let sessions = CourseSessions::new(workspace, &school.rooms, &term, None).ok()?;
             session_exam_view(&sessions, &term, key, change)
         })
         .ok_or(ScheduleError::ExamUnavailable)?;
@@ -329,7 +338,7 @@ pub(crate) fn marked_session_override(
         ));
     }
     let mut row = session_override_base(workspace, key);
-    if mark == "class" && !source_cancels_session(workspace, key)? {
+    if mark == "class" && !source_cancels_session(workspace, school, key)? {
         return Ok(unmarked(row));
     }
     row.insert("mark".into(), mark.into());
@@ -417,9 +426,15 @@ fn session_override_base(workspace: &Value, key: &str) -> Map<String, Value> {
 
 /// Whether the published sources alone (calendar closures, 休講, the 演習
 /// rotation) cancel this session, judged without the user's own record.
-fn source_cancels_session(workspace: &Value, key: &str) -> Result<bool, ScheduleError> {
+fn source_cancels_session(
+    workspace: &Value,
+    school: &SchoolReads,
+    key: &str,
+) -> Result<bool, ScheduleError> {
     for term in super::placement_terms(workspace).collect::<BTreeSet<_>>() {
-        if let Some(block) = CourseSessions::new(workspace, term, None)?.original(key)? {
+        if let Some(block) =
+            CourseSessions::new(workspace, &school.rooms, term, None)?.original(key)?
+        {
             return Ok(block.cancelled == Some(true));
         }
     }
@@ -529,7 +544,7 @@ pub(super) fn today_exams(
 /// and the class sessions the user marked as an exam or a quiz.
 pub(crate) fn exam_views(workspace: &Value, school: &SchoolReads, term: &str) -> Vec<ExamView> {
     let mut result = published_exam_views(workspace, school, term);
-    let sessions = session_exam_views(workspace, term, &result);
+    let sessions = session_exam_views(workspace, &school.rooms, term, &result);
     result.extend(sessions);
     sort_views(&mut result);
     result
@@ -543,25 +558,31 @@ pub(super) fn published_exam_views(
     school: &SchoolReads,
     term: &str,
 ) -> Vec<ExamView> {
-    let language = ContentLanguage::of(workspace);
     let teaching = teaching_periods(workspace).unwrap_or_default();
     let courses = term_courses(workspace, term);
     let codes = course_code_keys(&courses);
     let orphans = Orphans::read(workspace, school);
     let mut result = Vec::new();
     for exam in school.exams.of(term) {
-        let mut view =
-            source_view_with(workspace, exam, term, language, &teaching, &courses, &codes);
+        let mut view = source_view_with(
+            workspace,
+            &school.rooms,
+            exam,
+            term,
+            &teaching,
+            &courses,
+            &codes,
+        );
         let change = existing_override(workspace, &view.key)
             .or_else(|| orphans.adopted_by(workspace, school, exam, term));
         if let Some(change) = change {
-            apply_override(&mut view, change, &courses, &teaching);
+            apply_override(&mut view, change, &school.rooms, &courses, &teaching);
         }
         result.push(view);
     }
     for change in orphans.removed(workspace, school, term) {
-        if let Some(mut view) = removed_view(change, term, &courses) {
-            apply_override(&mut view, change, &courses, &teaching);
+        if let Some(mut view) = removed_view(change, &school.rooms, term, &courses) {
+            apply_override(&mut view, change, &school.rooms, &courses, &teaching);
             result.push(view);
         }
     }
@@ -586,8 +607,13 @@ pub(super) fn published_sessions_by_date(
 /// correction as the agenda, without laying out a day of unrelated sessions.
 /// As in the agenda, one gives way to a timetable row of its course that
 /// day; the mark stays and returns if the row goes.
-fn session_exam_views(workspace: &Value, term: &str, published: &[ExamView]) -> Vec<ExamView> {
-    let Ok(sessions) = CourseSessions::new(workspace, term, None) else {
+fn session_exam_views(
+    workspace: &Value,
+    rooms: &Rooms,
+    term: &str,
+    published: &[ExamView],
+) -> Vec<ExamView> {
+    let Ok(sessions) = CourseSessions::new(workspace, rooms, term, None) else {
         return Vec::new();
     };
     array(workspace, "scheduleOverrides")
@@ -642,6 +668,8 @@ fn session_exam_view(
         end_time: Some(block.end_time),
         periods: None,
         room: block.room,
+        room_label: block.room_label,
+        room_place: block.room_place,
         notes: None,
         color: block.color,
         status: "scheduled".into(),
@@ -784,7 +812,7 @@ pub(crate) fn adopted_exam_override(
 
 /// A corrected exam that left the timetable, rebuilt from the published facts
 /// its correction recorded.
-fn removed_view(change: &Value, term: &str, courses: &[&Value]) -> Option<ExamView> {
+fn removed_view(change: &Value, rooms: &Rooms, term: &str, courses: &[&Value]) -> Option<ExamView> {
     let key = text(change, "targetKey")?;
     let base = change.get("base")?;
     let schedule = ExamSchedule {
@@ -799,6 +827,7 @@ fn removed_view(change: &Value, term: &str, courses: &[&Value]) -> Option<ExamVi
             .copied()
             .find(|course| text(course, "id") == Some(id))
     });
+    let room = rooms.printed(&schedule.room);
     Some(ExamView {
         id: key.into(),
         key: key.into(),
@@ -813,7 +842,9 @@ fn removed_view(change: &Value, term: &str, courses: &[&Value]) -> Option<ExamVi
         start_time: schedule.start_time.clone(),
         end_time: schedule.end_time.clone(),
         periods: None,
-        room: schedule.room.clone(),
+        room: room.raw,
+        room_label: room.label,
+        room_place: room.place,
         notes: None,
         color: course
             .map(display_color)
@@ -840,9 +871,9 @@ fn published_source<'a>(
         let courses = term_courses(workspace, &term);
         let view = source_view_with(
             workspace,
+            &school.rooms,
             exam,
             &term,
-            ContentLanguage::of(workspace),
             &teaching_periods(workspace).unwrap_or_default(),
             &courses,
             &course_code_keys(&courses),
@@ -854,7 +885,7 @@ fn published_source<'a>(
         .and_then(|row| {
             let term = row.pointer("/base/term").and_then(Value::as_str)?;
             let courses = term_courses(workspace, term);
-            Some((removed_view(row, term, &courses)?, courses))
+            Some((removed_view(row, &school.rooms, term, &courses)?, courses))
         })
         .ok_or(ScheduleError::ExamUnavailable)
 }
@@ -873,13 +904,14 @@ fn course_code_keys(courses: &[&Value]) -> Vec<String> {
 
 fn source_view_with(
     workspace: &Value,
+    rooms: &Rooms,
     exam: &Value,
     term: &str,
-    language: ContentLanguage,
     teaching: &[TeachingPeriod],
     courses: &[&Value],
     codes: &[String],
 ) -> ExamView {
+    let language = rooms.language();
     let id = text(exam, "id").unwrap_or_default();
     // A feed-resolved offering names the course; otherwise match by code.
     let course = match text(exam, "courseId") {
@@ -903,6 +935,7 @@ fn source_view_with(
         end_time,
         room: pick(exam.get("room"), language).unwrap_or_default().into(),
     };
+    let room = rooms.printed(&source.room);
     ExamView {
         id: id.into(),
         key: exam_key(exam).into(),
@@ -925,7 +958,9 @@ fn source_view_with(
         start_time: source.start_time.clone(),
         end_time: source.end_time.clone(),
         periods,
-        room: source.room.clone(),
+        room: room.raw,
+        room_label: room.label,
+        room_place: room.place,
         notes: pick(exam.get("notes"), language).map(str::to_owned),
         color: course
             .map(display_color)
@@ -941,6 +976,7 @@ fn source_view_with(
 fn apply_override(
     view: &mut ExamView,
     change: &Value,
+    rooms: &Rooms,
     courses: &[&Value],
     teaching: &[TeachingPeriod],
 ) {
@@ -975,8 +1011,10 @@ fn apply_override(
     } else {
         false
     };
-    if let Some(room) = filled("room") {
+    if let Some(room) = filled("room").filter(|room| *room != view.room) {
         view.room = room.into();
+        view.room_label = room.into();
+        view.room_place = None;
     }
     if let Some(title) = filled("title") {
         view.title = title.into();
@@ -997,6 +1035,7 @@ fn apply_override(
         || view.room != view.source.room;
     // A corrected field conflicts when the published value moved away from
     // the one the user corrected and does not already agree with the user.
+    // Another spelling of a room is the same room (`crate::rooms`).
     if view.conflict.is_none() {
         if let Some(base) = change.get("base").and_then(base_schedule) {
             let source = &view.source;
@@ -1005,8 +1044,10 @@ fn apply_override(
             let time = timed
                 && (&base.start_time, &base.end_time) != (&source.start_time, &source.end_time)
                 && (&source.start_time, &source.end_time) != (&view.start_time, &view.end_time);
-            let room =
-                filled("room").is_some() && base.room != source.room && source.room != view.room;
+            let table = rooms.table();
+            let room = filled("room").is_some()
+                && !table.same(&base.room, &source.room)
+                && !table.same(&source.room, &view.room);
             if date || time || room {
                 view.conflict = Some(ExamConflict {
                     base,
@@ -1067,10 +1108,9 @@ fn matched_course<'a>(
             } else {
                 !code.is_empty() && **course_code == code
             }) && array(workspace, "memberships").iter().any(|row| {
-                visible(row)
+                super::enrolled(row)
                     && text(row, "termId") == Some(term)
                     && text(row, "courseId") == text(course, "id")
-                    && text(row, "status") != Some("withdrawn")
                     && row.pointer("/evidence/provider").and_then(Value::as_str) != Some("manual")
             })
         })

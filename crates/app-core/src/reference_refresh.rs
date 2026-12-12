@@ -1,7 +1,7 @@
 //! Reference files: what the person follows, when a file is due, and the
 //! executor that reads one leased reference key: `{kind}/{year}` for a file
-//! chosen by a year, `campus-map/v3` for the map, or `subjects/v1` for the
-//! subject registry.
+//! chosen by a year, `campus-map/v3` for the map, `subjects/v1` for the
+//! subject registry, or `rooms/v1` for the room table.
 
 #[cfg(feature = "campus-map")]
 use crate::campus_map::CampusMapFile;
@@ -10,8 +10,8 @@ use crate::{
     plan::{Gated, KeyEnd, Lease},
     subscriptions::{
         self, AcademicCalendar, ClassSchedules, CourseManifest, Departments, ImportantDates,
-        KnownCourseFiles, PublishedExamFeed, ReferenceFetch, SubjectRegistry, SubscriptionClient,
-        SubscriptionError,
+        KnownCourseFiles, PublishedExamFeed, ReferenceFetch, RoomTableFile, SubjectRegistry,
+        SubscriptionClient, SubscriptionError,
     },
     sync_state::{self, Commit, Dataset, Due, Key, KeyState, Outcome, RunOutcome, Term},
 };
@@ -53,6 +53,8 @@ pub(crate) const COURSES_KIND: &str = "courses";
 /// The subject registry (`subjects/v1`), from the public index
 /// (`d/ty6xqz`).
 pub(crate) const SUBJECTS_KIND: &str = "subjects";
+/// The room table (`rooms/v1`), from the public index (`crate::rooms`).
+pub(crate) const ROOMS_KIND: &str = "rooms";
 
 /// What a reference file is chosen by: the second part of its key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,6 +68,8 @@ pub(crate) enum FileScope {
     Campus,
     /// The subject registry, the one format this app reads (`v1`).
     Subjects,
+    /// The room table, the one format this app reads (`v1`).
+    Rooms,
 }
 
 impl FileScope {
@@ -76,6 +80,7 @@ impl FileScope {
             #[cfg(feature = "campus-map")]
             Self::Campus => format!("v{}", crate::campus_map::FORMAT_VERSION),
             Self::Subjects => "v1".into(),
+            Self::Rooms => format!("v{}", crate::rooms::FORMAT_VERSION),
         }
     }
 
@@ -84,7 +89,7 @@ impl FileScope {
             Self::AcademicYear(year) | Self::AdmissionYear(year) => Some(year),
             #[cfg(feature = "campus-map")]
             Self::Campus => None,
-            Self::Subjects => None,
+            Self::Subjects | Self::Rooms => None,
         }
     }
 }
@@ -110,6 +115,10 @@ pub(crate) fn parse_key(key: &str) -> Option<(String, FileScope)> {
     if kind == SUBJECTS_KIND {
         return (segment == FileScope::Subjects.segment())
             .then(|| (kind.to_string(), FileScope::Subjects));
+    }
+    if kind == ROOMS_KIND {
+        return (segment == FileScope::Rooms.segment())
+            .then(|| (kind.to_string(), FileScope::Rooms));
     }
     let year = segment.parse::<i32>().ok()?;
     (REFERENCE_KINDS.contains(&kind) || kind == COURSES_KIND)
@@ -185,6 +194,7 @@ enum ReferencePayload {
     ClassSchedules(ClassSchedules),
     Courses(CourseManifest),
     Subjects(SubjectRegistry),
+    Rooms(RoomTableFile),
     #[cfg(feature = "campus-map")]
     CampusMap(CampusMapFile),
 }
@@ -246,6 +256,11 @@ impl From<SubjectRegistry> for ReferencePayload {
         Self::Subjects(value)
     }
 }
+impl From<RoomTableFile> for ReferencePayload {
+    fn from(value: RoomTableFile) -> Self {
+        Self::Rooms(value)
+    }
+}
 #[cfg(feature = "campus-map")]
 impl From<CampusMapFile> for ReferencePayload {
     fn from(value: CampusMapFile) -> Self {
@@ -268,6 +283,7 @@ impl ReferencePayload {
             Self::ClassSchedules(schedules) => schedules.entries.len(),
             Self::Courses(manifest) => manifest.rows(),
             Self::Subjects(registry) => registry.subjects.len(),
+            Self::Rooms(file) => file.rooms,
             #[cfg(feature = "campus-map")]
             Self::CampusMap(file) => file.units,
         }
@@ -300,6 +316,10 @@ impl ReferencePayload {
             Self::Subjects(registry) => {
                 (subscriptions::apply_subjects(transaction, registry)?, None)
             }
+            Self::Rooms(file) => (
+                crate::data::put_room_table(transaction, &file.data, file.rooms)?,
+                None,
+            ),
             #[cfg(feature = "campus-map")]
             Self::CampusMap(file) => (
                 crate::data::put_campus_map(transaction, &file.hash, &file.gz, file.units)?,
@@ -360,6 +380,12 @@ impl ReferenceTransport for HttpReferenceTransport {
             if scope == FileScope::Subjects {
                 return Ok(client
                     .fetch_subjects(index_url, Some(expected_index_hash), known_hash)
+                    .await?
+                    .into());
+            }
+            if scope == FileScope::Rooms {
+                return Ok(client
+                    .fetch_rooms(index_url, Some(expected_index_hash), known_hash)
                     .await?
                     .into());
             }
@@ -446,8 +472,8 @@ impl IndexProbes {
 
 /// The reference files the person follows: every enabled kind for its
 /// year (`subscription_year`), from its subscription's index; and from the
-/// public index, always, the subject registry, the course catalog of the
-/// academic year being viewed and the campus map.
+/// public index, always, the subject registry, the room table, the course
+/// catalog of the academic year being viewed and the campus map.
 pub(crate) fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
     let followed = subscriptions(workspace)
         .into_iter()
@@ -462,7 +488,10 @@ pub(crate) fn followed(workspace: &Value) -> Vec<(String, FileScope, String)> {
         });
     let public = |kind: &str, scope| (kind.to_string(), scope, PUBLIC_INDEX.to_string());
     let followed = followed
-        .chain(std::iter::once(public(SUBJECTS_KIND, FileScope::Subjects)))
+        .chain([
+            public(SUBJECTS_KIND, FileScope::Subjects),
+            public(ROOMS_KIND, FileScope::Rooms),
+        ])
         .chain(
             academic_year(workspace)
                 .map(|year| public(COURSES_KIND, FileScope::AcademicYear(year))),
@@ -893,6 +922,7 @@ fn stored_rows(connection: &Connection, kind: &str, scope: FileScope) -> Result<
         #[cfg(feature = "campus-map")]
         FileScope::Campus => return crate::data::campus_map_units(connection),
         FileScope::Subjects => return count("SELECT COUNT(*) FROM subjects", None),
+        FileScope::Rooms => return crate::data::room_table_rooms(connection),
     };
     if kind == COURSES_KIND {
         return count(

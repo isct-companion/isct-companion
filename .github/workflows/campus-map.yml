@@ -1,9 +1,10 @@
 name: Campus map rules
 
-# The map page's rules (focus, taps, search, selection) checked against the
-# published export, by fixed real places. They need the file, which this
-# repository does not hold (they compile only when ISCT_CAMPUS_MAP_EXPORT names
-# it), so they run only when the map's code changes, against the pinned export
+# The map page's rules (focus, taps, search, selection), the room lookup's and
+# the room change notice's, checked against the published map and room table, by
+# fixed real places. They need the files, which this repository does not hold
+# (they compile only when ISCT_CAMPUS_MAP_EXPORT and ISCT_ROOMS_EXPORT name
+# them), so they run only when that code changes, against the pinned files
 # (slotledger `approach/campus-map-tests`).
 on:
   workflow_call:
@@ -12,14 +13,19 @@ permissions:
   contents: read
 
 env:
-  # The host the app downloads the map from, at one commit: the bytes never
-  # change, and the hash proves it. Move both together, on purpose.
-  EXPORT_URL: https://raw.githubusercontent.com/isct-companion/Isct-Data/fa8f738d9904c0c87dcefb57e13e6ea3b1da96f1/campus-map/v3/campus-map.json.gz
-  EXPORT_SHA256: ba844cabd34250c3ba395aa5dbad0c3220c8527ae669593256d9d34715e9d6e7
+  # The host the app downloads both files from, at one commit: the bytes never
+  # change, and the hashes prove it. Move all three together, on purpose.
+  #
+  # No Isct-Data commit has the room table yet. Until these three lines name
+  # the one that publishes it with its map, the download fails and so does
+  # this workflow.
+  DATA_COMMIT: not-published-yet
+  MAP_SHA256: not-published-yet
+  ROOMS_SHA256: not-published-yet
 
 jobs:
   rules:
-    name: Map rules over the pinned export
+    name: Map and room rules over the pinned files
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -28,13 +34,18 @@ jobs:
       - uses: ./.github/actions/rust-caches
         with:
           key: campus-map
-      - name: Download the pinned export
+      - name: Download the pinned files
         run: |
-          curl -fsSL --retry 3 --retry-all-errors "$EXPORT_URL" -o "$RUNNER_TEMP/campus-map.json.gz"
-          echo "$EXPORT_SHA256  $RUNNER_TEMP/campus-map.json.gz" | sha256sum -c -
+          data="https://raw.githubusercontent.com/isct-companion/Isct-Data/$DATA_COMMIT"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --retry-all-errors "$data/campus-map/v3/campus-map.json.gz" -o campus-map.json.gz
+          curl -fsSL --retry 3 --retry-all-errors "$data/rooms/v1/rooms.json" -o rooms.json
+          printf '%s  %s\n' "$MAP_SHA256" campus-map.json.gz "$ROOMS_SHA256" rooms.json | sha256sum -c -
       - name: Prepare Isct-Data fixtures
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Run the rules
         env:
           ISCT_CAMPUS_MAP_EXPORT: ${{ runner.temp }}/campus-map.json.gz
-        run: cargo test -p app-core --features campus-map --locked campus_map
+          ISCT_ROOMS_EXPORT: ${{ runner.temp }}/rooms.json
+        # `rooms` also names the tests of the rooms of courses.
+        run: cargo test -p app-core --features campus-map --locked --lib -- campus_map rooms exam_lists

@@ -1719,7 +1719,10 @@ export type PairedCourse = {
   courseId: string;
   title: string;
   code?: string;
-  room: string;
+  /**
+   * As shown (`Occurrence::room_label`).
+   */
+  roomLabel: string;
   color: string;
   /**
    * This course's own meeting, which may be shorter than the shared block.
@@ -1783,7 +1786,20 @@ export type Occurrence = {
   date: string;
   title: string;
   subtitle: string | null;
+  /**
+   * The rooms as the school prints them or the person typed them, which
+   * edit forms hold and the map opens with.
+   */
   room: string;
+  /**
+   * The rooms as they are shown (`crate::rooms`).
+   */
+  roomLabel: string;
+  /**
+   * The building, the room's name and the school's own text, for a view
+   * of this one block.
+   */
+  roomPlace?: string | null;
   startTime: string;
   endTime: string;
   endDate: string | null;
@@ -1818,9 +1834,9 @@ export type Occurrence = {
    */
   sourceChanged?: boolean | null;
   /**
-   * The course's usual rooms, joined by ` / `, when an exam from the
+   * The course's usual rooms as shown, joined by ` / `, when an exam from the
    * exam timetable takes place elsewhere. Absent on planned or cancelled
-   * blocks. The block's `room` gives the actual exam rooms.
+   * blocks. The block's `room_label` gives the actual exam rooms.
    */
   usualRoom?: string | null;
   /**
@@ -2022,6 +2038,11 @@ export type CourseDetail = {
   title: string;
   code: string | null;
   meetings: Array<CourseMeeting>;
+  /**
+   * Its distinct rooms: the meetings', then those of slots without a
+   * weekly time.
+   */
+  rooms: Array<CourseRoom>;
   materialIds: Array<string>;
   sections: Array<number>;
   assignmentIds: Array<string>;
@@ -2394,6 +2415,27 @@ export type CourseMeeting = {
   startTime: string;
   endTime: string;
   room: string;
+  /**
+   * As shown (`Occurrence::room_label`).
+   */
+  roomLabel: string;
+};
+
+export type CourseRoom = {
+  /**
+   * The school's own text, or the person's, which the map opens with.
+   */
+  room: string;
+  /**
+   * As shown (`Occurrence::room_label`).
+   */
+  label: string;
+  /**
+   * The line that says more than the times above it: the label with the
+   * building, the room's name and the school's own text, or the label
+   * alone of a room without a weekly time.
+   */
+  line: string | null;
 };
 
 export type CourseKey = { term: string; course: string };
@@ -2424,7 +2466,18 @@ export type ExamView = {
   startTime: string | null;
   endTime: string | null;
   periods: [number, number] | null;
+  /**
+   * The exam timetable's text or the person's, which the form edits.
+   */
   room: string;
+  /**
+   * As shown (`Occurrence::room_label`).
+   */
+  roomLabel: string;
+  /**
+   * The building, the room's name and the school's own text.
+   */
+  roomPlace?: string;
   notes?: string;
   color: string;
   status: string;
@@ -2789,6 +2842,9 @@ export type LectureCourse = {
 export type LectureMeeting = {
   date: string;
   startTime: string;
+  /**
+   * As shown (`Occurrence::room_label`).
+   */
   room: string;
   inClass: boolean;
 };
@@ -3157,6 +3213,9 @@ export type FinderSchedule = {
   kind: string;
   day?: number;
   periods?: [number, number];
+  /**
+   * As shown (`crate::rooms`).
+   */
   room?: string;
 };
 

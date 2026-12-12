@@ -333,6 +333,7 @@ pub(super) fn lecture_search(
                 Value::String(exam.code),
                 Value::String(exam.title),
                 Value::String(exam.room),
+                Value::String(exam.room_label),
                 raw.map(|row| row["label"].clone()).unwrap_or(Value::Null),
             ],
             query,

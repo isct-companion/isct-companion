@@ -1,11 +1,11 @@
-//! The page's rules over the published export, by fixed real places, through
-//! its contract: intents in, the rendered scene out. The file is not in this
-//! repository: `ISCT_CAMPUS_MAP_EXPORT` names a downloaded
-//! `campus-map.json.gz`, the pinned one the `campus-map` workflow fetches, and
-//! these are compiled only when that file exists (`campus_map_export`,
-//! `build.rs`).
+//! The page's rules over the published export and the room table published with
+//! it, by fixed real places, through its contract: intents in, the rendered
+//! scene out. The files are not in this repository: `ISCT_CAMPUS_MAP_EXPORT`
+//! and `ISCT_ROOMS_EXPORT` name a downloaded `campus-map.json.gz` and
+//! `rooms.json`, and these are compiled only when the map's exists
+//! (`campus_map_export`, `build.rs`).
 //!
-//! `ISCT_CAMPUS_MAP_EXPORT=/path/to/campus-map.json.gz cargo test -p app-core --features campus-map campus_map`
+//! `ISCT_CAMPUS_MAP_EXPORT=/path/to/campus-map.json.gz ISCT_ROOMS_EXPORT=/path/to/rooms.json cargo test -p app-core --features campus-map campus_map`
 use super::*;
 use crate::campus_map::{
     export,
@@ -31,7 +31,9 @@ const PREFERENCES: Preferences = Preferences {
 fn map() -> Arc<Map> {
     let path = env!("ISCT_CAMPUS_MAP_EXPORT");
     let gz = std::fs::read(path).unwrap_or_else(|error| panic!("cannot read {path}: {error}"));
-    Arc::new(Map::new(export::read(&gz).expect("format 3"), String::new()).expect("a valid export"))
+    let export = export::read(&gz).expect("format 3");
+    let rooms = Arc::new(crate::rooms::published());
+    Arc::new(Map::new(export, rooms, String::new()).expect("a valid export"))
 }
 
 /// A view of `rect`, upright.
@@ -105,15 +107,10 @@ fn building(id: &str) -> CampusMapPlace {
 }
 
 fn room(map: &Map, code: &str) -> CampusMapPlace {
-    let room = map
-        .export
-        .rooms
-        .iter()
-        .find(|room| room.code == code)
-        .expect(code);
-    CampusMapPlace::Room {
-        id: room.id.clone(),
-    }
+    map.locate(code, ContentLanguage::Ja)
+        .targets
+        .remove(0)
+        .place
 }
 
 fn building_of(map: &Map, level_id: Option<&str>) -> Option<usize> {
@@ -325,12 +322,15 @@ fn explicit_building_picks_replace_the_room_and_its_label() {
 }
 
 #[test]
-fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
+fn every_polygon_of_a_room_and_its_accessible_marks_select_the_same_room() {
     let map = map();
-    let code = "S4-情報ネットワーク演習室";
+    let code = "I3-統合創造工房";
     let mut page = Page::open(map.clone(), PREFERENCES, Some(code));
     let opened = page.render(1);
-    let record = map.export.rooms.iter().find(|r| r.code == code).unwrap();
+    let CampusMapPlace::Room { id } = room(&map, code) else {
+        panic!("{code} is a room")
+    };
+    let record = &map.export.rooms[map.rooms[&id]];
     let highlight = |scene: &CampusMapScene| {
         scene
             .layers
@@ -340,7 +340,7 @@ fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
             .polygons
             .clone()
     };
-    assert_eq!(highlight(&opened).len(), 2);
+    assert_eq!(highlight(&opened).len(), record.unit_ids.len());
     for id in &record.unit_ids {
         send(&mut page, CampusMapIntent::Clear);
         let tapped = tap(
@@ -362,18 +362,22 @@ fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
         assert_eq!(mark.card, opened.card);
         assert_eq!(highlight(&mark), highlight(&opened));
     }
-    // W2's physics lab spans 2F and 3F. A course hint and a hit on the
-    // upper floor both select that occurrence; unqualified search starts below.
+    // W2's physics lab spans 2F and 3F. Opened by name it starts below; a hit
+    // on the upper floor selects it there.
     let lab = "W2-物理学実験室";
-    let mut page = Page::open(map.clone(), PREFERENCES, Some("W2-物理学実験室,3F"));
-    let upper = page.render(1);
+    let mut page = Page::open(map.clone(), PREFERENCES, Some(lab));
+    let lower = page.render(1);
     assert_eq!(
-        upper.card.as_ref().unwrap().level_name.as_deref(),
-        Some("3F")
+        lower.card.as_ref().unwrap().level_name.as_deref(),
+        Some("2F")
     );
-    let lower = select(&mut page, room(&map, lab));
-    assert_eq!(lower.card.unwrap().level_name.as_deref(), Some("2F"));
-    let id = upper.level_id.clone().unwrap();
+    let id = lower
+        .levels
+        .iter()
+        .find(|level| level.name == "3F")
+        .unwrap()
+        .id
+        .clone();
     send(&mut page, CampusMapIntent::Level { id: id.clone() });
     let unit = map.units_by_level[&id]
         .iter()
@@ -381,7 +385,9 @@ fn both_polygons_of_a_room_and_its_accessible_marks_select_the_same_room() {
         .find(|u| u.label.as_deref() == Some(lab))
         .unwrap();
     let picked = tap(&mut page, unit.center, Some(id), 0.1);
-    assert_eq!(picked.card, upper.card);
+    let upper = picked.card.unwrap();
+    assert_eq!(upper.title, lower.card.unwrap().title);
+    assert_eq!(upper.level_name.as_deref(), Some("3F"));
 }
 
 #[test]

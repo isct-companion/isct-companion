@@ -249,15 +249,21 @@ function CoursePanelBody({
       <dl>
         <dt>{t("common.schedule")}</dt>
         <dd>
-          {course.meetings.length
-            ? course.meetings.map((meeting, index) => (
-                <div key={index}>
-                  {meeting.days.map((day) => t(dayShort[day - 1])).join(" / ")}{" "}
-                  {meeting.startTime}–{meeting.endTime}
-                  {meeting.room ? ` · ${meeting.room}` : ""}
-                </div>
-              ))
-            : t("timetable.intensiveUnscheduled")}
+          {detail &&
+            (detail.meetings.length
+              ? detail.meetings.map((meeting, index) => (
+                  <div key={index}>
+                    {meeting.days
+                      .map((day) => t(dayShort[day - 1]))
+                      .join(" / ")}{" "}
+                    {meeting.startTime}–{meeting.endTime}
+                    {meeting.roomLabel ? ` · ${meeting.roomLabel}` : ""}
+                  </div>
+                ))
+              : t("timetable.intensiveUnscheduled"))}
+          {detail?.rooms.map(
+            (room) => room.line && <small key={room.label}>{room.line}</small>,
+          )}
         </dd>
         {groupChoices.length > 0 && (
           <>
@@ -336,11 +342,13 @@ export function OfferingPanel({
   add: () => void;
 }) {
   const times = course.schedule
-    .map((entry) =>
-      entry.kind === "weekly" && entry.day && entry.periods
-        ? `${DAYS[entry.day - 1]}${entry.periods[0]}-${entry.periods[1]}${entry.room ? ` · ${entry.room}` : ""}`
-        : t("timetable.intensiveUnscheduled"),
-    )
+    .map((entry) => {
+      const time =
+        entry.kind === "weekly" && entry.day && entry.periods
+          ? `${DAYS[entry.day - 1]}${entry.periods[0]}-${entry.periods[1]}`
+          : t("timetable.intensiveUnscheduled");
+      return entry.room ? `${time} · ${entry.room}` : time;
+    })
     .join(" / ");
   return (
     <PlanningPanel

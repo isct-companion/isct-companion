@@ -4,7 +4,7 @@
 use super::{
     export::{LineTone, UnitCategory},
     geometry::{self, Viewport},
-    map::{maps_url, point, polygon, rect_bounds, Map, MapsApp, Target, TAP_SLOP_POINTS},
+    map::{maps_url, point, polygon, rect_bounds, Located, Map, MapsApp, Target, TAP_SLOP_POINTS},
     search::Found,
     CampusMapCamera, CampusMapCandidate, CampusMapCard, CampusMapCardKind, CampusMapEntranceRow,
     CampusMapFraming, CampusMapIntent, CampusMapLayer, CampusMapLayerRole, CampusMapMark,
@@ -86,10 +86,12 @@ pub(super) struct Page {
 }
 
 impl Page {
-    /// A page on a room string, its first target chosen; on none, or one
-    /// the map knows nothing of, nothing selected over the main campus.
+    /// A page on a room string, its first target chosen, or all of them in
+    /// view where only the person knows which is meant; on none, or one the
+    /// map knows nothing of, nothing selected over the main campus.
     pub(super) fn open(map: Arc<Map>, preferences: Preferences, room: Option<&str>) -> Self {
-        let targets = room.map_or_else(Vec::new, |room| map.locate(room, preferences.language));
+        let Located { targets, undecided } =
+            map.locate(room.unwrap_or_default(), preferences.language);
         let mut page = Self {
             map,
             preferences,
@@ -105,6 +107,14 @@ impl Page {
         if page.targets.is_empty() {
             if let Some(campus) = page.map.campus_bounds(HOME_CAMPUS) {
                 page.frame(campus, None);
+            }
+        } else if undecided {
+            let corners = page.targets.iter().flat_map(|target| {
+                let [west, south, east, north] = target.focus;
+                [[west, south], [east, north]]
+            });
+            if let Some(all) = geometry::bounds([&corners.collect()]) {
+                page.frame(all, None);
             }
         } else {
             page.choose(0);
@@ -152,7 +162,10 @@ impl Page {
         if self.floor == floor {
             return;
         }
-        self.clear();
+        // A question stays while the person looks around for the answer.
+        if self.selection != Selection::None {
+            self.clear();
+        }
         self.stacked &= floor.is_some();
         self.floor = floor;
     }
@@ -496,6 +509,11 @@ impl Page {
         self.frame(bounds, self.floor);
     }
 
+    /// Whether this page is drawn from `map`, its room names included.
+    pub(super) fn draws(&self, map: &Arc<Map>) -> bool {
+        Arc::ptr_eq(&self.map, map)
+    }
+
     pub(super) fn data_hash(&self) -> &str {
         &self.map.hash
     }
@@ -567,9 +585,12 @@ impl Page {
             self.select(place);
         }
         if let Some(raw) = course {
-            let targets = self.map.locate(&raw, self.preferences.language);
+            let targets = self.map.locate(&raw, self.preferences.language).targets;
             let selected = self.selected_place();
-            if targets.len() > 1 && targets.iter().any(|t| Some(&t.place) == selected.as_ref()) {
+            if targets.len() > 1
+                && (selected.is_none()
+                    || targets.iter().any(|t| Some(&t.place) == selected.as_ref()))
+            {
                 self.course = Some(raw);
                 self.targets = targets;
             }

@@ -550,6 +550,23 @@ pub(crate) struct SubjectEntry {
     pub merged_into: Option<String>,
 }
 
+/// Isct-Data's room table (`rooms/v1/rooms.json`), stored as published.
+#[derive(Clone, Debug)]
+pub(crate) struct RoomTableFile {
+    pub(crate) data: String,
+    pub(crate) rooms: usize,
+}
+
+pub(crate) fn validate_room_table(raw: &str) -> Result<RoomTableFile, SubscriptionError> {
+    if raw.len() > MAX_DATA_BYTES {
+        return Err("room table exceeds the size limit".into());
+    }
+    Ok(RoomTableFile {
+        rooms: crate::rooms::RoomTable::parse(raw)?.rooms().len(),
+        data: raw.to_owned(),
+    })
+}
+
 pub(crate) fn validate_subjects(raw: &str) -> Result<SubjectRegistry, SubscriptionError> {
     if raw.len() > MAX_DATA_BYTES {
         return Err("subject registry exceeds the size limit".into());

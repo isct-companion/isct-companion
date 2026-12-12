@@ -173,7 +173,7 @@ pub(crate) fn course_classes(
     };
     let mut classes: Vec<ClassTime> = Vec::new();
     for term in course_terms(workspace, course) {
-        let sessions = CourseSessions::new(workspace, &term, None)?;
+        let sessions = CourseSessions::new(workspace, &school.rooms, &term, None)?;
         let Some(range) = sessions.range.clone() else {
             continue;
         };
@@ -518,7 +518,7 @@ pub(crate) fn class_day_span(
     };
     let mut span: Option<(String, String)> = None;
     for term in course_terms(workspace, course) {
-        let Some(range) = CourseSessions::new(workspace, &term, None)?.range else {
+        let Some(range) = super::calendar::quarter_range(workspace, &term)? else {
             continue;
         };
         span = Some(match span {
