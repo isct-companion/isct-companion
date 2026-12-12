@@ -162,7 +162,9 @@ with only bounded identifying query parameters.
 
 Files: on iOS and Android only the site in front saves files, whichever of
 its pages handed the transfer over; any other transfer stops at the host. On
-the desktop a download must pass `download_permitted`. A popup with no committed page whose load became a
+the desktop a download must pass `download_permitted`; macOS saves it in
+Downloads, Windows where the person chose in WebView2's Save As dialog
+(Downloads when WebView2 asks nothing). A popup with no committed page whose load became a
 `Saved` download has nothing to show, so Core closes it (`dispose`), as a
 browser closes an empty download tab; a `Shown` file, or a popup that already
 had a page, stays.

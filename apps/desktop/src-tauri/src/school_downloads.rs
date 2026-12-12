@@ -1,5 +1,6 @@
 //! Desktop school-download handling: what school pages hand over, saved to
-//! Downloads and announced to the app.
+//! Downloads, or on Windows where the person chose in WebView2's Save As
+//! dialog, and announced to the app.
 
 use crate::downloads::file_name;
 #[cfg(target_os = "macos")]
@@ -43,9 +44,14 @@ impl SchoolDownloads {
     ) -> bool {
         match event {
             DownloadEvent::Requested { url, destination } => {
-                let download_dir = app.path().download_dir().ok();
-                let accepted = download_dir
-                    .is_some_and(|directory| download_destination_ok(destination, &directory))
+                #[cfg(target_os = "macos")]
+                let destination_ok = app
+                    .path()
+                    .download_dir()
+                    .is_ok_and(|directory| download_destination_ok(destination, &directory));
+                #[cfg(target_os = "windows")]
+                let destination_ok = download_destination_ok(destination);
+                let accepted = destination_ok
                     && self.0.state.lock().ok().is_some_and(|mut state| {
                         if !download_permitted(url.as_str()) {
                             return false;
@@ -244,12 +250,24 @@ fn safe_file_name(name: &str) -> bool {
             .any(|character| matches!(character, '/' | '\\') || character.is_control())
 }
 
+/// wry puts the file in Downloads under the name the page suggests.
+#[cfg(target_os = "macos")]
 fn download_destination_ok(destination: &Path, download_dir: &Path) -> bool {
-    destination.parent() == Some(download_dir)
-        && destination
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(safe_file_name)
+    destination.parent() == Some(download_dir) && names_safe_file(destination)
+}
+
+/// WebView2 asks for the folder before it reports the download (Save in its
+/// PDF viewer, Save image as), so any folder may be the person's choice.
+#[cfg(target_os = "windows")]
+fn download_destination_ok(destination: &Path) -> bool {
+    destination.is_absolute() && names_safe_file(destination)
+}
+
+fn names_safe_file(destination: &Path) -> bool {
+    destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(safe_file_name)
 }
 
 #[cfg(test)]
