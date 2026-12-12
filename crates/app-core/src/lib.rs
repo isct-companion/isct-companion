@@ -26,7 +26,6 @@ pub mod campus_printer;
 pub mod catalog;
 pub mod clock;
 pub mod cloud_credentials;
-pub(crate) mod code;
 pub mod facade;
 pub mod file_preview;
 pub use facade::Core;

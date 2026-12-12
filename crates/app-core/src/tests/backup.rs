@@ -174,19 +174,31 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         .store
         .put_user_record("schedule_overrides", exam("Calculus"))
         .unwrap();
-    // A page style: the same text over another copy of the app's style
-    // makes another page.
-    // A script saved with other line breaks is the same script.
-    let style = |part: &str, text: &str, base: &str| {
+    // Page styles, as the line merge reads them: the same text over another
+    // copy of the app's style, or a line that differs by a comment only,
+    // keeps other lines from the app's later look. Other line breaks are
+    // the same lines.
+    let style = |site: &str, part: &str, text: &str, base: &str| {
         crate::workspace::WorkspaceService::new(laptop.store.clone())
             .mutate_commit(crate::workspace::WorkspaceIntent::UpdateSettings {
                 shown: None,
-                edited: json!({"customization": {"sites": {"lms": {part: {"text": text, "base": base}}}}}),
+                edited: json!({"customization": {"sites": {site: {part: {"text": text, "base": base}}}}}),
             })
             .unwrap();
     };
-    style("css", "a{border-radius:17px}", "a{border-radius:8px}");
-    style("js", "a();\nb();", "");
+    style(
+        "lms",
+        "css",
+        "a{border-radius:17px}",
+        "a{border-radius:8px}",
+    );
+    style(
+        "syllabus",
+        "css",
+        "a{border-radius:17px} /* mine */\n",
+        "a{border-radius:17px}\n",
+    );
+    style("lms", "js", "a();\nb();", "");
     let old = laptop.backup.snapshot().unwrap();
     laptop
         .store
@@ -229,8 +241,19 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
         json!({"id": "pin", "sourceKey": "lms:2", "hidden": false, "pinned": true}),
     );
     put("schedule_overrides", exam("Calculus retake"));
-    style("css", "a{border-radius:17px}", "a{border-radius:17px}");
-    style("js", "a();\r\nb();", "");
+    style(
+        "lms",
+        "css",
+        "a{border-radius:17px}",
+        "a{border-radius:17px}",
+    );
+    style(
+        "syllabus",
+        "css",
+        "a{border-radius:17px}\n",
+        "a{border-radius:17px}\n",
+    );
+    style("lms", "js", "a();\r\nb();", "");
     // Another weekday at the same hours is another time.
     put(
         "personal_events",
@@ -312,6 +335,12 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
                 "category": label("restorePreview.kind.settings"),
                 "name": label("settings.siteStyles.title"),
                 "detail": label("web.site.scienceLms"),
+                "fields": [{"name": label("restorePreview.css"), "before": [], "after": []}],
+            },
+            {
+                "category": label("restorePreview.kind.settings"),
+                "name": label("settings.siteStyles.title"),
+                "detail": label("restorePreview.syllabus"),
                 "fields": [{"name": label("restorePreview.css"), "before": [], "after": []}],
             },
         ])
