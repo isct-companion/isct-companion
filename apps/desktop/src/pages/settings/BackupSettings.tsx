@@ -51,7 +51,6 @@ export function BackupSettings({
     busy,
     run,
     enabled,
-    pending,
     upToDate,
     restoreWarning,
   } = useCloudSync(caps, notify);

@@ -17,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CloudHistoryEntry
 import app.isctcompanion.core.RestorePreview
 import app.isctcompanion.design.Card
@@ -25,7 +24,6 @@ import app.isctcompanion.design.Format
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private class Offer(val id: String, val title: String, val preview: RestorePreview)
@@ -47,11 +45,7 @@ internal fun CloudBackupsPage() {
         scope.launch {
             busy = true
             try {
-                work()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                model.notices.show(AppModel.describe(error))
+                model.notices.attempt(work)
             } finally {
                 busy = false
                 comparing = null
@@ -63,8 +57,7 @@ internal fun CloudBackupsPage() {
         comparing = version.id
         val preview = model.backup.previewRestore(version.id) ?: return@run
         val title = t("restorePreview.title", "date" to Format.due(version.savedAt))
-        val changes = preview.changes
-        if (changes.returned.isEmpty() && changes.changed.isEmpty() && changes.removed.isEmpty()) {
+        if (preview.changes.sections.isEmpty()) {
             model.notices.inform(title, t("restorePreview.same"), t("restorePreview.close"))
         } else {
             offer = Offer(version.id, title, preview)

@@ -89,16 +89,6 @@ pub struct CloudHistoryEntry {
     pub providers: Vec<CloudProvider>,
 }
 
-impl SyncState {
-    /// Whether a cloud is on and every one that is holds this device's
-    /// content.
-    fn uploaded(&self) -> bool {
-        let mut on = self.providers.iter().filter(|row| row.enabled).peekable();
-        on.peek().is_some()
-            && on.all(|row| row.synced_version.as_ref() == Some(&self.local_version))
-    }
-}
-
 /// What restoring a version would do, for the person to decide on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -160,6 +150,11 @@ pub struct SyncState {
     pub history: Vec<CloudHistoryEntry>,
     #[serde(default)]
     pub tasks: Vec<Task>,
+    /// A cloud is on, every one that is holds this device's content and no
+    /// transfer is unfinished: nothing here is missing from the restore list.
+    /// Derived for readers only.
+    #[serde(default)]
+    pub uploaded: bool,
 }
 
 /// Merges each version the clouds list into one entry, newest first, and

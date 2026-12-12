@@ -143,7 +143,7 @@ struct BackupScreen: View {
     private func run(_ work: @escaping () async throws -> Void) {
         Task {
             busy = true
-            do { try await work() } catch { model.notices.show(AppModel.describe(error)) }
+            await model.notices.attempt(work)
             busy = false
         }
     }

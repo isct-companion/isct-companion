@@ -113,7 +113,7 @@ pub(crate) fn updated(own: &serde_json::Value, preset: &str) -> MergedText {
     } else {
         merge_text(part("base"), part("text"), preset)
     };
-    if merged.text == preset.replace("\r\n", "\n") {
+    if merged.text == crate::merge::lf(preset) {
         merged.text.clear();
     }
     merged

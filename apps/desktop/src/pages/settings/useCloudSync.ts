@@ -59,14 +59,7 @@ export function useCloudSync(
   };
 
   const enabled = (sync?.providers ?? []).filter((item) => item.enabled);
-  const pending = (sync?.tasks ?? []).some((task) =>
-    task.deliveries.some((delivery) => delivery.status !== "completed"),
-  );
-  const upToDate =
-    enabled.length > 0 &&
-    !pending &&
-    Boolean(sync?.localVersion) &&
-    enabled.every((item) => item.syncedVersion === sync?.localVersion);
+  const upToDate = sync?.uploaded ?? false;
   // A restore is the newest edit. What this device has not uploaded is in no
   // cloud backup, so restoring over it cannot be undone from the list.
   const restoreWarning = (message: string) =>
@@ -79,7 +72,6 @@ export function useCloudSync(
     busy,
     run,
     enabled,
-    pending,
     upToDate,
     restoreWarning,
   };

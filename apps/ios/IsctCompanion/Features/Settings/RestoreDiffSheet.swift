@@ -16,9 +16,9 @@ struct RestoreDiffSheet: View {
                 Section {} header: {
                     Text(title).font(.headline).foregroundStyle(Theme.ink).textCase(nil)
                 }
-                section("restorePreview.returned", preview.changes.returned, sign: "plus", tint: Theme.ok)
-                section("restorePreview.changed", preview.changes.changed, sign: "pencil", tint: Theme.accent)
-                section("restorePreview.removed", preview.changes.removed, sign: "minus", tint: Theme.danger)
+                ForEach(Array(preview.changes.sections.enumerated()), id: \.offset) { _, section in
+                    self.section(section)
+                }
                 Section {} footer: {
                     VStack(alignment: .leading, spacing: Theme.space4) {
                         Text(t("restorePreview.everyDevice"))
@@ -43,24 +43,27 @@ struct RestoreDiffSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    @ViewBuilder
-    private func section(_ name: String, _ items: [RestoreItem], sign: String, tint: Color) -> some View {
-        if !items.isEmpty {
-            Section {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    Label { row(item) } icon: { Image(systemName: sign).foregroundStyle(tint) }
-                }
-            } header: {
-                Text(t(name))
-            }
-            .themedRows()
+    private func section(_ section: RestoreSection) -> some View {
+        // The sign before an item, as a diff marks its lines.
+        let (sign, tint): (String, Color) = switch section.effect {
+        case .returned: ("plus", Theme.ok)
+        case .changed: ("pencil", Theme.accent)
+        case .removed: ("minus", Theme.danger)
         }
+        return Section {
+            ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                Label { row(item) } icon: { Image(systemName: sign).foregroundStyle(tint) }
+            }
+        } header: {
+            show(section.title)
+        }
+        .themedRows()
     }
 
     private func row(_ item: RestoreItem) -> some View {
         VStack(alignment: .leading, spacing: Theme.space1) {
             show(item.name)
-            (item.detail.map { Text("\(kind(item.kind)) · \(show($0))") } ?? Text(kind(item.kind)))
+            (item.detail.map { Text("\(show(item.category)) · \(show($0))") } ?? show(item.category))
                 .font(.subheadline).foregroundStyle(Theme.muted)
             ForEach(Array(item.fields.enumerated()), id: \.offset) { _, field in
                 if let text = change(field) { text.font(.subheadline) }
@@ -88,19 +91,6 @@ struct RestoreDiffSheet: View {
         case let .label(key): Text(t(key))
         case let .date(date): Text(Format.dayTitle(date))
         case let .color(color): Text(Image(systemName: "circle.fill")).foregroundStyle(Color(hex: color))
-        }
-    }
-
-    private func kind(_ kind: RestoreKind) -> String {
-        switch kind {
-        case .courses: t("restorePreview.kind.courses")
-        case .plans: t("restorePreview.kind.plans")
-        case .events: t("restorePreview.kind.events")
-        case .timetable: t("restorePreview.kind.timetable")
-        case .calendar: t("restorePreview.kind.calendar")
-        case .assignments: t("restorePreview.kind.assignments")
-        case .study: t("restorePreview.kind.study")
-        case .settings: t("restorePreview.kind.settings")
         }
     }
 }

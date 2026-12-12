@@ -21,8 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import app.isctcompanion.core.RestoreField
-import app.isctcompanion.core.RestoreItem
-import app.isctcompanion.core.RestoreKind
+import app.isctcompanion.core.RestoreEffect
+import app.isctcompanion.core.RestoreSection
 import app.isctcompanion.core.RestorePreview
 import app.isctcompanion.core.RestoreText
 import app.isctcompanion.design.Format
@@ -39,9 +39,7 @@ internal fun RestoreDiffDialog(title: String, preview: RestorePreview, dismiss: 
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                Items(t("restorePreview.returned"), preview.changes.returned, "+", Theme.colors.ok)
-                Items(t("restorePreview.changed"), preview.changes.changed, "~", Theme.colors.accent)
-                Items(t("restorePreview.removed"), preview.changes.removed, "−", Theme.colors.danger)
+                preview.changes.sections.forEach { Items(it) }
                 Text(t("restorePreview.everyDevice"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
                 if (preview.unsaved) {
                     Text(
@@ -63,17 +61,22 @@ internal fun RestoreDiffDialog(title: String, preview: RestorePreview, dismiss: 
 }
 
 @Composable
-private fun Items(title: String, items: List<RestoreItem>, sign: String, tint: Color) {
-    if (items.isEmpty()) return
-    Text(title, style = MaterialTheme.typography.titleSmall, color = Theme.colors.muted)
-    items.forEach { item ->
+private fun Items(section: RestoreSection) {
+    // The sign before an item, as a diff marks its lines.
+    val (sign, tint) = when (section.effect) {
+        RestoreEffect.RETURNED -> "+" to Theme.colors.ok
+        RestoreEffect.CHANGED -> "~" to Theme.colors.accent
+        RestoreEffect.REMOVED -> "−" to Theme.colors.danger
+    }
+    Text(show(section.title), style = MaterialTheme.typography.titleSmall, color = Theme.colors.muted)
+    section.items.forEach { item ->
         Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
             Text(sign, color = tint, fontWeight = FontWeight.SemiBold)
             Column {
                 Text(show(item.name), color = Theme.colors.ink)
                 Text(
                     buildAnnotatedString {
-                        append(kindName(item.kind))
+                        append(show(item.category))
                         item.detail?.let { append(" · "); append(show(it)) }
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -116,15 +119,4 @@ private fun show(value: RestoreText): AnnotatedString = when (value) {
     is RestoreText.Label -> AnnotatedString(t(value.key))
     is RestoreText.Date -> AnnotatedString(Format.dayTitle(value.date))
     is RestoreText.Color -> AnnotatedString("●", SpanStyle(color = parseCourseColor(value.color) ?: Color.Unspecified))
-}
-
-private fun kindName(kind: RestoreKind): String = when (kind) {
-    RestoreKind.COURSES -> t("restorePreview.kind.courses")
-    RestoreKind.PLANS -> t("restorePreview.kind.plans")
-    RestoreKind.EVENTS -> t("restorePreview.kind.events")
-    RestoreKind.TIMETABLE -> t("restorePreview.kind.timetable")
-    RestoreKind.CALENDAR -> t("restorePreview.kind.calendar")
-    RestoreKind.ASSIGNMENTS -> t("restorePreview.kind.assignments")
-    RestoreKind.STUDY -> t("restorePreview.kind.study")
-    RestoreKind.SETTINGS -> t("restorePreview.kind.settings")
 }

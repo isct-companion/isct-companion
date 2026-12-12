@@ -937,29 +937,48 @@ describe("Backup", () => {
           if (command === "preview_cloud_restore")
             return {
               changes: {
-                returned: [
+                sections: [
                   {
-                    kind: "events",
-                    name: { kind: "text", text: "Gym" },
-                    detail: null,
-                    fields: [],
-                  },
-                ],
-                changed: [
-                  {
-                    kind: "settings",
-                    name: { kind: "label", key: "settings.main.theme" },
-                    detail: null,
-                    fields: [
+                    effect: "returned",
+                    title: { kind: "label", key: "restorePreview.returned" },
+                    items: [
                       {
-                        name: null,
-                        before: [{ kind: "label", key: "settings.main.mist" }],
-                        after: [{ kind: "label", key: "settings.main.warm" }],
+                        category: {
+                          kind: "label",
+                          key: "restorePreview.kind.events",
+                        },
+                        name: { kind: "text", text: "Gym" },
+                        detail: null,
+                        fields: [],
+                      },
+                    ],
+                  },
+                  {
+                    effect: "changed",
+                    title: { kind: "label", key: "restorePreview.changed" },
+                    items: [
+                      {
+                        category: {
+                          kind: "label",
+                          key: "restorePreview.kind.settings",
+                        },
+                        name: { kind: "label", key: "settings.main.theme" },
+                        detail: null,
+                        fields: [
+                          {
+                            name: null,
+                            before: [
+                              { kind: "label", key: "settings.main.mist" },
+                            ],
+                            after: [
+                              { kind: "label", key: "settings.main.warm" },
+                            ],
+                          },
+                        ],
                       },
                     ],
                   },
                 ],
-                removed: [],
               },
               unsaved: false,
             };

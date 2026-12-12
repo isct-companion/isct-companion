@@ -62,8 +62,7 @@ struct CloudBackupsScreen: View {
             defer { comparing = nil }
             guard let preview = try await model.backup.previewRestore(version.id) else { return }
             let title = t("restorePreview.title", ["date": Format.due(version.savedAt)])
-            let changes = preview.changes
-            if changes.returned.isEmpty, changes.changed.isEmpty, changes.removed.isEmpty {
+            if preview.changes.sections.isEmpty {
                 model.notices.inform(
                     title: title, message: t("restorePreview.same"), closeLabel: t("restorePreview.close"))
             } else {
@@ -82,7 +81,7 @@ struct CloudBackupsScreen: View {
     private func run(_ work: @escaping () async throws -> Void) {
         Task {
             busy = true
-            do { try await work() } catch { model.notices.show(AppModel.describe(error)) }
+            await model.notices.attempt(work)
             busy = false
         }
     }

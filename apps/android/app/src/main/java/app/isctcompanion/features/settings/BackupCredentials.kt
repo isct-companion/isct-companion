@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CredentialBackupState
 import app.isctcompanion.core.credentialPasswordLength
 import app.isctcompanion.design.Card
@@ -32,7 +31,6 @@ import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.t
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 登录凭据: school logins in an encrypted Google Drive file, the desktop's
@@ -76,14 +74,9 @@ internal fun BackupCredentials() {
         scope.launch {
             busy = true
             try {
-                try {
-                    work()
+                if (model.notices.attempt(work)) {
                     reset()
                     model.notices.show(t(done))
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    model.notices.show(AppModel.describe(error))
                 }
                 model.backup.credentialBackupState()?.let { next ->
                     if (next != state) reset()

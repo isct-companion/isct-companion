@@ -13,6 +13,7 @@ mod edit_history;
 mod lms_store;
 pub(crate) mod lms_visibility;
 mod overlays;
+mod record_fields;
 mod records;
 mod reset_store;
 mod restore_preview;
@@ -47,7 +48,9 @@ pub(crate) use changes::CommitObserver;
 pub use changes::WorkspaceChangeSource;
 pub(crate) use connection::{commit_on, commit_then};
 pub use error::DataError;
-pub use restore_preview::{RestoreChanges, RestoreField, RestoreItem, RestoreKind, RestoreText};
+pub use restore_preview::{
+    RestoreChanges, RestoreEffect, RestoreField, RestoreItem, RestoreSection, RestoreText,
+};
 
 use crate::contracts::{SchoolPageAvailability, SchoolPageAvailabilityState};
 use chrono::{DateTime, Datelike, Utc};

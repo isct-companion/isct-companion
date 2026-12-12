@@ -67,7 +67,6 @@ export type {
   CloudSyncHistoryEntry,
   RestoreEffect,
   RestoreField,
-  RestoreKind,
   RestorePreview,
   RestoreText,
   CloudSyncState,

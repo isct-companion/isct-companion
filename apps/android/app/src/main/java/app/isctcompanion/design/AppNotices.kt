@@ -1,5 +1,6 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.Preference
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import app.isctcompanion.LocalModel
 import app.isctcompanion.features.settings.WelcomeSheet
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -62,6 +64,18 @@ class AppNotices {
     fun setFlow(id: UUID, open: Boolean) { if (open) flows += id else flows -= id }
 
     fun show(text: String) { feedback = Feedback(text) }
+
+    /** Runs what the person asked for; a failure shows its reason as a
+     * snackbar. Whether it succeeded. */
+    suspend fun attempt(work: suspend () -> Unit): Boolean = try {
+        work()
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        show(AppModel.describe(error))
+        false
+    }
     fun expire(id: UUID) { if (feedback?.id == id) feedback = null }
 
     /** A dialog with nothing to decide. */

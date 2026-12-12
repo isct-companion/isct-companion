@@ -4,26 +4,16 @@ import { formatDay } from "../../lib/civil-date";
 import type {
   RestoreEffect,
   RestoreField,
-  RestoreKind,
   RestorePreview,
   RestoreText,
 } from "../../platform/desktop-bridge";
 
-const KINDS: Record<RestoreKind, MessageKey> = {
-  courses: "restorePreview.kind.courses",
-  plans: "restorePreview.kind.plans",
-  events: "restorePreview.kind.events",
-  timetable: "restorePreview.kind.timetable",
-  calendar: "restorePreview.kind.calendar",
-  assignments: "restorePreview.kind.assignments",
-  study: "restorePreview.kind.study",
-  settings: "restorePreview.kind.settings",
+/** The sign before an item, as a diff marks its lines. */
+const SIGNS: Record<RestoreEffect, string> = {
+  returned: "+",
+  changed: "~",
+  removed: "−",
 };
-const EFFECTS: { effect: RestoreEffect; title: MessageKey; sign: string }[] = [
-  { effect: "returned", title: "restorePreview.returned", sign: "+" },
-  { effect: "changed", title: "restorePreview.changed", sign: "~" },
-  { effect: "removed", title: "restorePreview.removed", sign: "−" },
-];
 
 /** What restoring a version changes, as a diff: what comes back, what reads
  * differently and what goes. Core names every item and value. */
@@ -75,27 +65,23 @@ export function RestoreDiff({
   return (
     <div className="restoreDiff">
       <div className="restoreDiffItems">
-        {EFFECTS.map(({ effect, title, sign }) => {
-          const items = preview.changes[effect];
-          if (!items.length) return null;
-          return (
-            <section key={effect} className={effect}>
-              <h3>{t(title)}</h3>
-              <ul>
-                {items.map((item, index) => (
-                  <li key={index} data-sign={sign}>
-                    <b>{show(item.name)}</b>
-                    <small>
-                      {t(KINDS[item.kind])}
-                      {item.detail && <> · {show(item.detail)}</>}
-                    </small>
-                    {item.fields.map(field)}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
+        {preview.changes.sections.map(({ effect, title, items }) => (
+          <section key={effect} className={effect}>
+            <h3>{show(title)}</h3>
+            <ul>
+              {items.map((item, index) => (
+                <li key={index} data-sign={SIGNS[effect]}>
+                  <b>{show(item.name)}</b>
+                  <small>
+                    {show(item.category)}
+                    {item.detail && <> · {show(item.detail)}</>}
+                  </small>
+                  {item.fields.map(field)}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
       <p className="muted">{t("restorePreview.everyDevice")}</p>
       {preview.unsaved && (

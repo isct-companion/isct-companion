@@ -210,20 +210,27 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
     let preview = || laptop.backup.preview(&old, &head).unwrap();
     let text = |text: &str| json!({"kind": "text", "text": text});
     let label = |key: &str| json!({"kind": "label", "key": key});
-    let changes = serde_json::to_value(preview()).unwrap();
-    for (list, title) in [
-        ("returned", "deleted by mistake"),
-        ("removed", "added after"),
-    ] {
-        assert_eq!(changes[list].as_array().unwrap().len(), 1, "{changes}");
-        assert_eq!(changes[list][0]["kind"], "events");
-        assert_eq!(changes[list][0]["name"], text(title));
+    let sections = serde_json::to_value(preview()).unwrap()["sections"].clone();
+    let effects = sections
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|section| &section["effect"]);
+    assert_eq!(
+        effects.collect::<Vec<_>>(),
+        ["returned", "changed", "removed"]
+    );
+    for (section, title) in [(0, "deleted by mistake"), (2, "added after")] {
+        let items = &sections[section]["items"];
+        assert_eq!(items.as_array().unwrap().len(), 1, "{sections}");
+        assert_eq!(items[0]["category"], label("restorePreview.kind.events"));
+        assert_eq!(items[0]["name"], text(title));
     }
     assert_eq!(
-        changes["changed"],
+        sections[1]["items"],
         json!([
             {
-                "kind": "courses",
+                "category": label("restorePreview.kind.courses"),
                 "name": label("restorePreview.unknownCourse"),
                 "detail": null,
                 "fields": [
@@ -232,7 +239,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
                 ],
             },
             {
-                "kind": "assignments",
+                "category": label("restorePreview.kind.assignments"),
                 "name": label("restorePreview.unknownAssignment"),
                 "detail": null,
                 "fields": [{
@@ -242,7 +249,7 @@ fn restore_rewrites_old_records_as_new_edits_that_other_devices_merge() {
                 }],
             },
             {
-                "kind": "settings",
+                "category": label("restorePreview.kind.settings"),
                 "name": label("settings.notification.examReminders"),
                 "detail": null,
                 "fields": [{

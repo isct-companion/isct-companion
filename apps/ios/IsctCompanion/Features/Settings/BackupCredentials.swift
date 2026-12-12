@@ -129,12 +129,9 @@ struct BackupCredentials: View {
     private func run(_ done: String, _ work: @escaping () async throws -> Void) {
         Task {
             busy = true
-            do {
-                try await work()
+            if await model.notices.attempt(work) {
                 reset()
                 model.notices.show(t(done))
-            } catch {
-                model.notices.show(AppModel.describe(error))
             }
             if let next = await model.backup.credentialBackupState() {
                 if next != state { reset() }

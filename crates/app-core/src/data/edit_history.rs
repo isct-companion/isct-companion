@@ -15,6 +15,7 @@
 //! left behind (`History::rev`). All of it then counts as written at its edit
 //! time.
 use super::cloud_merge;
+use super::record_fields::{GROUPS, LISTS, SWITCHES};
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -91,39 +92,8 @@ impl History {
     }
 }
 
-/// Fields that only mean something together, merged as one.
-const GROUPS: &[(&str, &str, &[&str])] = &[
-    (
-        "schedule_overrides",
-        "when",
-        &["date", "periods", "startTime", "endTime"],
-    ),
-    ("calendar_exceptions", "day", &["type", "replacementDay"]),
-    ("personal_events", "when", &["days", "startTime", "endTime"]),
-    (
-        "intensive_schedules",
-        "when",
-        &["from", "to", "periods", "days"],
-    ),
-    ("manual_courses", "credits", &["credits", "creditSplit"]),
-];
-/// Lists merged item by item: the field, and what names an item (the item
-/// itself when empty; such a list is in its items' order, another in the order
-/// they were written).
-const LISTS: &[(&str, &str, &str)] = &[
-    ("course_overrides", "lessonLog", "occurrence"),
-    ("course_overrides", "extraClasses", ""),
-    ("terms", "value", ""),
-];
 /// Settings whose fields are merged apart.
 const OBJECTS: &[&str] = &["academicProfile", "classGroups"];
-/// Switches that are off until someone turns them on: a new record writing
-/// `false` is no edit of them.
-const SWITCHES: &[(&str, &str)] = &[
-    ("assignment_marks", "hidden"),
-    ("assignment_marks", "pinned"),
-    ("schedule_overrides", "hidden"),
-];
 /// Settings every device starts with. Their first revision is the app's, not
 /// the person's, so it is older than any edit.
 const SEEDED: &[&str] = &["terms", "academicProfile", "classGroups"];
@@ -137,11 +107,6 @@ fn split(kind: &str, row: &Value) -> Units {
     let Some(object) = row.as_object() else {
         return units;
     };
-    let grouped = |field: &str| {
-        GROUPS
-            .iter()
-            .find(|(table, _, fields)| *table == kind && fields.contains(&field))
-    };
     for (field, value) in object {
         if STAMPS.contains(&field.as_str()) || value.is_null() {
             continue;
@@ -149,8 +114,8 @@ fn split(kind: &str, row: &Value) -> Units {
         if *value == false && SWITCHES.contains(&(kind, field.as_str())) {
             continue;
         }
-        if let Some((_, unit, _)) = grouped(field) {
-            let group = units.entry((*unit).into()).or_insert_with(|| json!({}));
+        if let Some(unit) = super::record_fields::group(kind, field) {
+            let group = units.entry(unit.into()).or_insert_with(|| json!({}));
             group[field.as_str()] = value.clone();
         } else if let Some((_, _, key)) = LISTS
             .iter()

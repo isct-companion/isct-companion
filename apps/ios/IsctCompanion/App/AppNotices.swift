@@ -27,6 +27,19 @@ final class AppNotices {
     private(set) var flows: Set<UUID> = []
 
     func show(_ text: String) { feedback = Feedback(text: text) }
+
+    /// Runs what the person asked for; a failure shows its reason as a toast.
+    /// Whether it succeeded.
+    @discardableResult
+    func attempt(_ work: () async throws -> Void) async -> Bool {
+        do {
+            try await work()
+            return true
+        } catch {
+            show(AppModel.describe(error))
+            return false
+        }
+    }
     func expire(_ id: UUID) { if feedback?.id == id { feedback = nil } }
 
     func confirm(title: String, message: String? = nil, action: String, destructive: Bool = false,

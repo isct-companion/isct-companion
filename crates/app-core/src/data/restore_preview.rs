@@ -6,9 +6,9 @@ use crate::locale::{pick, ContentLanguage};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum RestoreKind {
+/// What sort of thing an item is; its words are `key`'s.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum RestoreKind {
     Courses,
     Plans,
     Events,
@@ -17,6 +17,21 @@ pub enum RestoreKind {
     Assignments,
     Study,
     Settings,
+}
+
+impl RestoreKind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Courses => "restorePreview.kind.courses",
+            Self::Plans => "restorePreview.kind.plans",
+            Self::Events => "restorePreview.kind.events",
+            Self::Timetable => "restorePreview.kind.timetable",
+            Self::Calendar => "restorePreview.kind.calendar",
+            Self::Assignments => "restorePreview.kind.assignments",
+            Self::Study => "restorePreview.kind.study",
+            Self::Settings => "restorePreview.kind.settings",
+        }
+    }
 }
 
 /// A name or value to show; shells translate and format, Core picks.
@@ -49,7 +64,8 @@ pub struct RestoreField {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreItem {
-    pub kind: RestoreKind,
+    /// What sort of thing it is: a course, a class day, a setting.
+    pub category: RestoreText,
     pub name: RestoreText,
     /// Which one of that name: its quarter, date or course.
     pub detail: Option<RestoreText>,
@@ -57,15 +73,30 @@ pub struct RestoreItem {
     pub fields: Vec<RestoreField>,
 }
 
-/// Empty lists: the version holds what this device shows now.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RestoreEffect {
+    /// Deleted since, and back after the restore.
+    Returned,
+    Changed,
+    /// Added since, and gone after the restore.
+    Removed,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreSection {
+    pub effect: RestoreEffect,
+    pub title: RestoreText,
+    pub items: Vec<RestoreItem>,
+}
+
+/// No sections: the version holds what this device shows now.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreChanges {
-    /// Deleted since, and back after the restore.
-    pub returned: Vec<RestoreItem>,
-    pub changed: Vec<RestoreItem>,
-    /// Added since, and gone after the restore.
-    pub removed: Vec<RestoreItem>,
+    /// Those with items, in the order returned, changed, removed.
+    pub sections: Vec<RestoreSection>,
 }
 
 /// One thing as it shows. `exists` when the person made it, so it can come
@@ -551,7 +582,7 @@ fn fields(table: &str, row: &Value) -> Fields {
         _ => {}
     }
     let mut fields = Fields::new();
-    let (mut time, mut other) = (Map::new(), Map::new());
+    let (mut groups, mut other) = (BTreeMap::<&str, Map<String, Value>>::new(), Map::new());
     let content = records::content_value(row);
     for (key, value) in content.as_object().into_iter().flatten() {
         let empty = matches!(value, Value::Null | Value::Bool(false))
@@ -561,24 +592,29 @@ fn fields(table: &str, row: &Value) -> Fields {
         if empty {
             continue;
         }
+        // Parts the merge keeps together are one here too. A course's
+        // meetings and lesson record are when it takes place as well.
+        let group = record_fields::group(table, key).or(match key.as_str() {
+            "meetings" | "lessonLog" => Some("when"),
+            _ => None,
+        });
+        if let Some(group) = group {
+            groups
+                .entry(group)
+                .or_default()
+                .insert(key.clone(), value.clone());
+            continue;
+        }
         let (name, shown) = match key.as_str() {
             // What the record is of, not what it says; a course's added
             // classes are days of their own (`session`).
             "id" | "source" | "sourceKey" | "courseId" | "kind" | "termId" | "offeringId"
             | "evidence" | "names" | "extraClasses" => continue,
-            // When it takes place, in however many parts.
-            "startTime" | "endTime" | "days" | "periods" | "from" | "to" | "meetings" | "date"
-            | "lessonLog" => {
-                time.insert(key.clone(), value.clone());
-                continue;
-            }
             "color" => (Some(field("color")), color(value)),
             "state" if value == "planned" => (None, Some(label("timetable.planned"))),
             "state" => (None, Some(label("restorePreview.candidate"))),
-            "title" | "instructor" | "credits" | "room" | "label" => {
-                let shown = value.as_str().map(str::to_owned);
-                let shown = shown.or_else(|| Some(value.as_f64()?.to_string()));
-                (Some(field(key)), shown.map(text))
+            "title" | "instructor" | "room" | "label" => {
+                (Some(field(key)), value.as_str().map(text))
             }
             _ => {
                 other.insert(key.clone(), value.clone());
@@ -587,12 +623,20 @@ fn fields(table: &str, row: &Value) -> Fields {
         };
         fields.insert(name, (value.clone(), shown.into_iter().collect()));
     }
-    if !time.is_empty() {
-        let hours = row["startTime"].as_str().zip(row["endTime"].as_str());
-        let hours = hours.map(|(start, end)| text(format!("{start}–{end}")));
+    for (group, parts) in groups {
+        let shown = match group {
+            "when" => row["startTime"]
+                .as_str()
+                .zip(row["endTime"].as_str())
+                .map(|(start, end)| text(format!("{start}–{end}"))),
+            "credits" => row["credits"]
+                .as_f64()
+                .map(|credits| text(credits.to_string())),
+            _ => None,
+        };
         fields.insert(
-            Some(field("time")),
-            (Value::Object(time), hours.into_iter().collect()),
+            Some(field(group)),
+            (Value::Object(parts), shown.into_iter().collect()),
         );
     }
     if !other.is_empty() {
@@ -673,7 +717,12 @@ fn preference<'a>(
 }
 
 pub(super) fn changes(before: &Things, after: &Things) -> RestoreChanges {
-    let mut changes = RestoreChanges::default();
+    use RestoreEffect::*;
+    let mut lists: [(RestoreEffect, Vec<(RestoreKind, RestoreItem)>); 3] = [
+        (Returned, Vec::new()),
+        (Changed, Vec::new()),
+        (Removed, Vec::new()),
+    ];
     let keys = before
         .0
         .keys()
@@ -683,37 +732,49 @@ pub(super) fn changes(before: &Things, after: &Things) -> RestoreChanges {
         let existed = old.is_some_and(|thing| thing.exists);
         let exists = new.is_some_and(|thing| thing.exists);
         let (list, fields) = match (existed, exists) {
-            (false, true) => (&mut changes.returned, Vec::new()),
-            (true, false) => (&mut changes.removed, Vec::new()),
+            (false, true) => (0, Vec::new()),
+            (true, false) => (2, Vec::new()),
             _ => {
                 let fields = differences(old, new);
                 if fields.is_empty() {
                     continue;
                 }
-                (&mut changes.changed, fields)
+                (1, fields)
             }
         };
         // Named as the person knows it now, if it is there now.
         let Some(thing) = old.or(new) else { continue };
-        list.push(RestoreItem {
-            kind: key.0,
-            name: thing.name.clone(),
-            detail: thing.detail.clone(),
-            fields,
-        });
+        lists[list].1.push((
+            key.0,
+            RestoreItem {
+                category: label(key.0.key()),
+                name: thing.name.clone(),
+                detail: thing.detail.clone(),
+                fields,
+            },
+        ));
     }
-    for list in [
-        &mut changes.returned,
-        &mut changes.changed,
-        &mut changes.removed,
-    ] {
-        // Days in order, whichever course they are of.
-        list.sort_by_key(|item| match &item.detail {
-            Some(RestoreText::Date { date }) => (item.kind, Some(date.clone())),
-            _ => (item.kind, None),
-        });
-    }
-    changes
+    let sections = lists
+        .into_iter()
+        .filter(|(_, items)| !items.is_empty())
+        .map(|(effect, mut items)| {
+            // Days in order, whichever course they are of.
+            items.sort_by_key(|(kind, item)| match &item.detail {
+                Some(RestoreText::Date { date }) => (*kind, Some(date.clone())),
+                _ => (*kind, None),
+            });
+            RestoreSection {
+                effect,
+                title: label(match effect {
+                    Returned => "restorePreview.returned",
+                    Changed => "restorePreview.changed",
+                    Removed => "restorePreview.removed",
+                }),
+                items: items.into_iter().map(|(_, item)| item).collect(),
+            }
+        })
+        .collect();
+    RestoreChanges { sections }
 }
 
 fn differences(old: Option<&Thing>, new: Option<&Thing>) -> Vec<RestoreField> {

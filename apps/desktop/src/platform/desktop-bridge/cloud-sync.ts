@@ -47,18 +47,11 @@ export type CloudSyncState = {
   versions: CloudSyncVersion[];
   /** The restore list, newest first, merged and thinned by Core. */
   history?: CloudSyncHistoryEntry[];
+  /** Nothing on this device is missing from the restore list (Core). */
+  uploaded?: boolean;
 };
 
 /** What a restore changes, item by item (Core's restore_preview). */
-export type RestoreKind =
-  | "courses"
-  | "plans"
-  | "events"
-  | "timetable"
-  | "calendar"
-  | "assignments"
-  | "study"
-  | "settings";
 export type RestoreText =
   | { kind: "text"; text: string }
   | { kind: "label"; key: string }
@@ -73,14 +66,21 @@ export type RestoreField = {
   after: RestoreText[];
 };
 export type RestoreItem = {
-  kind: RestoreKind;
+  /** What sort of thing it is: a course, a class day, a setting. */
+  category: RestoreText;
   name: RestoreText;
   detail: RestoreText | null;
   fields: RestoreField[];
 };
 export type RestoreEffect = "returned" | "changed" | "removed";
+export type RestoreSection = {
+  effect: RestoreEffect;
+  title: RestoreText;
+  items: RestoreItem[];
+};
 export type RestorePreview = {
-  changes: Record<RestoreEffect, RestoreItem[]>;
+  /** No sections: the version holds what this device shows now. */
+  changes: { sections: RestoreSection[] };
   /** This device holds edits no cloud backup has. */
   unsaved: boolean;
 };

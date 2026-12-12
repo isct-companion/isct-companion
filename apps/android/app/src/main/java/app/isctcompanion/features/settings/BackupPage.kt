@@ -35,7 +35,6 @@ import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,11 +58,7 @@ internal fun BackupPage(openBackups: () -> Unit) {
         scope.launch {
             busy = true
             try {
-                work()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                model.notices.show(AppModel.describe(error))
+                model.notices.attempt(work)
             } finally {
                 busy = false
             }

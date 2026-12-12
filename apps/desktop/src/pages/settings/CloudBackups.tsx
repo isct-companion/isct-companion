@@ -38,7 +38,7 @@ export function CloudBackups({
         .finally(() => setComparing(undefined));
       if (!preview) return undefined;
       const title = t("restorePreview.title", { date: when(savedAt) });
-      if (!Object.values(preview.changes).some((items) => items.length)) {
+      if (!preview.changes.sections.length) {
         await chooseAction(
           t("restorePreview.same"),
           [{ id: "close", label: t("restorePreview.close") }],

@@ -30,7 +30,7 @@ impl CloudSync {
             .tasks
             .run(async move {
                 let (old, head) = service.version_documents(&services, &id).await?;
-                let unsaved = !service.state()?.uploaded();
+                let unsaved = !service.state()?.uploaded;
                 let changes = blocking(move || {
                     services
                         .backup
