@@ -41,3 +41,22 @@ fn an_update_of_a_built_in_sheet_reaches_the_persons_version_of_it() {
     );
     assert_eq!(merged.conflicts, 0);
 }
+
+/// A Windows checkout ends the app's sheet's lines with CRLF while a copy
+/// saved on a Mac has LF: two edits apart must still merge, and line breaks
+/// alone are no edit.
+#[test]
+fn line_breaks_of_another_system_are_no_change() {
+    let base = "a {}\nb {}\nc {}\nd {}\n";
+    let mine = "a { mine }\nb {}\nc {}\nd {}\n";
+    let theirs = "a {}\r\nb {}\r\nc {}\r\nd { theirs }\r\n";
+    let merged = merge_text(base, mine, theirs);
+    assert_eq!(merged.text, "a { mine }\nb {}\nc {}\nd { theirs }\n");
+    assert_eq!(merged.conflicts, 0);
+    let merged = merge_text(
+        base,
+        &mine.replace('\n', "\r\n"),
+        &base.replace('\n', "\r\n"),
+    );
+    assert_eq!((merged.text.as_str(), merged.conflicts), (mine, 0));
+}

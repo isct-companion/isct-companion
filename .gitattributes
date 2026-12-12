@@ -7,3 +7,6 @@ resources/markdown-viewer/* text eol=lf linguist-generated=true
 # Compiled in byte for byte (include_bytes!): a line-ending checkout would
 # break the PDFs' cross-reference offsets.
 *.pdf binary
+# Compiled in (include_str!) and merged with what people saved on any system:
+# the same bytes on every checkout.
+resources/site-styles/* text eol=lf

@@ -34,7 +34,11 @@ pub(crate) struct MergedText {
 
 /// Merges two versions of `base` line by line. Where both changed the same
 /// lines, `mine` stands: a conflict marker would break the CSS or script.
+/// Line breaks are compared and returned as LF, so a copy written on another
+/// system (CRLF) differs only where its lines do.
 pub(crate) fn merge_text(base: &str, mine: &str, theirs: &str) -> MergedText {
+    let [base, mine, theirs] = [base, mine, theirs].map(|text| text.replace("\r\n", "\n"));
+    let (base, mine, theirs) = (base.as_str(), mine.as_str(), theirs.as_str());
     match three_way(base, mine, theirs) {
         Changed::Alike | Changed::Mine => {
             return MergedText {

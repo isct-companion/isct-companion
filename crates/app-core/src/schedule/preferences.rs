@@ -207,7 +207,11 @@ impl Preference {
                 else {
                     return json!({});
                 };
+                // Kept with LF line breaks, as `merge::merge_text` compares
+                // them: the app's own text saved unchanged on any system is
+                // no edit.
                 let own = |text: &str, preset: &str| {
+                    let [text, preset] = [text, preset].map(|text| text.replace("\r\n", "\n"));
                     if text == preset || text.trim().is_empty() {
                         json!({ "text": "", "base": "" })
                     } else {
