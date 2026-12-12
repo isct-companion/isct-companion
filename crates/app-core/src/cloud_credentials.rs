@@ -236,16 +236,22 @@ pub enum CredentialBackupError {
     Vault(#[from] SecretError),
     #[error(transparent)]
     School(#[from] SchoolAuthError),
+    /// Another device deleted the copy.
+    #[error("There is no encrypted credential copy.")]
+    Missing,
 }
 
-/// What turning the backup on did.
+/// The credential sync of this device, as the settings show it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BackupOutcome {
-    /// The existing backup opened and its logins replaced this device's.
-    Restored,
-    /// This device's verified logins were encrypted and uploaded.
-    Uploaded,
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "kebab-case")]
+pub enum CredentialBackupState {
+    /// The cloud holds no copy.
+    Off,
+    /// The cloud holds a copy this device's password, if it has one, does not
+    /// open: another device made it, or has changed the password since.
+    Locked,
+    On,
 }
 
 /// Where the encrypted file is kept: Google Drive's app-data folder. iCloud
@@ -253,6 +259,8 @@ pub enum BackupOutcome {
 pub trait CredentialFiles: Send + Sync {
     fn read<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Option<Vec<u8>>>;
     fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, ()>;
+    /// Deletes the file; one that is already gone is no error.
+    fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, ()>;
 }
 
 impl<A: DriveAuthorization> CredentialFiles for GoogleDrive<A> {
@@ -262,6 +270,10 @@ impl<A: DriveAuthorization> CredentialFiles for GoogleDrive<A> {
 
     fn write<'a>(&'a self, name: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, ()> {
         Box::pin(self.write_file(name, bytes))
+    }
+
+    fn delete<'a>(&'a self, name: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(self.delete_file(name))
     }
 }
 
@@ -278,43 +290,75 @@ impl<'a, V: SecretVault, F: CredentialFiles> CredentialBackup<'a, V, F> {
         Self { vault, files }
     }
 
-    /// Whether this device holds the backup password.
-    pub fn configured(&self) -> Result<bool, CredentialBackupError> {
-        Ok(self.vault.load(PASSWORD_ACCOUNT)?.is_some())
+    /// Any device may change the password or delete the copy, so a password
+    /// kept here counts only if it opens what the cloud holds now. Without a
+    /// connection it is taken to be what it last was.
+    pub async fn state(&self) -> Result<CredentialBackupState, CredentialBackupError> {
+        let password = self.vault.load(PASSWORD_ACCOUNT)?;
+        let copy = match self.files.read(FILE_NAME).await {
+            Err(_) if password.is_some() => return Ok(CredentialBackupState::On),
+            copy => copy?,
+        };
+        Ok(match (copy, password) {
+            (None, _) => CredentialBackupState::Off,
+            (Some(bytes), Some(password)) if decrypt(&bytes, &password).is_ok() => {
+                CredentialBackupState::On
+            }
+            _ => CredentialBackupState::Locked,
+        })
     }
 
-    pub async fn exists(&self) -> Result<bool, CredentialBackupError> {
-        Ok(self.files.read(FILE_NAME).await?.is_some())
-    }
-
-    /// On a device without the password, an existing backup is opened with
-    /// `password` and restored rather than overwritten. Otherwise `password`
-    /// is a new one: this device's verified logins are encrypted with it and
-    /// uploaded, which is also how the password changes.
+    /// Opens an existing copy with `password` and adds the logins this device
+    /// lacks; without one, encrypts this device's verified logins under
+    /// `password`, a new one. A copy is never overwritten here.
     pub async fn enable(
         &self,
         password: &str,
         school: &SchoolSessions,
-    ) -> Result<BackupOutcome, CredentialBackupError> {
+    ) -> Result<(), CredentialBackupError> {
         let generations = school.credential_generations();
-        if !self.configured()? {
-            if let Some(bytes) = self.files.read(FILE_NAME).await? {
-                school
-                    .import_credentials(decrypt(&bytes, password)?, generations)
-                    .await?;
-                self.vault.store(PASSWORD_ACCOUNT, password)?;
-                return Ok(BackupOutcome::Restored);
-            }
+        if let Some(bytes) = self.files.read(FILE_NAME).await? {
+            school
+                .import_credentials(decrypt(&bytes, password)?, generations)
+                .await?;
+        } else {
+            let encrypted = encrypt(&school.export_credentials()?, password)?;
+            self.files.write(FILE_NAME, encrypted).await?;
         }
-        let encrypted = encrypt(&school.export_credentials()?, password)?;
-        self.files.write(FILE_NAME, encrypted).await?;
-        self.vault.store(PASSWORD_ACCOUNT, password)?;
-        Ok(BackupOutcome::Uploaded)
+        Ok(self.vault.store(PASSWORD_ACCOUNT, password)?)
     }
 
-    /// Forgets this device's password; the Drive file stays for other devices.
+    /// Encrypts the copy again under `new`, for whoever knows `current`. This
+    /// device's logins replace the copy's older ones; an account only the
+    /// copy has stays in it. Other devices ask for the new password next.
+    pub async fn change_password(
+        &self,
+        current: &str,
+        new: &str,
+        school: &SchoolSessions,
+    ) -> Result<(), CredentialBackupError> {
+        validate_password(new)?;
+        let bytes = self
+            .files
+            .read(FILE_NAME)
+            .await?
+            .ok_or(CredentialBackupError::Missing)?;
+        let logins = school.export_credentials_over(&decrypt(&bytes, current)?)?;
+        self.files.write(FILE_NAME, encrypt(&logins, new)?).await?;
+        Ok(self.vault.store(PASSWORD_ACCOUNT, new)?)
+    }
+
+    /// Forgets this device's password; the copy stays for other devices.
     pub fn disable(&self) -> Result<(), CredentialBackupError> {
         Ok(self.vault.delete(PASSWORD_ACCOUNT)?)
+    }
+
+    /// Deletes the copy, which turns the sync off on every device. It asks
+    /// for no password: a forgotten one is a reason to delete. Logins saved
+    /// on devices stay.
+    pub async fn delete(&self) -> Result<(), CredentialBackupError> {
+        self.files.delete(FILE_NAME).await?;
+        self.disable()
     }
 }
 

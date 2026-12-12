@@ -1,6 +1,6 @@
 use super::{
     backup_compatibility, backup_storage, blocking, snapshot, BackupService, CloudServices,
-    CloudSync, CloudSyncError, Direction, SyncState,
+    CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
 };
 use crate::data::WorkspaceChangeSource;
 use serde_json::Value;
@@ -15,6 +15,31 @@ impl CloudSync {
         self.0
             .tasks
             .run(async move { service.restore_inner(&services, &id).await })
+            .await
+            .map_err(CloudSyncError::from)?
+    }
+
+    /// What restoring the version `id` would change on this device.
+    pub async fn preview_restore(
+        &self,
+        services: CloudServices,
+        id: String,
+    ) -> Result<RestorePreview, CloudSyncError> {
+        let service = self.clone();
+        self.0
+            .tasks
+            .run(async move {
+                let (old, head) = service.version_documents(&services, &id).await?;
+                let unsaved = !service.state()?.uploaded;
+                let changes = blocking(move || {
+                    services
+                        .backup
+                        .preview(&old, &head)
+                        .map_err(backup_compatibility)
+                })
+                .await?;
+                Ok(RestorePreview { changes, unsaved })
+            })
             .await
             .map_err(CloudSyncError::from)?
     }
@@ -43,6 +68,16 @@ impl CloudSync {
         services: &CloudServices,
         id: &str,
     ) -> Result<SyncState, CloudSyncError> {
+        let (old, head) = self.version_documents(services, id).await?;
+        self.restore_document_inner(services, old, Some(head)).await
+    }
+
+    /// The version `id` and the current copy of the cloud that keeps it.
+    async fn version_documents(
+        &self,
+        services: &CloudServices,
+        id: &str,
+    ) -> Result<(Value, Value), CloudSyncError> {
         let cloud_version = self
             .state()?
             .versions
@@ -56,15 +91,13 @@ impl CloudSync {
             .next()
             .and_then(|value| value.parse().ok())
             .ok_or_else(|| CloudSyncError::Compatibility("Invalid cloud version".into()))?;
-        let (old, head) = self
-            .remote(
-                services
-                    .transport
-                    .restore_documents(cloud_version.provider, revision),
-                CloudSyncError::Interrupted,
-            )
-            .await?;
-        self.restore_document_inner(services, old, Some(head)).await
+        self.remote(
+            services
+                .transport
+                .restore_documents(cloud_version.provider, revision),
+            CloudSyncError::Interrupted,
+        )
+        .await
     }
 
     /// A restore is this device's newest edit (`BackupService::restore`). It

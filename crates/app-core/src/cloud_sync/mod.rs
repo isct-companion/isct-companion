@@ -4,6 +4,7 @@ pub mod google_drive;
 mod journal;
 mod restore;
 
+use crate::data::RestoreChanges;
 use crate::{
     backup::{BackupError, BackupService},
     data::{cloud_merge, WorkspaceChangeSource},
@@ -86,13 +87,17 @@ pub struct CloudHistoryEntry {
     /// `iPhone`, `Android`) for a device that gave none.
     pub device: String,
     pub providers: Vec<CloudProvider>,
-    /// Shown only after "Show older versions": the list opens on the newest
-    /// `RECENT_HISTORY` entries.
-    pub older: bool,
 }
 
-/// How many restore versions the list shows before "Show older versions".
-const RECENT_HISTORY: usize = 5;
+/// What restoring a version would do, for the person to decide on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestorePreview {
+    pub changes: RestoreChanges,
+    /// This device holds edits no cloud backup has, so restoring over them
+    /// cannot be undone from the list.
+    pub unsaved: bool,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -145,6 +150,11 @@ pub struct SyncState {
     pub history: Vec<CloudHistoryEntry>,
     #[serde(default)]
     pub tasks: Vec<Task>,
+    /// A cloud is on, every one that is holds this device's content and no
+    /// transfer is unfinished: nothing here is missing from the restore list.
+    /// Derived for readers only.
+    #[serde(default)]
+    pub uploaded: bool,
 }
 
 /// Merges each version the clouds list into one entry, newest first, and
@@ -178,7 +188,6 @@ pub(crate) fn history(
                     saved_at: version.saved_at.clone(),
                     device: document::device_label(&version.device),
                     providers: vec![version.provider],
-                    older: false,
                 },
             )),
         }
@@ -191,11 +200,7 @@ pub(crate) fn history(
         .into_iter()
         .enumerate()
         .filter(|(index, _)| expired.binary_search(index).is_err())
-        .enumerate()
-        .map(|(shown, (_, (_, entry)))| CloudHistoryEntry {
-            older: shown >= RECENT_HISTORY,
-            ..entry
-        })
+        .map(|(_, (_, entry))| entry)
         .collect()
 }
 
@@ -290,6 +295,9 @@ struct Inner {
     /// before its next delivery.
     interrupted: std::sync::atomic::AtomicBool,
     remote_check: Mutex<RemoteCheck>,
+    /// Told whenever the queue or the switches moved, so the `PlanEngine`
+    /// reads `next_due` again.
+    on_change: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// When this process last asked the clouds for other devices' changes, and
@@ -319,7 +327,19 @@ impl CloudSync {
             capture_at: Mutex::new(Some(crate::clock::now())),
             interrupted: std::sync::atomic::AtomicBool::new(false),
             remote_check: Mutex::new(RemoteCheck::default()),
+            on_change: std::sync::OnceLock::new(),
         })))
+    }
+
+    /// Set once, where the sync is attached to its engine.
+    pub(crate) fn on_change(&self, changed: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.0.on_change.set(changed);
+    }
+
+    fn due_changed(&self) {
+        if let Some(changed) = self.0.on_change.get() {
+            changed();
+        }
     }
 
     pub fn state(&self) -> Result<SyncState, CloudSyncError> {
@@ -512,6 +532,9 @@ impl CloudSync {
                     Ok(())
                 })?;
                 service.capture_inner(&services, true).await?;
+                // Content already uploaded queues nothing, yet the checks
+                // for other devices' changes start or stop here.
+                service.due_changed();
                 service.state()
             })
             .await
@@ -584,6 +607,7 @@ impl CloudSync {
     fn publish(&self, services: &CloudServices) -> Result<(), CloudSyncError> {
         let state = self.state()?;
         let _ = services.events.emit(CoreEvent::CloudSyncState(state));
+        self.due_changed();
         Ok(())
     }
 
@@ -653,6 +677,9 @@ impl CloudSync {
                 journal
                     .uploaded_at
                     .insert(provider, chrono::DateTime::UNIX_EPOCH.to_rfc3339());
+                // Someone who turns a cloud on expects it to sync. iCloud
+                // starts enabled on its own, so it alone starts nothing.
+                journal.state.automatic = true;
             }
             row.enabled = enabled;
             row.error = None;

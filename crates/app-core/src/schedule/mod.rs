@@ -80,8 +80,8 @@ pub use event_draft::{EventCheck, EventProblem, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
-    exam_views, linked_exam_override, marked_session_override, removed_exam_override,
-    ExamCorrection,
+    exam_views, linked_exam_override, marked_session_override, recorded_exam,
+    removed_exam_override, ExamCorrection,
 };
 pub(crate) use exams::{ExamAssociation, ExamView};
 pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
@@ -90,6 +90,7 @@ pub(crate) use occurrence::extra_class_dates;
 #[cfg(test)]
 pub(crate) use occurrence::occurrences_on_date;
 pub use occurrence::PlanningWeek;
+pub(crate) use occurrence::{key_date, session_with};
 pub(crate) use range::{calendar_between, TimetablePage};
 // Named by callers building a `WorkspaceQuery::TimetableWeeks`.
 pub(crate) use assignment_board::assignment_board;

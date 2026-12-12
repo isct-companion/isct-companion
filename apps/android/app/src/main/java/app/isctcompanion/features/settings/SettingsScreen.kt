@@ -99,6 +99,7 @@ internal sealed interface SettingsPage {
     data object StudyProfile : SettingsPage
     data object DataUpdates : SettingsPage
     data object Backup : SettingsPage
+    data object CloudBackups : SettingsPage
     data object SiteStyles : SettingsPage
     /** One school site of [SiteStyles]. */
     data class SiteStyle(val site: SchoolSite) : SettingsPage
@@ -114,6 +115,7 @@ internal sealed interface SettingsPage {
             StudyProfile -> "study-profile"
             DataUpdates -> "data-updates"
             Backup -> "backup"
+            CloudBackups -> "cloud-backups"
             SiteStyles -> "site-styles"
             is SiteStyle -> "site-style:${site.name}"
             is About -> page?.let { "about:${it.name}" } ?: "about"
@@ -130,6 +132,7 @@ internal sealed interface SettingsPage {
                 "study-profile" -> StudyProfile
                 "data-updates" -> DataUpdates
                 "backup" -> Backup
+                "cloud-backups" -> CloudBackups
                 "site-styles" -> SiteStyles
                 "site-style" -> runCatching { SiteStyle(SchoolSite.valueOf(parts[1])) }.getOrNull()
                 "about" -> if (parts.size < 2) About() else runCatching { About(AboutSubPage.valueOf(parts[1])) }.getOrNull()
@@ -172,7 +175,10 @@ internal fun SettingsPageScreen(key: String) {
             SettingsFrame(t("settings.notification.assignmentReminderTimes"), back) { AssignmentLeadsPage() }
         SettingsPage.StudyProfile -> SettingsFrame(t("settings.main.studyProfile"), back) { StudyProfilePage() }
         SettingsPage.DataUpdates -> SettingsFrame(t("settings.main.dataUpdates"), back) { DataUpdatesPage() }
-        SettingsPage.Backup -> SettingsFrame(t("settings.main.backup"), back) { BackupPage() }
+        SettingsPage.Backup -> SettingsFrame(t("settings.main.backup"), back) {
+            BackupPage { navigator.openSettingsPage(SettingsPage.CloudBackups) }
+        }
+        SettingsPage.CloudBackups -> SettingsFrame(t("settings.backup.cloudBackups"), back) { CloudBackupsPage() }
         SettingsPage.SiteStyles -> SettingsFrame(t("settings.siteStyles.title"), back) {
             SiteStylesPage { navigator.openSettingsPage(SettingsPage.SiteStyle(it)) }
         }
@@ -337,11 +343,13 @@ internal fun Footer(text: String, color: Color = Theme.colors.muted) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(horizontal = Theme.space8))
 }
 
-/** Off, or when the cloud copy last synced; every connected provider counts,
- * so a Drive-only phone reads the same as an iCloud one. */
+/** Off, not syncing on its own, or when the cloud copy last synced; every
+ * connected provider counts, so a Drive-only phone reads the same as an
+ * iCloud one. */
 private fun backupSummary(cloud: SyncState?): String {
     val enabled = cloud?.providers.orEmpty().filter { it.enabled }
     if (enabled.isEmpty()) return t("settings.main.off")
+    if (cloud?.automatic != true) return t("settings.backup.notAutomatic")
     val synced = enabled.mapNotNull { it.lastSyncedAt }.maxByOrNull { Format.date(it) ?: Instant.EPOCH }
     return synced?.let { t("settings.backup.syncedDate", "date" to Format.due(it)) } ?: enabled.joinToString(" · ") { providerName(it.provider) }
 }

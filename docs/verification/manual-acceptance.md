@@ -213,7 +213,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-KYOMU-GRADUATE-TABLES` | school | 修士課程 1年・前期課程 | **unreached**<br>2026-10-16 · human · `b598ae6` | crates/app-core/src/kyomu_ingest.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/study_profile.rs |
 | `SCHOOL-KYOMU-REGISTRATION-REQUIREMENTS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/kyomu.rs<br>crates/adpt-isct/src/kyomu/pages.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/kyomu_ingest.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/school_browser/engine/mod.rs |
 | `CLOUD-DRIVE-WRITE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/**<br>apps/desktop/src-tauri/src/cloud.rs |
-| `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-core/src/cloud_credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt |
+| `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-core/src/cloud_credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt<br>apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift<br>apps/ios/IsctCompanion/Core/AppModelCloud.swift |
 | `CLOUD-RESILIENCE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/** |
 | `OCR-CAMPUS-CARD` | ocr | 理工学系 1年生・初学期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-ffi/src/matrix.rs<br>crates/app-ffi/src/services.rs<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>apps/desktop/src-tauri/src/commands/platform.rs<br>crates/app-ocr/**<br>crates/app-ocr-adapter/**<br>apps/desktop/src/lib/matrix-ocr.ts<br>crates/app-core/src/matrix_scan/mod.rs<br>crates/app-core/src/matrix_scan/**<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src/components/matrix-camera.css<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs<br>apps/desktop/src-tauri/Info.plist<br>apps/desktop/src-tauri/Entitlements.plist |
 | `ANDROID-CAMPUS-MAP-SYSTEM` | native | 理工学系 1年生・初学期 | —<br>not run | apps/android/app/src/main/java/app/isctcompanion/features/map/FloorMapView.kt |
@@ -1313,7 +1313,7 @@ A real Google account; a workspace with at least one editable record.
 
 **Steps**
 
-1. Enable Google Drive in Settings → Backup and complete the consent
+1. Enable Google Drive in Settings → Sync & backup and complete the consent
    screen in the real browser.
    - *Why:* The consent hand-off is the part no test can drive. A failure here
      is a redirect or scope problem, not a sync problem.
@@ -1366,7 +1366,7 @@ that cannot be automated without live credentials.
 
 **Last recorded** never run
 
-### School logins back up to Drive and restore on a second desktop and Android (`CLOUD-CREDENTIAL-BACKUP`)
+### School logins back up to Drive and restore on a second desktop and the phones (`CLOUD-CREDENTIAL-BACKUP`)
 
 **Area** cloud · **Persona** Two devices, interrupted work · **Result** —
 
@@ -1378,11 +1378,12 @@ Two desktops (Windows on one side makes the Drive file the only path,
 since Macs also share logins through iCloud Keychain), both with
 Google Drive on under the same account. Desktop A has a working school
 login; desktop B has none. An Android phone C with Drive on under the
-same account and no school login.
+same account and no school login, and an iPhone D likewise, on another
+Apple Account than any Mac here.
 
 **Steps**
 
-1. On A, Settings › Backup › Login credential sync › Set up: type an
+1. On A, Settings › Sync & backup › Login credential sync › Set up: type an
    11-character password, then a passphrase of four or more words
    (over 20 characters) in both fields, and turn it on.
    - *Why:* The hint must name 12–128 characters and the button must stay off
@@ -1394,38 +1395,50 @@ same account and no school login.
      shows "The encryption password is wrong." and must leave A's file in
      Drive untouched (A can still change its password afterwards); the
      right one must make B sign in to the school without typing anything.
-3. On A, turn the network off, choose Change password and save a new
-   passphrase; turn the network on and save it again.
+3. On A, turn the network off, choose Change password, enter the
+   current password and a new passphrase and save; turn the network on
+   and save it again.
    - *Why:* The offline save must fail and leave the old password working: Core
      keeps a password only after the upload it encrypted succeeded. The
      old shell wrote the new password first and kept it after a failed
      upload, so A and Drive disagreed.
-4. On C, open Settings › Backup: under Login credentials the row reads
+4. On C and on D, open a school account in Settings and follow "Used it on
+   another device?" to Sync & backup: under Login credentials the row reads
    "Restore login credentials". Enter a wrong password, then the right one.
-   - *Why:* Android had no way into the Drive file, so a phone restored from a
+   - *Why:* The phones had no way into the Drive file, so a phone restored from a
      backup stayed signed out. It must offer to restore (one field, no
      confirmation), refuse the wrong password with Core's message, and
      after the right one sign in to the school without typing anything.
+5. On B, open the row again and restore with the new passphrase. Then
+   choose Delete there and confirm, and open the row on A.
+   - *Why:* B's old password opens nothing now, so B must ask for the new one
+     instead of reading "On". Deleting must remove every file of that
+     name from Drive's hidden app data, which only the real service
+     shows: A must read "Off" and offer to set up, and both must stay
+     signed in to the school.
 
 **Where to look**
 
 The row's hint, button state and messages on both desktops and the
-phone, and whether B and C reach the school portal signed in.
+phones, and whether B, C and D reach the school portal signed in.
 
 **Expected**
 
 A accepts only a 12–128 character new password, including a long
 passphrase; B restores only with the right password and a wrong one
 changes nothing in Drive; an offline password change fails and the
-next successful one replaces the backup; C restores the same way and
-signs in.
+next successful one replaces the backup, after which B asks for the
+new password; deleting on B turns A off and signs nobody out; C and D
+restore the same way and sign in.
 
 **Why this is manual**
 
 Needs a real Google account, Drive's app-data folder and two signed
 desktop installs with a school login. Core's side, including the
-offline change and the wrong password on a second device, is covered
-by `the_password_is_kept_only_when_the_backup_agrees` over an
+offline change, the wrong password on a second device and a copy
+changed or deleted elsewhere, is covered by
+`the_password_is_kept_only_when_the_backup_agrees` and
+`any_device_changes_the_password_or_deletes_the_copy` over an
 in-memory store.
 
 **Covers**
@@ -1436,6 +1449,8 @@ in-memory store.
 - `crates/app-ffi/src/services.rs`
 - `apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt`
 - `apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt`
+- `apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift`
+- `apps/ios/IsctCompanion/Core/AppModelCloud.swift`
 
 **Last recorded** never run
 
@@ -8542,8 +8557,9 @@ CloudKit database; `codesign -d --entitlements - <app>` on each shows it.
 
 **Steps**
 
-1. On the Mac, Settings → Backup: turn on iCloud and Upload. On the
-   iPhone, 設定 › バックアップ: turn on iCloud and Pull.
+1. On the Mac, Settings → Sync & backup: turn on iCloud, turn Sync
+   automatically off again, and Upload. On the iPhone, 設定 ›
+   同期とバックアップ: the same, then Pull.
    - *Why:* The phone must load the Mac's weekly events, notes and hidden assignments.
      Nothing arriving usually means the two builds use different CloudKit
      environments or containers, not a merge bug.
@@ -8630,7 +8646,7 @@ project profile and its matching certificate are already installed.
    - *Why:* Recompiling the app or packaging an existing binary must preserve
      access to the development app's Keychain items.
 3. Set `ISCT_MACOS_PROVISIONING_PROFILE` to the project-team development
-   profile's path, rebuild, and open IsctCompanion → Settings → Backup.
+   profile's path, rebuild, and open IsctCompanion → Settings → Sync & backup.
    - *Why:* The explicitly selected profile must use the release identity and
      authorize the CloudKit code compiled into the app.
 
@@ -8684,7 +8700,7 @@ the other copies like any edit.
 **Steps**
 
 1. On the Mac, add a third weekly event, turn on iCloud and Google Drive in
-   Settings → Backup (Drive through the browser consent), then Upload.
+   Settings → Sync & backup (Drive through the browser consent), then Upload.
    - *Why:* The two clouds hold copies started apart. An old build refused the
      second provider with "a different workspace"; any error here, or a
      missing weekly event, means the copies were not merged.
@@ -9213,7 +9229,7 @@ each OS verifier; no test can reach the school server.
 
 **Last recorded** never run
 
-### Clear school caches and resync, and Full reset, from Settings → Backup (`SETTINGS-RESET`)
+### Clear school caches and resync, and Full reset, from Settings → Sync & backup (`SETTINGS-RESET`)
 
 **Area** desktop · **Persona** Two devices, interrupted work · **Result** —
 
@@ -9261,7 +9277,7 @@ recent upload.
 
 **Where to look**
 
-Settings → Backup (panel, buttons, the notice after each reset), the
+Settings → Sync & backup (panel, buttons, the notice after each reset), the
 status line, Today / Assignments / course search, a course page's files
 and notes, Settings → School accounts, and the second device.
 
@@ -11108,13 +11124,13 @@ desktop; the FFI calls themselves are covered by the SDK suite.
 **Preconditions**
 
 macOS desktop build of this commit with a quarter of classes and a
-backup exported earlier (Settings → Backup) after which a weekly event and a
+backup exported earlier (Settings → Sync & backup) after which a weekly event and a
 session mark were added.
 
 **Steps**
 
 1. Open the calendar and the planner, then import the earlier backup
-   from Settings → Backup.
+   from Settings → Sync & backup.
    - *Why:* The import answers nothing now; the pages hear the restore's
      commit by name. A page still showing the later weekly event or mark means
      the restore's changes did not reach its query.

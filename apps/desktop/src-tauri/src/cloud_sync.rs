@@ -5,7 +5,7 @@ use app_core::cloud_sync::document::{
     BoxFuture, CloudWorkspaceFile, DocumentCloud, DocumentError, WorkspaceTransport,
 };
 pub(crate) use app_core::cloud_sync::{CloudProvider, Direction, SyncState};
-use app_core::cloud_sync::{CloudServices, CloudSignIn};
+use app_core::cloud_sync::{CloudServices, CloudSignIn, RestorePreview};
 use serde_json::Value;
 use std::{path::PathBuf, sync::Arc};
 use tauri::{AppHandle, Manager};
@@ -129,6 +129,16 @@ impl CloudSync {
     }
     pub(crate) async fn prepare_reset(&self, app: &AppHandle) -> Result<(), CommandError> {
         self.0.prepare_reset(services(app)?).await.map_err(coded)
+    }
+    pub(crate) async fn preview_restore(
+        &self,
+        app: &AppHandle,
+        id: String,
+    ) -> Result<RestorePreview, CommandError> {
+        self.0
+            .preview_restore(services(app)?, id)
+            .await
+            .map_err(coded)
     }
     pub(crate) async fn restore(
         &self,

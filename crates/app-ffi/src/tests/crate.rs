@@ -1254,7 +1254,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     )
     .await;
     let (enabled, reason) = drive(&declined);
-    assert!(!enabled);
+    assert!(!enabled && !declined.automatic);
     assert!(reason.unwrap().contains("consent declined"));
 
     tokens.decline.store(false, Ordering::SeqCst);
@@ -1276,6 +1276,9 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     .await;
     assert_eq!(drive(&state), (true, None));
     assert_eq!(tokens.prompts.load(Ordering::SeqCst), 3);
+    assert!(state.automatic);
+    // No pass of its own: the tokens here are not Google's.
+    cloud_op(session.set_cloud_automatic(false).unwrap()).await;
     session.shutdown().await.unwrap();
     drop(session);
 

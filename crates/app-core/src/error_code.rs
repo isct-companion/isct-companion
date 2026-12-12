@@ -75,6 +75,7 @@ codes! {
     CloudPasswordLength => "cloud-password-length",
     CloudPasswordWrong => "cloud-password-wrong",
     CloudCredentialFile => "cloud-credential-file",
+    CloudCredentialMissing => "cloud-credential-missing",
     CloudConflict => "cloud-conflict",
     CloudConflictExhausted => "cloud-conflict-exhausted",
     CloudFormat => "cloud-format",
@@ -431,22 +432,24 @@ coded!(CredentialDecryptionError, |e| match e {
 });
 impl Coded for CredentialBackupError {
     fn code(&self) -> ErrorCode {
-        self.inner().code()
+        self.inner()
+            .map_or(C::CloudCredentialMissing, |inner| inner.code())
     }
 
     fn params(&self) -> BTreeMap<&'static str, String> {
-        self.inner().params()
+        self.inner().map(|inner| inner.params()).unwrap_or_default()
     }
 }
 impl CredentialBackupError {
-    fn inner(&self) -> &dyn Coded {
-        match self {
+    fn inner(&self) -> Option<&dyn Coded> {
+        Some(match self {
             Self::Encryption(e) => e,
             Self::Decryption(e) => e,
             Self::Cloud(e) => e,
             Self::Vault(e) => e,
             Self::School(e) => e,
-        }
+            Self::Missing => return None,
+        })
     }
 }
 coded!(SecretError, |e| match e {

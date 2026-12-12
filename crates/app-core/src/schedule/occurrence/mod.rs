@@ -5,7 +5,7 @@ pub use planning::PlanningWeek;
 pub(crate) use {planning::CourseConflict, planning::EventCarryOver, planning::PlanningDay};
 
 use super::SchoolReads;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{Duration, NaiveTime};
@@ -594,8 +594,28 @@ impl<'a> CourseSessions<'a> {
     }
 }
 
+/// The class session a stored key names: as the published sources and the
+/// course have it, or with the person's `change` to it applied. None when no
+/// class has that key, or the change hides it.
+pub(crate) fn session_with(
+    workspace: &Value,
+    key: &str,
+    change: Option<&Value>,
+) -> Result<Option<Occurrence>, ScheduleError> {
+    for term in super::placement_terms(workspace).collect::<BTreeSet<_>>() {
+        let sessions = CourseSessions::new(workspace, term, None)?;
+        if let Some(session) = sessions.original(key)? {
+            return Ok(match change {
+                Some(change) => sessions.edited(session, change),
+                None => Some(session),
+            });
+        }
+    }
+    Ok(None)
+}
+
 /// The civil date a class session key ends with.
-pub(super) fn key_date(key: &str) -> Option<&str> {
+pub(crate) fn key_date(key: &str) -> Option<&str> {
     key.get(key.len().saturating_sub(10)..)
         .filter(|date| parse_civil_date(date).is_ok())
 }

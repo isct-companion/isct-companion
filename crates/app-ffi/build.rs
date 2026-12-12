@@ -192,6 +192,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "school_browser/otp_types.rs",
         "lifecycle.rs",
         "cloud_sync/mod.rs",
+        "cloud_credentials.rs",
+        "data/restore_preview.rs",
         "plan/mod.rs",
         "app_updates/model.rs",
         "course_materials.rs",

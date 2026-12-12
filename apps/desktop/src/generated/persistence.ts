@@ -593,7 +593,6 @@ export type CloudSettings = {
   provider: "none" | "google-drive" | "icloud";
   clientId: string;
   redirectUri?: string;
-  conflict: "keep-current" | "use-latest" | "resolve-manually";
 };
 
 export type SubscriptionRefreshSettings = {
@@ -601,14 +600,20 @@ export type SubscriptionRefreshSettings = {
   allowCellular: boolean;
 };
 
-export type SiteCustomization = {
+export type SiteText = {
   /**
    * What the person saved in the place of the app's look for the site
    * (`school_browser::presets`); empty keeps the app's.
    */
-  css: string;
-  js: string;
+  text: string;
+  /**
+   * The app's own it was written from, which tells the person's changes
+   * from a later version of it.
+   */
+  base: string;
 };
+
+export type SiteCustomization = { css: SiteText; js: SiteText };
 
 export type SiteCustomizations = {
   lms: SiteCustomization;
@@ -895,6 +900,8 @@ export type SchoolCredentialStatus = {
 };
 
 export type SchoolOtpCode = { otp: string; expiresAt: number; period: number };
+
+export type CredentialBackupState = "off" | "locked" | "on";
 
 export type SchoolSessionState =
   | "not-configured"
@@ -1929,7 +1936,15 @@ export type SiteStyle = {
   edited: boolean;
 };
 
-export type SiteStyleSource = { css: string; js: string };
+export type SiteStyleSource = {
+  css: string;
+  js: string;
+  /**
+   * Places the app changed since the person saved theirs that they had
+   * changed too, and which stay theirs until they save again.
+   */
+  kept: number;
+};
 
 export type StudyProfileView = {
   admissionYear: number | null;
@@ -3438,6 +3453,7 @@ export type ErrorCode =
   | "cloud-password-length"
   | "cloud-password-wrong"
   | "cloud-credential-file"
+  | "cloud-credential-missing"
   | "cloud-conflict"
   | "cloud-conflict-exhausted"
   | "cloud-format"
@@ -3750,7 +3766,6 @@ export const EMPTY_WORKSPACE: Workspace = {
     appearance: "system",
     cloud: {
       clientId: "",
-      conflict: "resolve-manually",
       provider: "none",
       redirectUri: "http://127.0.0.1:42813/oauth/callback",
     },
@@ -3759,28 +3774,64 @@ export const EMPTY_WORKSPACE: Workspace = {
       hooks: [],
       sites: {
         kyomu: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         lms: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         sciencePortal: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         syllabus: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         tokyoPortal: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
         tsubame: {
-          css: "",
-          js: "",
+          css: {
+            base: "",
+            text: "",
+          },
+          js: {
+            base: "",
+            text: "",
+          },
         },
       },
     },

@@ -201,6 +201,21 @@ impl<A: DriveAuthorization> GoogleDrive<A> {
         Self::write_result(response)
     }
 
+    /// Deletes every file of that name. App-folder files skip the trash.
+    pub(crate) async fn delete_file(&self, name: &str) -> Result<(), DocumentError> {
+        for file in self.files_named(name).await? {
+            let id = &file.id;
+            let url = endpoint(&format!("https://www.googleapis.com/drive/v3/files/{id}"))?;
+            let response = self
+                .send(reqwest::Method::DELETE, url, None, None, None)
+                .await?;
+            if response.status() != reqwest::StatusCode::NOT_FOUND {
+                Self::write_result(response)?;
+            }
+        }
+        Ok(())
+    }
+
     async fn create_file(&self, name: &str, bytes: Vec<u8>) -> Result<(), DocumentError> {
         let boundary = format!(
             "isct-companion-{}",

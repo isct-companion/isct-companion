@@ -475,17 +475,20 @@ contract!(CloudSettings {
     #[cfg_attr(feature = "ts", ts(type = "\"none\" | \"google-drive\" | \"icloud\""))] pub provider: String,
     pub client_id: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub redirect_uri: Option<String>,
-    #[cfg_attr(feature = "ts", ts(type = "\"keep-current\" | \"use-latest\" | \"resolve-manually\""))] pub conflict: String,
 });
 contract!(SubscriptionRefreshSettings {
     #[cfg_attr(feature = "ts", ts(type = "\"daily\""))] pub frequency: String,
     pub(crate) allow_cellular: bool,
 });
-contract!(SiteCustomization {
+contract!(SiteText {
     /// What the person saved in the place of the app's look for the site
     /// (`school_browser::presets`); empty keeps the app's.
-    pub css: String, pub js: String,
+    pub text: String,
+    /// The app's own it was written from, which tells the person's changes
+    /// from a later version of it.
+    pub base: String,
 });
+contract!(SiteCustomization { pub css: SiteText, pub js: SiteText, });
 contract!(SiteCustomizations {
     pub lms: SiteCustomization, pub kyomu: SiteCustomization, pub science_portal: SiteCustomization,
     pub tokyo_portal: SiteCustomization, pub tsubame: SiteCustomization, pub syllabus: SiteCustomization,
@@ -683,6 +686,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Notifications::decl(cfg),
         CloudSettings::decl(cfg),
         SubscriptionRefreshSettings::decl(cfg),
+        SiteText::decl(cfg),
         SiteCustomization::decl(cfg),
         SiteCustomizations::decl(cfg),
         CustomizationHook::decl(cfg),

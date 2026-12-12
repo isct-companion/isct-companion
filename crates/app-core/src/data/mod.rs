@@ -9,11 +9,14 @@ pub(crate) mod course_keys;
 mod course_merge;
 pub(crate) use course_merge::lms_terms;
 mod defaults;
+mod edit_history;
 mod lms_store;
 pub(crate) mod lms_visibility;
 mod overlays;
+mod record_fields;
 mod records;
 mod reset_store;
+mod restore_preview;
 mod schedule_overrides;
 mod school_projection;
 mod settings;
@@ -45,6 +48,9 @@ pub(crate) use changes::CommitObserver;
 pub use changes::WorkspaceChangeSource;
 pub(crate) use connection::{commit_on, commit_then};
 pub use error::DataError;
+pub use restore_preview::{
+    RestoreChanges, RestoreEffect, RestoreField, RestoreItem, RestoreSection, RestoreText,
+};
 
 use crate::contracts::{SchoolPageAvailability, SchoolPageAvailabilityState};
 use chrono::{DateTime, Datelike, Utc};
@@ -266,6 +272,7 @@ fn put_user_record_in_transaction(
         .ok_or_else(|| "record must be an object".to_string())?;
     object.remove("editVersion");
     object.remove("overlayId");
+    object.remove(edit_history::HISTORY);
     if let Some(key) = offering_key {
         let own = object
             .get("id")
@@ -336,14 +343,25 @@ fn put_user_record_in_transaction(
     });
     object.remove("deletedAt");
     normalize_optional_nulls(&mut value);
-    let value = current_shape(table, value)?;
+    let mut value = current_shape(table, value)?;
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
-    if let Some(old) = previous.filter(|old| cloud_merge::same_content(old, &value)) {
-        return Ok(old);
+    if let Some(old) = previous
+        .as_ref()
+        .filter(|old| cloud_merge::same_content(old, &value))
+    {
+        return Ok(old.clone());
     }
+    record_edit(table, previous.as_ref(), &mut value);
     upsert_row(transaction, table, &value, true)?;
     Ok(value)
+}
+
+/// Records which fields an edit changed, for the tables that sync.
+fn record_edit(table: &str, previous: Option<&Value>, next: &mut Value) {
+    if USER_BACKUP_TABLES.contains(&table) {
+        edit_history::record(table, previous, next);
+    }
 }
 
 fn delete_user_record_in_transaction(
@@ -377,8 +395,9 @@ fn delete_user_record_in_transaction(
             "revision conflict: {table}/{id} expected {expected}, actual {revision}"
         )));
     }
-    let mut value: Value = serde_json::from_str(&raw)
+    let previous: Value = serde_json::from_str(&raw)
         .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))?;
+    let mut value = previous.clone();
     let timestamp = now();
     let object = value
         .as_object_mut()
@@ -390,6 +409,7 @@ fn delete_user_record_in_transaction(
         read_setting(transaction, "deviceId")?.unwrap_or_else(|| Value::String(actor.to_string())),
     );
     object.insert("deletedAt".into(), Value::String(timestamp));
+    record_edit(table, Some(&previous), &mut value);
     upsert_row(transaction, table, &value, true)?;
     Ok(Some(value))
 }
@@ -599,7 +619,7 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
             "logs",
         ] {
             if let Some(value) = workspace.get(key) {
-                save_setting(transaction, key, value, device_id)?;
+                seed_setting(transaction, key, value, device_id)?;
             }
         }
         // Synced preferences start as the defaults, with no record.
@@ -976,18 +996,19 @@ impl DataStore {
         let on = read_setting(&connection, "devicePreferences")?
             .and_then(|value| value.pointer(&format!("/siteConsents/{key}"))?.as_bool())
             == Some(true);
-        let text = |field: &str| -> Result<String, DataError> {
+        let preset = crate::school_browser::presets::of_site(site);
+        let text = |field: &str, preset: &str| -> Result<String, DataError> {
             if !on {
                 return Ok(String::new());
             }
-            let row = format!("preference.customization.sites.{key}.{field}");
+            let row = format!("preference.siteStyle.{key}.{field}");
             Ok(read_setting(&connection, &row)?
-                .and_then(|value| value.as_str().map(str::to_owned))
+                .map(|own| crate::school_browser::presets::updated(&own, preset).text)
                 .unwrap_or_default())
         };
         Ok(crate::school_browser::SchoolPageCustomization {
-            css: text("css")?,
-            javascript: text("js")?,
+            css: text("css", preset.map_or("", |preset| preset.css))?,
+            javascript: text("js", preset.map_or("", |preset| preset.js))?,
             styles: Some(on),
         })
     }

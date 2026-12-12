@@ -49,10 +49,27 @@ struct LessonMarkTip: Tip {
     var rules: [Rule] { #Rule(Guide.$welcomed) { $0 == true } }
 }
 
+/// The way to what another device already has, for someone about to set this
+/// one up: sync brings over settings and sign-in details.
+struct SyncPrompt: View {
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: Theme.space1) {
+                Text(t("syncPrompt.used")).foregroundStyle(Theme.ink)
+                Text(t("syncPrompt.bringOver")).font(.subheadline)
+            }
+        }
+    }
+}
+
 /// The first open: the two language choices people did not know were
-/// separate, then the way on to the school account.
+/// separate, what another device already has, then the way on to the school
+/// account.
 struct WelcomeSheet: View {
     let connect: () -> Void
+    let openSync: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
@@ -82,6 +99,15 @@ struct WelcomeSheet: View {
                     .listRowBackground(Theme.surface)
                 } header: {
                     Text(t("common.courseAndSyllabusLanguage"))
+                }
+                if model.needsAccount {
+                    Section {
+                        SyncPrompt {
+                            dismiss()
+                            openSync()
+                        }
+                        .listRowBackground(Theme.surface)
+                    }
                 }
                 Section {
                     if model.needsAccount {

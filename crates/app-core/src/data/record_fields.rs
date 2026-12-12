@@ -1,0 +1,45 @@
+//! What the fields of a person's records are, for each reader that has to
+//! know which belong together: the merge (`edit_history`) and the restore
+//! preview (`restore_preview`).
+
+/// Fields that only mean something together: merged as one, and shown as one
+/// part of a restore preview. The names are the merge history's, kept in
+/// stored records: renaming one forgets when its fields were written.
+pub(super) const GROUPS: &[(&str, &str, &[&str])] = &[
+    (
+        "schedule_overrides",
+        "when",
+        &["date", "periods", "startTime", "endTime"],
+    ),
+    ("calendar_exceptions", "day", &["type", "replacementDay"]),
+    ("personal_events", "when", &["days", "startTime", "endTime"]),
+    (
+        "intensive_schedules",
+        "when",
+        &["from", "to", "periods", "days"],
+    ),
+    ("manual_courses", "credits", &["credits", "creditSplit"]),
+];
+/// Lists merged item by item: the field, and what names an item (the item
+/// itself when empty; such a list is in its items' order, another in the order
+/// they were written).
+pub(super) const LISTS: &[(&str, &str, &str)] = &[
+    ("course_overrides", "lessonLog", "occurrence"),
+    ("course_overrides", "extraClasses", ""),
+    ("terms", "value", ""),
+];
+/// Switches that are off until someone turns them on: a new record writing
+/// `false` is no edit of them.
+pub(super) const SWITCHES: &[(&str, &str)] = &[
+    ("assignment_marks", "hidden"),
+    ("assignment_marks", "pinned"),
+    ("schedule_overrides", "hidden"),
+];
+/// The group `field` of a record of `kind` (its table, or a setting's key)
+/// belongs to.
+pub(super) fn group(kind: &str, field: &str) -> Option<&'static str> {
+    GROUPS
+        .iter()
+        .find(|(table, _, fields)| *table == kind && fields.contains(&field))
+        .map(|(_, unit, _)| *unit)
+}
