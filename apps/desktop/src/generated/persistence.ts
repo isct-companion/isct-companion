@@ -18,17 +18,31 @@ export type SourceRef = { provider: SourceProvider, externalId?: string, importR
 
 export type CreditSplit = { lecture: number, exercise: number, lab: number, };
 
-export type Meeting = { days: Array<number>, periods: Array<number>, startTime: string, endTime: string, termIds?: Array<string>, room: string, roomNames?: Localized, validFrom?: string, validTo?: string, };
+export type Meeting = { days: Array<number>, periods: Array<number>, startTime: string, endTime: string, termIds?: Array<string>, room: string, roomNames?: Localized, 
+/**
+ * The school's room when the person's room override replaces `room` (read model only).
+ */
+schoolRoom?: string, validFrom?: string, validTo?: string, };
 
 export type CourseNames = { title: Localized, instructor: Localized, };
 
 export type LessonMark = { occurrence: string, sectionId: number, };
 
+export type MeetingRoomOverride = { days: Array<number>, periods?: Array<number>, startTime?: string, endTime?: string, termIds?: Array<string>, 
+/**
+ * The school's room it replaces, when the school lists the slot once per room.
+ */
+schoolRoom?: string, room: string, };
+
 export type CourseOverrides = { title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, 
 /**
  * Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
  */
-extraClasses?: Array<string>, };
+extraClasses?: Array<string>, 
+/**
+ * Per-meeting room overrides set by the person on a non-manual course.
+ */
+rooms?: Array<MeetingRoomOverride>, };
 
 export type Course = { kind: "course", termId: `${number}-${Quarter}`, sourceKey?: string, offeringId?: string, names?: CourseNames, lmsCourseId?: number, code: string, title: string, instructor: string, credits: number, creditSplit: CreditSplit, instructionLanguage: InstructionLanguage, color: string, meetings: Array<Meeting>, source: SourceRef, overrides?: CourseOverrides, url?: string, lastSeenAt?: string, missingSince?: string, 
 /**
@@ -190,7 +204,7 @@ export type AssignmentMark = { sourceKey: string, hidden: boolean, pinned?: bool
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type CourseOverride = { sourceKey: string, title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, extraClasses?: Array<string>, 
+export type CourseOverride = { sourceKey: string, title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, extraClasses?: Array<string>, rooms?: Array<MeetingRoomOverride>, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -1509,7 +1523,13 @@ export type AcademicYearIndex = { currentYear: number, years: Array<number>, };
 
 export type CourseTimetableControl = { "kind": "manual", visible: boolean, } | { "kind": "lms", visible: boolean, canRestore: boolean, };
 
-export type CoursePlacementActions = { canRemovePlan: boolean, canDeleteCourse: boolean, timetable: CourseTimetableControl | null, };
+export type CoursePlacementActions = { canRemovePlan: boolean, canDeleteCourse: boolean, 
+/**
+ * Whether the person sets this course's code, credits, language and
+ * meeting times. A school course's schedule comes from the school; only
+ * its meeting rooms take the person's override.
+ */
+canEditSchedule: boolean, timetable: CourseTimetableControl | null, };
 
 export type WorkspaceOverview = { term: string, currentTerm: string, selectedTerm: string, todayTerm: string, coursesTerm: string, range: QuarterRange | null, courses: unknown[], 
 /**

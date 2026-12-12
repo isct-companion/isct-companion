@@ -21,6 +21,7 @@ mod preferences;
 mod profile_validation;
 mod range;
 mod reminders;
+pub(crate) mod room_overrides;
 mod rooms;
 #[cfg(test)]
 pub(crate) use preferences::preferences as phone_preferences;
@@ -633,6 +634,10 @@ pub enum CourseTimetableControl {
 pub struct CoursePlacementActions {
     pub can_remove_plan: bool,
     pub can_delete_course: bool,
+    /// Whether the person sets this course's code, credits, language and
+    /// meeting times. A school course's schedule comes from the school; only
+    /// its meeting rooms take the person's override.
+    pub can_edit_schedule: bool,
     pub timetable: Option<CourseTimetableControl>,
 }
 

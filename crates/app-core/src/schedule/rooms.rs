@@ -6,7 +6,7 @@ use unicode_normalization::UnicodeNormalization;
 
 /// The rooms one string names, each in one spelling: NFKC, no whitespace,
 /// upper case, one kind of hyphen. A bare `109` after `S8-108` is `S8-109`.
-fn rooms(raw: &str) -> Vec<String> {
+pub(super) fn rooms(raw: &str) -> Vec<String> {
     let normalized: String = raw
         .nfkc()
         .filter(|c| !c.is_whitespace())

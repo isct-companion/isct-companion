@@ -55,12 +55,33 @@ pub(super) fn save_course(
     if let Some(existing) = existing
         .filter(|row| row.pointer("/source/provider").and_then(Value::as_str) != Some("manual"))
     {
-        put_course_override(
-            write,
-            existing,
-            ["title", "instructor", "color"]
-                .map(|key| (key, draft.get(key).cloned().unwrap_or(Value::Null))),
-        )?;
+        // The school sets the rest. A form that changes it is refused, not
+        // saved without that change, as in `edit_course_batch`.
+        let same = |key: &str, value: &Value| {
+            value == &existing[key]
+                || (value.is_number() && value.as_f64() == existing[key].as_f64())
+        };
+        if ["code", "credits", "instructionLanguage", "url"]
+            .iter()
+            .any(|key| {
+                draft
+                    .get(*key)
+                    .is_some_and(|value| !value.is_null() && !same(key, value))
+            })
+        {
+            return Err(
+                "code, credits, language and link of a school course cannot be edited".into(),
+            );
+        }
+        let rooms = draft
+            .get("meetings")
+            .and_then(Value::as_array)
+            .map(|rows| crate::schedule::room_overrides::edited(existing, rows))
+            .transpose()?
+            .map(|rooms| ("rooms", rooms));
+        let named = ["title", "instructor", "color"]
+            .map(|key| (key, draft.get(key).cloned().unwrap_or(Value::Null)));
+        put_course_override(write, existing, named.into_iter().chain(rooms))?;
         if let Some(on) = draft.get("onTimetable").and_then(Value::as_bool) {
             set_course_on_timetable(write, current, string(existing, "id")?, on)?;
         }
@@ -262,10 +283,10 @@ pub(super) fn edit_course_batch(
 
 /// One overlay row holds every personal change to a non-manual course. Each
 /// edit replaces only its own fields after the caller checks the form baseline.
-pub(super) fn put_course_override<const N: usize>(
+pub(super) fn put_course_override(
     write: &WorkspaceWrite<'_, '_>,
     course: &Value,
-    changes: [(&str, Value); N],
+    changes: impl IntoIterator<Item = (&'static str, Value)>,
 ) -> Result<(), DataError> {
     let id = string(course, "id")?;
     let mut overlay = course

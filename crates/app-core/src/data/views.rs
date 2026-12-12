@@ -543,7 +543,8 @@ impl DataStore {
                                 "instructor": overlay.get("instructor"),
                                 "color": overlay.get("color"),
                                 "lessonLog": overlay.get("lessonLog"),
-                                "extraClasses": overlay.get("extraClasses")
+                                "extraClasses": overlay.get("extraClasses"),
+                                "rooms": overlay.get("rooms")
                             }),
                         );
                     }
@@ -599,6 +600,7 @@ impl DataStore {
             for meeting in course["meetings"].as_array_mut().into_iter().flatten() {
                 meeting["room"] = shown(meeting.get("roomNames"), &meeting["room"]).into();
             }
+            crate::schedule::room_overrides::apply(course);
         }
         let today_jst = crate::schedule::japan_today(crate::clock::now());
         workspace["currentTerm"] = Value::String(

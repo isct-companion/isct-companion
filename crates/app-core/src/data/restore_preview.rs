@@ -678,6 +678,12 @@ fn fields(table: &str, row: &Value) -> Fields {
             "title" | "instructor" | "room" | "label" => {
                 (Some(field(key)), value.as_str().map(text))
             }
+            // The person's rooms for a school course's classes.
+            "rooms" => {
+                let rooms = value.as_array().into_iter().flatten();
+                let rooms: Vec<_> = rooms.filter_map(|slot| slot["room"].as_str()).collect();
+                (Some(field("room")), Some(text(rooms.join(", "))))
+            }
             _ => {
                 other.insert(key.clone(), value.clone());
                 continue;

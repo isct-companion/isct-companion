@@ -41,6 +41,7 @@ export function CourseEditors({
     : undefined;
   const canRemovePlan =
     workspaceView.term === courseEditor?.term && placement?.canRemovePlan;
+  const canEditSchedule = !editorCourse || Boolean(placement?.canEditSchedule);
   const currentTerm = workspaceView.currentTerm;
   // A new event starts as Core lays it out: the cell's day and periods when
   // a timetable cell asked for it, else today's weekday at 5–6限.
@@ -90,6 +91,7 @@ export function CourseEditors({
               ? (placement?.timetable ?? null)
               : { kind: "manual", visible: true }
           }
+          canEditSchedule={canEditSchedule}
           deletingPlan={canRemovePlan && !placement?.canDeleteCourse}
           onClose={() => courseEditors.editCourse(null)}
           onSave={async (draft) => {
@@ -97,12 +99,15 @@ export function CourseEditors({
               kind: "saveCourse",
               draft: {
                 title: draft.title.trim(),
-                code: draft.code.trim(),
                 instructor: draft.instructor.trim(),
-                credits: draft.credits,
-                instructionLanguage: draft.language,
                 color: draft.color,
-                url: draft.url.trim() || undefined,
+                // The school sets these for its own courses.
+                ...(canEditSchedule && {
+                  code: draft.code.trim(),
+                  credits: draft.credits,
+                  instructionLanguage: draft.language,
+                  url: draft.url.trim() || undefined,
+                }),
                 meetings: draft.meetings,
                 onTimetable: draft.onTimetable,
               },

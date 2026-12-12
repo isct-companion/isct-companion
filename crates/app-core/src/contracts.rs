@@ -79,12 +79,25 @@ contract!(Meeting {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
     pub room: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub room_names: Option<Localized>,
+    /// The school's room when the person's room override replaces `room` (read model only).
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub school_room: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub valid_from: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub valid_to: Option<String>,
 });
 contract!(CourseNames { pub title: Localized, pub instructor: Localized, });
 // Which LMS section (lesson) one class meeting covered, as the person marked it.
 contract!(LessonMark { pub occurrence: String, #[cfg_attr(feature = "ts", ts(type = "number"))] pub section_id: u64 });
+// The person's room for one meeting slot of a school course (`schedule::room_overrides`).
+contract!(MeetingRoomOverride {
+    pub days: Vec<u8>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub periods: Option<Vec<u8>>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub start_time: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub end_time: Option<String>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
+    /// The school's room it replaces, when the school lists the slot once per room.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub school_room: Option<String>,
+    pub room: String,
+});
 contract!(CourseOverrides {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub title: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub instructor: Option<String>,
@@ -92,6 +105,8 @@ contract!(CourseOverrides {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
     /// Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
+    /// Per-meeting room overrides set by the person on a non-manual course.
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub rooms: Option<Vec<MeetingRoomOverride>>,
 });
 
 contract!(Course {
@@ -452,6 +467,7 @@ contract!(CourseOverride {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub color: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
+    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub rooms: Option<Vec<MeetingRoomOverride>>,
 });
 
 contract!(AgentAccess {
@@ -653,6 +669,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Meeting::decl(cfg),
         CourseNames::decl(cfg),
         LessonMark::decl(cfg),
+        MeetingRoomOverride::decl(cfg),
         CourseOverrides::decl(cfg),
         Course::decl(cfg),
         Membership::decl(cfg),

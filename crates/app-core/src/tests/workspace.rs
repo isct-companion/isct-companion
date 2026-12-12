@@ -2468,3 +2468,65 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
         json!([180, 17])
     );
 }
+
+/// A school course's form keeps the room the person sets, and refuses what the
+/// school sets instead of reporting it saved.
+#[test]
+fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
+    let service = service("school-course-form");
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddCatalogCourses {
+            term_id: "2026-3Q".into(),
+            offerings: vec![offering("202600091", "CSC.T391", &["3Q"])],
+        },
+    );
+    let id = added.workspace["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|course| course["offeringId"] == "202600091")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let save = |from: &ReadBack, draft: Value| WorkspaceIntent::SaveCourse {
+        draft,
+        term_id: "2026-3Q".into(),
+        editing: Some(EditedRow::current(course(from, &id)).unwrap()),
+    };
+    let in_room = |from: &ReadBack, room: &str| {
+        let mut meetings = course(from, &id)["meetings"].clone();
+        meetings[0]["room"] = room.into();
+        json!({"title":"Systems","instructor":"","color":"#355ba7","meetings":meetings})
+    };
+
+    let changed = mutate(&service, save(&added, in_room(&added, "M-178")));
+    let meeting = &course(&changed, &id)["meetings"][0];
+    assert_eq!(meeting["room"], "M-178");
+    assert_eq!(meeting["schoolRoom"], "W1");
+    // An edit that says nothing of the meetings leaves the room.
+    let renamed = mutate(
+        &service,
+        save(
+            &changed,
+            json!({"title":"Sys","instructor":"","color":"#355ba7"}),
+        ),
+    );
+    assert_eq!(course(&renamed, &id)["meetings"][0]["room"], "M-178");
+
+    let mut moved = in_room(&renamed, "M-178");
+    moved["meetings"][0]["days"] = json!([2]);
+    for refused in [
+        json!({"title":"Sys","credits":4}),
+        json!({"title":"Sys","code":"X.1"}),
+        json!({"title":"Sys","instructionLanguage":"ja"}),
+        moved,
+    ] {
+        assert!(service.apply(save(&renamed, refused)).is_err());
+    }
+    assert_eq!(service.read_back().unwrap().seq, renamed.seq);
+
+    let cleared = mutate(&service, save(&renamed, in_room(&renamed, "")));
+    assert_eq!(course(&cleared, &id)["meetings"][0]["room"], "W1");
+}

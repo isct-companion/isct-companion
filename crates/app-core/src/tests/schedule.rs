@@ -2664,6 +2664,103 @@ fn an_unknown_exam_room_does_not_show_a_usual_room() {
 }
 
 #[test]
+fn a_room_override_follows_its_slot_and_falls_back_to_the_school_room() {
+    use super::room_overrides::{apply, edited};
+    let weekly = json!({"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30",
+        "termIds":["2026-3Q"],"room":"W2-401"});
+    let clock = json!({"days":[3],"periods":[],"startTime":"18:00","endTime":"19:30",
+        "termIds":["2026-3Q"],"room":""});
+    let course = json!({"meetings":[weekly, clock]});
+    let in_room = |meeting: &Value, room: &str| {
+        let mut row = meeting.clone();
+        row["room"] = json!(room);
+        row
+    };
+    let shown_with = |rooms: Value| {
+        let mut shown = course.clone();
+        shown["overrides"]["rooms"] = rooms;
+        apply(&mut shown);
+        shown
+    };
+
+    // A slot without periods is matched by its clocks; the other is untouched.
+    let rooms = edited(&course, &[weekly.clone(), in_room(&clock, "M-178")]).unwrap();
+    assert_eq!(
+        rooms,
+        json!([{"days":[3],"startTime":"18:00","endTime":"19:30",
+        "termIds":["2026-3Q"],"room":"M-178"}])
+    );
+    let shown = shown_with(rooms.clone());
+    assert_eq!(shown["meetings"][1]["room"], "M-178");
+    assert_eq!(shown["meetings"][1]["schoolRoom"], "");
+    assert_eq!(shown["meetings"][0], weekly);
+    // Saving the form again as it opened keeps the room, also where the
+    // school names none.
+    let again = edited(&shown, shown["meetings"].as_array().unwrap()).unwrap();
+    assert_eq!(again, rooms);
+
+    // Typing the school's room back, in any width, or clearing it drops the
+    // override, so a later school change shows instead of a pinned copy.
+    let moved = shown_with(edited(&course, &[in_room(&weekly, "M-178"), clock.clone()]).unwrap());
+    assert_eq!(moved["meetings"][0]["schoolRoom"], "W2-401");
+    for room in ["Ｗ２－４０１", ""] {
+        assert!(edited(&moved, &[in_room(&weekly, room), clock.clone()])
+            .unwrap()
+            .is_null());
+    }
+
+    // An override saved over two quarters still reaches the slot once the LMS
+    // splits it per quarter, and never a quarter it did not name.
+    let over = |terms: Value| {
+        shown_with(json!([{"days":[1],"periods":[1,2],"termIds":terms,"room":"M-178"}]))["meetings"]
+            [0]["room"]
+            .clone()
+    };
+    assert_eq!(over(json!(["2026-3Q", "2026-4Q"])), "M-178");
+    assert_eq!(over(json!(["2026-4Q"])), "W2-401");
+
+    // A slot the school moved away leaves nothing behind in a quarter the
+    // course still shows; another quarter's override stays.
+    let stale = shown_with(json!([
+        {"days":[2],"periods":[3,4],"termIds":["2026-3Q"],"room":"M-178"},
+        {"days":[1],"periods":[1,2],"termIds":["2026-4Q"],"room":"M-278"}]));
+    assert_eq!(
+        edited(&stale, &[weekly.clone(), clock.clone()]).unwrap(),
+        json!([{"days":[1],"periods":[1,2],"termIds":["2026-4Q"],"room":"M-278"}])
+    );
+
+    // A class time moved, added or removed is refused, not dropped.
+    let mut other_day = weekly.clone();
+    other_day["days"] = json!([2]);
+    for rows in [
+        vec![other_day.clone(), clock.clone()],
+        vec![weekly.clone(), clock.clone(), other_day],
+        vec![weekly.clone()],
+    ] {
+        assert!(edited(&course, &rows).is_err());
+    }
+}
+
+#[test]
+fn a_slot_listed_once_per_room_keeps_each_room_its_own() {
+    use super::room_overrides::{apply, edited};
+    let slot = |room: &str| json!({"days":[1],"periods":[1,2],"room":room,"schoolRoom":room});
+    let mut course = json!({"meetings":[
+        {"days":[1],"periods":[1,2],"room":"W2-401"},
+        {"days":[1],"periods":[1,2],"room":"W2-402"}]});
+    // Saved unchanged, neither room replaces the other.
+    assert!(edited(&course, &[slot("W2-401"), slot("W2-402")])
+        .unwrap()
+        .is_null());
+    let mut second = slot("W2-402");
+    second["room"] = json!("M-178");
+    course["overrides"]["rooms"] = edited(&course, &[slot("W2-401"), second]).unwrap();
+    apply(&mut course);
+    assert_eq!(course["meetings"][0]["room"], "W2-401");
+    assert_eq!(course["meetings"][1]["room"], "M-178");
+}
+
+#[test]
 fn a_user_mark_decides_what_a_session_is() {
     let mut data = workspace();
     data["academicCalendar"][0]["examRanges"] = json!([{"start":"2026-05-28","end":"2026-06-09"}]);
