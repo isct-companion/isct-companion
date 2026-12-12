@@ -348,6 +348,19 @@ pub(crate) fn table_changes(table: &str) -> &[WorkspaceChange] {
     entry(table).map_or(&WorkspaceChange::ALL, |(_, feeds, _)| *feeds)
 }
 
+/// The tables of a catalog commit that are not the catalog's own, which is
+/// announced by year, nor its freshness record.
+pub(crate) fn beside_catalog(tables: BTreeSet<String>) -> BTreeSet<String> {
+    tables
+        .into_iter()
+        .filter(|table| {
+            table_changes(table)
+                .iter()
+                .any(|change| !matches!(change, Finder | Freshness))
+        })
+        .collect()
+}
+
 /// The change names a commit to `tables` produces, sorted.
 pub(crate) fn changes_for(tables: &BTreeSet<String>) -> BTreeSet<WorkspaceChange> {
     let mut changes = BTreeSet::new();

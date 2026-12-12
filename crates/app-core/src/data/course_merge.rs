@@ -5,8 +5,9 @@
 //! The merge runs inside the transaction that writes one of those sources, for
 //! the courses that write touched only, and its rows land in `merged_rows`;
 //! reads take them as they are. A course's rows are its merged record and the
-//! memberships and terms its LMS quarters imply. The school timetable is built first. Draft descriptions
-//! then supply courses or quarters that have only a personal plan.
+//! memberships and terms its LMS quarters imply. The school timetable is built
+//! first. Draft descriptions then supply courses or quarters that have only a
+//! personal plan.
 use super::*;
 use rusqlite::hooks::Action;
 use std::collections::{BTreeMap, HashMap};

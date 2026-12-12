@@ -32,12 +32,13 @@ pub(crate) struct RoomChange {
     pub(crate) rooms: Vec<(String, String)>,
 }
 
-/// The stored offerings of the person's courses on the timetable of the
-/// current or the next quarter, to compare with after a catalog write.
+/// The stored offerings of the courses the person takes in the current or the
+/// next quarter, to compare with after a catalog write. A course they only plan
+/// is left out: `planItems` is not read, so nothing places it on a timetable.
 pub(crate) fn own_offerings(
     transaction: &Transaction<'_>,
 ) -> Result<HashMap<String, Value>, DataError> {
-    let fields = BTreeSet::from(["courses", "memberships", "planItems"]);
+    let fields = BTreeSet::from(["courses", "memberships"]);
     let (workspace, _) = DataStore::view_from(transaction, Some(&fields))?;
     let current = Term::parse(text(&workspace, "currentTerm")).map_err(|e| e.to_string())?;
     let ids: BTreeSet<String> = [current, current.next()]

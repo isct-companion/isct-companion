@@ -813,7 +813,8 @@ impl DataStore {
 
     /// One commit to `year`'s catalog, which shells query on demand rather
     /// than through the workspace. Once it changed the year's offerings, the
-    /// observer hears `catalog_changed`.
+    /// observer hears `catalog_changed`; what it changed in the person's
+    /// courses, merged in the same commit, it hears as any other write.
     pub(crate) fn catalog_write<T, E: From<DataError>>(
         &self,
         year: u16,
@@ -822,10 +823,14 @@ impl DataStore {
         let mut writer = self.connections.writer();
         let (value, tables) = commit_on(&mut writer, operation)?;
         self.committed_tables(&tables);
+        let seq = self.commit_seq();
         drop(writer);
         if tables.contains("offerings") {
             self.observer.catalog_changed(year, self.catalog_version());
         }
+        let beside = crate::workspace_changes::beside_catalog(tables);
+        self.observer
+            .committed(WorkspaceChangeSource::ReferencePull, seq, &beside);
         Ok(value)
     }
 

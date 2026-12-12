@@ -46,7 +46,8 @@ pub(crate) trait CommitObserver: Send + Sync {
     /// After a commit that changed one year's catalog: its offerings or the
     /// official search form's choices. `version` is the store's catalog
     /// version once the commit landed (`DataStore::catalog_version`).
-    /// Catalog commits do not reach [`Self::committed`].
+    /// Such a commit reaches [`Self::committed`] only for the tables beside
+    /// the catalog, e.g. the person's courses it merged again.
     fn catalog_changed(&self, _year: u16, _version: u64) {}
 }
 
