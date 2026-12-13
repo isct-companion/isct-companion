@@ -227,6 +227,37 @@ impl Inner {
         });
     }
 
+    /// A finished sign-in landed `browser` on another site's portal page
+    /// (`operation::misdirected`): opens its own `target` with a GET. A web
+    /// operation waiting for the view's landing waits for this page instead,
+    /// as the navigation it sent.
+    pub(super) fn reroute(&self, browser: BrowserId, target: Url) {
+        log::info!(target: "app_core::school_browser", "{:?} landed on the portal after a sign-in; reopening host={} path={}", browser.site, target.host_str().unwrap_or("-"), target.path());
+        let op = self.state.with(|state| {
+            state
+                .views
+                .get(&browser.site)
+                .and_then(|view| view.op.as_ref())
+                .filter(|op| op.browser == browser)
+                .map(WebOp::id)
+        });
+        let Ok(action) = self.dispatch_for(browser, BrowserAction::Navigate(target), op) else {
+            return;
+        };
+        if let Some(id) = op {
+            self.state.with(|state| {
+                if let Some(op) = state
+                    .views
+                    .get_mut(&browser.site)
+                    .and_then(|view| view.op.as_mut())
+                    .filter(|op| op.id() == id)
+                {
+                    op.reroute(action);
+                }
+            });
+        }
+    }
+
     /// A view's page arrived or failed: a reopen waiting for it looks.
     pub(super) fn page_moved(&self) {
         self.page_moves.send_modify(|moves| *moves += 1);

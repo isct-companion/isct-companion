@@ -511,6 +511,13 @@ impl SchoolBrowserEngine {
                         visit.hold();
                     }
                 });
+            } else if navigates {
+                // Where a sign-in on the way comes back to, whoever opens it.
+                self.0.state.with(|state| {
+                    if let Some(visit) = state.visit_mut(browser) {
+                        visit.ask(&url);
+                    }
+                });
             }
             // An app link lands in the view itself, never under a popup.
             if already_open && explicit_target {
@@ -1110,7 +1117,7 @@ impl Inner {
         let Some(safe_loaded) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let (guide, restore, foreground, left, landed) = {
+        let (guide, restore, foreground, left, landed, reroute) = {
             let mut state = self.state.guard();
             let foreground = state.browsing() == Some(event.page.browser.site);
             let Some(view) = state.views.get_mut(&event.page.browser.site) else {
@@ -1137,27 +1144,45 @@ impl Inner {
             view.navigation = None;
             view.url = safe_loaded.clone();
             view.failure = None;
-            let landed = if operation::is_hop(&event.url) {
-                view.hopped = true;
-                false
+            // A finished sign-in sent to another site's portal page: the
+            // view's own target opens again, once, and that page is the
+            // landing the cookie manager reads.
+            let site = event.page.browser.site;
+            if view.hopped && operation::misdirected(site, &event.url) && view.visit.reroutes() {
+                let target = view.visit.reroute(site);
+                (None, None, foreground, None, false, target)
             } else {
-                std::mem::take(&mut view.hopped)
-            };
-            let left = view.visit.arrived(&event.url);
-            // Another page: what an operation left to say is over.
-            if view.op.is_none() {
-                view.problem = None;
+                let landed = if operation::is_hop(&event.url) {
+                    view.hopped = true;
+                    false
+                } else {
+                    std::mem::take(&mut view.hopped)
+                };
+                let left = view.visit.arrived(&event.url);
+                // Another page: what an operation left to say is over.
+                if view.op.is_none() {
+                    view.problem = None;
+                }
+                (
+                    (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
+                        .then(|| crate::kyomu_guide::script(&state.guide))
+                        .flatten(),
+                    foreground.then(|| state.restore.clone()).flatten(),
+                    foreground,
+                    left,
+                    landed,
+                    None,
+                )
             }
-            (
-                (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
-                    .then(|| crate::kyomu_guide::script(&state.guide))
-                    .flatten(),
-                foreground.then(|| state.restore.clone()).flatten(),
-                foreground,
-                left,
-                landed,
-            )
         };
+        if let Some(target) = reroute {
+            self.page_moved();
+            if foreground {
+                self.publish_page(event.page.browser.site);
+            }
+            self.reroute(event.page.browser, target);
+            return;
+        }
         self.left_hand_in(left);
         self.page_moved();
         // A site page after the identity provider's trip: the store holds a

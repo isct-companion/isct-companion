@@ -61,6 +61,12 @@ pub(super) struct Visit {
     pub(super) offer: bool,
     /// The LMS activity whose work the page on screen hands in.
     handing_in: Option<u64>,
+    /// The person's own last link or gesture went to the identity
+    /// provider's portal: a portal page arriving is where they went.
+    to_portal: bool,
+    /// A portal page misdirected the view once (`misdirected`) and its own
+    /// target was reopened: a portal page arriving again is accepted.
+    rerouted: bool,
 }
 
 /// A page of the trip through the identity provider or a sign-in route:
@@ -74,6 +80,18 @@ fn on_provider(url: &Url) -> bool {
     url.host_str()
         .and_then(SchoolAuthProfile::for_auth_host)
         .is_some()
+}
+
+/// Whether `url`, arriving in a view of `site` right after a trip through the
+/// identity provider, is a misdirected landing: the provider's portal page,
+/// when the view is another site's. All views of an account share Extic's
+/// one session cookie, which also holds where a sign-in returns to, so a
+/// view that opened the portal meanwhile sends another view's finished
+/// sign-in there (`p4jdj5`).
+pub(super) fn misdirected(site: SchoolSite, url: &Url) -> bool {
+    is_portal_page(url)
+        && SchoolSite::for_url(url.as_str()) != Some(site)
+        && Landing::of(site, url) == Some(Landing::Arrived)
 }
 
 /// The identity provider also hosts these two ordinary portal pages, where a
@@ -105,7 +123,31 @@ impl Visit {
         if (request.user_gesture || link) && !is_sign_in_page(url) {
             self.allow();
             self.asked = link.then(|| reopen_url(url.as_str())).flatten();
+            self.to_portal = is_portal_page(url);
         }
+    }
+
+    /// Whether a misdirected portal landing should send the view back to
+    /// its own target: the person did not go to the portal themselves, and
+    /// it was not sent back once already.
+    pub(super) fn reroutes(&self) -> bool {
+        !self.to_portal && !self.rerouted
+    }
+
+    /// A misdirected portal landing: the visit keeps where it was going and
+    /// answers the view's own target, opened once with a GET: the page
+    /// asked for, else the last page within `site`, else its start page.
+    pub(super) fn reroute(&mut self, site: SchoolSite) -> Option<Url> {
+        self.offer = false;
+        self.rerouted = true;
+        self.asked
+            .clone()
+            .or_else(|| {
+                self.last
+                    .clone()
+                    .filter(|last| SchoolSite::for_url(last.as_str()) == Some(site))
+            })
+            .or_else(|| Url::parse(site.start_url()).ok())
     }
 
     /// An App link's target: where a sign-in on the way should come back to.
@@ -153,6 +195,8 @@ impl Visit {
         }
         self.hold = false;
         self.asked = None;
+        self.to_portal = false;
+        self.rerouted = false;
         if let Some(last) = reopen_url(url.as_str()) {
             self.last = Some(last);
         }
@@ -225,6 +269,16 @@ pub(super) struct WebOp {
 impl WebOp {
     pub(super) fn cancel(&self) {
         self.cancel.cancel();
+    }
+
+    pub(super) fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Its navigation is now `action` (`shared::reroute`): the landing it
+    /// waits for is that page's.
+    pub(super) fn reroute(&mut self, action: ActionId) {
+        self.action = Some(action);
     }
 }
 

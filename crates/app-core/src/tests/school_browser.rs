@@ -1907,6 +1907,86 @@ async fn a_form_the_engine_would_send_again_is_never_resubmitted() {
     engine.shutdown().await;
 }
 
+// Extic keeps one session per account, holding where a finished sign-in
+// returns to. The LMS view reaches the code step, the portal view opens
+// meanwhile and takes that return target over, and the LMS view's sign-in
+// ends on the portal page. The LMS view opens its own page again, once, with
+// a GET, and its Reload still opens that page; a portal page arriving again
+// is accepted, so nothing loops. The person's own link to the portal from the
+// LMS view is an ordinary arrival.
+#[tokio::test]
+async fn a_sign_in_sent_to_another_views_portal_reopens_its_own_page_once() {
+    const COURSE: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=7";
+    const CODE: &str = "https://isct.ex-tic.com/auth/session/second_factor";
+    const PORTAL: &str = "https://isct.ex-tic.com/idm/user/portal/";
+    let (engine, browser, _, _) = engine();
+    let lms = SchoolSite::ScienceLms;
+    engine
+        .open(lms, "web", SchoolWebEntry::Go { url: COURSE.into() })
+        .unwrap();
+    let id = *browser
+        .current
+        .lock()
+        .unwrap()
+        .keys()
+        .find(|id| id.site == lms)
+        .unwrap();
+    let sequence = AtomicU64::new(1);
+    let land = |raw: &str| {
+        browser.listener().page_loaded(PageLoaded {
+            page: PageId {
+                browser: id,
+                sequence: sequence.fetch_add(1, Ordering::Relaxed) + 1,
+            },
+            cause: None,
+            url: Url::parse(raw).unwrap(),
+        });
+    };
+    let course = Url::parse(COURSE).unwrap();
+
+    land(CODE);
+    drain().await;
+    land(PORTAL);
+    assert_eq!(
+        browser.navigation(0).await.command,
+        BrowserAction::Navigate(course.clone())
+    );
+    engine.reload(lms).unwrap();
+    assert_eq!(
+        browser.navigation(1).await.command,
+        BrowserAction::Navigate(course.clone())
+    );
+    // Extic still sends the reopened page to the portal: accepted.
+    land(PORTAL);
+    drain().await;
+    assert_eq!(navigations(&browser).len(), 2);
+
+    // The person's own link to the portal, through a sign-in.
+    land(COURSE);
+    drain().await;
+    let page = PageId {
+        browser: id,
+        sequence: sequence.load(Ordering::Relaxed),
+    };
+    assert_eq!(
+        browser.listener().decide_navigation(request(
+            page,
+            PORTAL,
+            true,
+            NavigationKind::Link,
+            true
+        )),
+        NavigationDecision::Allow
+    );
+    land(CODE);
+    drain().await;
+    land(PORTAL);
+    drain().await;
+    assert_eq!(navigations(&browser).len(), 2);
+    assert_eq!(engine.page(lms).url.as_deref(), Some(PORTAL));
+    engine.shutdown().await;
+}
+
 // 「教育計算機システム」 off VPN: WebKit stays on the old page and says
 // nothing, so the failure has to reach the app as a fact it can show.
 #[tokio::test]
