@@ -7443,8 +7443,8 @@ checks:
           Gravity still pulls a scroll the person made; the fix must not
           switch it off.
       - action: |
-          Scroll to the middle of a long lesson with pictures, open another
-          lecture, and come back while the pictures load.
+          Scroll to the middle of a long lesson with files in folders and ZIPs, open
+          another lecture, and come back while the files list.
         reason: |
           The outline returns to the same place in that section even as content
           above it changes height.
@@ -7486,9 +7486,8 @@ checks:
           current lesson with the desktop rail, and try a course without meetings.
         reason: The date and shared mark must agree and the mark action must be absent without a
           class.
-      - action: Open a lesson containing consecutive image-only labels and a page activity.
-        reason: Images should form a coherent grid and page text should remain inline without
-          opening a document panel.
+      - action: Open a lesson containing labels and a page activity.
+        reason: Label and page text should remain inline without opening a document panel.
       - action: |
           On desktop, open the mixed lecture/recitation course in Lectures.
           Compare its lesson rail with the iPad's, click the first lesson, then

@@ -574,7 +574,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * would leave them, numbered, without writing (Core's `ClassDays`). With
      * `edit`, Core makes that change first and the view carries the next draft. */
     suspend fun classDays(courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = null): ClassDaysView? =
-        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(Instant.now()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
+        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(screenNow()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
 
     /** One assignment with its LMS text and files, for the in-app page. */
     suspend fun assignmentDetail(id: String): AssignmentDetail? =

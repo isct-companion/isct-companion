@@ -102,16 +102,16 @@
 
 /* ---------- Status / toolbar bar: banner above the outline, or flush bar inside the pane ---------- */
 .lmsSourceBar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-4); padding: 9px var(--workspace-gutter);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-4); padding: var(--space-5) var(--workspace-gutter);
   border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--muted); font-size: calc(var(--type-block-size) * var(--text));
 }
 .lmsSourceBar > [role=status] { flex: 1; min-width: 100px; overflow-wrap: anywhere; }
-.lmsSourceBar button, .lmsSourceBar a { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-3) 9px; border: 0; border-radius: var(--radius-control); background: none; color: var(--accent) !important; font-size: calc(var(--type-block-size) * var(--text)); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.lmsSourceBar button, .lmsSourceBar a { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-5); border: 0; border-radius: var(--radius-control); background: none; color: var(--accent) !important; font-size: calc(var(--type-block-size) * var(--text)); font-weight: 500; text-decoration: none; white-space: nowrap; }
 .lmsSourceBar button:hover, .lmsSourceBar a:hover { background: var(--accent-soft); }
 .lmsViewer .lmsSourceBar { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .lmsFileToolbar { position: sticky; top: 0; z-index: 4; }
 .lmsFileToolbar > small { color: var(--muted); white-space: nowrap; }
-.lmsFileToolbar button, .lmsFileToolbar a { gap: 5px; }
+.lmsFileToolbar button, .lmsFileToolbar a { gap: var(--space-2); }
 .lmsFileAddress { display: flex; flex: 1; align-items: center; min-width: 100px; }
 .lmsFileAddress > span { flex: 1; overflow: hidden; color: var(--ink); font-size: calc(var(--type-note-size) * var(--text)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .lmsFileAddress small { display: none; }
@@ -122,21 +122,21 @@
 .lmsImageViewer .lmsImageStage[data-dragging] { cursor: grabbing; }
 /* Auto margins center small scans while keeping large ones scrollable.
    A white background keeps transparent scans readable in either theme. */
-.lmsImagePreview { display: block; flex: none; margin: auto; max-width: none; max-height: none; object-fit: contain; border-radius: var(--radius-control); background: white; box-shadow: var(--shadow); cursor: inherit; }
-.lmsImageZoom { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; gap: var(--space-1); padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); }
+.lmsImagePreview { display: block; flex: none; margin: auto; max-width: none; max-height: none; object-fit: contain; border-radius: var(--radius-control); background: var(--paper); box-shadow: var(--shadow); cursor: inherit; }
+.lmsImageZoom { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); }
 .lmsImageZoom button { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 var(--space-3); border: 0; border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; }
 .lmsImageZoom button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .lmsImageZoom button:disabled { opacity: .3; }
-.lmsReaderToolSlot .lmsImageZoom { position: static; padding: 2px; border: 0; background: var(--surface-3); box-shadow: none; }
+.lmsReaderToolSlot .lmsImageZoom { position: static; padding: var(--space-1); border: 0; background: var(--surface-3); box-shadow: none; }
 
 /* ---------- PDF ---------- */
 .lmsPdfReader { background: var(--surface-2); }
-.lmsPdfHeader { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--workspace-gutter); padding: 7px var(--workspace-gutter); border-bottom: 1px solid var(--line); background: var(--surface); }
-.lmsPdfHeader > .lmsFileToolbar { position: static; flex: 1 1 240px; flex-wrap: wrap; gap: 5px; min-width: 0; padding: 0; border: 0; }
+.lmsPdfHeader { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--workspace-gutter); padding: var(--space-3) var(--workspace-gutter); border-bottom: 1px solid var(--line); background: var(--surface); }
+.lmsPdfHeader > .lmsFileToolbar { position: static; flex: 1 1 240px; flex-wrap: wrap; gap: var(--space-2); min-width: 0; padding: 0; border: 0; }
 .lmsPdfHeader .lmsFileAddress { min-width: 60px; padding: var(--space-2) 0; }
 .lmsPdfControls { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-5); color: var(--muted); font-size: calc(var(--type-note-size) * var(--text)); font-variant-numeric: tabular-nums; }
 .lmsPdfPagination, .lmsPdfZoom { display: flex; align-items: center; gap: var(--space-1); }
-.lmsPdfPagination { gap: 5px; }
+.lmsPdfPagination { gap: var(--space-2); }
 .lmsPdfControls input, .lmsPdfControls select { height: 26px; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; }
 .lmsPdfControls input:hover, .lmsPdfControls select:hover, .lmsPdfControls input:focus { border-color: var(--line); }
 .lmsPdfPagination input { width: 36px; text-align: center; appearance: textfield; }
@@ -156,7 +156,7 @@
 .lmsPdfSearch input:focus { outline: none; }
 .lmsPdfSearch:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
 .lmsPdfSearch button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.lmsPdfSearch button { padding: 5px var(--space-4); border-radius: var(--radius-control); font-size: calc(var(--type-block-size) * var(--text)); white-space: nowrap; }
+.lmsPdfSearch button { padding: var(--space-2) var(--space-4); border-radius: var(--radius-control); font-size: calc(var(--type-block-size) * var(--text)); white-space: nowrap; }
 .lmsPdfSearch button:disabled { color: var(--muted); opacity: .6; cursor: default; }
 .lmsPdfSearch span { color: var(--muted); white-space: nowrap; }
 .lmsPdfDocument { width: 100%; padding: var(--space-gutter); overflow-x: auto; touch-action: pan-x pan-y; }
@@ -169,9 +169,9 @@
    The page is paper, so it stays white in dark mode. Pages sit one document
    padding apart; a page the reader jumps to (go to page, find) clears the
    sticky search bar above. */
-.lmsPdfPage { position: relative; width: 100%; margin: 0 0 var(--space-gutter); background: white; box-shadow: var(--shadow); contain: layout paint; scroll-margin-top: 65px; }
+.lmsPdfPage { position: relative; width: 100%; margin: 0 0 var(--space-gutter); background: var(--paper); box-shadow: var(--shadow); contain: layout paint; scroll-margin-top: 65px; }
 .lmsPdfPaper { position: absolute; inset: 0; }
-.lmsPdfPage canvas { display: block; width: 100%; height: 100%; object-fit: contain; background: white; }
+.lmsPdfPage canvas { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--paper); }
 /* pdf.js TextLayer: transparent text over the canvas, so it can be selected
    and copied. Ported from pdfjs-dist 6.5.438 web/pdf_viewer.css (.textLayer;
    Copyright 2014 Mozilla Foundation, Apache-2.0, see THIRD_PARTY_NOTICES.md),
@@ -201,12 +201,12 @@
   --crepe-color-selected: var(--surface-2);
   --crepe-font-title: inherit;
   --crepe-font-default: inherit;
-  --crepe-base-font-size: 15px;
+  --crepe-base-font-size: calc(var(--type-heading-size) * var(--text));
   min-height: 100%;
 }
-.lmsMarkdownDocument .milkdown > .ProseMirror { min-height: 380px; padding: 28px 40px 120px; line-height: 1.8; }
-.lmsMarkdownDocument .milkdown > .ProseMirror h1 { font-size: 25px; }
-.lmsMarkdownDocument .milkdown > .ProseMirror h2 { font-size: 21px; }
+.lmsMarkdownDocument .milkdown > .ProseMirror { min-height: 380px; padding: var(--space-11) 40px 120px; line-height: 1.8; }
+.lmsMarkdownDocument .milkdown > .ProseMirror h1 { font-size: calc(var(--type-document-size) * var(--text)); }
+.lmsMarkdownDocument .milkdown > .ProseMirror h2 { font-size: calc(var(--type-title-size) * var(--text)); }
 .lmsMarkdownDocument .milkdown button:focus-visible { outline: 2px solid var(--accent); }
 
 @container workspace (max-width: 520px) {

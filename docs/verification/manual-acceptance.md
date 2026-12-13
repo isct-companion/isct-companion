@@ -8442,8 +8442,8 @@ that has an assignment card inside a lesson.
 2. Scroll the outline by hand to just past a lesson's start and let go.
    - *Why:* Gravity still pulls a scroll the person made; the fix must not
      switch it off.
-3. Scroll to the middle of a long lesson with pictures, open another
-   lecture, and come back while the pictures load.
+3. Scroll to the middle of a long lesson with files in folders and ZIPs, open
+   another lecture, and come back while the files list.
    - *Why:* The outline returns to the same place in that section even as content
      above it changes height.
 
@@ -8489,8 +8489,8 @@ Desktop and iOS devices on the same account with LMS lessons, a course with mixe
    - *Why:* This interaction previously crashed during HTML rendering and must leave the app running.
 4. Long-press a lesson chip to mark it for the displayed class date, compare the current lesson with the desktop rail, and try a course without meetings.
    - *Why:* The date and shared mark must agree and the mark action must be absent without a class.
-5. Open a lesson containing consecutive image-only labels and a page activity.
-   - *Why:* Images should form a coherent grid and page text should remain inline without opening a document panel.
+5. Open a lesson containing labels and a page activity.
+   - *Why:* Label and page text should remain inline without opening a document panel.
 6. On desktop, open the mixed lecture/recitation course in Lectures.
    Compare its lesson rail with the iPad's, click the first lesson, then
    double-click the next lesson in the rail and reopen the course.

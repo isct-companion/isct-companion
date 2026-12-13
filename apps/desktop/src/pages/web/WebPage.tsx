@@ -1,4 +1,7 @@
-import type { SchoolSite } from "../../generated/persistence";
+import {
+  SCHOOL_START_URLS,
+  type SchoolSite,
+} from "../../generated/persistence";
 import { openExternalUrl } from "../../platform/external-url";
 import {
   AppWindow,
@@ -27,7 +30,7 @@ import {
 } from "../../features/school-web";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
-import { official } from "../../lib/school-sites";
+import { siteName } from "../../lib/school-sites";
 import { schoolWebExit } from "../../platform/school-web-exit";
 import { type Platform } from "../../platform/capabilities";
 import { errorText } from "../../lib/error-text";
@@ -83,11 +86,11 @@ function WebBody({
   const [site, setSite] = useState<SchoolSite>(() => {
     if (requestedUrl) return "science-lms";
     const saved = localStorage.getItem(ACTIVE_SITE);
-    return saved && saved in official
+    return saved && saved in siteName
       ? (saved as SchoolSite)
       : "science-portal";
   });
-  const initialUrl = requestedUrl ?? official[site].url;
+  const initialUrl = requestedUrl ?? SCHOOL_START_URLS[site];
   /** Progress while the page opens; a failure shows above the page. */
   const [status, setStatus] = useState("");
   const [failure, setFailure] = useState<{ text: string; retry: boolean }>();
@@ -146,7 +149,7 @@ function WebBody({
     const requested = sessionStorage.getItem(
       "isct-companion-active-school-site",
     );
-    if (!target && requested && requested in official && requested !== site) {
+    if (!target && requested && requested in siteName && requested !== site) {
       setSite(requested as SchoolSite);
       return;
     }
@@ -218,7 +221,7 @@ function WebBody({
    * Core closes the popups over the view first. */
   const goHome = () => {
     if (!desktopBridge || schoolWebExit.pending) return;
-    const start = official[site].url;
+    const start = SCHOOL_START_URLS[site];
     setAddress(start);
     setFailure(undefined);
     void desktopBridge
@@ -236,7 +239,7 @@ function WebBody({
       return;
     }
     localStorage.setItem(ACTIVE_SITE, next);
-    const nextUrl = official[next].url;
+    const nextUrl = SCHOOL_START_URLS[next];
     setCurrentUrl(nextUrl);
     setAddress(nextUrl);
     setSite(next);
@@ -308,7 +311,7 @@ function WebBody({
       .catch(() => setStatus(t("web.siteStylesCouldNotBeChanged")));
   };
 
-  const targetUrl = shownUrl || currentUrl || official[site].url;
+  const targetUrl = shownUrl || currentUrl || SCHOOL_START_URLS[site];
   // Without the embedded view a school page opens in a school window of the
   // app; otherwise "outside" is the system browser. The label says which.
   const opensSchoolWindow = Boolean(
@@ -335,7 +338,7 @@ function WebBody({
   const frameable = site !== "science-lms";
   return (
     <div className="page web servicesPage">
-      <section className="webWorkspace" aria-label={t(official[site].name)}>
+      <section className="webWorkspace" aria-label={t(siteName[site])}>
         {/* The school sites are tabs in the window's top row, as a browser's
             are; the page below takes the whole width. */}
         <TitleRow nav className="webTitleRow">
@@ -349,12 +352,12 @@ function WebBody({
                     className={site === key ? "webTab active" : "webTab"}
                     aria-current={site === key ? "page" : undefined}
                     data-frequency={tier.frequency}
-                    title={t(official[key].name)}
+                    title={t(siteName[key])}
                     onClick={() => choose(key)}
                     key={key}
                   >
                     <i aria-hidden="true" />
-                    <span>{t(official[key].name)}</span>
+                    <span>{t(siteName[key])}</span>
                   </UiButton>
                 ))}
               </div>
@@ -499,7 +502,7 @@ function WebBody({
           {embedded ? null : platform === "browser-preview" && frameable ? (
             <iframe
               key={`${site}:${targetUrl}`}
-              title={t(official[site].name)}
+              title={t(siteName[site])}
               src={targetUrl}
               referrerPolicy="no-referrer"
               style={{
@@ -510,7 +513,7 @@ function WebBody({
             />
           ) : (
             <div className="webFallback">
-              <b>{t(official[site].name)}</b>
+              <b>{t(siteName[site])}</b>
               <p>
                 {t(
                   platform === "browser-preview"
@@ -521,7 +524,7 @@ function WebBody({
                 )}
               </p>
               <UiButton className="button primary" onClick={openOutside}>
-                {t("web.openSite", { site: t(official[site].name) })}
+                {t("web.openSite", { site: t(siteName[site]) })}
                 {!opensSchoolWindow && <ExternalCue />}
               </UiButton>
             </div>

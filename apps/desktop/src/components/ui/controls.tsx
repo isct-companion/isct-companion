@@ -563,6 +563,7 @@ export function SegmentedControl({
   disabled,
   size,
   className,
+  "aria-label": label,
 }: {
   data: (string | Option)[];
   value: string;
@@ -570,10 +571,12 @@ export function SegmentedControl({
   disabled?: boolean;
   size?: ControlSize;
   className?: string;
+  "aria-label"?: string;
 }) {
   return (
     <ToggleGroup.Root
       type="single"
+      aria-label={label}
       value={value}
       onValueChange={(next) => next && onChange(next)}
       disabled={disabled}

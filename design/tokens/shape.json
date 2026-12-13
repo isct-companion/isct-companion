@@ -156,6 +156,28 @@
       },
       "$description": "Page title"
     },
+    "document": {
+      "size": {
+        "$type": "dimension",
+        "$value": "26px"
+      },
+      "weight": {
+        "$type": "fontWeight",
+        "$value": 600
+      },
+      "$description": "Title of a document being read (an announcement, a note, a Markdown file) and the lesson number heading its page"
+    },
+    "heading": {
+      "size": {
+        "$type": "dimension",
+        "$value": "15px"
+      },
+      "weight": {
+        "$type": "fontWeight",
+        "$value": 600
+      },
+      "$description": "Heading of a section or card inside a page, one step above a row; also a document's body text"
+    },
     "section": {
       "size": {
         "$type": "dimension",
