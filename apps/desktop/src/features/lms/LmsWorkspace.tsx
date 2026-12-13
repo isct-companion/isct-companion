@@ -507,7 +507,7 @@ export function LmsWorkspaceBody({
         onClick={(event) => openMaterial(m, event.currentTarget)}
       >
         {family === "image" && url.includes("/pluginfile.php/") ? (
-          <ImageThumbnail url={url} files={files} />
+          <ImageThumbnail key={url} url={url} files={files} />
         ) : (
           <FileTile family={family} />
         )}

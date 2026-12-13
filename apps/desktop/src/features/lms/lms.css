@@ -4,7 +4,6 @@
 :root {
   --lms-hover-line: color-mix(in srgb, var(--accent) 35%, var(--line));
   --lms-active-line: color-mix(in srgb, var(--accent) 55%, var(--line));
-  --lms-icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M3.5 17l5-5 4 4 2.5-2.5 5 5'/%3E%3C/svg%3E");
 }
 @keyframes lmsFadeIn { from { opacity: 0; } }
 @keyframes lmsPopIn { from { opacity: 0; scale: .97; } }
@@ -156,10 +155,7 @@
   height: 100px; background: linear-gradient(90deg, var(--surface-2) 30%, color-mix(in srgb, var(--surface-2) 60%, var(--surface)) 50%, var(--surface-2) 70%) 0 0 / 200% 100%;
   animation: lmsShimmer 1.2s linear infinite;
 }
-.lmsImageCard [data-image-src][data-state="unavailable"] {
-  width: 20px; height: 20px; background: var(--muted);
-  -webkit-mask: var(--lms-icon-image) center / contain no-repeat; mask: var(--lms-icon-image) center / contain no-repeat;
-}
+.lmsImageCard [data-image-src][data-state="unavailable"] { display: flex; color: var(--muted); }
 .lmsInlineThumbnail { display: block; width: 100%; max-height: 130px; object-fit: contain; background: var(--paper); animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
 
 /* ---------- Course content in the reader ---------- */

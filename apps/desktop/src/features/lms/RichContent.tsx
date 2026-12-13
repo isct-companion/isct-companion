@@ -116,6 +116,7 @@ function InlineImage({
     <>
       <span ref={element} data-image-src={url} data-state={state}>
         {image && <img alt={alt} className="lmsInlineThumbnail" {...image} />}
+        {state === "unavailable" && <LmsIcon name="image" size={20} />}
       </span>
       <span className="lmsImageCaption">{alt}</span>
     </>
@@ -205,18 +206,12 @@ function fileCards(list: Element) {
   const cards = [];
   for (const item of children(list)) {
     if (!(item instanceof Element)) continue;
-    const links = linksIn(item);
-    const uploaded = textOf(item)
-      .replace(textOf(links[0] ?? item), "")
-      .trim();
-    if (
-      item.name !== "li" ||
-      links.length !== 1 ||
-      !isAttachment(safeUrl(links[0].attribs.href)) ||
-      uploaded.length > 40
-    )
-      return;
-    cards.push({ node: links[0], uploaded });
+    const [link, ...others] = linksIn(item);
+    if (item.name !== "li" || !link || others.length) return;
+    if (!isAttachment(safeUrl(link.attribs.href))) return;
+    const uploaded = textOf(item).replace(textOf(link), "").trim();
+    if (uploaded.length > 40) return;
+    cards.push({ node: link, uploaded });
   }
   return cards.length ? cards : undefined;
 }
