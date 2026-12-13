@@ -114,7 +114,7 @@ function InlineImage({
   const { element, state, image } = usePicture(files.courseId, url, "80px");
   return (
     <>
-      <span ref={element} data-image-src={url} data-state={state}>
+      <span ref={element} className="lmsInlineImage" data-state={state}>
         {image && <img alt={alt} className="lmsInlineThumbnail" {...image} />}
         {state === "unavailable" && <LmsIcon name="image" size={20} />}
       </span>
@@ -157,7 +157,7 @@ function ContentLink({ node, uploaded }: { node: Element; uploaded?: string }) {
   const image = url && previewKind(url) === "image";
   const file = isAttachment(url);
   const title = image
-    ? text || t("lms.image")
+    ? text.trim() || t("lms.image")
     : file
       ? text.trim() || url!.split("/").pop() || t("lms.file")
       : text;

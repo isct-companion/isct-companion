@@ -150,12 +150,12 @@
 .lmsImageGrid .lmsInlineThumbnail { height: 100px; object-fit: cover; object-position: top; }
 .lmsImageCard { overflow: hidden; }
 .lmsImageCaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lmsImageCard [data-image-src] { display: block; border-radius: var(--radius-chip); overflow: hidden; }
-.lmsImageCard [data-image-src][data-state="loading"] {
+.lmsInlineImage { display: block; border-radius: var(--radius-chip); overflow: hidden; }
+.lmsInlineImage[data-state="loading"] {
   height: 100px; background: linear-gradient(90deg, var(--surface-2) 30%, color-mix(in srgb, var(--surface-2) 60%, var(--surface)) 50%, var(--surface-2) 70%) 0 0 / 200% 100%;
   animation: lmsShimmer 1.2s linear infinite;
 }
-.lmsImageCard [data-image-src][data-state="unavailable"] { display: flex; color: var(--muted); }
+.lmsInlineImage[data-state="unavailable"] { display: flex; color: var(--muted); }
 .lmsInlineThumbnail { display: block; width: 100%; max-height: 130px; object-fit: contain; background: var(--paper); animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
 
 /* ---------- Course content in the reader ---------- */
@@ -424,7 +424,7 @@
 /* Here, not in styles.css: a keyframe defined later wins over an override
    defined earlier, and this file loads after styles.css. */
 @media (prefers-reduced-motion: reduce) {
-  .lmsImageCard [data-image-src][data-state="loading"] { animation: none; }
+  .lmsInlineImage[data-state="loading"] { animation: none; }
   @keyframes lmsPopIn { from { opacity: 0; } }
 }
 
