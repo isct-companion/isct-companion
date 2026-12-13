@@ -127,6 +127,11 @@ export function SchoolWebNotices({
           </UiButton>
         </WebNotice>
       )}
+      {page?.manual && (
+        <WebNotice>
+          <span>{t("web.signIn.manualNote")}</span>
+        </WebNotice>
+      )}
       {access?.kind === "problem" && (
         <WebNotice>
           <span>

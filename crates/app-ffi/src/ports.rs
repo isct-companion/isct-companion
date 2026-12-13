@@ -510,6 +510,14 @@ pub fn school_cookie_urls() -> Vec<String> {
         .collect()
 }
 
+/// The catalog key of the name of the school site `url` belongs to, for the
+/// HTTP sign-in sheet's title (`schoolWeb.signIn.title`); `None` for a page
+/// of no school site, which shows its host.
+#[uniffi::export]
+pub fn school_site_name(url: String) -> Option<String> {
+    app_core::lifecycle::school_site_name_key(&url).map(str::to_owned)
+}
+
 /// Whether a cookie's or a website data record's domain is a school
 /// website's, which the shell's `NativeWebCookies::clear` removes.
 #[uniffi::export]

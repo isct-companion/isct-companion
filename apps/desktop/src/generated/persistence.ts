@@ -1091,12 +1091,21 @@ export type SyncFailure = {
    */
   retryTime: LabelTime | null;
   /**
+   * The full explanation the failure's banner opens, and the button it
+   * names; `None` for a reason with nothing to add.
+   */
+  explanation: SyncExplanation | null;
+  /**
    * Which pages of a run failed and why, one `page: reason` line each.
    * Diagnostic text a person can quote in a report, not translated; only
    * the runs of this launch hold it, `kind` is what is stored.
    */
   detail: string | null;
 };
+
+export type SyncExplanation = { key: string; action: SyncExplanationAction };
+
+export type SyncExplanationAction = "retry";
 
 export type RunView = {
   run: string;

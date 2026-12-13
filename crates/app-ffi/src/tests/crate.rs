@@ -651,6 +651,7 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
                 keys_failed: 1,
                 retry_at: Some(retry),
                 retry_time: Some(app_core::label_time::LabelTime::of(retry)),
+                explanation: None,
                 detail: Some("grades: parse".into()),
             }),
         }],

@@ -163,6 +163,12 @@ struct SyncProblem {
     let text: String
     let retry: RetryPlan?
     let signIn: SchoolAuthProfile?
+    /// What the banner opens when tapped: the account's own explanation and
+    /// its buttons, or a failure's (Core's `SyncExplanation`).
+    var presentation: SignInPresentation? = nil
+    var explanation: SyncExplanation? = nil
+
+    var explains: Bool { presentation?.reasonKey != nil || explanation != nil }
 }
 
 extension SyncSnapshot {
@@ -192,12 +198,14 @@ extension SyncSnapshot {
     var problem: SyncProblem? {
         switch attention.problem {
         case let .account(profile, presentation, retryAt):
-            let text = presentation.map { SchoolSessionText.line($0) } ?? SyncText.account(.person)
-            return SyncProblem(text: text, retry: nil, signIn: profile)
+            let text = presentation.map { SchoolSessionText.state($0) } ?? SyncText.account(.person)
+            return SyncProblem(text: text, retry: nil, signIn: profile, presentation: presentation)
         case let .runFailed(dataset, failure, retry):
-            return SyncProblem(text: SyncText.failure(failure, name: SyncText.dataset(dataset)), retry: retry, signIn: nil)
+            return SyncProblem(text: SyncText.failure(failure, name: SyncText.dataset(dataset)), retry: retry, signIn: nil,
+                               explanation: failure.explanation)
         case let .sourceFailed(source, failure, retry):
-            return SyncProblem(text: SyncText.failure(failure, name: SyncText.source(source)), retry: retry, signIn: nil)
+            return SyncProblem(text: SyncText.failure(failure, name: SyncText.source(source)), retry: retry, signIn: nil,
+                               explanation: failure.explanation)
         case nil: return nil
         }
     }
@@ -438,26 +446,77 @@ private struct FailureLine: View {
 struct SyncProblemBanner: View {
     let problem: SyncProblem
     @Environment(AppModel.self) private var model
+    @Environment(WebRouter.self) private var web
+    @Environment(Navigator.self) private var navigator
     @Environment(\.push) private var push
+    /// Tapped open: the full explanation of the reason, with its button.
+    @State private var expanded = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.space5) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
-            Text(problem.text).font(.subheadline).foregroundStyle(Theme.ink)
-            Spacer()
-            if let profile = problem.signIn {
-                Button {
-                    push(SettingsRoute.account(profile))
-                } label: {
-                    Text(t("syncStatus.signIn")).font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: Theme.space5) {
+            HStack(alignment: .top, spacing: Theme.space5) {
+                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
+                Text(problem.text).font(.subheadline).foregroundStyle(Theme.ink)
+                Spacer()
+                if let profile = problem.signIn {
+                    Button {
+                        push(SettingsRoute.account(profile))
+                    } label: {
+                        Text(t("syncStatus.signIn")).font(.subheadline.weight(.semibold))
+                    }
+                } else if let retry = problem.retry {
+                    Button(t("common.retry")) { model.retrySync(retry) }
+                        .font(.subheadline.weight(.semibold))
                 }
-            } else if let retry = problem.retry {
-                Button(t("common.retry")) { model.retrySync(retry) }
-                    .font(.subheadline.weight(.semibold))
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if problem.explains { expanded.toggle() } }
+            if expanded {
+                explanation
             }
         }
         .padding(Theme.space7)
         .background(Theme.dangerSoft, in: RoundedRectangle(cornerRadius: Theme.radiusSurface, style: .continuous))
+        .accessibilityHint(problem.explains ? t("syncStatus.showExplanation") : "")
+    }
+
+    /// The reason's explanation (Core's words) and the button it names.
+    @ViewBuilder private var explanation: some View {
+        if let presentation = problem.presentation, let profile = problem.signIn {
+            LabelClock(time: presentation.time) { now in
+                VStack(alignment: .leading, spacing: Theme.space4) {
+                    if let reason = SchoolSessionText.reason(presentation, now: now) {
+                        Text(reason).font(.footnote).foregroundStyle(Theme.ink)
+                    }
+                    HStack(spacing: Theme.space4) {
+                        if presentation.recovery.contains(.openSchoolPage) || presentation.recovery.contains(.setUpOtpOnPortal) {
+                            Button(t("settings.schoolAccounts.showPage")) {
+                                web.showTab(profile == .science ? .sciencePortal : .tokyoPortal)
+                                navigator.tab = .web
+                            }
+                        }
+                        if presentation.recovery.contains(.retry) {
+                            let wait = SchoolSessionText.retryWait(presentation, now: now)
+                            Button(wait ?? t("common.retry")) {
+                                Task { try? await model.retrySchool(profile) }
+                            }
+                            .disabled(wait != nil)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        } else if let explanation = problem.explanation {
+            VStack(alignment: .leading, spacing: Theme.space4) {
+                Text(t(explanation.key)).font(.footnote).foregroundStyle(Theme.ink)
+                if explanation.action == .retry, let retry = problem.retry {
+                    Button(t("common.retry")) { model.retrySync(retry) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+        }
     }
 }
 

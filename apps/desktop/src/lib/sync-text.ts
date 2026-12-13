@@ -334,6 +334,13 @@ export type StatusMenuEntry =
 const failureLines = (failure: SyncFailure): StatusMenuEntry[] =>
   failure.detail ? [{ kind: "label", text: failure.detail }] : [];
 
+/** The full explanation of a failure's reason (Core's `SyncExplanation`),
+ * after the failure's own line; the Retry it names is that line's action. */
+const explanationLines = (failure: SyncFailure): StatusMenuEntry[] => {
+  const text = failure.explanation && lookup(failure.explanation.key);
+  return text ? [{ kind: "label", text }] : [];
+};
+
 const ACCOUNTS: [SchoolAuthProfile, string][] = [
   ["science", "Science Tokyo"],
   ["tokyo-tech", "Tokyo Tech"],
@@ -359,12 +366,18 @@ export function statusMenu(
         ].join(" · ")
       : t("app.checkingSession");
     entries.push({ kind: "label", text: `${name} — ${state}` });
+    const wait = session && retryWaitText(session.presentation, locale);
     if (session?.presentation.recovery.includes("retry"))
-      entries.push({
-        kind: "action",
-        text: `${t("common.retry")} · ${name}`,
-        action: { kind: "retryAccount", profile },
-      });
+      entries.push(
+        // During a cooldown Retry shows when it works, and does nothing.
+        wait
+          ? { kind: "label", text: `${wait} · ${name}` }
+          : {
+              kind: "action",
+              text: `${t("common.retry")} · ${name}`,
+              action: { kind: "retryAccount", profile },
+            },
+      );
   }
   const now =
     line.kind === "resetting"
@@ -393,6 +406,7 @@ export function statusMenu(
                   kind: "label",
                   text: failureText(run.dataset, run.failure, locale),
                 },
+            ...explanationLines(run.failure),
           ]
         : [],
     ),
@@ -412,6 +426,7 @@ export function statusMenu(
               action: { kind: "retrySync", plan: source.retry },
             }
           : { kind: "label", text },
+        ...explanationLines(source.failure),
       ];
     }),
   ];

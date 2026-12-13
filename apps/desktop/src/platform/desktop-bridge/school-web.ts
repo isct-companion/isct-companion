@@ -1,5 +1,6 @@
 import type {
   LabelTime,
+  SchoolAuthProfile,
   SchoolSite,
   TimeForm,
 } from "../../generated/persistence";
@@ -95,6 +96,11 @@ export type SchoolWebPage = {
   /** The page in front is a sign-in page Core is not signing in now, and the
    * saved account could: the manual way out, through Reload. */
   signIn: boolean;
+  /** The person signs in by hand on the sign-in page in front: Core stays
+   * out of the way (`web.signIn.manualNote`). */
+  manual: boolean;
+  /** The school account the site signs in with; null for a public site. */
+  account: SchoolAuthProfile | null;
   /** The page in front is outside the school sites: the view has none of
    * the person's other accounts, so Open in browser is offered plainly. */
   outside: boolean;
@@ -152,6 +158,7 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     typeof page.back === "boolean" &&
     typeof page.forward === "boolean" &&
     typeof page.signIn === "boolean" &&
+    typeof page.manual === "boolean" &&
     typeof page.outside === "boolean" &&
     (page.styles === null || typeof page.styles === "boolean") &&
     (otp === null ||

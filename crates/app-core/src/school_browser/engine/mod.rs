@@ -257,6 +257,8 @@ impl State {
             notice: None,
             access: None,
             sign_in: false,
+            manual: false,
+            account: site_profile(site),
             outside: false,
             otp: (site == SchoolSite::SciencePortal)
                 .then(|| self.otp.as_ref().map(|otp| otp.view.clone()))
@@ -321,6 +323,7 @@ impl State {
                 page.forward = popup.history.forward;
                 page.notice = popup.failure.clone();
                 page.sign_in = view.op.is_none() && popup.visit.offer;
+                page.manual = view.op.is_none() && popup.visit.held() && on_sign_in(&page.url);
             }
             None => {
                 page.url = (view.last_page > 0).then(|| view.url.clone());
@@ -328,6 +331,7 @@ impl State {
                 page.forward = view.history.forward;
                 page.notice = view.failure.clone();
                 page.sign_in = view.op.is_none() && view.visit.offer;
+                page.manual = view.op.is_none() && view.visit.held() && on_sign_in(&page.url);
             }
         }
         page.outside = page.url.as_deref().is_some_and(super::outside_school);
@@ -381,6 +385,14 @@ impl State {
 
 /// The account whose identity the web view needs for `site`: the sites
 /// signed in through Extic and through GetAccess. Public sites need none.
+/// Whether the page at `url` (as the page read model keeps it) is a sign-in
+/// page.
+fn on_sign_in(url: &Option<String>) -> bool {
+    url.as_deref()
+        .and_then(|url| Url::parse(url).ok())
+        .is_some_and(|url| is_sign_in_page(&url))
+}
+
 fn site_profile(site: SchoolSite) -> Option<SchoolAuthProfile> {
     match site {
         SchoolSite::SciencePortal | SchoolSite::ScienceLms => Some(SchoolAuthProfile::Science),

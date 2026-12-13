@@ -847,6 +847,8 @@ describe("Tauri bridge contract", () => {
       notice: { url: null, reason: "offline" },
       access: { kind: "problem", problem: "storage" },
       signIn: false,
+      manual: false,
+      account: null,
       outside: false,
       otp: null,
       styles: null,

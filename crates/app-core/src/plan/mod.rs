@@ -247,10 +247,32 @@ pub struct SyncFailure {
     pub retry_at: Option<DateTime<Utc>>,
     /// `retry_at` as its label shows it.
     pub retry_time: Option<crate::label_time::LabelTime>,
+    /// The full explanation the failure's banner opens, and the button it
+    /// names; `None` for a reason with nothing to add.
+    pub explanation: Option<SyncExplanation>,
     /// Which pages of a run failed and why, one `page: reason` line each.
     /// Diagnostic text a person can quote in a report, not translated; only
     /// the runs of this launch hold it, `kind` is what is stored.
     pub detail: Option<String>,
+}
+
+/// What a sync failure's banner opens when tapped (sign-in-copy-final.md
+/// §2): an explanation, a catalog key, and the button it names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SyncExplanation {
+    pub key: String,
+    pub action: SyncExplanationAction,
+}
+
+/// The button an explanation names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "kebab-case")]
+pub enum SyncExplanationAction {
+    /// The failure's own retry (`RetryPlan`), when it has one.
+    Retry,
 }
 
 /// One dataset being worked on now (or held). Shells show `total` as a
@@ -438,6 +460,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         RetryPlan::decl(cfg),
         AccountWait::decl(cfg),
         SyncFailure::decl(cfg),
+        SyncExplanation::decl(cfg),
+        SyncExplanationAction::decl(cfg),
         RunView::decl(cfg),
         SourceView::decl(cfg),
         DataStatus::decl(cfg),

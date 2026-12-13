@@ -48,6 +48,24 @@ pub(super) fn label_name(dataset: Dataset) -> String {
 }
 
 /// The sentence a person sees for a failed read's `error_kind`.
+/// What a failure of `kind` explains when its banner is tapped: the network
+/// gone, or the school not answering, each with Retry. Other reasons (the
+/// school's errors, a changed site, storage) have nothing a person can do
+/// beyond what the banner says.
+pub(crate) fn failure_explanation(kind: &str) -> Option<super::SyncExplanation> {
+    let key = match kind {
+        "offline" => "schoolSession.problem.network",
+        "timeout" | "network" | "dns" | "tls" | "connect" | "stalled" | "host-paused" => {
+            "schoolSession.problem.unanswered"
+        }
+        _ => return None,
+    };
+    Some(super::SyncExplanation {
+        key: key.to_owned(),
+        action: super::SyncExplanationAction::Retry,
+    })
+}
+
 pub(crate) fn failure_reason(kind: &str) -> Label {
     let known = match kind {
         "timeout" => "timedOut",
@@ -126,6 +144,7 @@ fn failure<'a>(
         .map(|(kind, _)| kind.to_string())?;
     Some(SyncFailure {
         reason: failure_reason(&kind),
+        explanation: failure_explanation(&kind),
         kind,
         keys_failed: count,
         retry_at,

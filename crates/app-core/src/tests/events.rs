@@ -74,6 +74,8 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                     time: None,
                 }),
                 sign_in: true,
+                manual: false,
+                account: None,
                 otp: None,
                 outside: false,
                 styles: Some(true),
@@ -147,6 +149,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                             keys_failed: 1,
                             retry_at: Some(retry_at),
                             retry_time: Some(crate::label_time::LabelTime::of(retry_at)),
+                            explanation: None,
                             detail: None,
                         },
                         retry: Some(RetryPlan {

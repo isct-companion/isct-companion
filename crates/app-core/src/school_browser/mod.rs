@@ -111,6 +111,13 @@ pub struct SchoolWebPage {
     /// The page in front is a sign-in page Core could sign in with the saved
     /// credentials and is not signing in now: the manual way out (Reload).
     pub sign_in: bool,
+    /// The person signs in by hand on the sign-in page in front (they chose
+    /// "I'll sign in myself", or brought it about): Core stays out of the
+    /// way, which `web.signIn.manualNote` says.
+    pub manual: bool,
+    /// The school account the site signs in with, where "Open Settings"
+    /// leads; `None` for a public site.
+    pub account: Option<crate::school_auth::SchoolAuthProfile>,
     /// The page in front is outside the school sites and their sign-in
     /// (`outside_school`): the view has none of the person's other accounts,
     /// so a shell offers Open in browser plainly.

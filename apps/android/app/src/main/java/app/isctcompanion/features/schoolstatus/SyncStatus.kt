@@ -74,6 +74,17 @@ import app.isctcompanion.core.SyncAttentionProblem
 import app.isctcompanion.core.SyncWork
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import app.isctcompanion.core.SignInRecovery
+import app.isctcompanion.core.SchoolSite
+import app.isctcompanion.core.SyncExplanation
+import app.isctcompanion.core.SyncExplanationAction
+import app.isctcompanion.core.SignInPresentation
+import app.isctcompanion.core.retrySchool
+import app.isctcompanion.design.rememberLabelNow
 
 /* Words for Core's sync snapshot (`plan`). Core decides what runs, what
  * waits, what failed and when it retries; these only name it, with the iOS
@@ -177,8 +188,18 @@ sealed interface SyncIndicator {
     data object Held : SyncIndicator
 }
 
-/** The one thing that needs the person, for 今日's banner. */
-data class SyncProblem(val text: String, val retry: RetryPlan?, val signIn: SchoolAuthProfile?)
+/** The one thing that needs the person, for 今日's banner. [presentation]
+ * and [explanation] are what it opens when tapped: the account's own
+ * explanation and its buttons, or a failure's (Core's `SyncExplanation`). */
+data class SyncProblem(
+    val text: String,
+    val retry: RetryPlan?,
+    val signIn: SchoolAuthProfile?,
+    val presentation: SignInPresentation? = null,
+    val explanation: SyncExplanation? = null,
+) {
+    val explains: Boolean get() = presentation?.reasonKey != null || explanation != null
+}
 
 val SyncSnapshot.showsLoading: Boolean
     get() = attention.primary is SyncWork.Active || attention.primary is SyncWork.Resetting
@@ -200,11 +221,13 @@ val SyncSnapshot.indicator: SyncIndicator?
 val SyncSnapshot.problem: SyncProblem?
     get() = when (val problem = attention.problem) {
         is SyncAttentionProblem.Account -> SyncProblem(
-            problem.presentation?.let { AppModel.signInText(it, problem.retryAt) } ?: t("syncStatus.held.person"),
-            null, problem.profile,
+            problem.presentation?.let { AppModel.stateText(it) } ?: t("syncStatus.held.person"),
+            null, problem.profile, presentation = problem.presentation,
         )
-        is SyncAttentionProblem.RunFailed -> SyncProblem(failureText(problem.failure, dataset(problem.dataset)), problem.retry, null)
-        is SyncAttentionProblem.SourceFailed -> SyncProblem(failureText(problem.failure, sourceName(problem.source)), problem.retry, null)
+        is SyncAttentionProblem.RunFailed ->
+            SyncProblem(failureText(problem.failure, dataset(problem.dataset)), problem.retry, null, explanation = problem.failure.explanation)
+        is SyncAttentionProblem.SourceFailed ->
+            SyncProblem(failureText(problem.failure, sourceName(problem.source)), problem.retry, null, explanation = problem.failure.explanation)
         null -> null
     }
 
@@ -393,23 +416,65 @@ private fun Small(text: String, color: androidx.compose.ui.graphics.Color = Them
 fun SyncProblemBanner(problem: SyncProblem) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Theme.space5),
+    // Tapped open: the full explanation of the reason, with its button.
+    var expanded by remember { mutableStateOf(false) }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Theme.radiusSurface))
             .background(Theme.colors.dangerSoft)
+            .clickable(enabled = problem.explains, onClickLabel = t("syncStatus.showExplanation")) { expanded = !expanded }
             .padding(start = Theme.space7, end = Theme.space2, top = Theme.space2, bottom = Theme.space2),
     ) {
-        Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger)
-        Text(problem.text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.weight(1f).padding(vertical = Theme.space5))
-        val profile = problem.signIn
-        val retry = problem.retry
-        if (profile != null) {
-            TextButton(onClick = { navigator.openSettings(profile) }) { Text(t("syncStatus.signIn"), fontWeight = FontWeight.SemiBold) }
-        } else if (retry != null) {
-            TextButton(onClick = { model.retrySync(retry) }) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space5)) {
+            Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger)
+            Text(problem.text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.weight(1f).padding(vertical = Theme.space5))
+            val profile = problem.signIn
+            val retry = problem.retry
+            if (profile != null) {
+                TextButton(onClick = { navigator.openSettings(profile) }) { Text(t("syncStatus.signIn"), fontWeight = FontWeight.SemiBold) }
+            } else if (retry != null) {
+                TextButton(onClick = { model.retrySync(retry) }) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold) }
+            }
+        }
+        if (expanded) SyncExplanationPanel(problem)
+    }
+}
+
+/** The reason's explanation (Core's words) and the button it names. */
+@Composable
+private fun SyncExplanationPanel(problem: SyncProblem) {
+    val model = LocalModel.current
+    val navigator = LocalNavigator.current
+    val scope = rememberCoroutineScope()
+    val presentation = problem.presentation
+    val profile = problem.signIn
+    Column(Modifier.padding(end = Theme.space5, bottom = Theme.space5), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+        if (presentation != null && profile != null) {
+            val now = rememberLabelNow(presentation.time)
+            AppModel.reasonText(presentation, now)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+                if (SignInRecovery.OPEN_SCHOOL_PAGE in presentation.recovery || SignInRecovery.SET_UP_OTP_ON_PORTAL in presentation.recovery) {
+                    OutlinedButton(onClick = {
+                        model.web.showTab(if (profile == SchoolAuthProfile.SCIENCE) SchoolSite.SCIENCE_PORTAL else SchoolSite.TOKYO_PORTAL)
+                        navigator.openTab("tab/web")
+                    }) { Text(t("settings.schoolAccounts.showPage")) }
+                }
+                if (SignInRecovery.RETRY in presentation.recovery) {
+                    val wait = AppModel.retryWaitText(presentation, now)
+                    OutlinedButton(onClick = { scope.launch { runCatching { model.retrySchool(profile) } } }, enabled = wait == null) {
+                        Text(wait ?: t("common.retry"))
+                    }
+                }
+            }
+        } else problem.explanation?.let { explanation ->
+            Text(t(explanation.key), style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
+            val retry = problem.retry
+            if (explanation.action == SyncExplanationAction.RETRY && retry != null) {
+                OutlinedButton(onClick = { model.retrySync(retry) }) { Text(t("common.retry")) }
+            }
         }
     }
 }

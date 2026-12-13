@@ -1548,6 +1548,7 @@
   "syncStatus.waitingForAConnection": "等待网络连接",
   "syncStatus.waitingForTheDataIt": "等其他数据读取完成",
   "syncStatus.waitingForWifi": "等待连接 Wi-Fi",
+  "syncStatus.showExplanation": "点按查看完整说明",
   "timetable.academicYear": "{{year}} 学年",
   "timetable.backToThisWeek": "回到本周",
   "timetable.backToToday": "回到今天",

@@ -29,6 +29,7 @@ fn timeout() -> SyncFailure {
         retry_time: Some(crate::label_time::LabelTime::of(
             now() + Duration::minutes(5),
         )),
+        explanation: None,
         detail: None,
     }
 }
@@ -327,6 +328,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
             keys_failed: 1,
             retry_at: Some(retry_at),
             retry_time: Some(crate::label_time::LabelTime::of(retry_at)),
+            explanation: crate::plan::snapshot::failure_explanation("timeout"),
             detail: None,
         },
     };
@@ -369,4 +371,41 @@ fn the_snapshot_decides_each_dataset_and_source() {
     assert_eq!(source("kyomu").checked_at, Some(checked));
     assert_eq!(source("lms").state, DataState::NotConnected);
     assert_eq!(source("lms").checked_at, None);
+}
+
+// Tapping a failure's banner opens an explanation only where the person can
+// do something about it (sign-in-copy-final.md §2): the network gone, or the
+// school not answering, each naming Retry. A school error, a changed site or
+// storage has nothing to add to what the banner says.
+#[test]
+fn a_failure_explains_itself_only_when_the_person_can_act() {
+    use crate::plan::{snapshot::failure_explanation, SyncExplanationAction};
+    let explained = |kind: &str| failure_explanation(kind).map(|it| (it.key, it.action));
+    assert_eq!(
+        explained("offline"),
+        Some((
+            "schoolSession.problem.network".into(),
+            SyncExplanationAction::Retry
+        ))
+    );
+    for kind in ["timeout", "connect", "stalled", "host-paused"] {
+        assert_eq!(
+            explained(kind),
+            Some((
+                "schoolSession.problem.unanswered".into(),
+                SyncExplanationAction::Retry
+            )),
+            "{kind}"
+        );
+    }
+    for kind in [
+        "http-503",
+        "site-changed",
+        "parse",
+        "storage",
+        "sign-in",
+        "cancelled",
+    ] {
+        assert_eq!(explained(kind), None, "{kind}");
+    }
 }

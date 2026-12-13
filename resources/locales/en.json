@@ -1548,6 +1548,7 @@
   "syncStatus.waitingForAConnection": "Waiting for a connection",
   "syncStatus.waitingForTheDataIt": "Waiting for other data to load",
   "syncStatus.waitingForWifi": "Waiting for Wi-Fi",
+  "syncStatus.showExplanation": "Tap for the full explanation",
   "timetable.academicYear": "AY {{year}}",
   "timetable.backToThisWeek": "Back to this week",
   "timetable.backToToday": "Back to today",

@@ -387,6 +387,7 @@ struct WebPageScreen: View {
 private struct PageBars: View {
     let site: SchoolSite
     @Environment(WebRouter.self) private var web
+    @Environment(Navigator.self) private var navigator
 
     /// What the notice says when a page did not load.
     private static func failureText(_ reason: LoadFailure) -> String {
@@ -423,6 +424,15 @@ private struct PageBars: View {
             }
             if let access = web.pages[site]?.access {
                 signIn(access)
+                Divider()
+            }
+            if web.pages[site]?.manual == true {
+                Text(t("web.signIn.manualNote"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.vertical, Theme.space4)
                 Divider()
             }
             if web.pages[site]?.signIn == true {
@@ -485,15 +495,26 @@ private struct PageBars: View {
             .padding(.horizontal)
             .padding(.vertical, Theme.space4)
         case let .problem(problem, notice, noticeTime, time):
-            LabelClock(time: time) { now in
-                Label(notice.map { TimedText.text($0, noticeTime, time, now: now) } ?? t(Self.problemText(problem)),
-                      systemImage: "person.crop.circle.badge.exclamationmark")
-            }
+            HStack {
+                LabelClock(time: time) { now in
+                    Label(notice.map { TimedText.text($0, noticeTime, time, now: now) } ?? t(Self.problemText(problem)),
+                          systemImage: "person.crop.circle.badge.exclamationmark")
+                }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.vertical, Theme.space4)
+                // The button the words name.
+                if problem == .rejected, let account = web.pages[site]?.account {
+                    Button(t("web.signIn.openSettings")) {
+                        navigator.tab = .settings
+                        navigator.push(SettingsRoute.account(account))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, Theme.space4)
         }
     }
 

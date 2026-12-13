@@ -1398,6 +1398,7 @@ fn snapshot_wire_names_match_the_shell_contract() {
                 keys_failed: 1,
                 retry_at: None,
                 retry_time: None,
+                explanation: None,
                 detail: None,
             }),
         }],

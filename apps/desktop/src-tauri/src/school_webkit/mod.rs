@@ -1012,9 +1012,7 @@ impl SchoolNavigationDelegate {
         };
         let text = self.ivars().host.sign_in_text();
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(
-            &text.title.replace("{{host}}", &host.to_string()),
-        ));
+        alert.setMessageText(&NSString::from_str(&text.title_for(&host.to_string())));
         if retry {
             alert.setInformativeText(&NSString::from_str(text.retry));
         }

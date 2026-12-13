@@ -1548,6 +1548,7 @@
   "syncStatus.waitingForAConnection": "ネットワーク接続を待っています",
   "syncStatus.waitingForTheDataIt": "他のデータの読み込みを待っています",
   "syncStatus.waitingForWifi": "Wi-Fi接続を待っています",
+  "syncStatus.showExplanation": "タップすると詳しい説明を表示",
   "timetable.academicYear": "{{year}}年度",
   "timetable.backToThisWeek": "今週に戻る",
   "timetable.backToToday": "今日に戻る",

@@ -94,6 +94,7 @@ import app.isctcompanion.core.SchoolWebProblem
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Theme
 import java.util.UUID
+import app.isctcompanion.core.schoolSiteName
 
 /** Holds the front page only while this screen owns its site. */
 @Composable
@@ -237,6 +238,7 @@ private fun HistoryBack(site: SchoolSite, onExhausted: (() -> Unit)?) {
 @Composable
 private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = Modifier) {
     val web = LocalModel.current.web
+    val navigator = LocalNavigator.current
     val context = LocalContext.current
     val page = web.pages[site]
     Column(modifier) {
@@ -258,11 +260,22 @@ private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = M
             ) {
                 TextButton(onClick = { web.cancelSignIn(site) }) { Text(t("web.signIn.cancel")) }
             }
-            is SchoolWebAccess.Problem -> NoticeBanner(
-                access.notice?.let { timedText(it, access.noticeTime, access.time, now = rememberLabelNow(access.time)) } ?: t(problemText(access.problem)),
-                Theme.colors.warnSoft,
-            )
+            is SchoolWebAccess.Problem -> {
+                val account = page?.account
+                NoticeBanner(
+                    access.notice?.let { timedText(it, access.noticeTime, access.time, now = rememberLabelNow(access.time)) } ?: t(problemText(access.problem)),
+                    Theme.colors.warnSoft,
+                ) {
+                    // The button the words name.
+                    if (access.problem == SchoolWebProblem.REJECTED && account != null) {
+                        TextButton(onClick = { navigator.openSettings(account) }) { Text(t("web.signIn.openSettings")) }
+                    }
+                }
+            }
             null -> Unit
+        }
+        if (page?.manual == true) {
+            NoticeBanner(t("web.signIn.manualNote"), Theme.colors.accentSoft)
         }
         if (page?.signIn == true) {
             NoticeBanner(t("web.signIn.asks"), Theme.colors.accentSoft) {
@@ -357,7 +370,7 @@ private fun SignInDialog(host: SchoolBrowserHost) {
         DisposableEffect(Unit) { onDispose { request.answer(null, null) } }
         AlertDialog(
             onDismissRequest = { request.answer(null, null) },
-            title = { Text(t("schoolWeb.signIn.title", "host" to request.host)) },
+            title = { Text(t("schoolWeb.signIn.title", "site" to (schoolSiteName("https://${request.host}/")?.let { t(it) } ?: request.host))) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
                     if (request.retry) Text(t("schoolWeb.signIn.retry"), color = Theme.colors.danger)

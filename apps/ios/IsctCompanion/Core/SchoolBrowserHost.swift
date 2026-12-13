@@ -736,7 +736,7 @@ private final class SchoolPage: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             return completionHandler(.performDefaultHandling, nil)
         }
         let alert = UIAlertController(
-            title: t("schoolWeb.signIn.title", ["host": space.host]),
+            title: t("schoolWeb.signIn.title", ["site": schoolSiteName(url: "https://\(space.host)/").map { t($0) } ?? space.host]),
             message: challenge.previousFailureCount > 0 ? t("schoolWeb.signIn.retry") : nil,
             preferredStyle: .alert)
         alert.addTextField {
