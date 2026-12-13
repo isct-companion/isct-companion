@@ -361,6 +361,7 @@ pub(crate) fn pair_blocks(blocks: &mut Vec<Occurrence>) -> Result<(), ScheduleEr
                     lab.subtitle.as_deref().unwrap_or_default(),
                 )),
                 room: join(&exercise.room, &lab.room),
+                short_room: join(&exercise.short_room, &lab.short_room),
                 start_time: exercise.start_time.clone().min(lab.start_time.clone()),
                 end_time: exercise.end_time.clone().max(lab.end_time.clone()),
                 alternation: Some(Alternation {

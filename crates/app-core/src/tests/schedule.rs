@@ -415,7 +415,7 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     assert_eq!(rows[0].room, "W9-101");
 
     data["exams"][0]["periods"] = json!([1, 2]);
-    data["events"] = json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[1],"room":"Online","startTime":"08:50","endTime":"10:30"}]);
+    data["events"] = json!([{"id":"event","termId":"2026-1Q","title":"Interview","days":[1],"room":"渋谷/原宿・2F","startTime":"08:50","endTime":"10:30"}]);
     let rows = resolve_day_agenda(
         &data,
         &SchoolReads::fixture(&data),
@@ -425,6 +425,9 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
     )
     .unwrap();
     assert_eq!(rows.len(), 2);
+    // A person's own words are no list of rooms.
+    let interview = rows.iter().find(|row| row.id == "event").unwrap();
+    assert_eq!(interview.short_room, "渋谷/原宿・2F");
     assert_eq!(
         rows.iter()
             .find(|row| row.kind == OccurrenceKind::Exam)
@@ -467,7 +470,7 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
 
     data["exams"] = json!([]);
     data["courses"][0]["meetings"][0]["days"] = json!([1]);
-    data["scheduleOverrides"] = json!([{"id":"override","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,6],"room":"Moved","hidden":false}]);
+    data["scheduleOverrides"] = json!([{"id":"override","targetKey":"course-weekly-0-2026-04-13","targetKind":"course","date":"2026-04-14","periods":[5,6],"room":"Moved, W9-321","hidden":false}]);
     assert!(resolve_day_agenda(
         &data,
         &SchoolReads::fixture(&data),
@@ -485,7 +488,8 @@ fn exams_and_single_occurrence_overrides_preserve_identity_and_conflicts() {
         Default::default(),
     )
     .unwrap();
-    assert_eq!(moved[0].room, "Moved");
+    assert_eq!(moved[0].room, "Moved, W9-321");
+    assert_eq!(moved[0].short_room, "Moved");
     assert_eq!(moved[0].start_time, "13:30");
     assert_eq!(moved[0].overridden, Some(true));
 }
@@ -2269,6 +2273,8 @@ fn weekly_events_clash_with_classes_and_carry_into_an_empty_quarter() {
     let week = planning_week(&data, "2026-1Q").unwrap();
     assert_eq!(week.conflict_count, 1);
     let course = data["courses"][0]["id"].as_str().unwrap();
+    let class = week.days[0].blocks.iter().find(|b| b.id == course).unwrap();
+    assert_eq!(class.short_room, "M-156");
     assert_eq!(
         week.conflicts
             .iter()
