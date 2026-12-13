@@ -495,7 +495,7 @@ describe("School accounts", () => {
         ),
       );
       await click(
-        await wait(() => buttonIn(science, "Open Science Tokyo Portal")),
+        await wait(() => buttonIn(science, "Open school site")),
       );
       expect(sessionStorage.getItem("isct-companion-active-school-site")).toBe(
         "science-portal",

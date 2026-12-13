@@ -277,7 +277,7 @@ impl State {
             let key = match cooldown {
                 crate::school_session::Cooldown::RateLimited { .. } => "web.signIn.rateLimited",
                 crate::school_session::Cooldown::TooManyAttempts { .. } => {
-                    "web.signIn.tooManyAttempts"
+                    "web.signIn.failurePause"
                 }
             };
             (key.to_owned(), cooldown.until())

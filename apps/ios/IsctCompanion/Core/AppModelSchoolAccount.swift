@@ -2,7 +2,7 @@ import Foundation
 import IsctCore
 
 extension AppModel {
-    /// "Save and connect": Core signs in with the entered details and keeps
+    /// "Connect": Core signs in with the entered details and keeps
     /// them only when the school accepted them (`.connected`); any other
     /// outcome saved nothing.
     func connect(_ profile: SchoolAuthProfile, _ credentials: SchoolCredentials) async throws -> SchoolConnectOutcome? {

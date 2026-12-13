@@ -100,7 +100,7 @@ impl SchoolSignInProblemKind {
             Self::Anomaly => "schoolSession.problem.anomaly",
             Self::CredentialStore => "schoolSession.problem.credentialStore",
             Self::RateLimited => "schoolSession.problem.rateLimited",
-            Self::TooManyAttempts => "schoolSession.problem.tooManyAttempts",
+            Self::TooManyAttempts => "schoolSession.problem.failurePause",
         }
     }
 
@@ -153,7 +153,7 @@ impl SignInPresentation {
                 return Self::new("schoolSession.state.rateLimited", reason, []);
             }
             (Unavailable, Some(SchoolSignInProblemKind::TooManyAttempts)) => {
-                return Self::new("schoolSession.state.tooManyAttempts", reason, []);
+                return Self::new("schoolSession.state.failurePause", reason, []);
             }
             _ => {}
         }
