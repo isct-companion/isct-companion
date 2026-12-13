@@ -706,21 +706,27 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     // Intents
 
     // Every status change offers Undo, which commits the opposite change.
-    suspend fun setHidden(item: DeadlineItem, hidden: Boolean) {
-        if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
-            undo = UndoAction(
-                t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
-                WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
-            )
+    // The model runs it, not the row that asked: a pin or hide moves the row
+    // out of its list, which would cancel the row's scope before Undo is set.
+    fun setHidden(item: DeadlineItem, hidden: Boolean) {
+        scope.launch {
+            if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
+                undo = UndoAction(
+                    t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
+                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
+                )
+            }
         }
     }
 
-    suspend fun setPinned(item: DeadlineItem, pinned: Boolean) {
-        if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
-            undo = UndoAction(
-                t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
-                WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
-            )
+    fun setPinned(item: DeadlineItem, pinned: Boolean) {
+        scope.launch {
+            if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
+                undo = UndoAction(
+                    t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
+                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
+                )
+            }
         }
     }
 
