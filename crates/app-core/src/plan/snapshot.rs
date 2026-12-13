@@ -129,6 +129,7 @@ fn failure<'a>(
         kind,
         keys_failed: count,
         retry_at,
+        retry_time: retry_at.map(crate::label_time::LabelTime::of),
         detail: None,
     })
 }

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { DownloadNotice, WebNotice } from "../../components/DownloadNotice";
 import { Tooltip, UiButton } from "../../components/ui";
 import i18n, { t, type MessageKey } from "../../i18n";
-import { noteText } from "../../lib/sync-text";
+import { timedText, useLabelClock } from "../../lib/time-label";
 import { desktopBridge } from "../../platform/native";
 import type { SchoolSite } from "../../generated/persistence";
 import {
@@ -93,6 +93,8 @@ export function SchoolWebNotices({
   }, [site]);
   const failure = page?.notice;
   const access = page?.access;
+  // The notice counts down to Core's time.
+  useLabelClock(access?.time);
   return (
     <>
       {page?.otp && (
@@ -107,7 +109,12 @@ export function SchoolWebNotices({
         <WebNotice aria-busy="true">
           <span>
             {(access.notice &&
-              noteText(access.notice, access.until, i18n.language)) ||
+              timedText(
+                access.notice,
+                access.noticeTime ?? "none",
+                access.time,
+                i18n.language,
+              )) ||
               t("web.signIn.signingIn")}
           </span>
           <UiButton
@@ -124,7 +131,12 @@ export function SchoolWebNotices({
         <WebNotice>
           <span>
             {(access.notice &&
-              noteText(access.notice, access.until, i18n.language)) ||
+              timedText(
+                access.notice,
+                access.noticeTime ?? "none",
+                access.time,
+                i18n.language,
+              )) ||
               t(problemText[access.problem])}
           </span>
           {access.problem === "rejected" && openAccounts && (

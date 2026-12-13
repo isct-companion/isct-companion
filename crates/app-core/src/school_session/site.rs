@@ -712,9 +712,9 @@ impl Inner {
             .map_or(RETRY_NOT_BEFORE, |until| {
                 until.saturating_duration_since(Instant::now())
             });
-        AccountWait::Paused {
-            until: crate::clock::now() + chrono::Duration::from_std(left).unwrap_or_default(),
-        }
+        AccountWait::paused(
+            crate::clock::now() + chrono::Duration::from_std(left).unwrap_or_default(),
+        )
     }
 
     /// One SSO of `profile`'s account from a new jar holding `snapshot`

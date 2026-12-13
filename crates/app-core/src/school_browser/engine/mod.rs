@@ -280,24 +280,36 @@ impl State {
                     "web.signIn.failurePause"
                 }
             };
-            (key.to_owned(), cooldown.until())
+            (
+                key.to_owned(),
+                crate::label_time::LabelTime::of(cooldown.until()),
+            )
         });
         page.access = match &view.op {
             _ if view.write_storing => Some(SchoolWebAccess::Problem {
                 problem: SchoolWebProblem::Storage,
                 notice: None,
-                until: None,
+                notice_time: crate::label_time::TimeForm::None,
+                time: None,
             }),
             _ if view.wants_cover() => Some(SchoolWebAccess::SigningIn {
                 notice: notes
                     .next_code
                     .map(|_| crate::school_session::OTP_WAITING_WEB.to_owned()),
-                until: notes.next_code,
+                notice_time: match notes.next_code {
+                    Some(_) => crate::label_time::TimeForm::Seconds,
+                    None => crate::label_time::TimeForm::None,
+                },
+                time: notes.next_code.map(crate::label_time::LabelTime::of),
             }),
             _ => view.problem.map(|problem| SchoolWebAccess::Problem {
                 problem,
                 notice: stopped.as_ref().map(|(key, _)| key.clone()),
-                until: stopped.as_ref().map(|(_, until)| *until),
+                notice_time: match stopped {
+                    Some(_) => crate::label_time::TimeForm::Moment,
+                    None => crate::label_time::TimeForm::None,
+                },
+                time: stopped.as_ref().map(|(_, time)| *time),
             }),
         };
         match view.popups.last() {

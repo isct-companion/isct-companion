@@ -64,7 +64,7 @@ enum SyncText {
     static func account(_ wait: AccountWait) -> String {
         switch wait {
         case .person: return t("syncStatus.held.person")
-        case let .paused(until): return t("schoolSession.state.unavailableRetry", ["time": Format.due(until)])
+        case let .paused(_, time): return TimedText.text("schoolSession.state.unavailableRetry", .moment, time)
         }
     }
 
@@ -72,9 +72,10 @@ enum SyncText {
         t("syncStatus.retryAtTime", ["time": Format.due(raw)])
     }
 
-    /// "Could not update Deadlines · Retry at Today 14:05".
+    /// "Could not update Deadlines · reason · retrying in 4 min".
     static func failure(_ failure: SyncFailure, name: String) -> String {
-        [t("syncStatus.couldNotUpdateSource", ["source": name]), label(failure.reason), failure.retryAt.map(retry(at:))]
+        let retry = failure.retryTime.map { TimedText.text("syncStatus.failure.retriesAt", .moment, $0) }
+        return [t("syncStatus.couldNotUpdateSource", ["source": name]), label(failure.reason), retry]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -113,21 +114,37 @@ enum SyncText {
 /// decides the state, why an account is stuck and when it tries again; these
 /// only name it. Core's `message` is a diagnostic and never shown.
 enum SchoolSessionText {
-    static func line(_ presentation: SignInPresentation, retryAt: String? = nil) -> String {
-        let args = Format.date(retryAt).map { ["time": Format.time($0)] } ?? [:]
-        return [t(presentation.stateKey, args), presentation.reasonKey.map { t($0) }]
+    static func line(_ presentation: SignInPresentation, now: Date = AppClock.now) -> String {
+        [state(presentation, now: now), reason(presentation, now: now)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-    static func line(_ session: SchoolProfileSession) -> String {
-        line(session.presentation, retryAt: session.retryAt)
+    static func line(_ session: SchoolProfileSession, now: Date = AppClock.now) -> String {
+        line(session.presentation, now: now)
+    }
+
+    static func state(_ presentation: SignInPresentation, now: Date = AppClock.now) -> String {
+        TimedText.text(presentation.stateKey, presentation.stateTime, presentation.time, now: now)
+    }
+
+    static func reason(_ presentation: SignInPresentation, now: Date = AppClock.now) -> String? {
+        presentation.reasonKey.map {
+            TimedText.text($0, presentation.reasonTime, presentation.time, now: now)
+        }
+    }
+
+    /// Retry while a cooldown runs: greyed out, saying when it works.
+    static func retryWait(_ presentation: SignInPresentation, now: Date = AppClock.now) -> String? {
+        presentation.retryWaits
+            ? TimedText.text("schoolSession.retryWhen", .moment, presentation.time, now: now)
+            : nil
     }
 
     /// The paused site of an account (LMS for Science Tokyo, 教務Web for Tokyo
     /// Tech), until when, and the school's own notice.
     static func maintenance(_ maintenance: SchoolMaintenance, profile: SchoolAuthProfile) -> String {
         let source = SyncText.source(profile == .science ? "lms" : "kyomu")
-        let until = t("schoolSession.maintenance.until", ["site": source, "time": Format.due(maintenance.until)])
+        let until = TimedText.text("schoolSession.maintenance.until", .moment, maintenance.time, ["site": source])
         return ([until] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
     }
 }
@@ -175,7 +192,7 @@ extension SyncSnapshot {
     var problem: SyncProblem? {
         switch attention.problem {
         case let .account(profile, presentation, retryAt):
-            let text = presentation.map { SchoolSessionText.line($0, retryAt: retryAt) } ?? SyncText.account(.person)
+            let text = presentation.map { SchoolSessionText.line($0) } ?? SyncText.account(.person)
             return SyncProblem(text: text, retry: nil, signIn: profile)
         case let .runFailed(dataset, failure, retry):
             return SyncProblem(text: SyncText.failure(failure, name: SyncText.dataset(dataset)), retry: retry, signIn: nil)

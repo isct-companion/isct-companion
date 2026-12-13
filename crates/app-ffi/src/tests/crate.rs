@@ -536,8 +536,16 @@ fn school_session_event_decodes_to_the_same_snapshot_type_as_a_query() {
         state: core::SchoolSessionState::Unavailable,
         presentation: core::SignInPresentation {
             state_key: "schoolSession.state.unavailableRetry".into(),
+            state_time: app_core::label_time::TimeForm::Moment,
             reason_key: Some("schoolSession.problem.network".into()),
+            reason_time: app_core::label_time::TimeForm::None,
             recovery: vec![core::SignInRecovery::Retry],
+            time: Some(app_core::label_time::LabelTime::of(
+                chrono::DateTime::parse_from_rfc3339("2026-11-20T04:30:00Z")
+                    .unwrap()
+                    .to_utc(),
+            )),
+            retry_waits: false,
         },
         problem: Some(core::SchoolSignInProblem {
             kind: core::SchoolSignInProblemKind::Network,
@@ -554,8 +562,12 @@ fn school_session_event_decodes_to_the_same_snapshot_type_as_a_query() {
         state: core::SchoolSessionState::NotConfigured,
         presentation: core::SignInPresentation {
             state_key: "common.notConnected".into(),
+            state_time: app_core::label_time::TimeForm::None,
             reason_key: None,
+            reason_time: app_core::label_time::TimeForm::None,
             recovery: Vec::new(),
+            time: None,
+            retry_waits: false,
         },
         problem: None,
         retry_at: None,
@@ -638,6 +650,7 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
                 },
                 keys_failed: 1,
                 retry_at: Some(retry),
+                retry_time: Some(app_core::label_time::LabelTime::of(retry)),
                 detail: Some("grades: parse".into()),
             }),
         }],

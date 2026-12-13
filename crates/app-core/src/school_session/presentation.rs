@@ -1,3 +1,5 @@
+use crate::label_time::{LabelTime, TimeForm};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// What shells show while a sign-in waits for the next one-time password
@@ -81,8 +83,18 @@ pub enum SignInRecovery {
 #[serde(rename_all = "camelCase")]
 pub struct SignInPresentation {
     pub state_key: String,
+    /// How `state_key` takes `time`.
+    pub state_time: TimeForm,
     pub reason_key: Option<String>,
+    /// How `reason_key` takes `time`.
+    pub reason_time: TimeForm,
     pub recovery: Vec<SignInRecovery>,
+    /// The moment the keys name: when Core tries again, a cooldown ends or
+    /// the next one-time code comes.
+    pub time: Option<LabelTime>,
+    /// `Retry` is in `recovery` but waits until `time`: shown greyed out with
+    /// `schoolSession.retryWhen` (a cooldown no action lifts).
+    pub retry_waits: bool,
 }
 
 impl SchoolSignInProblemKind {
@@ -114,27 +126,33 @@ impl SchoolSignInProblemKind {
 }
 
 impl SignInPresentation {
-    pub(super) fn new(
+    pub(crate) fn new(
         state_key: &str,
         reason: Option<SchoolSignInProblemKind>,
         recovery: impl IntoIterator<Item = SignInRecovery>,
     ) -> Self {
         Self {
             state_key: state_key.into(),
+            state_time: TimeForm::None,
             reason_key: reason.map(|kind| kind.reason_key().into()),
+            reason_time: TimeForm::None,
             recovery: recovery.into_iter().collect(),
+            time: None,
+            retry_waits: false,
         }
     }
 
-    /// `otp_waiting`: a sign-in waits for the next one-time password window
-    /// after a 401, which the reason says.
+    /// `retry_at`: when Core tries again, a cooldown ends, or (with
+    /// `otp_waiting`, a sign-in waiting after a 401) the next code comes.
     pub(crate) fn for_profile(
         state: SchoolSessionState,
         reason: Option<SchoolSignInProblemKind>,
-        has_retry_at: bool,
+        retry_at: Option<DateTime<Utc>>,
         sign_out_pending: bool,
         otp_waiting: bool,
     ) -> Self {
+        let has_retry_at = retry_at.is_some();
+        let time = retry_at.map(LabelTime::of);
         use SchoolSessionState::*;
         use SignInRecovery::*;
         if sign_out_pending {
@@ -142,20 +160,30 @@ impl SignInPresentation {
         }
         if state == SigningIn && otp_waiting {
             return Self {
-                state_key: "schoolSession.state.otpWaiting".into(),
                 reason_key: Some(OTP_WAITING.into()),
-                recovery: Vec::new(),
+                reason_time: TimeForm::Seconds,
+                time,
+                ..Self::new("common.signingIn", None, [])
             };
         }
-        // A cooldown no action lifts offers no Retry; its end is `retry_at`.
-        match (state, reason) {
+        // A cooldown no action lifts shows Retry greyed out until it ends.
+        let cooled = match (state, reason) {
             (Unavailable, Some(SchoolSignInProblemKind::RateLimited)) => {
-                return Self::new("schoolSession.state.rateLimited", reason, []);
+                Some("schoolSession.state.rateLimited")
             }
             (Unavailable, Some(SchoolSignInProblemKind::TooManyAttempts)) => {
-                return Self::new("schoolSession.state.failurePause", reason, []);
+                Some("schoolSession.state.failurePause")
             }
-            _ => {}
+            _ => None,
+        };
+        if let Some(key) = cooled.filter(|_| time.is_some()) {
+            return Self {
+                state_time: TimeForm::Moment,
+                reason_time: TimeForm::Moment,
+                time,
+                retry_waits: true,
+                ..Self::new(key, reason, [Retry])
+            };
         }
         let page = reason.and_then(SchoolSignInProblemKind::page_recovery);
         let (key, retry) = match state {
@@ -168,7 +196,16 @@ impl SignInPresentation {
             Unavailable if has_retry_at => ("schoolSession.state.unavailableRetry", Some(Retry)),
             Unavailable => ("schoolSession.state.unavailable", Some(Retry)),
         };
-        Self::new(key, reason, page.into_iter().chain(retry))
+        let timed = state == Unavailable && has_retry_at;
+        Self {
+            state_time: if timed {
+                TimeForm::Moment
+            } else {
+                TimeForm::None
+            },
+            time: time.filter(|_| timed),
+            ..Self::new(key, reason, page.into_iter().chain(retry))
+        }
     }
 }
 

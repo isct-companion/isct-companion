@@ -17,6 +17,7 @@ import type {
 import type { ProgressLine } from "../platform/sync";
 import { formatDay, formatJst } from "./civil-date";
 import { wallNow } from "../platform/use-clock";
+import { timedText } from "./time-label";
 import { lookup, relativeTimeAgo, t, type MessageKey } from "../i18n";
 
 /** One name per `sync_state::Dataset`. */
@@ -73,9 +74,14 @@ function accountWaitText(wait: AccountWait, locale: string) {
     case "person":
       return t("syncStatus.held.person");
     case "paused":
-      return t("schoolSession.state.unavailableRetry", {
-        time: clock(wait.until, locale),
-      });
+      return (
+        timedText(
+          "schoolSession.state.unavailableRetry",
+          "moment",
+          wait.time,
+          locale,
+        ) ?? t("syncStatus.held.person")
+      );
   }
 }
 
@@ -128,10 +134,13 @@ export function sourceFailureText(
         })
       : t("app.datasetFailed", { dataset: name }),
     labelText(failure.reason),
-    failure.retryAt
-      ? t("syncStatus.failure.retriesAt", {
-          time: clock(failure.retryAt, locale),
-        })
+    failure.retryTime
+      ? timedText(
+          "syncStatus.failure.retriesAt",
+          "moment",
+          failure.retryTime,
+          locale,
+        )
       : "",
   ]
     .filter(Boolean)
@@ -245,33 +254,38 @@ const MAINTENANCE_SOURCES: Record<SchoolAuthProfile, MessageKey> = {
   "tokyo-tech": "syncStatus.source.kyomu",
 };
 
-export function signInText(
-  presentation: SignInPresentation,
-  retryAt: string | null,
-  locale: string,
-) {
-  return lookup(
+export function signInText(presentation: SignInPresentation, locale: string) {
+  return timedText(
     presentation.stateKey,
-    retryAt ? { time: clock(retryAt, locale) } : undefined,
+    presentation.stateTime,
+    presentation.time,
+    locale,
   );
 }
 
-/** A note Core sends as a catalog key (the school web's cover panel), with
- * the moment it names as `{{time}}`. */
-export function noteText(
-  key: string,
-  until: string | null | undefined,
-  locale: string,
-) {
-  return lookup(key, until ? { time: clock(until, locale) } : undefined);
+export function signInReason(presentation: SignInPresentation, locale: string) {
+  return presentation.reasonKey
+    ? timedText(
+        presentation.reasonKey,
+        presentation.reasonTime,
+        presentation.time,
+        locale,
+      )
+    : undefined;
 }
 
-export function signInReason(presentation: SignInPresentation) {
-  return presentation.reasonKey ? lookup(presentation.reasonKey) : undefined;
+/** Retry while a cooldown runs: shown greyed out, saying when it works. */
+export function retryWaitText(
+  presentation: SignInPresentation,
+  locale: string,
+) {
+  return presentation.retryWaits
+    ? timedText("schoolSession.retryWhen", "moment", presentation.time, locale)
+    : undefined;
 }
 
 export function sessionText(session: SchoolProfileSession, locale: string) {
-  return signInText(session.presentation, session.retryAt, locale);
+  return signInText(session.presentation, locale);
 }
 
 /** The sentences under the label: the reason by kind, what the person can
@@ -283,17 +297,20 @@ export function sessionDetails(
 ): string[] {
   const lines: string[] = [];
   // A kind this build does not know yet shows Core's own diagnostic.
-  const reason = signInReason(session.presentation);
+  const reason = signInReason(session.presentation, locale);
   if (reason) lines.push(reason);
   if (session.refusalUnsaved) lines.push(t("schoolSession.refusalUnsaved"));
   if (session.presentation.recovery.includes("open-school-page"))
     lines.push(t("schoolSession.needsWeb.signInYourself"));
   if (session.maintenance)
     lines.push(
-      t("schoolSession.maintenance.until", {
-        site: t(MAINTENANCE_SOURCES[profile]),
-        time: clock(session.maintenance.until, locale),
-      }),
+      timedText(
+        "schoolSession.maintenance.until",
+        "moment",
+        session.maintenance.time,
+        locale,
+        { site: t(MAINTENANCE_SOURCES[profile]) },
+      ) ?? "",
       ...(session.maintenance.notice ? [session.maintenance.notice] : []),
     );
   return lines;

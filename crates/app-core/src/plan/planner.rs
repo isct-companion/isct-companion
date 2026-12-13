@@ -257,7 +257,7 @@ fn credential_hold(
             .filter(|waited| {
                 !matches!(
                     waited.held,
-                    Held::Account { wait: AccountWait::Paused { until }, .. } if until <= now
+                    Held::Account { wait: AccountWait::Paused { until, .. }, .. } if until <= now
                 )
             })
             .map(|waited| waited.held.clone())
@@ -289,9 +289,7 @@ fn account_hold(
     match account.sign_in {
         SignInAdmission::Allowed => None,
         SignInAdmission::Person => Some(wait(AccountWait::Person)),
-        SignInAdmission::Paused { until } if until > now => {
-            Some(wait(AccountWait::Paused { until }))
-        }
+        SignInAdmission::Paused { until } if until > now => Some(wait(AccountWait::paused(until))),
         SignInAdmission::Paused { .. } => None,
     }
 }
@@ -1106,7 +1104,7 @@ pub(crate) fn next_due(
             Some(Held::Backoff { until })
             | Some(Held::HostPaused { until, .. })
             | Some(Held::Account {
-                wait: AccountWait::Paused { until },
+                wait: AccountWait::Paused { until, .. },
                 ..
             }) => Some(*until),
             _ => None,

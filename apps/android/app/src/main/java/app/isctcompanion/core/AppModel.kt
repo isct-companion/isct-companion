@@ -5,6 +5,7 @@ import app.isctcompanion.shared.waitUntil
 import app.isctcompanion.BackgroundWake
 import app.isctcompanion.design.lookup
 import app.isctcompanion.design.t
+import app.isctcompanion.design.timedText
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -895,21 +896,28 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     companion object {
-        fun sessionText(session: SchoolProfileSession): String =
-            signInText(session.presentation, session.retryAt)
+        fun sessionText(session: SchoolProfileSession, now: Instant = Instant.now()): String =
+            signInText(session.presentation, now)
 
-        fun signInText(presentation: SignInPresentation, retryAt: String? = null): String {
-            val time = Format.date(retryAt)?.let { Format.time(it) }
-            val state = if (time != null) t(presentation.stateKey, "time" to time) else t(presentation.stateKey)
-            return listOfNotNull(state, presentation.reasonKey?.let { t(it) }).joinToString(" · ")
-        }
+        fun signInText(presentation: SignInPresentation, now: Instant = Instant.now()): String =
+            listOfNotNull(stateText(presentation, now), reasonText(presentation, now)).joinToString(" · ")
+
+        fun stateText(presentation: SignInPresentation, now: Instant = Instant.now()): String =
+            timedText(presentation.stateKey, presentation.stateTime, presentation.time, now = now)
+
+        fun reasonText(presentation: SignInPresentation, now: Instant = Instant.now()): String? =
+            presentation.reasonKey?.let { timedText(it, presentation.reasonTime, presentation.time, now = now) }
+
+        /** Retry while a cooldown runs: greyed out, saying when it works. */
+        fun retryWaitText(presentation: SignInPresentation, now: Instant = Instant.now()): String? =
+            if (presentation.retryWaits) timedText("schoolSession.retryWhen", TimeForm.MOMENT, presentation.time, now = now) else null
 
         /** An account's site paused for maintenance (LMS for Science Tokyo,
          * 教務Web for Tokyo Tech), until when, with the school's notice. */
         fun maintenanceText(profile: SchoolAuthProfile, maintenance: SchoolMaintenance): String {
             val source = t(if (profile == SchoolAuthProfile.SCIENCE) "syncStatus.source.lms" else "syncStatus.source.kyomu")
             val line = if (Format.date(maintenance.until) != null) {
-                t("schoolSession.maintenance.until", "site" to source, "time" to Format.due(maintenance.until))
+                timedText("schoolSession.maintenance.until", TimeForm.MOMENT, maintenance.time, "site" to source)
             } else {
                 t("syncStatus.sourceIsUnderMaintenance", "source" to source)
             }

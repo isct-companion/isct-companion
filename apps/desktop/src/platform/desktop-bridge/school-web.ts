@@ -1,4 +1,8 @@
-import type { SchoolSite } from "../../generated/persistence";
+import type {
+  LabelTime,
+  SchoolSite,
+  TimeForm,
+} from "../../generated/persistence";
 import {
   quietly,
   subscribe,
@@ -55,12 +59,18 @@ export type SchoolWebProblem =
 type SchoolWebAccess =
   // `notice`: a locale key Core sends when there is more to say than
   // "signing in" (the sign-in waits for the next one-time password).
-  | { kind: "signing-in"; notice?: string | null; until?: string | null }
+  | {
+      kind: "signing-in";
+      notice?: string | null;
+      noticeTime?: TimeForm;
+      time?: LabelTime | null;
+    }
   | {
       kind: "problem";
       problem: SchoolWebProblem;
       notice?: string | null;
-      until?: string | null;
+      noticeTime?: TimeForm;
+      time?: LabelTime | null;
     };
 
 /** A load of the page in front that failed; Core clears it. */
@@ -166,11 +176,18 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     (access === null ||
       (typeof access === "object" &&
         (access.notice == null || typeof access.notice === "string") &&
-        (access.until == null || typeof access.until === "string") &&
+        (access.time == null || isLabelTime(access.time)) &&
         (access.kind === "signing-in" ||
           (access.kind === "problem" && typeof access.problem === "string"))))
   );
 };
+
+/** A Core `LabelTime` as the bridge received it. */
+const isLabelTime = (value: unknown): value is LabelTime =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as LabelTime).at === "string" &&
+  typeof (value as LabelTime).relativeFrom === "string";
 
 export interface SchoolWebBridge {
   resolveSchoolUrl(

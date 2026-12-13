@@ -19,6 +19,7 @@ fn main() {
         .chain(app_core::school_auth::declarations(&cfg))
         .chain(app_core::school_session::declarations(&cfg))
         .chain(app_core::plan::declarations(&cfg))
+        .chain(app_core::label_time::declarations(&cfg))
     {
         output.push_str("export ");
         output.push_str(&declaration);

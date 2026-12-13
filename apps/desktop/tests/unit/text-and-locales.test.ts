@@ -332,6 +332,9 @@ describe("Chinese translation catalogue", () => {
         .filter(
           (key) =>
             !(key in en) &&
+            // A key that names a moment comes as its `.in` and `.at` forms
+            // (Core's `TimeForm::Moment`), which the shells pick.
+            !(`${key}.in` in en && `${key}.at` in en) &&
             !isNotAKey(key) &&
             // `error.$code` and `error.\(code)` are built from Core's code.
             !(

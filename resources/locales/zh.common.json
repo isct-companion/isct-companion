@@ -119,5 +119,9 @@
   "common.welcomeIntro": "在一个地方查看课程、作业和考试。",
   "common.welcomeToIsctCompanion": "欢迎使用 IsctCompanion",
   "common.zoomIn": "放大",
-  "common.zoomOut": "缩小"
+  "common.zoomOut": "缩小",
+  "common.time.inSeconds": "{{count}} 秒后",
+  "common.time.inMinutes": "{{count}} 分钟后",
+  "common.time.today": "今天 {{clock}}",
+  "common.time.onDay": "{{day}} {{clock}}"
 }

@@ -922,15 +922,35 @@ export type SchoolSignInProblemKind =
   | "network"
   | "unanswered"
   | "anomaly"
-  | "credential-store";
+  | "credential-store"
+  | "rate-limited"
+  | "too-many-attempts";
 
 export type SignInRecovery =
   "retry" | "open-school-page" | "set-up-otp-on-portal" | "finish-sign-out";
 
 export type SignInPresentation = {
   stateKey: string;
+  /**
+   * How `state_key` takes `time`.
+   */
+  stateTime: TimeForm;
   reasonKey: string | null;
+  /**
+   * How `reason_key` takes `time`.
+   */
+  reasonTime: TimeForm;
   recovery: Array<SignInRecovery>;
+  /**
+   * The moment the keys name: when Core tries again, a cooldown ends or
+   * the next one-time code comes.
+   */
+  time: LabelTime | null;
+  /**
+   * `Retry` is in `recovery` but waits until `time`: shown greyed out with
+   * `schoolSession.retryWhen` (a cooldown no action lifts).
+   */
+  retryWaits: boolean;
 };
 
 export type SchoolSignInProblem = {
@@ -959,7 +979,14 @@ export type SchoolConnectOutcome =
   | { kind: "not-saved"; presentation: SignInPresentation }
   | { kind: "stopped"; presentation: SignInPresentation };
 
-export type SchoolMaintenance = { notice: string | null; until: string };
+export type SchoolMaintenance = {
+  notice: string | null;
+  until: string;
+  /**
+   * `until` as `schoolSession.maintenance.until` shows it.
+   */
+  time: LabelTime;
+};
 
 export type SchoolProfileSession = {
   signOutPending: boolean;
@@ -968,7 +995,10 @@ export type SchoolProfileSession = {
   problem: SchoolSignInProblem | null;
   refusalUnsaved: boolean;
   /**
-   * When Core tries again on its own (`unavailable` only).
+   * When Core tries again on its own (`unavailable`), when a cooldown ends
+   * (`unavailable` with a rate-limit or too-many-attempts reason), or when
+   * the next one-time password window begins (`signing-in` while it waits
+   * after a 401).
    */
   retryAt: string | null;
   /**
@@ -1046,7 +1076,7 @@ export type SyncHeld =
 export type RetryPlan = { scopes: Array<SyncScope> };
 
 export type AccountWait =
-  { kind: "person" } | { kind: "paused"; until: string };
+  { kind: "person" } | { kind: "paused"; until: string; time: LabelTime };
 
 export type SyncFailure = {
   /**
@@ -1056,6 +1086,10 @@ export type SyncFailure = {
   reason: SyncLabel;
   keysFailed: number;
   retryAt: string | null;
+  /**
+   * `retry_at` as its label shows it.
+   */
+  retryTime: LabelTime | null;
   /**
    * Which pages of a run failed and why, one `page: reason` line each.
    * Diagnostic text a person can quote in a report, not translated; only
@@ -1188,6 +1222,10 @@ export type SyncSnapshot = {
    */
   references: Array<ReferenceStatus>;
 };
+
+export type LabelTime = { at: string; relativeFrom: string };
+
+export type TimeForm = "none" | "moment" | "seconds";
 
 export type ExamSubject = { code: string; name: string };
 

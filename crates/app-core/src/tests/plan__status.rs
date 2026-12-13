@@ -26,6 +26,9 @@ fn timeout() -> SyncFailure {
         },
         keys_failed: 1,
         retry_at: Some(now() + Duration::minutes(5)),
+        retry_time: Some(crate::label_time::LabelTime::of(
+            now() + Duration::minutes(5),
+        )),
         detail: None,
     }
 }
@@ -151,7 +154,7 @@ fn the_other_ways_into_a_row() {
     // Each wait the planner reports, a checked row and a never-read one alike.
     let paused_after_sign_in = Held::Account {
         profile: SchoolAuthProfile::TokyoTech,
-        wait: AccountWait::Paused { until: now() },
+        wait: AccountWait::paused(now()),
     };
     let host = Held::HostPaused {
         host: "lms.s.isct.ac.jp".into(),
@@ -286,11 +289,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
             SchoolAuthProfile::TokyoTech,
             Shown {
                 state: SchoolSessionState::Normal,
-                presentation: SignInPresentation {
-                    state_key: String::new(),
-                    reason_key: None,
-                    recovery: Vec::new(),
-                },
+                presentation: SignInPresentation::new("", None, []),
                 retry_at: None,
                 maintenance: Some("Until 18:00".into()),
             },
@@ -299,11 +298,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
             SchoolAuthProfile::Science,
             Shown {
                 state: SchoolSessionState::NotConfigured,
-                presentation: SignInPresentation {
-                    state_key: String::new(),
-                    reason_key: None,
-                    recovery: Vec::new(),
-                },
+                presentation: SignInPresentation::new("", None, []),
                 retry_at: None,
                 maintenance: None,
             },
@@ -331,6 +326,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
             reason: crate::plan::snapshot::failure_reason("timeout"),
             keys_failed: 1,
             retry_at: Some(retry_at),
+            retry_time: Some(crate::label_time::LabelTime::of(retry_at)),
             detail: None,
         },
     };

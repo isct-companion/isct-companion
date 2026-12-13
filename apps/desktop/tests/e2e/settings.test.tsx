@@ -188,6 +188,10 @@ const connected = {
     stateKey: "schoolSession.connect.connected",
     reasonKey: null,
     recovery: [],
+    stateTime: "none",
+    reasonTime: "none",
+    time: null,
+    retryWaits: false,
   },
 };
 
@@ -358,6 +362,10 @@ describe("School accounts", () => {
             stateKey: "schoolSession.state.refused",
             reasonKey: "failure.theOneTimePasswordWas",
             recovery: [],
+            stateTime: "none",
+            reasonTime: "none",
+            time: null,
+            retryWaits: false,
           },
         },
         {
@@ -366,6 +374,10 @@ describe("School accounts", () => {
             stateKey: "schoolSession.connect.saveFailed",
             reasonKey: null,
             recovery: [],
+            stateTime: "none",
+            reasonTime: "none",
+            time: null,
+            retryWaits: false,
           },
         },
         connected,
@@ -463,6 +475,10 @@ describe("School accounts", () => {
               stateKey: "schoolSession.state.refused",
               reasonKey: "failure.theIDOrPasswordWas",
               recovery: ["retry"],
+              stateTime: "none",
+              reasonTime: "none",
+              time: null,
+              retryWaits: false,
             },
             problem: { kind: "invalid-credentials", message: "HTTP 401" },
           }),
@@ -489,14 +505,16 @@ describe("School accounts", () => {
               stateKey: "schoolSession.state.otpNotSetUp",
               reasonKey: "schoolSession.problem.emailOtp",
               recovery: ["set-up-otp-on-portal"],
+              stateTime: "none",
+              reasonTime: "none",
+              time: null,
+              retryWaits: false,
             },
             problem: { kind: "email-otp", message: "email" },
           }),
         ),
       );
-      await click(
-        await wait(() => buttonIn(science, "Open school site")),
-      );
+      await click(await wait(() => buttonIn(science, "Open school site")));
       expect(sessionStorage.getItem("isct-companion-active-school-site")).toBe(
         "science-portal",
       );

@@ -1,6 +1,7 @@
 package app.isctcompanion.features.settings
 
 import app.isctcompanion.design.t
+import app.isctcompanion.design.rememberLabelNow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -137,11 +138,14 @@ private fun SessionStatus(
     Card {
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
             if (presentation.recovery.isNotEmpty()) {
-                Text(AppModel.sessionText(session), color = stateColor(state))
+                // Times in the account's labels count down.
+                val now = rememberLabelNow(presentation.time)
+                Text(AppModel.sessionText(session, now), color = stateColor(state))
                 SchoolPageRecovery(presentation, openPortal, openSchoolPage)
                 if (SignInRecovery.RETRY in presentation.recovery) {
-                    OutlinedButton(onClick = retry, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                        if (retrying) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(t("common.retry"))
+                    val wait = AppModel.retryWaitText(presentation, now)
+                    OutlinedButton(onClick = retry, enabled = enabled && wait == null, modifier = Modifier.fillMaxWidth()) {
+                        if (retrying) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(wait ?: t("common.retry"))
                     }
                 }
                 if (state == SchoolSessionState.REFUSED) {
@@ -344,7 +348,7 @@ private fun ConnectOutcome(outcome: SchoolConnectOutcome, openPortal: () -> Unit
         is SchoolConnectOutcome.Stopped -> outcome.presentation to Theme.colors.muted
     }
     val text = if (outcome is SchoolConnectOutcome.Refused || outcome is SchoolConnectOutcome.NeedsWeb) {
-        val reason = presentation.reasonKey?.let { t(it) } ?: t(presentation.stateKey)
+        val reason = AppModel.reasonText(presentation) ?: AppModel.stateText(presentation)
         "$reason\n${t("schoolSession.connect.notSaved")}"
     } else AppModel.signInText(presentation)
     Footer(text, color)

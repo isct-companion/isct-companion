@@ -217,11 +217,22 @@ pub enum AccountWait {
     /// page, or a sign-out is pending. Until the credentials change, or the
     /// person's Retry or Connect.
     Person,
-    /// A pause after a sign-in without a verdict, until `until`.
+    /// A pause after a sign-in without a verdict, until `until` (`time`, as
+    /// its label shows it).
     Paused {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         until: DateTime<Utc>,
+        time: crate::label_time::LabelTime,
     },
+}
+
+impl AccountWait {
+    pub fn paused(until: DateTime<Utc>) -> Self {
+        Self::Paused {
+            until,
+            time: crate::label_time::LabelTime::of(until),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -234,6 +245,8 @@ pub struct SyncFailure {
     pub keys_failed: u32,
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     pub retry_at: Option<DateTime<Utc>>,
+    /// `retry_at` as its label shows it.
+    pub retry_time: Option<crate::label_time::LabelTime>,
     /// Which pages of a run failed and why, one `page: reason` line each.
     /// Diagnostic text a person can quote in a report, not translated; only
     /// the runs of this launch hold it, `kind` is what is stored.

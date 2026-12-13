@@ -1316,8 +1316,8 @@ async fn a_cold_write_carries_the_saved_web_session_and_a_refusal_invalidates_it
 
 // A cooldown is lifted by nothing (d/wkdrtx): no sign-in starts for it, a
 // background read's, a web operation's past the pause, the person's Retry
-// or Connect alike, and the account says why and until when, offering no
-// Retry. The ordinary pause after a failure without a verdict still gives
+// or Connect alike, and the account says why and until when, with Retry
+// greyed out until then. The ordinary pause after a failure without a verdict still gives
 // way to the person's Retry. A relaunch keeps the cooldown.
 #[tokio::test]
 async fn a_cooldown_stops_every_sign_in_and_survives_a_relaunch() {
@@ -1367,7 +1367,9 @@ async fn a_cooldown_stops_every_sign_in_and_survives_a_relaunch() {
     let shown = sessions.snapshot().profile(profile).clone();
     assert_eq!(shown.state, SchoolSessionState::Unavailable);
     assert_eq!(shown.retry_at, Some(until));
-    assert!(shown.presentation.recovery.is_empty());
+    // Retry stays, greyed out until the cooldown ends.
+    assert_eq!(shown.presentation.recovery, [SignInRecovery::Retry]);
+    assert!(shown.presentation.retry_waits);
     assert!(matches!(
         sessions.account_facts(profile).sign_in,
         SignInAdmission::Paused { until: at } if at == until

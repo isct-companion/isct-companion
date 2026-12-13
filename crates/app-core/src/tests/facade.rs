@@ -415,7 +415,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         sign_out_pending: false,
         refusal_unsaved: false,
         presentation: crate::school_session::SignInPresentation::for_profile(
-            state, None, false, false, false,
+            state, None, None, false, false,
         ),
         state,
         problem: None,
@@ -433,6 +433,9 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
                     Some(SchoolMaintenance {
                         notice: Some("閉局中".into()),
                         until: "2026-10-19T06:00:00Z".parse().unwrap(),
+                        time: crate::label_time::LabelTime::of(
+                            "2026-10-19T06:00:00Z".parse().unwrap(),
+                        ),
                     }),
                 ),
             },

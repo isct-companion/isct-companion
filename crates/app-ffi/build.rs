@@ -101,6 +101,23 @@ impl VisitMut for ForeignTypes {
                     }
                 }
             }
+            // Another projected Core module's type, named by its path
+            // (`crate::label_time::LabelTime`): every projection lands in one
+            // module, so its own name is enough.
+            Type::Path(path)
+                if path.qself.is_none()
+                    && path.path.segments.len() > 1
+                    && path
+                        .path
+                        .segments
+                        .first()
+                        .is_some_and(|part| part.ident == "crate") =>
+            {
+                if let Some(last) = path.path.segments.last().cloned() {
+                    *ty = syn::parse_quote!(#last);
+                    self.visit_type_mut(ty);
+                }
+            }
             Type::Path(path) if path.path.is_ident("usize") => *ty = syn::parse_quote!(u64),
             Type::Path(path) if path.path.is_ident("Task") => *ty = syn::parse_quote!(CloudTask),
             Type::Path(path) => {
@@ -195,6 +212,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "cloud_credentials.rs",
         "data/restore_preview.rs",
         "plan/mod.rs",
+        "label_time.rs",
         "app_updates/model.rs",
         "course_materials.rs",
         "file_preview/mod.rs",

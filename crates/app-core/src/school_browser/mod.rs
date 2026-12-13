@@ -22,8 +22,8 @@ pub(crate) use {submission::MAX_SUBMISSION_BYTES, submission::MAX_SUBMISSION_FIL
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) use submission::{assignment_detail_in, draft_page};
 
+use crate::label_time::{LabelTime, TimeForm};
 use crate::lifecycle::SchoolSite;
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -68,20 +68,22 @@ pub enum SchoolWebAccess {
     /// Core is signing the view in: the view is covered, and the person may
     /// cancel to sign in on the page themselves. `notice` is a locale key
     /// shown instead of the plain "signing in" when there is more to say
-    /// (the sign-in waits for the next one-time password window), with
-    /// `until` as its `{{time}}`.
+    /// (the sign-in waits for the next one-time code), taking `time` as
+    /// `notice_time` says.
     SigningIn {
         notice: Option<String>,
-        until: Option<DateTime<Utc>>,
+        notice_time: TimeForm,
+        time: Option<LabelTime>,
     },
     /// The last web operation of the view stopped, or ended with something
     /// to say. It stays until the view shows another page. `notice` is a
     /// locale key shown instead of the problem's own words when the account
-    /// cools down (`d/wkdrtx`), with `until` as its `{{time}}`.
+    /// cools down (`d/wkdrtx`), taking `time` as `notice_time` says.
     Problem {
         problem: SchoolWebProblem,
         notice: Option<String>,
-        until: Option<DateTime<Utc>>,
+        notice_time: TimeForm,
+        time: Option<LabelTime>,
     },
 }
 

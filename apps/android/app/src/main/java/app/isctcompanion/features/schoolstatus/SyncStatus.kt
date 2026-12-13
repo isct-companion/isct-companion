@@ -8,6 +8,8 @@ import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
+import app.isctcompanion.core.TimeForm
+import app.isctcompanion.design.timedText
 import app.isctcompanion.design.lookup
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -123,7 +125,7 @@ fun heldText(held: Held): String = when (held) {
     is Held.Account -> when (val wait = held.wait) {
         is AccountWait.Person -> t("syncStatus.held.person")
         // A pause after a sign-in without a verdict, said as the account row says it.
-        is AccountWait.Paused -> t("schoolSession.state.unavailableRetry", "time" to Format.due(wait.until))
+        is AccountWait.Paused -> timedText("schoolSession.state.unavailableRetry", TimeForm.MOMENT, wait.time)
     }
     is Held.Resetting -> t("syncStatus.resetting")
     is Held.Prerequisite -> t("syncStatus.waitingForTheDataIt")
@@ -131,9 +133,13 @@ fun heldText(held: Held): String = when (held) {
 
 private fun retryAt(raw: String): String = t("syncStatus.retryAtTime", "time" to Format.due(raw))
 
-/** "Could not update Deadlines · Retry at Today 14:05". */
+/** "Could not update Deadlines · reason · retrying in 4 min". */
 private fun failureText(failure: SyncFailure, name: String): String =
-    listOfNotNull(t("syncStatus.couldNotUpdateSource", "source" to name), label(failure.reason), failure.retryAt?.let(::retryAt)).joinToString(" · ")
+    listOfNotNull(
+        t("syncStatus.couldNotUpdateSource", "source" to name),
+        label(failure.reason),
+        failure.retryTime?.let { timedText("syncStatus.failure.retriesAt", TimeForm.MOMENT, it) },
+    ).joinToString(" · ")
 
 /** The one line of a データ更新 row: Core's state of `name`, then the check
  * time of the same records (`DataStatus`). */

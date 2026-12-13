@@ -15,7 +15,7 @@ enum Format {
         civilDate(civil).map(dayTitle) ?? ""
     }
 
-    private static func dayTitle(_ date: Date) -> String {
+    static func dayTitle(_ date: Date) -> String {
         "\(shownDate(date)) (\(weekday(date)))"
     }
 

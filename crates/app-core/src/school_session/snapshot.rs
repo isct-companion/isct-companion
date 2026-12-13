@@ -11,6 +11,8 @@ pub struct SchoolMaintenance {
     pub notice: Option<String>,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub until: DateTime<Utc>,
+    /// `until` as `schoolSession.maintenance.until` shows it.
+    pub time: crate::label_time::LabelTime,
 }
 
 /// One account's session as shells render it.
@@ -69,7 +71,7 @@ impl Inner {
         let presentation = SignInPresentation::for_profile(
             state,
             problem.as_ref().map(|problem| problem.kind),
-            retry_at.is_some(),
+            retry_at,
             sign_out_pending,
             account.identity.otp_waiting(),
         );
@@ -101,9 +103,11 @@ impl Inner {
             .iter()
             .find_map(|site| guard(&site.state).notice.clone());
         notice.as_ref()?;
+        let until = DateTime::from_timestamp(until, 0).unwrap_or_else(crate::clock::now);
         Some(SchoolMaintenance {
             notice,
-            until: DateTime::from_timestamp(until, 0).unwrap_or_else(crate::clock::now),
+            until,
+            time: crate::label_time::LabelTime::of(until),
         })
     }
 

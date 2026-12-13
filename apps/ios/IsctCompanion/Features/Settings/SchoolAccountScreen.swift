@@ -145,7 +145,7 @@ struct AccountScreen: View {
             case let .connected(presentation):
                 Text(SchoolSessionText.line(presentation)).foregroundStyle(Theme.ok)
             case let .refused(_, _, presentation), let .needsWeb(_, _, presentation):
-                Text(presentation.reasonKey.map { t($0) } ?? t(presentation.stateKey))
+                Text(SchoolSessionText.reason(presentation) ?? SchoolSessionText.state(presentation))
                     .foregroundStyle(outcomeIsRefusal(outcome) ? Theme.danger : Theme.warn)
                 Text(t("schoolSession.connect.notSaved")).font(.footnote).foregroundStyle(Theme.muted)
                 recoveryButtons(presentation)
@@ -164,8 +164,10 @@ struct AccountScreen: View {
 
     private func status(_ session: SchoolProfileSession) -> some View {
         Section {
-            Text(SchoolSessionText.line(session))
-                .foregroundStyle(session.state == .refused ? Theme.danger : Theme.warn)
+            LabelClock(time: session.presentation.time) { now in
+                Text(SchoolSessionText.line(session, now: now))
+                    .foregroundStyle(session.state == .refused ? Theme.danger : Theme.warn)
+            }
             recoveryButtons(session.presentation)
         } footer: {
             if session.state == .refused { Text(t("schoolSession.retry.otherDevice")) }
@@ -184,12 +186,15 @@ struct AccountScreen: View {
             }
         }
         if presentation.recovery.contains(.retry) {
-            Button {
-                Task { await retry() }
-            } label: {
-                if retrying { ProgressView() } else { Text(t("common.retry")) }
+            LabelClock(time: presentation.retryWaits ? presentation.time : nil) { now in
+                let wait = SchoolSessionText.retryWait(presentation, now: now)
+                Button {
+                    Task { await retry() }
+                } label: {
+                    if retrying { ProgressView() } else { Text(wait ?? t("common.retry")) }
+                }
+                .disabled(retrying || wait != nil)
             }
-            .disabled(retrying)
         }
     }
 
