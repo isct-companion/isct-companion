@@ -1792,12 +1792,6 @@ export type Occurrence = {
   title: string;
   subtitle: string | null;
   room: string;
-  /**
-   * `room` for a line with space for one: the first room it names, or the
-   * first of each course in a shared 演習・実験 block. A personal event's
-   * location is the person's own words and stays whole.
-   */
-  shortRoom: string;
   startTime: string;
   endTime: string;
   endDate: string | null;

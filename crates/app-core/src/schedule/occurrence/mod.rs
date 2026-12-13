@@ -20,7 +20,6 @@ use super::calendar::{calendar_state, quarter_range};
 use super::civil::weekday;
 use super::colors::display_color;
 use super::course_scope::placements;
-use super::rooms::first_room;
 use super::{
     add_days, array, parse_civil_date, text, visible, ScheduleError, ScheduleIntensiveDay,
 };
@@ -63,10 +62,6 @@ pub struct Occurrence {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
     pub room: String,
-    /// `room` for a line with space for one: the first room it names, or the
-    /// first of each course in a shared 演習・実験 block. A personal event's
-    /// location is the person's own words and stays whole.
-    pub short_room: String,
     pub start_time: String,
     pub end_time: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -691,7 +686,6 @@ fn personal_occurrence(
     if end_time <= start_time {
         return None;
     }
-    let room = text(event, "room").unwrap_or_default();
     Some(Occurrence {
         key: format!("{id}-{key}"),
         id: id.into(),
@@ -701,8 +695,7 @@ fn personal_occurrence(
         date: date.into(),
         title: text(event, "title").unwrap_or_default().into(),
         subtitle: None,
-        room: room.into(),
-        short_room: room.into(),
+        room: text(event, "room").unwrap_or_default().into(),
         start_time,
         end_time,
         end_date: None,
@@ -812,7 +805,6 @@ fn course_occurrence(
             .into(),
         subtitle: text(course, "code").map(str::to_owned),
         room: room.into(),
-        short_room: first_room(room).into(),
         start_time: start.into(),
         end_time: end.into(),
         end_date: None,
@@ -920,7 +912,6 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
         title: exam.title.clone(),
         subtitle: Some(exam.code.clone()),
         room: exam.room.clone(),
-        short_room: first_room(&exam.room).into(),
         periods: exam.periods,
         start_time: start.clone(),
         end_time: end.clone(),
@@ -991,8 +982,7 @@ fn apply_override(
         block.title = v.into()
     }
     if let Some(v) = text(row, "room") {
-        block.room = v.into();
-        block.short_room = first_room(v).into();
+        block.room = v.into()
     }
     if let Some(v) = text(row, "courseId") {
         block.course_id = Some(v.into())
