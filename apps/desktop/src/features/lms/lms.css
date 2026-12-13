@@ -4,7 +4,6 @@
 :root {
   --lms-hover-line: color-mix(in srgb, var(--accent) 35%, var(--line));
   --lms-active-line: color-mix(in srgb, var(--accent) 55%, var(--line));
-  --lms-icon-file: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5'/%3E%3C/svg%3E");
   --lms-icon-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M3.5 17l5-5 4 4 2.5-2.5 5 5'/%3E%3C/svg%3E");
 }
 @keyframes lmsFadeIn { from { opacity: 0; } }
@@ -103,16 +102,14 @@
   border-radius: var(--radius-control); background: color-mix(in srgb, var(--tint) 12%, var(--surface)); color: var(--tint);
 }
 /* File-kind tints identify the document type, like course colours identify the
-   course, on a row's tile and on an attachment card alike. A card of no known
-   kind keeps the accent. */
-.lmsAttachmentCard { --tint: var(--accent); }
-:is(.lmsFileTile, .lmsAttachmentCard)[data-family="pdf"] { --tint: var(--file-pdf); }
-:is(.lmsFileTile, .lmsAttachmentCard)[data-family="image"] { --tint: var(--file-image); }
-:is(.lmsFileTile, .lmsAttachmentCard):is([data-family="video"], [data-family="audio"]) { --tint: var(--file-media); }
-:is(.lmsFileTile, .lmsAttachmentCard):is([data-family="doc"], [data-family="page"]) { --tint: var(--file-doc); }
-:is(.lmsFileTile, .lmsAttachmentCard)[data-family="slides"] { --tint: var(--file-slides); }
-:is(.lmsFileTile, .lmsAttachmentCard)[data-family="sheet"] { --tint: var(--file-sheet); }
-:is(.lmsFileTile, .lmsAttachmentCard):is([data-family="text"], [data-family="markdown"], [data-family="archive"], [data-family="file"]) { --tint: var(--file-text); }
+   course. */
+.lmsFileTile[data-family="pdf"] { --tint: var(--file-pdf); }
+.lmsFileTile[data-family="image"] { --tint: var(--file-image); }
+.lmsFileTile:is([data-family="video"], [data-family="audio"]) { --tint: var(--file-media); }
+.lmsFileTile:is([data-family="doc"], [data-family="page"]) { --tint: var(--file-doc); }
+.lmsFileTile[data-family="slides"] { --tint: var(--file-slides); }
+.lmsFileTile[data-family="sheet"] { --tint: var(--file-sheet); }
+.lmsFileTile:is([data-family="text"], [data-family="markdown"], [data-family="archive"], [data-family="file"]) { --tint: var(--file-text); }
 .lmsFileTile:is([data-family="link"], [data-family="forum"], [data-family="folder"], [data-family="note"]) { --tint: var(--accent); }
 .lmsThumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--paper); opacity: 0; transition: opacity var(--motion-duration-slow) var(--motion-easing-emphasized); }
 .lmsThumbnail.loaded img { opacity: 1; }
@@ -143,14 +140,9 @@
 }
 .lmsFileList > a.lmsAttachmentCard { display: grid; margin: 0; }
 .lmsRichContent a.lmsAttachmentCard:hover { border-color: var(--lms-hover-line); }
-.lmsAttachmentCard::before {
-  content: ""; grid-area: 1 / 1 / 3 / 2; width: 32px; height: 32px; border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--tint) 12%, var(--surface));
-}
-.lmsAttachmentCard::after {
-  content: ""; grid-area: 1 / 1 / 3 / 2; width: 16px; height: 16px; justify-self: center; background: var(--tint);
-  -webkit-mask: var(--lms-icon-file) center / contain no-repeat; mask: var(--lms-icon-file) center / contain no-repeat;
-}
+/* The tile is drawn into the card from outside its HTML (`RichContent`), so a
+   click on it must land on the link itself. */
+.lmsAttachmentTile { grid-area: 1 / 1 / 3 / 2; pointer-events: none; }
 .lmsAttachmentName { grid-area: 1 / 2; min-width: 0; overflow: hidden; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .lmsAttachmentCard small { grid-area: 2 / 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-variant-numeric: tabular-nums; }
 .lmsRichContent a.lmsImageCard { display: inline-flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: 200px; max-width: 100%; padding: var(--space-3) var(--space-3) var(--space-4); font-size: calc(var(--type-note-size) * var(--text)); }
@@ -161,7 +153,6 @@
 .lmsImageGrid .lmsInlineThumbnail { height: 100px; object-fit: cover; object-position: top; }
 .lmsImageCard { overflow: hidden; }
 .lmsImageCaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lmsRichContent a.lmsImageCard::before, .lmsRichContent a.lmsImageCard::after { content: none; }
 .lmsImageCard [data-image-src] { display: block; border-radius: var(--radius-chip); overflow: hidden; }
 .lmsImageCard [data-image-src][data-state="loading"] {
   height: 100px; background: linear-gradient(90deg, var(--surface-2) 30%, color-mix(in srgb, var(--surface-2) 60%, var(--surface)) 50%, var(--surface-2) 70%) 0 0 / 200% 100%;
@@ -353,8 +344,8 @@
 }
 .lmsSectionBody .lmsItemRow:hover, .lmsActivityGroup .lmsItemRow:hover { border-color: transparent; background: var(--surface-2); }
 .lmsSectionBody .lmsItemRow.selected, .lmsActivityGroup .lmsItemRow.selected { border-color: transparent; background: var(--accent-soft); }
-.lmsSectionBody .lmsItemRow .lmsFileTile, .lmsActivityGroup .lmsItemRow .lmsFileTile { flex-basis: 32px; width: 32px; height: 32px; border-radius: var(--radius-control); }
-.lmsSectionBody .lmsItemRow .lmsFileTile svg, .lmsActivityGroup .lmsItemRow .lmsFileTile svg { width: 16px; height: 16px; }
+.lmsSectionBody .lmsItemRow .lmsFileTile, .lmsActivityGroup .lmsItemRow .lmsFileTile, .lmsAttachmentTile .lmsFileTile { flex-basis: 32px; width: 32px; height: 32px; border-radius: var(--radius-control); }
+.lmsSectionBody .lmsItemRow .lmsFileTile svg, .lmsActivityGroup .lmsItemRow .lmsFileTile svg, .lmsAttachmentTile .lmsFileTile svg { width: 16px; height: 16px; }
 .lmsSectionBody .lmsItemRow .lmsRowAction { opacity: 0; transition: opacity var(--motion-duration-base); }
 .lmsSectionBody .lmsItemRow:hover .lmsRowAction, .lmsSectionBody .lmsFolder.open .lmsRowAction { opacity: 1; }
 .lmsFolder.open > .lmsItemRow { border-color: transparent; }

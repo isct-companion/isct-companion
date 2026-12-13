@@ -34,7 +34,8 @@ function caption(text: string) {
   return span;
 }
 
-/** Attachment link → card: type tile, name, and a meta line (type · date). */
+/** Attachment link → card: type tile, name, and a meta line (type · date).
+ * `RichContent` draws the shared `FileTile` in the tile's place. */
 function fileCard(link: HTMLElement, url: string) {
   const name = document.createElement("span");
   name.className = "lmsAttachmentName";
@@ -42,8 +43,10 @@ function fileCard(link: HTMLElement, url: string) {
     link.textContent?.trim() || url.split("/").pop() || t("lms.file");
   const meta = document.createElement("small");
   meta.textContent = extension(url).toUpperCase() || "FILE";
-  link.dataset.family = fileFamily(url);
-  link.replaceChildren(name, meta);
+  const tile = document.createElement("span");
+  tile.className = "lmsAttachmentTile";
+  tile.dataset.family = fileFamily(url);
+  link.replaceChildren(tile, name, meta);
 }
 
 /**

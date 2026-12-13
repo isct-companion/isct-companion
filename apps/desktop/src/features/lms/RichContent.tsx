@@ -1,6 +1,7 @@
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -8,8 +9,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../../i18n";
+import type { FileFamily } from "../../lib/file-types";
 import { contentCards, safeUrl } from "./content";
-import { LmsIcon } from "./LmsIcon";
+import { FileTile, LmsIcon } from "./LmsIcon";
 import { onSignedIn, thumbnailUrl } from "./thumbnails";
 
 /** The course whose files a page's pictures come from. */
@@ -113,17 +115,19 @@ export const RichContent = memo(function RichContent({
   const element = useRef<HTMLDivElement>(null);
   const foldersNow = useRef(folders);
   foldersNow.current = folders;
-  /** Where each folder link's row renders. The text is set as HTML, so the
-   * rows render there through portals. */
+  /** Where each folder link's row and each attachment card's tile render. The
+   * text is set as HTML, so they render there through portals. */
   const [hosts, setHosts] = useState<
     { host: HTMLElement; url: string; title: string }[]
   >([]);
-  useEffect(() => {
+  const [tiles, setTiles] = useState<HTMLElement[]>([]);
+  // Before paint, so a card never shows without its tile.
+  useLayoutEffect(() => {
     const root = element.current;
+    if (!root) return;
     const of = foldersNow.current?.of;
-    if (!root || !of) return;
     for (const link of root.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-      const folder = of(safeUrl(link.getAttribute("href")) ?? "");
+      const folder = of?.(safeUrl(link.getAttribute("href")) ?? "");
       if (!folder) continue;
       const host = document.createElement("div");
       host.className = "lmsLinkedFolder";
@@ -144,6 +148,7 @@ export const RichContent = memo(function RichContent({
         }),
       ),
     );
+    setTiles([...root.querySelectorAll<HTMLElement>(".lmsAttachmentTile")]);
   }, [content]);
   useEffect(() => {
     const load = (placeholder: HTMLElement) => {
@@ -196,6 +201,13 @@ export const RichContent = memo(function RichContent({
         hosts.map(({ host, url, title }, index) =>
           createPortal(folders.render(url, title), host, `${index}:${url}`),
         )}
+      {tiles.map((host, index) =>
+        createPortal(
+          <FileTile family={host.dataset.family as FileFamily} />,
+          host,
+          `tile:${index}`,
+        ),
+      )}
       <div
         ref={element}
         className="lmsRichContent"

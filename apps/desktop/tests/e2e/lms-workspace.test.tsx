@@ -798,4 +798,25 @@ describe("course links", () => {
     for (const link of host.querySelectorAll("a")) await click(link);
     expect(opened).toEqual(["https://example.org/"]);
   });
+
+  it("marks an attachment in course text with its type's tile", async () => {
+    await installComponentHost({ workspace: workspaceFixture() });
+    const { RichContent } = await import("@app/features/lms/RichContent");
+    const file = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/week1.pptx";
+    const opened: string[][] = [];
+    const { host } = await view(
+      <RichContent
+        html={`<ul><li><a href="${file}">Week 1</a> 2026/4/13</li></ul>`}
+        files={{ courseId: COURSE_ID }}
+        openLink={(url, title) => opened.push([url, title])}
+      />,
+    );
+    const card = required(host.querySelector("a"), "the attachment card");
+    expect(
+      card.querySelector('.lmsFileTile[data-family="slides"] svg'),
+    ).not.toBeNull();
+    expect(card.querySelector("small")!.textContent).toBe("PPTX · 2026/4/13");
+    await click(card);
+    expect(opened).toEqual([[file, "Week 1"]]);
+  });
 });
