@@ -75,6 +75,9 @@ pub struct DeadlineItem {
     pub due_at: Option<String>,
     pub deadline: Option<TaskDeadlineView>,
     pub pinned: bool,
+    /// Whether a swipe or menu may pin or unpin it: pinning it would show it
+    /// in a pinned group (hidden work shows in none), or it is pinned already.
+    pub pin_offered: bool,
     pub submitted: bool,
     pub state: AssignmentState,
     pub hand_in_availability: HandInAvailability,
@@ -253,10 +256,11 @@ pub(super) fn deadline_item_with_course(
 ) -> Option<DeadlineItem> {
     let id = text(row, "id")?;
     let course_id = text(row, "courseId");
-    let deadline = text(row, "dueAt")
-        .and_then(|raw| super::parse_timestamp(raw).ok())
-        .map(|due| deadline_view(due, now));
+    let due = text(row, "dueAt").and_then(|raw| super::parse_timestamp(raw).ok());
+    let deadline = due.map(|due| deadline_view(due, now));
     let state = assignment_state(row, now);
+    let pinned = row.get("pinned").and_then(Value::as_bool) == Some(true);
+    let hidden = row.get("hidden").and_then(Value::as_bool) == Some(true);
     Some(DeadlineItem {
         assignment_id: id.into(),
         course_id: course_id.map(str::to_owned),
@@ -265,11 +269,13 @@ pub(super) fn deadline_item_with_course(
         title: text(row, "title").unwrap_or_default().into(),
         due_at: deadline.as_ref().map(|deadline| deadline.at.clone()),
         deadline,
-        pinned: row.get("pinned").and_then(Value::as_bool) == Some(true),
+        pinned,
+        pin_offered: pinned
+            || (!hidden && super::tasks::shows_when_pinned(state.is_submitted(), due, now)),
         submitted: state.is_submitted(),
         state,
         hand_in_availability: hand_in_availability(row, state),
-        hidden: row.get("hidden").and_then(Value::as_bool) == Some(true),
+        hidden,
         grade: text(row, "grade")
             .filter(|grade| !grade.trim().is_empty())
             .map(str::to_owned),

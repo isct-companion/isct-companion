@@ -1426,7 +1426,12 @@ export type TodayClass = { occurrence: Occurrence,
  */
 periods: [number, number] | null, startsAt: string, endsAt: string, };
 
-export type DeadlineItem = { assignmentId: string, courseId: string | null, courseTitle: string | null, color: string | null, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, pinned: boolean, submitted: boolean, state: AssignmentState, handInAvailability: HandInAvailability, hidden: boolean, grade: string | null, sourceUrl: string | null, };
+export type DeadlineItem = { assignmentId: string, courseId: string | null, courseTitle: string | null, color: string | null, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, pinned: boolean, 
+/**
+ * Whether a swipe or menu may pin or unpin it: pinning it would show it
+ * in a pinned group (hidden work shows in none), or it is pinned already.
+ */
+pinOffered: boolean, submitted: boolean, state: AssignmentState, handInAvailability: HandInAvailability, hidden: boolean, grade: string | null, sourceUrl: string | null, };
 
 export type MaterialItem = { materialId: string, courseId: string, courseTitle: string | null, color: string | null, title: string, 
 /**

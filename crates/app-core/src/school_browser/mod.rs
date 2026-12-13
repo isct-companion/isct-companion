@@ -96,10 +96,6 @@ pub struct SchoolWebPage {
     /// The page in front is a sign-in page Core could sign in with the saved
     /// credentials and is not signing in now: the manual way out (Reload).
     pub sign_in: bool,
-    /// The page in front is outside the school sites and their sign-in
-    /// (`outside_school`): the view has none of the person's other accounts,
-    /// so a shell offers Open in browser plainly.
-    pub outside: bool,
     pub otp: Option<SchoolOtpEnrollment>,
     /// The site's styles (experimental), the app's own look and the person's
     /// CSS and script: whether this device applies them, or `None` when

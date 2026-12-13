@@ -272,6 +272,18 @@ pub(super) fn next_assignment_boundary(
         .min()
 }
 
+/// Whether pinned work shows in a pinned group: Today's until it is
+/// submitted, the record's while its deadline is ahead or absent. The
+/// grouping in [`task_view`] follows the same two rules, and a pin is offered
+/// only where it shows.
+pub(crate) fn shows_when_pinned(
+    submitted: bool,
+    due: Option<DateTime<FixedOffset>>,
+    now: DateTime<FixedOffset>,
+) -> bool {
+    !submitted || due.is_none_or(|due| due > now)
+}
+
 pub(crate) fn task_view(
     workspace: &Value,
     now: DateTime<FixedOffset>,

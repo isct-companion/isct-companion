@@ -124,6 +124,7 @@ struct RecordSections: View {
     /// row background hides the system's selection.
     var selected: String? = nil
     @State private var unfolded = false
+    @State private var hiddenOpen = false
 
     var body: some View {
         group(t("common.pinned"), record.pinned)
@@ -139,23 +140,33 @@ struct RecordSections: View {
                 }
             }
         }
-        group(t("assignments.hidden"), record.hidden, hidden: true)
+        // Hidden work stays folded, as on the desktop: hiding a row means not
+        // seeing it until asked.
+        if !record.hidden.isEmpty {
+            Section {
+                DisclosureGroup("\(t("assignments.hiddenAssignments")) · \(record.hidden.count)", isExpanded: $hiddenOpen) {
+                    rows(record.hidden, hidden: true)
+                }
+            }
+        }
     }
 
     @ViewBuilder
-    private func group(_ title: String, _ items: [DeadlineItem], hidden: Bool = false) -> some View {
+    private func group(_ title: String, _ items: [DeadlineItem]) -> some View {
         if !items.isEmpty {
-            Section(title) {
-                ForEach(items, id: \.assignmentId) { item in
-                    if selectable {
-                        DeadlineRow(item: item, now: AppClock.now)
-                            .handInTarget(item)
-                            .tag(item.assignmentId)
-                            .listRowBackground(selected == item.assignmentId ? Theme.accentSoft : Theme.surface)
-                    } else {
-                        AssignmentListRow(item: item, hidden: hidden) { DeadlineRow(item: item, now: AppClock.now) }
-                    }
-                }
+            Section(title) { rows(items) }
+        }
+    }
+
+    private func rows(_ items: [DeadlineItem], hidden: Bool = false) -> some View {
+        ForEach(items, id: \.assignmentId) { item in
+            if selectable {
+                DeadlineRow(item: item, now: AppClock.now)
+                    .handInTarget(item)
+                    .tag(item.assignmentId)
+                    .listRowBackground(selected == item.assignmentId ? Theme.accentSoft : Theme.surface)
+            } else {
+                AssignmentListRow(item: item, hidden: hidden) { DeadlineRow(item: item, now: AppClock.now) }
             }
         }
     }
@@ -198,7 +209,7 @@ struct AssignmentListRow<Content: View>: View {
             AssignmentMarkButtons(item: item, hidden: hidden) { acted += 1 }
         }
         .swipeActions(edge: .leading) {
-            if !hidden {
+            if !hidden && item.pinOffered {
                 Button {
                     togglePin()
                 } label: {
@@ -244,9 +255,11 @@ struct AssignmentMarkButtons: View {
         if hidden {
             Button(t("common.restore"), systemImage: "eye") { setHidden(false) }
         } else {
-            Button(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin") {
-                acted()
-                Task { await model.setPinned(item, !item.pinned) }
+            if item.pinOffered {
+                Button(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin") {
+                    acted()
+                    Task { await model.setPinned(item, !item.pinned) }
+                }
             }
             Button(t("common.hide"), systemImage: "eye.slash", role: .destructive) { setHidden(true) }
         }
