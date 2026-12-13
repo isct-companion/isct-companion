@@ -1,11 +1,7 @@
 import { downloadLimit } from "../../lib/course-file-policy";
 import { ReaderPane } from "../../components/files/ReaderPane";
 import { type OpenedContent } from "./reading-state";
-import {
-  RichContent,
-  type FileAccess,
-  type LinkedFolders,
-} from "./RichContent";
+import { RichContent, type LinkedFolders } from "./RichContent";
 import { lazy, Suspense, type ReactNode } from "react";
 import type { Course, Material } from "../../lib/model";
 import { t } from "../../i18n";
@@ -30,7 +26,6 @@ export function LmsReader({
   course,
   locale,
   announcement,
-  files,
   linkedFolders,
   material,
   materialBody,
@@ -48,7 +43,6 @@ export function LmsReader({
   course: Course;
   locale: string;
   announcement?: { html: string; postedAt: string | null };
-  files: FileAccess;
   linkedFolders: LinkedFolders;
   material?: Material;
   materialBody?: string | null;
@@ -87,7 +81,6 @@ export function LmsReader({
           </div>
           {announcement && (
             <RichContent
-              files={files}
               html={announcement.html}
               openLink={openLink}
               folders={linkedFolders}
@@ -133,7 +126,6 @@ export function LmsReader({
           </div>
           {materialBody && (
             <RichContent
-              files={files}
               html={materialBody}
               openLink={openLink}
               folders={linkedFolders}

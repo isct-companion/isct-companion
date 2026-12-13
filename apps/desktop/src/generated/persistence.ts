@@ -2370,11 +2370,6 @@ export type LessonItem = {
    * The LMS page or file Core resolves and downloads.
    */
   source: string | null;
-  /**
-   * A label of LMS pictures only, which shells lay side by side with the
-   * labels like it next to it rather than one block each.
-   */
-  imageOnly: boolean;
 };
 
 export type LessonItemKind =

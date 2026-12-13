@@ -7,7 +7,6 @@
 }
 @keyframes lmsFadeIn { from { opacity: 0; } }
 @keyframes lmsPopIn { from { opacity: 0; scale: .97; } }
-@keyframes lmsShimmer { to { background-position: -200% 0; } }
 
 /* ---------- Workspace shell ---------- */
 .lmsWorkspace { display: flex; flex-direction: column; width: 100%; min-width: 0; height: 100%; }
@@ -110,8 +109,6 @@
 .lmsFileTile[data-family="sheet"] { --tint: var(--file-sheet); }
 .lmsFileTile:is([data-family="text"], [data-family="markdown"], [data-family="archive"], [data-family="file"]) { --tint: var(--file-text); }
 .lmsFileTile:is([data-family="link"], [data-family="forum"], [data-family="folder"], [data-family="note"]) { --tint: var(--accent); }
-.lmsThumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--paper); opacity: 0; transition: opacity var(--motion-duration-slow) var(--motion-easing-emphasized); }
-.lmsThumbnail.loaded img { opacity: 1; }
 
 .lmsInlineActivity { padding: var(--space-8) 0; border-top: 1px solid var(--line); font-size: calc(var(--type-row-size) * var(--text)); line-height: 1.8; scroll-margin: 30px; }
 .lmsInlineActivity h4 { margin: 0; font-size: calc(var(--type-heading-size) * var(--text)); font-weight: var(--type-heading-weight); }
@@ -141,21 +138,6 @@
 .lmsAttachmentCard > .lmsFileTile { grid-area: 1 / 1 / 3 / 2; }
 .lmsAttachmentName { grid-area: 1 / 2; min-width: 0; overflow: hidden; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .lmsAttachmentCard small { grid-area: 2 / 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-variant-numeric: tabular-nums; }
-.lmsRichContent a.lmsImageCard { display: inline-flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: 200px; max-width: 100%; padding: var(--space-3) var(--space-3) var(--space-4); font-size: calc(var(--type-note-size) * var(--text)); }
-/* Image-only labels: thumbnail tiles in a grid, caption = file name. */
-.lmsImageGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-5); padding: var(--space-7) 0; border-top: 1px solid var(--line); }
-.lmsImageGrid .lmsRichContent > *, .lmsImageGrid .lmsRichContent p { margin: 0; }
-.lmsImageGrid a.lmsImageCard { display: flex; width: 100%; margin: 0; }
-.lmsImageGrid .lmsInlineThumbnail { height: 100px; object-fit: cover; object-position: top; }
-.lmsImageCard { overflow: hidden; }
-.lmsImageCaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lmsInlineImage { display: block; border-radius: var(--radius-chip); overflow: hidden; }
-.lmsInlineImage[data-state="loading"] {
-  height: 100px; background: linear-gradient(90deg, var(--surface-2) 30%, color-mix(in srgb, var(--surface-2) 60%, var(--surface)) 50%, var(--surface-2) 70%) 0 0 / 200% 100%;
-  animation: lmsShimmer 1.2s linear infinite;
-}
-.lmsInlineImage[data-state="unavailable"] { display: flex; color: var(--muted); }
-.lmsInlineThumbnail { display: block; width: 100%; max-height: 130px; object-fit: contain; background: var(--paper); animation: lmsFadeIn var(--motion-duration-slow) var(--motion-easing-emphasized); }
 
 /* ---------- Course content in the reader ---------- */
 .lmsDocument { min-height: 100%; padding: var(--space-9) clamp(var(--space-9), 4vw, 48px) var(--space-11); }
@@ -406,7 +388,6 @@
 /* Here, not in styles.css: a keyframe defined later wins over an override
    defined earlier, and this file loads after styles.css. */
 @media (prefers-reduced-motion: reduce) {
-  .lmsInlineImage[data-state="loading"] { animation: none; }
   @keyframes lmsPopIn { from { opacity: 0; } }
 }
 

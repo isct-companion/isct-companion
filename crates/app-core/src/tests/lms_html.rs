@@ -12,6 +12,33 @@ fn language_filter_keeps_readable_text_and_only_inert_links_in_both_versions() {
     }
 }
 
+/// The shells draw a marked link as that file and any other as a link.
+#[test]
+fn only_files_lms_serves_are_marked_and_marking_a_schedule_keeps_them() {
+    let file = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/a.zip";
+    let outside = [
+        "https://example.org/a.zip",
+        "https://example.org/pluginfile.php/1/a.zip",
+        "https://lms.s.isct.ac.jp/2025/mod/resource/view.php?id=1",
+    ];
+    let source = format!(
+        r#"<table><tr><td>1</td><td><a href="{file}" class="own">a</a></td></tr><tr><td>2</td><td>{}</td></tr></table>"#,
+        outside
+            .map(|url| format!(r#"<a href="{url}">c</a>"#))
+            .concat()
+    );
+    let safe = project_html(&source, false, None).preferred;
+    for html in [&safe, &mark_schedule(&safe, Some(2))] {
+        assert!(
+            html.contains(&format!(r#"<a href="{file}" class="lmsFile">"#)),
+            "{html}"
+        );
+        for url in outside {
+            assert!(html.contains(&format!(r#"<a href="{url}">"#)), "{html}");
+        }
+    }
+}
+
 #[cfg(moodle_ws_captures)]
 #[test]
 fn captured_teacher_html_stays_inert_and_schedule_marks_only_add_classes() {
