@@ -160,17 +160,21 @@ jobs:
         if: runner.os == 'Windows' && env.SIGN_WINDOWS == 'true'
         run: cargo install artifact-signing-cli --version 0.12.0 --locked
       # Homebrew no longer bottles for Intel, so on the Intel runner this builds
-      # openconnect's missing bottles from source.
+      # openconnect's missing bottles from source. Installing against the
+      # image's own formula snapshot keeps Homebrew from upgrading the image's
+      # other kegs from source too (45 minutes, and a python link clash with
+      # the image's python.org install).
       - name: Build the campus VPN payload (macOS)
         if: runner.os == 'macOS'
         env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
           APPLE_CERTIFICATE: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
           APPLE_SIGNING_IDENTITY: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
         shell: bash
         run: |
           set -euo pipefail
-          brew install openconnect
+          brew install --overwrite openconnect
           keychain="$RUNNER_TEMP/vpn-signing.keychain-db"
           if [[ -n "$APPLE_SIGNING_IDENTITY" ]]; then
             password="$(uuidgen)"
