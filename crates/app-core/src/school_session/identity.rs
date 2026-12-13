@@ -1094,15 +1094,16 @@ impl Inner {
             // credentials': no verdict, and the host's pause bounds the next
             // sign-in.
             login::LoginEnd::Maintenance(notice) => {
-                let site = match profile {
-                    SchoolAuthProfile::Science => Site::Lms,
-                    SchoolAuthProfile::TokyoTech => Site::Kyomu,
-                };
-                let left = match self.under_maintenance(site, notice) {
-                    crate::net::NetError::HostPaused { until_unix, .. } => {
-                        u64::try_from(until_unix - crate::clock::now().timestamp()).unwrap_or(0)
-                    }
-                    _ => 0,
+                // A Tokyo Tech sign-in meets only GetAccess (d/jbch5b): its
+                // maintenance pauses the sign-in, never 教務Web.
+                let left = match profile {
+                    SchoolAuthProfile::Science => match self.under_maintenance(Site::Lms, notice) {
+                        crate::net::NetError::HostPaused { until_unix, .. } => {
+                            u64::try_from(until_unix - crate::clock::now().timestamp()).unwrap_or(0)
+                        }
+                        _ => 0,
+                    },
+                    SchoolAuthProfile::TokyoTech => 0,
                 };
                 End::Maintenance {
                     left: std::time::Duration::from_secs(left).max(RETRY_NOT_BEFORE),

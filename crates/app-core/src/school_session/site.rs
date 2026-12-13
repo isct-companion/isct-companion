@@ -718,7 +718,8 @@ impl Inner {
     }
 
     /// One SSO of `profile`'s account from a new jar holding `snapshot`
-    /// (the LMS for Science Tokyo, 教務Web for Tokyo Tech), keeping the
+    /// (the LMS for Science Tokyo, GetAccess's resource list for Tokyo Tech:
+    /// `d/jbch5b`), keeping the
     /// identity cookies the school sets on the way: a verification
     /// (`identity::verify`). Nothing of it is installed as a site instance.
     pub(super) async fn check_sso(
@@ -733,9 +734,11 @@ impl Inner {
             SchoolAuthProfile::TokyoTech => &[Host::GetAccess, Host::GetAccessRouter],
         };
         let walk = Walk::new(self.transport.as_ref(), &jar).capturing(hosts, &captured);
+        // Tokyo Tech's identity is GetAccess's to judge (d/jbch5b): a
+        // maintenance page there pauses no site of the account.
         let (site, ended) = match profile {
-            SchoolAuthProfile::Science => (Site::Lms, lms_sso(&walk).await),
-            SchoolAuthProfile::TokyoTech => (Site::Kyomu, kyomu_sso(&walk, false).await),
+            SchoolAuthProfile::Science => (Some(Site::Lms), lms_sso(&walk).await),
+            SchoolAuthProfile::TokyoTech => (None, getaccess_sso(&walk).await),
         };
         match ended {
             Ok(None) => {
@@ -746,7 +749,9 @@ impl Inner {
             }
             Err(SsoError::SignIn) => Walked::SignIn,
             Ok(Some(notice)) => {
-                self.under_maintenance(site, notice);
+                if let Some(site) = site {
+                    self.under_maintenance(site, notice);
+                }
                 Walked::Failed
             }
             // The network, an unknown page: no verdict.
@@ -893,6 +898,27 @@ pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError>
 /// The English instance then posts the header's switch to English, so every
 /// later page of that server session is English. `Some` is a maintenance
 /// notice.
+/// The Tokyo Tech identity's check (`d/jbch5b`): GetAccess's resource list
+/// opened with it. Its portal menu means the identity holds; `portal.pl` or
+/// a GetAccess sign-in step means it is gone; anything else is no verdict.
+/// 教務Web plays no part, so its outages leave the account alone. `Some` is
+/// a maintenance notice.
+pub(super) async fn getaccess_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
+    let list =
+        Url::parse(login::GETACCESS_START).map_err(|_| WalkError::Off("bad GetAccess address"))?;
+    let page = walk.get(list, None).await?;
+    if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
+        return Ok(Some(notice));
+    }
+    match adpt_isct::login::resource_list(&page.html, page.url.as_str()) {
+        adpt_isct::login::ResourceList::SignedIn => Ok(None),
+        adpt_isct::login::ResourceList::SignedOut => Err(SsoError::SignIn),
+        adpt_isct::login::ResourceList::Unknown => {
+            Err(WalkError::Off("GetAccess did not show the portal menu").into())
+        }
+    }
+}
+
 pub(super) async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, SsoError> {
     let entry = Url::parse(KYOMU_ENTRY).map_err(|_| WalkError::Off("bad 教務Web address"))?;
     let page = walk.get(entry, None).await?;
@@ -900,16 +926,26 @@ pub(super) async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<S
         return Ok(Some(notice));
     }
     if Host::of(&page.url) != Some(Host::Kyomu) || !page.url.path().starts_with(KYOMU_STUDENT) {
-        return match adpt_isct::login::tokyo(&page.html, page.url.as_str()) {
-            adpt_isct::login::TokyoPage::Other
-                if matches!(
-                    Host::of(&page.url),
-                    Some(Host::Kyomu | Host::GetAccess | Host::GetAccessRouter)
-                ) && !page.url.as_str().contains("ResourceList") =>
-            {
-                Err(WalkError::Off("教務Web did not open the student top").into())
+        return match adpt_isct::login::resource_list(&page.html, page.url.as_str()) {
+            adpt_isct::login::ResourceList::SignedOut => Err(SsoError::SignIn),
+            // The portal menu: the identity holds and 教務Web did not take
+            // it, which is 教務Web's failure, not the account's (d/jbch5b).
+            adpt_isct::login::ResourceList::SignedIn => {
+                Err(WalkError::Off("教務Web sent the sign-in to the portal menu").into())
             }
-            _ => Err(SsoError::SignIn),
+            adpt_isct::login::ResourceList::Unknown => {
+                match adpt_isct::login::tokyo(&page.html, page.url.as_str()) {
+                    adpt_isct::login::TokyoPage::Other
+                        if matches!(
+                            Host::of(&page.url),
+                            Some(Host::Kyomu | Host::GetAccess | Host::GetAccessRouter)
+                        ) =>
+                    {
+                        Err(WalkError::Off("教務Web did not open the student top").into())
+                    }
+                    _ => Err(SsoError::SignIn),
+                }
+            }
         };
     }
     if english {

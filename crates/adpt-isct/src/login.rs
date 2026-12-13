@@ -166,6 +166,57 @@ pub fn tokyo(html: &str, base: &str) -> TokyoPage {
     }
 }
 
+/// Where GetAccess's resource list leaves a Tokyo Tech identity
+/// (`d/jbch5b`): GetAccess alone decides whether the account is signed in,
+/// whatever 教務Web answers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ResourceList {
+    /// The portal menu: the identity is valid.
+    SignedIn,
+    /// Sent back to `portal.pl`, the portal's own rejection page or a
+    /// GetAccess sign-in step: the identity is gone.
+    SignedOut,
+    /// Neither: no verdict.
+    Unknown,
+}
+
+/// What the address alone says of a page opened for the resource list:
+/// `Some(SignedOut)` for a sign-in route, `None` when the page decides.
+pub fn resource_list_at(url: &str) -> Option<ResourceList> {
+    let url = url::Url::parse(url).ok()?;
+    let host = url.host_str()?;
+    let path = url.path().to_ascii_lowercase();
+    let signed_out = host == "portal.titech.ac.jp"
+        || path.ends_with("/portal.pl")
+        || (host == "portal.nap.gsic.titech.ac.jp" && path.starts_with("/getaccess/login"));
+    signed_out.then_some(ResourceList::SignedOut)
+}
+
+/// The verdict of the page GetAccess answered the resource list with: a
+/// sign-in route or form is `SignedOut`, the resource list showing its
+/// portal menu is `SignedIn`, anything else `Unknown`.
+pub fn resource_list(html: &str, url: &str) -> ResourceList {
+    if let Some(verdict) = resource_list_at(url) {
+        return verdict;
+    }
+    if !matches!(tokyo(html, url), TokyoPage::Other) {
+        return ResourceList::SignedOut;
+    }
+    let on_list = url::Url::parse(url).is_ok_and(|url| {
+        url.host_str() == Some("portal.nap.gsic.titech.ac.jp")
+            && url
+                .path()
+                .to_ascii_lowercase()
+                .starts_with("/getaccess/resourcelist")
+    });
+    // The menu links each resource through the list itself.
+    if on_list && html.to_ascii_lowercase().contains("resourcelist") {
+        ResourceList::SignedIn
+    } else {
+        ResourceList::Unknown
+    }
+}
+
 /// One step on the way into the campus VPN (the F5 APM). The APM hands the
 /// browser to GetAccess's proxy, which asks for the portal password again;
 /// the account comes from the portal session.
@@ -476,6 +527,10 @@ fn select_in<'a>(root: ElementRef<'a>, raw: &str) -> Vec<ElementRef<'a>> {
         .map(|selector| root.select(&selector).collect())
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+#[path = "tests/login__resource_list.rs"]
+mod resource_list_tests;
 
 #[cfg(all(test, feature = "campus-vpn", vpn_captures))]
 #[path = "tests/login.rs"]

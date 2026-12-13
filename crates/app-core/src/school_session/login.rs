@@ -5,7 +5,8 @@
 //! Only the identity provider's own sign-in page gets the password and the
 //! second factor, and only at its own form address. The flow never trusts a
 //! provider's "carry on" answer: it ends by opening the target (the LMS
-//! dashboard, a 教務Web page), and only that page proves the sign-in. A page
+//! dashboard, GetAccess's resource list with its portal menu: `d/jbch5b`), and
+//! only that page proves the sign-in. A page
 //! asking again for a factor already sent ends the flow instead of sending
 //! it twice: a wrong password, Matrix answer or one-time password must never
 //! be retried until the account locks. The one exception (`d/11e7qb`): when
@@ -34,7 +35,7 @@ use crate::{
     },
     school_session::SchoolSignInProblemKind as Kind,
 };
-use adpt_isct::login::{self, Form, SciencePage, TokyoPage};
+use adpt_isct::login::{self, Form, ResourceList, SciencePage, TokyoPage};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
@@ -45,8 +46,11 @@ use url::Url;
 /// The LMS dashboard: opening it starts the SAML hand-off that ends in a
 /// Moodle session, and it is the page that proves an LMS session.
 pub(crate) const LMS_HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
-/// GetAccess's entry for a 教務Web resource; the agreement page follows.
-const GETACCESS_START: &str = "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja";
+/// GetAccess's resource list: where a sign-in starts (the agreement page
+/// follows) and the page whose portal menu proves a Tokyo Tech identity
+/// (`d/jbch5b`).
+pub(crate) const GETACCESS_START: &str =
+    "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja";
 /// 教務Web's sign-in entry: the page that starts the GetAccess ticket round
 /// trip. A deep page opened without it only lands on the portal menu.
 pub(crate) const KYOMU_ENTRY: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx";
@@ -130,7 +134,7 @@ pub(super) async fn science(
 }
 
 /// Signs in through GetAccess, answers the Matrix challenge, and finishes on
-/// a 教務Web page.
+/// GetAccess's resource list with its portal menu (`d/jbch5b`).
 pub(super) async fn tokyo(
     transport: &dyn Transport,
     credentials: &SchoolCredentials,
@@ -140,7 +144,7 @@ pub(super) async fn tokyo(
     let captured = Mutex::new(Vec::new());
     let walk =
         Walk::new(transport, &jar).capturing(&[Host::GetAccess, Host::GetAccessRouter], &captured);
-    let ended = tokyo_flow(&walk, &jar, credentials, submitted).await;
+    let ended = tokyo_flow(&walk, credentials, submitted).await;
     let ended = confirm(&walk, ended, submitted, SchoolAuthProfile::TokyoTech).await;
     finish(
         ended,
@@ -173,7 +177,7 @@ async fn confirm(
     log::info!(target: "app_core::school_session", "an unexpected page after the credentials; checking whether the sign-in finished");
     let reached = match profile {
         SchoolAuthProfile::Science => super::site::lms_sso(walk).await,
-        SchoolAuthProfile::TokyoTech => super::site::kyomu_sso(walk, false).await,
+        SchoolAuthProfile::TokyoTech => super::site::getaccess_sso(walk).await,
     };
     match reached {
         Ok(None) => {
@@ -392,7 +396,6 @@ async fn science_flow(
 
 async fn tokyo_flow(
     walk: &Walk<'_>,
-    jar: &Mutex<Jar>,
     credentials: &SchoolCredentials,
     submitted: &AtomicBool,
 ) -> Result<(), Fail> {
@@ -505,33 +508,28 @@ async fn tokyo_flow(
             TokyoPage::Other => break,
         }
     }
-    let entry = walk.get(url(KYOMU_ENTRY)?, None).await?;
-    maintenance(&entry)?;
-    if entry.url.host_str() != Some(Host::Kyomu.name()) {
-        return Err(Fail::NeedsWeb(
-            Kind::UnknownPage,
-            "教務Web sent the sign-in back to the portal",
-        ));
+    // GetAccess decides (d/jbch5b): the sign-in is done once its resource
+    // list shows the portal menu. 教務Web is a site of its own, whose
+    // session its own instance builds from the identity.
+    let mut verdict = adpt_isct::login::resource_list(&page.html, page.url.as_str());
+    if verdict != ResourceList::SignedIn {
+        let list = walk
+            .get(url(GETACCESS_START)?, Some(page.url.clone()))
+            .await?;
+        maintenance(&list)?;
+        verdict = adpt_isct::login::resource_list(&list.html, list.url.as_str());
     }
-    let target = adpt_isct::kyomu::page_url("profile")
-        .and_then(|url| Url::parse(&url).ok())
-        .ok_or(Fail::NeedsWeb(Kind::UnknownPage, "bad 教務Web address"))?;
-    let page = walk.get(target, None).await?;
-    maintenance(&page)?;
-    let has_session = jar
-        .lock()
-        .map(|jar| jar.has(&page.url, "ASP.NET_SessionId"))
-        .unwrap_or(false);
-    if page.url.host_str() != Some(Host::Kyomu.name())
-        || !has_session
-        || page.html.contains("Template=userpass_key")
-    {
-        return Err(Fail::NeedsWeb(
+    match verdict {
+        ResourceList::SignedIn => Ok(()),
+        ResourceList::SignedOut => Err(Fail::NeedsWeb(
             Kind::UnknownPage,
-            "the sign-in did not end on 教務Web",
-        ));
+            "GetAccess sent the sign-in back to its sign-in page",
+        )),
+        ResourceList::Unknown => Err(Fail::NeedsWeb(
+            Kind::UnknownPage,
+            "the sign-in did not end on the portal menu",
+        )),
     }
-    Ok(())
 }
 
 /// A maintenance page of the target site ends the sign-in with its notice,
