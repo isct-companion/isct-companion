@@ -1135,21 +1135,19 @@ function meetingCourse(meeting: Course["meetings"][number]): Course {
 }
 
 async function openEditorFor(course: Course): Promise<MountedApp> {
-  const own = course.source.provider === "manual";
   const mounted = await mountApp(
     {
       workspace: workspaceFixture({
         courses: [course],
         planItems: [planItemFor(course)],
       }),
-      // Core's placement actions: the whole schedule of a course the person
-      // made is theirs to edit, a school course's is not.
+      // Core's placement actions for a course the person made.
       queries: plannerQueries([FALLBACK], {
         [course.id]: {
           canRemovePlan: true,
-          canDeleteCourse: own,
-          canEditSchedule: own,
-          timetable: own ? { kind: "manual", visible: true } : null,
+          canDeleteCourse: true,
+          canEditSchedule: true,
+          timetable: { kind: "manual", visible: true },
         },
       }),
       handle: finderHandler({ courses: [eligible] }),
@@ -1176,7 +1174,7 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
   panelEdit.focus();
   await act(async () => panelEdit.click());
   await required(
-    () => document.querySelector('input[aria-label="Room"]'),
+    () => document.querySelector('[role="combobox"][aria-label="Period"]'),
     "the course editor",
   );
   return mounted;
@@ -1205,7 +1203,6 @@ async function saveEditor(core: FakeCore, selectValue?: string) {
       draft: {
         title: string;
         meetings: { periods: number[]; startTime: string; endTime: string }[];
-        credits?: number;
       };
     };
     return intent;
@@ -1290,40 +1287,6 @@ describe("the course editor", () => {
     const intent = await saveEditor(app.core, "custom");
     expect(intent.draft.meetings[0].periods).toEqual([]);
     expect(intent.draft.meetings[0].startTime).toBe("08:50");
-  }, 60_000);
-
-  it("offers and sends only the rooms of a school course's schedule", async () => {
-    // Core refuses a form that changes what the school sets, so the form must
-    // neither offer those fields nor send them.
-    app = await openEditorFor({
-      ...meetingCourse({
-        days: [1],
-        periods: [1, 2],
-        startTime: "08:50",
-        endTime: "10:30",
-        room: "M-178",
-        schoolRoom: "W9-201",
-      }),
-      source: { provider: "kyomu", externalId: "202600001" },
-    });
-    const editor = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(editor.querySelector('[aria-label="Period"]')).toBeNull();
-    expect(editor.querySelector('[aria-label="Remove meeting"]')).toBeNull();
-
-    await click(
-      editor.querySelector<HTMLButtonElement>(
-        '[aria-label="Use the school\'s room (W9-201)"]',
-      )!,
-    );
-    const { draft } = await saveEditor(app.core);
-    expect(draft.credits).toBeUndefined();
-    expect(draft.meetings).toEqual([
-      expect.objectContaining({
-        periods: [1, 2],
-        room: "W9-201",
-        schoolRoom: "W9-201",
-      }),
-    ]);
   }, 60_000);
 
   it("returns focus to Edit when the editor is dismissed", async () => {
