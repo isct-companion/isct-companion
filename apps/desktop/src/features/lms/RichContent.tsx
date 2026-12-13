@@ -164,7 +164,8 @@ function ContentLink({ node, uploaded }: { node: Element; uploaded?: string }) {
   const folder = url && folders?.of(url);
   if (folder)
     return (
-      <div className="lmsLinkedFolder">
+      // Keyed so another ZIP in the same place starts closed, not downloading.
+      <div key={folder} className="lmsLinkedFolder">
         {folders!.render(folder, title || folder)}
       </div>
     );
