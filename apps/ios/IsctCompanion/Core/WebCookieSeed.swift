@@ -3,9 +3,12 @@ import IsctCore
 import WebKit
 
 /// `NativeWebCookies` over the store the school web views share. Core writes
-/// an account's verified sign-in cookies into it before it opens a school
-/// page for the person, and clears every school website, both accounts', on
-/// sign-out and reset. Core never reads them back.
+/// an account's sign-in cookies and the web's site session into it before it
+/// opens a school page for the person, reads the school cookies back for its
+/// cookie manager (a page landed signed in, the app went to the background:
+/// iOS ends background apps often, and WebKit keeps session cookies in
+/// memory only), and clears every school website, both accounts', on
+/// sign-out and reset.
 ///
 /// Core runs the calls one at a time and drops stale writes; each call here
 /// answers once WebKit has called back, however long that takes.
@@ -24,6 +27,28 @@ final class WebCookieSeed: NativeWebCookies, @unchecked Sendable {
             for cookie in parsed {
                 await store.setCookie(cookie)
             }
+        }
+    }
+
+    /// Every school cookie of the store, session cookies included, with what
+    /// WebKit keeps of it (the domain's leading dot included).
+    func read() async throws -> [WebCookieRead] {
+        await onMainValue {
+            await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+                .filter { isSchoolDomain(domain: $0.domain) }
+                .map { cookie in
+                    let host = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+                    return WebCookieRead(
+                        url: "https://\(host)\(cookie.path)",
+                        name: cookie.name,
+                        value: cookie.value,
+                        domain: cookie.domain,
+                        path: cookie.path,
+                        secure: cookie.isSecure,
+                        httpOnly: cookie.isHTTPOnly,
+                        expires: cookie.expiresDate.map { Int64($0.timeIntervalSince1970) }
+                    )
+                }
         }
     }
 
@@ -46,6 +71,11 @@ final class WebCookieSeed: NativeWebCookies, @unchecked Sendable {
     /// Runs `work` on the main actor, where WebKit's store lives, and returns
     /// when it has.
     private func onMain(_ work: @escaping @MainActor () async -> Void) async {
+        await Task { @MainActor in await work() }.value
+    }
+
+    /// Runs `work` on the main actor and returns what it gave.
+    private func onMainValue<T: Sendable>(_ work: @escaping @MainActor () async -> T) async -> T {
         await Task { @MainActor in await work() }.value
     }
 }

@@ -382,6 +382,59 @@ checks:
     verified: null
 
 
+  - id: SCHOOL-WEB-SESSION-RELAUNCH
+    area: school
+    title: The school web view stays signed in across a quit and relaunch
+    persona: mobile-commuter
+    preconditions: |
+      A build of this commit (macOS, Windows, iPhone or Android) with a real
+      Science Tokyo account saved and signed in, a network reaching the LMS,
+      and no other instance of the app running. Look at log lines only,
+      never at a cookie's value.
+    steps:
+      - action: |
+          Open the LMS in the Web page and wait until the dashboard shows. If
+          it went through the sign-in, wait for "web operation ... ended".
+        reason: |
+          The cookie manager keeps the web's session only after a page landed
+          signed in past the identity provider, or after the app went to the
+          background; a run that never reached the dashboard saved nothing.
+      - action: |
+          Send the app to the background (another window in front, the home
+          screen on a phone), then quit it fully: Quit from the menu or tray,
+          or swipe it away on a phone.
+        reason: |
+          The identity provider's and the sites' session cookies are session
+          cookies: the platform's own store drops them when the process ends.
+          A quit is exactly what the saved web session is for.
+      - action: |
+          Start the app again and open the same LMS page. Read the log from
+          this launch.
+        reason: |
+          Before this change the page landed on isct.ex-tic.com/auth/session
+          and was covered for about two seconds while Core verified or signed
+          in again; a restore that only appeared to work would still do that.
+    observe: |
+      The LMS in the Web page, and the log in Settings → Diagnostics (or the
+      platform's log stream).
+    expected: |
+      After the relaunch the log has "writing the saved web session into a
+      cold view profile=Science" and no "signing in profile=Science" or
+      "identity checked" for that open; the dashboard shows without the
+      "正在登录此页面…" cover.
+    why_manual: |
+      Needs a real account's session and each platform's real cookie store
+      (WebKit, WebView2, Android's CookieManager) across a real process end;
+      Core's tests drive the records, their CRC and the barrier over a test
+      store, but only the app shows that a platform takes the written cookies
+      back and the school honours them.
+    covers:
+      - crates/app-core/src/school_session/exchange.rs
+      - crates/app-core/src/school_session/cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
+      - apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt
+    verified: null
   - id: SCHOOL-LMS-TOKEN-HTTP
     area: school
     title: Token-backed native reads and resource bytes

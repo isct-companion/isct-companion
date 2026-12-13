@@ -9,6 +9,9 @@
 //!   (70 letters, spaces and newlines allowed).
 //!
 //! `cargo test -p app-core --lib school_session::login -- --ignored --nocapture`
+//!
+//! The one case that runs by default is the OTP window rule, which needs no
+//! school.
 use super::*;
 use crate::{
     net::Http,
@@ -20,6 +23,40 @@ use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
+
+// By Extic's `Date`, a window with less than OTP_MARGIN left by the latest
+// reading of its clock is skipped, and the next one is waited for until even
+// the earliest reading has reached it: a code is never sent early. Without
+// a `Date`, this device's clock and the wider OTP_MARGIN_LOCAL decide.
+#[test]
+fn the_otp_window_follows_extics_clock_and_is_never_sent_early() {
+    let windows = |from: u64| -> Vec<OtpWindow> {
+        (0..4)
+            .map(|step| OtpWindow {
+                from: from + step * 30,
+                code: step.to_string(),
+            })
+            .collect()
+    };
+    // Extic is 2 s ahead: local 1_000_020 reads 1_000_022 to 1_000_024; the
+    // window from 1_000_000 has 6 s left by the latest, enough.
+    let clock = ServerClock {
+        server: 1_000_012,
+        local: 1_000_010,
+    };
+    let timing = OtpTiming::at(1_000_020, Some(clock));
+    let (window, period, wait) = timing.pick(windows(1_000_000)).unwrap();
+    assert_eq!((window.code.as_str(), period, wait), ("0", 30, 0));
+    // Four seconds later 2 s are left by the latest reading: the next
+    // window, waited for from the earliest one (1_000_026 -> 1_000_030).
+    let timing = OtpTiming::at(1_000_024, Some(clock));
+    let (window, _, wait) = timing.pick(windows(1_000_000)).unwrap();
+    assert_eq!((window.code.as_str(), wait), ("1", 4));
+    // No `Date`: 6 s left is under the local margin.
+    let timing = OtpTiming::at(1_000_024, None);
+    let (window, _, wait) = timing.pick(windows(1_000_000)).unwrap();
+    assert_eq!((window.code.as_str(), wait), ("1", 6));
+}
 
 fn required(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))

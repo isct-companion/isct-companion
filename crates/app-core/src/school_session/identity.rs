@@ -14,9 +14,12 @@
 //! SSO from a new jar holding the snapshot) turns an unverified or aging one
 //! into a new verified generation, or finds it invalid when the school
 //! sends it to the sign-in page. A network failure, the device offline or a
-//! site's maintenance leaves it unverified. A web page landing on the
-//! sign-in page says nothing about the identity, and a read that reused a
-//! site's instance verifies nothing.
+//! site's maintenance leaves it unverified; a verification that gets the
+//! same values back only renews when it was confirmed. A web page landing on
+//! the sign-in page says nothing about the identity, unless that page's view
+//! was just written with it unverified (`exchange::cold_refused`); a web page
+//! landing signed in with it confirms it; and a read that reused a site's
+//! instance verifies nothing.
 //!
 //! The sign-in belongs to the identity, not to whoever asked: a caller that
 //! stops waiting leaves it running for the others; signing out, a reset,
@@ -30,6 +33,7 @@
 //! send them again on its own until they change or the person retries.
 
 use super::{
+    cookies::{same_identity, Origin, RecordState},
     guard, login,
     site::{Site, Walked},
     Inner, Permit, SchoolSessionState, SchoolSignInProblem, SchoolSignInProblemKind as Kind,
@@ -353,9 +357,64 @@ impl Identity {
         }
     }
 
-    /// What `store` keeps: the snapshot.
-    pub(super) fn persisted(&self) -> Option<Arc<Snapshot>> {
-        guard(&self.state).snapshot.clone()
+    /// What `store` keeps: the snapshot, how far it is trusted and who
+    /// brought it.
+    pub(super) fn persisted(&self) -> Option<(Arc<Snapshot>, RecordState, Origin)> {
+        let state = guard(&self.state);
+        let snapshot = state.snapshot.clone()?;
+        let origin = Origin::here(snapshot.shell);
+        Some((snapshot, record_state(state.trust), origin))
+    }
+
+    /// The shared snapshot and its generation, however far it is trusted.
+    pub(super) fn current(&self) -> Option<(Arc<Snapshot>, u64)> {
+        let state = guard(&self.state);
+        state
+            .snapshot
+            .clone()
+            .map(|snapshot| (snapshot, state.generation))
+    }
+
+    /// The shared identity's generation and state, for choosing what a cold
+    /// web view gets (`cookies::choose`).
+    pub(super) fn shared(&self) -> Option<(u64, RecordState)> {
+        let state = guard(&self.state);
+        state
+            .snapshot
+            .as_ref()
+            .map(|_| (state.generation, record_state(state.trust)))
+    }
+
+    /// The snapshot of `generation` while the school has not found it
+    /// invalid, verified or not: what a cold web view is written without a
+    /// verification (`approach/school-web-identity-write-gate`).
+    pub(super) fn latest(&self, generation: u64) -> Option<Arc<Snapshot>> {
+        let state = guard(&self.state);
+        (state.generation == generation && state.trust != Trust::Invalid)
+            .then(|| state.snapshot.clone())
+            .flatten()
+    }
+
+    /// A web page landed signed in with the identity of `generation`: the
+    /// school confirmed it now. Its generation stays.
+    pub(super) fn confirm(&self, generation: u64) -> bool {
+        let mut state = guard(&self.state);
+        if state.generation != generation || state.snapshot.is_none() {
+            return false;
+        }
+        state.trust = Trust::Verified(Instant::now());
+        true
+    }
+
+    /// An identity the web brought and the account check matched to the
+    /// saved account, which the school just accepted: the shared identity's
+    /// next generation, verified.
+    pub(super) fn adopt(&self, snapshot: Snapshot) -> u64 {
+        let mut state = guard(&self.state);
+        state.generation += 1;
+        state.snapshot = Some(Arc::new(snapshot));
+        state.trust = Trust::Verified(Instant::now());
+        state.generation
     }
 
     /// The state shells render, from the facts: a running sign-in first,
@@ -397,16 +456,21 @@ impl Identity {
         (SchoolSessionState::Normal, None, None)
     }
 
-    /// A snapshot read back from the vault, unverified. `None` when a
-    /// sign-in already made a newer one.
-    pub(super) fn restore(&self, snapshot: Snapshot) -> Option<u64> {
+    /// A snapshot read back from the vault, unverified, or still invalid
+    /// when the school had found it so. `None` when a sign-in already made a
+    /// newer one.
+    pub(super) fn restore(&self, snapshot: Snapshot, invalid: bool) -> Option<u64> {
         let mut state = guard(&self.state);
         if state.snapshot.is_some() {
             return None;
         }
         state.generation += 1;
         state.snapshot = Some(Arc::new(snapshot));
-        state.trust = Trust::Unverified;
+        state.trust = if invalid {
+            Trust::Invalid
+        } else {
+            Trust::Unverified
+        };
         Some(state.generation)
     }
 
@@ -531,6 +595,19 @@ impl Identity {
         if state.current(id) {
             state.flight = None;
         }
+    }
+}
+
+/// A trust as the cookie manager records it: a verification instant
+/// becomes the wall-clock time it happened.
+fn record_state(trust: Trust) -> RecordState {
+    match trust {
+        Trust::Unverified => RecordState::Unconfirmed,
+        Trust::Verified(at) => RecordState::Confirmed {
+            at: crate::clock::now().timestamp()
+                - i64::try_from(at.elapsed().as_secs()).unwrap_or(i64::MAX),
+        },
+        Trust::Invalid => RecordState::Invalid,
     }
 }
 
@@ -1064,6 +1141,17 @@ impl Inner {
                 }
             } else {
                 match walked {
+                    // The school sent back the same identity values: only
+                    // when it was confirmed moves.
+                    Some(Walked::Ready(fresh))
+                        if state.snapshot.as_ref().is_some_and(|current| {
+                            same_identity(&current.cookies, &fresh.cookies)
+                        }) =>
+                    {
+                        state.trust = Trust::Verified(Instant::now());
+                        state.pause = None;
+                        Checked::Verified(state.generation)
+                    }
                     Some(Walked::Ready(fresh)) => {
                         state.generation += 1;
                         state.snapshot = Some(Arc::new(fresh));

@@ -101,6 +101,8 @@ struct WebStore {
     /// Clears of every school website.
     clears: Mutex<usize>,
     gate: tokio::sync::Semaphore,
+    /// What a read of the store answers.
+    held: Mutex<Vec<WebCookieRead>>,
 }
 
 impl WebStore {
@@ -116,6 +118,7 @@ impl WebStore {
             writes: Mutex::default(),
             clears: Mutex::default(),
             gate: tokio::sync::Semaphore::new(0),
+            held: Mutex::default(),
         })
     }
 
@@ -137,6 +140,13 @@ impl WebCookieSeed for WebStore {
             self.calls.lock().unwrap().push("write".into());
             self.writes.lock().unwrap().push(cookies);
             Ok(())
+        })
+    }
+
+    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
+        Box::pin(async move {
+            self.calls.lock().unwrap().push("read".into());
+            Ok(self.held.lock().unwrap().clone())
         })
     }
 
@@ -504,12 +514,16 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
     let identity = &sessions.0.account(profile).identity;
     identity.set_configured(true);
     let generation = identity
-        .restore(Snapshot {
-            cookies: vec![WebCookie {
-                url: EXTIC_SESSION.into(),
-                set_cookie: "_idp=t1; path=/; secure".into(),
-            }],
-        })
+        .restore(
+            Snapshot {
+                cookies: vec![WebCookie {
+                    url: EXTIC_SESSION.into(),
+                    set_cookie: "_idp=t1; path=/; secure".into(),
+                }],
+                ..Snapshot::default()
+            },
+            false,
+        )
         .unwrap();
     let facts = sessions.account_facts(profile);
     assert!(facts.admitted && facts.identity && facts.sites.is_empty());
@@ -558,7 +572,9 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
 
 // Credential Manager refuses a session past one item's limit, as every real
 // Tokyo Tech session with its site jars is. The session still comes back after
-// a relaunch, unverified; a sign-out leaves none of its items behind.
+// a relaunch, unverified, with the web's site session and the web's own
+// identity beside it; a sign-out leaves none of its items behind and forgets
+// the web's records too.
 #[tokio::test]
 async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     let profile = SchoolAuthProfile::Science;
@@ -570,14 +586,42 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     let identity = &sessions.0.account(profile).identity;
     identity.set_configured(true);
     identity
-        .restore(Snapshot {
-            cookies: vec![WebCookie {
-                url: EXTIC_SESSION.into(),
-                set_cookie: long.clone(),
-            }],
-        })
+        .restore(
+            Snapshot {
+                cookies: vec![WebCookie {
+                    url: EXTIC_SESSION.into(),
+                    set_cookie: long.clone(),
+                }],
+                ..Snapshot::default()
+            },
+            false,
+        )
         .unwrap();
     let generation = sessions.account_generation(profile);
+    {
+        let mut web = sessions.0.account(profile).web.lock().unwrap();
+        web.site = Some(cookies::Record::new(
+            cookies::Origin::here(cookies::Shell::Web),
+            generation,
+            cookies::RecordState::confirmed_now(),
+            vec![WebCookie {
+                url: "https://lms.s.isct.ac.jp/2025".into(),
+                set_cookie: "MoodleSession=m; Path=/2025; Secure".into(),
+            }],
+        ));
+        web.identity = Some(cookies::Record::new(
+            cookies::Origin::here(cookies::Shell::Web),
+            generation,
+            cookies::RecordState::confirmed_now(),
+            cookies::IdentityBody {
+                cookies: vec![WebCookie {
+                    url: EXTIC_SESSION.into(),
+                    set_cookie: "_idp=web; path=/; secure".into(),
+                }],
+                account: None,
+            },
+        ));
+    }
     sessions.0.persist(profile, generation).await;
     assert!(vault.parts() > 1, "spread over several items");
 
@@ -591,9 +635,23 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
         None,
         "unverified after a relaunch"
     );
+    {
+        let web = relaunched.0.account(profile).web.lock().unwrap();
+        let site = web.site.as_ref().unwrap();
+        assert_eq!(site.state, cookies::RecordState::Unconfirmed);
+        assert!(site.intact());
+        assert_eq!(
+            web.identity.as_ref().map(|record| record.state),
+            Some(cookies::RecordState::Unconfirmed)
+        );
+    }
 
     assert_eq!(relaunched.sign_out(profile).await, Ok(true));
     assert_eq!(vault.parts(), 0);
+    {
+        let web = relaunched.0.account(profile).web.lock().unwrap();
+        assert!(web.site.is_none() && web.identity.is_none());
+    }
     assert_eq!(
         crate::ports::SecretVault::load(&vault, "school-session-science"),
         Ok(None)
@@ -933,4 +991,268 @@ fn a_school_session_revision_always_carries_its_own_view() {
             SchoolSessionState::NotConfigured
         }
     );
+}
+
+fn web_read(url: &str, name: &str, value: &str, domain: &str) -> WebCookieRead {
+    WebCookieRead {
+        url: url.into(),
+        name: name.into(),
+        value: value.into(),
+        domain: Some(domain.into()),
+        path: Some("/".into()),
+        secure: Some(true),
+        http_only: Some(true),
+        expires: None,
+    }
+}
+
+// A record whose bytes changed on disk is dropped as corrupt, never taken as
+// a session; the account's other records still come back. An identity the
+// school had found invalid comes back invalid, so no cold view gets it.
+#[tokio::test]
+async fn a_corrupt_record_is_dropped_and_an_invalid_identity_stays_invalid() {
+    let profile = SchoolAuthProfile::Science;
+    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
+    sessions.0.restore(profile).await;
+    let identity = &sessions.0.account(profile).identity;
+    let generation = identity
+        .restore(
+            Snapshot {
+                cookies: vec![WebCookie {
+                    url: EXTIC_SESSION.into(),
+                    set_cookie: "_idp=t1; path=/; secure".into(),
+                }],
+                ..Snapshot::default()
+            },
+            false,
+        )
+        .unwrap();
+    identity.invalidate(generation);
+    sessions.0.account(profile).web.lock().unwrap().site = Some(cookies::Record::new(
+        cookies::Origin::here(cookies::Shell::Web),
+        0,
+        cookies::RecordState::confirmed_now(),
+        vec![WebCookie {
+            url: "https://lms.s.isct.ac.jp/2025".into(),
+            set_cookie: "MoodleSession=m; Path=/2025; Secure".into(),
+        }],
+    ));
+    sessions
+        .0
+        .persist(profile, sessions.account_generation(profile))
+        .await;
+    let saved = crate::ports::SecretVault::load(&vault, "school-session-science")
+        .unwrap()
+        .unwrap();
+    assert!(saved.contains("MoodleSession=m"));
+    crate::ports::SecretVault::store(
+        &vault,
+        "school-session-science",
+        &saved.replace("MoodleSession=m", "MoodleSession=x"),
+    )
+    .unwrap();
+
+    let relaunched = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault)));
+    relaunched.0.restore(profile).await;
+    assert!(relaunched
+        .0
+        .account(profile)
+        .web
+        .lock()
+        .unwrap()
+        .site
+        .is_none());
+    let identity = &relaunched.0.account(profile).identity;
+    let (_, state) = identity.shared().unwrap();
+    assert_eq!(state, cookies::RecordState::Invalid);
+    assert!(
+        identity.snapshot().is_none(),
+        "no SSO from an invalid identity"
+    );
+}
+
+// Cookies the web handed over in an account generation a barrier has since
+// moved past are dropped. Without saved credentials, an identity a page
+// accepted is the web's own: Core's reads never get it. Read again with the
+// same values on the way to the background, nothing changes.
+#[tokio::test]
+async fn web_cookies_reach_core_only_in_their_generation_and_after_an_account_match() {
+    let profile = SchoolAuthProfile::Science;
+    let store = WebStore::open();
+    *store.held.lock().unwrap() = vec![
+        web_read("https://isct.ex-tic.com/", "_idp", "web", "isct.ex-tic.com"),
+        web_read(
+            "https://lms.s.isct.ac.jp/",
+            "MoodleSession",
+            "m",
+            "lms.s.isct.ac.jp",
+        ),
+    ];
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
+    assert!(sessions.attach_web(store.clone()));
+    let stale = sessions.account_generation(profile);
+    sessions.reset(false, false).await.unwrap();
+    let cookies = cookies::complete(store.held.lock().unwrap().clone());
+    sessions
+        .0
+        .take_web(profile, stale, &cookies, Harvest::Landed)
+        .await;
+    {
+        let web = sessions.0.account(profile).web.lock().unwrap();
+        assert!(web.site.is_none() && web.identity.is_none());
+    }
+
+    sessions.harvest(&[profile], Harvest::Landed).await;
+    let account = sessions.0.account(profile);
+    assert!(account.identity.current().is_none(), "not Core's identity");
+    let (site, identity) = {
+        let web = account.web.lock().unwrap();
+        (web.site.clone().unwrap(), web.identity.clone().unwrap())
+    };
+    assert!(matches!(site.state, cookies::RecordState::Confirmed { .. }));
+    assert_eq!(site.origin.shell, cookies::Shell::Web);
+    assert_eq!(identity.body.account, None);
+
+    sessions.harvest(&[profile], Harvest::Away).await;
+    let web = account.web.lock().unwrap();
+    assert_eq!(web.site.as_ref(), Some(&site));
+    assert_eq!(web.identity.as_ref(), Some(&identity));
+}
+
+// The web landing signed in with Core's own identity confirms it: Core may
+// write it at once, and its generation stays, as when a verification gets
+// the same values back.
+#[tokio::test]
+async fn a_landing_with_the_shared_identity_confirms_it_in_its_generation() {
+    let profile = SchoolAuthProfile::Science;
+    let store = WebStore::open();
+    *store.held.lock().unwrap() = vec![web_read(
+        "https://isct.ex-tic.com/",
+        "_idp",
+        "t1",
+        "isct.ex-tic.com",
+    )];
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
+    assert!(sessions.attach_web(store));
+    sessions.0.restore(profile).await;
+    let identity = &sessions.0.account(profile).identity;
+    identity.set_configured(true);
+    let generation = identity
+        .restore(
+            Snapshot {
+                cookies: vec![WebCookie {
+                    url: EXTIC_SESSION.into(),
+                    set_cookie: "_idp=t1; Path=/; Secure".into(),
+                }],
+                ..Snapshot::default()
+            },
+            false,
+        )
+        .unwrap();
+    assert_eq!(sessions.fresh(profile), None);
+    sessions.harvest(&[profile], Harvest::Landed).await;
+    assert_eq!(sessions.fresh(profile), Some(generation));
+    assert!(sessions
+        .0
+        .account(profile)
+        .web
+        .lock()
+        .unwrap()
+        .identity
+        .is_none());
+}
+
+// A cold view gets the web's site session and the latest identity before its
+// first page, without a verification. Landing on the identity provider's
+// sign-in page after that proves the written generation invalid; a write
+// whose account generation moved by its turn is dropped.
+#[tokio::test]
+async fn a_cold_write_carries_the_saved_web_session_and_a_refusal_invalidates_it() {
+    let profile = SchoolAuthProfile::Science;
+    let store = WebStore::open();
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
+    assert!(sessions.attach_web(store.clone()));
+    sessions.0.restore(profile).await;
+    let account = sessions.0.account(profile);
+    account.identity.set_configured(true);
+    let generation = account
+        .identity
+        .restore(
+            Snapshot {
+                cookies: vec![WebCookie {
+                    url: EXTIC_SESSION.into(),
+                    set_cookie: "_idp=t1; Path=/; Secure".into(),
+                }],
+                ..Snapshot::default()
+            },
+            false,
+        )
+        .unwrap();
+    account.web.lock().unwrap().site = Some(cookies::Record::new(
+        cookies::Origin::here(cookies::Shell::Web),
+        sessions.account_generation(profile),
+        cookies::RecordState::Unconfirmed,
+        vec![WebCookie {
+            url: "https://lms.s.isct.ac.jp/2025".into(),
+            set_cookie: "MoodleSession=m; Path=/2025; Secure".into(),
+        }],
+    ));
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let (mut write, written) = sessions
+        .seed_cold(profile, cancel.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(written, ColdWrite::Shared(generation));
+    assert_eq!(write.ended().await, Ok(()));
+    let lines: Vec<String> = store.writes.lock().unwrap()[0]
+        .iter()
+        .map(|cookie| cookie.set_cookie.clone())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "MoodleSession=m; Path=/2025; Secure",
+            "_idp=t1; Path=/; Secure"
+        ]
+    );
+
+    sessions.cold_refused(profile, written).await;
+    assert!(account.identity.latest(generation).is_none());
+    let (_, written) = sessions
+        .seed_cold(profile, cancel.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        written,
+        ColdWrite::SiteOnly,
+        "an invalid identity is never written"
+    );
+
+    // Queued behind a write the platform holds, a cold write whose account
+    // moved on meanwhile never reaches it.
+    let held = WebStore::shut();
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
+    assert!(sessions.attach_web(held.clone()));
+    sessions.0.restore(profile).await;
+    sessions.0.account(profile).web.lock().unwrap().site = account.web.lock().unwrap().site.clone();
+    let (mut first, _) = sessions
+        .seed_cold(profile, cancel.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    let (mut second, _) = sessions
+        .seed_cold(profile, cancel.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    let before = sessions.account_generation(profile);
+    sessions.reset(false, false).await.unwrap();
+    assert_ne!(sessions.account_generation(profile), before);
+    held.release();
+    assert_eq!(first.ended().await, Ok(()));
+    assert_eq!(second.ended().await, Err(WebStop::Stale));
+    assert_eq!(held.writes.lock().unwrap().len(), 1);
 }

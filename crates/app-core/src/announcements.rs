@@ -57,6 +57,13 @@ pub fn set_app_version(version: &str) {
     }
 }
 
+/// The running app's version as the shell recorded it (`1.4.0`).
+pub(crate) fn app_version() -> Option<String> {
+    APP_VERSION
+        .get()
+        .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}"))
+}
+
 /// The dataset's one key. Its name is the one format 1 gave it, so devices
 /// keep their freshness across the format change.
 pub(crate) fn key() -> Key {

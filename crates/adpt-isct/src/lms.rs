@@ -18,6 +18,33 @@ pub use pages::{
 pub const LMS_WWWROOT: &str = "https://lms.s.isct.ac.jp/2025";
 /// The path every LMS page lives under.
 pub const LMS_PATH: &str = "/2025/";
+/// The signed-in user's own profile page: it names the account.
+pub const LMS_PROFILE: &str = "https://lms.s.isct.ac.jp/2025/user/profile.php";
+
+/// The account names the LMS profile page shows the signed-in user under:
+/// the student number (kept in Moodle's `city` field on this LMS) and the
+/// school email address with its local part. Read for a local account
+/// check only; nothing here is kept.
+pub fn account_names(html: &str) -> Vec<String> {
+    let document = Html::parse_document(html);
+    let mut names = Vec::new();
+    for field in ["city", "standard_email"] {
+        let Ok(selector) = Selector::parse(&format!("input[name=\"{field}\"]")) else {
+            continue;
+        };
+        for input in document.select(&selector) {
+            let value = input.value().attr("value").unwrap_or_default().trim();
+            if value.is_empty() {
+                continue;
+            }
+            names.push(value.to_owned());
+            if let Some((local, _)) = value.split_once('@') {
+                names.push(local.to_owned());
+            }
+        }
+    }
+    names
+}
 
 const MAX_COURSES: usize = 500;
 const MAX_GRIDS: usize = 80;

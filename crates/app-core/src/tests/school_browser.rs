@@ -7,7 +7,7 @@ use crate::{
     ports::{EventError, EventSink, SecretError, SecretVault},
     school_auth::SchoolAuthProfile,
     school_auth::SchoolAuthService,
-    school_session::{SchoolSessions, WebCookie, WebCookieSeed},
+    school_session::{SchoolSessions, WebCookie, WebCookieRead, WebCookieSeed},
 };
 use std::{
     collections::HashMap,
@@ -840,6 +840,9 @@ impl WebCookieSeed for AnyWebStore {
     fn write(&self, _cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
+    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
@@ -881,6 +884,9 @@ impl WebCookieSeed for GatedWebStore {
             Ok(())
         })
     }
+    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
@@ -896,6 +902,7 @@ fn verified_sessions(store: Arc<GatedWebStore>) -> SchoolSessions {
                 url: "https://isct.ex-tic.com/auth/session".into(),
                 set_cookie: "_idp=a; Path=/; Secure".into(),
             }],
+            ..crate::school_session::Snapshot::default()
         },
     );
     sessions
@@ -1216,6 +1223,7 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
                 url: "https://portal.nap.gsic.titech.ac.jp/".into(),
                 set_cookie: "GASESSION=a; Path=/; Secure".into(),
             }],
+            ..crate::school_session::Snapshot::default()
         },
     );
     let browser = Arc::new(FakeBrowser::default());
@@ -1346,6 +1354,7 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
                 url: "https://portal.nap.gsic.titech.ac.jp/".into(),
                 set_cookie: "GASESSION=a; Path=/; Secure".into(),
             }],
+            ..crate::school_session::Snapshot::default()
         },
     );
     let browser = Arc::new(FakeBrowser::default());

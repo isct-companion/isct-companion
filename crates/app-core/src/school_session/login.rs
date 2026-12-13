@@ -13,16 +13,20 @@
 //!
 //! The attempt's jar is thrown away afterwards. What it keeps is the
 //! identity snapshot: every `Set-Cookie` the identity hosts sent, with the
-//! URL it came from, the last value of each cookie.
+//! URL it came from, the last value of each cookie; and the site cookies it
+//! got on the way, which go to the web view's site session, never to Core's
+//! reads.
 
 use super::{
     jar::Jar,
-    walk::{is_lms_acs, is_rejection, Page, Step, Walk, WalkError},
-    Snapshot, Transport, WebCookie, OTP_MARGIN,
+    walk::{is_lms_acs, is_rejection, Page, ServerClock, Step, Walk, WalkError},
+    Snapshot, Transport, WebCookie, OTP_MARGIN, OTP_MARGIN_LOCAL,
 };
 use crate::{
     net::{Host, NetError},
-    school_auth::{upcoming_otps, OtpWindow, SchoolAuthError, SchoolCredentials},
+    school_auth::{
+        upcoming_otps_at, OtpWindow, SchoolAuthError, SchoolAuthProfile, SchoolCredentials,
+    },
     school_session::SchoolSignInProblemKind as Kind,
 };
 use adpt_isct::login::{self, Form, SciencePage, TokyoPage};
@@ -93,7 +97,13 @@ pub(super) async fn science(
     let captured = Mutex::new(Vec::new());
     let walk = Walk::new(transport, &jar).capturing(&[Host::ScienceAccount], &captured);
     let ended = science_flow(&walk, credentials, submitted).await;
-    finish(ended, submitted, &captured)
+    finish(
+        ended,
+        submitted,
+        &captured,
+        &jar,
+        SchoolAuthProfile::Science,
+    )
 }
 
 /// Signs in through GetAccess, answers the Matrix challenge, and finishes on
@@ -108,13 +118,23 @@ pub(super) async fn tokyo(
     let walk =
         Walk::new(transport, &jar).capturing(&[Host::GetAccess, Host::GetAccessRouter], &captured);
     let ended = tokyo_flow(&walk, &jar, credentials, submitted).await;
-    finish(ended, submitted, &captured)
+    finish(
+        ended,
+        submitted,
+        &captured,
+        &jar,
+        SchoolAuthProfile::TokyoTech,
+    )
 }
 
+/// The sign-in's end. A signed-in one keeps the identity snapshot and,
+/// for the web view, the site cookies the attempt's jar got on the way.
 fn finish(
     ended: Result<(), Fail>,
     submitted: &AtomicBool,
     captured: &Mutex<Vec<WebCookie>>,
+    jar: &Mutex<Jar>,
+    profile: SchoolAuthProfile,
 ) -> LoginEnd {
     match ended {
         Ok(()) => {
@@ -122,7 +142,10 @@ fn finish(
                 .lock()
                 .map(|lines| lines.clone())
                 .unwrap_or_default();
-            LoginEnd::SignedIn(Snapshot::from_responses(lines, crate::clock::now()))
+            let mut snapshot = Snapshot::from_responses(lines, crate::clock::now());
+            let all = jar.lock().map(|jar| jar.cookies()).unwrap_or_default();
+            snapshot.site = super::cookies::split(profile, &all).site;
+            LoginEnd::SignedIn(snapshot)
         }
         Err(Fail::Rejected(kind, what)) => LoginEnd::Rejected(kind, what.into()),
         Err(Fail::NeedsWeb(kind, what)) => LoginEnd::NeedsWeb(kind, what.into()),
@@ -218,9 +241,12 @@ async fn science_flow(
                     ));
                 }
                 let action = extic_action(&form)?;
-                let (window, _) = fresh_otp(&credentials.otp_secret).await.map_err(|_| {
-                    Fail::Rejected(Kind::InvalidOtp, "the saved OTP setup is not usable")
-                })?;
+                // The code form's own answer carries Extic's clock.
+                let (window, _) = fresh_otp(&credentials.otp_secret, page.clock)
+                    .await
+                    .map_err(|_| {
+                        Fail::Rejected(Kind::InvalidOtp, "the saved OTP setup is not usable")
+                    })?;
                 otp_sent = true;
                 log::info!(target: "app_core::school_session", "step: Extic one-time password");
                 form.set("totp", &window.code);
@@ -522,29 +548,82 @@ fn second_factor(page: &Url) -> Url {
     url
 }
 
-fn unix_now() -> u64 {
+fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
+        .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
         .unwrap_or_default()
 }
 
-/// The code to send now: never one of a window with less than `OTP_MARGIN`
-/// left (Extic's clock runs a little ahead); waits for the next window then.
-pub(crate) async fn fresh_otp(secret: &str) -> Result<(OtpWindow, u64), SchoolAuthError> {
-    let windows = upcoming_otps(secret)?;
-    let period = match windows.as_slice() {
-        [first, second, ..] => second.from.saturating_sub(first.from),
-        _ => 30,
-    };
-    let now = unix_now();
-    let window = windows
-        .into_iter()
-        .find(|window| window.from + period >= now + OTP_MARGIN.as_secs())
+/// When a code is due, by the clock the school checks it with.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct OtpTiming {
+    /// The earliest the school's clock can read now.
+    pub(crate) earliest: i64,
+    /// The latest it can read by the time the code arrives.
+    pub(crate) latest: i64,
+    pub(crate) margin: u64,
+}
+
+impl OtpTiming {
+    /// By Extic's `Date` when it is known: the header is whole seconds and
+    /// its answer took time to arrive, so the school reads between the
+    /// estimate and two seconds past it, and `OTP_MARGIN` covers the post.
+    /// Without one, this device's clock and the wider `OTP_MARGIN_LOCAL`.
+    pub(crate) fn at(now: i64, clock: Option<ServerClock>) -> Self {
+        match clock {
+            Some(clock) => {
+                let earliest = now + clock.offset();
+                Self {
+                    earliest,
+                    latest: earliest + 2,
+                    margin: OTP_MARGIN.as_secs(),
+                }
+            }
+            None => Self {
+                earliest: now,
+                latest: now,
+                margin: OTP_MARGIN_LOCAL.as_secs(),
+            },
+        }
+    }
+
+    /// The window to send and how long to wait for it to begin: the first
+    /// with at least `margin` left by the latest reading; one not begun by
+    /// the earliest reading is waited for, so it is never sent early.
+    pub(crate) fn pick(self, windows: Vec<OtpWindow>) -> Option<(OtpWindow, u64, u64)> {
+        let period = match windows.as_slice() {
+            [first, second, ..] => second.from.saturating_sub(first.from),
+            _ => 30,
+        };
+        let latest = u64::try_from(self.latest).ok()?;
+        let earliest = u64::try_from(self.earliest).ok()?;
+        let window = windows
+            .into_iter()
+            .find(|window| window.from + period >= latest + self.margin)?;
+        let wait = window.from.saturating_sub(earliest);
+        Some((window, period, wait))
+    }
+}
+
+/// The code to send now, by Extic's clock (`clock`, from its last answer)
+/// when known: never one of a window with less than the margin left; waits
+/// for the next window then.
+pub(crate) async fn fresh_otp(
+    secret: &str,
+    clock: Option<ServerClock>,
+) -> Result<(OtpWindow, u64), SchoolAuthError> {
+    let timing = OtpTiming::at(unix_now(), clock);
+    let base = u64::try_from(timing.earliest).unwrap_or_default();
+    let (window, period, wait) = timing
+        .pick(upcoming_otps_at(secret, base)?)
         .ok_or_else(|| SchoolAuthError::Storage("No usable one-time password window.".into()))?;
-    if window.from > now {
-        let wait = window.from - now + 1;
-        log::info!(target: "app_core::school_session", "waiting {wait}s for a fresh one-time password window");
+    log::info!(
+        target: "app_core::school_session",
+        "one-time password window: extic_offset={:?}s wait={wait}s",
+        clock.map(ServerClock::offset)
+    );
+    if wait > 0 {
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
     }
     Ok((window, period))

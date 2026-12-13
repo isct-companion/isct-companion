@@ -76,8 +76,10 @@ fn current_code_changes_at_expiry_and_preserves_leading_zeroes() {
 
 #[test]
 fn upcoming_codes_cover_consecutive_windows() {
-    let windows = upcoming_otps("JBSWY3DPEHPK3PXP").unwrap();
+    let windows = upcoming_otps_at("JBSWY3DPEHPK3PXP", 1_111_111_109).unwrap();
     assert_eq!(windows.len(), 4);
+    // The first window is the one holding the time asked for.
+    assert_eq!(windows[0].from, 1_111_111_109 - 1_111_111_109 % 30);
     assert!(windows
         .windows(2)
         .all(|pair| pair[1].from - pair[0].from == 30));

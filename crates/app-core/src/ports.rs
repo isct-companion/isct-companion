@@ -70,6 +70,7 @@ fn vault_key(account: &str) -> Result<String, SecretError> {
         "lms-token-science" => "passwords.lms-token-science",
         "school-session-science" => "passwords.school-session-science",
         "school-session-tokyo-tech" => "passwords.school-session-tokyo-tech",
+        "school-device-key" => "passwords.school-device-key",
         part if crate::secret_parts::is_part(part) => {
             return Ok(format!("{VAULT_SERVICE}.passwords.{part}"))
         }

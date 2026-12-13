@@ -8,7 +8,7 @@ mod totp;
 #[cfg(test)]
 use totp::current_otp_at;
 use totp::otp_config;
-pub(crate) use totp::upcoming_otps;
+pub(crate) use totp::upcoming_otps_at;
 
 use crate::ports::{SecretError, SecretVault};
 use crate::school_session::SchoolSignInProblem;
@@ -264,6 +264,9 @@ fn session_account(profile: SchoolAuthProfile) -> &'static str {
         SchoolAuthProfile::TokyoTech => "school-session-tokyo-tech",
     }
 }
+
+/// The device-only item holding the key of account fingerprints.
+const DEVICE_KEY_ACCOUNT: &str = "school-device-key";
 
 /// The synchronized item: credentials the school accepted on some device.
 #[derive(Deserialize, Serialize)]
@@ -1198,6 +1201,27 @@ impl SchoolAuthService {
             session_account(profile),
             session,
         )?)
+    }
+
+    /// This device's key for account fingerprints (`school_session::cookies`):
+    /// 32 random bytes, made on first use and kept in the device-only vault.
+    /// A sign-out keeps it: it is no account's data, and identifies nothing
+    /// off this device.
+    pub(crate) fn device_key(&self) -> Result<Vec<u8>, SchoolAuthError> {
+        let _items = self.session_items.lock();
+        if let Some(saved) = self.vault.load(DEVICE_KEY_ACCOUNT)? {
+            if let Ok(key) = data_encoding::HEXLOWER.decode(saved.as_bytes()) {
+                if key.len() == 32 {
+                    return Ok(key);
+                }
+            }
+        }
+        let mut key = vec![0_u8; 32];
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut key)
+            .map_err(|_| SchoolAuthError::storage("No random device key could be made."))?;
+        self.vault
+            .store(DEVICE_KEY_ACCOUNT, &data_encoding::HEXLOWER.encode(&key))?;
+        Ok(key)
     }
 
     pub(crate) fn delete_session(&self, profile: SchoolAuthProfile) -> Result<(), SchoolAuthError> {

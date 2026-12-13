@@ -1,11 +1,11 @@
-//! The school views' cookie store as Core's write-only `WebCookieSeed`: Core
-//! writes an account's verified identity cookies before a web operation
-//! opens a school page and clears every school website, both accounts', when
-//! an account goes.
-//! Nothing here reads a cookie for Core, and nothing here decides: Core's
-//! queue runs the calls one at a time, drops stale writes and bounds the
-//! wait. A call answers once the platform confirmed it, however long that
-//! takes.
+//! The school views' cookie store as Core's `WebCookieSeed`: Core writes an
+//! account's identity and the web's site session before a web operation
+//! opens a school page, reads the school cookies back for its cookie manager
+//! (a page landed signed in, the app went to the background), and clears
+//! every school website, both accounts', when an account goes.
+//! Nothing here decides: Core's queue runs the calls one at a time, drops
+//! stale writes and bounds the wait. A call answers once the platform
+//! confirmed it, however long that takes.
 //!
 //! Every write goes through the platform's own `Set-Cookie` handling, never
 //! Tauri's `Webview::set_cookie`: that builds the cookie from the `cookie`
@@ -17,19 +17,21 @@
 //!   needed. `NSHTTPCookie cookiesWithResponseHeaderFields:forURL:` (WebKit's
 //!   parser keeps the dot, the path, HttpOnly, Secure and SameSite) into its
 //!   `WKHTTPCookieStore`, each write awaited through its completion handler;
-//!   a clear removes the website data records (cookies, storage, caches) of
-//!   every school domain.
+//!   a read is `getAllCookies`, with every attribute WebKit keeps; a clear
+//!   removes the website data records (cookies, storage, caches) of every
+//!   school domain.
 //! - Windows: WebView2's `CookieManager`, with the leading dot of a Domain
 //!   attribute put back. `AddOrUpdateCookie` has no completion; it applies
 //!   in call order on the view's thread, before the navigation Core sends
 //!   after it. The school views have a WebView2 data directory of their own
 //!   (`school_web::school_profile`), so a clear removes all of that
 //!   profile's browsing data (`ClearBrowsingDataAll`), awaited through its
+//!   completion handler. A read is `GetCookies` for every URL, through its
 //!   completion handler.
 
 use app_core::{
     net::BoxFuture,
-    school_session::{WebCookie, WebCookieSeed},
+    school_session::{WebCookie, WebCookieRead, WebCookieSeed},
 };
 use tauri::AppHandle;
 #[cfg(not(target_os = "macos"))]
@@ -79,6 +81,18 @@ impl WebCookieSeed for DesktopWebCookies {
         })
     }
 
+    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
+        Box::pin(async move {
+            let (sender, receiver) = tokio::sync::oneshot::channel();
+            self.app
+                .run_on_main_thread(move || native::read(sender))
+                .map_err(|error| error.to_string())?;
+            receiver
+                .await
+                .map_err(|_| "the school store went away".to_string())?
+        })
+    }
+
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -103,6 +117,22 @@ impl WebCookieSeed for DesktopWebCookies {
                 .ok_or_else(|| "no school view holds the store".to_string())?;
             let (sender, receiver) = tokio::sync::oneshot::channel();
             view.with_webview(move |platform| native::write(platform, &cookies, sender))
+                .map_err(|error| error.to_string())?;
+            receiver
+                .await
+                .map_err(|_| "the school view went away".to_string())?
+        })
+    }
+
+    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
+        Box::pin(async move {
+            // A read follows a school page, so a school view holds the store;
+            // with none open there is nothing new to read.
+            let Some(view) = self.school_view() else {
+                return Ok(Vec::new());
+            };
+            let (sender, receiver) = tokio::sync::oneshot::channel();
+            view.with_webview(move |platform| native::read(platform, sender))
                 .map_err(|error| error.to_string())?;
             receiver
                 .await
@@ -159,10 +189,10 @@ use std::{cell::RefCell, rc::Rc};
 use tokio::sync::oneshot::Sender;
 
 #[cfg(any(target_os = "macos", windows))]
-type Done = Rc<RefCell<Option<Sender<Result<(), String>>>>>;
+type Done<T = ()> = Rc<RefCell<Option<Sender<Result<T, String>>>>>;
 
 #[cfg(any(target_os = "macos", windows))]
-fn answer(done: &Done, result: Result<(), String>) {
+fn answer<T>(done: &Done<T>, result: Result<T, String>) {
     if let Some(done) = done.borrow_mut().take() {
         let _ = done.send(result);
     }
@@ -170,7 +200,7 @@ fn answer(done: &Done, result: Result<(), String>) {
 
 #[cfg(target_os = "macos")]
 mod native {
-    use super::{answer, Done, WebCookie};
+    use super::{answer, Done, WebCookie, WebCookieRead};
     use crate::school_browser_native::SCHOOL_DATA_STORE;
     use app_core::school_session::is_school_domain;
     use block2::RcBlock;
@@ -234,6 +264,46 @@ mod native {
         }
     }
 
+    /// Every school cookie of the store, session cookies included, with
+    /// what WebKit keeps of it (the domain's leading dot included); answers
+    /// once WebKit has called back. Runs on the main thread.
+    pub(super) fn read(done: Sender<Result<Vec<WebCookieRead>, String>>) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            let _ = done.send(Err("the school store is reached on the main thread".into()));
+            return;
+        };
+        let done: Done<Vec<WebCookieRead>> = Rc::new(RefCell::new(Some(done)));
+        let handler = RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
+            // SAFETY: WebKit hands a valid array for the call's duration.
+            let cookies = unsafe { cookies.as_ref() };
+            let read = cookies
+                .iter()
+                .filter_map(|cookie| {
+                    let domain = cookie.domain().to_string();
+                    if !is_school_domain(&domain) {
+                        return None;
+                    }
+                    let path = cookie.path().to_string();
+                    Some(WebCookieRead {
+                        url: format!("https://{}{}", domain.trim_start_matches('.'), path),
+                        name: cookie.name().to_string(),
+                        value: cookie.value().to_string(),
+                        domain: Some(domain),
+                        path: Some(path),
+                        secure: Some(cookie.isSecure()),
+                        http_only: Some(cookie.isHTTPOnly()),
+                        expires: cookie
+                            .expiresDate()
+                            .map(|at| at.timeIntervalSince1970() as i64),
+                    })
+                })
+                .collect();
+            answer(&done, Ok(read));
+        });
+        // SAFETY: on the main thread, with the school store's own cookies.
+        unsafe { store(mtm).httpCookieStore().getAllCookies(&handler) };
+    }
+
     /// Removes the website data records (cookies, storage, caches) of every
     /// school domain and answers once WebKit has. Runs on the main thread.
     pub(super) fn clear(done: Sender<Result<(), String>>) {
@@ -285,16 +355,16 @@ mod native {
 
 #[cfg(windows)]
 mod native {
-    use super::{answer, Done, WebCookie};
+    use super::{answer, Done, WebCookie, WebCookieRead};
     use std::{cell::RefCell, rc::Rc};
     use tauri::webview::cookie::{Cookie, SameSite};
     use tokio::sync::oneshot::Sender;
     use webview2_com::{
-        ClearBrowsingDataCompletedHandler,
+        take_pwstr, ClearBrowsingDataCompletedHandler, GetCookiesCompletedHandler,
         Microsoft::Web::WebView2::Win32::{
-            ICoreWebView2Profile2, ICoreWebView2_13, ICoreWebView2_2,
-            COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE,
-            COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT,
+            ICoreWebView2Cookie, ICoreWebView2CookieList, ICoreWebView2Profile2, ICoreWebView2_13,
+            ICoreWebView2_2, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX,
+            COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT,
         },
     };
     use windows::core::{Interface, HSTRING};
@@ -330,6 +400,83 @@ mod native {
         if let Err(error) = started {
             answer(&done, Err(error.message().to_string()));
         }
+    }
+
+    /// Every school cookie of the school profile, session cookies included,
+    /// with what WebView2 keeps of it (a domain cookie's leading dot
+    /// included); answers once WebView2 has called back. Runs on the view's
+    /// thread.
+    pub(super) fn read(
+        platform: tauri::webview::PlatformWebview,
+        done: Sender<Result<Vec<WebCookieRead>, String>>,
+    ) {
+        let done: Done<Vec<WebCookieRead>> = Rc::new(RefCell::new(Some(done)));
+        let handler = {
+            let done = done.clone();
+            GetCookiesCompletedHandler::create(Box::new(
+                move |result: windows::core::Result<()>, list: Option<ICoreWebView2CookieList>| {
+                    let read = result
+                        .map_err(|error| error.message().to_string())
+                        .and_then(|()| list.map(|list| cookies(&list)).unwrap_or(Ok(Vec::new())));
+                    answer(&done, read);
+                    Ok(())
+                },
+            ))
+        };
+        // SAFETY: WebView2 calls on the view's own (UI) thread, where
+        // `with_webview` runs this. An empty URI asks for every cookie.
+        let started = unsafe {
+            platform
+                .controller()
+                .CoreWebView2()
+                .and_then(|view| view.cast::<ICoreWebView2_2>())
+                .and_then(|view| view.CookieManager())
+                .and_then(|manager| manager.GetCookies(&HSTRING::new(), &handler))
+        };
+        if let Err(error) = started {
+            answer(&done, Err(error.message().to_string()));
+        }
+    }
+
+    fn cookies(list: &ICoreWebView2CookieList) -> Result<Vec<WebCookieRead>, String> {
+        let error = |error: windows::core::Error| error.message().to_string();
+        let mut read = Vec::new();
+        // SAFETY: on the view's thread, inside WebView2's completion handler.
+        unsafe {
+            let mut count = 0_u32;
+            list.Count(&mut count).map_err(error)?;
+            for index in 0..count {
+                let cookie: ICoreWebView2Cookie = list.GetValueAtIndex(index).map_err(error)?;
+                let text =
+                    |get: &dyn Fn(*mut windows::core::PWSTR) -> windows::core::Result<()>| {
+                        let mut value = windows::core::PWSTR::null();
+                        get(&mut value).map(|()| take_pwstr(value))
+                    };
+                let domain = text(&|out| cookie.Domain(out)).map_err(error)?;
+                if !app_core::school_session::is_school_domain(&domain) {
+                    continue;
+                }
+                let path = text(&|out| cookie.Path(out)).map_err(error)?;
+                let flag = |get: &dyn Fn(*mut windows::core::BOOL) -> windows::core::Result<()>| {
+                    let mut value = windows::core::BOOL::default();
+                    get(&mut value).map(|()| value.as_bool())
+                };
+                let session = flag(&|out| cookie.IsSession(out)).map_err(error)?;
+                let mut expires = 0_f64;
+                cookie.Expires(&mut expires).map_err(error)?;
+                read.push(WebCookieRead {
+                    url: format!("https://{}{}", domain.trim_start_matches('.'), path),
+                    name: text(&|out| cookie.Name(out)).map_err(error)?,
+                    value: text(&|out| cookie.Value(out)).map_err(error)?,
+                    domain: Some(domain),
+                    path: Some(path),
+                    secure: Some(flag(&|out| cookie.IsSecure(out)).map_err(error)?),
+                    http_only: Some(flag(&|out| cookie.IsHttpOnly(out)).map_err(error)?),
+                    expires: (!session).then_some(expires as i64),
+                });
+            }
+        }
+        Ok(read)
     }
 
     /// Writes every cookie into WebView2's cookie manager on the view's

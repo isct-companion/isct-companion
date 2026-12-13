@@ -111,6 +111,9 @@ struct State {
     restore_epoch: u64,
     /// The page last published for each site (`school-web-page`).
     pages: HashMap<SchoolSite, SchoolWebPage>,
+    /// The accounts a web operation opened a view of in this process: the
+    /// others' next view is cold (`operation::Plan::cold`).
+    warm: std::collections::HashSet<SchoolAuthProfile>,
     page_revision: u64,
 }
 
@@ -149,6 +152,9 @@ struct ViewState {
     failure: Option<SchoolWebFailure>,
     /// The surface that last brought the view on screen (`open`).
     presenter: Option<String>,
+    /// A page of the identity provider's trip arrived since the last site
+    /// page: the next site page is a sign-in's landing.
+    hopped: bool,
 }
 
 struct Popup {
@@ -901,6 +907,7 @@ impl SchoolBrowserEngine {
                     history: History::default(),
                     failure: None,
                     presenter: None,
+                    hopped: false,
                 },
             );
             id
@@ -1026,6 +1033,18 @@ impl Inner {
 
     /// Sends the sites' looks for the pages from now on, when they changed
     /// (`presets::document_scripts`).
+    /// Reads the web's school cookies back into the cookie manager for
+    /// `profiles`, as a task of the engine.
+    fn harvest(&self, profiles: Vec<SchoolAuthProfile>, why: crate::school_session::Harvest) {
+        if profiles.is_empty() || !self.sessions.seeds_web() {
+            return;
+        }
+        let sessions = self.sessions.clone();
+        self.tasks.spawn_on(&self.runtime, async move {
+            sessions.harvest(&profiles, why).await;
+        });
+    }
+
     fn send_look(&self) -> Result<(), BrowserError> {
         let mut sent = self.look.guard();
         let scripts = self
@@ -1094,7 +1113,7 @@ impl Inner {
         let Some(safe_loaded) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let (guide, restore, foreground, left) = {
+        let (guide, restore, foreground, left, landed) = {
             let mut state = self.state.guard();
             let foreground = state.browsing() == Some(event.page.browser.site);
             let Some(view) = state.views.get_mut(&event.page.browser.site) else {
@@ -1121,6 +1140,12 @@ impl Inner {
             view.navigation = None;
             view.url = safe_loaded.clone();
             view.failure = None;
+            let landed = if operation::is_hop(&event.url) {
+                view.hopped = true;
+                false
+            } else {
+                std::mem::take(&mut view.hopped)
+            };
             let left = view.visit.arrived(&event.url);
             // Another page: what an operation left to say is over.
             if view.op.is_none() {
@@ -1133,9 +1158,17 @@ impl Inner {
                 foreground.then(|| state.restore.clone()).flatten(),
                 foreground,
                 left,
+                landed,
             )
         };
         self.left_hand_in(left);
+        // A site page after the identity provider's trip: the store holds a
+        // session the school just accepted, for the cookie manager.
+        if landed && Landing::of(event.page.browser.site, &event.url) == Some(Landing::Arrived) {
+            if let Some(profile) = site_profile(event.page.browser.site) {
+                self.harvest(vec![profile], crate::school_session::Harvest::Landed);
+            }
+        }
         if event.page.browser.site == SchoolSite::SciencePortal
             && self
                 .state

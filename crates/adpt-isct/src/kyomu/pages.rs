@@ -200,6 +200,27 @@ fn schedule(rows: &[String]) -> Vec<Value> {
     out
 }
 
+/// The account names the academic profile page (`page_url("profile")`)
+/// shows: its student number row, for a local account check only. The
+/// profile read itself never lets it leave the page.
+pub fn account_names(html: &str) -> Vec<String> {
+    let document = Html::parse_document(html);
+    let Some(root) = by_id(&document, "ctl00_ContentPlaceHolder1_divMain") else {
+        return Vec::new();
+    };
+    select(root, "tr")
+        .into_iter()
+        .filter_map(|row| {
+            let row = cells(row);
+            let label = row.first().map(|cell| clean_text(*cell))?;
+            (label == "学籍番号")
+                .then(|| row.get(1).map(|cell| clean_text(*cell)))
+                .flatten()
+        })
+        .filter(|value| !value.is_empty())
+        .collect()
+}
+
 fn profile(document: &Html) -> Read {
     let root = by_id(document, "ctl00_ContentPlaceHolder1_divMain")
         .ok_or("The academic profile page shape is unknown.")?;

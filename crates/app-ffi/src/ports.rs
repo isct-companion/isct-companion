@@ -479,6 +479,37 @@ pub struct WebCookie {
     pub set_cookie: String,
 }
 
+/// One cookie as the shell read it from its web store
+/// (`NativeWebCookies::read`). WebKit and WebView2 fill every field they
+/// know; Android's `CookieManager` gives only the name and value per URL, so
+/// it leaves the rest `None` and Core completes them by the known school
+/// host rules.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct WebCookieRead {
+    /// The URL it was read at (Android), or the cookie's own domain and
+    /// path as a URL.
+    pub url: String,
+    pub name: String,
+    pub value: String,
+    /// As the platform reports it, a leading dot for a domain cookie.
+    pub domain: Option<String>,
+    pub path: Option<String>,
+    pub secure: Option<bool>,
+    pub http_only: Option<bool>,
+    /// Unix seconds; `None` for a session cookie.
+    pub expires: Option<i64>,
+}
+
+/// The URLs a shell that reads cookies per URL (Android) reads the school
+/// cookies at, each host's root first.
+#[uniffi::export]
+pub fn school_cookie_urls() -> Vec<String> {
+    app_core::school_session::cookie_urls()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Whether a cookie's or a website data record's domain is a school
 /// website's, which the shell's `NativeWebCookies::clear` removes.
 #[uniffi::export]
@@ -494,13 +525,14 @@ pub fn attachment_shown_in_place(mime: String) -> bool {
     app_core::school_browser::attachment_shown_in_place(&mime)
 }
 
-/// The shell's web cookie store, written only. Core writes an account's
-/// verified identity cookies before it opens a school page for the person
-/// and clears every school website when an account goes; it never reads
-/// them back. Core runs the calls one at a time, in order, and decides which
-/// writes are stale: a shell answers each call once the platform's
-/// completion callback ran, however long that takes, and never gives up on
-/// one itself.
+/// The shell's web cookie store. Core writes an account's identity and the
+/// web's site session before it opens a school page for the person, reads
+/// the school cookies back when a page lands signed in and when the app
+/// goes to the background (its cookie manager keeps them across restarts),
+/// and clears every school website when an account goes. Core runs the
+/// calls one at a time, in order, and decides which writes are stale: a
+/// shell answers each call once the platform's completion callback ran,
+/// however long that takes, and never gives up on one itself.
 #[uniffi::export(rust, foreign)]
 #[async_trait::async_trait]
 pub trait NativeWebCookies: Send + Sync {
@@ -508,6 +540,10 @@ pub trait NativeWebCookies: Send + Sync {
     /// URL (never rebuilt from properties: that loses a Domain's leading
     /// dot).
     async fn write(&self, cookies: Vec<WebCookie>) -> Result<(), SdkError>;
+    /// Every school website's cookie (`is_school_domain`) the store holds,
+    /// session cookies included. Android reads them at
+    /// `school_cookie_urls`.
+    async fn read(&self) -> Result<Vec<WebCookieRead>, SdkError>;
     /// Removes every school website's data (`is_school_domain`), both
     /// accounts' alike.
     async fn clear(&self) -> Result<(), SdkError>;
@@ -533,6 +569,31 @@ impl app_core::school_session::WebCookieSeed for WebCookies {
                 )
                 .await
                 .map_err(|error| error.to_string())
+        })
+    }
+
+    fn read(
+        &self,
+    ) -> app_core::net::BoxFuture<'_, Result<Vec<app_core::school_session::WebCookieRead>, String>>
+    {
+        Box::pin(async move {
+            Ok(self
+                .0
+                .read()
+                .await
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .map(|read| app_core::school_session::WebCookieRead {
+                    url: read.url,
+                    name: read.name,
+                    value: read.value,
+                    domain: read.domain,
+                    path: read.path,
+                    secure: read.secure,
+                    http_only: read.http_only,
+                    expires: read.expires,
+                })
+                .collect())
         })
     }
 

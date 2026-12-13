@@ -56,16 +56,32 @@ impl SchoolBrowserEngine {
     /// Whether the app is in front, the lifecycle fact every shell already
     /// reports to the planner (`Hint::Foreground` and `Hint::Background`,
     /// which the facade forwards here): the desktop's main window focus,
-    /// iOS's scene phase, Android's process start and stop. The site on
+    /// iOS's scene phase, Android's process start and stop. Going to the
+    /// background also reads the web's school cookies back into the cookie
+    /// manager for the accounts with an open view. The site on
     /// screen leaves the person's sight with the app and comes back with
     /// it; after `REFRESH_AFTER_AWAY` its page is opened again. Never
     /// blocks: that runs as a task of the engine.
     pub(crate) fn app_focus(&self, active: bool) {
-        let back = self.0.state.with(|state| {
+        let (back, open) = self.0.state.with(|state| {
             let before = state.seen();
             state.app_away = !active;
-            state.sight_changed(before, (self.0.clock)())
+            let open: std::collections::HashSet<_> = state
+                .views
+                .keys()
+                .filter_map(|site| site_profile(*site))
+                .collect();
+            (state.sight_changed(before, (self.0.clock)()), open)
         });
+        // Going to the background, the store's school cookies go to the
+        // cookie manager: the system may end the process before the app
+        // comes back.
+        if !active {
+            self.0.harvest(
+                open.into_iter().collect(),
+                crate::school_session::Harvest::Away,
+            );
+        }
         if let Some(site) = back {
             let engine = self.clone();
             self.0.tasks.spawn_on(&self.0.runtime, async move {

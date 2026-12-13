@@ -15,13 +15,19 @@
 //! `run` rebuilds the requests on each attempt, recovers the session at most
 //! once and runs the operation again at most once. Writes never run again.
 //!
-//! The web view gets an account's identity cookies, one way, from a web
-//! operation (`seed`, the one exit): only a verified generation, only while
-//! the account is usable. Core never reads them back, and a session someone
-//! signs in to by hand on a web page stays the web page's. Signing either account out clears every school website of the
-//! web view, both accounts' alike, in a fixed order (`clear_web`): the
-//! account still signed in has its identity written again by its next web
-//! operation, which opens a new view.
+//! One cookie manager keeps each account's latest valid school cookies
+//! (`cookies`, `store`): the identity, shared by Core and the web, and the
+//! site sessions per user, Core's instances and the web view's, never mixed.
+//! The web view gets cookies from a web operation only, through the one exit
+//! and one queue (`seed`, `seed_cold`): a cold view the saved web session
+//! and the latest identity not found invalid, a warm one a verified
+//! generation while the account is usable. The web's cookies come back when
+//! a page lands signed in and when the app goes to the background
+//! (`exchange`): kept for the web across restarts, and its identity reaches
+//! Core's reads only after a local account match. Signing either account out
+//! clears every school website of the web view, both accounts' alike, in a
+//! fixed order (`clear_web`): the account still signed in has its cookies
+//! written again by its next web operation, which opens a new view.
 //!
 //! Every change of an account goes through its owner (`owner`): permits
 //! stamped with the account generation, and the barrier that signing out
@@ -32,6 +38,8 @@
 //! token's `MoodleClient::token_fact`) and is told when any of it changes
 //! (`CredentialSignal`); it keeps none of it itself.
 
+mod cookies;
+mod exchange;
 mod identity;
 mod jar;
 mod login;
@@ -45,6 +53,8 @@ mod vpn;
 mod walk;
 mod web;
 
+pub use cookies::{cookie_urls, WebCookieRead};
+pub(crate) use exchange::{ColdWrite, Harvest};
 pub(crate) use identity::{Ended, SignInAdmission};
 pub(crate) use login::fresh_otp;
 pub(crate) use owner::Permit;
@@ -92,9 +102,13 @@ use url::Url;
 /// A sign-in does not stop when the caller that started it stops waiting,
 /// so it needs its own bound.
 pub(crate) const SIGN_IN_DEADLINE: Duration = Duration::from_secs(60);
-/// A one-time password window with less left than this is skipped for the
-/// next one (Extic's clock runs a little ahead).
-pub(crate) const OTP_MARGIN: Duration = Duration::from_secs(8);
+/// A one-time password window with less left than this, by Extic's clock
+/// (its `Date` header), is skipped for the next one: the time the code
+/// takes to reach the school.
+pub(crate) const OTP_MARGIN: Duration = Duration::from_secs(3);
+/// The same margin when Extic's answer carried no `Date` and this device's
+/// clock decides (Extic's clock runs a little ahead).
+pub(crate) const OTP_MARGIN_LOCAL: Duration = Duration::from_secs(8);
 /// After a network failure, the earliest the next sign-in may start.
 pub(crate) const RETRY_NOT_BEFORE: Duration = Duration::from_secs(60);
 /// The longest a web operation waits for the shell to write the identity
@@ -130,6 +144,18 @@ const _: () = assert!(
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Snapshot {
     pub(crate) cookies: Vec<WebCookie>,
+    /// The site's own cookies the sign-in that made it got on the way: the
+    /// web view's site session, written with the identity
+    /// (`approach/school-web-identity-write-gate`). Core never reads with
+    /// them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) site: Vec<WebCookie>,
+    /// The fingerprint of the account a web identity was matched to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) account: Option<String>,
+    /// Who brought it: Core's sign-in or verification, or the web.
+    #[serde(default)]
+    pub(crate) shell: cookies::Shell,
 }
 
 const HTTP_DATE: &str = "%a, %d %b %Y %H:%M:%S GMT";
@@ -162,7 +188,10 @@ impl Snapshot {
             });
         }
         kept.reverse();
-        Self { cookies: kept }
+        Self {
+            cookies: kept,
+            ..Self::default()
+        }
     }
 
     /// A new jar holding exactly these cookies.
@@ -328,6 +357,8 @@ struct Account {
     sites: Vec<SiteSession>,
     /// The vault item, read once, at the account's first use.
     restored: tokio::sync::OnceCell<()>,
+    /// The web's side in the cookie manager (`store::WebSide`).
+    web: Mutex<store::WebSide>,
 }
 
 struct Inner {
@@ -474,6 +505,7 @@ impl SchoolSessions {
             identity: Identity::new(configured[slot(profile)]),
             sites,
             restored: tokio::sync::OnceCell::new(),
+            web: Mutex::new(store::WebSide::default()),
         };
         Self(Arc::new(Inner {
             transport,
@@ -1073,17 +1105,41 @@ impl SchoolSessions {
 
     /// The one exit of an identity into the web view: queues the cookies of
     /// `profile`'s verified generation `identity`, while the account is
-    /// usable. The queue drops them if, by their turn, the account was signed
-    /// out or reset, that generation is no longer the one to write, or
-    /// `cancel` (the web operation's) was cancelled: only a write the
-    /// platform was already handed still lands.
+    /// usable, with the site cookies its sign-in got on the way when
+    /// `with_site` (a recovery: the web's own site session already failed).
+    /// The queue drops them if, by their turn, the account was signed out or
+    /// reset, that generation is no longer the one to write, or `cancel`
+    /// (the web operation's) was cancelled: only a write the platform was
+    /// already handed still lands.
     pub(crate) fn seed(
         &self,
         profile: SchoolAuthProfile,
         identity: u64,
+        with_site: bool,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<WebWrite, WebStop> {
-        self.0.seed(profile, identity, cancel)
+        self.0.seed(profile, identity, with_site, cancel)
+    }
+
+    /// Writes into a cold web view of `profile` the web's site session and
+    /// the latest identity the school has not found invalid, before its
+    /// first page and without a verification. `None`: nothing to write.
+    pub(crate) async fn seed_cold(
+        &self,
+        profile: SchoolAuthProfile,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Option<(WebWrite, ColdWrite)>, WebStop> {
+        self.0.seed_cold(profile, cancel).await
+    }
+
+    /// The cold write's view landed on the identity provider's sign-in page.
+    pub(crate) async fn cold_refused(&self, profile: SchoolAuthProfile, written: ColdWrite) {
+        self.0.cold_refused(profile, written).await;
+    }
+
+    /// Reads the web's school cookies back into the records of `profiles`.
+    pub(crate) async fn harvest(&self, profiles: &[SchoolAuthProfile], why: Harvest) {
+        self.0.harvest(profiles, why).await;
     }
 
     pub(crate) fn sign_out_pending(&self, profile: SchoolAuthProfile) -> bool {
@@ -1192,6 +1248,7 @@ impl Inner {
         for site in &account.sites {
             site.forget();
         }
+        guard(&account.web).forget();
         self.changed();
         let auth = self.auth.clone();
         let deleted = tokio::task::spawn_blocking(move || {
@@ -1360,6 +1417,7 @@ impl Inner {
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
         identity: u64,
+        with_site: bool,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<WebWrite, WebStop> {
         if !self.web.attached() {
@@ -1382,10 +1440,20 @@ impl Inner {
                     .upgrade()
                     .is_some_and(|sessions| sessions.writable(profile, identity).is_some())
         });
+        let mut cookies = Vec::new();
+        if with_site && !snapshot.site.is_empty() {
+            cookies.extend(snapshot.site.iter().cloned());
+            // The web's site session is the one the sign-in got now.
+            guard(&account.web).site = Some(cookies::Record::new(
+                cookies::Origin::here(cookies::Shell::Core),
+                account.owner.generation(),
+                cookies::RecordState::confirmed_now(),
+                snapshot.site.clone(),
+            ));
+        }
+        cookies.extend(snapshot.cookies.iter().cloned());
         Ok(WebWrite {
-            wait: self
-                .web
-                .write(&self.tasks, profile, snapshot.cookies.clone(), valid),
+            wait: self.web.write(&self.tasks, profile, cookies, valid),
             answer: None,
         })
     }
