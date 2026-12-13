@@ -415,7 +415,7 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         sign_out_pending: false,
         refusal_unsaved: false,
         presentation: crate::school_session::SignInPresentation::for_profile(
-            state, None, false, false,
+            state, None, false, false, false,
         ),
         state,
         problem: None,

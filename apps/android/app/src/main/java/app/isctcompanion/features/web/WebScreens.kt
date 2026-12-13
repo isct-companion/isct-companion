@@ -250,7 +250,7 @@ private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = M
         }
         page?.otp?.let { OtpEnrollmentNotice(it) }
         when (val access = page?.access) {
-            is SchoolWebAccess.SigningIn -> NoticeBanner(t("web.signIn.signingIn"), Theme.colors.accentSoft) {
+            is SchoolWebAccess.SigningIn -> NoticeBanner(t(access.notice ?: "web.signIn.signingIn"), Theme.colors.accentSoft) {
                 TextButton(onClick = { web.cancelSignIn(site) }) { Text(t("web.signIn.cancel")) }
             }
             is SchoolWebAccess.Problem -> NoticeBanner(t(problemText(access.problem)), Theme.colors.warnSoft)

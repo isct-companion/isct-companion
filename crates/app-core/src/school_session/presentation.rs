@@ -1,5 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+/// What shells show while a sign-in waits for the next one-time password
+/// window after Extic answered 401 (`d/11e7qb`): the account status's reason
+/// and the web cover's notice.
+pub(crate) const OTP_WAITING: &str = "schoolSession.problem.otpWaiting";
+
 /// One account as shells show it, derived from what Core keeps about it
 /// (`identity::Identity::view`).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -78,7 +83,7 @@ impl SchoolSignInProblemKind {
     fn reason_key(self) -> &'static str {
         match self {
             Self::InvalidCredentials => "failure.theIDOrPasswordWas",
-            Self::InvalidOtp => "failure.theOneTimePasswordWas",
+            Self::InvalidOtp => "schoolSession.problem.invalidOtp",
             Self::OtpNeeded => "schoolSession.problem.otpNeeded",
             Self::InvalidMatrix => "failure.theMatrixAnswerWasNot",
             Self::EmailOtp => "schoolSession.problem.emailOtp",
@@ -113,16 +118,26 @@ impl SignInPresentation {
         }
     }
 
+    /// `otp_waiting`: a sign-in waits for the next one-time password window
+    /// after a 401, which the reason says.
     pub(crate) fn for_profile(
         state: SchoolSessionState,
         reason: Option<SchoolSignInProblemKind>,
         has_retry_at: bool,
         sign_out_pending: bool,
+        otp_waiting: bool,
     ) -> Self {
         use SchoolSessionState::*;
         use SignInRecovery::*;
         if sign_out_pending {
             return Self::new("schoolSession.state.signOutPending", None, [FinishSignOut]);
+        }
+        if state == SigningIn && otp_waiting {
+            return Self {
+                state_key: "common.signingIn".into(),
+                reason_key: Some(OTP_WAITING.into()),
+                recovery: Vec::new(),
+            };
         }
         let page = reason.and_then(SchoolSignInProblemKind::page_recovery);
         let (key, retry) = match state {

@@ -64,6 +64,40 @@ fn the_otp_window_follows_extics_clock_and_is_never_sent_early() {
     assert_eq!((window.code.as_str(), wait), ("1", 8));
 }
 
+// After Extic answers a code with 401 (d/11e7qb), the retry sends the first
+// window after the last one this device submitted, never that one again,
+// and runs only when waiting for it plus the post's margin fits in what is
+// left of the sign-in's deadline; otherwise the 401 is the verdict.
+#[test]
+fn a_refused_code_is_retried_once_with_a_new_window_when_the_deadline_allows() {
+    let windows = |from: u64| -> Vec<OtpWindow> {
+        (0..4)
+            .map(|step| OtpWindow {
+                from: from + step * 30,
+                code: step.to_string(),
+            })
+            .collect()
+    };
+    let clock = ServerClock {
+        server: 1_000_005,
+        local: 1_000_005,
+    };
+    // Extic reads 1_000_005 to 1_000_007; the refused code was window 0.
+    let timing = OtpTiming::at(1_000_005, Some(clock));
+    let left = std::time::Duration::from_secs(40);
+    let (window, wait) = plan_retry(timing, windows(1_000_000), 1_000_000, left).unwrap();
+    assert_eq!((window.from, wait), (1_000_030, 25));
+    // Less left than the wait plus OTP_MARGIN: no retry.
+    let tight = std::time::Duration::from_secs(25) + OTP_MARGIN - std::time::Duration::from_secs(1);
+    assert!(plan_retry(timing, windows(1_000_000), 1_000_000, tight).is_none());
+    // Just enough.
+    let exact = std::time::Duration::from_secs(25) + OTP_MARGIN;
+    assert!(plan_retry(timing, windows(1_000_000), 1_000_000, exact).is_some());
+    // Window 1 was used already (another sign-in of this device): window 2.
+    let (window, wait) = plan_retry(timing, windows(1_000_000), 1_000_030, left * 2).unwrap();
+    assert_eq!((window.from, wait), (1_000_060, 55));
+}
+
 fn required(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
 }
@@ -223,13 +257,13 @@ async fn science_refuses_a_wrong_password_without_a_second_attempt() {
     let mut credentials = science_credentials();
     credentials.password.push('x');
     let submitted = std::sync::atomic::AtomicBool::new(false);
-    let end = science(
-        &Http::new().unwrap(),
-        &credentials,
-        &submitted,
-        &Default::default(),
-    )
-    .await;
+    let used = std::sync::atomic::AtomicU64::new(0);
+    let code = Code {
+        used: &used,
+        deadline: tokio::time::Instant::now() + crate::school_session::SIGN_IN_DEADLINE,
+        waiting: &|_| {},
+    };
+    let end = science(&Http::new().unwrap(), &credentials, &submitted, code).await;
     assert!(
         matches!(end, LoginEnd::Rejected(Kind::InvalidCredentials, _)),
         "{end:?}"

@@ -7,8 +7,13 @@
 //! provider's "carry on" answer: it ends by opening the target (the LMS
 //! dashboard, a 教務Web page), and only that page proves the sign-in. A page
 //! asking again for a factor already sent ends the flow instead of sending
-//! it twice: a wrong password or one-time password must never be retried
-//! until the account locks. A maintenance page of the target ends it with
+//! it twice: a wrong password, Matrix answer or one-time password must never
+//! be retried until the account locks. The one exception (`d/11e7qb`): when
+//! Extic answers a one-time password with 401 and the sign-in's deadline
+//! still allows it, the code form is got again and the code of the next
+//! window this device has not submitted goes out once more, since a phone,
+//! another computer or a browser may have used the same 30 s code; only a
+//! second 401 is the verdict. A maintenance page of the target ends it with
 //! no verdict.
 //!
 //! The attempt's jar is thrown away afterwards. What it keeps is the
@@ -88,18 +93,29 @@ impl From<NetError> for Fail {
 /// Signs in to Extic and finishes on the LMS dashboard. `submitted` turns
 /// true just before the password leaves the device: a sign-in stopped after
 /// that has been seen by the school.
-/// `otp_used` is the account's last submitted one-time password window: a
-/// window's code goes out at most once, across sign-ins.
+/// What the one-time password step of a Science Tokyo sign-in needs beyond
+/// the credentials.
+pub(super) struct Code<'a> {
+    /// The account's last submitted window: a window's code goes out at most
+    /// once, across sign-ins.
+    pub(super) used: &'a AtomicU64,
+    /// The sign-in's own deadline (`SIGN_IN_DEADLINE` from its start): a
+    /// retry after a 401 runs only when it fits (`plan_retry`).
+    pub(super) deadline: tokio::time::Instant,
+    /// Told when the sign-in waits for the next window after a 401.
+    pub(super) waiting: &'a (dyn Fn(bool) + Sync),
+}
+
 pub(super) async fn science(
     transport: &dyn Transport,
     credentials: &SchoolCredentials,
     submitted: &AtomicBool,
-    otp_used: &AtomicU64,
+    code: Code<'_>,
 ) -> LoginEnd {
     let jar = Mutex::new(Jar::default());
     let captured = Mutex::new(Vec::new());
     let walk = Walk::new(transport, &jar).capturing(&[Host::ScienceAccount], &captured);
-    let ended = science_flow(&walk, credentials, submitted, otp_used).await;
+    let ended = science_flow(&walk, credentials, submitted, &code).await;
     finish(
         ended,
         submitted,
@@ -175,8 +191,9 @@ async fn science_flow(
     walk: &Walk<'_>,
     credentials: &SchoolCredentials,
     submitted: &AtomicBool,
-    otp_used: &AtomicU64,
+    code: &Code<'_>,
 ) -> Result<(), Fail> {
+    let otp_used = code.used;
     if credentials.username.is_empty() || credentials.password.is_empty() {
         return Err(Fail::Rejected(
             Kind::InvalidCredentials,
@@ -189,10 +206,17 @@ async fn science_flow(
     let mut page = walk.get(lms.clone(), None).await?;
     let mut credentials_sent = false;
     let mut otp_sent = false;
-    for _ in 0..8 {
+    // A 401 on the code was answered by one more code (`d/11e7qb`).
+    let mut otp_retried = false;
+    for _ in 0..10 {
         maintenance(&page)?;
         match login::science(&page.html, page.url.as_str()) {
             SciencePage::Credentials(mut form) => {
+                // Extic forgot the password step while the retry waited: the
+                // code is what it refused, and the password is not sent again.
+                if otp_retried {
+                    return Err(invalid_otp());
+                }
                 if credentials_sent {
                     // Back on the password form after sending it: the
                     // school turned it down. Never send it twice.
@@ -258,9 +282,34 @@ async fn science_flow(
                 otp_sent = true;
                 log::info!(target: "app_core::school_session", "step: Extic one-time password");
                 form.set("totp", &window.code);
-                // Extic answers a refused code with 401: the verdict.
+                // Extic answers a refused code with 401: the verdict, unless
+                // it is the first and the next window still fits.
                 submitted.store(true, Ordering::SeqCst);
                 let step = match walk.post(&action, form.fields(), &page.url, true).await {
+                    Err(WalkError::Http(401)) if !otp_retried => {
+                        let timing = OtpTiming::at(unix_now(), page.clock);
+                        let windows = upcoming_otps_at(
+                            &credentials.otp_secret,
+                            u64::try_from(timing.earliest).unwrap_or_default(),
+                        )
+                        .map_err(|_| invalid_otp())?;
+                        let left = code
+                            .deadline
+                            .saturating_duration_since(tokio::time::Instant::now());
+                        if plan_retry(timing, windows, otp_used.load(Ordering::SeqCst), left)
+                            .is_none()
+                        {
+                            return Err(invalid_otp());
+                        }
+                        log::info!(target: "app_core::school_session", "Extic refused the one-time password; the code may have been used elsewhere, waiting for the next window");
+                        (code.waiting)(true);
+                        otp_retried = true;
+                        otp_sent = false;
+                        page = walk
+                            .get(second_factor(&page.url), Some(page.url.clone()))
+                            .await?;
+                        continue;
+                    }
                     Err(WalkError::Http(401)) => return Err(invalid_otp()),
                     other => other?,
                 };
@@ -618,6 +667,21 @@ impl OtpTiming {
         let wait = window.from.saturating_sub(earliest);
         Some((window, period, wait))
     }
+}
+
+/// Whether a sign-in may answer a 401 on its code with one more (`d/11e7qb`):
+/// the window to send (the first after `used`, the last this device
+/// submitted, with the margin left) and the wait for it, when that wait plus
+/// the post's own margin (`OTP_MARGIN`) fits in the `left` of the sign-in's
+/// deadline.
+pub(crate) fn plan_retry(
+    timing: OtpTiming,
+    windows: Vec<OtpWindow>,
+    used: u64,
+    left: std::time::Duration,
+) -> Option<(OtpWindow, u64)> {
+    let (window, _, wait) = timing.pick(windows, Some(used))?;
+    (std::time::Duration::from_secs(wait) + OTP_MARGIN <= left).then_some((window, wait))
 }
 
 /// The code to send now, by Extic's clock (`clock`, from its last answer)

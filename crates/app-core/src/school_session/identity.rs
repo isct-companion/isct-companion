@@ -208,6 +208,9 @@ struct State {
     connect_intent: u64,
     /// The one running verification.
     check: Option<watch::Receiver<Option<Checked>>>,
+    /// The running sign-in waits for the next one-time password window after
+    /// Extic answered its code with 401 (`login::science`).
+    otp_waiting: bool,
 }
 
 impl State {
@@ -263,6 +266,7 @@ impl Identity {
                 flights: 0,
                 connect_intent: 0,
                 check: None,
+                otp_waiting: false,
             }),
         }
     }
@@ -341,6 +345,18 @@ impl Identity {
             }
             _ => None,
         }
+    }
+
+    /// Whether the running sign-in waits for the next one-time password
+    /// window after a 401.
+    pub(super) fn otp_waiting(&self) -> bool {
+        guard(&self.state).otp_waiting
+    }
+
+    /// Sets that fact; whether it changed.
+    fn set_otp_waiting(&self, waiting: bool) -> bool {
+        let mut state = guard(&self.state);
+        std::mem::replace(&mut state.otp_waiting, waiting) != waiting
     }
 
     /// When a pause still running ends.
@@ -755,6 +771,22 @@ impl Inner {
         }
     }
 
+    /// The sign-in of `profile` waits for the next one-time password window
+    /// after a 401, or no longer: shells show it in the account status and
+    /// over the account's covered web views.
+    pub(super) fn otp_waiting(&self, profile: SchoolAuthProfile, waiting: bool) {
+        if !self.account(profile).identity.set_otp_waiting(waiting) {
+            return;
+        }
+        self.publish();
+        let views = guard(&self.views)
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade);
+        if let Some(views) = views {
+            views.otp_waiting(profile, waiting);
+        }
+    }
+
     /// Why a sign-in on Core's own (or a web operation's) may not start now.
     /// The one rule: `sign_in` asks it before starting one, and sync asks it
     /// for a background sign-in (`identity_facts`).
@@ -808,8 +840,16 @@ impl Inner {
     ) -> Result<u64, Ended> {
         let submitted = AtomicBool::new(false);
         let mut used = None;
+        let deadline = Instant::now() + SIGN_IN_DEADLINE;
         let end = {
-            let flow = self.sign_in_flow(profile, permit.generation(), &how, &submitted, &mut used);
+            let flow = self.sign_in_flow(
+                profile,
+                permit.generation(),
+                &how,
+                &submitted,
+                &mut used,
+                deadline,
+            );
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => None,
@@ -837,6 +877,7 @@ impl Inner {
         let result = self
             .finish_sign_in(profile, id, permit.generation(), &how, used, end)
             .await;
+        self.otp_waiting(profile, false);
         self.account(profile).identity.land(id);
         drop(permit);
         self.changed();
@@ -855,6 +896,7 @@ impl Inner {
         how: &How,
         submitted: &AtomicBool,
         used: &mut Option<SchoolCredentials>,
+        deadline: Instant,
     ) -> End {
         let credentials = match how {
             How::Connect { credentials, .. } => credentials.clone(),
@@ -898,8 +940,12 @@ impl Inner {
         log::info!(target: "app_core::school_session", "signing in profile={profile:?}");
         let end = match profile {
             SchoolAuthProfile::Science => {
-                let used = &self.account(profile).otp_used;
-                login::science(self.transport.as_ref(), &credentials, submitted, used).await
+                let code = login::Code {
+                    used: &self.account(profile).otp_used,
+                    deadline,
+                    waiting: &|waiting| self.otp_waiting(profile, waiting),
+                };
+                login::science(self.transport.as_ref(), &credentials, submitted, code).await
             }
             SchoolAuthProfile::TokyoTech => {
                 login::tokyo(self.transport.as_ref(), &credentials, submitted).await

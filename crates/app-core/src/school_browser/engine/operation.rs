@@ -1027,6 +1027,26 @@ impl SchoolBrowserEngine {
 }
 
 impl AccountViews for Inner {
+    /// Covered views of `profile` say the sign-in waits for the next code.
+    fn otp_waiting(&self, profile: SchoolAuthProfile, waiting: bool) {
+        let sites: Vec<SchoolSite> = self.state.with(|state| {
+            if waiting {
+                state.otp_waiting.insert(profile);
+            } else {
+                state.otp_waiting.remove(&profile);
+            }
+            state
+                .views
+                .keys()
+                .copied()
+                .filter(|site| site_profile(*site) == Some(profile))
+                .collect()
+        });
+        for site in sites {
+            self.publish_page(site);
+        }
+    }
+
     /// The account's sign-out: its operations end and its views close. The
     /// clear that follows empties the store, so every account's next view
     /// is cold again.

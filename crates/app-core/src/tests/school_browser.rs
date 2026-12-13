@@ -1033,7 +1033,10 @@ async fn a_view_stays_covered_over_a_write_that_outlives_its_operation() {
     engine.open(SITE, "web", go(COURSE)).unwrap();
     drain().await;
     assert_eq!(last_cover(), Some(true));
-    assert_eq!(engine.page(SITE).access, Some(SchoolWebAccess::SigningIn));
+    assert_eq!(
+        engine.page(SITE).access,
+        Some(SchoolWebAccess::SigningIn { notice: None })
+    );
     assert_eq!(navigations(&browser).len(), before);
 
     store.gate.send_replace(true);

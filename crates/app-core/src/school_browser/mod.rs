@@ -65,8 +65,10 @@ pub enum SchoolWebProblem {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SchoolWebAccess {
     /// Core is signing the view in: the view is covered, and the person may
-    /// cancel to sign in on the page themselves.
-    SigningIn,
+    /// cancel to sign in on the page themselves. `notice` is a locale key
+    /// shown instead of the plain "signing in" when there is more to say
+    /// (the sign-in waits for the next one-time password window).
+    SigningIn { notice: Option<String> },
     /// The last web operation of the view stopped, or ended with something
     /// to say. It stays until the view shows another page.
     Problem { problem: SchoolWebProblem },

@@ -53,7 +53,10 @@ export type SchoolWebProblem =
 /** Core is signing the view in (the view is covered; the person may cancel),
  * or what its last sign-in left to say, until the view shows another page. */
 type SchoolWebAccess =
-  { kind: "signing-in" } | { kind: "problem"; problem: SchoolWebProblem };
+  // `notice`: a locale key Core sends when there is more to say than
+  // "signing in" (the sign-in waits for the next one-time password).
+  | { kind: "signing-in"; notice?: string | null }
+  | { kind: "problem"; problem: SchoolWebProblem };
 
 /** A load of the page in front that failed; Core clears it. */
 type SchoolWebFailure = {
@@ -157,7 +160,8 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
         typeof notice.reason === "string")) &&
     (access === null ||
       (typeof access === "object" &&
-        (access.kind === "signing-in" ||
+        ((access.kind === "signing-in" &&
+          (access.notice == null || typeof access.notice === "string")) ||
           (access.kind === "problem" && typeof access.problem === "string"))))
   );
 };

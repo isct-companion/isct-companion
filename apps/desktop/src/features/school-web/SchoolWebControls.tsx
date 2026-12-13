@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { DownloadNotice, WebNotice } from "../../components/DownloadNotice";
 import { Tooltip, UiButton } from "../../components/ui";
-import { t, type MessageKey } from "../../i18n";
+import { lookup, t, type MessageKey } from "../../i18n";
 import { desktopBridge } from "../../platform/native";
 import type { SchoolSite } from "../../generated/persistence";
 import {
@@ -104,7 +104,9 @@ export function SchoolWebNotices({
       )}
       {access?.kind === "signing-in" && (
         <WebNotice aria-busy="true">
-          <span>{t("web.signIn.signingIn")}</span>
+          <span>
+            {access.notice ? lookup(access.notice) : t("web.signIn.signingIn")}
+          </span>
           <UiButton
             type="button"
             onClick={() =>

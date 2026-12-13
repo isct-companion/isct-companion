@@ -59,6 +59,7 @@ pub(crate) use identity::{Ended, SignInAdmission};
 pub(crate) use login::fresh_otp;
 pub(crate) use owner::Permit;
 pub use presentation::SchoolConnectOutcome;
+pub(crate) use presentation::OTP_WAITING;
 pub(crate) use site::{Attempt, Blocked, OpError, Operation, RunError, Site};
 pub use web::{is_school_domain, WebCookie, WebCookieSeed};
 pub use {
@@ -395,6 +396,9 @@ pub struct SchoolSessions(Arc<Inner>);
 pub(crate) trait AccountViews: Send + Sync {
     /// All school views share the store, including public sites and popups.
     fn stop(&self);
+    /// `profile`'s sign-in waits for the next one-time password window after
+    /// a 401, or no longer: its covered views say so.
+    fn otp_waiting(&self, profile: SchoolAuthProfile, waiting: bool);
 }
 
 /// Why a web operation could not get an account's identity into the web

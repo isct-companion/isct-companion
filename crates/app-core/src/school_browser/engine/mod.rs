@@ -120,6 +120,9 @@ struct State {
     /// The accounts a web operation opened a view of in this process: the
     /// others' next view is cold (`operation::Plan::cold`).
     warm: std::collections::HashSet<SchoolAuthProfile>,
+    /// The accounts whose sign-in waits for the next one-time password
+    /// window after a 401 (`AccountViews::otp_waiting`).
+    otp_waiting: std::collections::HashSet<SchoolAuthProfile>,
     page_revision: u64,
 }
 
@@ -270,7 +273,11 @@ impl State {
             _ if view.write_storing => Some(SchoolWebAccess::Problem {
                 problem: SchoolWebProblem::Storage,
             }),
-            _ if view.wants_cover() => Some(SchoolWebAccess::SigningIn),
+            _ if view.wants_cover() => Some(SchoolWebAccess::SigningIn {
+                notice: site_profile(site)
+                    .filter(|profile| self.otp_waiting.contains(profile))
+                    .map(|_| crate::school_session::OTP_WAITING.to_owned()),
+            }),
             _ => view
                 .problem
                 .map(|problem| SchoolWebAccess::Problem { problem }),

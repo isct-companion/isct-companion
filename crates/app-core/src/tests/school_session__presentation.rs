@@ -34,22 +34,34 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
     for (state, reason, actions) in [
         (NeedsWeb, EmailOtp, vec![SetUpOtpOnPortal]),
         (Refused, OtpNeeded, vec![Retry]),
+        (Refused, InvalidOtp, vec![Retry]),
         (NeedsWeb, PasswordChange, vec![OpenSchoolPage, Retry]),
         (NeedsWeb, UnknownPage, vec![OpenSchoolPage, Retry]),
         (Unavailable, Unanswered, vec![Retry]),
         (Unavailable, Anomaly, vec![Retry]),
         (Unavailable, CredentialStore, vec![Retry]),
     ] {
-        let presentation =
-            SignInPresentation::for_profile(state, Some(reason), state == Unavailable, false);
+        let presentation = SignInPresentation::for_profile(
+            state,
+            Some(reason),
+            state == Unavailable,
+            false,
+            false,
+        );
         assert!(presentation.reason_key.is_some(), "{reason:?}");
         in_catalogs(&presentation);
         assert_eq!(presentation.recovery, actions, "{reason:?}");
     }
     for state in [NotConfigured, SigningIn] {
-        in_catalogs(&SignInPresentation::for_profile(state, None, false, false));
+        in_catalogs(&SignInPresentation::for_profile(
+            state, None, false, false, false,
+        ));
     }
-    let pending = SignInPresentation::for_profile(Normal, None, false, true);
+    // A sign-in waiting for the next code after a 401 says why (d/11e7qb).
+    let waiting = SignInPresentation::for_profile(SigningIn, None, false, false, true);
+    in_catalogs(&waiting);
+    assert_eq!(waiting.reason_key.as_deref(), Some(super::OTP_WAITING));
+    let pending = SignInPresentation::for_profile(Normal, None, false, true, false);
     in_catalogs(&pending);
     assert!(pending.reason_key.is_none());
 

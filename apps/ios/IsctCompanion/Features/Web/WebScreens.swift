@@ -469,10 +469,10 @@ private struct PageBars: View {
     /// stopped.
     @ViewBuilder private func signIn(_ access: SchoolWebAccess) -> some View {
         switch access {
-        case .signingIn:
+        case .signingIn(let notice):
             HStack {
                 ProgressView()
-                Text(t("web.signIn.signingIn"))
+                Text(t(notice ?? "web.signIn.signingIn"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()

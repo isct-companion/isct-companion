@@ -68,6 +68,7 @@ impl Inner {
             problem.as_ref().map(|problem| problem.kind),
             retry_at.is_some(),
             sign_out_pending,
+            account.identity.otp_waiting(),
         );
         SchoolProfileSession {
             sign_out_pending,
