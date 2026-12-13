@@ -76,7 +76,6 @@ export function LmsAssignmentCard({
       data-assignment={a.id}
     >
       <header>
-        <span className="lmsAssignmentMark" aria-hidden="true" />
         <div className="lmsAssignmentTitle">
           <h4>
             {hasBody && !query.trim() ? (

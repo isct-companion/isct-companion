@@ -500,9 +500,11 @@ textarea.uiInput {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--muted);
   font-size: calc(var(--type-row-size) * var(--text));
   white-space: nowrap;
+}
+.uiSegment[data-state="off"] {
+  color: var(--muted);
 }
 .uiSegment[data-state="on"] {
   background: var(--surface);
