@@ -4,11 +4,19 @@
 //! identity provider, and when the app goes to the background, the shell's
 //! school cookies are read back (`WebCookieSeed::read`) and taken into each
 //! account's records, stamped with the account generation they were asked
-//! in: one a barrier moved past is dropped. The web's site sessions are
-//! always kept, for the web. An identity with the shared one's values only
-//! confirms it. Another identity reaches Core's reads only when the account
-//! is configured and the page it signs in to names the saved account
-//! (`site::check_account`, by fingerprint); otherwise it is the web's own.
+//! in: one a barrier moved past is dropped.
+//!
+//! All views of an account share the identity provider's one session cookie
+//! (Extic's `_exgen_idp_session` keeps its name before the password, after
+//! it and once signed in), so what a view in the middle of a sign-in holds is
+//! no session (`p4jdj5`). Only the site cookies the account's views now on a
+//! signed-in school page get are taken, merged into the web's record by
+//! cookie. An identity enters the manager only when a page just landed
+//! signed in after the identity provider: with the shared one's values it
+//! confirms it; another reaches Core's reads only when the account is
+//! configured and the page it signs in to names the saved account
+//! (`site::check_account`, by fingerprint), and otherwise is the web's own.
+//! On the way to the background no identity is taken.
 //!
 //! Core → web: a cold web view (no view of the account opened in this
 //! process) gets the web's site session and the latest identity the school
@@ -29,14 +37,16 @@ use crate::school_auth::SchoolAuthProfile;
 use std::sync::{Arc, Weak};
 use tokio_util::sync::CancellationToken;
 
-/// Why the web's cookies are read back.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Harvest {
-    /// A page landed signed in after the identity provider: the school
-    /// accepted what the store holds now.
-    Landed,
-    /// The app went to the background: what the store holds, unconfirmed.
-    Away,
+/// Why an account's web cookies are read back, and from which pages.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Harvest {
+    /// A page of the account just landed signed in after the identity
+    /// provider: the school accepted the identity the store holds now. When
+    /// false (the app went to the background), no identity is taken.
+    pub(crate) landed: bool,
+    /// The pages of the account's views that are on a signed-in school page
+    /// now: only the site cookies one of them gets are taken.
+    pub(crate) pages: Vec<url::Url>,
 }
 
 /// What a cold write put into the web view.
@@ -55,14 +65,14 @@ pub(crate) enum ColdWrite {
 
 impl Inner {
     /// Reads the web's school cookies once and takes them into the records
-    /// of `profiles`, each in the account generation it has now.
-    pub(super) async fn harvest(self: &Arc<Self>, profiles: &[SchoolAuthProfile], why: Harvest) {
-        if !self.web.attached() || profiles.is_empty() {
+    /// of each account asked, in the account generation it has now.
+    pub(super) async fn harvest(self: &Arc<Self>, asked: Vec<(SchoolAuthProfile, Harvest)>) {
+        if !self.web.attached() || asked.is_empty() {
             return;
         }
-        let asked: Vec<(SchoolAuthProfile, u64)> = profiles
-            .iter()
-            .map(|profile| (*profile, self.account(*profile).owner.generation()))
+        let asked: Vec<(SchoolAuthProfile, u64, Harvest)> = asked
+            .into_iter()
+            .map(|(profile, why)| (profile, self.account(profile).owner.generation(), why))
             .collect();
         let wait = self.web.read(&self.tasks);
         let reads = match tokio::time::timeout(WEB_STORE_LIMIT, wait).await {
@@ -77,8 +87,8 @@ impl Inner {
             }
         };
         let cookies = cookies::complete(reads);
-        for (profile, generation) in asked {
-            self.take_web(profile, generation, &cookies, why).await;
+        for (profile, generation, why) in asked {
+            self.take_web(profile, generation, &cookies, &why).await;
         }
     }
 
@@ -89,7 +99,7 @@ impl Inner {
         profile: SchoolAuthProfile,
         generation: u64,
         cookies: &[WebCookie],
-        why: Harvest,
+        why: &Harvest,
     ) {
         let account = self.account(profile);
         let Some(permit) = account.owner.permit_of(generation) else {
@@ -101,30 +111,29 @@ impl Inner {
         }
         self.restore(profile).await;
         let split = cookies::split(profile, cookies);
-        let state = match why {
-            Harvest::Landed => RecordState::confirmed_now(),
-            Harvest::Away => RecordState::Unconfirmed,
-        };
         let mut changed = false;
-        if !split.site.is_empty() {
+        if !why.pages.is_empty() {
             let mut web = guard(&account.web);
-            let same = web
+            let old = web
                 .site
                 .as_ref()
-                .is_some_and(|record| record.body == split.site);
-            if !same || why == Harvest::Landed {
-                web.site = Some(Record::new(
-                    Origin::here(Shell::Web),
-                    generation,
-                    state,
-                    split.site,
-                ));
+                .map(|record| record.body.clone())
+                .unwrap_or_default();
+            let merged = cookies::merge_site(&old, &split.site, &why.pages);
+            let state = if why.landed {
+                RecordState::confirmed_now()
+            } else {
+                RecordState::Unconfirmed
+            };
+            if merged != old || why.landed {
+                web.site = (!merged.is_empty())
+                    .then(|| Record::new(Origin::here(Shell::Web), generation, state, merged));
                 changed = true;
             }
         }
-        if !split.identity.is_empty() {
+        if why.landed && !split.identity.is_empty() {
             changed |= self
-                .take_web_identity(profile, generation, split.identity, why, &permit)
+                .take_web_identity(profile, generation, split.identity, &permit)
                 .await;
         }
         drop(permit);
@@ -133,20 +142,20 @@ impl Inner {
         }
     }
 
-    /// The identity part of `take_web`; whether a record changed.
+    /// The identity a page just landed signed in with; whether a record
+    /// changed.
     async fn take_web_identity(
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
         generation: u64,
         offered: Vec<WebCookie>,
-        why: Harvest,
         permit: &super::Permit,
     ) -> bool {
         let account = self.account(profile);
         if let Some((shared, shared_generation)) = account.identity.current() {
             if same_identity(&shared.cookies, &offered) {
-                // The web holds Core's identity: a landing confirms it.
-                if why == Harvest::Landed && account.identity.confirm(shared_generation) {
+                // The web holds Core's identity: the landing confirms it.
+                if account.identity.confirm(shared_generation) {
                     self.changed();
                     self.publish();
                 }
@@ -157,26 +166,21 @@ impl Inner {
             let mut web = guard(&account.web);
             if let Some(record) = web.identity.as_ref() {
                 if same_identity(&record.body.cookies, &offered) {
-                    if why == Harvest::Landed {
-                        web.identity = Some(record.with_state(RecordState::confirmed_now()));
-                        return true;
-                    }
-                    return false;
+                    web.identity = Some(record.with_state(RecordState::confirmed_now()));
+                    return true;
                 }
             }
         }
-        // A new identity. Only one a page just accepted is checked; one read
-        // on the way to the background is kept for the web as it is.
+        // A new identity the page just accepted.
         let snapshot = Snapshot {
             cookies: offered.clone(),
             shell: Shell::Web,
             ..Snapshot::default()
         };
-        let checked = match why {
-            Harvest::Landed if account.identity.configured() => {
-                self.account_check(profile, &snapshot, permit).await
-            }
-            _ => None,
+        let checked = if account.identity.configured() {
+            self.account_check(profile, &snapshot, permit).await
+        } else {
+            None
         };
         match checked {
             Some((Account::Saved(fresh), fingerprint)) => {
@@ -201,10 +205,7 @@ impl Inner {
                 guard(&account.web).identity = Some(Record::new(
                     Origin::here(Shell::Web),
                     generation,
-                    match why {
-                        Harvest::Landed => RecordState::confirmed_now(),
-                        Harvest::Away => RecordState::Unconfirmed,
-                    },
+                    RecordState::confirmed_now(),
                     IdentityBody {
                         cookies: offered,
                         account: None,

@@ -359,6 +359,10 @@ struct Account {
     restored: tokio::sync::OnceCell<()>,
     /// The web's side in the cookie manager (`store::WebSide`).
     web: Mutex<store::WebSide>,
+    /// The start (Unix seconds) of the last one-time password window whose
+    /// code a sign-in of the account submitted: a code goes out once, across
+    /// sign-ins (`p4jdj5`; Extic answers the same code twice with 401).
+    otp_used: AtomicU64,
 }
 
 struct Inner {
@@ -506,6 +510,7 @@ impl SchoolSessions {
             sites,
             restored: tokio::sync::OnceCell::new(),
             web: Mutex::new(store::WebSide::default()),
+            otp_used: AtomicU64::new(0),
         };
         Self(Arc::new(Inner {
             transport,
@@ -1137,9 +1142,10 @@ impl SchoolSessions {
         self.0.cold_refused(profile, written).await;
     }
 
-    /// Reads the web's school cookies back into the records of `profiles`.
-    pub(crate) async fn harvest(&self, profiles: &[SchoolAuthProfile], why: Harvest) {
-        self.0.harvest(profiles, why).await;
+    /// Reads the web's school cookies back into the records of each account
+    /// asked (`exchange::Harvest`).
+    pub(crate) async fn harvest(&self, asked: Vec<(SchoolAuthProfile, Harvest)>) {
+        self.0.harvest(asked).await;
     }
 
     pub(crate) fn sign_out_pending(&self, profile: SchoolAuthProfile) -> bool {

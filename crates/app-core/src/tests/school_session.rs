@@ -1072,10 +1072,28 @@ async fn a_corrupt_record_is_dropped_and_an_invalid_identity_stays_invalid() {
     );
 }
 
+fn landed(pages: &[&str]) -> Harvest {
+    Harvest {
+        landed: true,
+        pages: pages.iter().map(|page| Url::parse(page).unwrap()).collect(),
+    }
+}
+
+fn away(pages: &[&str]) -> Harvest {
+    Harvest {
+        landed: false,
+        ..landed(pages)
+    }
+}
+
+const LMS_HOME_PAGE: &str = "https://lms.s.isct.ac.jp/2025/my/";
+
 // Cookies the web handed over in an account generation a barrier has since
 // moved past are dropped. Without saved credentials, an identity a page
-// accepted is the web's own: Core's reads never get it. Read again with the
-// same values on the way to the background, nothing changes.
+// accepted is the web's own: Core's reads never get it. On the way to the
+// background no identity is taken (all views share Extic's one session
+// cookie, which may be half a sign-in), and site cookies only from the views
+// on a signed-in page: a view on the sign-in page adds and drops nothing.
 #[tokio::test]
 async fn web_cookies_reach_core_only_in_their_generation_and_after_an_account_match() {
     let profile = SchoolAuthProfile::Science;
@@ -1096,14 +1114,16 @@ async fn web_cookies_reach_core_only_in_their_generation_and_after_an_account_ma
     let cookies = cookies::complete(store.held.lock().unwrap().clone());
     sessions
         .0
-        .take_web(profile, stale, &cookies, Harvest::Landed)
+        .take_web(profile, stale, &cookies, &landed(&[LMS_HOME_PAGE]))
         .await;
     {
         let web = sessions.0.account(profile).web.lock().unwrap();
         assert!(web.site.is_none() && web.identity.is_none());
     }
 
-    sessions.harvest(&[profile], Harvest::Landed).await;
+    sessions
+        .harvest(vec![(profile, landed(&[LMS_HOME_PAGE]))])
+        .await;
     let account = sessions.0.account(profile);
     assert!(account.identity.current().is_none(), "not Core's identity");
     let (site, identity) = {
@@ -1114,10 +1134,45 @@ async fn web_cookies_reach_core_only_in_their_generation_and_after_an_account_ma
     assert_eq!(site.origin.shell, cookies::Shell::Web);
     assert_eq!(identity.body.account, None);
 
-    sessions.harvest(&[profile], Harvest::Away).await;
+    // Half a sign-in later: a new Extic value and a guest LMS session, read
+    // while the LMS view is on the sign-in page and only the portal is
+    // signed in.
+    *store.held.lock().unwrap() = vec![
+        web_read(
+            "https://isct.ex-tic.com/",
+            "_idp",
+            "half",
+            "isct.ex-tic.com",
+        ),
+        web_read(
+            "https://lms.s.isct.ac.jp/",
+            "MoodleSession",
+            "guest",
+            "lms.s.isct.ac.jp",
+        ),
+    ];
+    sessions
+        .harvest(vec![(
+            profile,
+            away(&["https://isct.ex-tic.com/idm/user/portal/"]),
+        )])
+        .await;
+    {
+        let web = account.web.lock().unwrap();
+        assert_eq!(web.site.as_ref(), Some(&site));
+        assert_eq!(web.identity.as_ref(), Some(&identity));
+    }
+    // With the LMS view on its dashboard, its session is taken, unconfirmed;
+    // the identity still is not.
+    sessions
+        .harvest(vec![(profile, away(&[LMS_HOME_PAGE]))])
+        .await;
     let web = account.web.lock().unwrap();
-    assert_eq!(web.site.as_ref(), Some(&site));
+    let site = web.site.as_ref().unwrap();
+    assert!(site.body[0].set_cookie.starts_with("MoodleSession=guest"));
+    assert_eq!(site.state, cookies::RecordState::Unconfirmed);
     assert_eq!(web.identity.as_ref(), Some(&identity));
+    assert!(account.identity.current().is_none());
 }
 
 // The web landing signed in with Core's own identity confirms it: Core may
@@ -1151,7 +1206,9 @@ async fn a_landing_with_the_shared_identity_confirms_it_in_its_generation() {
         )
         .unwrap();
     assert_eq!(sessions.fresh(profile), None);
-    sessions.harvest(&[profile], Harvest::Landed).await;
+    sessions
+        .harvest(vec![(profile, landed(&[LMS_HOME_PAGE]))])
+        .await;
     assert_eq!(sessions.fresh(profile), Some(generation));
     assert!(sessions
         .0

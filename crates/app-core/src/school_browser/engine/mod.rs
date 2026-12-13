@@ -35,6 +35,7 @@ mod operation;
 mod otp;
 mod presentation;
 mod restore;
+mod shared;
 
 use away::Clock;
 #[cfg(test)]
@@ -85,6 +86,11 @@ struct Inner {
     /// is the last sent.
     look: Mutex<Vec<String>>,
     clock: Clock,
+    /// Moves whenever a view's or popup's page arrives or fails
+    /// (`shared::reopen_stuck` waits on it).
+    page_moves: tokio::sync::watch::Sender<u64>,
+    /// One pass of `shared::reopen_stuck` at a time.
+    reopen_turn: tokio::sync::Mutex<()>,
 }
 
 /// Takes the cmid of the LMS activity whose hand-in page the person left.
@@ -408,6 +414,8 @@ impl SchoolBrowserEngine {
             hand_in_left: Mutex::new(None),
             look: Mutex::new(Vec::new()),
             clock,
+            page_moves: tokio::sync::watch::channel(0).0,
+            reopen_turn: tokio::sync::Mutex::new(()),
         });
         let listener: Arc<dyn SchoolBrowserListener> = Arc::new(Listener(Arc::downgrade(&inner)));
         browser.attach(Arc::downgrade(&listener))?;
@@ -1033,18 +1041,6 @@ impl Inner {
 
     /// Sends the sites' looks for the pages from now on, when they changed
     /// (`presets::document_scripts`).
-    /// Reads the web's school cookies back into the cookie manager for
-    /// `profiles`, as a task of the engine.
-    fn harvest(&self, profiles: Vec<SchoolAuthProfile>, why: crate::school_session::Harvest) {
-        if profiles.is_empty() || !self.sessions.seeds_web() {
-            return;
-        }
-        let sessions = self.sessions.clone();
-        self.tasks.spawn_on(&self.runtime, async move {
-            sessions.harvest(&profiles, why).await;
-        });
-    }
-
     fn send_look(&self) -> Result<(), BrowserError> {
         let mut sent = self.look.guard();
         let scripts = self
@@ -1094,6 +1090,7 @@ impl Inner {
             Some(popup.visit.arrived(&event.url))
         });
         if let Some(left) = moved {
+            self.page_moved();
             self.left_hand_in(left);
             self.publish_page(browser.site);
             if let Some(landing) = Landing::of(browser.site, &event.url) {
@@ -1162,11 +1159,14 @@ impl Inner {
             )
         };
         self.left_hand_in(left);
+        self.page_moved();
         // A site page after the identity provider's trip: the store holds a
-        // session the school just accepted, for the cookie manager.
+        // session the school just accepted, for the cookie manager, and the
+        // account's views left on the sign-in page can open now.
         if landed && Landing::of(event.page.browser.site, &event.url) == Some(Landing::Arrived) {
             if let Some(profile) = site_profile(event.page.browser.site) {
-                self.harvest(vec![profile], crate::school_session::Harvest::Landed);
+                self.harvest(vec![profile], true);
+                self.reopen_stuck(profile, Some(event.page.browser));
             }
         }
         if event.page.browser.site == SchoolSite::SciencePortal
@@ -1255,6 +1255,7 @@ impl Inner {
                 }
             }
         });
+        self.page_moved();
         self.publish_page(browser.site);
         self.landed(browser, event.cause, Landing::Failed);
     }

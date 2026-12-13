@@ -58,7 +58,7 @@ impl SchoolBrowserEngine {
     /// which the facade forwards here): the desktop's main window focus,
     /// iOS's scene phase, Android's process start and stop. Going to the
     /// background also reads the web's school cookies back into the cookie
-    /// manager for the accounts with an open view. The site on
+    /// manager, from the views on a signed-in page. The site on
     /// screen leaves the person's sight with the app and comes back with
     /// it; after `REFRESH_AFTER_AWAY` its page is opened again. Never
     /// blocks: that runs as a task of the engine.
@@ -77,10 +77,7 @@ impl SchoolBrowserEngine {
         // cookie manager: the system may end the process before the app
         // comes back.
         if !active {
-            self.0.harvest(
-                open.into_iter().collect(),
-                crate::school_session::Harvest::Away,
-            );
+            self.0.harvest(open.into_iter().collect(), false);
         }
         if let Some(site) = back {
             let engine = self.clone();

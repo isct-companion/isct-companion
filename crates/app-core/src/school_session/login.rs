@@ -31,7 +31,7 @@ use crate::{
 };
 use adpt_isct::login::{self, Form, SciencePage, TokyoPage};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -88,15 +88,18 @@ impl From<NetError> for Fail {
 /// Signs in to Extic and finishes on the LMS dashboard. `submitted` turns
 /// true just before the password leaves the device: a sign-in stopped after
 /// that has been seen by the school.
+/// `otp_used` is the account's last submitted one-time password window: a
+/// window's code goes out at most once, across sign-ins.
 pub(super) async fn science(
     transport: &dyn Transport,
     credentials: &SchoolCredentials,
     submitted: &AtomicBool,
+    otp_used: &AtomicU64,
 ) -> LoginEnd {
     let jar = Mutex::new(Jar::default());
     let captured = Mutex::new(Vec::new());
     let walk = Walk::new(transport, &jar).capturing(&[Host::ScienceAccount], &captured);
-    let ended = science_flow(&walk, credentials, submitted).await;
+    let ended = science_flow(&walk, credentials, submitted, otp_used).await;
     finish(
         ended,
         submitted,
@@ -172,6 +175,7 @@ async fn science_flow(
     walk: &Walk<'_>,
     credentials: &SchoolCredentials,
     submitted: &AtomicBool,
+    otp_used: &AtomicU64,
 ) -> Result<(), Fail> {
     if credentials.username.is_empty() || credentials.password.is_empty() {
         return Err(Fail::Rejected(
@@ -242,11 +246,15 @@ async fn science_flow(
                 }
                 let action = extic_action(&form)?;
                 // The code form's own answer carries Extic's clock.
-                let (window, _) = fresh_otp(&credentials.otp_secret, page.clock)
+                let used = otp_used.load(Ordering::SeqCst);
+                let (window, _) = fresh_otp(&credentials.otp_secret, page.clock, Some(used))
                     .await
                     .map_err(|_| {
                         Fail::Rejected(Kind::InvalidOtp, "the saved OTP setup is not usable")
                     })?;
+                // Recorded before it leaves: a code is never sent twice,
+                // whatever this post's answer.
+                otp_used.fetch_max(window.from, Ordering::SeqCst);
                 otp_sent = true;
                 log::info!(target: "app_core::school_session", "step: Extic one-time password");
                 form.set("totp", &window.code);
@@ -589,34 +597,41 @@ impl OtpTiming {
     }
 
     /// The window to send and how long to wait for it to begin: the first
-    /// with at least `margin` left by the latest reading; one not begun by
-    /// the earliest reading is waited for, so it is never sent early.
-    pub(crate) fn pick(self, windows: Vec<OtpWindow>) -> Option<(OtpWindow, u64, u64)> {
+    /// after `used` (the last window whose code went out) with at least
+    /// `margin` left by the latest reading; one not begun by the earliest
+    /// reading is waited for, so it is never sent early.
+    pub(crate) fn pick(
+        self,
+        windows: Vec<OtpWindow>,
+        used: Option<u64>,
+    ) -> Option<(OtpWindow, u64, u64)> {
         let period = match windows.as_slice() {
             [first, second, ..] => second.from.saturating_sub(first.from),
             _ => 30,
         };
         let latest = u64::try_from(self.latest).ok()?;
         let earliest = u64::try_from(self.earliest).ok()?;
-        let window = windows
-            .into_iter()
-            .find(|window| window.from + period >= latest + self.margin)?;
+        let window = windows.into_iter().find(|window| {
+            window.from + period >= latest + self.margin
+                && used.is_none_or(|used| window.from > used)
+        })?;
         let wait = window.from.saturating_sub(earliest);
         Some((window, period, wait))
     }
 }
 
 /// The code to send now, by Extic's clock (`clock`, from its last answer)
-/// when known: never one of a window with less than the margin left; waits
-/// for the next window then.
+/// when known: never one of a window with less than the margin left, nor
+/// of `used` or an earlier window; waits for the next window then.
 pub(crate) async fn fresh_otp(
     secret: &str,
     clock: Option<ServerClock>,
+    used: Option<u64>,
 ) -> Result<(OtpWindow, u64), SchoolAuthError> {
     let timing = OtpTiming::at(unix_now(), clock);
     let base = u64::try_from(timing.earliest).unwrap_or_default();
     let (window, period, wait) = timing
-        .pick(upcoming_otps_at(secret, base)?)
+        .pick(upcoming_otps_at(secret, base)?, used)
         .ok_or_else(|| SchoolAuthError::Storage("No usable one-time password window.".into()))?;
     log::info!(
         target: "app_core::school_session",

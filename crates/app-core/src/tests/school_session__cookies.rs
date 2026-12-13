@@ -169,3 +169,38 @@ fn an_account_matches_by_its_device_keyed_fingerprint() {
         fingerprint(&[8_u8; 32], "24B12345")
     );
 }
+
+// A read keeps the web's site session by cookie: what the signed-in pages get
+// is replaced (a cookie the site deleted goes), and the cookies of pages not
+// read this time stay as they were.
+#[test]
+fn a_read_replaces_only_the_cookies_of_the_signed_in_pages() {
+    let lms = |line: &str| cookie("https://lms.s.isct.ac.jp/2025", line);
+    let portal = |line: &str| cookie("https://isct.ac.jp/", line);
+    let old = vec![
+        lms("MoodleSession=old; Path=/2025"),
+        lms("gone=1; Path=/2025"),
+        portal("portal=p; Domain=.isct.ac.jp; Path=/"),
+    ];
+    let fresh = vec![
+        lms("MoodleSession=new; Path=/2025"),
+        portal("portal=other; Domain=.isct.ac.jp; Path=/"),
+    ];
+    let page = Url::parse("https://lms.s.isct.ac.jp/2025/my/").unwrap();
+    let lines: Vec<String> = merge_site(&old, &fresh, std::slice::from_ref(&page))
+        .into_iter()
+        .map(|cookie| cookie.set_cookie)
+        .collect();
+    // The `.isct.ac.jp` cookie reaches the LMS page too, so it is the LMS
+    // page's to replace.
+    assert_eq!(
+        lines,
+        [
+            "portal=other; Domain=.isct.ac.jp; Path=/",
+            "MoodleSession=new; Path=/2025"
+        ]
+    );
+    let elsewhere = Url::parse("https://kyomu0.gakumu.titech.ac.jp/Titech/").unwrap();
+    assert_eq!(merge_site(&old, &fresh, &[elsewhere]).len(), old.len());
+    assert!(merge_site(&old, &fresh, &[]).len() == old.len());
+}

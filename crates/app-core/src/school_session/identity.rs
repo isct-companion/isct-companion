@@ -898,7 +898,8 @@ impl Inner {
         log::info!(target: "app_core::school_session", "signing in profile={profile:?}");
         let end = match profile {
             SchoolAuthProfile::Science => {
-                login::science(self.transport.as_ref(), &credentials, submitted).await
+                let used = &self.account(profile).otp_used;
+                login::science(self.transport.as_ref(), &credentials, submitted, used).await
             }
             SchoolAuthProfile::TokyoTech => {
                 login::tokyo(self.transport.as_ref(), &credentials, submitted).await

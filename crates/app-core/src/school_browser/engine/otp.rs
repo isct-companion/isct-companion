@@ -545,7 +545,7 @@ impl Inner {
                         inner.fail_otp(id, error);
                         return;
                     }
-                    let Ok((window, period)) = fresh_otp(&setup, None).await else {
+                    let Ok((window, period)) = fresh_otp(&setup, None, None).await else {
                         inner.fail_otp(id, EnrollmentError::Invalid);
                         return;
                     };

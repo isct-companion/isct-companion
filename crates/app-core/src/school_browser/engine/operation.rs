@@ -128,6 +128,16 @@ impl Visit {
         self.spent = true;
     }
 
+    /// The person holds the automatic recovery back (`hold`).
+    pub(super) fn held(&self) -> bool {
+        self.hold
+    }
+
+    /// The automatic recovery was used (`spend`).
+    pub(super) fn spent(&self) -> bool {
+        self.spent
+    }
+
     /// Whether the automatic recovery may run, with a page to return to.
     pub(super) fn recovers(&self) -> bool {
         !self.spent && !self.hold && (self.last.is_some() || self.asked.is_some())
@@ -252,6 +262,9 @@ struct Plan {
     /// No view of the account opened in this process before: the web view
     /// gets the cookie manager's saved web session before its first page.
     cold: bool,
+    /// The person's own Reload or sign-in button: it writes the identity even
+    /// while they sign in by hand in another view (`shared::by_hand`).
+    explicit: bool,
 }
 
 fn problem(stop: WebStop) -> Option<SchoolWebProblem> {
@@ -341,6 +354,7 @@ impl Inner {
             open_first,
             past_pause,
             cold,
+            explicit: past_pause,
             cancel: cancel.clone(),
         };
         self.sync_cover(site);
@@ -429,7 +443,7 @@ impl Inner {
     }
 
     async fn operate(
-        &self,
+        self: &Arc<Self>,
         plan: &Plan,
         landed: &mut mpsc::UnboundedReceiver<Landing>,
         write: &mut Option<WebWrite>,
@@ -485,6 +499,13 @@ impl Inner {
                 return None;
             }
             self.take_over(plan);
+        }
+        // The person signs in by hand in another view of the account: the
+        // shared session is theirs until that view lands or leaves; no
+        // identity is got or written for it but by their own action.
+        if self.held(plan) {
+            log::info!(target: "app_core::school_browser", "web operation {} leaves the page: a sign-in by hand runs in another view", plan.id);
+            return None;
         }
         // ② The identity: as it is, verified, or signed in (the one chance);
         // after a refused cold write, signed in at once.
@@ -621,7 +642,7 @@ impl Inner {
     /// within `SEED_WAIT`, or whose operation was stopped meanwhile, is
     /// still waited for before the view is given back.
     async fn write(
-        &self,
+        self: &Arc<Self>,
         plan: &Plan,
         mut identity: u64,
         with_site: bool,
@@ -649,7 +670,10 @@ impl Inner {
             }
             let answer = answer.unwrap_or(Err(WebStop::Storage));
             match answer {
-                Ok(()) => return Ok(identity),
+                Ok(()) => {
+                    self.reopen_stuck(plan.profile, Some(plan.browser));
+                    return Ok(identity);
+                }
                 Err(WebStop::Stale) => match self.sessions.fresh(plan.profile) {
                     Some(newer) if newer != identity => identity = newer,
                     _ => return Err(WebStop::Stale),
@@ -660,9 +684,20 @@ impl Inner {
         Err(WebStop::Stale)
     }
 
+    /// Whether operation `plan` may not write an identity now: the person
+    /// signs in by hand in another view of the account, and the operation is
+    /// not their own Reload.
+    fn held(&self, plan: &Plan) -> bool {
+        !plan.explicit && self.signing_in_by_hand(plan.profile, Some(plan.browser))
+    }
+
     /// Marks the view's write as begun for operation `plan`; `false` when
-    /// the view no longer runs it or another write is pending.
+    /// the view no longer runs it, another write is pending, or the person
+    /// signs in by hand in another view (`held`).
     fn begin_write(&self, plan: &Plan) -> bool {
+        if self.held(plan) {
+            return false;
+        }
         let started = self.state.with(|state| {
             let Some(view) = state.views.get_mut(&plan.site) else {
                 return false;
@@ -686,7 +721,7 @@ impl Inner {
     /// `None` when there was nothing to write. Its handle goes in `slot` as
     /// a `write`'s does.
     async fn write_cold(
-        &self,
+        self: &Arc<Self>,
         plan: &Plan,
         slot: &mut Option<WebWrite>,
     ) -> Result<Option<ColdWrite>, WebStop> {
@@ -707,7 +742,14 @@ impl Inner {
         if answer.is_some() {
             self.end_write(plan);
         }
-        answer.unwrap_or(Err(WebStop::Storage)).map(|()| written)
+        let written = answer.unwrap_or(Err(WebStop::Storage)).map(|()| written)?;
+        if matches!(
+            written,
+            Some(ColdWrite::Shared(_) | ColdWrite::Verified(_) | ColdWrite::Web)
+        ) {
+            self.reopen_stuck(plan.profile, Some(plan.browser));
+        }
+        Ok(written)
     }
 
     /// Whether the operation still stands: its view kept it, and neither

@@ -451,6 +451,25 @@ pub(super) fn line(
     parts.join("; ")
 }
 
+/// The web's site session after a read: `old` with every cookie one of
+/// `pages` gets replaced by what `fresh` holds for them (so one the site
+/// deleted goes), and the cookies of other pages kept as they were. Pages
+/// in the middle of a sign-in are not among `pages`, so nothing of theirs is
+/// taken or dropped.
+pub(crate) fn merge_site(old: &[WebCookie], fresh: &[WebCookie], pages: &[Url]) -> Vec<WebCookie> {
+    let seen = |cookie: &WebCookie| {
+        let Ok(url) = Url::parse(&cookie.url) else {
+            return false;
+        };
+        cookie_store::Cookie::parse(cookie.set_cookie.as_str(), &url)
+            .is_ok_and(|parsed| pages.iter().any(|page| parsed.matches(page)))
+    };
+    let mut merged: Vec<WebCookie> = old.iter().filter(|cookie| !seen(cookie)).cloned().collect();
+    merged.extend(fresh.iter().filter(|cookie| seen(cookie)).cloned());
+    merged.sort_by(|a, b| (&a.url, &a.set_cookie).cmp(&(&b.url, &b.set_cookie)));
+    merged
+}
+
 /// An account's cookies from the web, split by what they are.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct Split {
