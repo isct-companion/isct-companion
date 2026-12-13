@@ -7,7 +7,7 @@
 .examCard {
   position: relative;
   display: grid;
-  gap: 5px;
+  gap: var(--space-2);
   padding: var(--space-6) var(--space-6) var(--space-6) 30px;
   border: 1px solid var(--line);
   border-radius: var(--radius-surface);
@@ -42,7 +42,7 @@
   gap: var(--space-3);
   padding: var(--space-5) var(--space-6);
   border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--radius-surface);
   background: var(--warn-soft);
 }
 .examConflict b {
@@ -96,7 +96,7 @@
   gap: var(--space-7);
 }
 .examEditor .examEditorNote {
-  margin-top: -8px;
+  margin-top: calc(-1 * var(--space-4));
   font-size: calc(var(--type-note-size) * var(--text));
 }
 .examEditor p {

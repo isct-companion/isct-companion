@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { Switch, UiButton, UiTextarea } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
 import { Row, SettingsHeader, Toggle } from "../../components/forms";
-import { official } from "../../lib/school-sites";
+import { siteName } from "../../lib/school-sites";
 import { useScheduleQuery } from "../../platform/core-query";
 import { desktopBridge } from "../../platform/native";
 import type {
@@ -58,7 +58,7 @@ function SiteStyleItem({
   style: SiteStyle;
   change: Change;
 }) {
-  const name = t(official[site].name);
+  const name = t(siteName[site]);
   // Kept here, so folding the editors loses nothing.
   const [draft, setDraft] = useState<Partial<SiteStyleSource>>({});
   return (

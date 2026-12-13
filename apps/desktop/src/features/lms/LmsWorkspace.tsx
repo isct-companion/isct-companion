@@ -7,12 +7,7 @@ import { LmsReader } from "./LmsReader";
 import { ResizableWorkspace } from "../../components/ResizableWorkspace";
 import { type OpenedContent } from "./reading-state";
 import { useCourseNotes } from "./useCourseNotes";
-import {
-  ImageThumbnail,
-  RichContent,
-  type FileAccess,
-  type LinkedFolders,
-} from "./RichContent";
+import { RichContent, type LinkedFolders } from "./RichContent";
 import { ForumActivity, openedPost } from "./ForumActivity";
 import { FolderRow } from "./FolderRow";
 import "./lms.css";
@@ -77,16 +72,10 @@ export type CourseEntry = {
   assignmentId?: string;
 };
 
-/** Consecutive image-only labels share one grid instead of a block each. */
-function groupImageLabels(items: LessonItem[]): (LessonItem | LessonItem[])[] {
-  const grouped: (LessonItem | LessonItem[])[] = [];
-  for (const item of items) {
-    const last = grouped.at(-1);
-    if (item.imageOnly && Array.isArray(last)) last.push(item);
-    else grouped.push(item.imageOnly ? [item] : item);
-  }
-  return grouped;
-}
+/** The LMS file a resource is. A `url` item's `resourceUrl` is a link,
+ * whatever its name ends in. */
+const resourceFile = (m?: Material) =>
+  m?.module === "resource" ? m.resourceUrl : undefined;
 
 export function LmsWorkspaceBody({
   course,
@@ -157,10 +146,6 @@ export function LmsWorkspaceBody({
   const viewerActive = active && (!narrow || viewing);
 
   const limit = downloadLimit(data.settings);
-  const files = useMemo<FileAccess>(
-    () => ({ courseId: course.id }),
-    [course.id],
-  );
   /** Assignment workspaces are a desktop feature (folders, VS Code). */
   const workspaces = detectPlatform() === "native-desktop";
   // The course's records by id: what a row shows of its material (file
@@ -401,14 +386,13 @@ export function LmsWorkspaceBody({
     newNote,
   } = useCourseNotes(course.id, noteSections, active, open);
   /**
-   * A link in course text that is a ZIP (its own address, or the resource it
-   * points at) is that ZIP's folder row, in place of its card.
+   * A link in course text that is an LMS ZIP (its own address, or the file of
+   * the resource it points at) is that ZIP's folder row, in place of its card.
    */
   const linkedFolders: LinkedFolders = {
-    of: (url) => {
-      const material = materialAt(url);
-      const zip = material?.resourceUrl ?? url;
-      return listsAsFolder(zip) ? zip : undefined;
+    of: (url, lmsFile) => {
+      const zip = lmsFile ? url : resourceFile(materialAt(url));
+      return zip && listsAsFolder(zip) ? zip : undefined;
     },
     render: (url, title) => (
       <FolderRow
@@ -464,7 +448,6 @@ export function LmsWorkspaceBody({
         toggleDetails={() => setOpenDetails((list) => flip(list, a.id))}
         locale={data.settings.locale}
         open={open}
-        files={files}
         openLink={openLink}
         linkedFolders={linkedFolders}
         workspaces={workspaces}
@@ -477,7 +460,9 @@ export function LmsWorkspaceBody({
     const family = fileFamily(m.resourceUrl || "", m.module);
     const ext = extension(m.resourceUrl || "");
     // A folder or a ZIP opens in place: its files list under its row.
-    const archive = family === "archive" || archiveItems.includes(m.id);
+    const archive =
+      (family === "archive" && !!resourceFile(m)) ||
+      archiveItems.includes(m.id);
     const listed =
       m.module === "folder"
         ? safeUrl(m.url)
@@ -506,11 +491,7 @@ export function LmsWorkspaceBody({
         key={m.id}
         onClick={(event) => openMaterial(m, event.currentTarget)}
       >
-        {family === "image" && url.includes("/pluginfile.php/") ? (
-          <ImageThumbnail url={url} files={files} />
-        ) : (
-          <FileTile family={family} />
-        )}
+        <FileTile family={family} />
         <span>
           <b>{m.title}</b>
           <small>{ext ? ext.toUpperCase() : (m.module ?? t("lms.file"))}</small>
@@ -572,65 +553,49 @@ export function LmsWorkspaceBody({
           <div id={`lms-panel-${section.id}`} className="lmsSectionBody">
             {section.summaryHtml && (
               <RichContent
-                files={files}
                 html={section.summaryHtml}
                 openLink={openLink}
                 folders={linkedFolders}
               />
             )}
-            {groupImageLabels(
-              items.filter(
-                (item) => !hits || hits.materials.has(item.materialId),
-              ),
-            ).map((item) => {
-              if (Array.isArray(item))
-                return (
-                  <div className="lmsImageGrid" key={item[0].materialId}>
-                    {item.map((label) => (
-                      <RichContent
-                        key={label.materialId}
-                        files={files}
-                        html={label.bodyHtml ?? ""}
-                        openLink={openLink}
-                        folders={linkedFolders}
-                      />
-                    ))}
-                  </div>
-                );
-              const m = materials.get(item.materialId);
-              if (item.kind === "forum")
-                return m ? (
-                  <ForumActivity
-                    key={m.id}
-                    material={m}
-                    item={item}
-                    selected={selected}
-                    locale={data.settings.locale}
-                    searchText={searchText}
-                    open={open}
-                    files={files}
-                    openLink={openLink}
-                    folders={linkedFolders}
-                  />
-                ) : null;
-              if (
-                item.bodyHtml &&
-                (item.kind === "page" || item.kind === "label")
-              )
-                return (
-                  <article className="lmsInlineActivity" key={item.materialId}>
-                    {/* Moodle names a label after its own text, so only pages get a heading. */}
-                    {item.kind === "page" && <h4>{item.title}</h4>}
-                    <RichContent
-                      files={files}
-                      html={item.bodyHtml}
+            {items
+              .filter((item) => !hits || hits.materials.has(item.materialId))
+              .map((item) => {
+                const m = materials.get(item.materialId);
+                if (item.kind === "forum")
+                  return m ? (
+                    <ForumActivity
+                      key={m.id}
+                      material={m}
+                      item={item}
+                      selected={selected}
+                      locale={data.settings.locale}
+                      searchText={searchText}
+                      open={open}
                       openLink={openLink}
                       folders={linkedFolders}
                     />
-                  </article>
-                );
-              return m ? row(m) : null;
-            })}
+                  ) : null;
+                if (
+                  item.bodyHtml &&
+                  (item.kind === "page" || item.kind === "label")
+                )
+                  return (
+                    <article
+                      className="lmsInlineActivity"
+                      key={item.materialId}
+                    >
+                      {/* Moodle names a label after its own text, so only pages get a heading. */}
+                      {item.kind === "page" && <h4>{item.title}</h4>}
+                      <RichContent
+                        html={item.bodyHtml}
+                        openLink={openLink}
+                        folders={linkedFolders}
+                      />
+                    </article>
+                  );
+                return m ? row(m) : null;
+              })}
             {shownAssignments(section.assignmentIds).map(assignmentContent)}
             {(() => {
               const sectionNotes = notes.filter(
@@ -1035,7 +1000,6 @@ export function LmsWorkspaceBody({
                     announcement.body.preferred,
                 }
               }
-              files={files}
               linkedFolders={linkedFolders}
               material={material}
               materialBody={materialBody}

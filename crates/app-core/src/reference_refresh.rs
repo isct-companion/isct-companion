@@ -28,7 +28,7 @@ use std::{
 use tokio::sync::Mutex;
 
 /// The public Isct-Data index every reference subscription starts from.
-pub const PUBLIC_INDEX: &str = "https://data.isctcomp.app/index.json";
+pub(crate) const PUBLIC_INDEX: &str = "https://data.isctcomp.app/index.json";
 /// Every reference dataset kind a subscription can follow.
 pub const REFERENCE_KINDS: [&str; 5] = [
     "calendar",

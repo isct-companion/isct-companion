@@ -25,6 +25,18 @@ pub enum SchoolSite {
 }
 
 impl SchoolSite {
+    pub const ALL: [Self; 9] = [
+        Self::SciencePortal,
+        Self::ScienceLms,
+        Self::TokyoPortal,
+        Self::TokyoMail,
+        Self::Kyomu,
+        Self::Library,
+        Self::Tsubame,
+        Self::Syllabus,
+        Self::StudyGuide,
+    ];
+
     pub(crate) fn for_url(raw: &str) -> Option<Self> {
         match Url::parse(raw).ok()?.host_str()? {
             "lms.s.isct.ac.jp" | "t2schola.titech.ac.jp" => Some(Self::ScienceLms),
