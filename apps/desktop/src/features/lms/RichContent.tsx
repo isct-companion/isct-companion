@@ -126,28 +126,30 @@ export const RichContent = memo(function RichContent({
     const root = element.current;
     if (!root) return;
     const of = foldersNow.current?.of;
-    for (const link of root.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-      const folder = of?.(safeUrl(link.getAttribute("href")) ?? "");
-      if (!folder) continue;
-      const host = document.createElement("div");
-      host.className = "lmsLinkedFolder";
-      host.dataset.url = folder;
-      host.dataset.title =
-        link.querySelector(".lmsAttachmentName")?.textContent ||
-        link.textContent ||
-        folder;
-      link.replaceWith(host);
+    if (of) {
+      for (const link of root.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+        const folder = of(safeUrl(link.getAttribute("href")) ?? "");
+        if (!folder) continue;
+        const host = document.createElement("div");
+        host.className = "lmsLinkedFolder";
+        host.dataset.url = folder;
+        host.dataset.title =
+          link.querySelector(".lmsAttachmentName")?.textContent ||
+          link.textContent ||
+          folder;
+        link.replaceWith(host);
+      }
+      // Hosts placed before (a remount keeps the DOM) are taken as they are.
+      setHosts(
+        [...root.querySelectorAll<HTMLElement>(".lmsLinkedFolder")].map(
+          (host) => ({
+            host,
+            url: host.dataset.url!,
+            title: host.dataset.title!,
+          }),
+        ),
+      );
     }
-    // Hosts placed before (a remount keeps the DOM) are taken as they are.
-    setHosts(
-      [...root.querySelectorAll<HTMLElement>(".lmsLinkedFolder")].map(
-        (host) => ({
-          host,
-          url: host.dataset.url!,
-          title: host.dataset.title!,
-        }),
-      ),
-    );
     setTiles([...root.querySelectorAll<HTMLElement>(".lmsAttachmentTile")]);
   }, [content]);
   useEffect(() => {
