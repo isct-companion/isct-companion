@@ -4,7 +4,7 @@
 use super::*;
 use crate::locale::{pick, ContentLanguage};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What sort of thing an item is; its words are `key`'s.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -678,10 +678,15 @@ fn fields(table: &str, row: &Value) -> Fields {
             "title" | "instructor" | "room" | "label" => {
                 (Some(field(key)), value.as_str().map(text))
             }
-            // The person's rooms for a school course's classes.
+            // The person's rooms for a school course's classes, each named
+            // once however many classes it holds.
             "rooms" => {
+                let mut named = BTreeSet::new();
                 let rooms = value.as_array().into_iter().flatten();
-                let rooms: Vec<_> = rooms.filter_map(|slot| slot["room"].as_str()).collect();
+                let rooms: Vec<_> = rooms
+                    .filter_map(|slot| slot["room"].as_str())
+                    .filter(|room| named.insert(*room))
+                    .collect();
                 (Some(field("room")), Some(text(rooms.join(", "))))
             }
             _ => {
