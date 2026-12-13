@@ -140,9 +140,7 @@
 }
 .lmsFileList > a.lmsAttachmentCard { display: grid; margin: 0; }
 .lmsRichContent a.lmsAttachmentCard:hover { border-color: var(--lms-hover-line); }
-/* The tile is drawn into the card from outside its HTML (`RichContent`), so a
-   click on it must land on the link itself. */
-.lmsAttachmentTile { grid-area: 1 / 1 / 3 / 2; pointer-events: none; }
+.lmsAttachmentCard > .lmsFileTile { grid-area: 1 / 1 / 3 / 2; }
 .lmsAttachmentName { grid-area: 1 / 2; min-width: 0; overflow: hidden; font-size: calc(var(--type-row-size) * var(--text)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .lmsAttachmentCard small { grid-area: 2 / 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); font-variant-numeric: tabular-nums; }
 .lmsRichContent a.lmsImageCard { display: inline-flex; flex-direction: column; align-items: stretch; gap: var(--space-3); width: 200px; max-width: 100%; padding: var(--space-3) var(--space-3) var(--space-4); font-size: calc(var(--type-note-size) * var(--text)); }
@@ -344,8 +342,8 @@
 }
 .lmsSectionBody .lmsItemRow:hover, .lmsActivityGroup .lmsItemRow:hover { border-color: transparent; background: var(--surface-2); }
 .lmsSectionBody .lmsItemRow.selected, .lmsActivityGroup .lmsItemRow.selected { border-color: transparent; background: var(--accent-soft); }
-.lmsSectionBody .lmsItemRow .lmsFileTile, .lmsActivityGroup .lmsItemRow .lmsFileTile, .lmsAttachmentTile .lmsFileTile { flex-basis: 32px; width: 32px; height: 32px; border-radius: var(--radius-control); }
-.lmsSectionBody .lmsItemRow .lmsFileTile svg, .lmsActivityGroup .lmsItemRow .lmsFileTile svg, .lmsAttachmentTile .lmsFileTile svg { width: 16px; height: 16px; }
+.lmsSectionBody .lmsItemRow .lmsFileTile, .lmsActivityGroup .lmsItemRow .lmsFileTile, .lmsAttachmentCard > .lmsFileTile { flex-basis: 32px; width: 32px; height: 32px; border-radius: var(--radius-control); }
+.lmsSectionBody .lmsItemRow .lmsFileTile svg, .lmsActivityGroup .lmsItemRow .lmsFileTile svg, .lmsAttachmentCard > .lmsFileTile svg { width: 16px; height: 16px; }
 .lmsSectionBody .lmsItemRow .lmsRowAction { opacity: 0; transition: opacity var(--motion-duration-base); }
 .lmsSectionBody .lmsItemRow:hover .lmsRowAction, .lmsSectionBody .lmsFolder.open .lmsRowAction { opacity: 1; }
 .lmsFolder.open > .lmsItemRow { border-color: transparent; }

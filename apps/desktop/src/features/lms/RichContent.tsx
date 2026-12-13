@@ -1,16 +1,23 @@
 import {
+  createContext,
   memo,
+  use,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
+import parse, {
+  attributesToProps,
+  domToReact,
+  Element,
+  Text,
+  type DOMNode,
+} from "html-react-parser";
 import { t } from "../../i18n";
-import type { FileFamily } from "../../lib/file-types";
-import { contentCards, safeUrl } from "./content";
+import { extension, fileFamily, previewKind } from "../../lib/file-types";
+import { safeUrl } from "./content";
 import { FileTile, LmsIcon } from "./LmsIcon";
 import { onSignedIn, thumbnailUrl } from "./thumbnails";
 
@@ -27,6 +34,48 @@ export type LinkedFolders = {
   render: (url: string, title: string) => ReactNode;
 };
 
+/**
+ * A school picture, loaded at once or when it nears the view, and again once
+ * a sign-in has finished after it failed.
+ */
+function usePicture(
+  courseId: string,
+  url: string,
+  margin: string,
+  eager = false,
+) {
+  const element = useRef<HTMLSpanElement>(null);
+  const [state, setState] = useState<
+    "waiting" | "loading" | "ready" | "unavailable"
+  >(eager ? "loading" : "waiting");
+  useEffect(
+    () =>
+      onSignedIn(() =>
+        setState((now) => (now === "unavailable" ? "waiting" : now)),
+      ),
+    [],
+  );
+  useEffect(() => {
+    if (state !== "waiting") return;
+    if (typeof IntersectionObserver === "undefined") return setState("loading");
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setState("loading");
+      },
+      { rootMargin: margin },
+    );
+    observer.observe(element.current!);
+    return () => observer.disconnect();
+  }, [state, margin]);
+  const image = (state === "loading" || state === "ready") && {
+    src: thumbnailUrl(courseId, url),
+    decoding: "async" as const,
+    onLoad: () => setState("ready"),
+    onError: () => setState("unavailable"),
+  };
+  return { element, state, image };
+}
+
 export const ImageThumbnail = memo(function ImageThumbnail({
   url,
   files,
@@ -34,199 +83,173 @@ export const ImageThumbnail = memo(function ImageThumbnail({
   url: string;
   files: FileAccess;
 }) {
-  const element = useRef<HTMLSpanElement>(null);
-  const [src, setSrc] = useState<string | undefined>(() =>
-    thumbnailUrl(files.courseId, url),
+  const { element, state, image } = usePicture(
+    files.courseId,
+    url,
+    "200px",
+    true,
   );
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(
-    () =>
-      onSignedIn(() => {
-        setFailed(false);
-        setAttempt((value) => value + 1);
-      }),
-    [],
-  );
-  useEffect(() => {
-    if (src || failed) return;
-    let disposed = false;
-    const load = () => {
-      if (!disposed) setSrc(thumbnailUrl(files.courseId, url));
-    };
-    const observer =
-      typeof IntersectionObserver === "undefined"
-        ? undefined
-        : new IntersectionObserver(
-            (entries) => {
-              if (entries.some((entry) => entry.isIntersecting)) {
-                observer!.disconnect();
-                load();
-              }
-            },
-            { rootMargin: "200px" },
-          );
-    if (observer && element.current) observer.observe(element.current);
-    else load();
-    return () => {
-      disposed = true;
-      observer?.disconnect();
-    };
-  }, [url, src, failed, attempt, files]);
   return (
     <span
       ref={element}
-      className={`lmsFileTile lmsThumbnail${loaded ? " loaded" : ""}`}
+      className={`lmsFileTile lmsThumbnail${state === "ready" ? " loaded" : ""}`}
       data-family="image"
       aria-hidden="true"
     >
       <LmsIcon name="image" size={18} />
-      {src && (
-        <img
-          src={src}
-          alt=""
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-          onError={() => {
-            setSrc(undefined);
-            setLoaded(false);
-            setFailed(true);
-          }}
-        />
-      )}
+      {image && <img alt="" {...image} />}
     </span>
   );
 });
 
+function InlineImage({
+  url,
+  alt,
+  files,
+}: {
+  url: string;
+  alt: string;
+  files: FileAccess;
+}) {
+  const { element, state, image } = usePicture(files.courseId, url, "80px");
+  return (
+    <>
+      <span ref={element} data-image-src={url} data-state={state}>
+        {image && <img alt={alt} className="lmsInlineThumbnail" {...image} />}
+      </span>
+      <span className="lmsImageCaption">{alt}</span>
+    </>
+  );
+}
+
+const Reading = createContext<{
+  openLink: (url: string, title: string, anchor?: globalThis.Element) => void;
+  files: FileAccess;
+  folders?: LinkedFolders;
+} | null>(null);
+
+const children = (node: Element) => node.children as DOMNode[];
+const textOf = (node: DOMNode): string =>
+  node instanceof Text
+    ? node.data
+    : node instanceof Element
+      ? children(node).map(textOf).join("")
+      : "";
+const linksIn = (node: DOMNode): Element[] =>
+  !(node instanceof Element)
+    ? []
+    : node.name === "a"
+      ? [node]
+      : children(node).flatMap(linksIn);
+
+const isAttachment = (url?: string) =>
+  !!url &&
+  previewKind(url) !== "image" &&
+  new URL(url).pathname.includes("/pluginfile.php/");
+
+/** A link in teacher HTML: a picture, a file's card, a ZIP's folder row, or
+ * the link as written. `uploaded` joins a card's meta line. */
+function ContentLink({ node, uploaded }: { node: Element; uploaded?: string }) {
+  const { openLink, files, folders } = use(Reading)!;
+  const url = safeUrl(node.attribs.href);
+  const text = textOf(node);
+  const image = url && previewKind(url) === "image";
+  const file = isAttachment(url);
+  const title = image
+    ? text || t("lms.image")
+    : file
+      ? text.trim() || url!.split("/").pop() || t("lms.file")
+      : text;
+  const folder = url && folders?.of(url);
+  if (folder)
+    return (
+      <div className="lmsLinkedFolder">
+        {folders!.render(folder, title || folder)}
+      </div>
+    );
+  return (
+    <a
+      {...attributesToProps(node.attribs)}
+      {...(image && { className: "lmsImageCard lmsAttachmentCard" })}
+      {...(file && { className: "lmsAttachmentCard" })}
+      onClick={(event) => {
+        event.preventDefault();
+        if (url) openLink(url, title || t("lms.link"), event.currentTarget);
+      }}
+    >
+      {image ? (
+        <InlineImage key={url} url={url} alt={title} files={files} />
+      ) : file ? (
+        <>
+          <FileTile family={fileFamily(url!)} />
+          <span className="lmsAttachmentName">{title}</span>
+          <small>
+            {[extension(url!).toUpperCase() || "FILE", uploaded]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
+        </>
+      ) : (
+        domToReact(children(node), { replace })
+      )}
+    </a>
+  );
+}
+
+/**
+ * Moodle lists attachments as `ul > li > (icon + link, upload time)`. A list
+ * holding only attachments becomes a card grid; each item's leftover text
+ * (the upload time) joins its card's meta line.
+ */
+function fileCards(list: Element) {
+  const cards = [];
+  for (const item of children(list)) {
+    if (!(item instanceof Element)) continue;
+    const links = linksIn(item);
+    const uploaded = textOf(item)
+      .replace(textOf(links[0] ?? item), "")
+      .trim();
+    if (
+      item.name !== "li" ||
+      links.length !== 1 ||
+      !isAttachment(safeUrl(links[0].attribs.href)) ||
+      uploaded.length > 40
+    )
+      return;
+    cards.push({ node: links[0], uploaded });
+  }
+  return cards.length ? cards : undefined;
+}
+
+/** Teacher HTML as the desktop lays it out. Core has already made it safe
+ * (`schedule::lms_html`); links are checked again when one is opened. */
+function replace(node: DOMNode) {
+  if (!(node instanceof Element)) return;
+  if (node.name === "a") return <ContentLink node={node} />;
+  const cards = /^[uo]l$/.test(node.name) && fileCards(node);
+  if (cards)
+    return (
+      <div className="lmsFileList">
+        {cards.map((card, index) => (
+          <ContentLink key={index} {...card} />
+        ))}
+      </div>
+    );
+}
+
 export const RichContent = memo(function RichContent({
   html,
-  openLink,
-  files,
-  folders,
+  ...reading
 }: {
   files: FileAccess;
   html: string;
-  openLink: (url: string, title: string, anchor?: Element) => void;
+  openLink: (url: string, title: string, anchor?: globalThis.Element) => void;
   folders?: LinkedFolders;
 }) {
-  const content = useMemo(() => contentCards(html), [html]);
-  const renderedHtml = useMemo(() => ({ __html: content }), [content]);
-  const element = useRef<HTMLDivElement>(null);
-  const foldersNow = useRef(folders);
-  foldersNow.current = folders;
-  /** Where each folder link's row and each attachment card's tile render. The
-   * text is set as HTML, so they render there through portals. */
-  const [hosts, setHosts] = useState<
-    { host: HTMLElement; url: string; title: string }[]
-  >([]);
-  const [tiles, setTiles] = useState<HTMLElement[]>([]);
-  // Before paint, so a card never shows without its tile.
-  useLayoutEffect(() => {
-    const root = element.current;
-    if (!root) return;
-    const of = foldersNow.current?.of;
-    if (of) {
-      for (const link of root.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-        const folder = of(safeUrl(link.getAttribute("href")) ?? "");
-        if (!folder) continue;
-        const host = document.createElement("div");
-        host.className = "lmsLinkedFolder";
-        host.dataset.url = folder;
-        host.dataset.title =
-          link.querySelector(".lmsAttachmentName")?.textContent ||
-          link.textContent ||
-          folder;
-        link.replaceWith(host);
-      }
-      // Hosts placed before (a remount keeps the DOM) are taken as they are.
-      setHosts(
-        [...root.querySelectorAll<HTMLElement>(".lmsLinkedFolder")].map(
-          (host) => ({
-            host,
-            url: host.dataset.url!,
-            title: host.dataset.title!,
-          }),
-        ),
-      );
-    }
-    setTiles([...root.querySelectorAll<HTMLElement>(".lmsAttachmentTile")]);
-  }, [content]);
-  useEffect(() => {
-    const load = (placeholder: HTMLElement) => {
-      placeholder.dataset.state = "loading";
-      const image = document.createElement("img");
-      image.alt = placeholder.dataset.imageAlt || "";
-      image.decoding = "async";
-      image.className = "lmsInlineThumbnail";
-      image.onload = () => {
-        placeholder.dataset.state = "ready";
-      };
-      image.onerror = () => {
-        image.remove();
-        placeholder.dataset.state = "unavailable";
-      };
-      image.src = thumbnailUrl(files.courseId, placeholder.dataset.imageSrc!);
-      placeholder.replaceChildren(image);
-    };
-    const placeholders =
-      element.current?.querySelectorAll<HTMLElement>("[data-image-src]") || [];
-    const observer =
-      typeof IntersectionObserver === "undefined"
-        ? null
-        : new IntersectionObserver(
-            (entries) => {
-              for (const entry of entries)
-                if (entry.isIntersecting) {
-                  observer!.unobserve(entry.target);
-                  load(entry.target as HTMLElement);
-                }
-            },
-            { rootMargin: "80px" },
-          );
-    for (const placeholder of placeholders) {
-      if (observer) observer.observe(placeholder);
-      else load(placeholder);
-    }
-    const stop = onSignedIn(() => {
-      for (const placeholder of placeholders)
-        if (placeholder.dataset.state === "unavailable") load(placeholder);
-    });
-    return () => {
-      observer?.disconnect();
-      stop();
-    };
-  }, [content, files]);
+  const content = useMemo(() => parse(html, { replace }), [html]);
   return (
-    <>
-      {folders &&
-        hosts.map(({ host, url, title }, index) =>
-          createPortal(folders.render(url, title), host, `${index}:${url}`),
-        )}
-      {tiles.map((host, index) =>
-        createPortal(
-          <FileTile family={host.dataset.family as FileFamily} />,
-          host,
-          `tile:${index}`,
-        ),
-      )}
-      <div
-        ref={element}
-        className="lmsRichContent"
-        dangerouslySetInnerHTML={renderedHtml}
-        onClick={(event) => {
-          const link = (event.target as Element).closest("a");
-          if (!link) return;
-          event.preventDefault();
-          const url = safeUrl(link.getAttribute("href"));
-          const name =
-            link.querySelector<HTMLElement>("[data-image-alt]")?.dataset
-              .imageAlt ||
-            link.querySelector(".lmsAttachmentName")?.textContent;
-          if (url)
-            openLink(url, name || link.textContent || t("lms.link"), link);
-        }}
-      />
-    </>
+    <Reading value={reading}>
+      <div className="lmsRichContent">{content}</div>
+    </Reading>
   );
 });
