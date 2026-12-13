@@ -961,7 +961,9 @@ async fn core_exit_does_not_wait_for_a_native_write_that_never_answers() {
     assert_eq!(
         engine.page(SITE).access,
         Some(SchoolWebAccess::Problem {
-            problem: SchoolWebProblem::Storage
+            problem: SchoolWebProblem::Storage,
+            notice: None,
+            until: None,
         })
     );
     assert_eq!(
@@ -1035,7 +1037,10 @@ async fn a_view_stays_covered_over_a_write_that_outlives_its_operation() {
     assert_eq!(last_cover(), Some(true));
     assert_eq!(
         engine.page(SITE).access,
-        Some(SchoolWebAccess::SigningIn { notice: None })
+        Some(SchoolWebAccess::SigningIn {
+            notice: None,
+            until: None
+        })
     );
     assert_eq!(navigations(&browser).len(), before);
 
@@ -1298,7 +1303,9 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     assert_eq!(
         engine.page(SITE).access,
         Some(SchoolWebAccess::Problem {
-            problem: SchoolWebProblem::StillSignIn
+            problem: SchoolWebProblem::StillSignIn,
+            notice: None,
+            until: None,
         })
     );
     land(SIGNED_OUT);
@@ -1439,7 +1446,9 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
     assert_eq!(
         engine.page(kyomu).access,
         Some(SchoolWebAccess::Problem {
-            problem: SchoolWebProblem::StillSignIn
+            problem: SchoolWebProblem::StillSignIn,
+            notice: None,
+            until: None,
         })
     );
 

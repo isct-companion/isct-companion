@@ -120,9 +120,9 @@ struct State {
     /// The accounts a web operation opened a view of in this process: the
     /// others' next view is cold (`operation::Plan::cold`).
     warm: std::collections::HashSet<SchoolAuthProfile>,
-    /// The accounts whose sign-in waits for the next one-time password
-    /// window after a 401 (`AccountViews::otp_waiting`).
-    otp_waiting: std::collections::HashSet<SchoolAuthProfile>,
+    /// What each account's views say beyond their plain state
+    /// (`AccountViews::notes`).
+    notes: HashMap<SchoolAuthProfile, crate::school_session::WebNotes>,
     page_revision: u64,
 }
 
@@ -269,18 +269,36 @@ impl State {
         let Some(view) = self.views.get(&site) else {
             return page;
         };
+        let notes = site_profile(site)
+            .and_then(|profile| self.notes.get(&profile).copied())
+            .unwrap_or_default();
+        // A stopped view of a cooling account says so, with when it ends.
+        let stopped = notes.cooldown.map(|cooldown| {
+            let key = match cooldown {
+                crate::school_session::Cooldown::RateLimited { .. } => "web.signIn.rateLimited",
+                crate::school_session::Cooldown::TooManyAttempts { .. } => {
+                    "web.signIn.tooManyAttempts"
+                }
+            };
+            (key.to_owned(), cooldown.until())
+        });
         page.access = match &view.op {
             _ if view.write_storing => Some(SchoolWebAccess::Problem {
                 problem: SchoolWebProblem::Storage,
+                notice: None,
+                until: None,
             }),
             _ if view.wants_cover() => Some(SchoolWebAccess::SigningIn {
-                notice: site_profile(site)
-                    .filter(|profile| self.otp_waiting.contains(profile))
-                    .map(|_| crate::school_session::OTP_WAITING.to_owned()),
+                notice: notes
+                    .next_code
+                    .map(|_| crate::school_session::OTP_WAITING_WEB.to_owned()),
+                until: notes.next_code,
             }),
-            _ => view
-                .problem
-                .map(|problem| SchoolWebAccess::Problem { problem }),
+            _ => view.problem.map(|problem| SchoolWebAccess::Problem {
+                problem,
+                notice: stopped.as_ref().map(|(key, _)| key.clone()),
+                until: stopped.as_ref().map(|(_, until)| *until),
+            }),
         };
         match view.popups.last() {
             Some(popup) => {

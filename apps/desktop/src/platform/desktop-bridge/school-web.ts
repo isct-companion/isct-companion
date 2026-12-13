@@ -55,8 +55,13 @@ export type SchoolWebProblem =
 type SchoolWebAccess =
   // `notice`: a locale key Core sends when there is more to say than
   // "signing in" (the sign-in waits for the next one-time password).
-  | { kind: "signing-in"; notice?: string | null }
-  | { kind: "problem"; problem: SchoolWebProblem };
+  | { kind: "signing-in"; notice?: string | null; until?: string | null }
+  | {
+      kind: "problem";
+      problem: SchoolWebProblem;
+      notice?: string | null;
+      until?: string | null;
+    };
 
 /** A load of the page in front that failed; Core clears it. */
 type SchoolWebFailure = {
@@ -160,8 +165,9 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
         typeof notice.reason === "string")) &&
     (access === null ||
       (typeof access === "object" &&
-        ((access.kind === "signing-in" &&
-          (access.notice == null || typeof access.notice === "string")) ||
+        (access.notice == null || typeof access.notice === "string") &&
+        (access.until == null || typeof access.until === "string") &&
+        (access.kind === "signing-in" ||
           (access.kind === "problem" && typeof access.problem === "string"))))
   );
 };

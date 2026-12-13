@@ -64,6 +64,8 @@ pub(super) enum WalkError {
     Http(u16),
     /// The school sent the walk somewhere it does not go.
     Off(&'static str),
+    /// HTTP 429, with its `Retry-After` as sent.
+    RateLimited(Option<String>),
     Net(NetError),
 }
 
@@ -78,6 +80,7 @@ impl std::fmt::Display for WalkError {
         match self {
             Self::Http(status) => write!(formatter, "the school answered HTTP {status}"),
             Self::Off(what) => formatter.write_str(what),
+            Self::RateLimited(_) => formatter.write_str("the school limits requests (HTTP 429)"),
             Self::Net(error) => write!(formatter, "{error}"),
         }
     }
@@ -93,6 +96,17 @@ pub(super) struct Walk<'a> {
     /// only.
     #[cfg(feature = "campus-vpn")]
     agent: Option<&'static str>,
+}
+
+/// A 429 with the `Retry-After` it named.
+fn rate_limited(response: &Response) -> WalkError {
+    WalkError::RateLimited(
+        response
+            .headers
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned),
+    )
 }
 
 impl<'a> Walk<'a> {
@@ -144,6 +158,7 @@ impl<'a> Walk<'a> {
                     referer = Some(url);
                     url = next;
                 }
+                429 => return Err(rate_limited(&response)),
                 // A maintenance page may come with an error status: it is the
                 // page, for the caller's maintenance check.
                 status => {
@@ -181,6 +196,7 @@ impl<'a> Walk<'a> {
                 action,
                 response.location().as_deref(),
             )?)),
+            429 => Err(rate_limited(&response)),
             status => match response.text() {
                 Ok(html) if adpt_isct::maintenance_notice(action, &html).is_some() => {
                     Ok(Step::Page(Page {

@@ -256,6 +256,16 @@ export function signInText(
   );
 }
 
+/** A note Core sends as a catalog key (the school web's cover panel), with
+ * the moment it names as `{{time}}`. */
+export function noteText(
+  key: string,
+  until: string | null | undefined,
+  locale: string,
+) {
+  return lookup(key, until ? { time: clock(until, locale) } : undefined);
+}
+
 export function signInReason(presentation: SignInPresentation) {
   return presentation.reasonKey ? lookup(presentation.reasonKey) : undefined;
 }

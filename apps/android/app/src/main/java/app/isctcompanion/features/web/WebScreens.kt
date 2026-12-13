@@ -1,5 +1,6 @@
 package app.isctcompanion.features.web
 
+import app.isctcompanion.design.Format
 import app.isctcompanion.design.NoticeBanner
 import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.BackButton
@@ -250,10 +251,10 @@ private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = M
         }
         page?.otp?.let { OtpEnrollmentNotice(it) }
         when (val access = page?.access) {
-            is SchoolWebAccess.SigningIn -> NoticeBanner(t(access.notice ?: "web.signIn.signingIn"), Theme.colors.accentSoft) {
+            is SchoolWebAccess.SigningIn -> NoticeBanner(access.notice?.let { note(it, access.until) } ?: t("web.signIn.signingIn"), Theme.colors.accentSoft) {
                 TextButton(onClick = { web.cancelSignIn(site) }) { Text(t("web.signIn.cancel")) }
             }
-            is SchoolWebAccess.Problem -> NoticeBanner(t(problemText(access.problem)), Theme.colors.warnSoft)
+            is SchoolWebAccess.Problem -> NoticeBanner(access.notice?.let { note(it, access.until) } ?: t(problemText(access.problem)), Theme.colors.warnSoft)
             null -> Unit
         }
         if (page?.signIn == true) {
@@ -300,6 +301,12 @@ private fun PageFiles(host: SchoolBrowserHost) {
 }
 
 /** What the line over the page says when Core's sign-in of the view stopped. */
+/** A note Core sends as a catalog key, with the moment it names as `{{time}}`. */
+private fun note(key: String, until: String?): String {
+    val time = Format.date(until)?.let { Format.time(it) }
+    return if (time != null) t(key, "time" to time) else t(key)
+}
+
 private fun problemText(problem: SchoolWebProblem): String = when (problem) {
     SchoolWebProblem.UNREACHABLE -> "web.signIn.unreachable"
     SchoolWebProblem.REJECTED -> "web.signIn.rejected"

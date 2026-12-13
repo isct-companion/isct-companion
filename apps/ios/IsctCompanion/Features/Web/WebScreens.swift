@@ -469,10 +469,10 @@ private struct PageBars: View {
     /// stopped.
     @ViewBuilder private func signIn(_ access: SchoolWebAccess) -> some View {
         switch access {
-        case .signingIn(let notice):
+        case let .signingIn(notice, until):
             HStack {
                 ProgressView()
-                Text(t(notice ?? "web.signIn.signingIn"))
+                Text(notice.map { Self.note($0, until) } ?? t("web.signIn.signingIn"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -482,14 +482,21 @@ private struct PageBars: View {
             }
             .padding(.horizontal)
             .padding(.vertical, Theme.space4)
-        case let .problem(problem):
-            Label(t(Self.problemText(problem)), systemImage: "person.crop.circle.badge.exclamationmark")
+        case let .problem(problem, notice, until):
+            Label(notice.map { Self.note($0, until) } ?? t(Self.problemText(problem)),
+                  systemImage: "person.crop.circle.badge.exclamationmark")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
                 .padding(.vertical, Theme.space4)
         }
+    }
+
+    /// A note Core sends as a catalog key, with the moment it names as
+    /// `{{time}}`.
+    private static func note(_ key: String, _ until: String?) -> String {
+        t(key, Format.date(until).map { ["time": Format.time($0)] } ?? [:])
     }
 
     private static func problemText(_ problem: SchoolWebProblem) -> String {

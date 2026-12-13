@@ -1313,3 +1313,90 @@ async fn a_cold_write_carries_the_saved_web_session_and_a_refusal_invalidates_it
     assert_eq!(second.ended().await, Err(WebStop::Stale));
     assert_eq!(held.writes.lock().unwrap().len(), 1);
 }
+
+// A cooldown is lifted by nothing (d/wkdrtx): no sign-in starts for it, a
+// background read's, a web operation's past the pause, the person's Retry
+// or Connect alike, and the account says why and until when, offering no
+// Retry. The ordinary pause after a failure without a verdict still gives
+// way to the person's Retry. A relaunch keeps the cooldown.
+#[tokio::test]
+async fn a_cooldown_stops_every_sign_in_and_survives_a_relaunch() {
+    let profile = SchoolAuthProfile::Science;
+    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
+    sessions.0.restore(profile).await;
+    let account = sessions.0.account(profile);
+    account.identity.set_configured(true);
+    let until = crate::clock::now() + chrono::Duration::minutes(5);
+    account
+        .identity
+        .assume_cooldown(Cooldown::RateLimited { until });
+    let generation = sessions.account_generation(profile);
+    // Each person's action takes its turn right before it signs in, as a
+    // Retry or Connect does; the turn ends with it.
+    let person = |connect: bool| {
+        let intent = account.identity.begin_connect().intent;
+        match connect {
+            false => identity::How::Retry {
+                account: generation,
+                intent,
+                credentials: Ok(Some(saved_credentials())),
+            },
+            true => identity::How::Connect {
+                credentials: saved_credentials(),
+                account: generation,
+                intent,
+            },
+        }
+    };
+    for which in 0..4 {
+        let how = match which {
+            0 => identity::How::Background,
+            1 => identity::How::Web { past_pause: true },
+            2 => person(false),
+            _ => person(true),
+        };
+        let seen = account.identity.generation();
+        let ended = sessions.0.sign_in(profile, seen, how).await;
+        assert!(
+            matches!(&ended, Err(Ended::Unavailable(problem)) if problem.kind == SchoolSignInProblemKind::RateLimited),
+            "{ended:?}"
+        );
+    }
+    assert_eq!(account.identity.sign_ins_started(), 0);
+    let shown = sessions.snapshot().profile(profile).clone();
+    assert_eq!(shown.state, SchoolSessionState::Unavailable);
+    assert_eq!(shown.retry_at, Some(until));
+    assert!(shown.presentation.recovery.is_empty());
+    assert!(matches!(
+        sessions.account_facts(profile).sign_in,
+        SignInAdmission::Paused { until: at } if at == until
+    ));
+
+    sessions.0.persist(profile, generation).await;
+    let relaunched = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault)));
+    relaunched.0.restore(profile).await;
+    assert_eq!(
+        relaunched.0.account(profile).identity.cooldown_end(),
+        Some(until)
+    );
+
+    // The ordinary pause, without a cooldown: the person's Retry goes
+    // through it (and, offline here, ends without sending anything).
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
+    sessions.0.restore(profile).await;
+    let account = sessions.0.account(profile);
+    account.identity.set_configured(true);
+    let generation = sessions.account_generation(profile);
+    let paused = account.identity.generation();
+    account.identity.anomaly(paused);
+    assert!(account.identity.pause_until().is_some());
+    let intent = account.identity.begin_connect().intent;
+    let how = identity::How::Retry {
+        account: generation,
+        intent,
+        credentials: Ok(Some(saved_credentials())),
+    };
+    let _ = sessions.0.sign_in(profile, paused, how).await;
+    assert_eq!(account.identity.sign_ins_started(), 1);
+}

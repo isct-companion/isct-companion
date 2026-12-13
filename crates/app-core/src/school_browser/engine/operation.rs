@@ -31,8 +31,8 @@
 
 use super::*;
 use crate::school_session::{
-    ColdWrite, Prepared, SchoolSessionState, WebStop, WebWrite, SEED_WAIT, WEB_OPERATION_DEADLINE,
-    WEB_STORE_LIMIT,
+    ColdWrite, Prepared, SchoolSessionState, WebNotes, WebStop, WebWrite, SEED_WAIT,
+    WEB_OPERATION_DEADLINE, WEB_STORE_LIMIT,
 };
 use tokio::{sync::mpsc, time::Instant};
 use tokio_util::sync::CancellationToken;
@@ -1027,14 +1027,16 @@ impl SchoolBrowserEngine {
 }
 
 impl AccountViews for Inner {
-    /// Covered views of `profile` say the sign-in waits for the next code.
-    fn otp_waiting(&self, profile: SchoolAuthProfile, waiting: bool) {
+    /// The account status's notes reach `profile`'s views: a covered view
+    /// says the sign-in waits for the next code, a stopped one that the
+    /// account cools down, each with when.
+    fn notes(&self, profile: SchoolAuthProfile, notes: WebNotes) {
         let sites: Vec<SchoolSite> = self.state.with(|state| {
-            if waiting {
-                state.otp_waiting.insert(profile);
-            } else {
-                state.otp_waiting.remove(&profile);
+            let before = state.notes.get(&profile).copied().unwrap_or_default();
+            if before == notes {
+                return Vec::new();
             }
+            state.notes.insert(profile, notes);
             state
                 .views
                 .keys()

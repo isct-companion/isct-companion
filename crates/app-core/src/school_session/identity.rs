@@ -34,6 +34,7 @@
 
 use super::{
     cookies::{same_identity, Origin, RecordState},
+    cooldown::{Cooldown, Failures},
     guard, login,
     site::{Site, Walked},
     Inner, Permit, SchoolSessionState, SchoolSignInProblem, SchoolSignInProblemKind as Kind,
@@ -209,8 +210,12 @@ struct State {
     /// The one running verification.
     check: Option<watch::Receiver<Option<Checked>>>,
     /// The running sign-in waits for the next one-time password window after
-    /// Extic answered its code with 401 (`login::science`).
-    otp_waiting: bool,
+    /// Extic answered its code with 401 (`login::science`): when it begins.
+    otp_waiting: Option<DateTime<Utc>>,
+    /// No sign-in of any kind until it ends (`cooldown`).
+    cooldown: Option<Cooldown>,
+    /// Sign-ins that submitted credentials and failed, lately.
+    failures: Failures,
 }
 
 impl State {
@@ -218,6 +223,12 @@ impl State {
         self.flight
             .as_ref()
             .is_some_and(|running| running.id == flight)
+    }
+
+    /// The cooldown no action lifts, while it runs.
+    fn cooled(&self) -> Option<Cooldown> {
+        self.cooldown
+            .filter(|cooldown| cooldown.active(crate::clock::now()))
     }
 
     fn paused(&self) -> Option<&Pause> {
@@ -266,7 +277,9 @@ impl Identity {
                 flights: 0,
                 connect_intent: 0,
                 check: None,
-                otp_waiting: false,
+                otp_waiting: None,
+                cooldown: None,
+                failures: Failures::default(),
             }),
         }
     }
@@ -350,13 +363,62 @@ impl Identity {
     /// Whether the running sign-in waits for the next one-time password
     /// window after a 401.
     pub(super) fn otp_waiting(&self) -> bool {
-        guard(&self.state).otp_waiting
+        guard(&self.state).otp_waiting.is_some()
     }
 
-    /// Sets that fact; whether it changed.
-    fn set_otp_waiting(&self, waiting: bool) -> bool {
+    /// Sets when that window begins, or that it waits no more; whether it
+    /// changed.
+    fn set_otp_waiting(&self, waiting: Option<DateTime<Utc>>) -> bool {
         let mut state = guard(&self.state);
         std::mem::replace(&mut state.otp_waiting, waiting) != waiting
+    }
+
+    /// What the account's web views say beyond their plain state.
+    pub(super) fn web_notes(&self) -> super::WebNotes {
+        let state = guard(&self.state);
+        super::WebNotes {
+            next_code: state.otp_waiting.filter(|_| state.flight.is_some()),
+            cooldown: state.cooled(),
+        }
+    }
+
+    /// The cooldown and recent failures, as the saved records keep them.
+    pub(super) fn limits(&self) -> (Option<Cooldown>, Failures) {
+        let state = guard(&self.state);
+        (state.cooled(), state.failures.clone())
+    }
+
+    /// The cooldown and failures read back after a relaunch, kept with what
+    /// this process already knows.
+    pub(super) fn restore_limits(&self, cooldown: Option<Cooldown>, failures: Failures) {
+        let mut state = guard(&self.state);
+        if let Some(cooldown) = cooldown {
+            state.cooldown = Some(cooldown.longer(state.cooldown));
+        }
+        if state.failures.is_empty() {
+            state.failures = failures;
+        }
+    }
+
+    /// A sign-in that submitted credentials failed; whether that started a
+    /// cooldown (`cooldown::Failures::record`).
+    fn record_failure(&self) -> bool {
+        let mut state = guard(&self.state);
+        let Some(cooldown) = state.failures.record(crate::clock::now()) else {
+            return false;
+        };
+        state.cooldown = Some(cooldown.longer(state.cooldown));
+        true
+    }
+
+    /// When the running cooldown ends.
+    pub(super) fn cooldown_end(&self) -> Option<DateTime<Utc>> {
+        guard(&self.state).cooled().map(Cooldown::until)
+    }
+
+    #[cfg(test)]
+    pub(super) fn assume_cooldown(&self, cooldown: Cooldown) {
+        guard(&self.state).cooldown = Some(cooldown);
     }
 
     /// When a pause still running ends.
@@ -446,7 +508,8 @@ impl Identity {
     ) {
         let state = guard(&self.state);
         if state.flight.is_some() || state.person.is_some() {
-            return (SchoolSessionState::SigningIn, None, None);
+            let next_code = state.otp_waiting.filter(|_| state.flight.is_some());
+            return (SchoolSessionState::SigningIn, None, next_code);
         }
         if !state.configured {
             return (SchoolSessionState::NotConfigured, None, None);
@@ -458,6 +521,13 @@ impl Identity {
                 SchoolSessionState::Refused
             };
             return (shown, Some(problem), None);
+        }
+        if let Some(cooldown) = state.cooled() {
+            return (
+                SchoolSessionState::Unavailable,
+                Some(cooled(cooldown)),
+                Some(cooldown.until()),
+            );
         }
         if let Some(pause) = state.paused() {
             let left = pause.until.saturating_duration_since(Instant::now());
@@ -513,11 +583,19 @@ impl Identity {
 
     pub(super) fn expire_pause(&self, now: Instant) -> bool {
         let mut state = guard(&self.state);
+        let mut changed = false;
         if state.pause.as_ref().is_some_and(|pause| now >= pause.until) {
             state.pause = None;
-            return true;
+            changed = true;
         }
-        false
+        if state
+            .cooldown
+            .is_some_and(|cooldown| !cooldown.active(crate::clock::now()))
+        {
+            state.cooldown = None;
+            changed = true;
+        }
+        changed
     }
 
     /// Drops the account's identity (the barrier).
@@ -599,6 +677,13 @@ impl Identity {
                 }
                 Err(Ended::Unavailable(problem))
             }
+            // The school asked to slow down: nothing lifts it early, a
+            // Connect included.
+            End::RateLimited(until) => {
+                let cooldown = Cooldown::RateLimited { until };
+                state.cooldown = Some(cooldown.longer(state.cooldown));
+                Err(Ended::Unavailable(cooled(cooldown)))
+            }
             End::NotConfigured => Err(Ended::NotConfigured),
             End::Offline => Err(Ended::Offline),
             End::Stopped => Err(Ended::Stopped),
@@ -624,6 +709,19 @@ fn record_state(trust: Trust) -> RecordState {
                 - i64::try_from(at.elapsed().as_secs()).unwrap_or(i64::MAX),
         },
         Trust::Invalid => RecordState::Invalid,
+    }
+}
+
+/// The problem a cooldown shows as.
+fn cooled(cooldown: Cooldown) -> SchoolSignInProblem {
+    match cooldown {
+        Cooldown::RateLimited { .. } => {
+            problem(Kind::RateLimited, "the school limits sign-ins (HTTP 429)")
+        }
+        Cooldown::TooManyAttempts { .. } => problem(
+            Kind::TooManyAttempts,
+            "sign-ins that submitted credentials failed too often",
+        ),
     }
 }
 
@@ -657,6 +755,8 @@ enum End {
     Offline,
     /// Stopped before the school's verdict, the password not yet sent.
     Stopped,
+    /// The school answered 429: no sign-in until then (`cooldown`).
+    RateLimited(DateTime<Utc>),
 }
 
 /// The vault would not give the saved credentials: no verdict, and nothing
@@ -712,6 +812,11 @@ impl Inner {
                 match running {
                     Some(done) => done,
                     None => {
+                        // Nothing lifts a cooldown: no credentials go out,
+                        // whoever asks (d/wkdrtx).
+                        if let Some(cooldown) = state.cooled() {
+                            return Err(Ended::Unavailable(cooled(cooldown)));
+                        }
                         match &state.flight {
                             Some(replaced) => replaced.cancel.cancel(),
                             None if joins => self.admission(profile, &state, &how)?,
@@ -774,16 +879,9 @@ impl Inner {
     /// The sign-in of `profile` waits for the next one-time password window
     /// after a 401, or no longer: shells show it in the account status and
     /// over the account's covered web views.
-    pub(super) fn otp_waiting(&self, profile: SchoolAuthProfile, waiting: bool) {
-        if !self.account(profile).identity.set_otp_waiting(waiting) {
-            return;
-        }
-        self.publish();
-        let views = guard(&self.views)
-            .as_ref()
-            .and_then(std::sync::Weak::upgrade);
-        if let Some(views) = views {
-            views.otp_waiting(profile, waiting);
+    pub(super) fn otp_waiting(&self, profile: SchoolAuthProfile, waiting: Option<DateTime<Utc>>) {
+        if self.account(profile).identity.set_otp_waiting(waiting) {
+            self.publish();
         }
     }
 
@@ -793,6 +891,9 @@ impl Inner {
     fn admission(&self, profile: SchoolAuthProfile, state: &State, how: &How) -> Result<(), Ended> {
         if !state.configured {
             return Err(Ended::NotConfigured);
+        }
+        if let Some(cooldown) = state.cooled() {
+            return Err(Ended::Unavailable(cooled(cooldown)));
         }
         if !how.lifts_refusal() {
             if let Some(problem) = self.auth.refusal(profile) {
@@ -813,16 +914,21 @@ impl Inner {
         let identity = state.silent_sso();
         let admission = match self.admission(profile, &state, &How::Background) {
             Ok(()) => SignInAdmission::Allowed,
-            Err(Ended::Unavailable(_)) => {
-                let left = state
-                    .paused()
-                    .map(|pause| pause.until.saturating_duration_since(Instant::now()))
-                    .unwrap_or_default();
-                SignInAdmission::Paused {
-                    until: crate::clock::now()
-                        + chrono::Duration::from_std(left).unwrap_or_default(),
+            Err(Ended::Unavailable(_)) => match state.cooled() {
+                Some(cooldown) => SignInAdmission::Paused {
+                    until: cooldown.until(),
+                },
+                None => {
+                    let left = state
+                        .paused()
+                        .map(|pause| pause.until.saturating_duration_since(Instant::now()))
+                        .unwrap_or_default();
+                    SignInAdmission::Paused {
+                        until: crate::clock::now()
+                            + chrono::Duration::from_std(left).unwrap_or_default(),
+                    }
                 }
-            }
+            },
             Err(_) => SignInAdmission::Person,
         };
         (identity, admission)
@@ -874,10 +980,21 @@ impl Inner {
                 }
             }
         };
+        // A failure after credentials went out counts toward the cooldown; a
+        // network failure before that does not (d/wkdrtx).
+        let failed =
+            submitted.load(Ordering::SeqCst) && !matches!(end, End::SignedIn(_) | End::Stopped);
+        let limited = matches!(end, End::RateLimited(_));
         let result = self
             .finish_sign_in(profile, id, permit.generation(), &how, used, end)
             .await;
-        self.otp_waiting(profile, false);
+        if failed && self.account(profile).identity.record_failure() {
+            log::warn!(target: "app_core::school_session", "sign-ins stopped after repeated failures profile={profile:?}");
+        }
+        if failed || limited {
+            self.persist(profile, permit.generation()).await;
+        }
+        self.otp_waiting(profile, None);
         self.account(profile).identity.land(id);
         drop(permit);
         self.changed();
@@ -943,7 +1060,10 @@ impl Inner {
                 let code = login::Code {
                     used: &self.account(profile).otp_used,
                     deadline,
-                    waiting: &|waiting| self.otp_waiting(profile, waiting),
+                    waiting: &|next| {
+                        let at = next.and_then(|from| DateTime::from_timestamp(from, 0));
+                        self.otp_waiting(profile, at);
+                    },
                 };
                 login::science(self.transport.as_ref(), &credentials, submitted, code).await
             }
@@ -969,6 +1089,7 @@ impl Inner {
                 }
             }
             login::LoginEnd::Unavailable(kind, message) => End::Unavailable(problem(kind, message)),
+            login::LoginEnd::RateLimited(until) => End::RateLimited(until),
             // The site's maintenance is its session's fact, not the
             // credentials': no verdict, and the host's pause bounds the next
             // sign-in.

@@ -23,7 +23,10 @@ pub struct SchoolProfileSession {
     pub presentation: SignInPresentation,
     pub problem: Option<SchoolSignInProblem>,
     pub refusal_unsaved: bool,
-    /// When Core tries again on its own (`unavailable` only).
+    /// When Core tries again on its own (`unavailable`), when a cooldown ends
+    /// (`unavailable` with a rate-limit or too-many-attempts reason), or when
+    /// the next one-time password window begins (`signing-in` while it waits
+    /// after a 401).
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     pub retry_at: Option<DateTime<Utc>>,
     /// The account's site (LMS, 教務Web) is paused for maintenance.
@@ -134,6 +137,15 @@ impl Inner {
         if changed {
             if let Some(events) = self.events.get() {
                 let _ = events.emit(CoreEvent::SchoolSession(snapshot.clone()));
+            }
+            // The web views say what the account status says.
+            let views = guard(&self.views)
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade);
+            if let Some(views) = views {
+                for account in &self.accounts {
+                    views.notes(account.profile, account.identity.web_notes());
+                }
             }
         }
         snapshot

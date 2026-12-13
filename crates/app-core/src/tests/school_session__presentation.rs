@@ -40,6 +40,9 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
         (Unavailable, Unanswered, vec![Retry]),
         (Unavailable, Anomaly, vec![Retry]),
         (Unavailable, CredentialStore, vec![Retry]),
+        // A cooldown no action lifts offers no Retry (d/wkdrtx).
+        (Unavailable, RateLimited, vec![]),
+        (Unavailable, TooManyAttempts, vec![]),
     ] {
         let presentation = SignInPresentation::for_profile(
             state,

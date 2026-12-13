@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 /// What shells show while a sign-in waits for the next one-time password
-/// window after Extic answered 401 (`d/11e7qb`): the account status's reason
-/// and the web cover's notice.
+/// window after Extic answered 401 (`d/11e7qb`): the account status's reason.
 pub(crate) const OTP_WAITING: &str = "schoolSession.problem.otpWaiting";
+/// The same over the web cover, with the window's start as `{{time}}`.
+pub(crate) const OTP_WAITING_WEB: &str = "web.signIn.otpWaiting";
 
 /// One account as shells show it, derived from what Core keeps about it
 /// (`identity::Identity::view`).
@@ -48,6 +49,11 @@ pub enum SchoolSignInProblemKind {
     /// The system vault refused to give the saved credentials (a locked or
     /// denied keychain): nothing was sent, and it is not the network.
     CredentialStore,
+    /// The school answered 429: no sign-in until `retry_at`, whoever asks.
+    RateLimited,
+    /// Sign-ins that submitted credentials failed too often: none until
+    /// `retry_at`, whoever asks.
+    TooManyAttempts,
 }
 
 impl SchoolSignInProblemKind {
@@ -93,6 +99,8 @@ impl SchoolSignInProblemKind {
             Self::Unanswered => "schoolSession.problem.unanswered",
             Self::Anomaly => "schoolSession.problem.anomaly",
             Self::CredentialStore => "schoolSession.problem.credentialStore",
+            Self::RateLimited => "schoolSession.problem.rateLimited",
+            Self::TooManyAttempts => "schoolSession.problem.tooManyAttempts",
         }
     }
 
@@ -134,10 +142,20 @@ impl SignInPresentation {
         }
         if state == SigningIn && otp_waiting {
             return Self {
-                state_key: "common.signingIn".into(),
+                state_key: "schoolSession.state.otpWaiting".into(),
                 reason_key: Some(OTP_WAITING.into()),
                 recovery: Vec::new(),
             };
+        }
+        // A cooldown no action lifts offers no Retry; its end is `retry_at`.
+        match (state, reason) {
+            (Unavailable, Some(SchoolSignInProblemKind::RateLimited)) => {
+                return Self::new("schoolSession.state.rateLimited", reason, []);
+            }
+            (Unavailable, Some(SchoolSignInProblemKind::TooManyAttempts)) => {
+                return Self::new("schoolSession.state.tooManyAttempts", reason, []);
+            }
+            _ => {}
         }
         let page = reason.and_then(SchoolSignInProblemKind::page_recovery);
         let (key, retry) = match state {

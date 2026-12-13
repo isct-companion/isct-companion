@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { DownloadNotice, WebNotice } from "../../components/DownloadNotice";
 import { Tooltip, UiButton } from "../../components/ui";
-import { lookup, t, type MessageKey } from "../../i18n";
+import i18n, { t, type MessageKey } from "../../i18n";
+import { noteText } from "../../lib/sync-text";
 import { desktopBridge } from "../../platform/native";
 import type { SchoolSite } from "../../generated/persistence";
 import {
@@ -105,7 +106,9 @@ export function SchoolWebNotices({
       {access?.kind === "signing-in" && (
         <WebNotice aria-busy="true">
           <span>
-            {access.notice ? lookup(access.notice) : t("web.signIn.signingIn")}
+            {(access.notice &&
+              noteText(access.notice, access.until, i18n.language)) ||
+              t("web.signIn.signingIn")}
           </span>
           <UiButton
             type="button"
@@ -119,7 +122,11 @@ export function SchoolWebNotices({
       )}
       {access?.kind === "problem" && (
         <WebNotice>
-          <span>{t(problemText[access.problem])}</span>
+          <span>
+            {(access.notice &&
+              noteText(access.notice, access.until, i18n.language)) ||
+              t(problemText[access.problem])}
+          </span>
           {access.problem === "rejected" && openAccounts && (
             <OpenAccounts openAccounts={openAccounts} />
           )}

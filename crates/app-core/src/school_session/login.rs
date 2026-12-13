@@ -68,6 +68,8 @@ pub(super) enum LoginEnd {
     Maintenance(String),
     /// No verdict: the network, a server error, no answer in time.
     Unavailable(Kind, String),
+    /// The school answered 429: no sign-in until then (`cooldown`).
+    RateLimited(chrono::DateTime<chrono::Utc>),
 }
 
 #[derive(Clone, Debug)]
@@ -102,8 +104,9 @@ pub(super) struct Code<'a> {
     /// The sign-in's own deadline (`SIGN_IN_DEADLINE` from its start): a
     /// retry after a 401 runs only when it fits (`plan_retry`).
     pub(super) deadline: tokio::time::Instant,
-    /// Told when the sign-in waits for the next window after a 401.
-    pub(super) waiting: &'a (dyn Fn(bool) + Sync),
+    /// Told when the sign-in waits for the next window after a 401, with
+    /// when that window begins (Unix seconds).
+    pub(super) waiting: &'a (dyn Fn(Option<i64>) + Sync),
 }
 
 pub(super) async fn science(
@@ -116,6 +119,7 @@ pub(super) async fn science(
     let captured = Mutex::new(Vec::new());
     let walk = Walk::new(transport, &jar).capturing(&[Host::ScienceAccount], &captured);
     let ended = science_flow(&walk, credentials, submitted, &code).await;
+    let ended = confirm(&walk, ended, submitted, SchoolAuthProfile::Science).await;
     finish(
         ended,
         submitted,
@@ -137,6 +141,7 @@ pub(super) async fn tokyo(
     let walk =
         Walk::new(transport, &jar).capturing(&[Host::GetAccess, Host::GetAccessRouter], &captured);
     let ended = tokyo_flow(&walk, &jar, credentials, submitted).await;
+    let ended = confirm(&walk, ended, submitted, SchoolAuthProfile::TokyoTech).await;
     finish(
         ended,
         submitted,
@@ -144,6 +149,39 @@ pub(super) async fn tokyo(
         &jar,
         SchoolAuthProfile::TokyoTech,
     )
+}
+
+/// After credentials went out, a page the flow does not know (an error page
+/// such as Extic's "Invalid Request") may still sit on a finished sign-in:
+/// one SSO with the attempt's own cookies decides (`d/wkdrtx`). Reaching the
+/// signed-in site (the LMS dashboard, 教務Web's student top) makes it a
+/// sign-in, and nothing is sent again.
+async fn confirm(
+    walk: &Walk<'_>,
+    ended: Result<(), Fail>,
+    submitted: &AtomicBool,
+    profile: SchoolAuthProfile,
+) -> Result<(), Fail> {
+    let unexpected = match &ended {
+        Err(Fail::NeedsWeb(Kind::UnknownPage, _)) | Err(Fail::Walk(WalkError::Off(_))) => true,
+        Err(Fail::Walk(WalkError::Http(status))) => *status < 500,
+        _ => false,
+    };
+    if !unexpected || !submitted.load(Ordering::SeqCst) {
+        return ended;
+    }
+    log::info!(target: "app_core::school_session", "an unexpected page after the credentials; checking whether the sign-in finished");
+    let reached = match profile {
+        SchoolAuthProfile::Science => super::site::lms_sso(walk).await,
+        SchoolAuthProfile::TokyoTech => super::site::kyomu_sso(walk, false).await,
+    };
+    match reached {
+        Ok(None) => {
+            log::info!(target: "app_core::school_session", "the sign-in had finished after all");
+            Ok(())
+        }
+        _ => ended,
+    }
 }
 
 /// The sign-in's end. A signed-in one keeps the identity snapshot and,
@@ -169,6 +207,9 @@ fn finish(
         Err(Fail::Rejected(kind, what)) => LoginEnd::Rejected(kind, what.into()),
         Err(Fail::NeedsWeb(kind, what)) => LoginEnd::NeedsWeb(kind, what.into()),
         Err(Fail::Maintenance(notice)) => LoginEnd::Maintenance(notice),
+        Err(Fail::Walk(WalkError::RateLimited(after))) => LoginEnd::RateLimited(
+            super::cooldown::retry_after(after.as_deref(), crate::clock::now()),
+        ),
         Err(Fail::Walk(WalkError::Http(status))) if status < 500 => LoginEnd::NeedsWeb(
             Kind::UnknownPage,
             format!("the school answered HTTP {status}"),
@@ -296,13 +337,13 @@ async fn science_flow(
                         let left = code
                             .deadline
                             .saturating_duration_since(tokio::time::Instant::now());
-                        if plan_retry(timing, windows, otp_used.load(Ordering::SeqCst), left)
-                            .is_none()
-                        {
+                        let Some((next, _)) =
+                            plan_retry(timing, windows, otp_used.load(Ordering::SeqCst), left)
+                        else {
                             return Err(invalid_otp());
-                        }
+                        };
                         log::info!(target: "app_core::school_session", "Extic refused the one-time password; the code may have been used elsewhere, waiting for the next window");
-                        (code.waiting)(true);
+                        (code.waiting)(i64::try_from(next.from).ok());
                         otp_retried = true;
                         otp_sent = false;
                         page = walk

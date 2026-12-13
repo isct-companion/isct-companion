@@ -8,6 +8,7 @@
 
 use super::{
     cookies::{intact, IdentityBody, Origin, Record, RecordState, Shell},
+    cooldown::{Cooldown, Failures},
     jar::Jar,
     Inner, Site, Snapshot, WebCookie,
 };
@@ -31,6 +32,12 @@ pub(super) struct Saved {
     pub(super) sites: BTreeMap<String, Record<String>>,
     /// The web view's site sessions: the account's other school cookies.
     pub(super) web_site: Option<Record<Vec<WebCookie>>>,
+    /// The cooldown no action lifts, so a relaunch keeps it (`d/wkdrtx`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) cooldown: Option<Cooldown>,
+    /// Recent sign-ins that submitted credentials and failed.
+    #[serde(default, skip_serializing_if = "Failures::is_empty")]
+    pub(super) failures: Failures,
 }
 
 impl Saved {
@@ -62,6 +69,8 @@ impl Saved {
                 .filter_map(|(key, record)| Some((key, intact(Some(record), "site")?)))
                 .collect(),
             web_site: intact(saved.web_site, "web site session"),
+            cooldown: saved.cooldown,
+            failures: saved.failures,
         })
     }
 
@@ -87,6 +96,8 @@ impl Saved {
                 .web_site
                 .as_ref()
                 .map(|record| record.restored(account)),
+            cooldown: self.cooldown,
+            failures: self.failures.clone(),
         }
     }
 
@@ -147,6 +158,9 @@ impl Inner {
                 .flatten();
                 let Some(saved) = loaded else { return };
                 let saved = saved.restored(permit.generation());
+                account
+                    .identity
+                    .restore_limits(saved.cooldown, saved.failures.clone());
                 {
                     let mut web = super::guard(&account.web);
                     web.identity = web.identity.take().or(saved.web_identity.clone());
@@ -206,6 +220,7 @@ impl Inner {
         let web = super::guard(&account.web);
         saved.web_identity = web.identity.clone();
         saved.web_site = web.site.clone();
+        (saved.cooldown, saved.failures) = account.identity.limits();
         saved
     }
 
@@ -220,7 +235,12 @@ impl Inner {
             return;
         };
         let saved = self.records(profile, generation);
-        if saved.identity.is_none() && saved.web_identity.is_none() && saved.web_site.is_none() {
+        if saved.identity.is_none()
+            && saved.web_identity.is_none()
+            && saved.web_site.is_none()
+            && saved.cooldown.is_none()
+            && saved.failures.is_empty()
+        {
             return;
         }
         let Some(text) = saved.encode() else { return };

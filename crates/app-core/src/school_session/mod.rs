@@ -39,6 +39,7 @@
 //! (`CredentialSignal`); it keeps none of it itself.
 
 mod cookies;
+mod cooldown;
 mod exchange;
 mod identity;
 mod jar;
@@ -59,7 +60,7 @@ pub(crate) use identity::{Ended, SignInAdmission};
 pub(crate) use login::fresh_otp;
 pub(crate) use owner::Permit;
 pub use presentation::SchoolConnectOutcome;
-pub(crate) use presentation::OTP_WAITING;
+pub(crate) use presentation::OTP_WAITING_WEB;
 pub(crate) use site::{Attempt, Blocked, OpError, Operation, RunError, Site};
 pub use web::{is_school_domain, WebCookie, WebCookieSeed};
 pub use {
@@ -396,10 +397,22 @@ pub struct SchoolSessions(Arc<Inner>);
 pub(crate) trait AccountViews: Send + Sync {
     /// All school views share the store, including public sites and popups.
     fn stop(&self);
-    /// `profile`'s sign-in waits for the next one-time password window after
-    /// a 401, or no longer: its covered views say so.
-    fn otp_waiting(&self, profile: SchoolAuthProfile, waiting: bool);
+    /// What `profile`'s views say beyond their plain state, as the account
+    /// status says it: sent whenever the published sessions change.
+    fn notes(&self, profile: SchoolAuthProfile, notes: WebNotes);
 }
+
+/// What an account's web views say beyond "signing in" or why they stopped.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct WebNotes {
+    /// The sign-in waits for the next one-time password window after a 401,
+    /// which begins then.
+    pub(crate) next_code: Option<DateTime<Utc>>,
+    /// No sign-in until it ends (`d/wkdrtx`).
+    pub(crate) cooldown: Option<cooldown::Cooldown>,
+}
+
+pub(crate) use cooldown::Cooldown;
 
 /// Why a web operation could not get an account's identity into the web
 /// view.
@@ -944,16 +957,22 @@ impl SchoolSessions {
     /// `PlanEngine` calls [`Self::lift_pauses`] then.
     pub(crate) fn next_pause_end(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         let now = tokio::time::Instant::now();
-        self.0
+        let pauses = self
+            .0
             .accounts
             .iter()
             .filter_map(|account| account.identity.pause_end())
-            .min()
             .map(|until| {
                 crate::clock::now()
                     + chrono::Duration::from_std(until.saturating_duration_since(now))
                         .unwrap_or_default()
-            })
+            });
+        let cooldowns = self
+            .0
+            .accounts
+            .iter()
+            .filter_map(|account| account.identity.cooldown_end());
+        pauses.chain(cooldowns).min()
     }
 
     /// A pause that has run out goes, and shells see it.

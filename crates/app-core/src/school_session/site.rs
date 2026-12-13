@@ -825,6 +825,7 @@ impl Inner {
             Err(SsoError::SignIn) => Sso::SignIn,
             Err(SsoError::Walk(WalkError::Net(error))) => Sso::Failed(error),
             Err(SsoError::Walk(WalkError::Http(status))) => Sso::Failed(NetError::Http(status)),
+            Err(SsoError::Walk(WalkError::RateLimited(_))) => Sso::Failed(NetError::Http(429)),
             Err(SsoError::Walk(WalkError::Off(what))) => {
                 log::warn!(target: "app_core::school_session", "{site:?} SSO: {what}");
                 Sso::Failed(NetError::Invalid(what.into()))
@@ -846,7 +847,7 @@ async fn bounded<T>(
     }
 }
 
-enum SsoError {
+pub(super) enum SsoError {
     SignIn,
     Walk(WalkError),
 }
@@ -861,7 +862,7 @@ impl From<WalkError> for SsoError {
 /// the dashboard with the log-out action proves the session: the first LMS
 /// answer already sets a guest `MoodleSession`. `Some` is a maintenance
 /// notice.
-async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
+pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
     let home = Url::parse(LMS_HOME).map_err(|_| WalkError::Off("bad LMS address"))?;
     let mut page = walk.get(home, None).await?;
     for _ in 0..4 {
@@ -892,7 +893,7 @@ async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
 /// The English instance then posts the header's switch to English, so every
 /// later page of that server session is English. `Some` is a maintenance
 /// notice.
-async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, SsoError> {
+pub(super) async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, SsoError> {
     let entry = Url::parse(KYOMU_ENTRY).map_err(|_| WalkError::Off("bad 教務Web address"))?;
     let page = walk.get(entry, None).await?;
     if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
