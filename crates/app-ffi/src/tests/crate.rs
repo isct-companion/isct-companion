@@ -545,11 +545,6 @@ fn school_session_event_decodes_to_the_same_snapshot_type_as_a_query() {
             kind: core::SchoolSignInProblemKind::Network,
             message: "connection lost".into(),
         }),
-        retry_at: Some(
-            chrono::DateTime::parse_from_rfc3339("2026-11-20T04:30:00Z")
-                .unwrap()
-                .to_utc(),
-        ),
         maintenance: None,
     };
     let not_configured = core::SchoolProfileSession {
@@ -562,7 +557,6 @@ fn school_session_event_decodes_to_the_same_snapshot_type_as_a_query() {
             retry_waits: false,
         },
         problem: None,
-        retry_at: None,
         ..unavailable.clone()
     };
     let snapshot = core::SchoolSessionSnapshot {
@@ -616,7 +610,6 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             problem: Some(core::SyncAttentionProblem::Account {
                 profile: app_core::school_auth::SchoolAuthProfile::TokyoTech,
                 presentation: None,
-                retry_at: Some(retry),
             }),
             busy: false,
         },
@@ -670,9 +663,8 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
         &decoded.attention.problem,
         Some(SyncAttentionProblem::Account {
             profile: SchoolAuthProfile::TokyoTech,
-            retry_at: Some(at),
             ..
-        }) if at == "2026-10-20T03:00:00Z"
+        })
     ));
     assert!(matches!(
         decoded.runs[0].priority,

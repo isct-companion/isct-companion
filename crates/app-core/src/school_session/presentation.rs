@@ -121,7 +121,7 @@ impl SchoolSignInProblemKind {
 }
 
 impl SignInPresentation {
-    pub(crate) fn new(
+    pub(super) fn new(
         state_key: &str,
         reason: Option<SchoolSignInProblemKind>,
         recovery: impl IntoIterator<Item = SignInRecovery>,

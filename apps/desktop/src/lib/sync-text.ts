@@ -284,12 +284,9 @@ export function sessionDetails(
   locale: string,
 ): string[] {
   const lines: string[] = [];
-  // A kind this build does not know yet shows Core's own diagnostic.
   const reason = signInReason(session.presentation, locale);
   if (reason) lines.push(reason);
   if (session.refusalUnsaved) lines.push(t("schoolSession.refusalUnsaved"));
-  if (session.presentation.recovery.includes("open-school-page"))
-    lines.push(t("schoolSession.needsWeb.signInYourself"));
   if (session.maintenance)
     lines.push(
       t("schoolSession.maintenance.until", {

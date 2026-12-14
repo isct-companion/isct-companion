@@ -102,7 +102,7 @@ const PAGES: [(&str, Option<&str>, SchoolSite); 6] = [
 /// site's other hosts (the old T2SCHOLA beside the LMS) and the other pages
 /// of the Tokyo Tech portal's host, which are other applications.
 ///
-/// `PAGE_SITE_JS` makes the same choice inside the page.
+/// `page_site_js` makes the same choice inside the page.
 pub(super) fn site_of_page(url: &Url) -> Option<SchoolSite> {
     if url.scheme() != "https" || is_login_url(url) {
         return None;
@@ -163,10 +163,7 @@ pub(crate) fn updated(own: &serde_json::Value, preset: &str) -> MergedText {
 
 /// The stylesheets and the script `site`'s pages take: the shared controls,
 /// then what the person saved or else the app's own.
-pub(super) fn look(
-    site: SchoolSite,
-    own: &SchoolPageCustomization,
-) -> Option<([String; 2], String)> {
+fn look(site: SchoolSite, own: &SchoolPageCustomization) -> Option<([String; 2], String)> {
     let preset = of_site(site)?;
     let or = |own: &str, preset: &str| if own.is_empty() { preset } else { own }.to_owned();
     // One scope, so a site's script can use the shared helpers.

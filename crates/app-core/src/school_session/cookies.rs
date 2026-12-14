@@ -177,7 +177,3 @@ pub(crate) fn split(profile: SchoolAuthProfile, cookies: &[WebCookie]) -> Split 
     }
     split
 }
-
-#[cfg(test)]
-#[path = "../tests/school_session__cookies.rs"]
-mod tests;

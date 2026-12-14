@@ -15,7 +15,6 @@ use super::{
 use crate::school_auth::SchoolAuthProfile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// An item of another version is not read: the next sign-in replaces it.
 const VERSION: u8 = 4;
@@ -59,11 +58,11 @@ impl Inner {
     /// is free to write while it reads.
     pub(super) async fn restore(&self, profile: SchoolAuthProfile) {
         let account = self.account(profile);
-        let first = AtomicBool::new(false);
+        let mut first = false;
         account
             .restored
             .get_or_init(|| async {
-                first.store(true, Ordering::SeqCst);
+                first = true;
                 // A barrier is running: it deletes the item anyway.
                 let Some(permit) = account.owner.permit() else {
                     return;
@@ -108,7 +107,7 @@ impl Inner {
             })
             .await;
         // The jars and refusals are known now, no longer unchecked.
-        if first.load(Ordering::SeqCst) {
+        if first {
             self.changed();
         }
         self.publish();
@@ -149,9 +148,12 @@ impl Inner {
     /// `generation`. The write holds a permit of that generation until it
     /// lands, however the caller ends: a barrier waits for it, so it never
     /// lands after the barrier deleted the item, and an operation of an
-    /// older generation writes nothing.
+    /// older generation writes nothing. The account's writes go one after
+    /// another, each with the session as it stands at its turn, so an older
+    /// one never lands over a newer.
     pub(super) async fn persist(&self, profile: SchoolAuthProfile, generation: u64) {
         let account = self.account(profile);
+        let turn = account.saving.clone().lock_owned().await;
         let Some(permit) = account.owner.permit_of(generation) else {
             return;
         };
@@ -163,7 +165,7 @@ impl Inner {
         };
         let auth = self.auth.clone();
         let stored = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
+            let (_permit, _turn) = (permit, turn);
             auth.store_session(profile, &text)
         })
         .await;

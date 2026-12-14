@@ -1,6 +1,7 @@
 use super::policy::{
-    browsing_url, is_identity_login, is_login_url, is_logout_url, is_sign_in_page, navigation_rule,
-    new_window_rule, reopen_url, restore_record, signed_out_site, DenyReason, Verdict,
+    bare_path, browsing_url, is_identity_login, is_login_url, is_logout_url, is_sign_in_page,
+    navigation_rule, new_window_rule, outside_school, reopen_url, restore_record, signed_out_site,
+    DenyReason, Verdict,
 };
 use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
@@ -161,9 +162,6 @@ struct ViewState {
     failure: Option<SchoolWebFailure>,
     /// The surface that last brought the view on screen (`open`).
     presenter: Option<String>,
-    /// A page of the identity provider's trip arrived since the last site
-    /// page: the next site page is a sign-in's landing.
-    hopped: bool,
 }
 
 struct Popup {
@@ -948,7 +946,6 @@ impl SchoolBrowserEngine {
                     history: History::default(),
                     failure: None,
                     presenter: None,
-                    hopped: false,
                 },
             );
             id
@@ -1120,11 +1117,15 @@ impl Inner {
             popup.last_page = event.page.sequence;
             popup.url = Some(url);
             popup.failure = None;
-            Some(popup.visit.arrived(&event.url))
+            let signed_in = popup.visit.signs_in(browser.site, &event.url);
+            Some((popup.visit.arrived(&event.url), signed_in))
         });
-        if let Some(left) = moved {
+        if let Some((left, signed_in)) = moved {
             self.page_moved();
             self.left_hand_in(left);
+            if signed_in {
+                self.signed_in(browser);
+            }
             self.publish_page(browser.site);
             if let Some(landing) = Landing::of(browser.site, &event.url) {
                 self.landed(browser, event.cause, landing);
@@ -1143,7 +1144,7 @@ impl Inner {
         let Some(safe_loaded) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let (guide, restore, foreground, left, landed, reroute) = {
+        let (guide, restore, foreground, left, signed_in, reroute) = {
             let mut state = self.state.guard();
             let foreground = state.browsing() == Some(event.page.browser.site);
             let Some(view) = state.views.get_mut(&event.page.browser.site) else {
@@ -1174,16 +1175,11 @@ impl Inner {
             // view's own target opens again, once, and that page is the
             // landing.
             let site = event.page.browser.site;
-            if view.hopped && operation::misdirected(site, &event.url) && view.visit.reroutes() {
+            if operation::misdirected(site, &event.url) && view.visit.reroutes() {
                 let target = view.visit.reroute(site);
                 (None, None, foreground, None, false, target)
             } else {
-                let landed = if operation::is_hop(&event.url) {
-                    view.hopped = true;
-                    false
-                } else {
-                    std::mem::take(&mut view.hopped)
-                };
+                let signed_in = view.visit.signs_in(site, &event.url);
                 let left = view.visit.arrived(&event.url);
                 // Another page: what an operation left to say is over.
                 if view.op.is_none() {
@@ -1196,7 +1192,7 @@ impl Inner {
                     foreground.then(|| state.restore.clone()).flatten(),
                     foreground,
                     left,
-                    landed,
+                    signed_in,
                     None,
                 )
             }
@@ -1211,15 +1207,8 @@ impl Inner {
         }
         self.left_hand_in(left);
         self.page_moved();
-        // A site page after the identity provider's trip: the store holds a
-        // session the school just accepted, and the account's views left on
-        // the sign-in page can open now.
-        if landed && Landing::of(event.page.browser.site, &event.url) == Some(Landing::Arrived) {
-            if let Some(profile) = site_profile(event.page.browser.site) {
-                #[cfg(feature = "web-cookie-records")]
-                self.harvest(vec![profile], true);
-                self.reopen_stuck(profile, Some(event.page.browser));
-            }
+        if signed_in {
+            self.signed_in(event.page.browser);
         }
         if event.page.browser.site == SchoolSite::SciencePortal
             && self

@@ -336,6 +336,8 @@ struct Account {
     owner: Owner,
     /// Order the identity verdict and all its vault writes as one commit.
     commit: tokio::sync::Mutex<()>,
+    /// Orders the writes of the account's saved session (`store`).
+    saving: Arc<tokio::sync::Mutex<()>>,
     identity: Identity,
     sites: Vec<SiteSession>,
     /// The vault item, read once, at the account's first use.
@@ -494,6 +496,7 @@ impl SchoolSessions {
                 owner
             },
             commit: tokio::sync::Mutex::new(()),
+            saving: Arc::default(),
             identity: Identity::new(configured[slot(profile)]),
             sites,
             restored: tokio::sync::OnceCell::new(),
@@ -594,6 +597,19 @@ impl SchoolSessions {
         profile: SchoolAuthProfile,
         typed: SchoolCredentials,
     ) -> Result<SchoolConnectOutcome, SchoolAuthError> {
+        let ended = self.connect_once(profile, typed).await;
+        // However it ended, its turn (`identity::PersonTurn`) is over now:
+        // the account no longer says it is signing in.
+        self.0.changed();
+        self.0.publish();
+        ended
+    }
+
+    async fn connect_once(
+        &self,
+        profile: SchoolAuthProfile,
+        typed: SchoolCredentials,
+    ) -> Result<SchoolConnectOutcome, SchoolAuthError> {
         let inner = &self.0;
         let Some(permit) = inner.account(profile).owner.permit() else {
             return Ok(SchoolConnectOutcome::stopped());
@@ -627,7 +643,6 @@ impl SchoolSessions {
             account: permit.generation(),
         };
         let ended = inner.sign_in(profile, seen, how).await;
-        inner.changed();
         Ok(match ended {
             Ok(_) => SchoolConnectOutcome::Connected {
                 presentation: SignInPresentation::new("schoolSession.connect.connected", None, []),
@@ -675,16 +690,23 @@ impl SchoolSessions {
     /// holds the account's permit from that read to its end: a sign-out or
     /// reset running or begun meanwhile stops it.
     pub async fn retry(&self, profile: SchoolAuthProfile) -> SchoolSessionSnapshot {
+        self.retry_once(profile).await;
+        // As after a Connect: its turn is over however it ended.
+        self.0.changed();
+        self.snapshot()
+    }
+
+    async fn retry_once(&self, profile: SchoolAuthProfile) {
         let inner = &self.0;
         let account = inner.account(profile);
         let Some(permit) = account.owner.permit() else {
-            return self.snapshot();
+            return;
         };
         let turn = account.identity.begin_connect();
         let intent = turn.intent;
         inner.publish();
         let Some(blocking) = account.owner.permit_of(permit.generation()) else {
-            return self.snapshot();
+            return;
         };
         let auth = inner.auth.clone();
         let read = tokio::task::spawn_blocking(move || {
@@ -694,7 +716,7 @@ impl SchoolSessions {
         })
         .await;
         if permit.is_cancelled() {
-            return self.snapshot();
+            return;
         }
         // A read that failed says nothing about whether credentials are
         // saved; the sign-in ends on it, and the snapshot says why.
@@ -706,7 +728,7 @@ impl SchoolSessions {
         inner.restore(profile).await;
         if let Ok(saved) = &credentials {
             if !account.identity.set_configured_for(intent, saved.is_some()) {
-                return self.snapshot();
+                return;
             }
         }
         let generation = account.identity.generation();
@@ -716,9 +738,6 @@ impl SchoolSessions {
             credentials,
         };
         let _ = inner.sign_in(profile, generation, how).await;
-        drop(permit);
-        inner.changed();
-        self.snapshot()
     }
 
     /// Run enrollment vault I/O for the same account generation as the

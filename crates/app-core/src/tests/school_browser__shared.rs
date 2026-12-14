@@ -1,11 +1,9 @@
-//! Which views the shared identity provider session lets Core read from,
-//! reopen, or must leave alone (`p4jdj5`).
+//! Which views the shared identity provider session lets Core reopen, or must
+//! leave alone (`p4jdj5`).
 use super::*;
 
 const SECOND_FACTOR: &str = "https://isct.ex-tic.com/auth/session/second_factor";
 const LMS_PAGE: &str = "https://lms.s.isct.ac.jp/2025/my/";
-#[cfg(feature = "web-cookie-records")]
-const PORTAL: &str = "https://isct.ex-tic.com/idm/user/portal/";
 
 fn seat(site: SchoolSite, generation: u64, url: &str) -> Seat {
     Seat {
@@ -54,25 +52,4 @@ fn a_new_identity_reopens_views_left_on_the_sign_in_page_but_not_a_sign_in_by_ha
             "{manual:?}"
         );
     }
-}
-
-// Only views on a signed-in school page give site cookies: not one on the
-// provider's pages or on its way through them.
-// The portal hosted on the provider is a signed-in page.
-#[cfg(feature = "web-cookie-records")]
-#[test]
-fn only_views_on_a_signed_in_page_give_site_cookies() {
-    let mut hopped = seat(SchoolSite::ScienceLms, 2, LMS_PAGE);
-    hopped.hopped = true;
-    let seats = vec![
-        seat(SchoolSite::ScienceLms, 1, LMS_PAGE),
-        hopped,
-        seat(SchoolSite::SciencePortal, 4, SECOND_FACTOR),
-        seat(SchoolSite::SciencePortal, 5, PORTAL),
-    ];
-    let pages: Vec<String> = signed_in_pages(&seats)
-        .into_iter()
-        .map(String::from)
-        .collect();
-    assert_eq!(pages, [LMS_PAGE, PORTAL]);
 }

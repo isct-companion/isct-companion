@@ -374,8 +374,6 @@ pub enum SyncAttentionProblem {
     Account {
         profile: SchoolAuthProfile,
         presentation: Option<SignInPresentation>,
-        #[cfg_attr(feature = "ts", ts(type = "string | null"))]
-        retry_at: Option<DateTime<Utc>>,
     },
     RunFailed {
         dataset: String,

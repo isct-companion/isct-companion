@@ -193,7 +193,7 @@ extension SyncSnapshot {
 
     var problem: SyncProblem? {
         switch attention.problem {
-        case let .account(profile, presentation, retryAt):
+        case let .account(profile, presentation):
             let text = presentation.map { SchoolSessionText.state($0) } ?? SyncText.account(.person)
             return SyncProblem(text: text, retry: nil, signIn: profile, presentation: presentation)
         case let .runFailed(dataset, failure, retry):

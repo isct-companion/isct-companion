@@ -75,7 +75,6 @@ export function schoolProfiles(
       retryWaits: false,
     },
     problem: null,
-    retryAt: null,
     maintenance: null,
   });
   return { science: session(science), tokyoTech: session(tokyoTech) };

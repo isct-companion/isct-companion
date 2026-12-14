@@ -8,8 +8,9 @@
 //! school that is already limiting the account. Extic locks an account after
 //! repeated failures and answers 401 for it, the same as for a wrong password.
 //!
-//! Both are kept with the account's saved session (`store`), so a relaunch
-//! does not reset them; a sign-out does.
+//! Both are kept with the account's saved session (`store`) once credentials
+//! went out or the school answered 429, so a relaunch does not reset them; a
+//! sign-out does.
 
 use super::{SchoolSignInProblem, SchoolSignInProblemKind as Kind};
 use chrono::{DateTime, Duration, Utc};
@@ -116,7 +117,3 @@ impl Failures {
         self.0.is_empty()
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/school_session__hold.rs"]
-mod tests;

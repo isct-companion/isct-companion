@@ -358,7 +358,7 @@ describe("School accounts", () => {
           refusalUnsaved: false,
           presentation: {
             stateKey: "schoolSession.state.refused",
-            reasonKey: "failure.theOneTimePasswordWas",
+            reasonKey: "schoolSession.problem.invalidOtp",
             recovery: [],
             time: null,
             retryWaits: false,

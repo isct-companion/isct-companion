@@ -1,7 +1,4 @@
-import type {
-  SchoolAuthProfile,
-  SchoolSite,
-} from "../../generated/persistence";
+import type { SchoolSite } from "../../generated/persistence";
 import {
   quietly,
   subscribe,
@@ -91,8 +88,6 @@ export type SchoolWebPage = {
   /** The person signs in by hand on the sign-in page in front: Core stays
    * out of the way (`web.signIn.manualNote`). */
   manual: boolean;
-  /** The school account the site signs in with; null for a public site. */
-  account: SchoolAuthProfile | null;
   otp: SchoolOtpEnrollment | null;
   /** The site's styles, the app's look and the person's own:
    * whether this device applies them, or null when there are none, so the

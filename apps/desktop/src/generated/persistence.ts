@@ -388,10 +388,6 @@ export type SchoolMaintenance = { notice: string | null, until: string, };
 
 export type SchoolProfileSession = { signOutPending: boolean, state: SchoolSessionState, presentation: SignInPresentation, problem: SchoolSignInProblem | null, refusalUnsaved: boolean, 
 /**
- * The account signs in no earlier than this (`unavailable`).
- */
-retryAt: string | null, 
-/**
  * The account's site (LMS, 教務Web) is paused for maintenance.
  */
 maintenance: SchoolMaintenance | null, };
@@ -486,7 +482,7 @@ year: number | null, status: DataStatus, };
 
 export type SyncWork = { "kind": "resetting" } | { "kind": "active", run: string, } | { "kind": "held", run: string, } | { "kind": "problem" };
 
-export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, retryAt: string | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: string, failure: SyncFailure, retry: RetryPlan | null, };
+export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: string, failure: SyncFailure, retry: RetryPlan | null, };
 
 export type SyncAttention = { primary: SyncWork | null, problem: SyncAttentionProblem | null, busy: boolean, };
 

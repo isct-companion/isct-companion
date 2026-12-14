@@ -153,6 +153,10 @@ async fn confirm(
             log::info!(target: "app_core::school_session", "the sign-in had finished after all");
             Ok(())
         }
+        // Also a verdict: the account holds as after any other 429.
+        Err(super::site::SsoError::Walk(limited @ WalkError::RateLimited(_))) => {
+            Err(Fail::Walk(limited))
+        }
         _ => ended,
     }
 }

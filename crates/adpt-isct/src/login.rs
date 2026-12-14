@@ -180,35 +180,24 @@ pub enum ResourceList {
     Unknown,
 }
 
-/// What the address alone says of a page opened for the resource list:
-/// `Some(SignedOut)` for a sign-in route, `None` when the page decides.
-pub fn resource_list_at(url: &str) -> Option<ResourceList> {
-    let url = url::Url::parse(url).ok()?;
-    let host = url.host_str()?;
-    let path = url.path().to_ascii_lowercase();
-    let signed_out = host == "portal.titech.ac.jp"
-        || path.ends_with("/portal.pl")
-        || (host == "portal.nap.gsic.titech.ac.jp" && path.starts_with("/getaccess/login"));
-    signed_out.then_some(ResourceList::SignedOut)
-}
-
 /// The verdict of the page GetAccess answered the resource list with: a
 /// sign-in route or form is `SignedOut`, the resource list showing its
 /// portal menu is `SignedIn`, anything else `Unknown`.
 pub fn resource_list(html: &str, url: &str) -> ResourceList {
-    if let Some(verdict) = resource_list_at(url) {
-        return verdict;
-    }
-    if !matches!(tokyo(html, url), TokyoPage::Other) {
+    let Ok(address) = url::Url::parse(url) else {
+        return ResourceList::Unknown;
+    };
+    let host = address.host_str().unwrap_or_default();
+    let path = address.path().to_ascii_lowercase();
+    let getaccess = host == "portal.nap.gsic.titech.ac.jp";
+    if host == "portal.titech.ac.jp"
+        || path.ends_with("/portal.pl")
+        || (getaccess && path.starts_with("/getaccess/login"))
+        || !matches!(tokyo(html, url), TokyoPage::Other)
+    {
         return ResourceList::SignedOut;
     }
-    let on_list = url::Url::parse(url).is_ok_and(|url| {
-        url.host_str() == Some("portal.nap.gsic.titech.ac.jp")
-            && url
-                .path()
-                .to_ascii_lowercase()
-                .starts_with("/getaccess/resourcelist")
-    });
+    let on_list = getaccess && path.starts_with("/getaccess/resourcelist");
     // The menu links each resource through the list itself.
     if on_list && html.to_ascii_lowercase().contains("resourcelist") {
         ResourceList::SignedIn

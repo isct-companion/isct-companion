@@ -32,7 +32,7 @@ final class WebCookieSeed: NativeWebCookies, @unchecked Sendable {
     /// Every school cookie of the store, session cookies included, with what
     /// WebKit keeps of it (the domain's leading dot included).
     func read() async throws -> [WebCookieRead] {
-        await onMainValue {
+        await onMain {
             await WKWebsiteDataStore.default().httpCookieStore.allCookies()
                 .filter { isSchoolDomain(domain: $0.domain) }
                 .map { cookie in
@@ -67,13 +67,8 @@ final class WebCookieSeed: NativeWebCookies, @unchecked Sendable {
     }
 
     /// Runs `work` on the main actor, where WebKit's store lives, and returns
-    /// when it has.
-    private func onMain(_ work: @escaping @MainActor () async -> Void) async {
-        await Task { @MainActor in await work() }.value
-    }
-
-    /// Runs `work` on the main actor and returns what it gave.
-    private func onMainValue<T: Sendable>(_ work: @escaping @MainActor () async -> T) async -> T {
+    /// what it gave.
+    private func onMain<T: Sendable>(_ work: @escaping @MainActor () async -> T) async -> T {
         await Task { @MainActor in await work() }.value
     }
 }

@@ -134,6 +134,12 @@ const NOT_REOPENED: &[&str] = &[
     "password",
 ];
 
+/// `url`'s path without its parameters, which can hold a session
+/// (TSUBAME's `;jsessionid=`): what a log may say of it.
+pub(crate) fn bare_path(url: &Url) -> &str {
+    url.path().split(';').next().unwrap_or_default()
+}
+
 /// The address the App's Reload opens again for a page the person visited:
 /// the school page as it was, its fragment and the `NOT_REOPENED`
 /// parameters dropped, so the page (a forum discussion's `d`, a search's
@@ -234,7 +240,7 @@ pub(crate) fn is_sign_in_page(url: &Url) -> bool {
 /// never returns to: with the account signed in there, the list itself is
 /// shown. Without `ReturnUrl` the list is the Tokyo Tech portal's own page.
 pub(crate) fn signed_out_site(url: &Url) -> Option<SchoolSite> {
-    let path = url.path().split(';').next().unwrap_or_default();
+    let path = bare_path(url);
     match url.host_str()? {
         TSUBAME_HOST if TSUBAME_SIGN_IN_PATHS.contains(&path.trim_end_matches('/')) => {
             Some(SchoolSite::Tsubame)

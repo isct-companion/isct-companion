@@ -282,13 +282,13 @@ fn the_snapshot_decides_each_dataset_and_source() {
         ..Inputs::default()
     };
     let leased: HashSet<Key> = [Key::new(Dataset::Reference, "exams/2026")].into();
+    let presentation = |state| SignInPresentation::for_profile(state, None, None, false);
     let sessions: HashMap<_, _> = [
         (
             SchoolAuthProfile::TokyoTech,
             Shown {
                 state: SchoolSessionState::Normal,
-                presentation: SignInPresentation::new("", None, []),
-                retry_at: None,
+                presentation: presentation(SchoolSessionState::Normal),
                 maintenance: Some("Until 18:00".into()),
             },
         ),
@@ -296,8 +296,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
             SchoolAuthProfile::Science,
             Shown {
                 state: SchoolSessionState::NotConfigured,
-                presentation: SignInPresentation::new("", None, []),
-                retry_at: None,
+                presentation: presentation(SchoolSessionState::NotConfigured),
                 maintenance: None,
             },
         ),
@@ -367,25 +366,4 @@ fn the_snapshot_decides_each_dataset_and_source() {
     assert_eq!(source("kyomu").checked_at, Some(checked));
     assert_eq!(source("lms").state, DataState::NotConnected);
     assert_eq!(source("lms").checked_at, None);
-}
-
-// Tapping a failure's banner opens an explanation only where the person can
-// do something about it: the network gone, or the school not answering. A
-// school error, a changed site or storage has nothing to add to what the
-// banner says.
-#[test]
-fn a_failure_explains_itself_only_when_the_person_can_act() {
-    use crate::plan::snapshot::failure_explanation;
-    for kind in ["offline", "timeout", "connect", "stalled", "host-paused"] {
-        assert!(failure_explanation(kind).is_some(), "{kind}");
-    }
-    for kind in [
-        "http-503",
-        "site-changed",
-        "storage",
-        "sign-in",
-        "cancelled",
-    ] {
-        assert_eq!(failure_explanation(kind), None, "{kind}");
-    }
 }

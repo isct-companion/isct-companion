@@ -12,15 +12,9 @@ fn the_resource_list_decides_a_tokyo_tech_identity() {
         "https://portal.titech.ac.jp/",
         "https://portal.nap.gsic.titech.ac.jp/GetAccess/Login?Template=userpass_key",
     ] {
-        assert_eq!(
-            resource_list_at(url),
-            Some(ResourceList::SignedOut),
-            "{url}"
-        );
         assert_eq!(resource_list("", url), ResourceList::SignedOut, "{url}");
     }
     let list = "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja";
-    assert_eq!(resource_list_at(list), None);
     // No menu on the page: no verdict either way.
     assert_eq!(resource_list("", list), ResourceList::Unknown);
     assert_eq!(

@@ -66,13 +66,16 @@ pub(super) struct Visit {
     /// A portal page misdirected the view once (`misdirected`) and its own
     /// target was reopened: a portal page arriving again is accepted.
     rerouted: bool,
+    /// A page of the identity provider's trip arrived since the last site
+    /// page: the next school page is a sign-in's landing.
+    pub(super) hopped: bool,
 }
 
 /// A page of the trip through the identity provider or a sign-in route:
 /// the next site page that arrives after one is a sign-in's landing, whose
 /// cookies the cookie manager reads back.
 pub(super) fn is_hop(url: &Url) -> bool {
-    (on_provider(url) && !is_portal_page(url)) || is_login_url(url) || is_sign_in_page(url)
+    (on_provider(url) && !is_portal_page(url)) || is_login_url(url)
 }
 
 fn on_provider(url: &Url) -> bool {
@@ -127,10 +130,21 @@ impl Visit {
     }
 
     /// Whether a misdirected portal landing should send the view back to
-    /// its own target: the person did not go to the portal themselves, and
-    /// it was not sent back once already.
+    /// its own target: it ends a sign-in, the person did not go to the portal
+    /// themselves, and it was not sent back once already.
     pub(super) fn reroutes(&self) -> bool {
-        !self.to_portal && !self.rerouted
+        self.hopped && !self.to_portal && !self.rerouted
+    }
+
+    /// Whether `url`, about to arrive in a view of `site`, ends a sign-in the
+    /// school accepted: the first page after the trip through the identity
+    /// provider, on a school site. One the person left the trip for (an
+    /// outside link on the sign-in page) says nothing of the session.
+    pub(super) fn signs_in(&self, site: SchoolSite, url: &Url) -> bool {
+        self.hopped
+            && !is_hop(url)
+            && !outside_school(url.as_str())
+            && Landing::of(site, url) == Some(Landing::Arrived)
     }
 
     /// A misdirected portal landing: the visit keeps where it was going and
@@ -189,7 +203,8 @@ impl Visit {
     /// hand-in page it left: what the person did there may have changed it.
     pub(super) fn arrived(&mut self, url: &Url) -> Option<u64> {
         self.offer = false;
-        if (on_provider(url) && !is_portal_page(url)) || is_login_url(url) {
+        self.hopped = is_hop(url);
+        if self.hopped {
             return None;
         }
         self.hold = false;
@@ -273,12 +288,6 @@ impl WebOp {
     pub(super) fn id(&self) -> u64 {
         self.id
     }
-
-    /// Its navigation is now `action` (`shared::reroute`): the landing it
-    /// waits for is that page's.
-    pub(super) fn reroute(&mut self, action: ActionId) {
-        self.action = Some(action);
-    }
 }
 
 /// What starts an operation.
@@ -309,11 +318,9 @@ struct Plan {
     /// Its cancel: a write it queued that has not reached the platform yet
     /// is dropped once it is cancelled.
     cancel: CancellationToken,
-    /// The person's Reload on the sign-in page: it may go through a pause
-    /// after a failure.
-    past_pause: bool,
-    /// The person's own Reload or sign-in button: it writes the identity even
-    /// while they sign in by hand in another view (`shared::by_hand`).
+    /// The person's own Reload or sign-in button: it may go through a pause
+    /// after a failure, and writes the identity even while they sign in by
+    /// hand in another view (`shared::by_hand`).
     explicit: bool,
 }
 
@@ -352,7 +359,7 @@ impl Inner {
         let cancel = CancellationToken::new();
         let (landed, receiver) = mpsc::unbounded_channel();
         let open_first = matches!(start, Start::Go(_));
-        let past_pause = matches!(start, Start::Reload);
+        let explicit = matches!(start, Start::Reload);
         // A recovery stays covered until its page arrives; an App link shows
         // its page unless that page asks for a sign-in.
         let covering = !open_first;
@@ -365,10 +372,7 @@ impl Inner {
                 visit.spend();
             }
             let target = match start {
-                Start::Go(url) => {
-                    visit.ask(&url);
-                    url
-                }
+                Start::Go(url) => url,
                 Start::Reload | Start::Landed => visit.reopen(site)?,
             };
             let view = state.views.get_mut(&site)?;
@@ -401,8 +405,7 @@ impl Inner {
             deadline: Instant::now() + WEB_OPERATION_DEADLINE,
             target,
             open_first,
-            past_pause,
-            explicit: past_pause,
+            explicit,
             cancel: cancel.clone(),
         };
         self.sync_cover(site);
@@ -507,8 +510,6 @@ impl Inner {
             if unverified.is_err() && write.as_ref().is_some_and(WebWrite::pending) {
                 return Some(SchoolWebProblem::Storage);
             }
-            #[cfg(feature = "web-cookie-records")]
-            self.state.with(|state| state.warm.insert(plan.profile));
             match self.open_and_land(plan, landed).await? {
                 Landing::SignIn => {}
                 Landing::SignedOut => return self.still_signed_out(plan),
@@ -535,11 +536,7 @@ impl Inner {
             return None;
         }
         // ② The identity: as it is, verified, or signed in (the one chance).
-        let ready = match self
-            .sessions
-            .prepare_web(plan.profile, plan.past_pause)
-            .await
-        {
+        let ready = match self.sessions.prepare_web(plan.profile, plan.explicit).await {
             Ok(ready) => ready,
             Err(stop) => return problem(stop),
         };
@@ -566,7 +563,7 @@ impl Inner {
         log::info!(target: "app_core::school_browser", "web operation {} signing in: the page refused the verified identity", plan.id);
         let identity = match self
             .sessions
-            .sign_in_web(plan.profile, identity, plan.past_pause)
+            .sign_in_web(plan.profile, identity, plan.explicit)
             .await
         {
             Ok(identity) => identity,
@@ -737,11 +734,16 @@ impl Inner {
         plan: &Plan,
         slot: &mut Option<WebWrite>,
     ) -> Result<Option<u64>, WebStop> {
+        // Claimed before the write: another view opening meanwhile must not
+        // put the saved site session over the one this view is getting.
         #[cfg(feature = "web-cookie-records")]
-        if !self.state.with(|state| state.warm.contains(&plan.profile)) {
+        if self.state.with(|state| state.warm.insert(plan.profile)) {
             let fresh = self.sessions.fresh(plan.profile);
-            let written = self.write_cold(plan, slot).await?;
-            return Ok(written.filter(|generation| fresh != Some(*generation)));
+            let written = self.write_cold(plan, slot).await;
+            if written.is_err() {
+                self.state.with(|state| state.warm.remove(&plan.profile));
+            }
+            return Ok(written?.filter(|generation| fresh != Some(*generation)));
         }
         if let Some(identity) = self.sessions.fresh(plan.profile) {
             self.write(plan, identity, slot).await?;
@@ -799,16 +801,22 @@ impl Inner {
     }
 
     fn send(&self, plan: &Plan, url: Url) -> Option<()> {
-        log::info!(target: "app_core::school_browser", "web operation {} opens host={} path={}", plan.id, url.host_str().unwrap_or("-"), url.path());
+        log::info!(target: "app_core::school_browser", "web operation {} opens host={} path={}", plan.id, url.host_str().unwrap_or("-"), bare_path(&url));
+        self.navigate_for(plan.browser, url, Some(plan.id))
+    }
+
+    /// Navigates `browser`, for its view's operation `op` when one waits for
+    /// the landing: that landing is this navigation's from now on.
+    pub(super) fn navigate_for(&self, browser: BrowserId, url: Url, op: Option<u64>) -> Option<()> {
         let action = self
-            .dispatch_for(plan.browser, BrowserAction::Navigate(url), Some(plan.id))
+            .dispatch_for(browser, BrowserAction::Navigate(url), op)
             .ok()?;
         self.state.with(|state| {
             if let Some(op) = state
                 .views
-                .get_mut(&plan.site)
+                .get_mut(&browser.site)
                 .and_then(|view| view.op.as_mut())
-                .filter(|op| op.id == plan.id)
+                .filter(|running| Some(running.id) == op)
             {
                 op.action = Some(action);
             }

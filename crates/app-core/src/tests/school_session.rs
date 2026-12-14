@@ -580,9 +580,8 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
 
 // Credential Manager refuses a session past one item's limit, as every real
 // Tokyo Tech session with its site jars is. The session still comes back
-// after a relaunch, unverified, with the web's site session beside it, and
-// an identity the school found invalid comes back invalid; a sign-out leaves
-// none of its items behind.
+// after a relaunch, unverified, and an identity the school found invalid
+// comes back invalid; a sign-out leaves none of its items behind.
 #[tokio::test]
 async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     let profile = SchoolAuthProfile::Science;
@@ -593,15 +592,6 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     let long = extic(&"t".repeat(4000));
     let account = sessions.0.account(profile);
     account.identity.restore(long.clone(), false).unwrap();
-    #[cfg(feature = "web-cookie-records")]
-    let site = vec![WebCookie {
-        url: "https://lms.s.isct.ac.jp/2025".into(),
-        set_cookie: "MoodleSession=m; Path=/2025; Secure".into(),
-    }];
-    #[cfg(feature = "web-cookie-records")]
-    {
-        *guard(&account.web_site) = site.clone();
-    }
     let generation = sessions.account_generation(profile);
     sessions.0.persist(profile, generation).await;
     assert!(vault.parts() > 1, "spread over several items");
@@ -616,8 +606,6 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
         None,
         "unverified after a relaunch"
     );
-    #[cfg(feature = "web-cookie-records")]
-    assert_eq!(*guard(&account.web_site), site);
 
     account.identity.invalidate(restored);
     let generation = relaunched.account_generation(profile);
@@ -630,8 +618,6 @@ async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
 
     assert_eq!(relaunched.sign_out(profile).await, Ok(true));
     assert_eq!(vault.parts(), 0);
-    #[cfg(feature = "web-cookie-records")]
-    assert!(guard(&relaunched.0.account(profile).web_site).is_empty());
     assert_eq!(
         crate::ports::SecretVault::load(&vault, "school-session-science"),
         Ok(None)
@@ -765,7 +751,7 @@ async fn a_retry_the_vault_refuses_says_why() {
         session.problem.as_ref().map(|problem| problem.kind),
         Some(SchoolSignInProblemKind::CredentialStore)
     );
-    assert!(session.retry_at.is_some());
+    assert!(session.presentation.time.is_some());
     assert_eq!(session.presentation.recovery, [SignInRecovery::Retry]);
     assert_eq!(sessions.0.account(profile).identity.sign_ins_started(), 1);
     assert!(sessions.0.account(profile).identity.configured());
@@ -973,15 +959,19 @@ fn a_school_session_revision_always_carries_its_own_view() {
     );
 }
 
-// A hold nobody goes through (d/wkdrtx): no sign-in starts, a background
-// read's, the person's Reload, Retry or Connect alike, and the account says
-// why and until when, with Retry greyed out until then. It outlives a
-// relaunch and ends with a sign-out. An ordinary hold gives way to the
-// person's Retry.
+// A hold nobody goes through (d/wkdrtx), which a 429 starts for as long as
+// its `Retry-After` says and the third failure within ten minutes for ten: no
+// sign-in starts, a background read's, the person's Reload, Retry or Connect
+// alike, and the account says why and until when, with Retry greyed out until
+// then, also right after a Retry. It outlives a relaunch and ends with a
+// sign-out. An ordinary hold gives way to the person's Retry.
 #[tokio::test]
 async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
     let profile = SchoolAuthProfile::Science;
     let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    SchoolAuthService::new(vault.clone())
+        .promote(profile, &saved_credentials())
+        .unwrap();
     let launch = || SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
     let retry = |sessions: &SchoolSessions| identity::How::Retry {
         account: sessions.account_generation(profile),
@@ -992,7 +982,21 @@ async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
     sessions.0.restore(profile).await;
     let account = sessions.0.account(profile);
     account.identity.set_configured(true);
-    let hold = Hold::rate_limited(crate::clock::now() + chrono::Duration::minutes(5));
+
+    let now = crate::clock::now();
+    let minutes = chrono::Duration::minutes;
+    assert_eq!(hold::retry_after(None, now), now + minutes(5));
+    assert_eq!(hold::retry_after(Some("120"), now), now + minutes(2));
+    let date = (now + minutes(30)).to_rfc2822();
+    let until = hold::retry_after(Some(&date), now);
+    assert_eq!(until.timestamp(), (now + minutes(30)).timestamp());
+    let mut failures = hold::Failures::default();
+    assert_eq!(failures.record(now - minutes(11)), None);
+    assert_eq!(failures.record(now - minutes(2)), None);
+    assert_eq!(failures.record(now - minutes(1)), None, "one is too old");
+    let hold = failures.record(now).unwrap();
+    assert!(hold.firm() && hold.until == now + minutes(10));
+
     account.identity.assume_hold(hold.clone());
     for which in 0..4 {
         let how = match which {
@@ -1010,9 +1014,9 @@ async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
         assert_eq!(ended, Err(Ended::Unavailable(hold.problem.clone())));
     }
     assert_eq!(account.identity.sign_ins_started(), 0);
-    let shown = sessions.snapshot().profile(profile).clone();
+    let shown = sessions.retry(profile).await.profile(profile).clone();
     assert_eq!(shown.state, SchoolSessionState::Unavailable);
-    assert_eq!(shown.retry_at, Some(hold.until));
+    assert_eq!(shown.presentation.time, Some(hold.until));
     assert_eq!(shown.presentation.recovery, [SignInRecovery::Retry]);
     assert!(shown.presentation.retry_waits);
     assert!(matches!(

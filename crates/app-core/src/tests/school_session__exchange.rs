@@ -4,56 +4,41 @@ use super::*;
 use crate::{
     school_auth::SchoolAuthService,
     school_session::{
-        tests::{extic, NoVault, WebStore},
-        Hold, SchoolSessions, SchoolSignInProblem, SchoolSignInProblemKind,
+        tests::WebStore, Hold, SchoolSessions, SchoolSignInProblem, SchoolSignInProblemKind,
     },
 };
 
 const PROFILE: SchoolAuthProfile = SchoolAuthProfile::Science;
 const LMS_HOME_PAGE: &str = "https://lms.s.isct.ac.jp/2025/my/";
+const KYOMU_PAGE: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Student/";
 
-fn web(name: &str, value: &str, domain: &str) -> WebCookieRead {
-    WebCookieRead {
+/// The store as it stands when Extic's session is `idp` and the LMS's `lms`,
+/// beside the other account's cookies and another site's.
+fn holds(store: &WebStore, idp: &str, lms: &str) {
+    let read = |name: &str, value: &str, domain: &str| WebCookieRead {
         name: name.into(),
         value: value.into(),
         domain: domain.into(),
         path: "/".into(),
         secure: true,
-        http_only: true,
+        http_only: false,
         same_site: None,
         expires: None,
-    }
-}
-
-/// The store as it stands when Extic's session is `idp` and the LMS's `lms`.
-fn holds(store: &WebStore, idp: &str, lms: &str) {
+    };
     *store.held.lock().unwrap() = vec![
-        web("_idp", idp, "isct.ex-tic.com"),
-        web("MoodleSession", lms, "lms.s.isct.ac.jp"),
+        read("_idp", idp, "isct.ex-tic.com"),
+        read("MoodleSession", lms, "lms.s.isct.ac.jp"),
+        read("AUTH_SESSION_ID", "t", ".titech.ac.jp"),
+        read("ASP.NET_SessionId", "k", "kyomu0.gakumu.titech.ac.jp"),
+        read("other", "o", "example.com"),
     ];
 }
 
-fn from(landed: bool, pages: &[&str]) -> Harvest {
+fn from(landed: bool, page: &str) -> Harvest {
     Harvest {
         landed,
-        pages: pages
-            .iter()
-            .map(|page| url::Url::parse(page).unwrap())
-            .collect(),
+        pages: vec![url::Url::parse(page).unwrap()],
     }
-}
-
-/// What the account's web site session holds for the LMS.
-fn lms(sessions: &SchoolSessions) -> Option<String> {
-    guard(&sessions.0.account(PROFILE).web_site)
-        .first()
-        .map(|cookie| cookie.set_cookie.split(';').next().unwrap().to_owned())
-}
-
-fn idp(sessions: &SchoolSessions) -> Option<(String, u64)> {
-    let (snapshot, generation) = sessions.0.account(PROFILE).identity.current()?;
-    let value = snapshot.cookies[0].set_cookie.split(';').next().unwrap();
-    Some((value.to_owned(), generation))
 }
 
 fn hold(kind: SchoolSignInProblemKind) -> Hold {
@@ -66,21 +51,45 @@ fn hold(kind: SchoolSignInProblemKind) -> Hold {
     }
 }
 
-// A page landing signed in gives the account its identity, whoever signed in
-// there (`9bn6wb`): a new value is adopted as verified, the same value
-// confirms the one Core has, in its generation. Either ends an ordinary hold
-// and never one nobody goes through. Until a page lands, all views share
-// Extic's one session cookie, which may be half a sign-in, so nothing else
-// takes an identity; site cookies come only from the views on a signed-in
-// page. Cookies read in an account generation a barrier has moved past are
-// dropped.
-#[tokio::test]
-async fn a_landing_adopts_a_new_identity_and_confirms_the_same_one() {
-    let store = WebStore::open();
-    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
-    assert!(sessions.attach_web(store.clone()));
-    holds(&store, "web", "m");
+/// What the first view of `profile` is given, and its identity's generation.
+async fn cold(
+    sessions: &SchoolSessions,
+    store: &WebStore,
+    profile: SchoolAuthProfile,
+) -> (Vec<String>, Option<u64>) {
+    let mut cold = sessions
+        .seed_cold(profile, CancellationToken::new())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cold.write.ended().await, Ok(()));
+    let written = store.writes.lock().unwrap().last().unwrap().clone();
+    let lines = written.into_iter().map(|cookie| cookie.set_cookie);
+    (lines.collect(), cold.identity)
+}
 
+// The web's session survives a relaunch: what a page landing signed in left
+// in the store is what the next process writes before its first page, each
+// account its own cookies with the attributes the platform reports (the
+// GetAccess cookie's leading dot above all: without it 教務Web never sees it).
+//
+// Only a landing gives an identity (`9bn6wb`), since all views share Extic's
+// one session cookie, which may be half a sign-in. It ends an ordinary hold
+// and never one nobody goes through; the same value confirms the identity in
+// its generation. An identity the web refused is not written again, and
+// cookies read before a sign-out or reset are dropped.
+#[tokio::test]
+async fn the_web_session_a_page_landed_with_opens_the_first_page_of_the_next_process() {
+    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let store = WebStore::open();
+    let launch = || {
+        let auth = Arc::new(SchoolAuthService::new(vault.clone()));
+        let sessions = SchoolSessions::new(None, auth);
+        assert!(sessions.attach_web(store.clone()));
+        sessions
+    };
+    let sessions = launch();
+    holds(&store, "web", "m");
     let stale = sessions.account_generation(PROFILE);
     sessions.reset(false, false).await.unwrap();
     let read: Vec<WebCookie> = store
@@ -90,101 +99,57 @@ async fn a_landing_adopts_a_new_identity_and_confirms_the_same_one() {
         .iter()
         .map(WebCookieRead::cookie)
         .collect();
-    let landed = || from(true, &[LMS_HOME_PAGE]);
-    sessions.0.take_web(PROFILE, stale, &read, &landed()).await;
-    assert_eq!((lms(&sessions), idp(&sessions)), (None, None));
-
+    let landed = from(true, LMS_HOME_PAGE);
+    sessions.0.take_web(PROFILE, stale, &read, &landed).await;
     let identity = &sessions.0.account(PROFILE).identity;
+    assert!(identity.current().is_none());
+
     identity.set_configured(true);
     identity.assume_hold(hold(SchoolSignInProblemKind::Network));
-    sessions.harvest(vec![(PROFILE, landed())]).await;
-    let (value, adopted) = idp(&sessions).unwrap();
-    assert_eq!(value, "_idp=web");
-    assert_eq!(lms(&sessions).as_deref(), Some("MoodleSession=m"));
-    assert_eq!(sessions.fresh(PROFILE), Some(adopted));
+    sessions
+        .harvest(vec![
+            (PROFILE, landed.clone()),
+            (SchoolAuthProfile::TokyoTech, from(true, KYOMU_PAGE)),
+        ])
+        .await;
+    let adopted = sessions.fresh(PROFILE).expect("a landing is verified");
     assert_eq!(identity.held_until(), None, "an ordinary hold is over");
 
-    // Half a sign-in later, on the way to the background: only the portal is
-    // signed in, then the LMS view is back on its dashboard.
-    holds(&store, "half", "guest");
-    let portal = "https://isct.ex-tic.com/idm/user/portal/";
+    // Half a sign-in later, on the way to the background with the LMS view on
+    // its dashboard: its site cookie is taken, the identity is not.
+    holds(&store, "half", "m2");
     sessions
-        .harvest(vec![(PROFILE, from(false, &[portal]))])
+        .harvest(vec![(PROFILE, from(false, LMS_HOME_PAGE))])
         .await;
-    assert_eq!(lms(&sessions).as_deref(), Some("MoodleSession=m"));
-    sessions
-        .harvest(vec![(PROFILE, from(false, &[LMS_HOME_PAGE]))])
-        .await;
-    assert_eq!(lms(&sessions).as_deref(), Some("MoodleSession=guest"));
-    assert_eq!(idp(&sessions), Some((value, adopted)));
 
-    // Found invalid, then landed on with the same value: good again, and the
-    // firm hold stays.
-    holds(&store, "web", "m");
+    // Found invalid, then landed on with the same value: good again.
+    holds(&store, "web", "m2");
     identity.invalidate(adopted);
     identity.assume_hold(hold(SchoolSignInProblemKind::RateLimited));
-    sessions.harvest(vec![(PROFILE, landed())]).await;
-    assert_eq!(identity.usable().map(|(_, at)| at), Some(adopted));
+    sessions.harvest(vec![(PROFILE, landed)]).await;
+    assert_eq!(identity.fresh(), Some(adopted));
     assert!(identity.held_firm().is_some());
-}
 
-// A cold view gets the web's site session and the identity before its first
-// page, without a verification. Landing on the identity provider's sign-in
-// page after that proves the identity invalid, and no view gets it again; a
-// write whose account moved on by its turn never reaches the platform.
-#[tokio::test]
-async fn a_cold_write_carries_the_saved_web_session_and_a_refusal_invalidates_it() {
-    let site = WebCookie {
-        url: "https://lms.s.isct.ac.jp/2025".into(),
-        set_cookie: "MoodleSession=m; Path=/2025; Secure".into(),
-    };
-    let ready = |store: &Arc<WebStore>| {
-        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
-        assert!(sessions.attach_web(store.clone()));
-        let site = site.clone();
-        async move {
-            sessions.0.restore(PROFILE).await;
-            let account = sessions.0.account(PROFILE);
-            *guard(&account.web_site) = vec![site];
-            let generation = account.identity.restore(extic("t1"), false).unwrap();
-            (sessions, generation)
-        }
-    };
-    let cancel = CancellationToken::new();
-    let store = WebStore::open();
-    let (sessions, generation) = ready(&store).await;
-    let mut cold = sessions
-        .seed_cold(PROFILE, cancel.clone())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(cold.identity, Some(generation));
-    assert_eq!(cold.write.ended().await, Ok(()));
-    let mut written = vec![site.clone()];
-    written.extend(extic("t1").cookies);
-    assert_eq!(store.writes.lock().unwrap()[0], written);
+    let sessions = launch();
+    let (written, generation) = cold(&sessions, &store, PROFILE).await;
+    assert_eq!(
+        written,
+        [
+            "MoodleSession=m2; Path=/; Secure",
+            "_idp=web; Path=/; Secure"
+        ]
+    );
+    let (tokyo, _) = cold(&sessions, &store, SchoolAuthProfile::TokyoTech).await;
+    assert_eq!(
+        tokyo,
+        [
+            "ASP.NET_SessionId=k; Path=/; Secure",
+            "AUTH_SESSION_ID=t; Domain=.titech.ac.jp; Path=/; Secure"
+        ]
+    );
 
-    sessions.cold_refused(PROFILE, generation).await;
-    let cold = sessions
-        .seed_cold(PROFILE, cancel.clone())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(cold.identity, None, "an invalid identity is never written");
-
-    let held = WebStore::shut();
-    let (sessions, _) = ready(&held).await;
-    let mut first = sessions
-        .seed_cold(PROFILE, cancel.clone())
-        .await
-        .unwrap()
-        .unwrap();
-    let mut second = sessions.seed_cold(PROFILE, cancel).await.unwrap().unwrap();
-    // The platform has the first one; the second waits behind it.
-    tokio::task::yield_now().await;
-    sessions.reset(false, false).await.unwrap();
-    held.release();
-    assert_eq!(first.write.ended().await, Ok(()));
-    assert_eq!(second.write.ended().await, Err(WebStop::Stale));
-    assert_eq!(held.writes.lock().unwrap().len(), 1);
+    sessions.cold_refused(PROFILE, generation.unwrap()).await;
+    let (written, generation) = cold(&launch(), &store, PROFILE).await;
+    assert_eq!(written, ["MoodleSession=m2; Path=/; Secure"]);
+    assert_eq!(generation, None);
 }

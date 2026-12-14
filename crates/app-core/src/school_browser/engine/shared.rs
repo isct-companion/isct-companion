@@ -18,8 +18,6 @@
 
 use super::*;
 #[cfg(feature = "web-cookie-records")]
-use crate::school_browser::outside_school;
-#[cfg(feature = "web-cookie-records")]
 use crate::school_session::Harvest;
 #[cfg(feature = "web-cookie-records")]
 use operation::is_hop;
@@ -130,7 +128,7 @@ impl State {
                     shown: self.shown(browser),
                     busy: view_busy || view.op.as_ref().is_some_and(|op| op.browser == browser),
                     #[cfg(feature = "web-cookie-records")]
-                    hopped: browser == view.id && view.hopped,
+                    hopped: visit.hopped,
                 });
             }
         }
@@ -217,7 +215,7 @@ impl Inner {
                 };
                 done.push(browser);
                 let mut moved = inner.page_moves.subscribe();
-                log::info!(target: "app_core::school_browser", "reopening {:?} on the sign-in page after a new identity host={} path={}", browser.site, target.host_str().unwrap_or("-"), target.path());
+                log::info!(target: "app_core::school_browser", "reopening {:?} on the sign-in page after a new identity host={} path={}", browser.site, target.host_str().unwrap_or("-"), bare_path(&target));
                 if inner
                     .dispatch(browser, BrowserAction::Navigate(target))
                     .is_err()
@@ -241,7 +239,7 @@ impl Inner {
     /// operation waiting for the view's landing waits for this page instead,
     /// as the navigation it sent.
     pub(super) fn reroute(&self, browser: BrowserId, target: Url) {
-        log::info!(target: "app_core::school_browser", "{:?} landed on the portal after a sign-in; reopening host={} path={}", browser.site, target.host_str().unwrap_or("-"), target.path());
+        log::info!(target: "app_core::school_browser", "{:?} landed on the portal after a sign-in; reopening host={} path={}", browser.site, target.host_str().unwrap_or("-"), bare_path(&target));
         let op = self.state.with(|state| {
             state
                 .views
@@ -250,21 +248,19 @@ impl Inner {
                 .filter(|op| op.browser == browser)
                 .map(WebOp::id)
         });
-        let Ok(action) = self.dispatch_for(browser, BrowserAction::Navigate(target), op) else {
+        self.navigate_for(browser, target, op);
+    }
+
+    /// A page of `browser` just ended a sign-in (`Visit::signs_in`): the
+    /// store holds a session the school accepted, and the account's views
+    /// left on the sign-in page can open now.
+    pub(super) fn signed_in(self: &Arc<Self>, browser: BrowserId) {
+        let Some(profile) = site_profile(browser.site) else {
             return;
         };
-        if let Some(id) = op {
-            self.state.with(|state| {
-                if let Some(op) = state
-                    .views
-                    .get_mut(&browser.site)
-                    .and_then(|view| view.op.as_mut())
-                    .filter(|op| op.id() == id)
-                {
-                    op.reroute(action);
-                }
-            });
-        }
+        #[cfg(feature = "web-cookie-records")]
+        self.harvest(vec![profile], true);
+        self.reopen_stuck(profile, Some(browser));
     }
 
     /// A view's page arrived or failed: a reopen waiting for it looks.

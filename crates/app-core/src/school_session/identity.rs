@@ -424,8 +424,9 @@ impl Identity {
     /// (`approach/school-web-identity-write-gate`).
     #[cfg(feature = "web-cookie-records")]
     pub(super) fn usable(&self) -> Option<(Arc<Snapshot>, u64)> {
-        let valid = guard(&self.state).trust != Trust::Invalid;
-        self.current().filter(|_| valid)
+        let state = guard(&self.state);
+        let snapshot = state.snapshot.clone()?;
+        (state.trust != Trust::Invalid).then_some((snapshot, state.generation))
     }
 
     /// A web page landed signed in with the identity of `generation`: the
@@ -592,21 +593,23 @@ impl Identity {
         );
     }
 
+    /// A sign-in submitted credentials and the school did not accept them: it
+    /// counts toward a firm hold, whether or not another replaced it.
+    fn count_failure(&self) {
+        let mut state = guard(&self.state);
+        if let Some(hold) = state.failures.record(crate::clock::now()) {
+            log::warn!(target: "app_core::school_session", "sign-ins stopped after repeated failures");
+            state.set_hold(hold);
+        }
+    }
+
     /// Applies sign-in `id`'s end to the identity, while it is still the
     /// account's sign-in; `None` once another replaced it. Only a sign-in
     /// on Core's own (not a Connect) holds the next one after no verdict.
-    /// `failed`: it submitted credentials and the school did not accept
-    /// them, which counts toward a firm hold.
-    fn apply(&self, id: u64, connect: bool, failed: bool, end: End) -> Option<Result<u64, Ended>> {
+    fn apply(&self, id: u64, connect: bool, end: End) -> Option<Result<u64, Ended>> {
         let mut state = guard(&self.state);
         if !state.current(id) {
             return None;
-        }
-        if failed {
-            if let Some(hold) = state.failures.record(crate::clock::now()) {
-                log::warn!(target: "app_core::school_session", "sign-ins stopped after repeated failures");
-                state.set_hold(hold);
-            }
         }
         Some(match end {
             End::SignedIn(snapshot) => {
@@ -631,13 +634,7 @@ impl Identity {
                 }
                 Err(Ended::Unavailable(problem))
             }
-            // The school asked to slow down: nothing lifts it early, a
-            // Connect included.
-            End::RateLimited(until) => {
-                let hold = Hold::rate_limited(until);
-                state.set_hold(hold.clone());
-                Err(Ended::Unavailable(hold.problem))
-            }
+            End::RateLimited(until) => Err(Ended::Unavailable(Hold::rate_limited(until).problem)),
             End::NotConfigured => Err(Ended::NotConfigured),
             End::Offline => Err(Ended::Offline),
             End::Stopped => Err(Ended::Stopped),
@@ -864,14 +861,28 @@ impl Inner {
             }
         };
         // Credentials the school was sent and did not accept count toward a
-        // firm hold (d/wkdrtx). A sign-in Core or the system stopped, the
-        // site's maintenance and a 429, which holds by itself, do not.
+        // firm hold (d/wkdrtx), and so do those of a sign-in the person's next
+        // Retry or Connect replaced: pressing again must not send them any
+        // number of times. A sign-in Core or the system stopped, the site's
+        // maintenance and a 429, which holds by itself, do not.
         let failed = submitted.load(Ordering::SeqCst)
-            && matches!(
-                end,
-                Some(None | Some(End::Refused { .. } | End::Unavailable(_)))
-            );
-        let limited = matches!(end, Some(Some(End::RateLimited(_))));
+            && match &end {
+                None => !guard(&self.account(profile).identity.state).current(id),
+                Some(end) => matches!(end, None | Some(End::Refused { .. } | End::Unavailable(_))),
+            };
+        if failed {
+            self.account(profile).identity.count_failure();
+        }
+        // The school asked to slow down: nothing lifts it early, a Connect
+        // included.
+        let limited = match end {
+            Some(Some(End::RateLimited(until))) => {
+                let hold = Hold::rate_limited(until);
+                guard(&self.account(profile).identity.state).set_hold(hold);
+                true
+            }
+            _ => false,
+        };
         let end = match end {
             Some(Some(end)) => end,
             // Stopped (cancelled or out of time) before the verdict. A
@@ -891,7 +902,7 @@ impl Inner {
             }
         };
         let result = self
-            .finish_sign_in(profile, id, permit.generation(), &how, used, failed, end)
+            .finish_sign_in(profile, id, permit.generation(), &how, used, end)
             .await;
         if failed || limited {
             self.persist(profile, permit.generation()).await;
@@ -1024,7 +1035,6 @@ impl Inner {
         account: u64,
         how: &How,
         used: Option<SchoolCredentials>,
-        failed: bool,
         end: End,
     ) -> Result<u64, Ended> {
         // A replacement may sign in while an accepted result is being saved.
@@ -1035,7 +1045,7 @@ impl Inner {
         let identity = &self.account(profile).identity;
         let connect = matches!(how, How::Connect { .. });
         let sent = matches!(end, End::Refused { sent: true, .. });
-        let Some(result) = identity.apply(id, connect, failed, end) else {
+        let Some(result) = identity.apply(id, connect, end) else {
             log::info!(target: "app_core::school_session", "a replaced sign-in ended profile={profile:?}");
             return Err(Ended::Stopped);
         };
@@ -1220,13 +1230,11 @@ impl Inner {
             }
         };
         log::info!(target: "app_core::school_session", "identity checked profile={profile:?} {checked:?}");
-        if matches!(checked, Checked::Verified(verified) if verified > generation) {
-            self.persist(profile, account).await;
-        }
-        drop(permit);
         if checked != Checked::Unconfirmed {
+            self.persist(profile, account).await;
             self.changed();
         }
+        drop(permit);
         self.publish();
         checked
     }

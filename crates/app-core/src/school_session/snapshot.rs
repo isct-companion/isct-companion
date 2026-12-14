@@ -23,9 +23,6 @@ pub struct SchoolProfileSession {
     pub presentation: SignInPresentation,
     pub problem: Option<SchoolSignInProblem>,
     pub refusal_unsaved: bool,
-    /// The account signs in no earlier than this (`unavailable`).
-    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
-    pub retry_at: Option<DateTime<Utc>>,
     /// The account's site (LMS, 教務Web) is paused for maintenance.
     pub maintenance: Option<SchoolMaintenance>,
 }
@@ -75,7 +72,6 @@ impl Inner {
             presentation,
             problem,
             refusal_unsaved: self.auth.refusal_unsaved(profile),
-            retry_at,
             maintenance: self.maintenance(account),
         }
     }
@@ -97,8 +93,10 @@ impl Inner {
             .iter()
             .find_map(|site| guard(&site.state).notice.clone());
         notice.as_ref()?;
-        let until = DateTime::from_timestamp(until, 0).unwrap_or_else(crate::clock::now);
-        Some(SchoolMaintenance { notice, until })
+        Some(SchoolMaintenance {
+            notice,
+            until: DateTime::from_timestamp(until, 0).unwrap_or_else(crate::clock::now),
+        })
     }
 
     /// Brings the published snapshot up to date and returns it, sending

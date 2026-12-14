@@ -419,7 +419,6 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         ),
         state,
         problem: None,
-        retry_at: None,
         maintenance,
     };
     let revision = 42;

@@ -465,7 +465,6 @@ describe("the LMS view in the reader", () => {
       access: null,
       signIn: false,
       manual: false,
-      account: null,
       otp: null,
       styles: null,
     };

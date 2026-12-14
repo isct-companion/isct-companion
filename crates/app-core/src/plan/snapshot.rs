@@ -28,7 +28,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub(super) struct Shown {
     pub(super) state: SchoolSessionState,
     pub(super) presentation: SignInPresentation,
-    pub(super) retry_at: Option<DateTime<Utc>>,
     pub(super) maintenance: Option<String>,
 }
 
@@ -498,7 +497,6 @@ fn attention(parts: &Parts<'_>, runs: &[RunView], sources: &[SourceView]) -> Syn
             SyncAttentionProblem::Account {
                 profile,
                 presentation: session.map(|session| session.presentation.clone()),
-                retry_at: session.and_then(|session| session.retry_at),
             }
         })
         .or_else(|| {

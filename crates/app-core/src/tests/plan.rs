@@ -1364,7 +1364,6 @@ fn snapshot_wire_names_match_the_shell_contract() {
             problem: Some(SyncAttentionProblem::Account {
                 profile: crate::school_auth::SchoolAuthProfile::TokyoTech,
                 presentation: None,
-                retry_at: Some(now()),
             }),
             busy: true,
         },
@@ -1407,10 +1406,6 @@ fn snapshot_wire_names_match_the_shell_contract() {
     let wire = serde_json::to_value(&snapshot).unwrap();
     assert_eq!(wire["attention"]["primary"]["kind"], "active");
     assert_eq!(wire["attention"]["problem"]["profile"], "tokyo-tech");
-    assert_eq!(
-        wire["attention"]["problem"]["retryAt"],
-        serde_json::json!(now())
-    );
     assert_eq!(wire["runs"][0]["priority"], "interactive");
     assert_eq!(wire["runs"][0]["held"]["kind"], "host-paused");
     assert_eq!(wire["runs"][0]["failure"]["keysFailed"], 1);
