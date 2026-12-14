@@ -124,6 +124,9 @@ struct State {
     warm: std::collections::HashSet<SchoolAuthProfile>,
     /// Why nobody signs an account in now (`AccountViews::hold`).
     holds: HashMap<SchoolAuthProfile, Hold>,
+    /// The accounts the sessions were last told the person signs in by hand
+    /// for (`Inner::tell_by_hand`).
+    by_hand: std::collections::HashSet<SchoolAuthProfile>,
     page_revision: u64,
 }
 
@@ -1539,6 +1542,7 @@ impl Inner {
     /// Tells the app the page the person sees of `site` changed. Only the
     /// site on screen is told; `open` and `page` stamp the others.
     fn publish_page(&self, site: SchoolSite) {
+        self.tell_by_hand();
         let page = self.state.with(|state| {
             if state.browsing() != Some(site) {
                 return None;

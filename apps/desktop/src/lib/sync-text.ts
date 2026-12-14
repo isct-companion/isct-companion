@@ -72,6 +72,8 @@ function accountWaitText(wait: AccountWait, locale: string) {
   switch (wait.kind) {
     case "person":
       return t("syncStatus.held.person");
+    case "web":
+      return t("syncStatus.held.web");
     case "paused":
       return t("schoolSession.state.unavailableRetry", {
         time: clock(wait.until, locale),

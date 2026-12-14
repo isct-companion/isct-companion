@@ -68,6 +68,7 @@ impl SchoolBrowserEngine {
             state.app_away = !active;
             state.sight_changed(before, (self.0.clock)())
         });
+        self.0.tell_by_hand();
         // The system may end the process before the app comes back, and the
         // engine's session cookies with it.
         #[cfg(feature = "web-cookie-records")]

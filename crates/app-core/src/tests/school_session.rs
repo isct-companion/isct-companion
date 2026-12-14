@@ -578,6 +578,53 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
     assert_eq!(identity.snapshot().map(|(_, at)| at), Some(generation));
 }
 
+// While the person signs in by hand on a school page (`d/p4jdj5` ⑤), a read
+// neither takes a site session by SSO, whose request would carry the same
+// identity cookie as the page being filled in, nor signs in, whose one-time
+// password could be the one being typed: it waits for the web, and the
+// facts move, so it goes on once that page is over.
+#[tokio::test]
+async fn reads_wait_while_the_person_signs_in_by_hand() {
+    let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(NoVault)));
+    let profile = SchoolAuthProfile::Science;
+    sessions.0.restore(profile).await;
+    let identity = &sessions.0.account(profile).identity;
+    identity.set_configured(true);
+    let generation = identity.restore(extic("t1"), false).unwrap();
+
+    let version = sessions.0.credentials.version();
+    sessions.signing_in_by_hand(profile, true);
+    assert!(sessions.0.credentials.version() > version);
+    let facts = sessions.account_facts(profile);
+    assert!(!facts.identity, "no SSO on Core's own");
+    assert_eq!(facts.sign_in, SignInAdmission::ByHand);
+
+    let mut read = LocalRead(|attempt: Attempt| async move { attempt.instance().await });
+    let permit = sessions.permit(profile).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let end = sessions.run(Site::Lms, &permit, deadline, &mut read).await;
+    assert!(
+        matches!(
+            end,
+            Err(RunError::Blocked(Blocked {
+                wait: crate::plan::AccountWait::Web,
+                ..
+            }))
+        ),
+        "{end:?}"
+    );
+    assert_eq!(identity.sign_ins_started(), 0);
+    assert!(!sessions.0.site(Site::Lms).present());
+
+    let version = sessions.0.credentials.version();
+    sessions.signing_in_by_hand(profile, false);
+    assert!(sessions.0.credentials.version() > version);
+    let facts = sessions.account_facts(profile);
+    assert!(facts.identity);
+    assert_eq!(facts.sign_in, SignInAdmission::Allowed);
+    assert_eq!(identity.snapshot().map(|(_, at)| at), Some(generation));
+}
+
 // Credential Manager refuses a session past one item's limit, as every real
 // Tokyo Tech session with its site jars is. The session still comes back
 // after a relaunch, unverified, and an identity the school found invalid

@@ -416,7 +416,10 @@ impl WebStop {
             // Only a Connect ends so; a web operation's sign-in joins it as
             // the identity it made (`identity::Inner::sign_in`).
             Ended::NotSaved { .. } => Self::Storage,
-            Ended::Unavailable(_) | Ended::Offline | Ended::Stopped => Self::Unreachable,
+            // Only a background sign-in ends so.
+            Ended::Unavailable(_) | Ended::Offline | Ended::Stopped | Ended::ByHand => {
+                Self::Unreachable
+            }
         }
     }
 }
@@ -578,6 +581,19 @@ impl SchoolSessions {
         *guard(&self.0.views) = Some(views);
     }
 
+    /// The browser engine: the person began or ended signing in by hand on a
+    /// school page of `profile`'s account (`d/p4jdj5` ⑤). Meanwhile Core's
+    /// reads take no new site session by SSO, whose request would carry the
+    /// same identity cookie as the page the person fills in, and start no
+    /// sign-in, whose one-time password could be the one the person types.
+    /// Reads waiting for it go on once it ends.
+    pub(crate) fn signing_in_by_hand(&self, profile: SchoolAuthProfile, by_hand: bool) {
+        if self.0.account(profile).identity.set_by_hand(by_hand) {
+            log::info!(target: "app_core::school_session", "signing in by hand on a school page profile={profile:?} {by_hand}");
+            self.0.changed();
+        }
+    }
+
     /// Both accounts as shells render them: the published snapshot,
     /// brought up to date first (`Inner::publish`).
     pub fn snapshot(&self) -> SchoolSessionSnapshot {
@@ -672,7 +688,8 @@ impl SchoolSessions {
             Err(Ended::NotSaved { .. }) => SchoolConnectOutcome::NotSaved {
                 presentation: SignInPresentation::new("schoolSession.connect.saveFailed", None, []),
             },
-            Err(Ended::Stopped) => SchoolConnectOutcome::stopped(),
+            // Only a background sign-in waits for a page signed in by hand.
+            Err(Ended::Stopped | Ended::ByHand) => SchoolConnectOutcome::stopped(),
             Err(Ended::Unavailable(problem)) => match inner.account(profile).identity.held_firm() {
                 Some(hold) => SchoolConnectOutcome::held(&hold),
                 None => SchoolConnectOutcome::unreachable(Some(problem.kind)),

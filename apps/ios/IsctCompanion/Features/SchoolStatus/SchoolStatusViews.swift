@@ -64,6 +64,7 @@ enum SyncText {
     static func account(_ wait: AccountWait) -> String {
         switch wait {
         case .person: return t("syncStatus.held.person")
+        case .web: return t("syncStatus.held.web")
         case let .paused(until): return waits("schoolSession.state.unavailableRetry", until: until)
         }
     }

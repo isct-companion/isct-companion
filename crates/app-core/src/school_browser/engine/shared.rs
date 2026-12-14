@@ -161,6 +161,32 @@ impl Inner {
             .with(|state| by_hand(&state.seats(profile), except))
     }
 
+    /// Tells the sessions which accounts the person signs in by hand for now,
+    /// as that changes (`d/p4jdj5` ⑤): a sign-in page on screen that Core's
+    /// recovery left to them, while the app is in sight. An app sent to the
+    /// background releases it, so a sign-in page left open never stops
+    /// sync. Called after every change that can move it: a page published,
+    /// the site on screen, the app's sight.
+    pub(super) fn tell_by_hand(&self) {
+        let told: Vec<(SchoolAuthProfile, bool)> = self.state.with(|state| {
+            [SchoolAuthProfile::Science, SchoolAuthProfile::TokyoTech]
+                .into_iter()
+                .filter_map(|profile| {
+                    let now = !state.app_away && by_hand(&state.seats(profile), None);
+                    let changed = if now {
+                        state.by_hand.insert(profile)
+                    } else {
+                        state.by_hand.remove(&profile)
+                    };
+                    changed.then_some((profile, now))
+                })
+                .collect()
+        });
+        for (profile, by_hand) in told {
+            self.sessions.signing_in_by_hand(profile, by_hand);
+        }
+    }
+
     /// Reads the web's cookies back for each of `profiles`, from its views
     /// on a signed-in page; `landed` lets the identity in (a page of that
     /// account just landed signed in). An account with no such view and no

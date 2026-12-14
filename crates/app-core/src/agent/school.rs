@@ -537,6 +537,7 @@ fn run_error(error: RunError<ExchangeError>) -> AgentError {
                 "the account needs the person: sign in or fix its credentials in the app".into()
             }
             AccountWait::Paused { until } => format!("sign-in is paused until {until}"),
+            AccountWait::Web => "the person is signing in on a school page in the app".into(),
         }),
         RunError::Offline => unavailable("the device is offline".into()),
         RunError::Cancelled => unavailable("the account changed while the request ran".into()),
