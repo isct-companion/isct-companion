@@ -61,7 +61,6 @@ impl SchoolSite {
         }
     }
 
-    /// The catalog key of the site's name as the person knows it.
     pub const fn name_key(self) -> &'static str {
         match self {
             Self::SciencePortal => "web.site.sciencePortal",

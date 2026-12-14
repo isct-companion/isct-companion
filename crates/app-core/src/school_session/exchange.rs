@@ -53,8 +53,6 @@ pub(crate) struct ColdWrite {
 }
 
 impl Inner {
-    /// Reads the web's school cookies once and takes them into the records
-    /// of each account asked, in the account generation it has now.
     pub(super) async fn harvest(self: &Arc<Self>, asked: Vec<(SchoolAuthProfile, Harvest)>) {
         if !self.web.attached() || asked.is_empty() {
             return;
@@ -81,8 +79,6 @@ impl Inner {
         }
     }
 
-    /// Takes the web's `cookies` into `profile`'s records for account
-    /// generation `generation`, and saves them when anything changed.
     pub(super) async fn take_web(
         &self,
         profile: SchoolAuthProfile,
@@ -128,9 +124,7 @@ impl Inner {
         }
     }
 
-    /// Writes into a cold web view the web's site session and the identity,
-    /// unless the school found it invalid, unverified; `None` when there is
-    /// nothing to write.
+    /// `None` when there is nothing to write.
     pub(super) async fn seed_cold(
         self: &Arc<Self>,
         profile: SchoolAuthProfile,

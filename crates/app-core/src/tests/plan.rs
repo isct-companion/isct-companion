@@ -1362,61 +1362,8 @@ async fn wait_idle_waits_for_a_commit_in_progress() {
 }
 
 #[test]
-fn snapshot_wire_names_match_the_shell_contract() {
-    let snapshot = SyncSnapshot {
-        generation: 2,
-        resetting: false,
-        attention: SyncAttention {
-            primary: Some(SyncWork::Active { run: "r".into() }),
-            problem: Some(SyncAttentionProblem::Account {
-                profile: crate::school_auth::SchoolAuthProfile::TokyoTech,
-                presentation: None,
-            }),
-            busy: true,
-        },
-        runs: vec![RunView {
-            run: "r".into(),
-            dataset: "lms.course".into(),
-            label: Label {
-                key: "sync.run.lms-course".into(),
-                args: serde_json::json!({"term": "current"}),
-            },
-            priority: Priority::Interactive,
-            done: 1,
-            total: Some(3),
-            current: None,
-            scope: Some("12345".into()),
-            retry: Some(RetryPlan {
-                scopes: vec![Scope::Course {
-                    lms_course_id: 12345,
-                }],
-            }),
-            held: Some(Held::HostPaused {
-                host: "lms.s.isct.ac.jp".into(),
-                until: now(),
-            }),
-            failure: Some(SyncFailure {
-                kind: "timeout".into(),
-                reason: Label {
-                    key: "syncStatus.failure.timedOut".into(),
-                    args: serde_json::json!({}),
-                },
-                keys_failed: 1,
-                retry_at: None,
-                explanation: None,
-                detail: None,
-            }),
-        }],
-        sources: Vec::new(),
-        references: Vec::new(),
-    };
-    let wire = serde_json::to_value(&snapshot).unwrap();
-    assert_eq!(wire["attention"]["primary"]["kind"], "active");
-    assert_eq!(wire["attention"]["problem"]["profile"], "tokyo-tech");
-    assert_eq!(wire["runs"][0]["priority"], "interactive");
-    assert_eq!(wire["runs"][0]["held"]["kind"], "host-paused");
-    assert_eq!(wire["runs"][0]["failure"]["keysFailed"], 1);
-    // The shapes `apps/desktop/src/platform/sync.ts` sends.
+fn hints_read_the_shapes_the_desktop_sends() {
+    // `apps/desktop/src/platform/sync.ts`.
     let hint: Hint = serde_json::from_value(serde_json::json!({
         "kind": "open", "view": {"kind": "course", "lmsCourseId": 12345}
     }))
@@ -1451,9 +1398,6 @@ fn snapshot_wire_names_match_the_shell_contract() {
             scope: Scope::Timetable
         }
     );
-    let event = crate::events::CoreEvent::SyncSnapshot(snapshot);
-    assert_eq!(event.name(), "sync-snapshot");
-    assert_eq!(event.payload(), wire);
 }
 
 /// The plan's own deadline includes what is not due yet: a fresh key at the

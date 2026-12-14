@@ -247,7 +247,6 @@ const MAINTENANCE_SOURCES: Record<SchoolAuthProfile, MessageKey> = {
   "tokyo-tech": "syncStatus.source.kyomu",
 };
 
-/** A Core label that may name a time (`{{time}}`), with that time. */
 export const timedText = (
   key: string,
   time: string | null | undefined,
@@ -353,7 +352,6 @@ export function statusMenu(
     const wait = session && retryWaitText(session.presentation, locale);
     if (session?.presentation.recovery.includes("retry"))
       entries.push(
-        // While nobody may sign in, Retry shows when it works.
         wait
           ? { kind: "label", text: `${wait} · ${name}` }
           : {

@@ -90,7 +90,6 @@ const SESSION_BADGE: Record<SchoolSessionState, string> = {
   unavailable: "orange",
 };
 
-/** The account's portal, which "Show page" opens. */
 const portal: Record<SchoolAuthProfile, SchoolSite> = {
   science: "science-portal",
   "tokyo-tech": "tokyo-portal",

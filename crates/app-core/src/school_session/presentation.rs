@@ -184,7 +184,6 @@ impl SignInPresentation {
     }
 }
 
-/// What an account's status says during a hold nobody goes through.
 fn firm_key(kind: SchoolSignInProblemKind) -> &'static str {
     match kind {
         SchoolSignInProblemKind::RateLimited => "schoolSession.state.rateLimited",

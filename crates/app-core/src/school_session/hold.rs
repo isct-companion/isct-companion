@@ -16,19 +16,16 @@ use super::{SchoolSignInProblem, SchoolSignInProblemKind as Kind};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-/// The hold after a 429 that named no `Retry-After`.
 pub(crate) const RATE_LIMIT_DEFAULT: Duration = Duration::minutes(5);
 /// The longest a `Retry-After` is followed: a value past it (a wrong clock,
 /// a broken header) is taken as this.
 pub(crate) const RATE_LIMIT_MAX: Duration = Duration::hours(24);
-/// Sign-ins that submitted credentials and failed, counted over this window.
+/// `FAILURE_LIMIT` sign-ins that submitted credentials and failed within this
+/// window stop the account's sign-ins for `FAILURE_HOLD`.
 pub(crate) const FAILURE_WINDOW: Duration = Duration::minutes(10);
-/// That many in the window stop the account's sign-ins.
 pub(crate) const FAILURE_LIMIT: usize = 3;
-/// For this long.
 pub(crate) const FAILURE_HOLD: Duration = Duration::minutes(10);
 
-/// No sign-in before `until`, and why.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Hold {

@@ -769,7 +769,6 @@ export function LmsWorkspaceBody({
                     )}
                     {refresh && (
                       <Tooltip label={t("common.refreshNow")}>
-                        {/* Accent like the header's other actions. */}
                         <Button
                           variant="subtle"
                           className="lmsPullRefresh"

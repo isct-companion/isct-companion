@@ -474,11 +474,9 @@ private struct PageBars: View {
     }
 }
 
-/// What Core puts over a site's view (slotledger hhdakh): while it signs the
-/// view in or after that sign-in stopped, a panel in the page's place with
-/// "Sign in manually", which hands the page to the person; on a sign-in page
-/// the saved account could sign in, the account's card at the bottom edge,
-/// which rides above the keyboard as the system's password suggestion does.
+/// What Core puts over a site's view (slotledger hhdakh): the sign-in panel in
+/// the page's place, or the saved account's card at the bottom edge, above the
+/// keyboard.
 private struct SignInCover: View {
     let site: SchoolSite
     @Environment(WebRouter.self) private var web

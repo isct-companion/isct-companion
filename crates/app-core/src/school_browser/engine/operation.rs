@@ -185,12 +185,10 @@ impl Visit {
         self.spent = true;
     }
 
-    /// The person holds the automatic recovery back (`hold`).
     pub(super) fn held(&self) -> bool {
         self.hold
     }
 
-    /// The automatic recovery was used (`spend`).
     pub(super) fn spent(&self) -> bool {
         self.spent
     }
@@ -337,7 +335,6 @@ fn problem(stop: WebStop) -> Option<SchoolWebProblem> {
 }
 
 impl ViewState {
-    /// Whether an operation signs the view in, out of the person's sight.
     pub(super) fn signing_in(&self) -> bool {
         self.op.as_ref().is_some_and(|op| op.covering)
     }
@@ -653,8 +650,6 @@ impl Inner {
         Ok(None)
     }
 
-    /// The cold view's write: the saved web session, and the identity's
-    /// generation when it carried one.
     #[cfg(feature = "web-cookie-records")]
     async fn write_cold(self: &Arc<Self>, plan: &Plan) -> Result<Option<u64>, WebStop> {
         if self.held(plan) {

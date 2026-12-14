@@ -32,8 +32,6 @@ pub(crate) struct SignInText {
 
 #[cfg(target_os = "macos")]
 impl SignInText {
-    /// The sheet's title for `host`: the school site's name Core gives, or
-    /// the host when it is no school site's.
     pub(crate) fn title_for(&self, host: &str) -> String {
         let site = app_core::lifecycle::school_site_name_key(&format!("https://{host}/"))
             .and_then(|key| self.sites.iter().find(|(name, _)| *name == key))

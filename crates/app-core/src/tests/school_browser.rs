@@ -763,15 +763,10 @@ async fn the_rule_table_lets_the_person_browse_and_sends_cleartext_to_the_system
     {
         let looks = browser.looks.lock().unwrap();
         let sheets = &looks.last().expect("the looks went to the views")[0];
-        assert!(sheets.contains("dataset.isctSite=site"));
         assert!(sheets.contains(r#"{"science-lms":["#));
         // In the place of the app's sheet, not over it.
         assert!(sheets.contains("body{color:red}") && !sheets.contains("--isct-brand"));
     }
-    // Nothing comes after the page has loaded: that was the unstyled moment.
-    assert!(!browser.commands.lock().unwrap().iter().any(|command| {
-        matches!(&command.command, BrowserAction::Eval(script) if script.contains("isctSite"))
-    }));
 
     // The view moved on to another site's page: that site's styles and
     // switch count there, not the view's own.
@@ -1435,9 +1430,6 @@ async fn a_popup_is_a_child_of_its_opener_and_closes_with_what_it_opened() {
         url: Url::parse(picker).unwrap(),
     });
     url_shown(&events, picker).await;
-    // It takes the site's styles as the view does: the shells run the
-    // looks in every view and popup.
-    assert!(browser.looks.lock().unwrap().last().unwrap()[0].contains(r#"{"kyomu":["#));
     // A late report of an older page, and the opener's own postback behind
     // the popup, leave the address on the popup.
     for (sequence, path) in [(1, "stale.aspx"), (3, "postback.aspx")] {

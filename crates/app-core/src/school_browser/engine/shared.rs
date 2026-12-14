@@ -33,13 +33,9 @@ pub(super) struct Seat {
     /// The person brought its sign-in page about, or chose "Cancel, I'll
     /// sign in myself" (`Visit::hold`).
     pub(super) hold: bool,
-    /// Its one automatic recovery was used.
     pub(super) spent: bool,
-    /// Its sign-in page offers the saved account's sign-in button.
     pub(super) offer: bool,
-    /// The person sees it.
     pub(super) shown: bool,
-    /// A web operation runs for it.
     pub(super) busy: bool,
     /// It went through the identity provider since its last site page.
     #[cfg(feature = "web-cookie-records")]
@@ -63,7 +59,6 @@ impl Seat {
         is_identity_login(&self.url) && !self.busy && !self.by_hand()
     }
 
-    /// On a signed-in school page: the site cookies it gets are a session.
     #[cfg(feature = "web-cookie-records")]
     pub(super) fn signed_in(&self) -> bool {
         !self.hopped && signed_in_page(self.browser.site, &self.url)
@@ -80,14 +75,12 @@ pub(super) fn to_reopen(seats: &[Seat], except: Option<BrowserId>) -> Vec<Browse
         .collect()
 }
 
-/// Whether the person signs in by hand in a seat other than `except`.
 pub(super) fn by_hand(seats: &[Seat], except: Option<BrowserId>) -> bool {
     seats
         .iter()
         .any(|seat| Some(seat.browser) != except && seat.by_hand())
 }
 
-/// The pages of `seats` on a signed-in school page.
 #[cfg(feature = "web-cookie-records")]
 pub(super) fn signed_in_pages(seats: &[Seat]) -> Vec<Url> {
     seats
@@ -98,7 +91,6 @@ pub(super) fn signed_in_pages(seats: &[Seat]) -> Vec<Url> {
 }
 
 impl State {
-    /// Every view and popup of `profile`'s account that shows a page.
     pub(super) fn seats(&self, profile: SchoolAuthProfile) -> Vec<Seat> {
         let mut seats = Vec::new();
         for (site, view) in &self.views {
@@ -145,8 +137,6 @@ impl State {
 }
 
 impl Inner {
-    /// Whether Core may not write `profile`'s identity into the web now: the
-    /// person signs in by hand in one of its views other than `except`.
     pub(super) fn signing_in_by_hand(
         &self,
         profile: SchoolAuthProfile,
@@ -210,10 +200,7 @@ impl Inner {
         });
     }
 
-    /// The shared identity of `profile` changed: reopens its other views left
-    /// on the provider's sign-in page, one at a time, each with a GET to its
-    /// own target, waiting for one's page (at most `REOPEN_WAIT`) before the
-    /// next. One reopen pass runs at a time; a later one looks again.
+    /// One pass runs at a time; a later one looks again.
     pub(super) fn reopen_stuck(
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
@@ -299,7 +286,6 @@ impl Inner {
         });
     }
 
-    /// A view's page arrived or failed: a reopen waiting for it looks.
     pub(super) fn page_moved(&self) {
         self.page_moves.send_modify(|moves| *moves += 1);
     }

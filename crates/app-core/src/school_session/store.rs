@@ -113,8 +113,6 @@ impl Inner {
         self.publish();
     }
 
-    /// The account's session as it stands; `None` when there is nothing to
-    /// keep.
     fn session(&self, profile: SchoolAuthProfile) -> Option<Saved> {
         let account = self.account(profile);
         let (hold, failures) = account.identity.limits();

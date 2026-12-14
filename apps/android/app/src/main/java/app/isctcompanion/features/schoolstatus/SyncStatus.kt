@@ -410,7 +410,6 @@ private fun Small(text: String, color: androidx.compose.ui.graphics.Color = Them
 fun SyncProblemBanner(problem: SyncProblem) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    // Tapped open: the full explanation of the reason, with its button.
     var expanded by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier

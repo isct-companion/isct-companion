@@ -68,11 +68,8 @@ export function ErrorBanner({
 }
 
 /**
- * What takes a blocked view's place (slotledger hhdakh): a tinted badge (a
- * spinner while `busy`), one title, the time it carries on by itself, and at
- * most a primary and a secondary action, centred over where the view was.
- * The tone says who acts: accent the app, warn nobody until `time`, danger
- * the person.
+ * Takes a blocked view's place (slotledger hhdakh). The tone says who acts:
+ * accent the app, warn nobody until `time`, danger the person.
  */
 export function CoverPanel({
   tone,

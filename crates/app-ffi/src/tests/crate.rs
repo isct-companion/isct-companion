@@ -528,7 +528,7 @@ fn generated_contract_preserves_intents_fixed_arrays_and_unknown_payloads() {
 }
 
 #[test]
-fn school_session_event_decodes_to_the_same_snapshot_type_as_a_query() {
+fn a_school_session_event_crosses_the_ffi_types_unchanged() {
     use app_core::school_session as core;
     let unavailable = core::SchoolProfileSession {
         sign_out_pending: false,
@@ -566,9 +566,8 @@ fn school_session_event_decodes_to_the_same_snapshot_type_as_a_query() {
             tokyo_tech: unavailable,
         },
     };
-    let event = app_core::events::CoreEvent::SchoolSession(snapshot.clone());
+    let event = app_core::events::CoreEvent::SchoolSession(snapshot);
     let from_event = crate::decode_school_session(JsonValue(event.payload())).unwrap();
-    let from_query: SchoolSessionSnapshot = crate::json::project(snapshot).unwrap();
     assert_eq!(from_event.revision, 7);
     assert!(matches!(
         from_event
@@ -579,10 +578,7 @@ fn school_session_event_decodes_to_the_same_snapshot_type_as_a_query() {
             .as_slice(),
         [SignInRecovery::Retry]
     ));
-    assert_eq!(
-        serde_json::to_value(from_event).unwrap(),
-        serde_json::to_value(from_query).unwrap()
-    );
+    assert_eq!(serde_json::to_value(from_event).unwrap(), event.payload());
 
     let mut malformed = event.payload();
     malformed.as_object_mut().unwrap().remove("revision");

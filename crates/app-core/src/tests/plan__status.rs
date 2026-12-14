@@ -320,10 +320,13 @@ fn the_snapshot_decides_each_dataset_and_source() {
     let failed = DataState::Failed {
         failure: SyncFailure {
             kind: "timeout".into(),
-            reason: crate::plan::snapshot::failure_reason("timeout"),
+            reason: Label {
+                key: "syncStatus.failure.timedOut".into(),
+                args: serde_json::json!({}),
+            },
             keys_failed: 1,
             retry_at: Some(retry_at),
-            explanation: crate::plan::snapshot::failure_explanation("timeout"),
+            explanation: Some("schoolSession.problem.unanswered".into()),
             detail: None,
         },
     };

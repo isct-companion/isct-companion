@@ -345,7 +345,6 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
 
         val front: Tab get() = popups.lastOrNull() ?: this
 
-        /** The looks this tab runs (`addLook`). */
         var look: List<ScriptHandler> = emptyList()
 
         var sequence: ULong = 0u

@@ -596,7 +596,6 @@ impl SchoolBrowserEngine {
                 showing,
             )
         });
-        // The pages from now on take the looks from their first paint.
         self.0.send_look()?;
         // The page's styles switch follows at once.
         self.0.publish_page(site);
@@ -1039,8 +1038,6 @@ impl Inner {
         self.page_available(event);
     }
 
-    /// Sends the sites' looks for the pages from now on, when they changed
-    /// (`presets::document_scripts`).
     fn send_look(&self) -> Result<(), BrowserError> {
         let mut sent = self.look.guard();
         let scripts = self

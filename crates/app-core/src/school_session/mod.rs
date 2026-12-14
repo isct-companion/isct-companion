@@ -592,7 +592,6 @@ impl SchoolSessions {
         inner.publish();
     }
 
-    /// The hold nobody goes through on `profile`'s sign-ins, while it runs.
     pub(crate) fn held_firm(&self, profile: SchoolAuthProfile) -> Option<Hold> {
         self.0.account(profile).identity.held_firm()
     }
@@ -711,7 +710,6 @@ impl SchoolSessions {
     /// reset running or begun meanwhile stops it.
     pub async fn retry(&self, profile: SchoolAuthProfile) -> SchoolSessionSnapshot {
         self.retry_once(profile).await;
-        // As after a Connect: its turn is over however it ended.
         self.0.changed();
         self.snapshot()
     }
@@ -975,7 +973,6 @@ impl SchoolSessions {
             .min()
     }
 
-    /// A hold that has run out goes, and shells see it.
     pub(crate) fn lift_holds(&self) {
         let mut changed = false;
         for account in &self.0.accounts {
@@ -1146,9 +1143,6 @@ impl SchoolSessions {
         self.0.seed(profile, identity, cancel)
     }
 
-    /// Writes into a cold web view of `profile` the web's site session and
-    /// the identity the school has not found invalid, before its first page
-    /// and without a verification. `None`: nothing to write.
     #[cfg(feature = "web-cookie-records")]
     pub(crate) async fn seed_cold(
         &self,
@@ -1158,15 +1152,11 @@ impl SchoolSessions {
         self.0.seed_cold(profile, cancel).await
     }
 
-    /// The cold write's view landed on the identity provider's sign-in page
-    /// with identity `generation`.
     #[cfg(feature = "web-cookie-records")]
     pub(crate) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
         self.0.cold_refused(profile, generation).await;
     }
 
-    /// Reads the web's school cookies back into the records of each account
-    /// asked (`exchange::Harvest`).
     #[cfg(feature = "web-cookie-records")]
     pub(crate) async fn harvest(&self, asked: Vec<(SchoolAuthProfile, Harvest)>) {
         self.0.harvest(asked).await;

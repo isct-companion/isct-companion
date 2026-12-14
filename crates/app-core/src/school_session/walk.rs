@@ -72,7 +72,6 @@ pub(super) struct Walk<'a> {
     agent: Option<&'static str>,
 }
 
-/// A 429 with the `Retry-After` it named.
 fn rate_limited(response: &Response) -> WalkError {
     WalkError::RateLimited(
         response

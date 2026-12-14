@@ -444,7 +444,6 @@ struct SyncProblemBanner: View {
     let problem: SyncProblem
     @Environment(AppModel.self) private var model
     @Environment(\.push) private var push
-    /// Tapped open: the full explanation of the reason, with its button.
     @State private var expanded = false
 
     var body: some View {

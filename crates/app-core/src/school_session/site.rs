@@ -816,10 +816,7 @@ pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError>
 }
 
 /// The Tokyo Tech identity's check (`d/jbch5b`): GetAccess's resource list
-/// opened with it. Its portal menu means the identity holds; `portal.pl` or
-/// a GetAccess sign-in step means it is gone; anything else is no verdict.
-/// 教務Web plays no part, so its outages leave the account alone. `Some` is
-/// a maintenance notice.
+/// opened with it. `Some` is a maintenance notice.
 pub(super) async fn getaccess_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
     let list =
         Url::parse(login::GETACCESS_START).map_err(|_| WalkError::Off("bad GetAccess address"))?;

@@ -136,7 +136,6 @@ fn page_site_js() -> String {
     )
 }
 
-/// JSON text of a value a script is written with.
 fn json<T: serde::Serialize + ?Sized>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".into())
 }

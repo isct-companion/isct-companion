@@ -119,7 +119,6 @@ pub(crate) fn merge_site(old: &[WebCookie], fresh: &[WebCookie], pages: &[Url]) 
     merged
 }
 
-/// An account's cookies from the web, split by what they are.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct Split {
     /// What the identity provider's pages would get: the identity.
@@ -128,8 +127,6 @@ pub(crate) struct Split {
     pub(crate) site: Vec<WebCookie>,
 }
 
-/// The identity provider's pages of `profile`, where an identity cookie is
-/// sent.
 fn identity_pages(profile: SchoolAuthProfile) -> &'static [&'static str] {
     match profile {
         SchoolAuthProfile::Science => &["https://isct.ex-tic.com/auth/session"],
@@ -147,8 +144,6 @@ fn domains(profile: SchoolAuthProfile) -> &'static [&'static str] {
     }
 }
 
-/// `profile`'s cookies out of `cookies`, split into its identity and the
-/// web's site sessions.
 pub(crate) fn split(profile: SchoolAuthProfile, cookies: &[WebCookie]) -> Split {
     let pages: Vec<Url> = identity_pages(profile)
         .iter()

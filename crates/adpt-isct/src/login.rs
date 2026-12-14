@@ -171,18 +171,13 @@ pub fn tokyo(html: &str, base: &str) -> TokyoPage {
 /// whatever 教務Web answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResourceList {
-    /// The portal menu: the identity is valid.
     SignedIn,
     /// Sent back to `portal.pl`, the portal's own rejection page or a
     /// GetAccess sign-in step: the identity is gone.
     SignedOut,
-    /// Neither: no verdict.
     Unknown,
 }
 
-/// The verdict of the page GetAccess answered the resource list with: a
-/// sign-in route or form is `SignedOut`, the resource list showing its
-/// portal menu is `SignedIn`, anything else `Unknown`.
 pub fn resource_list(html: &str, url: &str) -> ResourceList {
     let Ok(address) = url::Url::parse(url) else {
         return ResourceList::Unknown;

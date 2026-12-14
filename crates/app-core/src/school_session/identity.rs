@@ -223,14 +223,12 @@ impl State {
             .is_some_and(|running| running.id == flight)
     }
 
-    /// The hold, while it runs.
     fn held(&self) -> Option<&Hold> {
         self.hold
             .as_ref()
             .filter(|hold| hold.active(crate::clock::now()))
     }
 
-    /// The hold nobody goes through, while it runs.
     fn held_firm(&self) -> Option<&Hold> {
         self.held().filter(|hold| hold.firm())
     }
@@ -386,17 +384,14 @@ impl Identity {
         std::mem::replace(&mut state.by_hand, by_hand) != by_hand
     }
 
-    /// The hold nobody goes through, which the account's web views say.
     pub(super) fn held_firm(&self) -> Option<Hold> {
         guard(&self.state).held_firm().cloned()
     }
 
-    /// When the running hold ends.
     pub(super) fn held_until(&self) -> Option<DateTime<Utc>> {
         guard(&self.state).held().map(|hold| hold.until)
     }
 
-    /// The running hold and the recent failures, as `store` keeps them.
     pub(super) fn limits(&self) -> (Option<Hold>, Failures) {
         let state = guard(&self.state);
         (state.held().cloned(), state.failures.clone())
@@ -557,7 +552,6 @@ impl Identity {
         guard(&self.state).hold.as_ref().map(|hold| hold.until)
     }
 
-    /// Drops a hold that ran out. `true` when it did.
     pub(super) fn lift_hold(&self) -> bool {
         let mut state = guard(&self.state);
         let over = state.hold.is_some() && state.held().is_none();

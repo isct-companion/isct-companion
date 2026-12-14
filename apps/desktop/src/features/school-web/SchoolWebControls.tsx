@@ -31,7 +31,6 @@ const noticeText: Record<SchoolWebNotice["kind"], MessageKey> = {
   reopened: "web.reopenedThisPageWithoutSending",
 };
 
-/** The panel over a view whose sign-in stopped: who acts, and its title. */
 const problemPanel: Record<
   SchoolWebProblem,
   { tone: "warn" | "danger"; icon: LucideIcon; title: MessageKey }
@@ -46,7 +45,6 @@ const problemPanel: Record<
   },
 };
 
-/** The account a site signs in with, as the account card names it. */
 const accountName: Record<SchoolAuthProfile, MessageKey> = {
   science: "settings.registry.scienceTokyoAccount",
   "tokyo-tech": "settings.registry.tokyoTechAccount",
@@ -176,11 +174,9 @@ export function SchoolWebNotices({
 }
 
 /**
- * What takes the place of a view Core keeps out of sight (slotledger
- * hhdakh): Core signing it in, or why its sign-in stopped, with "Sign in
- * manually", which hands the page to the person (`cancelSchoolWebSignIn`).
- * It sits in the element the native view covers, so it shows only while Core
- * has the view covered.
+ * Core signing the view in, or why that stopped (slotledger hhdakh). It sits in
+ * the element the native view covers, so it shows only while Core has the view
+ * covered.
  */
 export function SchoolWebPanel({
   site,
@@ -250,11 +246,9 @@ export function SchoolWebPanel({
 }
 
 /**
- * The saved account's card at the end of a surface's toolbar, as a password
- * manager offers a login (slotledger hhdakh): on a sign-in page Core could
- * sign in and is not signing in now, one tap signs it in (Reload). Closed,
- * it stays a small button until the page changes. The native view leaves no
- * room for it over the page.
+ * The saved account's card at the end of a surface's toolbar (slotledger
+ * hhdakh): the native view leaves no room for it over the page. Closed, it
+ * stays a small button until the page changes.
  */
 export function SchoolWebAccountCard({
   site,

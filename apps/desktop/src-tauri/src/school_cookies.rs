@@ -264,9 +264,7 @@ mod native {
         }
     }
 
-    /// Every school cookie of the store, session cookies included, with
-    /// what WebKit keeps of it (the domain's leading dot included); answers
-    /// once WebKit has called back. Runs on the main thread.
+    /// Answers once WebKit has called back. Runs on the main thread.
     pub(super) fn read(done: Sender<Result<Vec<WebCookieRead>, String>>) {
         let Some(mtm) = MainThreadMarker::new() else {
             let _ = done.send(Err("the school store is reached on the main thread".into()));
@@ -401,10 +399,7 @@ mod native {
         }
     }
 
-    /// Every school cookie of the school profile, session cookies included,
-    /// with what WebView2 keeps of it (a domain cookie's leading dot
-    /// included); answers once WebView2 has called back. Runs on the view's
-    /// thread.
+    /// Answers once WebView2 has called back. Runs on the view's thread.
     pub(super) fn read(
         platform: tauri::webview::PlatformWebview,
         done: Sender<Result<Vec<WebCookieRead>, String>>,
