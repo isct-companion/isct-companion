@@ -118,10 +118,6 @@ pub struct SchoolWebPage {
     /// The school account the site signs in with, where "Open Settings"
     /// leads; `None` for a public site.
     pub account: Option<crate::school_auth::SchoolAuthProfile>,
-    /// The page in front is outside the school sites and their sign-in
-    /// (`outside_school`): the view has none of the person's other accounts,
-    /// so a shell offers Open in browser plainly.
-    pub outside: bool,
     pub otp: Option<SchoolOtpEnrollment>,
     /// The site's styles (experimental), the app's own look and the person's
     /// CSS and script: whether this device applies them, or `None` when

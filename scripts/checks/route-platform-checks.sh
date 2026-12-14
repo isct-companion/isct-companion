@@ -50,6 +50,8 @@ else
     case "$path" in
       docs/verification/*) select_jobs frontend ;;
       docs/*.md|README.md|README.ja.md|CONTRIBUTING.md|AGENTS.md|CLAUDE.md|STATUS.md|.mcp.json|.project/events.jsonl|.project/compiled.json|.project/layout.json) ;;
+      apps/desktop/src/generated/persistence.ts)
+        select_jobs frontend rust core-contracts ;;
       apps/desktop/src/*|apps/desktop/tests/*|apps/desktop/public/*|apps/desktop/index.html)
         select_jobs frontend ;;
       apps/desktop/*|scripts/desktop/*|.github/workflows/desktop-release.yml)

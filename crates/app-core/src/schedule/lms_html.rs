@@ -1,9 +1,9 @@
-//! Teacher HTML from LMS as a bounded, inert subset every shell can render:
-//! the rules of the desktop's `safeContent` (`features/lms/content.ts`), so
-//! desktop and mobile show the same text. No scripts, forms or styles; links
-//! only over https; images become links to themselves. Also what Core reads
-//! from that HTML for a lesson: its one-line summary, whether a label is only
-//! pictures, and where the course is in a lesson schedule table.
+//! Teacher HTML from LMS as a bounded, inert subset every shell can render.
+//! This is the only place it is made safe: the shells show what Core gives
+//! and lay it out their own way. No scripts, forms or styles; links only over
+//! https, those to LMS files marked `lmsFile`. Also what Core reads from that
+//! HTML for a lesson: its one-line summary and where the course is in a lesson
+//! schedule table.
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -17,7 +17,7 @@ use regex::Regex;
 use scraper::{ElementRef, Html, Node, Selector};
 use unicode_normalization::UnicodeNormalization;
 
-/// Longest source read, as on desktop.
+/// Longest source read.
 const MAX_SOURCE: usize = 100_000;
 
 /// Elements kept as they are; any other element gives way to its children.
@@ -172,10 +172,7 @@ fn language_filter(page: &Html, dropped: &HashSet<NodeId>, preferred: &str) -> H
             Some(_) => {
                 let visible = match node.value() {
                     Node::Text(text) => !text.trim().is_empty(),
-                    Node::Element(tag) if matches!(tag.name(), "img" | "a") => {
-                        safe_url(tag.attr(if tag.name() == "img" { "src" } else { "href" }))
-                            .is_some()
-                    }
+                    Node::Element(tag) if tag.name() == "a" => safe_url(tag.attr("href")).is_some(),
                     _ => false,
                 };
                 if visible {
@@ -364,24 +361,7 @@ pub(crate) fn lesson_summary(html: &str) -> String {
     }
 }
 
-/// Whether a label shows only LMS pictures, which shells lay out side by
-/// side instead of one block each.
-pub(crate) fn image_only(html: &str) -> bool {
-    let page = Html::parse_fragment(head(html, MAX_SOURCE));
-    let Ok(images) = Selector::parse("img") else {
-        return false;
-    };
-    page.select(&images).any(|image| {
-        image
-            .attr("src")
-            .is_some_and(|src| src.contains("/pluginfile.php/"))
-    }) && page
-        .root_element()
-        .text()
-        .all(|text| text.trim().is_empty())
-}
-
-/// An absolute https URL, as desktop's `safeUrl` accepts.
+/// An absolute https URL.
 fn safe_url(raw: Option<&str>) -> Option<url::Url> {
     url::Url::parse(raw?)
         .ok()
@@ -398,6 +378,18 @@ fn collapse_control(url: &url::Url, raw: &str) -> bool {
                 .is_some_and(|hash| hash.starts_with("coursecontentcollapse")))
 }
 
+/// A link's address, and `lmsFile` when it is a file LMS serves: the shells
+/// show such a link as that file (a card, a ZIP's files) and any other as a
+/// link, whatever its name ends in.
+fn link_to(url: &url::Url, out: &mut String) {
+    out.push_str(" href=\"");
+    escape(url.as_str(), true, out);
+    out.push('"');
+    if adpt_isct::lms::is_plugin_file_url(url) {
+        out.push_str(" class=\"lmsFile\"");
+    }
+}
+
 fn write(
     node: NodeRef<'_, Node>,
     skip: &HashSet<NodeId>,
@@ -411,25 +403,16 @@ fn write(
         Node::Text(text) => escape(text, false, out),
         Node::Element(element) => {
             let name = element.name();
-            if name == "img" {
-                if let Some(url) = safe_url(element.attr("src"))
-                    .filter(|url| !url.path().contains("/theme/image.php/"))
-                {
-                    out.push_str("<a href=\"");
-                    escape(url.as_str(), true, out);
-                    out.push_str("\">");
-                    escape(
-                        element
-                            .attr("alt")
-                            .filter(|alt| !alt.is_empty())
-                            .unwrap_or("画像"),
-                        false,
-                        out,
-                    );
-                    out.push_str("</a>");
-                }
-                return;
-            }
+            // LMS text carries no pictures, only the theme's icons and links to
+            // files, so no shell draws one.
+            debug_assert!(
+                name != "img"
+                    || element
+                        .attr("src")
+                        .is_some_and(|src| src.contains("/theme/image.php/")),
+                "an LMS text holds a picture: {:?}",
+                element.attr("src")
+            );
             if !KEPT.contains(&name) {
                 for child in node.children() {
                     write(child, skip, marks, out);
@@ -445,9 +428,7 @@ fn write(
                         out.truncate(out.len() - 2);
                         return;
                     }
-                    out.push_str(" href=\"");
-                    escape(url.as_str(), true, out);
-                    out.push('"');
+                    link_to(&url, out);
                 }
             }
             if let Some(lang) = lang(element) {

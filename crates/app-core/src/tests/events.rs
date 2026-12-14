@@ -77,7 +77,6 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 manual: false,
                 account: None,
                 otp: None,
-                outside: false,
                 styles: Some(true),
             }),
             "school-web-page",

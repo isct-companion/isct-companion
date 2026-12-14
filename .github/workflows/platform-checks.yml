@@ -313,7 +313,7 @@ jobs:
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Test Core and FFI contracts
         if: needs.route.outputs.core-contracts == 'true'
-        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map --locked ${{ inputs.warm && '--no-run' || '' }}
+        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
 
   ios-syntax:
     name: Swift syntax

@@ -259,7 +259,6 @@ impl State {
             sign_in: false,
             manual: false,
             account: site_profile(site),
-            outside: false,
             otp: (site == SchoolSite::SciencePortal)
                 .then(|| self.otp.as_ref().map(|otp| otp.view.clone()))
                 .flatten(),
@@ -334,7 +333,6 @@ impl State {
                 page.manual = view.op.is_none() && view.visit.held() && on_sign_in(&page.url);
             }
         }
-        page.outside = page.url.as_deref().is_some_and(super::outside_school);
         if page
             .otp
             .as_ref()

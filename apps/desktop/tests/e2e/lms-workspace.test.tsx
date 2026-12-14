@@ -466,7 +466,6 @@ describe("the LMS view in the reader", () => {
       signIn: false,
       manual: false,
       account: null,
-      outside: false,
       otp: null,
       styles: null,
     };
@@ -792,12 +791,48 @@ describe("course links", () => {
     const opened: string[] = [];
     const { host } = await view(
       <RichContent
-        html={'<a href="data:text/plain,x">plain</a><a href="https://example.org/">web</a>'}
-        files={{ courseId: COURSE_ID }}
+        html={
+          '<a href="data:text/plain,x">plain</a><a href="https://example.org/">web</a>'
+        }
         openLink={(url) => opened.push(url)}
       />,
     );
     for (const link of host.querySelectorAll("a")) await click(link);
     expect(opened).toEqual(["https://example.org/"]);
+  });
+
+  // The links are as Core writes them: `lmsFile` marks a file LMS serves
+  // (`lms_html`, checked there).
+  it("keeps every word beside a file, and leaves an outside ZIP a link", async () => {
+    await installComponentHost({ workspace: workspaceFixture() });
+    const { RichContent } = await import("@app/features/lms/RichContent");
+    const lms = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1";
+    const opened: string[] = [];
+    const asked: [string, boolean][] = [];
+    const { host } = await view(
+      <RichContent
+        html={
+          `<ul><li><a href="${lms}/week.zip" class="lmsFile">Week 1</a> Submit by Friday</li>` +
+          `<li><a href="${lms}/notes.pdf" class="lmsFile">Notes</a> <strong>Read first</strong></li></ul>` +
+          '<a href="https://example.org/week.zip">Outside</a>'
+        }
+        openLink={(url) => opened.push(url)}
+        folders={{
+          of: (url, lmsFile) => {
+            asked.push([url, lmsFile]);
+            return lmsFile && url.endsWith(".zip") ? url : undefined;
+          },
+          render: (_url, title) => <b>{title}</b>,
+        }}
+      />,
+    );
+    for (const words of ["Week 1", "Submit by Friday", "Notes", "Read first"])
+      expect(host.textContent).toContain(words);
+    expect(asked).toContainEqual(["https://example.org/week.zip", false]);
+    for (const link of host.querySelectorAll("a")) await click(link);
+    expect(opened).toEqual([
+      `${lms}/notes.pdf`,
+      "https://example.org/week.zip",
+    ]);
   });
 });
