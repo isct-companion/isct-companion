@@ -361,11 +361,20 @@ export type CredentialBackupState = "off" | "locked" | "on";
 
 export type SchoolSessionState = "not-configured" | "normal" | "signing-in" | "refused" | "needs-web" | "unavailable";
 
-export type SchoolSignInProblemKind = "invalid-credentials" | "invalid-otp" | "otp-needed" | "invalid-matrix" | "email-otp" | "password-change" | "unknown-page" | "network" | "unanswered" | "anomaly" | "credential-store";
+export type SchoolSignInProblemKind = "invalid-credentials" | "invalid-otp" | "otp-needed" | "invalid-matrix" | "email-otp" | "password-change" | "unknown-page" | "network" | "unanswered" | "anomaly" | "credential-store" | "rate-limited" | "too-many-attempts";
 
 export type SignInRecovery = "retry" | "open-school-page" | "set-up-otp-on-portal" | "finish-sign-out";
 
-export type SignInPresentation = { stateKey: string, reasonKey: string | null, recovery: Array<SignInRecovery>, };
+export type SignInPresentation = { stateKey: string, reasonKey: string | null, recovery: Array<SignInRecovery>, 
+/**
+ * The time the keys name (`{{time}}`): the account signs in no earlier.
+ */
+time: string | null, 
+/**
+ * `Retry` is in `recovery` but does nothing until `time`: shown greyed
+ * out (a hold nobody goes through).
+ */
+retryWaits: boolean, };
 
 export type SchoolSignInProblem = { kind: SchoolSignInProblemKind, 
 /**
@@ -379,7 +388,7 @@ export type SchoolMaintenance = { notice: string | null, until: string, };
 
 export type SchoolProfileSession = { signOutPending: boolean, state: SchoolSessionState, presentation: SignInPresentation, problem: SchoolSignInProblem | null, refusalUnsaved: boolean, 
 /**
- * When Core tries again on its own (`unavailable` only).
+ * The account signs in no earlier than this (`unavailable`).
  */
 retryAt: string | null, 
 /**
@@ -416,6 +425,11 @@ export type SyncFailure = {
  * `sync_runs.error_kind` code (`timeout`, `http-503`, …).
  */
 kind: string, reason: SyncLabel, keysFailed: number, retryAt: string | null, 
+/**
+ * What the failure's banner opens, a catalog key, beside its own retry
+ * (`RetryPlan`); `None` for a reason with nothing to add.
+ */
+explanation: string | null, 
 /**
  * Which pages of a run failed and why, one `page: reason` line each.
  * Diagnostic text a person can quote in a report, not translated; only

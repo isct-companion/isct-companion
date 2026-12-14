@@ -8,7 +8,6 @@ import {
   signInText,
 } from "../../lib/sync-text";
 import { useEffect, useRef, useState } from "react";
-import { useLabelClock } from "../../lib/time-label";
 import {
   Badge,
   Button,
@@ -456,8 +455,6 @@ function Account({
   const [scanning, setScanning] = useState(false);
   // Core's session read model; nothing while the first snapshot is out.
   const session = useSchoolSession(desktopBridge, profile);
-  // Times in the account's labels count down.
-  useLabelClock(session?.presentation.time);
   const retryWait = session
     ? retryWaitText(session.presentation, i18n.language)
     : undefined;

@@ -16,10 +16,9 @@
 //! A top-level `run` has one recovery: the operation gets this attempt's
 //! handle, never the site session, so it cannot start a nested run with a
 //! recovery of its own; a second loss of the session ends the call. Across
-//! calls the identity's pause bounds sign-ins.
+//! calls the identity's hold bounds sign-ins.
 
 use super::{
-    cookies::RecordState,
     guard,
     jar::{Cookies, Jar},
     login::{self, KYOMU_ENTRY, KYOMU_STUDENT, LMS_HOME},
@@ -90,9 +89,6 @@ pub(crate) struct Instance {
     id: u64,
     /// The identity generation its jar was copied from.
     identity: u64,
-    /// When its SSO proved it (Unix seconds); `None` for a jar read back
-    /// from the vault, unconfirmed until a request uses it.
-    confirmed: Option<i64>,
     jar: Mutex<Jar>,
 }
 
@@ -146,14 +142,13 @@ impl SiteSession {
         guard(&self.state).instance.is_some()
     }
 
-    fn build(&self, jar: Jar, identity: u64, confirmed: Option<i64>) -> Arc<Instance> {
+    fn build(&self, jar: Jar, identity: u64) -> Arc<Instance> {
         let mut state = guard(&self.state);
         let id = state.next;
         state.next += 1;
         Arc::new(Instance {
             id,
             identity,
-            confirmed,
             jar: Mutex::new(jar),
         })
     }
@@ -165,7 +160,7 @@ impl SiteSession {
     /// A jar read back from the vault, taken as ready until a request finds
     /// otherwise.
     pub(super) fn install_restored(&self, jar: Jar, identity: u64) {
-        let instance = self.build(jar, identity, None);
+        let instance = self.build(jar, identity);
         let mut state = guard(&self.state);
         if state.instance.is_none() {
             state.instance = Some(instance);
@@ -190,15 +185,10 @@ impl SiteSession {
         state.notice = None;
     }
 
-    /// The current instance's jar as saved, with how far it is trusted.
-    pub(super) fn saved_jar(&self) -> Option<(String, RecordState)> {
-        let instance = self.current()?;
-        let jar = instance.jar.lock().ok().and_then(|jar| jar.save())?;
-        let state = match instance.confirmed {
-            Some(at) => RecordState::Confirmed { at },
-            None => RecordState::Unconfirmed,
-        };
-        Some((jar, state))
+    /// The current instance's jar, as `Jar::load` reads it back.
+    pub(super) fn saved_jar(&self) -> Option<String> {
+        self.current()
+            .and_then(|instance| instance.jar.lock().ok().and_then(|jar| jar.save()))
     }
 }
 
@@ -452,24 +442,10 @@ impl Attempt {
         let _ = attempt.0.instance.set(Arc::new(Instance {
             id: 0,
             identity: 0,
-            confirmed: None,
             jar: Mutex::new(jar),
         }));
         attempt
     }
-}
-
-/// How the account check of a web identity ended.
-pub(super) enum Account {
-    /// The page named the saved account: the identity with what the school
-    /// set on the way.
-    Saved(Snapshot),
-    /// The page named another account.
-    Other,
-    /// The identity is no longer signed in.
-    SignedOut,
-    /// No page named an account, or no verdict.
-    Unknown,
 }
 
 /// How a verification's SSO ended.
@@ -640,11 +616,7 @@ impl Inner {
                 .map_err(|ended| self.blocked(profile, ended))?;
                 continue;
             };
-            let instance = session.build(
-                snapshot.jar(),
-                generation,
-                Some(crate::clock::now().timestamp()),
-            );
+            let instance = session.build(snapshot.jar(), generation);
             let outcome = bounded(cancel, deadline, self.sso(site, &instance)).await?;
             match outcome {
                 Sso::Ready => {
@@ -703,24 +675,24 @@ impl Inner {
         }
     }
 
-    /// The end of `profile`'s pause, as a wait.
+    /// The end of what holds `profile`'s sign-ins back, as a wait.
     fn paused(&self, profile: SchoolAuthProfile) -> AccountWait {
-        let left = self
-            .account(profile)
-            .identity
-            .pause_until()
-            .map_or(RETRY_NOT_BEFORE, |until| {
-                until.saturating_duration_since(Instant::now())
-            });
-        AccountWait::paused(
-            crate::clock::now() + chrono::Duration::from_std(left).unwrap_or_default(),
-        )
+        AccountWait::Paused {
+            until: self
+                .account(profile)
+                .identity
+                .held_until()
+                .unwrap_or_else(|| {
+                    crate::clock::now()
+                        + chrono::Duration::from_std(RETRY_NOT_BEFORE).unwrap_or_default()
+                }),
+        }
     }
 
     /// One SSO of `profile`'s account from a new jar holding `snapshot`
     /// (the LMS for Science Tokyo, GetAccess's resource list for Tokyo Tech:
-    /// `d/jbch5b`), keeping the
-    /// identity cookies the school sets on the way: a verification
+    /// `d/jbch5b`), keeping the identity cookies the school sets on the way: a
+    /// verification
     /// (`identity::verify`). Nothing of it is installed as a site instance.
     pub(super) async fn check_sso(
         &self,
@@ -757,64 +729,6 @@ impl Inner {
             // The network, an unknown page: no verdict.
             Err(SsoError::Walk(_)) => Walked::Failed,
         }
-    }
-
-    /// The local account check of an identity the web brought
-    /// (`approach/school-web-manual-sign-in-web-only`): one SSO from a new
-    /// jar holding it, then the page that names the signed-in account (the
-    /// LMS profile, 教務Web's academic profile), each name compared with
-    /// `saved` by device-keyed fingerprint only. Nothing of the jar is
-    /// installed. What the school set on the way is kept, as for a
-    /// verification.
-    pub(super) async fn check_account(
-        &self,
-        profile: SchoolAuthProfile,
-        snapshot: &Snapshot,
-        key: &[u8],
-        saved: &str,
-    ) -> Account {
-        let jar = Mutex::new(snapshot.jar());
-        let captured = Mutex::new(snapshot.cookies.clone());
-        let hosts: &[Host] = match profile {
-            SchoolAuthProfile::Science => &[Host::ScienceAccount],
-            SchoolAuthProfile::TokyoTech => &[Host::GetAccess, Host::GetAccessRouter],
-        };
-        let walk = Walk::new(self.transport.as_ref(), &jar).capturing(hosts, &captured);
-        let (sso, page) = match profile {
-            SchoolAuthProfile::Science => {
-                (lms_sso(&walk).await, adpt_isct::lms::LMS_PROFILE.to_owned())
-            }
-            SchoolAuthProfile::TokyoTech => (
-                kyomu_sso(&walk, false).await,
-                adpt_isct::kyomu::page_url("profile").unwrap_or_default(),
-            ),
-        };
-        match sso {
-            Ok(None) => {}
-            Err(SsoError::SignIn) => return Account::SignedOut,
-            Ok(Some(_)) | Err(SsoError::Walk(_)) => return Account::Unknown,
-        }
-        let Ok(url) = Url::parse(&page) else {
-            return Account::Unknown;
-        };
-        let Ok(page) = walk.get(url, None).await else {
-            return Account::Unknown;
-        };
-        let names = match profile {
-            SchoolAuthProfile::Science => adpt_isct::lms::account_names(&page.html),
-            SchoolAuthProfile::TokyoTech => adpt_isct::kyomu::account_names(&page.html),
-        };
-        log::info!(target: "app_core::school_session", "account check profile={profile:?} names={}", names.len());
-        if names.is_empty() {
-            return Account::Unknown;
-        }
-        if !super::cookies::matches_account(key, saved, &names) {
-            return Account::Other;
-        }
-        let lines = captured
-            .into_inner()
-            .unwrap_or_else(PoisonError::into_inner);
-        Account::Saved(Snapshot::from_responses(lines, crate::clock::now()))
     }
 
     async fn sso(&self, site: Site, instance: &Arc<Instance>) -> Sso {
@@ -894,10 +808,6 @@ pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError>
     Err(WalkError::Off("the LMS did not open its dashboard").into())
 }
 
-/// 教務Web's SSO: its sign-in entry, through GetAccess, to the student top.
-/// The English instance then posts the header's switch to English, so every
-/// later page of that server session is English. `Some` is a maintenance
-/// notice.
 /// The Tokyo Tech identity's check (`d/jbch5b`): GetAccess's resource list
 /// opened with it. Its portal menu means the identity holds; `portal.pl` or
 /// a GetAccess sign-in step means it is gone; anything else is no verdict.
@@ -919,7 +829,11 @@ pub(super) async fn getaccess_sso(walk: &Walk<'_>) -> Result<Option<String>, Sso
     }
 }
 
-pub(super) async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, SsoError> {
+/// 教務Web's SSO: its sign-in entry, through GetAccess, to the student top.
+/// The English instance then posts the header's switch to English, so every
+/// later page of that server session is English. `Some` is a maintenance
+/// notice.
+async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, SsoError> {
     let entry = Url::parse(KYOMU_ENTRY).map_err(|_| WalkError::Off("bad 教務Web address"))?;
     let page = walk.get(entry, None).await?;
     if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {

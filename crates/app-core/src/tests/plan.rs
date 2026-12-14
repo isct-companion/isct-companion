@@ -756,7 +756,7 @@ fn a_key_waits_only_when_no_credential_on_its_path_can_serve_it() {
     assert_eq!(held(&paused, &deadlines), Some(None));
     assert_eq!(
         held(&paused, &enrolment),
-        science(AccountWait::paused(until))
+        science(AccountWait::Paused { until })
     );
     let over = Credentials {
         science: gone(SignInAdmission::Paused {
@@ -809,7 +809,7 @@ fn a_key_that_ended_waiting_waits_until_the_facts_move_and_holds_no_other() {
     let until = now() + Duration::minutes(1);
     let wait = |until| Held::Account {
         profile: SchoolAuthProfile::Science,
-        wait: AccountWait::paused(until),
+        wait: AccountWait::Paused { until },
     };
     let waited = |until| Facts {
         waited: HashMap::from([(
@@ -1397,7 +1397,6 @@ fn snapshot_wire_names_match_the_shell_contract() {
                 },
                 keys_failed: 1,
                 retry_at: None,
-                retry_time: None,
                 explanation: None,
                 detail: None,
             }),

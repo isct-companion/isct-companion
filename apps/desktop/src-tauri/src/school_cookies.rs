@@ -1,8 +1,8 @@
 //! The school views' cookie store as Core's `WebCookieSeed`: Core writes an
 //! account's identity and the web's site session before a web operation
-//! opens a school page, reads the school cookies back for its cookie manager
-//! (a page landed signed in, the app went to the background), and clears
-//! every school website, both accounts', when an account goes.
+//! opens a school page, reads the school cookies back (a page landed signed
+//! in, the app went to the background), and clears every school website, both
+//! accounts', when an account goes.
 //! Nothing here decides: Core's queue runs the calls one at a time, drops
 //! stale writes and bounds the wait. A call answers once the platform
 //! confirmed it, however long that takes.
@@ -283,15 +283,14 @@ mod native {
                     if !is_school_domain(&domain) {
                         return None;
                     }
-                    let path = cookie.path().to_string();
                     Some(WebCookieRead {
-                        url: format!("https://{}{}", domain.trim_start_matches('.'), path),
                         name: cookie.name().to_string(),
                         value: cookie.value().to_string(),
-                        domain: Some(domain),
-                        path: Some(path),
-                        secure: Some(cookie.isSecure()),
-                        http_only: Some(cookie.isHTTPOnly()),
+                        domain,
+                        path: cookie.path().to_string(),
+                        secure: cookie.isSecure(),
+                        http_only: cookie.isHTTPOnly(),
+                        same_site: cookie.sameSitePolicy().map(|policy| policy.to_string()),
                         expires: cookie
                             .expiresDate()
                             .map(|at| at.timeIntervalSince1970() as i64),
@@ -456,22 +455,28 @@ mod native {
                 if !app_core::school_session::is_school_domain(&domain) {
                     continue;
                 }
-                let path = text(&|out| cookie.Path(out)).map_err(error)?;
                 let flag = |get: &dyn Fn(*mut windows::core::BOOL) -> windows::core::Result<()>| {
                     let mut value = windows::core::BOOL::default();
                     get(&mut value).map(|()| value.as_bool())
                 };
                 let session = flag(&|out| cookie.IsSession(out)).map_err(error)?;
+                let mut kind = COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE;
+                cookie.SameSite(&mut kind).map_err(error)?;
+                let same_site = match kind {
+                    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT => "Strict",
+                    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX => "Lax",
+                    _ => "None",
+                };
                 let mut expires = 0_f64;
                 cookie.Expires(&mut expires).map_err(error)?;
                 read.push(WebCookieRead {
-                    url: format!("https://{}{}", domain.trim_start_matches('.'), path),
                     name: text(&|out| cookie.Name(out)).map_err(error)?,
                     value: text(&|out| cookie.Value(out)).map_err(error)?,
-                    domain: Some(domain),
-                    path: Some(path),
-                    secure: Some(flag(&|out| cookie.IsSecure(out)).map_err(error)?),
-                    http_only: Some(flag(&|out| cookie.IsHttpOnly(out)).map_err(error)?),
+                    domain,
+                    path: text(&|out| cookie.Path(out)).map_err(error)?,
+                    secure: flag(&|out| cookie.IsSecure(out)).map_err(error)?,
+                    http_only: flag(&|out| cookie.IsHttpOnly(out)).map_err(error)?,
+                    same_site: Some(same_site.to_owned()),
                     expires: (!session).then_some(expires as i64),
                 });
             }

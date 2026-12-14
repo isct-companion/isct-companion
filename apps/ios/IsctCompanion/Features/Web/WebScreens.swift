@@ -479,12 +479,10 @@ private struct PageBars: View {
     /// stopped.
     @ViewBuilder private func signIn(_ access: SchoolWebAccess) -> some View {
         switch access {
-        case let .signingIn(notice, noticeTime, time):
+        case .signingIn:
             HStack {
                 ProgressView()
-                LabelClock(time: time) { now in
-                    Text(notice.map { TimedText.text($0, noticeTime, time, now: now) } ?? t("web.signIn.signingIn"))
-                }
+                Text(t("web.signIn.signingIn"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -494,12 +492,11 @@ private struct PageBars: View {
             }
             .padding(.horizontal)
             .padding(.vertical, Theme.space4)
-        case let .problem(problem, notice, noticeTime, time):
+        case let .problem(problem, notice, time):
             HStack {
-                LabelClock(time: time) { now in
-                    Label(notice.map { TimedText.text($0, noticeTime, time, now: now) } ?? t(Self.problemText(problem)),
-                          systemImage: "person.crop.circle.badge.exclamationmark")
-                }
+                Label(
+                    notice.map { SyncText.waits($0, until: time) } ?? t(Self.problemText(problem)),
+                    systemImage: "person.crop.circle.badge.exclamationmark")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -22,6 +22,10 @@ demo = ["url/serde"]
 # (app-ffi turns it on for that target only). iOS never prints to it.
 campus-printer = ["dep:adpt-printer", "dep:ipp", "tokio/net"]
 campus-vpn = ["dep:vpn-protocol", "adpt-isct/campus-vpn"]
+# The web view keeps school session cookies in memory only (WebKit,
+# WebView2), so Core keeps them: the desktops and iOS. Android's
+# `CookieManager` keeps its own.
+web-cookie-records = []
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.
@@ -69,8 +73,6 @@ base64 = "0.23"
 # Core's own school cookie jars (`school_session`): domain, path and expiry
 # rules, and saving session cookies with the jar.
 cookie_store = { version = "0.22", default-features = false, features = ["serde_json"] }
-# The CRC32 that seals each saved school cookie record (`school_session::cookies`).
-crc32fast = "1.5"
 prost = "0.14"
 data-encoding = "2"
 # The campus map file is gzip (`campus_map::export`).

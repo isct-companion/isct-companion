@@ -7,7 +7,7 @@ use crate::{
     ports::{EventError, EventSink, SecretError, SecretVault},
     school_auth::SchoolAuthProfile,
     school_auth::SchoolAuthService,
-    school_session::{SchoolSessions, WebCookie, WebCookieRead, WebCookieSeed},
+    school_session::{SchoolSessions, WebCookie, WebCookieSeed},
 };
 use std::{
     collections::HashMap,
@@ -840,7 +840,8 @@ impl WebCookieSeed for AnyWebStore {
     fn write(&self, _cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
-    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
+    #[cfg(feature = "web-cookie-records")]
+    fn read(&self) -> BoxFuture<'_, Result<Vec<crate::school_session::WebCookieRead>, String>> {
         Box::pin(async { Ok(Vec::new()) })
     }
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
@@ -884,7 +885,8 @@ impl WebCookieSeed for GatedWebStore {
             Ok(())
         })
     }
-    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
+    #[cfg(feature = "web-cookie-records")]
+    fn read(&self) -> BoxFuture<'_, Result<Vec<crate::school_session::WebCookieRead>, String>> {
         Box::pin(async { Ok(Vec::new()) })
     }
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
@@ -902,7 +904,6 @@ fn verified_sessions(store: Arc<GatedWebStore>) -> SchoolSessions {
                 url: "https://isct.ex-tic.com/auth/session".into(),
                 set_cookie: "_idp=a; Path=/; Secure".into(),
             }],
-            ..crate::school_session::Snapshot::default()
         },
     );
     sessions
@@ -963,7 +964,6 @@ async fn core_exit_does_not_wait_for_a_native_write_that_never_answers() {
         Some(SchoolWebAccess::Problem {
             problem: SchoolWebProblem::Storage,
             notice: None,
-            notice_time: crate::label_time::TimeForm::None,
             time: None,
         })
     );
@@ -1036,14 +1036,7 @@ async fn a_view_stays_covered_over_a_write_that_outlives_its_operation() {
     engine.open(SITE, "web", go(COURSE)).unwrap();
     drain().await;
     assert_eq!(last_cover(), Some(true));
-    assert_eq!(
-        engine.page(SITE).access,
-        Some(SchoolWebAccess::SigningIn {
-            notice: None,
-            notice_time: crate::label_time::TimeForm::None,
-            time: None
-        })
-    );
+    assert_eq!(engine.page(SITE).access, Some(SchoolWebAccess::SigningIn));
     assert_eq!(navigations(&browser).len(), before);
 
     store.gate.send_replace(true);
@@ -1233,7 +1226,6 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
                 url: "https://portal.nap.gsic.titech.ac.jp/".into(),
                 set_cookie: "GASESSION=a; Path=/; Secure".into(),
             }],
-            ..crate::school_session::Snapshot::default()
         },
     );
     let browser = Arc::new(FakeBrowser::default());
@@ -1307,7 +1299,6 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
         Some(SchoolWebAccess::Problem {
             problem: SchoolWebProblem::StillSignIn,
             notice: None,
-            notice_time: crate::label_time::TimeForm::None,
             time: None,
         })
     );
@@ -1367,7 +1358,6 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
                 url: "https://portal.nap.gsic.titech.ac.jp/".into(),
                 set_cookie: "GASESSION=a; Path=/; Secure".into(),
             }],
-            ..crate::school_session::Snapshot::default()
         },
     );
     let browser = Arc::new(FakeBrowser::default());
@@ -1451,7 +1441,6 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
         Some(SchoolWebAccess::Problem {
             problem: SchoolWebProblem::StillSignIn,
             notice: None,
-            notice_time: crate::label_time::TimeForm::None,
             time: None,
         })
     );

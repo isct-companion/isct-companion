@@ -17,7 +17,7 @@ use crate::{
     ports::EventSink,
     runtime_tasks::RuntimeTasks,
     school_auth::SchoolAuthProfile,
-    school_session::{AccountViews, SchoolSessions},
+    school_session::{AccountViews, Hold, SchoolSessions, SchoolSignInProblemKind},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -117,12 +117,12 @@ struct State {
     restore_epoch: u64,
     /// The page last published for each site (`school-web-page`).
     pages: HashMap<SchoolSite, SchoolWebPage>,
-    /// The accounts a web operation opened a view of in this process: the
-    /// others' next view is cold (`operation::Plan::cold`).
+    /// The accounts a web operation opened a page of since the store was
+    /// last empty: the others' next view is cold (`Inner::write_cold`).
+    #[cfg(feature = "web-cookie-records")]
     warm: std::collections::HashSet<SchoolAuthProfile>,
-    /// What each account's views say beyond their plain state
-    /// (`AccountViews::notes`).
-    notes: HashMap<SchoolAuthProfile, crate::school_session::WebNotes>,
+    /// Why nobody signs an account in now (`AccountViews::hold`).
+    holds: HashMap<SchoolAuthProfile, Hold>,
     page_revision: u64,
 }
 
@@ -270,47 +270,26 @@ impl State {
         let Some(view) = self.views.get(&site) else {
             return page;
         };
-        let notes = site_profile(site)
-            .and_then(|profile| self.notes.get(&profile).copied())
-            .unwrap_or_default();
-        // A stopped view of a cooling account says so, with when it ends.
-        let stopped = notes.cooldown.map(|cooldown| {
-            let key = match cooldown {
-                crate::school_session::Cooldown::RateLimited { .. } => "web.signIn.rateLimited",
-                crate::school_session::Cooldown::TooManyAttempts { .. } => {
-                    "web.signIn.failurePause"
-                }
-            };
-            (
-                key.to_owned(),
-                crate::label_time::LabelTime::of(cooldown.until()),
-            )
-        });
         page.access = match &view.op {
             _ if view.write_storing => Some(SchoolWebAccess::Problem {
                 problem: SchoolWebProblem::Storage,
                 notice: None,
-                notice_time: crate::label_time::TimeForm::None,
                 time: None,
             }),
-            _ if view.wants_cover() => Some(SchoolWebAccess::SigningIn {
-                notice: notes
-                    .next_code
-                    .map(|_| crate::school_session::OTP_WAITING_WEB.to_owned()),
-                notice_time: match notes.next_code {
-                    Some(_) => crate::label_time::TimeForm::Seconds,
-                    None => crate::label_time::TimeForm::None,
-                },
-                time: notes.next_code.map(crate::label_time::LabelTime::of),
-            }),
-            _ => view.problem.map(|problem| SchoolWebAccess::Problem {
-                problem,
-                notice: stopped.as_ref().map(|(key, _)| key.clone()),
-                notice_time: match stopped {
-                    Some(_) => crate::label_time::TimeForm::Moment,
-                    None => crate::label_time::TimeForm::None,
-                },
-                time: stopped.as_ref().map(|(_, time)| *time),
+            _ if view.wants_cover() => Some(SchoolWebAccess::SigningIn),
+            _ => view.problem.map(|problem| {
+                let hold = site_profile(site).and_then(|profile| self.holds.get(&profile));
+                SchoolWebAccess::Problem {
+                    problem,
+                    notice: hold.map(|hold| {
+                        match hold.problem.kind {
+                            SchoolSignInProblemKind::RateLimited => "web.signIn.rateLimited",
+                            _ => "web.signIn.failurePause",
+                        }
+                        .to_owned()
+                    }),
+                    time: hold.map(|hold| hold.until),
+                }
             }),
         };
         match view.popups.last() {
@@ -381,8 +360,6 @@ impl State {
     }
 }
 
-/// The account whose identity the web view needs for `site`: the sites
-/// signed in through Extic and through GetAccess. Public sites need none.
 /// Whether the page at `url` (as the page read model keeps it) is a sign-in
 /// page.
 fn on_sign_in(url: &Option<String>) -> bool {
@@ -391,6 +368,8 @@ fn on_sign_in(url: &Option<String>) -> bool {
         .is_some_and(|url| is_sign_in_page(&url))
 }
 
+/// The account whose identity the web view needs for `site`: the sites
+/// signed in through Extic and through GetAccess. Public sites need none.
 fn site_profile(site: SchoolSite) -> Option<SchoolAuthProfile> {
     match site {
         SchoolSite::SciencePortal | SchoolSite::ScienceLms => Some(SchoolAuthProfile::Science),
@@ -1118,8 +1097,8 @@ impl Inner {
     }
 
     /// A popup's page moves the address the person sees (its look came with
-    /// the document, `send_look`); Core runs nothing else in it, keeps no restore record, and
-    /// only recovers its sign-in page.
+    /// the document, `send_look`); Core runs nothing else in it, keeps no
+    /// restore record, and only recovers its sign-in page.
     fn popup_loaded(self: &Arc<Self>, event: PageLoaded) {
         if self.tasks.is_closed() {
             return;
@@ -1193,7 +1172,7 @@ impl Inner {
             view.failure = None;
             // A finished sign-in sent to another site's portal page: the
             // view's own target opens again, once, and that page is the
-            // landing the cookie manager reads.
+            // landing.
             let site = event.page.browser.site;
             if view.hopped && operation::misdirected(site, &event.url) && view.visit.reroutes() {
                 let target = view.visit.reroute(site);
@@ -1233,10 +1212,11 @@ impl Inner {
         self.left_hand_in(left);
         self.page_moved();
         // A site page after the identity provider's trip: the store holds a
-        // session the school just accepted, for the cookie manager, and the
-        // account's views left on the sign-in page can open now.
+        // session the school just accepted, and the account's views left on
+        // the sign-in page can open now.
         if landed && Landing::of(event.page.browser.site, &event.url) == Some(Landing::Arrived) {
             if let Some(profile) = site_profile(event.page.browser.site) {
+                #[cfg(feature = "web-cookie-records")]
                 self.harvest(vec![profile], true);
                 self.reopen_stuck(profile, Some(event.page.browser));
             }

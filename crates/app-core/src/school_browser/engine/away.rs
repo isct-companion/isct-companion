@@ -57,27 +57,25 @@ impl SchoolBrowserEngine {
     /// reports to the planner (`Hint::Foreground` and `Hint::Background`,
     /// which the facade forwards here): the desktop's main window focus,
     /// iOS's scene phase, Android's process start and stop. Going to the
-    /// background also reads the web's school cookies back into the cookie
-    /// manager, from the views on a signed-in page. The site on
+    /// background also reads the web's school cookies back where Core keeps
+    /// them, from the views on a signed-in page. The site on
     /// screen leaves the person's sight with the app and comes back with
     /// it; after `REFRESH_AFTER_AWAY` its page is opened again. Never
     /// blocks: that runs as a task of the engine.
     pub(crate) fn app_focus(&self, active: bool) {
-        let (back, open) = self.0.state.with(|state| {
+        let back = self.0.state.with(|state| {
             let before = state.seen();
             state.app_away = !active;
-            let open: std::collections::HashSet<_> = state
-                .views
-                .keys()
-                .filter_map(|site| site_profile(*site))
-                .collect();
-            (state.sight_changed(before, (self.0.clock)()), open)
+            state.sight_changed(before, (self.0.clock)())
         });
-        // Going to the background, the store's school cookies go to the
-        // cookie manager: the system may end the process before the app
-        // comes back.
+        // The system may end the process before the app comes back, and the
+        // engine's session cookies with it.
+        #[cfg(feature = "web-cookie-records")]
         if !active {
-            self.0.harvest(open.into_iter().collect(), false);
+            self.0.harvest(
+                vec![SchoolAuthProfile::Science, SchoolAuthProfile::TokyoTech],
+                false,
+            );
         }
         if let Some(site) = back {
             let engine = self.clone();

@@ -164,10 +164,8 @@ struct AccountScreen: View {
 
     private func status(_ session: SchoolProfileSession) -> some View {
         Section {
-            LabelClock(time: session.presentation.time) { now in
-                Text(SchoolSessionText.line(session, now: now))
-                    .foregroundStyle(session.state == .refused ? Theme.danger : Theme.warn)
-            }
+            Text(SchoolSessionText.line(session))
+                .foregroundStyle(session.state == .refused ? Theme.danger : Theme.warn)
             recoveryButtons(session.presentation)
         } footer: {
             if session.state == .refused { Text(t("schoolSession.retry.otherDevice")) }
@@ -186,15 +184,13 @@ struct AccountScreen: View {
             }
         }
         if presentation.recovery.contains(.retry) {
-            LabelClock(time: presentation.retryWaits ? presentation.time : nil) { now in
-                let wait = SchoolSessionText.retryWait(presentation, now: now)
-                Button {
-                    Task { await retry() }
-                } label: {
-                    if retrying { ProgressView() } else { Text(wait ?? t("common.retry")) }
-                }
-                .disabled(retrying || wait != nil)
+            let wait = SchoolSessionText.retryWait(presentation)
+            Button {
+                Task { await retry() }
+            } label: {
+                if retrying { ProgressView() } else { Text(wait ?? t("common.retry")) }
             }
+            .disabled(retrying || wait != nil)
         }
     }
 

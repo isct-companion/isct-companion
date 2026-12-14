@@ -4,8 +4,7 @@ import app.isctcompanion.design.NoticeBanner
 import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.t
-import app.isctcompanion.design.rememberLabelNow
-import app.isctcompanion.design.timedText
+import app.isctcompanion.design.Format
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.Context
@@ -254,16 +253,13 @@ private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = M
         }
         page?.otp?.let { OtpEnrollmentNotice(it) }
         when (val access = page?.access) {
-            is SchoolWebAccess.SigningIn -> NoticeBanner(
-                access.notice?.let { timedText(it, access.noticeTime, access.time, now = rememberLabelNow(access.time)) } ?: t("web.signIn.signingIn"),
-                Theme.colors.accentSoft,
-            ) {
+            is SchoolWebAccess.SigningIn -> NoticeBanner(t("web.signIn.signingIn"), Theme.colors.accentSoft) {
                 TextButton(onClick = { web.cancelSignIn(site) }) { Text(t("web.signIn.cancel")) }
             }
             is SchoolWebAccess.Problem -> {
                 val account = page?.account
                 NoticeBanner(
-                    access.notice?.let { timedText(it, access.noticeTime, access.time, now = rememberLabelNow(access.time)) } ?: t(problemText(access.problem)),
+                    access.notice?.let { Format.waits(it, access.time) } ?: t(problemText(access.problem)),
                     Theme.colors.warnSoft,
                 ) {
                     // The button the words name.

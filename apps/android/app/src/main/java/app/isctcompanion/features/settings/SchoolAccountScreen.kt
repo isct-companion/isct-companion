@@ -1,7 +1,6 @@
 package app.isctcompanion.features.settings
 
 import app.isctcompanion.design.t
-import app.isctcompanion.design.rememberLabelNow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -138,12 +137,10 @@ private fun SessionStatus(
     Card {
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
             if (presentation.recovery.isNotEmpty()) {
-                // Times in the account's labels count down.
-                val now = rememberLabelNow(presentation.time)
-                Text(AppModel.sessionText(session, now), color = stateColor(state))
+                Text(AppModel.sessionText(session), color = stateColor(state))
                 SchoolPageRecovery(presentation, openPortal, openSchoolPage)
                 if (SignInRecovery.RETRY in presentation.recovery) {
-                    val wait = AppModel.retryWaitText(presentation, now)
+                    val wait = AppModel.retryWaitText(presentation)
                     OutlinedButton(onClick = retry, enabled = enabled && wait == null, modifier = Modifier.fillMaxWidth()) {
                         if (retrying) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(wait ?: t("common.retry"))
                     }

@@ -71,8 +71,6 @@ export function schoolProfiles(
       }[state],
       reasonKey: null,
       recovery: [],
-      stateTime: "none" as const,
-      reasonTime: "none" as const,
       time: null,
       retryWaits: false,
     },

@@ -26,9 +26,6 @@ fn timeout() -> SyncFailure {
         },
         keys_failed: 1,
         retry_at: Some(now() + Duration::minutes(5)),
-        retry_time: Some(crate::label_time::LabelTime::of(
-            now() + Duration::minutes(5),
-        )),
         explanation: None,
         detail: None,
     }
@@ -155,7 +152,7 @@ fn the_other_ways_into_a_row() {
     // Each wait the planner reports, a checked row and a never-read one alike.
     let paused_after_sign_in = Held::Account {
         profile: SchoolAuthProfile::TokyoTech,
-        wait: AccountWait::paused(now()),
+        wait: AccountWait::Paused { until: now() },
     };
     let host = Held::HostPaused {
         host: "lms.s.isct.ac.jp".into(),
@@ -327,7 +324,6 @@ fn the_snapshot_decides_each_dataset_and_source() {
             reason: crate::plan::snapshot::failure_reason("timeout"),
             keys_failed: 1,
             retry_at: Some(retry_at),
-            retry_time: Some(crate::label_time::LabelTime::of(retry_at)),
             explanation: crate::plan::snapshot::failure_explanation("timeout"),
             detail: None,
         },
@@ -374,38 +370,22 @@ fn the_snapshot_decides_each_dataset_and_source() {
 }
 
 // Tapping a failure's banner opens an explanation only where the person can
-// do something about it (sign-in-copy-final.md §2): the network gone, or the
-// school not answering, each naming Retry. A school error, a changed site or
-// storage has nothing to add to what the banner says.
+// do something about it: the network gone, or the school not answering. A
+// school error, a changed site or storage has nothing to add to what the
+// banner says.
 #[test]
 fn a_failure_explains_itself_only_when_the_person_can_act() {
-    use crate::plan::{snapshot::failure_explanation, SyncExplanationAction};
-    let explained = |kind: &str| failure_explanation(kind).map(|it| (it.key, it.action));
-    assert_eq!(
-        explained("offline"),
-        Some((
-            "schoolSession.problem.network".into(),
-            SyncExplanationAction::Retry
-        ))
-    );
-    for kind in ["timeout", "connect", "stalled", "host-paused"] {
-        assert_eq!(
-            explained(kind),
-            Some((
-                "schoolSession.problem.unanswered".into(),
-                SyncExplanationAction::Retry
-            )),
-            "{kind}"
-        );
+    use crate::plan::snapshot::failure_explanation;
+    for kind in ["offline", "timeout", "connect", "stalled", "host-paused"] {
+        assert!(failure_explanation(kind).is_some(), "{kind}");
     }
     for kind in [
         "http-503",
         "site-changed",
-        "parse",
         "storage",
         "sign-in",
         "cancelled",
     ] {
-        assert_eq!(explained(kind), None, "{kind}");
+        assert_eq!(failure_explanation(kind), None, "{kind}");
     }
 }

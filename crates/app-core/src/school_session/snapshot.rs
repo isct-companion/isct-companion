@@ -11,8 +11,6 @@ pub struct SchoolMaintenance {
     pub notice: Option<String>,
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub until: DateTime<Utc>,
-    /// `until` as `schoolSession.maintenance.until` shows it.
-    pub time: crate::label_time::LabelTime,
 }
 
 /// One account's session as shells render it.
@@ -25,10 +23,7 @@ pub struct SchoolProfileSession {
     pub presentation: SignInPresentation,
     pub problem: Option<SchoolSignInProblem>,
     pub refusal_unsaved: bool,
-    /// When Core tries again on its own (`unavailable`), when a cooldown ends
-    /// (`unavailable` with a rate-limit or too-many-attempts reason), or when
-    /// the next one-time password window begins (`signing-in` while it waits
-    /// after a 401).
+    /// The account signs in no earlier than this (`unavailable`).
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     pub retry_at: Option<DateTime<Utc>>,
     /// The account's site (LMS, 教務Web) is paused for maintenance.
@@ -73,7 +68,6 @@ impl Inner {
             problem.as_ref().map(|problem| problem.kind),
             retry_at,
             sign_out_pending,
-            account.identity.otp_waiting(),
         );
         SchoolProfileSession {
             sign_out_pending,
@@ -104,11 +98,7 @@ impl Inner {
             .find_map(|site| guard(&site.state).notice.clone());
         notice.as_ref()?;
         let until = DateTime::from_timestamp(until, 0).unwrap_or_else(crate::clock::now);
-        Some(SchoolMaintenance {
-            notice,
-            until,
-            time: crate::label_time::LabelTime::of(until),
-        })
+        Some(SchoolMaintenance { notice, until })
     }
 
     /// Brings the published snapshot up to date and returns it, sending
@@ -142,13 +132,13 @@ impl Inner {
             if let Some(events) = self.events.get() {
                 let _ = events.emit(CoreEvent::SchoolSession(snapshot.clone()));
             }
-            // The web views say what the account status says.
+            // The web views say why they stopped as the account does.
             let views = guard(&self.views)
                 .as_ref()
                 .and_then(std::sync::Weak::upgrade);
             if let Some(views) = views {
                 for account in &self.accounts {
-                    views.notes(account.profile, account.identity.web_notes());
+                    views.hold(account.profile, account.identity.held_firm());
                 }
             }
         }

@@ -1,5 +1,4 @@
 use super::*;
-use crate::label_time::TimeForm;
 
 /// Each school verdict leads to the action it needs, and every key the
 /// presentation names is copy each catalog has: shells show it as is.
@@ -24,24 +23,18 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
         ],
     ]
     .map(|groups| groups.map(|json| serde_json::from_str::<serde_json::Value>(json).unwrap()));
-    // A key that takes a moment comes as its `.in` and `.at` variants.
+    // Every key is in every catalog, and names a time exactly when the
+    // presentation gives one.
     let in_catalogs = |presentation: &SignInPresentation| {
-        let keys = [
-            (Some(&presentation.state_key), presentation.state_time),
-            (presentation.reason_key.as_ref(), presentation.reason_time),
-        ];
-        for (key, form) in keys {
-            let Some(key) = key else { continue };
-            let variants = match form {
-                TimeForm::Moment => vec![format!("{key}.in"), format!("{key}.at")],
-                TimeForm::None | TimeForm::Seconds => vec![key.clone()],
-            };
-            for key in variants {
-                for catalog in &catalogs {
-                    assert!(catalog.iter().any(|group| group[&key].is_string()), "{key}");
-                }
+        let mut named = false;
+        for key in std::iter::once(&presentation.state_key).chain(&presentation.reason_key) {
+            for catalog in &catalogs {
+                let text = catalog.iter().find_map(|group| group[key].as_str());
+                let text = text.unwrap_or_else(|| panic!("{key}"));
+                named |= text.contains("{{time}}");
             }
         }
+        assert_eq!(named, presentation.time.is_some(), "{presentation:?}");
     };
     let soon = Some(crate::clock::now() + chrono::Duration::minutes(4));
 
@@ -54,7 +47,7 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
         (Unavailable, Unanswered, vec![Retry]),
         (Unavailable, Anomaly, vec![Retry]),
         (Unavailable, CredentialStore, vec![Retry]),
-        // A cooldown no action lifts shows Retry, waiting (d/wkdrtx).
+        // A hold nobody goes through shows Retry, waiting (d/wkdrtx).
         (Unavailable, RateLimited, vec![Retry]),
         (Unavailable, TooManyAttempts, vec![Retry]),
     ] {
@@ -62,7 +55,6 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
             state,
             Some(reason),
             soon.filter(|_| state == Unavailable),
-            false,
             false,
         );
         assert_eq!(
@@ -75,17 +67,9 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
         assert_eq!(presentation.recovery, actions, "{reason:?}");
     }
     for state in [NotConfigured, SigningIn] {
-        in_catalogs(&SignInPresentation::for_profile(
-            state, None, None, false, false,
-        ));
+        in_catalogs(&SignInPresentation::for_profile(state, None, None, false));
     }
-    // A sign-in waiting for the next code after a 401 says why (d/11e7qb).
-    let waiting = SignInPresentation::for_profile(SigningIn, None, soon, false, true);
-    in_catalogs(&waiting);
-    assert_eq!(waiting.reason_key.as_deref(), Some(super::OTP_WAITING));
-    assert_eq!(waiting.reason_time, TimeForm::Seconds);
-    assert_eq!(waiting.time.map(|time| time.at), soon);
-    let pending = SignInPresentation::for_profile(Normal, None, None, true, false);
+    let pending = SignInPresentation::for_profile(Normal, None, None, true);
     in_catalogs(&pending);
     assert!(pending.reason_key.is_none());
 

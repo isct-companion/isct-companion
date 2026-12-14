@@ -85,6 +85,13 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
      * the start of each document. */
     private var look: List<String> = emptyList()
 
+    /** The app left the screen and may be killed there: the session cookies
+     * the school pages set go to disk now, not at the next periodic sync.
+     * Without a view none were set, and the store is left alone. */
+    fun background() {
+        if (tabs.isNotEmpty()) CookieManager.getInstance().flush()
+    }
+
     // NativeBrowser (Core worker threads)
 
     override fun attach(events: BrowserEvents) {

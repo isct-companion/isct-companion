@@ -23,32 +23,6 @@ const MAX_HOPS: usize = 20;
 pub(super) struct Page {
     pub(super) url: Url,
     pub(super) html: String,
-    /// The server's clock when it answered, from its `Date` header (Unix
-    /// seconds), with this device's clock when the answer arrived.
-    pub(super) clock: Option<ServerClock>,
-}
-
-/// A server's `Date` against this device's clock at the answer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ServerClock {
-    pub(crate) server: i64,
-    pub(crate) local: i64,
-}
-
-impl ServerClock {
-    fn of(response: &Response) -> Option<Self> {
-        let date = response.headers.get(reqwest::header::DATE)?.to_str().ok()?;
-        let server = chrono::DateTime::parse_from_rfc2822(date).ok()?.timestamp();
-        Some(Self {
-            server,
-            local: crate::clock::now().timestamp(),
-        })
-    }
-
-    /// The server's clock minus this device's, in seconds.
-    pub(crate) fn offset(self) -> i64 {
-        self.server - self.local
-    }
 }
 
 /// What a form post answered: a page, or the redirect it sent, which the
@@ -143,7 +117,6 @@ impl<'a> Walk<'a> {
                 .await?;
             match response.status {
                 200..=299 => {
-                    let clock = ServerClock::of(&response);
                     let html = response.text()?;
                     log::info!(
                         target: "app_core::school_session",
@@ -151,7 +124,7 @@ impl<'a> Walk<'a> {
                         loggable(&url),
                         markers_of(&html)
                     );
-                    return Ok(Page { url, html, clock });
+                    return Ok(Page { url, html });
                 }
                 300..=399 => {
                     let next = next_hop(&url, response.location().as_deref())?;
@@ -162,10 +135,9 @@ impl<'a> Walk<'a> {
                 // A maintenance page may come with an error status: it is the
                 // page, for the caller's maintenance check.
                 status => {
-                    let clock = ServerClock::of(&response);
                     return match response.text() {
                         Ok(html) if adpt_isct::maintenance_notice(&url, &html).is_some() => {
-                            Ok(Page { url, html, clock })
+                            Ok(Page { url, html })
                         }
                         _ => Err(WalkError::Http(status)),
                     };
@@ -189,7 +161,6 @@ impl<'a> Walk<'a> {
         match response.status {
             200..=299 => Ok(Step::Page(Page {
                 url: action.clone(),
-                clock: ServerClock::of(&response),
                 html: response.text()?,
             })),
             300..=399 => Ok(Step::Redirect(next_hop(
@@ -202,7 +173,6 @@ impl<'a> Walk<'a> {
                     Ok(Step::Page(Page {
                         url: action.clone(),
                         html,
-                        clock: ServerClock::of(&response),
                     }))
                 }
                 _ => Err(WalkError::Http(status)),

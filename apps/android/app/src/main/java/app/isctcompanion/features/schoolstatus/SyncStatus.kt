@@ -8,8 +8,6 @@ import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import app.isctcompanion.core.TimeForm
-import app.isctcompanion.design.timedText
 import app.isctcompanion.design.lookup
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -80,11 +78,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import app.isctcompanion.core.SignInRecovery
 import app.isctcompanion.core.SchoolSite
-import app.isctcompanion.core.SyncExplanation
-import app.isctcompanion.core.SyncExplanationAction
 import app.isctcompanion.core.SignInPresentation
 import app.isctcompanion.core.retrySchool
-import app.isctcompanion.design.rememberLabelNow
 
 /* Words for Core's sync snapshot (`plan`). Core decides what runs, what
  * waits, what failed and when it retries; these only name it, with the iOS
@@ -130,26 +125,24 @@ fun heldText(held: Held): String = when (held) {
     // Android's Battery Saver, not iOS's Low Power Mode.
     is Held.PowerSaver -> t("syncStatus.pausedPowerSaver")
     is Held.Background -> t("syncStatus.resumesWhenTheAppIs")
-    is Held.Backoff -> retryAt(held.until)
+    is Held.Backoff -> Format.waits("syncStatus.retryAtTime", held.until)
     is Held.HostPaused -> t("syncStatus.hostIsPausedUntilTime", "host" to held.host, "time" to Format.due(held.until))
     // No credential on the key's path can serve it now; not a failure.
     is Held.Account -> when (val wait = held.wait) {
         is AccountWait.Person -> t("syncStatus.held.person")
         // A pause after a sign-in without a verdict, said as the account row says it.
-        is AccountWait.Paused -> timedText("schoolSession.state.unavailableRetry", TimeForm.MOMENT, wait.time)
+        is AccountWait.Paused -> Format.waits("schoolSession.state.unavailableRetry", wait.until)
     }
     is Held.Resetting -> t("syncStatus.resetting")
     is Held.Prerequisite -> t("syncStatus.waitingForTheDataIt")
 }
 
-private fun retryAt(raw: String): String = t("syncStatus.retryAtTime", "time" to Format.due(raw))
-
-/** "Could not update Deadlines · reason · retrying in 4 min". */
+/** "Could not update Deadlines · reason · retrying at 14:05". */
 private fun failureText(failure: SyncFailure, name: String): String =
     listOfNotNull(
         t("syncStatus.couldNotUpdateSource", "source" to name),
         label(failure.reason),
-        failure.retryTime?.let { timedText("syncStatus.failure.retriesAt", TimeForm.MOMENT, it) },
+        failure.retryAt?.let { Format.waits("syncStatus.failure.retriesAt", it) },
     ).joinToString(" · ")
 
 /** The one line of a データ更新 row: Core's state of `name`, then the check
@@ -190,13 +183,13 @@ sealed interface SyncIndicator {
 
 /** The one thing that needs the person, for 今日's banner. [presentation]
  * and [explanation] are what it opens when tapped: the account's own
- * explanation and its buttons, or a failure's (Core's `SyncExplanation`). */
+ * explanation and its buttons, or a failure's (a catalog key). */
 data class SyncProblem(
     val text: String,
     val retry: RetryPlan?,
     val signIn: SchoolAuthProfile?,
     val presentation: SignInPresentation? = null,
-    val explanation: SyncExplanation? = null,
+    val explanation: String? = null,
 ) {
     val explains: Boolean get() = presentation?.reasonKey != null || explanation != null
 }
@@ -441,7 +434,8 @@ fun SyncProblemBanner(problem: SyncProblem) {
     }
 }
 
-/** The reason's explanation (Core's words) and the button it names. */
+/** The reason's explanation (Core's words) and, for an account, the button it
+ * names; a failure's Retry is on the banner already. */
 @Composable
 private fun SyncExplanationPanel(problem: SyncProblem) {
     val model = LocalModel.current
@@ -451,8 +445,7 @@ private fun SyncExplanationPanel(problem: SyncProblem) {
     val profile = problem.signIn
     Column(Modifier.padding(end = Theme.space5, bottom = Theme.space5), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
         if (presentation != null && profile != null) {
-            val now = rememberLabelNow(presentation.time)
-            AppModel.reasonText(presentation, now)?.let {
+            AppModel.reasonText(presentation)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
@@ -463,18 +456,14 @@ private fun SyncExplanationPanel(problem: SyncProblem) {
                     }) { Text(t("settings.schoolAccounts.showPage")) }
                 }
                 if (SignInRecovery.RETRY in presentation.recovery) {
-                    val wait = AppModel.retryWaitText(presentation, now)
+                    val wait = AppModel.retryWaitText(presentation)
                     OutlinedButton(onClick = { scope.launch { runCatching { model.retrySchool(profile) } } }, enabled = wait == null) {
                         Text(wait ?: t("common.retry"))
                     }
                 }
             }
         } else problem.explanation?.let { explanation ->
-            Text(t(explanation.key), style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
-            val retry = problem.retry
-            if (explanation.action == SyncExplanationAction.RETRY && retry != null) {
-                OutlinedButton(onClick = { model.retrySync(retry) }) { Text(t("common.retry")) }
-            }
+            Text(t(explanation), style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
         }
     }
 }

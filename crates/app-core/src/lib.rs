@@ -55,7 +55,6 @@ pub mod feedback;
 pub(crate) mod html_text;
 pub mod kyomu_guide;
 pub(crate) mod kyomu_ingest;
-pub mod label_time;
 pub mod lifecycle;
 pub mod lms_ingest;
 pub mod locale;

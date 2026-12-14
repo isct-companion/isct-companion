@@ -119,9 +119,5 @@
   "common.welcomeIntro": "授業・課題・試験をひとつの場所で確認できます。",
   "common.welcomeToIsctCompanion": "IsctCompanion へようこそ",
   "common.zoomIn": "拡大",
-  "common.zoomOut": "縮小",
-  "common.time.inSeconds": "{{count}}秒後",
-  "common.time.inMinutes": "{{count}}分後",
-  "common.time.today": "今日 {{clock}}",
-  "common.time.onDay": "{{day}} {{clock}}"
+  "common.zoomOut": "縮小"
 }

@@ -44,40 +44,6 @@ impl Jar {
         String::from_utf8(out).ok()
     }
 
-    /// Every unexpired cookie as a `Set-Cookie` line for its URL, the
-    /// domain cookies with their leading dot.
-    pub(crate) fn cookies(&self) -> Vec<super::WebCookie> {
-        self.0
-            .iter_unexpired()
-            .filter_map(|cookie| {
-                let (domain, host) = match &cookie.domain {
-                    cookie_store::CookieDomain::HostOnly(host) => (None, host.clone()),
-                    cookie_store::CookieDomain::Suffix(suffix) => {
-                        (Some(format!(".{suffix}")), suffix.clone())
-                    }
-                    _ => return None,
-                };
-                let path = String::from(&cookie.path);
-                let expires = match cookie.expires {
-                    cookie_store::CookieExpiration::AtUtc(at) => Some(at.unix_timestamp()),
-                    cookie_store::CookieExpiration::SessionEnd => None,
-                };
-                Some(super::WebCookie {
-                    url: format!("https://{host}{path}"),
-                    set_cookie: super::cookies::line(
-                        cookie.name(),
-                        cookie.value(),
-                        domain.as_deref(),
-                        &path,
-                        cookie.secure().unwrap_or(false),
-                        cookie.http_only().unwrap_or(false),
-                        expires,
-                    ),
-                })
-            })
-            .collect()
-    }
-
     /// A saved jar, without what expired since it was saved.
     pub(crate) fn load(saved: &str) -> Option<Self> {
         cookie_store::serde::json::load(saved.as_bytes())

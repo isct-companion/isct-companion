@@ -1,8 +1,8 @@
 //! The one way Core touches the web view's cookies: writing an account's
-//! identity and the web's site session before a web operation opens a
-//! school page, reading the school websites' cookies back for the cookie
-//! manager (a page landed signed in, the app went to the background), and
-//! clearing every school website when an account goes. A clear always
+//! identity (and where Core keeps the web's cookies, its site session) before
+//! a web operation opens a school page, reading the school websites' cookies
+//! back there (`exchange`), and clearing every school website when an account
+//! goes. A clear always
 //! covers every school site, on every platform: the account still signed in
 //! gets its identity written again by its next web operation.
 //!
@@ -17,7 +17,9 @@
 //! A call that runs past `WEB_STORE_LIMIT` makes the store unusable until it
 //! answers: no write is admitted meanwhile.
 
-use super::{guard, WebCookieRead, WEB_STORE_LIMIT};
+#[cfg(feature = "web-cookie-records")]
+use super::WebCookieRead;
+use super::{guard, WEB_STORE_LIMIT};
 use crate::{
     net::BoxFuture,
     runtime_tasks::RuntimeTasks,
@@ -28,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{mpsc, oneshot};
 
-/// One identity cookie as the school sent it.
+/// One cookie as the school sent it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebCookie {
@@ -55,9 +57,8 @@ pub trait WebCookieSeed: Send + Sync {
     /// parser and resolves once the store has committed every one.
     fn write(&self, cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>>;
     /// The school websites' cookies (`is_school_domain`) as the store holds
-    /// them now, session cookies included. A platform that reads cookies
-    /// per URL (Android) reads them at `cookie_urls` and leaves what it
-    /// cannot see `None`.
+    /// them now, session cookies included.
+    #[cfg(feature = "web-cookie-records")]
     fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>>;
     /// Removes every school website's (`is_school_domain`) cookies and the
     /// storage its pages keep, both accounts' alike, and resolves once the
@@ -105,6 +106,7 @@ enum Command {
         valid: Valid,
         done: oneshot::Sender<Result<(), WebError>>,
     },
+    #[cfg(feature = "web-cookie-records")]
     Read {
         done: oneshot::Sender<Result<Vec<WebCookieRead>, WebError>>,
     },
@@ -252,6 +254,7 @@ impl WebQueue {
 
     /// Queues a read of the school websites' cookies and returns the wait
     /// for them. It runs after every write and clear queued before it.
+    #[cfg(feature = "web-cookie-records")]
     pub(super) fn read(
         &self,
         tasks: &RuntimeTasks,
@@ -311,6 +314,7 @@ impl Shared {
                 Command::Write { done, .. } | Command::Clear { done, .. } => {
                     let _ = done.send(Err(WebError::Unsupported));
                 }
+                #[cfg(feature = "web-cookie-records")]
                 Command::Read { done } => {
                     let _ = done.send(Err(WebError::Unsupported));
                 }
@@ -336,6 +340,7 @@ impl Shared {
                 let result = self.answer(seed.write(cookies), stop).await;
                 let _ = done.send(result);
             }
+            #[cfg(feature = "web-cookie-records")]
             Command::Read { done } => {
                 let result = self.answer(seed.read(), stop).await;
                 let _ = done.send(result);

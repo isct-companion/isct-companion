@@ -6,8 +6,9 @@
 //! view that loads later takes over the return target.
 //!
 //! So the engine:
-//! - reads cookies back only from views on a signed-in school page, and
-//!   lets an identity in only when one just landed (`harvest`);
+//! - reads cookies back, where Core keeps them, only from views on a
+//!   signed-in school page, and lets an identity in only when one just landed
+//!   (`harvest`);
 //! - once the shared identity changed (Core wrote one, or a view landed
 //!   signed in), reopens, one at a time and with a GET to each one's own
 //!   target, the account's other views left on the provider's sign-in page,
@@ -16,8 +17,11 @@
 //!   one of its views, except for their own Reload (`by_hand`).
 
 use super::*;
+#[cfg(feature = "web-cookie-records")]
 use crate::school_browser::outside_school;
+#[cfg(feature = "web-cookie-records")]
 use crate::school_session::Harvest;
+#[cfg(feature = "web-cookie-records")]
 use operation::is_hop;
 use std::time::Duration;
 
@@ -41,16 +45,19 @@ pub(super) struct Seat {
     /// A web operation runs for it, or a cookie write is pending for it.
     pub(super) busy: bool,
     /// It went through the identity provider since its last site page.
+    #[cfg(feature = "web-cookie-records")]
     pub(super) hopped: bool,
 }
 
 impl Seat {
-    /// The person signs in by hand here: a sign-in page Core's recovery
-    /// leaves to them (held, or spent with the button on screen).
+    /// The person signs in by hand here: a sign-in page on screen that Core's
+    /// recovery leaves to them (held, or spent with the button). A view left
+    /// behind holds nothing back.
     pub(super) fn by_hand(&self) -> bool {
         is_sign_in_page(&self.url)
             && !self.busy
-            && (self.hold || (self.offer && self.spent && self.shown))
+            && self.shown
+            && (self.hold || (self.offer && self.spent))
     }
 
     /// Left on the identity provider's sign-in page with nobody signing in:
@@ -60,9 +67,9 @@ impl Seat {
     }
 
     /// On a signed-in school page: the site cookies it gets are a session.
+    #[cfg(feature = "web-cookie-records")]
     pub(super) fn signed_in(&self) -> bool {
-        !self.busy
-            && !self.hopped
+        !self.hopped
             && !is_hop(&self.url)
             && !outside_school(self.url.as_str())
             && Landing::of(self.browser.site, &self.url) == Some(Landing::Arrived)
@@ -87,6 +94,7 @@ pub(super) fn by_hand(seats: &[Seat], except: Option<BrowserId>) -> bool {
 }
 
 /// The pages of `seats` on a signed-in school page.
+#[cfg(feature = "web-cookie-records")]
 pub(super) fn signed_in_pages(seats: &[Seat]) -> Vec<Url> {
     seats
         .iter()
@@ -104,9 +112,8 @@ impl State {
                 continue;
             }
             let view_busy = view.write_pending.is_some();
-            let browsers = std::iter::once((view.id, view.hopped))
-                .chain(view.popups.iter().map(|popup| (popup.id, false)));
-            for (browser, hopped) in browsers {
+            let browsers = std::iter::once(view.id).chain(view.popups.iter().map(|popup| popup.id));
+            for browser in browsers {
                 let Some(url) = self
                     .known_url(browser)
                     .and_then(|url| Url::parse(&url).ok())
@@ -122,7 +129,8 @@ impl State {
                     offer: visit.offer,
                     shown: self.shown(browser),
                     busy: view_busy || view.op.as_ref().is_some_and(|op| op.browser == browser),
-                    hopped,
+                    #[cfg(feature = "web-cookie-records")]
+                    hopped: browser == view.id && view.hopped,
                 });
             }
         }
@@ -159,8 +167,9 @@ impl Inner {
     /// on a signed-in page; `landed` lets the identity in (a page of that
     /// account just landed signed in). An account with no such view and no
     /// landing is left out.
+    #[cfg(feature = "web-cookie-records")]
     pub(super) fn harvest(&self, profiles: Vec<SchoolAuthProfile>, landed: bool) {
-        if profiles.is_empty() || !self.sessions.seeds_web() {
+        if !self.sessions.seeds_web() {
             return;
         }
         let asked: Vec<(SchoolAuthProfile, Harvest)> = self.state.with(|state| {

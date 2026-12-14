@@ -4,11 +4,10 @@ import WebKit
 
 /// `NativeWebCookies` over the store the school web views share. Core writes
 /// an account's sign-in cookies and the web's site session into it before it
-/// opens a school page for the person, reads the school cookies back for its
-/// cookie manager (a page landed signed in, the app went to the background:
-/// iOS ends background apps often, and WebKit keeps session cookies in
-/// memory only), and clears every school website, both accounts', on
-/// sign-out and reset.
+/// opens a school page for the person, reads the school cookies back (a page
+/// landed signed in, the app went to the background: iOS ends background apps
+/// often, and WebKit keeps session cookies in memory only), and clears every
+/// school website, both accounts', on sign-out and reset.
 ///
 /// Core runs the calls one at a time and drops stale writes; each call here
 /// answers once WebKit has called back, however long that takes.
@@ -37,15 +36,14 @@ final class WebCookieSeed: NativeWebCookies, @unchecked Sendable {
             await WKWebsiteDataStore.default().httpCookieStore.allCookies()
                 .filter { isSchoolDomain(domain: $0.domain) }
                 .map { cookie in
-                    let host = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
-                    return WebCookieRead(
-                        url: "https://\(host)\(cookie.path)",
+                    WebCookieRead(
                         name: cookie.name,
                         value: cookie.value,
                         domain: cookie.domain,
                         path: cookie.path,
                         secure: cookie.isSecure,
                         httpOnly: cookie.isHTTPOnly,
+                        sameSite: cookie.sameSitePolicy?.rawValue,
                         expires: cookie.expiresDate.map { Int64($0.timeIntervalSince1970) }
                     )
                 }

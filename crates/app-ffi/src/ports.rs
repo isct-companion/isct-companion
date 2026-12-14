@@ -480,34 +480,21 @@ pub struct WebCookie {
 }
 
 /// One cookie as the shell read it from its web store
-/// (`NativeWebCookies::read`). WebKit and WebView2 fill every field they
-/// know; Android's `CookieManager` gives only the name and value per URL, so
-/// it leaves the rest `None` and Core completes them by the known school
-/// host rules.
+/// (`NativeWebCookies::read`), with every attribute the platform keeps.
+#[cfg(feature = "web-cookie-records")]
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct WebCookieRead {
-    /// The URL it was read at (Android), or the cookie's own domain and
-    /// path as a URL.
-    pub url: String,
     pub name: String,
     pub value: String,
     /// As the platform reports it, a leading dot for a domain cookie.
-    pub domain: Option<String>,
-    pub path: Option<String>,
-    pub secure: Option<bool>,
-    pub http_only: Option<bool>,
+    pub domain: String,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+    /// The `SameSite` value; `None` when the platform reports none.
+    pub same_site: Option<String>,
     /// Unix seconds; `None` for a session cookie.
     pub expires: Option<i64>,
-}
-
-/// The URLs a shell that reads cookies per URL (Android) reads the school
-/// cookies at, each host's root first.
-#[uniffi::export]
-pub fn school_cookie_urls() -> Vec<String> {
-    app_core::school_session::cookie_urls()
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
 }
 
 /// The catalog key of the name of the school site `url` belongs to, for the
@@ -533,29 +520,44 @@ pub fn attachment_shown_in_place(mime: String) -> bool {
     app_core::school_browser::attachment_shown_in_place(&mime)
 }
 
-/// The shell's web cookie store. Core writes an account's identity and the
-/// web's site session before it opens a school page for the person, reads
-/// the school cookies back when a page lands signed in and when the app
-/// goes to the background (its cookie manager keeps them across restarts),
-/// and clears every school website when an account goes. Core runs the
-/// calls one at a time, in order, and decides which writes are stale: a
-/// shell answers each call once the platform's completion callback ran,
-/// however long that takes, and never gives up on one itself.
-#[uniffi::export(rust, foreign)]
-#[async_trait::async_trait]
-pub trait NativeWebCookies: Send + Sync {
-    /// Writes each cookie with the platform's own `Set-Cookie` parser for its
-    /// URL (never rebuilt from properties: that loses a Domain's leading
-    /// dot).
-    async fn write(&self, cookies: Vec<WebCookie>) -> Result<(), SdkError>;
-    /// Every school website's cookie (`is_school_domain`) the store holds,
-    /// session cookies included. Android reads them at
-    /// `school_cookie_urls`.
-    async fn read(&self) -> Result<Vec<WebCookieRead>, SdkError>;
-    /// Removes every school website's data (`is_school_domain`), both
-    /// accounts' alike.
-    async fn clear(&self) -> Result<(), SdkError>;
+/// `NativeWebCookies`, with the methods a feature adds. `uniffi::export` does
+/// not read `cfg` on a trait's methods, so the trait is written out per
+/// feature set.
+macro_rules! native_web_cookies {
+    ($($added:tt)*) => {
+        /// The shell's web cookie store. Core writes an account's identity
+        /// before it opens a school page for the person, and clears every
+        /// school website when an account goes. Where the engine keeps
+        /// session cookies in memory only (`web-cookie-records`), Core also
+        /// writes the web's site session and reads the school cookies back
+        /// when a page lands signed in and when the app goes to the
+        /// background. Core runs the calls one at a time, in order, and
+        /// decides which writes are stale: a shell answers each call once the
+        /// platform's completion callback ran, however long that takes, and
+        /// never gives up on one itself.
+        #[uniffi::export(rust, foreign)]
+        #[async_trait::async_trait]
+        pub trait NativeWebCookies: Send + Sync {
+            /// Writes each cookie with the platform's own `Set-Cookie` parser
+            /// for its URL (never rebuilt from properties: that loses a
+            /// Domain's leading dot).
+            async fn write(&self, cookies: Vec<WebCookie>) -> Result<(), SdkError>;
+            $($added)*
+            /// Removes every school website's data (`is_school_domain`), both
+            /// accounts' alike.
+            async fn clear(&self) -> Result<(), SdkError>;
+        }
+    };
 }
+
+#[cfg(feature = "web-cookie-records")]
+native_web_cookies! {
+    /// Every school website's cookie (`is_school_domain`) the store holds,
+    /// session cookies included.
+    async fn read(&self) -> Result<Vec<WebCookieRead>, SdkError>;
+}
+#[cfg(not(feature = "web-cookie-records"))]
+native_web_cookies! {}
 
 pub(crate) struct WebCookies(pub Arc<dyn NativeWebCookies>);
 
@@ -580,6 +582,7 @@ impl app_core::school_session::WebCookieSeed for WebCookies {
         })
     }
 
+    #[cfg(feature = "web-cookie-records")]
     fn read(
         &self,
     ) -> app_core::net::BoxFuture<'_, Result<Vec<app_core::school_session::WebCookieRead>, String>>
@@ -592,13 +595,13 @@ impl app_core::school_session::WebCookieSeed for WebCookies {
                 .map_err(|error| error.to_string())?
                 .into_iter()
                 .map(|read| app_core::school_session::WebCookieRead {
-                    url: read.url,
                     name: read.name,
                     value: read.value,
                     domain: read.domain,
                     path: read.path,
                     secure: read.secure,
                     http_only: read.http_only,
+                    same_site: read.same_site,
                     expires: read.expires,
                 })
                 .collect())

@@ -1,5 +1,5 @@
-//! The rules that stop an account's sign-ins (d/wkdrtx): how long a 429
-//! holds, and when failures after the credentials went out add up.
+//! When an account signs in again (`d/wkdrtx`): how long a 429 holds, when
+//! failures add up to a hold, and which of two holds counts.
 use super::*;
 
 fn at(raw: &str) -> DateTime<Utc> {
@@ -28,9 +28,8 @@ fn a_429_holds_until_its_retry_after_or_five_minutes() {
     assert_eq!(retry_after(Some("999999999"), now), now + RATE_LIMIT_MAX);
 }
 
-// Three failures after the credentials went out within ten minutes stop
-// sign-ins for ten minutes; failures further apart do not add up, and the
-// count starts again after a cooldown. One cooldown never shortens another.
+// Three sign-ins that submitted credentials and failed within ten minutes
+// stop the account's sign-ins for ten; failures further apart do not add up.
 #[test]
 fn three_failures_within_ten_minutes_stop_sign_ins_for_ten() {
     let start = at("2026-12-13T09:00:00Z");
@@ -40,21 +39,23 @@ fn three_failures_within_ten_minutes_stop_sign_ins_for_ten() {
     // The first one is now eleven minutes old: only two count.
     assert_eq!(failures.record(start + Duration::minutes(11)), None);
     let third = start + Duration::minutes(12);
-    assert_eq!(
-        failures.record(third),
-        Some(Cooldown::TooManyAttempts {
-            until: third + FAILURE_COOLDOWN
-        })
-    );
-    assert!(failures.is_empty());
+    let hold = failures.record(third).unwrap();
+    assert_eq!(hold.until, third + FAILURE_HOLD);
+    assert!(hold.firm());
+    assert!(hold.active(third) && !hold.active(hold.until));
 
-    let short = Cooldown::RateLimited {
-        until: start + Duration::minutes(1),
+    // A hold nobody goes through is never weakened by one the person may
+    // lift, however late that one ends; among equals the later counts.
+    let ordinary = Hold {
+        until: third + Duration::hours(1),
+        problem: SchoolSignInProblem {
+            kind: Kind::Network,
+            message: String::new(),
+        },
     };
-    let long = Cooldown::TooManyAttempts {
-        until: start + Duration::minutes(30),
-    };
-    assert_eq!(short.longer(Some(long)), long);
-    assert_eq!(long.longer(Some(short)), long);
-    assert!(long.active(start) && !long.active(start + Duration::minutes(30)));
+    let later = Hold::rate_limited(third + Duration::minutes(30));
+    assert_eq!(ordinary.clone().or_stronger(Some(hold.clone())), hold);
+    assert_eq!(hold.clone().or_stronger(Some(ordinary)), hold);
+    assert_eq!(hold.clone().or_stronger(Some(later.clone())), later);
+    assert_eq!(later.clone().or_stronger(Some(hold)), later);
 }

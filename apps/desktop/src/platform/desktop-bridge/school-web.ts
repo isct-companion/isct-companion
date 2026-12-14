@@ -1,8 +1,6 @@
 import type {
-  LabelTime,
   SchoolAuthProfile,
   SchoolSite,
-  TimeForm,
 } from "../../generated/persistence";
 import {
   quietly,
@@ -58,20 +56,14 @@ export type SchoolWebProblem =
 /** Core is signing the view in (the view is covered; the person may cancel),
  * or what its last sign-in left to say, until the view shows another page. */
 type SchoolWebAccess =
-  // `notice`: a locale key Core sends when there is more to say than
-  // "signing in" (the sign-in waits for the next one-time password).
-  | {
-      kind: "signing-in";
-      notice?: string | null;
-      noticeTime?: TimeForm;
-      time?: LabelTime | null;
-    }
+  | { kind: "signing-in" }
   | {
       kind: "problem";
       problem: SchoolWebProblem;
-      notice?: string | null;
-      noticeTime?: TimeForm;
-      time?: LabelTime | null;
+      /** A locale key instead of the problem's own words, with `time` (RFC
+       * 3339) as its `{{time}}`: nobody signs the account in before then. */
+      notice: string | null;
+      time: string | null;
     };
 
 /** A load of the page in front that failed; Core clears it. */
@@ -178,19 +170,13 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
         typeof notice.reason === "string")) &&
     (access === null ||
       (typeof access === "object" &&
-        (access.notice == null || typeof access.notice === "string") &&
-        (access.time == null || isLabelTime(access.time)) &&
         (access.kind === "signing-in" ||
-          (access.kind === "problem" && typeof access.problem === "string"))))
+          (access.kind === "problem" &&
+            typeof access.problem === "string" &&
+            (access.notice === null || typeof access.notice === "string") &&
+            (access.time === null || typeof access.time === "string")))))
   );
 };
-
-/** A Core `LabelTime` as the bridge received it. */
-const isLabelTime = (value: unknown): value is LabelTime =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as LabelTime).at === "string" &&
-  typeof (value as LabelTime).relativeFrom === "string";
 
 export interface SchoolWebBridge {
   resolveSchoolUrl(

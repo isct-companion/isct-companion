@@ -31,8 +31,7 @@
 
 use super::*;
 use crate::school_session::{
-    ColdWrite, Prepared, SchoolSessionState, WebNotes, WebStop, WebWrite, SEED_WAIT,
-    WEB_OPERATION_DEADLINE, WEB_STORE_LIMIT,
+    SchoolSessionState, WebStop, WebWrite, SEED_WAIT, WEB_OPERATION_DEADLINE, WEB_STORE_LIMIT,
 };
 use tokio::{sync::mpsc, time::Instant};
 use tokio_util::sync::CancellationToken;
@@ -313,9 +312,6 @@ struct Plan {
     /// The person's Reload on the sign-in page: it may go through a pause
     /// after a failure.
     past_pause: bool,
-    /// No view of the account opened in this process before: the web view
-    /// gets the cookie manager's saved web session before its first page.
-    cold: bool,
     /// The person's own Reload or sign-in button: it writes the identity even
     /// while they sign in by hand in another view (`shared::by_hand`).
     explicit: bool,
@@ -357,7 +353,6 @@ impl Inner {
         let (landed, receiver) = mpsc::unbounded_channel();
         let open_first = matches!(start, Start::Go(_));
         let past_pause = matches!(start, Start::Reload);
-        let cold = open_first && self.state.with(|state| state.warm.insert(profile));
         // A recovery stays covered until its page arrives; an App link shows
         // its page unless that page asks for a sign-in.
         let covering = !open_first;
@@ -395,7 +390,7 @@ impl Inner {
         if let Some(previous) = previous {
             previous.cancel();
         }
-        log::info!(target: "app_core::school_browser", "web operation {id} started site={site:?} open_first={open_first} cold={cold}");
+        log::info!(target: "app_core::school_browser", "web operation {id} started site={site:?} open_first={open_first}");
         let plan = Plan {
             id,
             site,
@@ -407,7 +402,6 @@ impl Inner {
             target,
             open_first,
             past_pause,
-            cold,
             explicit: past_pause,
             cancel: cancel.clone(),
         };
@@ -502,51 +496,30 @@ impl Inner {
         landed: &mut mpsc::UnboundedReceiver<Landing>,
         write: &mut Option<WebWrite>,
     ) -> Option<SchoolWebProblem> {
-        // ① An App link: its page, with the identity written first only when
-        // that needs nothing from the school: a cold view gets the saved web
-        // session, unverified; a warm one a freshly verified identity. Most
-        // pages end here.
-        let mut refused = None;
+        // ① An App link: its page, with what Core can write without asking the
+        // school first (`write_first`). Most pages end here.
         if plan.open_first {
-            let mut cold = None;
-            if plan.cold {
-                let written = self.write_cold(plan, write).await;
-                if !self.still(plan) {
-                    return None;
-                }
-                match written {
-                    Ok(written) => cold = written,
-                    // The platform still has it: nothing opens over it.
-                    Err(_) if write.as_ref().is_some_and(WebWrite::pending) => {
-                        return Some(SchoolWebProblem::Storage)
-                    }
-                    Err(_) => {}
-                }
+            let unverified = self.write_first(plan, write).await;
+            if !self.still(plan) {
+                return None;
             }
-            if cold.is_none() {
-                if let Some(identity) = self.sessions.fresh(plan.profile) {
-                    let written = self.write(plan, identity, false, write).await;
-                    if !self.still(plan) {
-                        return None;
-                    }
-                    if written.is_err() && write.as_ref().is_some_and(WebWrite::pending) {
-                        return Some(SchoolWebProblem::Storage);
-                    }
-                }
+            // The platform still has it: nothing opens over it.
+            if unverified.is_err() && write.as_ref().is_some_and(WebWrite::pending) {
+                return Some(SchoolWebProblem::Storage);
             }
+            #[cfg(feature = "web-cookie-records")]
+            self.state.with(|state| state.warm.insert(plan.profile));
             match self.open_and_land(plan, landed).await? {
                 Landing::SignIn => {}
                 Landing::SignedOut => return self.still_signed_out(plan),
                 Landing::Arrived | Landing::Failed => return None,
             }
             // The identity it wrote led to the identity provider's sign-in
-            // page: that identity is no identity, and no verification runs
-            // for it. A site's own sign-in page (above) proves nothing of it.
-            if let Some(written) = cold {
-                self.sessions.cold_refused(plan.profile, written).await;
-                if let ColdWrite::Shared(generation) = written {
-                    refused = Some(generation);
-                }
+            // page: that identity is no identity, and step ② signs in at once.
+            // A site's own sign-in page (above) proves nothing of it.
+            #[cfg(feature = "web-cookie-records")]
+            if let Ok(Some(generation)) = unverified {
+                self.sessions.cold_refused(plan.profile, generation).await;
             }
             // Nothing saved to sign in with: the page is the person's.
             if !self.configured(plan) {
@@ -561,35 +534,20 @@ impl Inner {
             log::info!(target: "app_core::school_browser", "web operation {} leaves the page: a sign-in by hand runs in another view", plan.id);
             return None;
         }
-        // ② The identity: as it is, verified, or signed in (the one chance);
-        // after a refused cold write, signed in at once.
-        let ready = match refused {
-            Some(generation) => match self
-                .sessions
-                .sign_in_web(plan.profile, generation, plan.past_pause)
-                .await
-            {
-                Ok(identity) => Prepared {
-                    identity,
-                    signed_in: true,
-                },
-                Err(stop) => return problem(stop),
-            },
-            None => match self
-                .sessions
-                .prepare_web(plan.profile, plan.past_pause)
-                .await
-            {
-                Ok(ready) => ready,
-                Err(stop) => return problem(stop),
-            },
+        // ② The identity: as it is, verified, or signed in (the one chance).
+        let ready = match self
+            .sessions
+            .prepare_web(plan.profile, plan.past_pause)
+            .await
+        {
+            Ok(ready) => ready,
+            Err(stop) => return problem(stop),
         };
         if !self.still(plan) {
             return None;
         }
-        // ③ Into the web view, through the one exit, with the site session
-        // a sign-in got on the way, and the target again.
-        let identity = match self.write(plan, ready.identity, true, write).await {
+        // ③ Into the web view, through the one exit, and the target again.
+        let identity = match self.write(plan, ready.identity, write).await {
             Ok(identity) => identity,
             Err(stop) => return problem(stop),
         };
@@ -617,7 +575,7 @@ impl Inner {
         if !self.still(plan) {
             return None;
         }
-        if let Err(stop) = self.write(plan, identity, true, write).await {
+        if let Err(stop) = self.write(plan, identity, write).await {
             return problem(stop);
         }
         if !self.still(plan) {
@@ -699,7 +657,6 @@ impl Inner {
         self: &Arc<Self>,
         plan: &Plan,
         mut identity: u64,
-        with_site: bool,
         slot: &mut Option<WebWrite>,
     ) -> Result<u64, WebStop> {
         if let Some(earlier) = slot.as_mut() {
@@ -711,14 +668,13 @@ impl Inner {
             if !self.begin_write(plan) {
                 return Err(WebStop::Stale);
             }
-            let answer =
-                match self
-                    .sessions
-                    .seed(plan.profile, identity, with_site, plan.cancel.clone())
-                {
-                    Ok(queued) => slot.insert(queued).wait(SEED_WAIT).await,
-                    Err(stop) => Some(Err(stop)),
-                };
+            let answer = match self
+                .sessions
+                .seed(plan.profile, identity, plan.cancel.clone())
+            {
+                Ok(queued) => slot.insert(queued).wait(SEED_WAIT).await,
+                Err(stop) => Some(Err(stop)),
+            };
             if answer.is_some() {
                 self.end_write(plan);
             }
@@ -771,14 +727,37 @@ impl Inner {
         started
     }
 
-    /// The cold view's write of the saved web session; what it wrote, or
-    /// `None` when there was nothing to write. Its handle goes in `slot` as
-    /// a `write`'s does.
+    /// What an App link's page is given before it opens: a cold view the
+    /// saved web session, any other a freshly verified identity. The answer
+    /// is the generation it wrote unverified, which the provider's sign-in
+    /// page then proves invalid; a fresh one sent there is written again
+    /// before a password goes out.
+    async fn write_first(
+        self: &Arc<Self>,
+        plan: &Plan,
+        slot: &mut Option<WebWrite>,
+    ) -> Result<Option<u64>, WebStop> {
+        #[cfg(feature = "web-cookie-records")]
+        if !self.state.with(|state| state.warm.contains(&plan.profile)) {
+            let fresh = self.sessions.fresh(plan.profile);
+            let written = self.write_cold(plan, slot).await?;
+            return Ok(written.filter(|generation| fresh != Some(*generation)));
+        }
+        if let Some(identity) = self.sessions.fresh(plan.profile) {
+            self.write(plan, identity, slot).await?;
+        }
+        Ok(None)
+    }
+
+    /// The cold view's write: the saved web session, and the identity's
+    /// generation when it carried one. Its handle goes in `slot` as a
+    /// `write`'s does.
+    #[cfg(feature = "web-cookie-records")]
     async fn write_cold(
         self: &Arc<Self>,
         plan: &Plan,
         slot: &mut Option<WebWrite>,
-    ) -> Result<Option<ColdWrite>, WebStop> {
+    ) -> Result<Option<u64>, WebStop> {
         if !self.begin_write(plan) {
             return Err(WebStop::Stale);
         }
@@ -786,9 +765,9 @@ impl Inner {
             .sessions
             .seed_cold(plan.profile, plan.cancel.clone())
             .await;
-        let (answer, written) = match queued {
-            Ok(Some((queued, written))) => {
-                (slot.insert(queued).wait(SEED_WAIT).await, Some(written))
+        let (answer, identity) = match queued {
+            Ok(Some(crate::school_session::ColdWrite { write, identity })) => {
+                (slot.insert(write).wait(SEED_WAIT).await, identity)
             }
             Ok(None) => (Some(Ok(())), None),
             Err(stop) => (Some(Err(stop)), None),
@@ -796,14 +775,11 @@ impl Inner {
         if answer.is_some() {
             self.end_write(plan);
         }
-        let written = answer.unwrap_or(Err(WebStop::Storage)).map(|()| written)?;
-        if matches!(
-            written,
-            Some(ColdWrite::Shared(_) | ColdWrite::Verified(_) | ColdWrite::Web)
-        ) {
+        answer.unwrap_or(Err(WebStop::Storage))?;
+        if identity.is_some() {
             self.reopen_stuck(plan.profile, Some(plan.browser));
         }
-        Ok(written)
+        Ok(identity)
     }
 
     /// Whether the operation still stands: its view kept it, and neither
@@ -1027,16 +1003,16 @@ impl SchoolBrowserEngine {
 }
 
 impl AccountViews for Inner {
-    /// The account status's notes reach `profile`'s views: a covered view
-    /// says the sign-in waits for the next code, a stopped one that the
-    /// account cools down, each with when.
-    fn notes(&self, profile: SchoolAuthProfile, notes: WebNotes) {
+    /// `profile`'s stopped views say until when nobody signs it in.
+    fn hold(&self, profile: SchoolAuthProfile, hold: Option<Hold>) {
         let sites: Vec<SchoolSite> = self.state.with(|state| {
-            let before = state.notes.get(&profile).copied().unwrap_or_default();
-            if before == notes {
+            if state.holds.get(&profile) == hold.as_ref() {
                 return Vec::new();
             }
-            state.notes.insert(profile, notes);
+            match hold {
+                Some(hold) => state.holds.insert(profile, hold),
+                None => state.holds.remove(&profile),
+            };
             state
                 .views
                 .keys()
@@ -1057,6 +1033,7 @@ impl AccountViews for Inner {
             if let Some(otp) = state.otp.as_mut() {
                 otp.stop();
             }
+            #[cfg(feature = "web-cookie-records")]
             state.warm.clear();
             std::mem::take(&mut state.views)
         });

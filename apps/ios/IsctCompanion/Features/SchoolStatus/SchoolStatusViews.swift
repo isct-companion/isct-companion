@@ -52,7 +52,7 @@ enum SyncText {
         case .cellular: return t("syncStatus.waitingForWifi")
         case .powerSaver: return t("syncStatus.pausedLowPowerMode")
         case .background: return t("syncStatus.resumesWhenTheAppIs")
-        case let .backoff(until): return retry(at: until)
+        case let .backoff(until): return waits("syncStatus.retryAtTime", until: until)
         case let .hostPaused(host, until): return t("syncStatus.hostIsPausedUntilTime", ["host": host, "time": Format.due(until)])
         case let .account(_, wait): return account(wait)
         case .resetting: return t("syncStatus.resetting")
@@ -64,17 +64,18 @@ enum SyncText {
     static func account(_ wait: AccountWait) -> String {
         switch wait {
         case .person: return t("syncStatus.held.person")
-        case let .paused(_, time): return TimedText.text("schoolSession.state.unavailableRetry", .moment, time)
+        case let .paused(until): return waits("schoolSession.state.unavailableRetry", until: until)
         }
     }
 
-    static func retry(at raw: String) -> String {
-        t("syncStatus.retryAtTime", ["time": Format.due(raw)])
+    /// A catalog text, with the time it names (`{{time}}`) when it names one.
+    static func waits(_ key: String, until raw: String?) -> String {
+        t(key, Format.clock(raw).map { ["time": $0] } ?? [:])
     }
 
-    /// "Could not update Deadlines · reason · retrying in 4 min".
+    /// "Could not update Deadlines · reason · retrying at 14:05".
     static func failure(_ failure: SyncFailure, name: String) -> String {
-        let retry = failure.retryTime.map { TimedText.text("syncStatus.failure.retriesAt", .moment, $0) }
+        let retry = failure.retryAt.map { waits("syncStatus.failure.retriesAt", until: $0) }
         return [t("syncStatus.couldNotUpdateSource", ["source": name]), label(failure.reason), retry]
             .compactMap { $0 }.joined(separator: " · ")
     }
@@ -114,37 +115,32 @@ enum SyncText {
 /// decides the state, why an account is stuck and when it tries again; these
 /// only name it. Core's `message` is a diagnostic and never shown.
 enum SchoolSessionText {
-    static func line(_ presentation: SignInPresentation, now: Date = AppClock.now) -> String {
-        [state(presentation, now: now), reason(presentation, now: now)]
-            .compactMap { $0 }.joined(separator: " · ")
+    static func line(_ presentation: SignInPresentation) -> String {
+        [state(presentation), reason(presentation)].compactMap { $0 }.joined(separator: " · ")
     }
 
-    static func line(_ session: SchoolProfileSession, now: Date = AppClock.now) -> String {
-        line(session.presentation, now: now)
+    static func line(_ session: SchoolProfileSession) -> String {
+        line(session.presentation)
     }
 
-    static func state(_ presentation: SignInPresentation, now: Date = AppClock.now) -> String {
-        TimedText.text(presentation.stateKey, presentation.stateTime, presentation.time, now: now)
+    static func state(_ presentation: SignInPresentation) -> String {
+        SyncText.waits(presentation.stateKey, until: presentation.time)
     }
 
-    static func reason(_ presentation: SignInPresentation, now: Date = AppClock.now) -> String? {
-        presentation.reasonKey.map {
-            TimedText.text($0, presentation.reasonTime, presentation.time, now: now)
-        }
+    static func reason(_ presentation: SignInPresentation) -> String? {
+        presentation.reasonKey.map { SyncText.waits($0, until: presentation.time) }
     }
 
-    /// Retry while a cooldown runs: greyed out, saying when it works.
-    static func retryWait(_ presentation: SignInPresentation, now: Date = AppClock.now) -> String? {
-        presentation.retryWaits
-            ? TimedText.text("schoolSession.retryWhen", .moment, presentation.time, now: now)
-            : nil
+    /// Retry while nobody may sign in: greyed out, saying when it works.
+    static func retryWait(_ presentation: SignInPresentation) -> String? {
+        presentation.retryWaits ? SyncText.waits("schoolSession.retryWhen", until: presentation.time) : nil
     }
 
     /// The paused site of an account (LMS for Science Tokyo, 教務Web for Tokyo
     /// Tech), until when, and the school's own notice.
     static func maintenance(_ maintenance: SchoolMaintenance, profile: SchoolAuthProfile) -> String {
         let source = SyncText.source(profile == .science ? "lms" : "kyomu")
-        let until = TimedText.text("schoolSession.maintenance.until", .moment, maintenance.time, ["site": source])
+        let until = t("schoolSession.maintenance.until", ["site": source, "time": Format.clock(maintenance.until) ?? ""])
         return ([until] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
     }
 }
@@ -164,9 +160,9 @@ struct SyncProblem {
     let retry: RetryPlan?
     let signIn: SchoolAuthProfile?
     /// What the banner opens when tapped: the account's own explanation and
-    /// its buttons, or a failure's (Core's `SyncExplanation`).
+    /// its buttons, or a failure's (a catalog key).
     var presentation: SignInPresentation? = nil
-    var explanation: SyncExplanation? = nil
+    var explanation: String? = nil
 
     var explains: Bool { presentation?.reasonKey != nil || explanation != nil }
 }
@@ -480,42 +476,34 @@ struct SyncProblemBanner: View {
         .accessibilityHint(problem.explains ? t("syncStatus.showExplanation") : "")
     }
 
-    /// The reason's explanation (Core's words) and the button it names.
+    /// The reason's explanation (Core's words) and, for an account, the button
+    /// it names; a failure's Retry is on the banner already.
     @ViewBuilder private var explanation: some View {
         if let presentation = problem.presentation, let profile = problem.signIn {
-            LabelClock(time: presentation.time) { now in
-                VStack(alignment: .leading, spacing: Theme.space4) {
-                    if let reason = SchoolSessionText.reason(presentation, now: now) {
-                        Text(reason).font(.footnote).foregroundStyle(Theme.ink)
-                    }
-                    HStack(spacing: Theme.space4) {
-                        if presentation.recovery.contains(.openSchoolPage) || presentation.recovery.contains(.setUpOtpOnPortal) {
-                            Button(t("settings.schoolAccounts.showPage")) {
-                                web.showTab(profile == .science ? .sciencePortal : .tokyoPortal)
-                                navigator.tab = .web
-                            }
-                        }
-                        if presentation.recovery.contains(.retry) {
-                            let wait = SchoolSessionText.retryWait(presentation, now: now)
-                            Button(wait ?? t("common.retry")) {
-                                Task { try? await model.retrySchool(profile) }
-                            }
-                            .disabled(wait != nil)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+            VStack(alignment: .leading, spacing: Theme.space4) {
+                if let reason = SchoolSessionText.reason(presentation) {
+                    Text(reason).font(.footnote).foregroundStyle(Theme.ink)
                 }
+                HStack(spacing: Theme.space4) {
+                    if presentation.recovery.contains(.openSchoolPage) || presentation.recovery.contains(.setUpOtpOnPortal) {
+                        Button(t("settings.schoolAccounts.showPage")) {
+                            web.showTab(profile == .science ? .sciencePortal : .tokyoPortal)
+                            navigator.tab = .web
+                        }
+                    }
+                    if presentation.recovery.contains(.retry) {
+                        let wait = SchoolSessionText.retryWait(presentation)
+                        Button(wait ?? t("common.retry")) {
+                            Task { try? await model.retrySchool(profile) }
+                        }
+                        .disabled(wait != nil)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         } else if let explanation = problem.explanation {
-            VStack(alignment: .leading, spacing: Theme.space4) {
-                Text(t(explanation.key)).font(.footnote).foregroundStyle(Theme.ink)
-                if explanation.action == .retry, let retry = problem.retry {
-                    Button(t("common.retry")) { model.retrySync(retry) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-            }
+            Text(t(explanation)).font(.footnote).foregroundStyle(Theme.ink)
         }
     }
 }

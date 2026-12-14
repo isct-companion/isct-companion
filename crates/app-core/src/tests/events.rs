@@ -70,7 +70,6 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                 access: Some(SchoolWebAccess::Problem {
                     problem: SchoolWebProblem::StillSignIn,
                     notice: None,
-                    notice_time: crate::label_time::TimeForm::None,
                     time: None,
                 }),
                 sign_in: true,
@@ -147,7 +146,6 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                             },
                             keys_failed: 1,
                             retry_at: Some(retry_at),
-                            retry_time: Some(crate::label_time::LabelTime::of(retry_at)),
                             explanation: None,
                             detail: None,
                         },

@@ -119,9 +119,5 @@
   "common.welcomeIntro": "See your classes, assignments and exams in one place.",
   "common.welcomeToIsctCompanion": "Welcome to IsctCompanion",
   "common.zoomIn": "Zoom in",
-  "common.zoomOut": "Zoom out",
-  "common.time.inSeconds": "in {{count}} s",
-  "common.time.inMinutes": "in {{count}} min",
-  "common.time.today": "at {{clock}}",
-  "common.time.onDay": "on {{day}} at {{clock}}"
+  "common.zoomOut": "Zoom out"
 }

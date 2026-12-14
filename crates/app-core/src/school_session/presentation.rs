@@ -1,12 +1,6 @@
-use crate::label_time::{LabelTime, TimeForm};
+use super::Hold;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-
-/// What shells show while a sign-in waits for the next one-time password
-/// window after Extic answered 401 (`d/11e7qb`): the account status's reason.
-pub(crate) const OTP_WAITING: &str = "schoolSession.problem.otpWaiting";
-/// The same over the web cover, with the window's start as `{{time}}`.
-pub(crate) const OTP_WAITING_WEB: &str = "web.signIn.otpWaiting";
 
 /// One account as shells show it, derived from what Core keeps about it
 /// (`identity::Identity::view`).
@@ -59,6 +53,11 @@ pub enum SchoolSignInProblemKind {
 }
 
 impl SchoolSignInProblemKind {
+    /// Nobody signs in until its hold ends, the person included (`hold`).
+    pub(crate) fn holds_firm(self) -> bool {
+        matches!(self, Self::RateLimited | Self::TooManyAttempts)
+    }
+
     /// The school wants the person on its own page, not other credentials.
     pub(crate) fn needs_web(self) -> bool {
         matches!(
@@ -83,17 +82,13 @@ pub enum SignInRecovery {
 #[serde(rename_all = "camelCase")]
 pub struct SignInPresentation {
     pub state_key: String,
-    /// How `state_key` takes `time`.
-    pub state_time: TimeForm,
     pub reason_key: Option<String>,
-    /// How `reason_key` takes `time`.
-    pub reason_time: TimeForm,
     pub recovery: Vec<SignInRecovery>,
-    /// The moment the keys name: when Core tries again, a cooldown ends or
-    /// the next one-time code comes.
-    pub time: Option<LabelTime>,
-    /// `Retry` is in `recovery` but waits until `time`: shown greyed out with
-    /// `schoolSession.retryWhen` (a cooldown no action lifts).
+    /// The time the keys name (`{{time}}`): the account signs in no earlier.
+    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    pub time: Option<DateTime<Utc>>,
+    /// `Retry` is in `recovery` but does nothing until `time`: shown greyed
+    /// out (a hold nobody goes through).
     pub retry_waits: bool,
 }
 
@@ -133,57 +128,24 @@ impl SignInPresentation {
     ) -> Self {
         Self {
             state_key: state_key.into(),
-            state_time: TimeForm::None,
             reason_key: reason.map(|kind| kind.reason_key().into()),
-            reason_time: TimeForm::None,
             recovery: recovery.into_iter().collect(),
             time: None,
             retry_waits: false,
         }
     }
 
-    /// `retry_at`: when Core tries again, a cooldown ends, or (with
-    /// `otp_waiting`, a sign-in waiting after a 401) the next code comes.
+    /// `retry_at`: the account signs in no earlier.
     pub(crate) fn for_profile(
         state: SchoolSessionState,
         reason: Option<SchoolSignInProblemKind>,
         retry_at: Option<DateTime<Utc>>,
         sign_out_pending: bool,
-        otp_waiting: bool,
     ) -> Self {
-        let has_retry_at = retry_at.is_some();
-        let time = retry_at.map(LabelTime::of);
         use SchoolSessionState::*;
         use SignInRecovery::*;
         if sign_out_pending {
             return Self::new("schoolSession.state.signOutPending", None, [FinishSignOut]);
-        }
-        if state == SigningIn && otp_waiting {
-            return Self {
-                reason_key: Some(OTP_WAITING.into()),
-                reason_time: TimeForm::Seconds,
-                time,
-                ..Self::new("common.signingIn", None, [])
-            };
-        }
-        // A cooldown no action lifts shows Retry greyed out until it ends.
-        let cooled = match (state, reason) {
-            (Unavailable, Some(SchoolSignInProblemKind::RateLimited)) => {
-                Some("schoolSession.state.rateLimited")
-            }
-            (Unavailable, Some(SchoolSignInProblemKind::TooManyAttempts)) => {
-                Some("schoolSession.state.failurePause")
-            }
-            _ => None,
-        };
-        if let Some(key) = cooled.filter(|_| time.is_some()) {
-            return Self {
-                state_time: TimeForm::Moment,
-                reason_time: TimeForm::Moment,
-                time,
-                retry_waits: true,
-                ..Self::new(key, reason, [Retry])
-            };
         }
         let page = reason.and_then(SchoolSignInProblemKind::page_recovery);
         let (key, retry) = match state {
@@ -193,19 +155,26 @@ impl SignInPresentation {
             Refused => ("schoolSession.state.refused", Some(Retry)),
             NeedsWeb if page == Some(SetUpOtpOnPortal) => ("schoolSession.state.otpNotSetUp", None),
             NeedsWeb => ("schoolSession.state.needsWeb", Some(Retry)),
-            Unavailable if has_retry_at => ("schoolSession.state.unavailableRetry", Some(Retry)),
-            Unavailable => ("schoolSession.state.unavailable", Some(Retry)),
-        };
-        let timed = state == Unavailable && has_retry_at;
-        Self {
-            state_time: if timed {
-                TimeForm::Moment
-            } else {
-                TimeForm::None
+            Unavailable => match reason {
+                Some(kind) if kind.holds_firm() => (firm_key(kind), Some(Retry)),
+                _ if retry_at.is_some() => ("schoolSession.state.unavailableRetry", Some(Retry)),
+                _ => ("schoolSession.state.unavailable", Some(Retry)),
             },
-            time: time.filter(|_| timed),
+        };
+        Self {
+            time: retry_at.filter(|_| state == Unavailable),
+            retry_waits: state == Unavailable
+                && reason.is_some_and(SchoolSignInProblemKind::holds_firm),
             ..Self::new(key, reason, page.into_iter().chain(retry))
         }
+    }
+}
+
+/// What an account's status says during a hold nobody goes through.
+fn firm_key(kind: SchoolSignInProblemKind) -> &'static str {
+    match kind {
+        SchoolSignInProblemKind::RateLimited => "schoolSession.state.rateLimited",
+        _ => "schoolSession.state.failurePause",
     }
 }
 
@@ -264,6 +233,16 @@ impl SchoolConnectOutcome {
     pub(super) fn stopped() -> Self {
         Self::Stopped {
             presentation: SignInPresentation::new("schoolSession.connect.stopped", None, []),
+        }
+    }
+
+    /// A hold nobody goes through stopped it: nothing was sent.
+    pub(super) fn held(hold: &Hold) -> Self {
+        Self::Unreachable {
+            presentation: SignInPresentation {
+                time: Some(hold.until),
+                ..SignInPresentation::new(firm_key(hold.problem.kind), Some(hold.problem.kind), [])
+            },
         }
     }
 

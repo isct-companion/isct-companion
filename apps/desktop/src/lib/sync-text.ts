@@ -17,7 +17,6 @@ import type {
 import type { ProgressLine } from "../platform/sync";
 import { formatDay, formatJst } from "./civil-date";
 import { wallNow } from "../platform/use-clock";
-import { timedText } from "./time-label";
 import { lookup, relativeTimeAgo, t, type MessageKey } from "../i18n";
 
 /** One name per `sync_state::Dataset`. */
@@ -74,14 +73,9 @@ function accountWaitText(wait: AccountWait, locale: string) {
     case "person":
       return t("syncStatus.held.person");
     case "paused":
-      return (
-        timedText(
-          "schoolSession.state.unavailableRetry",
-          "moment",
-          wait.time,
-          locale,
-        ) ?? t("syncStatus.held.person")
-      );
+      return t("schoolSession.state.unavailableRetry", {
+        time: clock(wait.until, locale),
+      });
   }
 }
 
@@ -134,13 +128,10 @@ export function sourceFailureText(
         })
       : t("app.datasetFailed", { dataset: name }),
     labelText(failure.reason),
-    failure.retryTime
-      ? timedText(
-          "syncStatus.failure.retriesAt",
-          "moment",
-          failure.retryTime,
-          locale,
-        )
+    failure.retryAt
+      ? t("syncStatus.failure.retriesAt", {
+          time: clock(failure.retryAt, locale),
+        })
       : "",
   ]
     .filter(Boolean)
@@ -254,35 +245,32 @@ const MAINTENANCE_SOURCES: Record<SchoolAuthProfile, MessageKey> = {
   "tokyo-tech": "syncStatus.source.kyomu",
 };
 
-export function signInText(presentation: SignInPresentation, locale: string) {
-  return timedText(
-    presentation.stateKey,
-    presentation.stateTime,
-    presentation.time,
-    locale,
-  );
-}
+/** A Core label that may name a time (`{{time}}`), with that time. */
+export const timedText = (
+  key: string,
+  time: string | null | undefined,
+  locale: string,
+) => lookup(key, time ? { time: clock(time, locale) } : undefined);
 
-export function signInReason(presentation: SignInPresentation, locale: string) {
-  return presentation.reasonKey
-    ? timedText(
-        presentation.reasonKey,
-        presentation.reasonTime,
-        presentation.time,
-        locale,
-      )
-    : undefined;
-}
+export const signInText = (presentation: SignInPresentation, locale: string) =>
+  timedText(presentation.stateKey, presentation.time, locale);
 
-/** Retry while a cooldown runs: shown greyed out, saying when it works. */
-export function retryWaitText(
+export const signInReason = (
   presentation: SignInPresentation,
   locale: string,
-) {
-  return presentation.retryWaits
-    ? timedText("schoolSession.retryWhen", "moment", presentation.time, locale)
+) =>
+  presentation.reasonKey
+    ? timedText(presentation.reasonKey, presentation.time, locale)
     : undefined;
-}
+
+/** Retry while nobody may sign in: shown greyed out, saying when it works. */
+export const retryWaitText = (
+  presentation: SignInPresentation,
+  locale: string,
+) =>
+  presentation.retryWaits
+    ? timedText("schoolSession.retryWhen", presentation.time, locale)
+    : undefined;
 
 export function sessionText(session: SchoolProfileSession, locale: string) {
   return signInText(session.presentation, locale);
@@ -304,13 +292,10 @@ export function sessionDetails(
     lines.push(t("schoolSession.needsWeb.signInYourself"));
   if (session.maintenance)
     lines.push(
-      timedText(
-        "schoolSession.maintenance.until",
-        "moment",
-        session.maintenance.time,
-        locale,
-        { site: t(MAINTENANCE_SOURCES[profile]) },
-      ) ?? "",
+      t("schoolSession.maintenance.until", {
+        site: t(MAINTENANCE_SOURCES[profile]),
+        time: clock(session.maintenance.until, locale),
+      }),
       ...(session.maintenance.notice ? [session.maintenance.notice] : []),
     );
   return lines;
@@ -334,10 +319,10 @@ export type StatusMenuEntry =
 const failureLines = (failure: SyncFailure): StatusMenuEntry[] =>
   failure.detail ? [{ kind: "label", text: failure.detail }] : [];
 
-/** The full explanation of a failure's reason (Core's `SyncExplanation`),
- * after the failure's own line; the Retry it names is that line's action. */
+/** The full explanation of a failure's reason, after the failure's own line;
+ * the Retry it names is that line's action. */
 const explanationLines = (failure: SyncFailure): StatusMenuEntry[] => {
-  const text = failure.explanation && lookup(failure.explanation.key);
+  const text = failure.explanation && lookup(failure.explanation);
   return text ? [{ kind: "label", text }] : [];
 };
 
@@ -369,7 +354,7 @@ export function statusMenu(
     const wait = session && retryWaitText(session.presentation, locale);
     if (session?.presentation.recovery.includes("retry"))
       entries.push(
-        // During a cooldown Retry shows when it works, and does nothing.
+        // While nobody may sign in, Retry shows when it works.
         wait
           ? { kind: "label", text: `${wait} · ${name}` }
           : {

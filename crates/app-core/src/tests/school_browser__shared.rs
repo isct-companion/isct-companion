@@ -4,6 +4,7 @@ use super::*;
 
 const SECOND_FACTOR: &str = "https://isct.ex-tic.com/auth/session/second_factor";
 const LMS_PAGE: &str = "https://lms.s.isct.ac.jp/2025/my/";
+#[cfg(feature = "web-cookie-records")]
 const PORTAL: &str = "https://isct.ex-tic.com/idm/user/portal/";
 
 fn seat(site: SchoolSite, generation: u64, url: &str) -> Seat {
@@ -15,6 +16,7 @@ fn seat(site: SchoolSite, generation: u64, url: &str) -> Seat {
         offer: false,
         shown: false,
         busy: false,
+        #[cfg(feature = "web-cookie-records")]
         hopped: false,
     }
 }
@@ -37,7 +39,7 @@ fn a_new_identity_reopens_views_left_on_the_sign_in_page_but_not_a_sign_in_by_ha
     assert!(!by_hand(&seats, None));
 
     let mut held = portal.clone();
-    held.hold = true;
+    (held.hold, held.shown) = (true, true);
     let mut button = portal.clone();
     (button.offer, button.spent, button.shown) = (true, true, true);
     let mut hidden = button.clone();
@@ -55,18 +57,16 @@ fn a_new_identity_reopens_views_left_on_the_sign_in_page_but_not_a_sign_in_by_ha
 }
 
 // Only views on a signed-in school page give site cookies: not one on the
-// provider's pages, on its way through them, or that Core is signing in.
+// provider's pages or on its way through them.
 // The portal hosted on the provider is a signed-in page.
+#[cfg(feature = "web-cookie-records")]
 #[test]
 fn only_views_on_a_signed_in_page_give_site_cookies() {
     let mut hopped = seat(SchoolSite::ScienceLms, 2, LMS_PAGE);
     hopped.hopped = true;
-    let mut busy = seat(SchoolSite::ScienceLms, 3, LMS_PAGE);
-    busy.busy = true;
     let seats = vec![
         seat(SchoolSite::ScienceLms, 1, LMS_PAGE),
         hopped,
-        busy,
         seat(SchoolSite::SciencePortal, 4, SECOND_FACTOR),
         seat(SchoolSite::SciencePortal, 5, PORTAL),
     ];

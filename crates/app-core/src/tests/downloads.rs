@@ -423,8 +423,9 @@ async fn a_school_file_is_staged_under_the_responses_name() {
     );
     let downloader = downloader(transport.clone());
     let directory = target("school").parent().unwrap().join("staging");
-    let save =
-        || downloader.save_school_file(school_request(report, "application/pdf"), directory.clone());
+    let save = || {
+        downloader.save_school_file(school_request(report, "application/pdf"), directory.clone())
+    };
     // Two saves of one name finish together, again and again: neither ever
     // overwrites the other, or a file the shell has not collected.
     let mut saved = Vec::new();
@@ -448,7 +449,10 @@ async fn a_school_file_is_staged_under_the_responses_name() {
         }
     }
     saved.sort();
-    assert!(saved.contains(&"環境報告書2026.pdf".to_owned()), "{saved:?}");
+    assert!(
+        saved.contains(&"環境報告書2026.pdf".to_owned()),
+        "{saved:?}"
+    );
     assert_eq!(staged(&directory), saved);
     assert_eq!(saved.len(), 20);
     saved.dedup();

@@ -158,10 +158,10 @@ impl SchoolAuthService {
     }
 }
 
-/// Codes for the step holding `now` (Unix seconds, by whichever clock the
-/// caller trusts: Extic's for a school sign-in) and up to three successors.
-pub(crate) fn upcoming_otps_at(raw: &str, now: u64) -> Result<Vec<OtpWindow>, SchoolAuthError> {
+/// Codes for the current step and up to three successors for school sign-in.
+pub(crate) fn upcoming_otps(raw: &str) -> Result<Vec<OtpWindow>, SchoolAuthError> {
     let config = otp_config(raw)?;
+    let now = unix_seconds()?;
     let start = now - now % config.period;
     Ok((0..=3)
         .map(|step| {

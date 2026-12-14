@@ -22,8 +22,7 @@ pub(crate) use {submission::MAX_SUBMISSION_BYTES, submission::MAX_SUBMISSION_FIL
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) use submission::{assignment_detail_in, draft_page};
 
-use crate::label_time::{LabelTime, TimeForm};
-use crate::lifecycle::SchoolSite;
+use crate::{lifecycle::SchoolSite, school_auth::SchoolAuthProfile};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -66,24 +65,16 @@ pub enum SchoolWebProblem {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SchoolWebAccess {
     /// Core is signing the view in: the view is covered, and the person may
-    /// cancel to sign in on the page themselves. `notice` is a locale key
-    /// shown instead of the plain "signing in" when there is more to say
-    /// (the sign-in waits for the next one-time code), taking `time` as
-    /// `notice_time` says.
-    SigningIn {
-        notice: Option<String>,
-        notice_time: TimeForm,
-        time: Option<LabelTime>,
-    },
+    /// cancel to sign in on the page themselves.
+    SigningIn,
     /// The last web operation of the view stopped, or ended with something
-    /// to say. It stays until the view shows another page. `notice` is a
-    /// locale key shown instead of the problem's own words when the account
-    /// cools down (`d/wkdrtx`), taking `time` as `notice_time` says.
+    /// to say. It stays until the view shows another page.
     Problem {
         problem: SchoolWebProblem,
+        /// The locale key to show instead of the problem's own words, with
+        /// `time` as its `{{time}}`: nobody signs the account in before then.
         notice: Option<String>,
-        notice_time: TimeForm,
-        time: Option<LabelTime>,
+        time: Option<chrono::DateTime<chrono::Utc>>,
     },
 }
 
@@ -117,7 +108,7 @@ pub struct SchoolWebPage {
     pub manual: bool,
     /// The school account the site signs in with, where "Open Settings"
     /// leads; `None` for a public site.
-    pub account: Option<crate::school_auth::SchoolAuthProfile>,
+    pub account: Option<SchoolAuthProfile>,
     pub otp: Option<SchoolOtpEnrollment>,
     /// The site's styles (experimental), the app's own look and the person's
     /// CSS and script: whether this device applies them, or `None` when
