@@ -126,11 +126,11 @@ impl WebCookieSeed for DesktopWebCookies {
 
     fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
         Box::pin(async move {
-            // A read follows a school page, so a school view holds the store;
-            // with none open there is nothing new to read.
-            let Some(view) = self.school_view() else {
-                return Ok(Vec::new());
-            };
+            // The store is reached through a view. With none open nothing was
+            // read: an empty answer would say every stored cookie is gone.
+            let view = self
+                .school_view()
+                .ok_or_else(|| "no school view holds the store".to_string())?;
             let (sender, receiver) = tokio::sync::oneshot::channel();
             view.with_webview(move |platform| native::read(platform, sender))
                 .map_err(|error| error.to_string())?;
@@ -460,12 +460,16 @@ mod native {
                     get(&mut value).map(|()| value.as_bool())
                 };
                 let session = flag(&|out| cookie.IsSession(out)).map_err(error)?;
+                let secure = flag(&|out| cookie.IsSecure(out)).map_err(error)?;
                 let mut kind = COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE;
                 cookie.SameSite(&mut kind).map_err(error)?;
+                // `SameSite=None` stands only with `Secure`; WebView2 reports
+                // the kind as None for a cookie that named none.
                 let same_site = match kind {
-                    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT => "Strict",
-                    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX => "Lax",
-                    _ => "None",
+                    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT => Some("Strict"),
+                    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX => Some("Lax"),
+                    _ if secure => Some("None"),
+                    _ => None,
                 };
                 let mut expires = 0_f64;
                 cookie.Expires(&mut expires).map_err(error)?;
@@ -474,9 +478,9 @@ mod native {
                     value: text(&|out| cookie.Value(out)).map_err(error)?,
                     domain,
                     path: text(&|out| cookie.Path(out)).map_err(error)?,
-                    secure: flag(&|out| cookie.IsSecure(out)).map_err(error)?,
+                    secure,
                     http_only: flag(&|out| cookie.IsHttpOnly(out)).map_err(error)?,
-                    same_site: Some(same_site.to_owned()),
+                    same_site: same_site.map(str::to_owned),
                     expires: (!session).then_some(expires as i64),
                 });
             }

@@ -877,7 +877,7 @@
   "schoolSession.problem.otpNeeded": "学校がワンタイムコードを求めていますが、まだ設定されていません。「ワンタイムコード」欄で取り込んでから「接続」を押してください。",
   "schoolSession.problem.passwordChange": "学校がパスワードの変更を求めています。学校のサイトで変更してから、ここに新しいパスワードを入力してください。",
   "schoolSession.problem.lmsPolicy": "LMSのサイトポリシーへの同意が求められています。「学校のサイトを開く」を押して、一度同意してください。",
-  "schoolSession.problem.rateLimited": "短時間にログインが多すぎたため、学校が一時的にログインを制限しています。操作は不要です。{{time}}から再試行できますします。それまでは繰り返しログインしないでください。待ち時間が長くなることがあります。",
+  "schoolSession.problem.rateLimited": "短時間にログインが多すぎたため、学校が一時的にログインを制限しています。操作は不要です。{{time}}にアプリが自動で再試行します。それまでは繰り返しログインしないでください。待ち時間が長くなることがあります。",
   "schoolSession.problem.failurePause": "ログインが3回続けて失敗しました。学校にアカウントをロックされないよう、自動ログインを一時停止しています。{{time}}から再試行できます。その後も失敗する場合は、保存したパスワードとワンタイムコードを確認してください。",
   "schoolSession.problem.unanswered": "学校のサイトが応答しませんでした。操作は不要です。アプリが後で自動で再試行します。数分後に「再試行」を押すこともできます。",
   "schoolSession.problem.unknownPage": "学校のサイトに見慣れないページが表示され、自動ログインを続けられません。「学校のサイトを開く」を押して、そこでログインを済ませてください。",
@@ -886,7 +886,7 @@
   "schoolSession.state.otpNotSetUp": "ワンタイムコードが未設定です",
   "schoolSession.state.signOutPending": "削除しきれませんでした。「もう一度削除」を押してください",
   "schoolSession.state.normal": "接続済み",
-  "schoolSession.state.rateLimited": "学校がログインを一時制限中 · {{time}}から再試行できます",
+  "schoolSession.state.rateLimited": "学校がログインを一時制限中 · {{time}}に自動で再試行",
   "schoolSession.state.refused": "ログインが拒否されました。対応が必要です",
   "schoolSession.state.failurePause": "自動ログインを一時停止中 · {{time}}から再試行できます",
   "schoolSession.state.unavailable": "学校に接続できません",
@@ -1629,8 +1629,6 @@
   "web.showInFolder": "フォルダで表示",
   "web.signIn.manual": "手動でログイン",
   "web.signIn.oneTap": "ワンタップでログイン",
-  "web.signIn.rateLimitedAt": "{{time}}から再試行できます",
-  "web.signIn.failurePauseAt": "{{time}}から再試行できます",
   "web.signIn.updatePassword": "パスワードを更新",
   "web.signIn.rateLimited": "学校が一時的にログインを制限しています",
   "web.signIn.rejected": "保存したパスワードが受け付けられませんでした",
@@ -1742,5 +1740,5 @@
   "web.turnOnSiteStyles": "ページのデザインをオン",
   "web.turnOffSiteStyles": "ページのデザインをオフ",
   "web.siteStylesCouldNotBeChanged": "ページのデザインを切り替えられませんでした。",
-  "schoolSession.retryWhen": "{{time}}に再試行できます"
+  "schoolSession.retryWhen": "{{time}}から再試行できます"
 }

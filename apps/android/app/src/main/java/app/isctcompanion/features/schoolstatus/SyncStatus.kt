@@ -77,7 +77,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import app.isctcompanion.core.SignInRecovery
-import app.isctcompanion.core.SchoolSite
+import app.isctcompanion.features.settings.SchoolPageRecovery
 import app.isctcompanion.core.SignInPresentation
 import app.isctcompanion.core.retrySchool
 
@@ -440,7 +440,6 @@ fun SyncProblemBanner(problem: SyncProblem) {
 @Composable
 private fun SyncExplanationPanel(problem: SyncProblem) {
     val model = LocalModel.current
-    val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val presentation = problem.presentation
     val profile = problem.signIn
@@ -450,12 +449,7 @@ private fun SyncExplanationPanel(problem: SyncProblem) {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                if (SignInRecovery.OPEN_SCHOOL_PAGE in presentation.recovery || SignInRecovery.SET_UP_OTP_ON_PORTAL in presentation.recovery) {
-                    OutlinedButton(onClick = {
-                        model.web.showTab(if (profile == SchoolAuthProfile.SCIENCE) SchoolSite.SCIENCE_PORTAL else SchoolSite.TOKYO_PORTAL)
-                        navigator.openTab("tab/web")
-                    }) { Text(t("settings.schoolAccounts.showPage")) }
-                }
+                SchoolPageRecovery(profile, presentation)
                 if (SignInRecovery.RETRY in presentation.recovery) {
                     val wait = AppModel.retryWaitText(presentation)
                     OutlinedButton(onClick = { scope.launch { runCatching { model.retrySchool(profile) } } }, enabled = wait == null) {

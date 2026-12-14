@@ -7,7 +7,7 @@ pub(crate) mod presets;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
-pub(crate) use policy::{domain_under, outside_school, school_domains};
+pub(crate) use policy::{bare_path, domain_under, outside_school, school_domains};
 pub use port::*;
 pub use submission::SubmissionFile;
 pub use {

@@ -324,9 +324,9 @@ private fun coverLook(access: SchoolWebAccess): CoverLook {
             CoverLook(colors.accent, colors.accentSoft, Icons.Rounded.Person, t("web.signIn.signingIn"), busy = true)
         is SchoolWebAccess.Problem -> {
             val notice = access.notice
+            // Core's hold on the account's sign-ins: its key is the title.
             if (notice != null) {
-                val at = if (notice == "web.signIn.rateLimited") "web.signIn.rateLimitedAt" else "web.signIn.failurePauseAt"
-                CoverLook(colors.warn, colors.warnSoft, Icons.Rounded.Schedule, t(notice), time = Format.waits(at, access.time))
+                CoverLook(colors.warn, colors.warnSoft, Icons.Rounded.Schedule, t(notice), time = Format.waits("schoolSession.retryWhen", access.time))
             } else when (access.problem) {
                 SchoolWebProblem.UNREACHABLE ->
                     CoverLook(colors.warn, colors.warnSoft, Icons.Rounded.Schedule, t("web.signIn.unreachable"))

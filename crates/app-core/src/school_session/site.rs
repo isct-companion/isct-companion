@@ -800,16 +800,17 @@ pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError>
     if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
         return Ok(Some(notice));
     }
+    // The session holds, and a new sign-in would stop at the same page:
+    // no verdict until the person agrees. Checked first, as the sign-in
+    // does (`login::science_flow`).
+    if is_lms_policy(&page.url) {
+        return Err(WalkError::Off("the LMS asks to agree to its site policies").into());
+    }
     if Host::of(&page.url) == Some(Host::Moodle) && page.html.contains("login/logout.php") {
         return Ok(None);
     }
     if Host::of(&page.url) == Some(Host::ScienceAccount) {
         return Err(SsoError::SignIn);
-    }
-    // The session holds, and a new sign-in would stop at the same page:
-    // no verdict until the person agrees.
-    if is_lms_policy(&page.url) {
-        return Err(WalkError::Off("the LMS asks to agree to its site policies").into());
     }
     Err(WalkError::Off("the LMS did not open its dashboard").into())
 }

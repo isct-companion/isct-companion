@@ -172,10 +172,7 @@ impl Inner {
                 })
         });
         Ok(Some(ColdWrite {
-            write: WebWrite {
-                wait: self.web.write(&self.tasks, profile, cookies, valid),
-                answer: None,
-            },
+            write: WebWrite(self.web.write(&self.tasks, profile, cookies, valid)),
             identity,
         }))
     }

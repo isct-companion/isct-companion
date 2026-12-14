@@ -135,9 +135,7 @@ impl Inner {
                 .as_ref()
                 .and_then(std::sync::Weak::upgrade);
             if let Some(views) = views {
-                for account in &self.accounts {
-                    views.hold(account.profile, account.identity.held_firm());
-                }
+                views.holds_changed();
             }
         }
         snapshot

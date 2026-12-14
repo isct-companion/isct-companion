@@ -43,6 +43,7 @@ import type {
   SchoolCredentialStatus,
   SchoolCredentials,
   SchoolSessionState,
+  SchoolSite,
 } from "../../generated/persistence";
 
 import {
@@ -87,6 +88,12 @@ const SESSION_BADGE: Record<SchoolSessionState, string> = {
   refused: "red",
   "needs-web": "yellow",
   unavailable: "orange",
+};
+
+/** The account's portal, which "Show page" opens. */
+const portal: Record<SchoolAuthProfile, SchoolSite> = {
+  science: "science-portal",
+  "tokyo-tech": "tokyo-portal",
 };
 
 const OUTCOME_COLOR: Record<SchoolConnectOutcome["kind"], string> = {
@@ -428,7 +435,7 @@ function Account({
   refresh: () => Promise<void>;
   notify: (message: string) => void;
   showLoginPage: (
-    profile: SchoolAuthProfile,
+    site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
 }) {
@@ -469,7 +476,7 @@ function Account({
         <Button
           variant="subtle"
           size="compact-xs"
-          onClick={() => showLoginPage(profile, { unsigned: true })}
+          onClick={() => showLoginPage("science-portal", { unsigned: true })}
         >
           {t("schoolSession.openPortal")}
         </Button>
@@ -478,7 +485,16 @@ function Account({
         <Button
           variant="subtle"
           size="compact-xs"
-          onClick={() => showLoginPage(profile)}
+          onClick={() => showLoginPage(portal[profile])}
+        >
+          {t("settings.schoolAccounts.showPage")}
+        </Button>
+      )}
+      {actions.includes("open-lms") && (
+        <Button
+          variant="subtle"
+          size="compact-xs"
+          onClick={() => showLoginPage("science-lms")}
         >
           {t("settings.schoolAccounts.showPage")}
         </Button>
@@ -707,7 +723,9 @@ function Account({
               onScanState={setScanning}
               openSetup={() => {
                 edit({ ...draft, otpSecret: "" });
-                showLoginPage(profile, { otpUsername: draft.username });
+                showLoginPage("science-portal", {
+                  otpUsername: draft.username,
+                });
               }}
               onChange={(otpSecret) => edit({ ...draft, otpSecret })}
             />
@@ -782,7 +800,7 @@ export function SchoolAccounts({
 }: {
   notify: (message: string) => void;
   showLoginPage: (
-    profile: SchoolAuthProfile,
+    site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
   openSync: () => void;

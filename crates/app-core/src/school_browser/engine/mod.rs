@@ -122,8 +122,6 @@ struct State {
     /// last empty: the others' next view is cold (`Inner::write_cold`).
     #[cfg(feature = "web-cookie-records")]
     warm: std::collections::HashSet<SchoolAuthProfile>,
-    /// Why nobody signs an account in now (`AccountViews::hold`).
-    holds: HashMap<SchoolAuthProfile, Hold>,
     /// The accounts the sessions were last told the person signs in by hand
     /// for (`Inner::tell_by_hand`).
     by_hand: std::collections::HashSet<SchoolAuthProfile>,
@@ -139,18 +137,6 @@ struct ViewState {
     actions: HashMap<ActionId, bool>,
     /// The web operation signing the view in (`operation`).
     op: Option<WebOp>,
-    /// The operation whose cookie write the platform has not answered: a
-    /// fact of the view, not of that operation, so nothing superseding it
-    /// opens over the write.
-    write_pending: Option<u64>,
-    /// That write began under a cover, which stays until it ends.
-    write_covers: bool,
-    /// It ran past `WEB_STORE_LIMIT`: the view is covered and says so.
-    write_storing: bool,
-    /// Whether a write is pending, for the operation waiting to start.
-    write_changed: tokio::sync::watch::Sender<bool>,
-    /// A navigation sent while a write was pending, sent when it ends.
-    deferred_navigation: Option<(BrowserId, BrowserAction)>,
     /// What the last operation left to say, until the view shows another
     /// page.
     problem: Option<SchoolWebProblem>,
@@ -246,8 +232,9 @@ impl State {
     }
 
     /// The page the person sees of `site`, with the revision left for the
-    /// caller to stamp.
-    fn page(&self, site: SchoolSite) -> SchoolWebPage {
+    /// caller to stamp; `hold` is the one nobody goes through on the sign-ins
+    /// of its account (`Inner::held_firm`).
+    fn page(&self, site: SchoolSite, hold: Option<&Hold>) -> SchoolWebPage {
         let mut page = SchoolWebPage {
             site,
             revision: 0,
@@ -270,27 +257,20 @@ impl State {
         let Some(view) = self.views.get(&site) else {
             return page;
         };
-        page.access = match &view.op {
-            _ if view.write_storing => Some(SchoolWebAccess::Problem {
-                problem: SchoolWebProblem::Storage,
-                notice: None,
-                time: None,
-            }),
-            _ if view.signing_in() => Some(SchoolWebAccess::SigningIn),
-            _ => view.problem.map(|problem| {
-                let hold = site_profile(site).and_then(|profile| self.holds.get(&profile));
-                SchoolWebAccess::Problem {
-                    problem,
-                    notice: hold.map(|hold| {
-                        match hold.problem.kind {
-                            SchoolSignInProblemKind::RateLimited => "web.signIn.rateLimited",
-                            _ => "web.signIn.failurePause",
-                        }
-                        .to_owned()
-                    }),
-                    time: hold.map(|hold| hold.until),
-                }
-            }),
+        page.access = if view.signing_in() {
+            Some(SchoolWebAccess::SigningIn)
+        } else {
+            view.problem.map(|problem| SchoolWebAccess::Problem {
+                problem,
+                notice: hold.map(|hold| {
+                    match hold.problem.kind {
+                        SchoolSignInProblemKind::RateLimited => "web.signIn.rateLimited",
+                        _ => "web.signIn.failurePause",
+                    }
+                    .to_owned()
+                }),
+                time: hold.map(|hold| hold.until),
+            })
         };
         match view.popups.last() {
             Some(popup) => {
@@ -323,8 +303,8 @@ impl State {
 
     /// The page of `site` under the revision it was last stamped with, or a
     /// new revision when it changed since; true when it changed.
-    fn stamp_page(&mut self, site: SchoolSite) -> (SchoolWebPage, bool) {
-        let mut page = self.page(site);
+    fn stamp_page(&mut self, site: SchoolSite, hold: Option<&Hold>) -> (SchoolWebPage, bool) {
+        let mut page = self.page(site, hold);
         if let Some(last) = self.pages.get(&site) {
             page.revision = last.revision;
             if *last == page {
@@ -583,7 +563,10 @@ impl SchoolBrowserEngine {
     /// `school-web-page` first and then reads this, keeping the higher
     /// revision.
     pub fn page(&self, site: SchoolSite) -> SchoolWebPage {
-        self.0.state.with(|state| state.stamp_page(site).0)
+        let hold = self.0.held_firm(site);
+        self.0
+            .state
+            .with(|state| state.stamp_page(site, hold.as_ref()).0)
     }
 
     /// What `site`'s pages take from now on, in every view. A page already
@@ -926,11 +909,6 @@ impl SchoolBrowserEngine {
                     navigation: None,
                     actions: HashMap::new(),
                     op: None,
-                    write_pending: None,
-                    write_covers: false,
-                    write_storing: false,
-                    write_changed: tokio::sync::watch::channel(false).0,
-                    deferred_navigation: None,
                     problem: None,
                     covered: false,
                     visit: Visit::default(),
@@ -1119,6 +1097,7 @@ impl Inner {
                 self.signed_in(browser);
             }
             self.publish_page(browser.site);
+            self.arrived(browser, &event.url);
             if let Some(landing) = Landing::of(browser.site, &event.url) {
                 self.landed(browser, event.cause, landing);
                 if matches!(landing, Landing::SignIn | Landing::SignedOut) {
@@ -1202,6 +1181,7 @@ impl Inner {
         if signed_in {
             self.signed_in(event.page.browser);
         }
+        self.arrived(event.page.browser, &event.url);
         if event.page.browser.site == SchoolSite::SciencePortal
             && self
                 .state
@@ -1249,7 +1229,7 @@ impl Inner {
             browser.site,
             event.reason,
             event.url.as_ref().and_then(Url::host_str).unwrap_or("-"),
-            event.url.as_ref().map_or("-", Url::path),
+            event.url.as_ref().map_or("-", bare_path),
             event.message
         );
         let failure = SchoolWebFailure {
@@ -1353,7 +1333,7 @@ impl Inner {
                 NavigationDecision::Allow
             }
             Verdict::External => {
-                log::info!(target: "app_core::school_browser", "to system browser site={:?} host={} path={}", browser.site, request.url.host_str().unwrap_or("-"), request.url.path());
+                log::info!(target: "app_core::school_browser", "to system browser site={:?} host={} path={}", browser.site, request.url.host_str().unwrap_or("-"), bare_path(&request.url));
                 NavigationDecision::External(request.url)
             }
             Verdict::Deny(reason) => {
@@ -1432,7 +1412,7 @@ impl Inner {
                 NewWindowDecision::Popup(id)
             }
             Verdict::External => {
-                log::info!(target: "app_core::school_browser", "window to system browser site={:?} host={} path={}", opener.site, request.url.host_str().unwrap_or("-"), request.url.path());
+                log::info!(target: "app_core::school_browser", "window to system browser site={:?} host={} path={}", opener.site, request.url.host_str().unwrap_or("-"), bare_path(&request.url));
                 NewWindowDecision::External(request.url)
             }
             Verdict::Deny(reason) => {
@@ -1528,16 +1508,23 @@ impl Inner {
         }
     }
 
+    /// The hold nobody goes through on the sign-ins of `site`'s account,
+    /// which its stopped views name.
+    fn held_firm(&self, site: SchoolSite) -> Option<Hold> {
+        site_profile(site).and_then(|profile| self.sessions.held_firm(profile))
+    }
+
     /// Tells the app the page the person sees of `site` changed. Only the
     /// site on screen is told; `open` and `page` stamp the others.
     fn publish_page(&self, site: SchoolSite) {
         self.sync_cover(site);
         self.tell_by_hand();
+        let hold = self.held_firm(site);
         let page = self.state.with(|state| {
             if state.browsing() != Some(site) {
                 return None;
             }
-            let (page, changed) = state.stamp_page(site);
+            let (page, changed) = state.stamp_page(site, hold.as_ref());
             changed.then_some(page)
         });
         if let Some(page) = page {
@@ -1613,21 +1600,12 @@ impl Inner {
             BrowserAction::Navigate(_) | BrowserAction::GoBack | BrowserAction::GoForward
         );
         let mut superseded = None;
-        let mut deferred = false;
         // A navigation Core sends leaves the failure it may fix behind.
         let cleared = navigation
             && self.state.with(|state| {
                 let Some(view) = state.views.get_mut(&browser.site) else {
                     return false;
                 };
-                if view.write_pending.is_some() {
-                    if op.is_none() {
-                        superseded = view.op.take();
-                        view.deferred_navigation = Some((browser, command.clone()));
-                    }
-                    deferred = true;
-                    return false;
-                }
                 if op.is_none() {
                     superseded = view.op.take();
                     view.problem = None;
@@ -1651,11 +1629,8 @@ impl Inner {
             superseded.cancel();
             self.sync_cover(browser.site);
         }
-        if cleared || superseded.is_some() || deferred {
+        if cleared || superseded.is_some() {
             self.publish_page(browser.site);
-        }
-        if deferred {
-            return Ok(action);
         }
         self.sent(
             browser,
@@ -1739,15 +1714,15 @@ impl Inner {
     }
 }
 
-/// Logs a refusal with the URL's scheme and host only: paths and queries
-/// carry SSO tokens and personal data.
+/// Logs a refusal with the URL's scheme, host and bare path only: queries
+/// and path parameters carry SSO tokens and personal data.
 fn denied(site: SchoolSite, reason: DenyReason, url: &Url) {
     log::info!(
         target: "app_core::school_browser",
         "denied site={site:?} reason={reason:?} url={}://{}{}",
         url.scheme(),
         url.host_str().unwrap_or(""),
-        url.path()
+        bare_path(url)
     );
 }
 fn interactive_url(raw: &str) -> Result<Url, SchoolBrowserError> {

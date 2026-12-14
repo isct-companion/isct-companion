@@ -116,7 +116,6 @@ impl State {
                     && view.navigation.is_none()
                     && !view.otp_loading
                     && !view.covered
-                    && view.write_pending.is_none()
                     && view.popups.is_empty()
             })
     }

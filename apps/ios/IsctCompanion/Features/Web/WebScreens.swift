@@ -483,15 +483,16 @@ private struct SignInCover: View {
     let site: SchoolSite
     @Environment(WebRouter.self) private var web
     @Environment(Navigator.self) private var navigator
-    /// The page the card was closed on: it stays a small button there.
-    @State private var closedOn: String?
+    /// The page the card was closed on, with its site (the Web tab shows one
+    /// site after another here): it stays a small button there.
+    @State private var closedOn: (site: SchoolSite, url: String)?
 
     var body: some View {
         let page = web.pages[site]
         if let access = page?.access {
             panel(access, account: page?.account)
         } else if page?.signIn == true, let account = page?.account {
-            card(account, closed: closedOn != nil && closedOn == page?.url)
+            card(account, closed: closedOn.map { $0.site == site && $0.url == page?.url } ?? false)
                 .padding(Theme.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
@@ -572,7 +573,7 @@ private struct SignInCover: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
-                Button { closedOn = web.pages[site]?.url } label: {
+                Button { closedOn = web.pages[site]?.url.map { (site, $0) } } label: {
                     Image(systemName: "xmark").foregroundStyle(Theme.muted)
                 }
                 .accessibilityLabel(t("common.close"))
@@ -609,11 +610,10 @@ private struct SignInCover: View {
             return Look(tone: Theme.accent, soft: Theme.accentSoft, busy: true,
                         title: t("web.signIn.signingIn"))
         case let .problem(problem, notice, time):
+            // Core's hold on the account's sign-ins: its key is the title.
             if let notice {
-                let at = notice == "web.signIn.rateLimited"
-                    ? "web.signIn.rateLimitedAt" : "web.signIn.failurePauseAt"
                 return Look(tone: Theme.warn, soft: Theme.warnSoft, icon: "clock",
-                            title: t(notice), time: SyncText.waits(at, until: time))
+                            title: t(notice), time: SyncText.waits("schoolSession.retryWhen", until: time))
             }
             switch problem {
             case .unreachable:

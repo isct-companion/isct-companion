@@ -173,7 +173,7 @@ impl WebCookieSeed for WebStore {
 }
 
 // The queue never moves past a call the platform has not answered: the
-// caller stops waiting after SEED_WAIT, the store becomes unusable after
+// caller stops waiting at its own limit, the store becomes unusable after
 // WEB_STORE_LIMIT, and the clear queued behind runs only once the write
 // answers. A write queued before an account's admission closed is dropped.
 #[tokio::test(start_paused = true)]
@@ -195,7 +195,9 @@ async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
         Box::new(|| true),
     );
     assert!(
-        tokio::time::timeout(SEED_WAIT, &mut first).await.is_err(),
+        tokio::time::timeout(WEB_STORE_LIMIT / 2, &mut first)
+            .await
+            .is_err(),
         "the caller stops waiting; the write stays queued"
     );
     queue.close_admission(&[SchoolAuthProfile::Science]);
@@ -868,6 +870,55 @@ async fn a_sign_in_stopped_before_sending_anything_pauses() {
         sessions.account_facts(profile).sign_in,
         identity::SignInAdmission::Paused { .. }
     ));
+}
+
+// The LMS stopped a sign-in at its site policies after accepting the
+// credentials: once a page of the LMS shows signed in past them (the person
+// agreed on the web), that refusal goes, on record too, and Core signs in by
+// itself again. The policies page itself clears nothing, and no LMS page
+// clears a refusal of the credentials.
+#[tokio::test]
+async fn the_lms_past_its_policies_lifts_only_that_refusal() {
+    let profile = SchoolAuthProfile::Science;
+    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let auth = Arc::new(SchoolAuthService::new(vault.clone()));
+    auth.promote(profile, &saved_credentials()).unwrap();
+    let sessions = SchoolSessions::new(None, auth.clone());
+    sessions.assume_configured(profile);
+    let refused = |kind| {
+        let problem = SchoolSignInProblem {
+            kind,
+            message: String::new(),
+        };
+        auth.record_refusal(profile, &saved_credentials(), &problem)
+            .unwrap();
+        problem
+    };
+    let policies = Url::parse("https://lms.s.isct.ac.jp/2025/admin/tool/policy/index.php").unwrap();
+    let dashboard = Url::parse("https://lms.s.isct.ac.jp/2025/my/").unwrap();
+
+    refused(SchoolSignInProblemKind::LmsPolicy);
+    let shown = sessions.snapshot().profile(profile).clone();
+    assert_eq!(shown.state, SchoolSessionState::NeedsWeb);
+    assert_eq!(
+        shown.presentation.recovery,
+        [SignInRecovery::OpenLms, SignInRecovery::Retry]
+    );
+    sessions.passed_on_web(profile, &policies).await;
+    assert!(auth.refusal(profile).is_some());
+    sessions.passed_on_web(profile, &dashboard).await;
+    assert_eq!(auth.refusal(profile), None);
+    assert_eq!(
+        sessions.snapshot().profile(profile).state,
+        SchoolSessionState::Normal
+    );
+    let relaunched = SchoolAuthService::new(vault.clone());
+    relaunched.load_refusals().unwrap();
+    assert_eq!(relaunched.refusal(profile), None);
+
+    let wrong = refused(SchoolSignInProblemKind::InvalidCredentials);
+    sessions.passed_on_web(profile, &dashboard).await;
+    assert_eq!(auth.refusal(profile), Some(wrong));
 }
 
 /// A vault that refuses writes of the saved credentials past

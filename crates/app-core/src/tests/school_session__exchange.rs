@@ -57,12 +57,12 @@ async fn cold(
     store: &WebStore,
     profile: SchoolAuthProfile,
 ) -> (Vec<String>, Option<u64>) {
-    let mut cold = sessions
+    let cold = sessions
         .seed_cold(profile, CancellationToken::new())
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(cold.write.ended().await, Ok(()));
+    assert_eq!(cold.write.landed().await, Ok(()));
     let written = store.writes.lock().unwrap().last().unwrap().clone();
     let lines = written.into_iter().map(|cookie| cookie.set_cookie);
     (lines.collect(), cold.identity)

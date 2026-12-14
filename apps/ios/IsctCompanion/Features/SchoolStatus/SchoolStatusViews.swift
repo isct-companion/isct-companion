@@ -443,8 +443,6 @@ private struct FailureLine: View {
 struct SyncProblemBanner: View {
     let problem: SyncProblem
     @Environment(AppModel.self) private var model
-    @Environment(WebRouter.self) private var web
-    @Environment(Navigator.self) private var navigator
     @Environment(\.push) private var push
     /// Tapped open: the full explanation of the reason, with its button.
     @State private var expanded = false
@@ -486,12 +484,7 @@ struct SyncProblemBanner: View {
                     Text(reason).font(.footnote).foregroundStyle(Theme.ink)
                 }
                 HStack(spacing: Theme.space4) {
-                    if presentation.recovery.contains(.openSchoolPage) || presentation.recovery.contains(.setUpOtpOnPortal) {
-                        Button(t("settings.schoolAccounts.showPage")) {
-                            web.showTab(profile == .science ? .sciencePortal : .tokyoPortal)
-                            navigator.tab = .web
-                        }
-                    }
+                    SchoolPageRecovery(presentation: presentation, profile: profile)
                     if presentation.recovery.contains(.retry) {
                         let wait = SchoolSessionText.retryWait(presentation)
                         Button(wait ?? t("common.retry")) {

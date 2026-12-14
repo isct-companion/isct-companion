@@ -81,7 +81,10 @@ impl SchoolSignInProblemKind {
 #[serde(rename_all = "kebab-case")]
 pub enum SignInRecovery {
     Retry,
+    /// The account's portal, where the school asks for the person.
     OpenSchoolPage,
+    /// Science Tokyo's LMS, where the person agrees to its site policies.
+    OpenLms,
     SetUpOtpOnPortal,
     FinishSignOut,
 }
@@ -124,9 +127,8 @@ impl SchoolSignInProblemKind {
     pub(super) fn page_recovery(self) -> Option<SignInRecovery> {
         match self {
             Self::EmailOtp => Some(SignInRecovery::SetUpOtpOnPortal),
-            Self::PasswordChange | Self::LmsPolicy | Self::UnknownPage => {
-                Some(SignInRecovery::OpenSchoolPage)
-            }
+            Self::LmsPolicy => Some(SignInRecovery::OpenLms),
+            Self::PasswordChange | Self::UnknownPage => Some(SignInRecovery::OpenSchoolPage),
             _ => None,
         }
     }

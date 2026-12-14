@@ -43,6 +43,7 @@ fn sign_in_presentation_leads_to_the_action_each_school_verdict_needs() {
         (Refused, OtpNeeded, vec![Retry]),
         (Refused, InvalidOtp, vec![Retry]),
         (NeedsWeb, PasswordChange, vec![OpenSchoolPage, Retry]),
+        (NeedsWeb, LmsPolicy, vec![OpenLms, Retry]),
         (NeedsWeb, UnknownPage, vec![OpenSchoolPage, Retry]),
         (Unavailable, Unanswered, vec![Retry]),
         (Unavailable, Anomaly, vec![Retry]),

@@ -109,10 +109,6 @@ pub(crate) const SIGN_IN_DEADLINE: Duration = Duration::from_secs(60);
 pub(crate) const OTP_MARGIN: Duration = Duration::from_secs(8);
 /// After a network failure, the earliest the next sign-in may start.
 pub(crate) const RETRY_NOT_BEFORE: Duration = Duration::from_secs(60);
-/// The longest a web operation waits for the shell to write the identity
-/// cookies into the web view. Only the caller stops waiting: the write stays
-/// queued, and nothing behind it overtakes it.
-pub(crate) const SEED_WAIT: Duration = Duration::from_secs(10);
 /// A web cookie call the platform has not answered after this makes the
 /// store unusable until it does: no write is admitted meanwhile. Within it,
 /// shutdown waits for the answer.
@@ -125,9 +121,8 @@ pub(crate) const VERIFIED_FRESH: Duration = Duration::from_secs(5 * 60);
 /// verification, a sign-in), its writes and its page loads.
 pub(crate) const WEB_OPERATION_DEADLINE: Duration = Duration::from_secs(150);
 
-const _: () = assert!(SEED_WAIT.as_secs() <= WEB_STORE_LIMIT.as_secs());
 const _: () = assert!(
-    VERIFY_DEADLINE.as_secs() + SIGN_IN_DEADLINE.as_secs() + 2 * SEED_WAIT.as_secs() + 30
+    VERIFY_DEADLINE.as_secs() + SIGN_IN_DEADLINE.as_secs() + 2 * WEB_STORE_LIMIT.as_secs() + 30
         <= WEB_OPERATION_DEADLINE.as_secs()
 );
 
@@ -382,9 +377,9 @@ pub struct SchoolSessions(Arc<Inner>);
 pub(crate) trait AccountViews: Send + Sync {
     /// All school views share the store, including public sites and popups.
     fn stop(&self);
-    /// The hold nobody goes through on `profile`'s sign-ins, which its
-    /// stopped views name: sent whenever the published sessions change.
-    fn hold(&self, profile: SchoolAuthProfile, hold: Option<Hold>);
+    /// The published sessions changed, and with them maybe the hold nobody
+    /// goes through that a stopped view names (`SchoolSessions::held_firm`).
+    fn holds_changed(&self);
 }
 
 /// Why a web operation could not get an account's identity into the web
@@ -434,43 +429,21 @@ pub(crate) struct Prepared {
 }
 
 /// A write of an identity into the web view, queued.
-pub(crate) struct WebWrite {
-    wait: tokio::sync::oneshot::Receiver<Result<(), WebError>>,
-    answer: Option<Result<(), WebStop>>,
-}
+pub(crate) struct WebWrite(tokio::sync::oneshot::Receiver<Result<(), WebError>>);
 
 impl WebWrite {
-    /// The platform's answer, waited for at most `within`; `None` while it
-    /// has not come.
-    pub(crate) async fn wait(&mut self, within: Duration) -> Option<Result<(), WebStop>> {
-        tokio::time::timeout(within, self.ended()).await.ok()
-    }
-
-    /// The write's end, however long it takes: the queue answers every
-    /// write it was given, a stale one at once, and all of them once the
-    /// sessions shut down. Whatever shuts down before them must not wait for
-    /// this alone.
-    pub(crate) async fn ended(&mut self) -> Result<(), WebStop> {
-        if let Some(answer) = self.answer {
-            return answer;
-        }
-        let answer = match (&mut self.wait).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(WebError::Stale)) => Err(WebStop::Stale),
-            Ok(Err(WebError::Unsupported)) => Err(WebStop::Unsupported),
-            Ok(Err(error)) => {
-                log::warn!(target: "app_core::school_session", "web cookies not written: {error}");
+    /// The platform's answer. It comes well within `WEB_STORE_LIMIT` (macOS:
+    /// 25 cookies in 254 ms at worst); past it the store failed.
+    pub(crate) async fn landed(self) -> Result<(), WebStop> {
+        match tokio::time::timeout(WEB_STORE_LIMIT, self.0).await {
+            Ok(Ok(Ok(()))) => Ok(()),
+            Ok(Ok(Err(WebError::Stale))) => Err(WebStop::Stale),
+            Ok(Ok(Err(WebError::Unsupported))) => Err(WebStop::Unsupported),
+            answer => {
+                log::warn!(target: "app_core::school_session", "web cookies not written: {answer:?}");
                 Err(WebStop::Storage)
             }
-            Err(_) => Err(WebStop::Storage),
-        };
-        self.answer = Some(answer);
-        answer
-    }
-
-    /// Whether its answer has not come yet: the platform may still write.
-    pub(crate) fn pending(&self) -> bool {
-        self.answer.is_none()
+        }
     }
 }
 
@@ -592,6 +565,36 @@ impl SchoolSessions {
             log::info!(target: "app_core::school_session", "signing in by hand on a school page profile={profile:?} {by_hand}");
             self.0.changed();
         }
+    }
+
+    /// A school page of `profile` showed signed in at `url` (the browser
+    /// engine). A refusal kept because the school stopped at a page of its
+    /// own after accepting the credentials goes once `url` is past that page
+    /// (the LMS past its site policies), so Core signs in by itself again. A
+    /// refusal of the credentials themselves stays.
+    pub(crate) async fn passed_on_web(&self, profile: SchoolAuthProfile, url: &Url) {
+        let inner = &self.0;
+        let passed = Host::of(url) == Some(Host::Moodle)
+            && !walk::is_lms_policy(url)
+            && (inner.auth.refusal(profile))
+                .is_some_and(|problem| problem.kind.accepted_credentials());
+        let Some(permit) = passed.then(|| self.permit(profile)).flatten() else {
+            return;
+        };
+        let auth = inner.auth.clone();
+        let lifted = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            auth.lift_refusal(profile)
+        })
+        .await;
+        log::info!(target: "app_core::school_session", "the person got past the school's page on the web profile={profile:?} {lifted:?}");
+        inner.changed();
+        inner.publish();
+    }
+
+    /// The hold nobody goes through on `profile`'s sign-ins, while it runs.
+    pub(crate) fn held_firm(&self, profile: SchoolAuthProfile) -> Option<Hold> {
+        self.0.account(profile).identity.held_firm()
     }
 
     /// Both accounts as shells render them: the published snapshot,
@@ -1467,12 +1470,12 @@ impl Inner {
                     .upgrade()
                     .is_some_and(|sessions| sessions.writable(profile, identity).is_some())
         });
-        Ok(WebWrite {
-            wait: self
-                .web
-                .write(&self.tasks, profile, snapshot.cookies.clone(), valid),
-            answer: None,
-        })
+        Ok(WebWrite(self.web.write(
+            &self.tasks,
+            profile,
+            snapshot.cookies.clone(),
+            valid,
+        )))
     }
 }
 

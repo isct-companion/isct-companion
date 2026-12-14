@@ -8,7 +8,7 @@
 //!
 //! Every write, read and clear goes through one queue, in order, and the queue
 //! never moves past a call the platform has not answered: a write a caller
-//! stopped waiting for (`SEED_WAIT`) still lands before anything queued
+//! stopped waiting for still lands before anything queued
 //! behind it, never after the clear that follows. The queue alone drops a
 //! stale write: the caller closes both accounts' admission before it queues
 //! a clear, and a write queued under the old admission, or whose identity
@@ -337,7 +337,9 @@ impl Shared {
                     let _ = done.send(Err(WebError::Stale));
                     return;
                 }
+                let (count, started) = (cookies.len(), tokio::time::Instant::now());
                 let result = self.answer(seed.write(cookies), stop).await;
+                log::info!(target: "app_core::school_session", "{count} web cookies written in {} ms", started.elapsed().as_millis());
                 let _ = done.send(result);
             }
             #[cfg(feature = "web-cookie-records")]

@@ -95,7 +95,7 @@ impl SchoolBrowserEngine {
     /// something from the person or has nothing to check: a page that is
     /// no longer the one they see, a site without an account, a view with
     /// no page yet or with popups (their pages work through the page under
-    /// them), a web operation or cookie write running for the view, an OTP
+    /// them), a web operation running for the view, an OTP
     /// enrollment on the portal (they went to their authenticator app), a
     /// failed load (Retry is theirs), the sign-in page itself (its own
     /// recovery and button decide), and a page outside the school sites.
@@ -111,7 +111,6 @@ impl SchoolBrowserEngine {
                 && view.last_page > 0
                 && view.popups.is_empty()
                 && view.op.is_none()
-                && view.write_pending.is_none()
                 && !enrolling
                 && view.failure.is_none()
                 && !crate::school_browser::outside_school(&view.url)

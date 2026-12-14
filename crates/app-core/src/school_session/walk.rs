@@ -272,9 +272,13 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// Host and path only.
+/// Host and path only, without the path's parameters (`;jsessionid=`).
 pub(super) fn loggable(url: &Url) -> String {
-    format!("{}{}", url.host_str().unwrap_or("-"), url.path())
+    format!(
+        "{}{}",
+        url.host_str().unwrap_or("-"),
+        crate::school_browser::bare_path(url)
+    )
 }
 
 /// The few markers that say how a page continues, without logging its body.

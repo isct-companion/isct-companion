@@ -166,9 +166,15 @@ impl SchoolDownloads {
         let name = safe_name(suggested, "");
         let path = {
             let mut state = self.0.state.lock().ok()?;
+            // A running download of the view holds its path before the file
+            // exists, as a popup's does.
             let path = name_candidates(&name)
                 .map(|candidate| directory.join(candidate))
-                .find(|path| !path.exists() && !state.popups.contains(path))?;
+                .find(|path| {
+                    !path.exists()
+                        && !state.popups.contains(path)
+                        && !state.pending.iter().any(|(_, taken)| taken == path)
+                })?;
             state.popups.push(path.clone());
             path
         };

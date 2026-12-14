@@ -922,15 +922,12 @@ fn navigations(browser: &FakeBrowser) -> Vec<Url> {
         .collect()
 }
 
-// The platform never answers the App link's cookie write. Nothing opens over
-// it, the App link's page stays in view until the write is overdue, and then
-// the view is covered and says the store has not finished, for as long as it
-// takes. Core's exit is the exception: it has a bound, in the facade's order
-// (the browser engine, then the sessions that own the queue).
+// The platform never answers the App link's cookie write: the page opens all
+// the same once the write is given up, never a blank view, and Core's exit
+// (the browser engine, then the sessions that own the queue) has a bound.
 #[tokio::test(start_paused = true)]
-async fn core_exit_does_not_wait_for_a_native_write_that_never_answers() {
-    use crate::school_session::{SEED_WAIT, WEB_STORE_LIMIT};
-    const SITE: SchoolSite = SchoolSite::ScienceLms;
+async fn a_native_write_that_never_answers_blocks_neither_the_page_nor_core_exit() {
+    const HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
     let store = GatedWebStore::new();
     store.gate.send_replace(false);
     let sessions = verified_sessions(store.clone());
@@ -944,33 +941,19 @@ async fn core_exit_does_not_wait_for_a_native_write_that_never_answers() {
 
     engine
         .open(
-            SITE,
+            SchoolSite::ScienceLms,
             "web",
-            SchoolWebEntry::Go {
-                url: "https://lms.s.isct.ac.jp/2025/my/".into(),
-            },
+            SchoolWebEntry::Go { url: HOME.into() },
         )
         .unwrap();
     store.handed(1).await;
+    assert!(navigations(&browser).is_empty());
+    tokio::time::sleep(crate::school_session::WEB_STORE_LIMIT).await;
+    assert_eq!(
+        browser.navigation(0).await.command,
+        BrowserAction::Navigate(Url::parse(HOME).unwrap())
+    );
     assert!(browser.covers.lock().unwrap().is_empty());
-
-    tokio::time::sleep(SEED_WAIT + WEB_STORE_LIMIT + std::time::Duration::from_secs(1)).await;
-    assert!(
-        navigations(&browser).is_empty(),
-        "nothing opens over a write"
-    );
-    assert_eq!(
-        engine.page(SITE).access,
-        Some(SchoolWebAccess::Problem {
-            problem: SchoolWebProblem::Storage,
-            notice: None,
-            time: None,
-        })
-    );
-    assert_eq!(
-        browser.covers.lock().unwrap().last().map(|c| c.1),
-        Some(true)
-    );
 
     tokio::time::timeout(std::time::Duration::from_secs(60), async {
         engine.shutdown().await;
@@ -978,93 +961,6 @@ async fn core_exit_does_not_wait_for_a_native_write_that_never_answers() {
     })
     .await
     .expect("shutdown must not wait for the platform's answer");
-    assert!(navigations(&browser).is_empty());
-    assert_eq!(
-        browser.covers.lock().unwrap().last().map(|c| c.1),
-        Some(true)
-    );
-}
-
-// A write handed to the platform is the view's, not its operation's: a Go
-// that supersedes the recovery that began it cannot uncover the view or open
-// its page until the write ended, and a plain navigation sent meanwhile is
-// held and then sent.
-#[tokio::test(start_paused = true)]
-async fn a_view_stays_covered_over_a_write_that_outlives_its_operation() {
-    const SITE: SchoolSite = SchoolSite::ScienceLms;
-    const HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
-    const COURSE: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=1";
-    const SIGN_IN: &str = "https://isct.ex-tic.com/auth/session";
-    let store = GatedWebStore::new();
-    let sessions = verified_sessions(store.clone());
-    let browser = Arc::new(FakeBrowser::default());
-    let engine = SchoolBrowserEngine::new(
-        sessions.clone(),
-        Arc::new(Events::default()),
-        browser.clone(),
-    )
-    .unwrap();
-    let go = |url: &str| SchoolWebEntry::Go { url: url.into() };
-
-    engine.open(SITE, "web", go(HOME)).unwrap();
-    browser.navigation(0).await;
-    let id = *browser.current.lock().unwrap().keys().next().unwrap();
-    let listener = browser.listener();
-    let sequence = AtomicU64::new(1);
-    let land = |raw: &str| {
-        listener.page_loaded(PageLoaded {
-            page: PageId {
-                browser: id,
-                sequence: sequence.fetch_add(1, Ordering::Relaxed) + 1,
-            },
-            cause: None,
-            url: Url::parse(raw).unwrap(),
-        });
-    };
-    land(HOME);
-    drain().await;
-    let last_cover = || browser.covers.lock().unwrap().last().map(|cover| cover.1);
-
-    // The page lands on the sign-in page: a recovery, whose write is held.
-    store.gate.send_replace(false);
-    land(SIGN_IN);
-    store.handed(2).await;
-    assert_eq!(last_cover(), Some(true));
-    let before = navigations(&browser).len();
-
-    // The person's App link supersedes it, and shows nothing yet.
-    engine.open(SITE, "web", go(COURSE)).unwrap();
-    drain().await;
-    assert_eq!(last_cover(), Some(true));
-    assert_eq!(engine.page(SITE).access, Some(SchoolWebAccess::SigningIn));
-    assert_eq!(navigations(&browser).len(), before);
-
-    store.gate.send_replace(true);
-    let opened = browser.navigation(before).await;
-    assert_eq!(
-        opened.command,
-        BrowserAction::Navigate(Url::parse(COURSE).unwrap())
-    );
-    land(COURSE);
-    drain().await;
-    assert_eq!(last_cover(), Some(false));
-
-    // An unsigned entry (no operation of its own) during another such write.
-    store.gate.send_replace(false);
-    let handed = store.writes.load(Ordering::SeqCst);
-    land(SIGN_IN);
-    store.handed(handed + 1).await;
-    let before = navigations(&browser).len();
-    engine.open(SITE, "web", SchoolWebEntry::Unsigned).unwrap();
-    drain().await;
-    assert_eq!(navigations(&browser).len(), before);
-    assert_eq!(last_cover(), Some(true));
-
-    store.gate.send_replace(true);
-    browser.navigation(before).await;
-    drain().await;
-    assert_eq!(last_cover(), Some(false));
-    engine.shutdown().await;
 }
 
 /// Lets the engine's own tasks run as far as they can.

@@ -19,8 +19,7 @@
 use super::*;
 #[cfg(feature = "web-cookie-records")]
 use crate::school_session::Harvest;
-#[cfg(feature = "web-cookie-records")]
-use operation::is_hop;
+use operation::signed_in_page;
 use std::time::Duration;
 
 /// The longest a reopened view is waited for before the next one opens.
@@ -40,7 +39,7 @@ pub(super) struct Seat {
     pub(super) offer: bool,
     /// The person sees it.
     pub(super) shown: bool,
-    /// A web operation runs for it, or a cookie write is pending for it.
+    /// A web operation runs for it.
     pub(super) busy: bool,
     /// It went through the identity provider since its last site page.
     #[cfg(feature = "web-cookie-records")]
@@ -67,10 +66,7 @@ impl Seat {
     /// On a signed-in school page: the site cookies it gets are a session.
     #[cfg(feature = "web-cookie-records")]
     pub(super) fn signed_in(&self) -> bool {
-        !self.hopped
-            && !is_hop(&self.url)
-            && !outside_school(self.url.as_str())
-            && Landing::of(self.browser.site, &self.url) == Some(Landing::Arrived)
+        !self.hopped && signed_in_page(self.browser.site, &self.url)
     }
 }
 
@@ -109,7 +105,6 @@ impl State {
             if site_profile(*site) != Some(profile) {
                 continue;
             }
-            let view_busy = view.write_pending.is_some();
             let browsers = std::iter::once(view.id).chain(view.popups.iter().map(|popup| popup.id));
             for browser in browsers {
                 let Some(url) = self
@@ -126,7 +121,7 @@ impl State {
                     spent: visit.spent(),
                     offer: visit.offer,
                     shown: self.shown(browser),
-                    busy: view_busy || view.op.as_ref().is_some_and(|op| op.browser == browser),
+                    busy: view.op.as_ref().is_some_and(|op| op.browser == browser),
                     #[cfg(feature = "web-cookie-records")]
                     hopped: visit.hopped,
                 });
@@ -287,6 +282,21 @@ impl Inner {
         #[cfg(feature = "web-cookie-records")]
         self.harvest(vec![profile], true);
         self.reopen_stuck(profile, Some(browser));
+    }
+
+    /// A page of `browser` arrived at `url`: on a signed-in school page, a
+    /// refusal the person got past there goes
+    /// (`SchoolSessions::passed_on_web`).
+    pub(super) fn arrived(&self, browser: BrowserId, url: &Url) {
+        let Some(profile) =
+            site_profile(browser.site).filter(|_| signed_in_page(browser.site, url))
+        else {
+            return;
+        };
+        let (sessions, url) = (self.sessions.clone(), url.clone());
+        self.tasks.spawn_on(&self.runtime, async move {
+            sessions.passed_on_web(profile, &url).await;
+        });
     }
 
     /// A view's page arrived or failed: a reopen waiting for it looks.

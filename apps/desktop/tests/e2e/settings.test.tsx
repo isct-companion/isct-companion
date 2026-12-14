@@ -511,6 +511,31 @@ describe("School accounts", () => {
       expect(
         JSON.parse(sessionStorage.getItem("isct-companion-school-entry")!),
       ).toEqual({ kind: "unsigned" });
+
+      // The LMS stopped at its site policies: the way on is the LMS itself,
+      // signed in as usual, where the person agrees.
+      await act(async () =>
+        emitNative(
+          mounted.core,
+          "school-session",
+          snapshot(6, {
+            state: "needs-web",
+            presentation: {
+              stateKey: "schoolSession.state.needsWeb",
+              reasonKey: "schoolSession.problem.lmsPolicy",
+              recovery: ["open-lms", "retry"],
+              time: null,
+              retryWaits: false,
+            },
+            problem: { kind: "lms-policy", message: "policies" },
+          }),
+        ),
+      );
+      await click(await wait(() => buttonIn(science, "Open school site")));
+      expect(sessionStorage.getItem("isct-companion-active-school-site")).toBe(
+        "science-lms",
+      );
+      expect(sessionStorage.getItem("isct-companion-school-entry")).toBeNull();
     },
     TIMEOUT,
   );

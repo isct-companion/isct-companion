@@ -46,19 +46,6 @@ const problemPanel: Record<
   },
 };
 
-/** Core's hold on an account's sign-ins (its `notice`): the panel's title,
- * and when it carries on. */
-const holdPanel: Record<string, { title: MessageKey; at: MessageKey }> = {
-  "web.signIn.rateLimited": {
-    title: "web.signIn.rateLimited",
-    at: "web.signIn.rateLimitedAt",
-  },
-  "web.signIn.failurePause": {
-    title: "web.signIn.failurePause",
-    at: "web.signIn.failurePauseAt",
-  },
-};
-
 /** The account a site signs in with, as the account card names it. */
 const accountName: Record<SchoolAuthProfile, MessageKey> = {
   science: "settings.registry.scienceTokyoAccount",
@@ -229,16 +216,22 @@ export function SchoolWebPanel({
         {manual}
       </CoverPanel>
     );
-  const hold = access.notice ? holdPanel[access.notice] : undefined;
+  // Core's hold on the account's sign-ins: its key is the title, and the
+  // time is when it ends.
+  const hold = access.notice;
   const panel = problemPanel[access.problem];
   return (
     <CoverPanel
       tone={hold ? "warn" : panel.tone}
       icon={hold ? Clock : panel.icon}
-      title={t(hold?.title ?? panel.title)}
-      time={hold && timedText(hold.at, access.time, i18n.language)}
+      title={t((hold ?? panel.title) as MessageKey)}
+      time={
+        hold
+          ? timedText("schoolSession.retryWhen", access.time, i18n.language)
+          : undefined
+      }
     >
-      {access.problem === "rejected" && openAccounts && (
+      {access.problem === "rejected" && !hold && openAccounts && (
         <Button onClick={openAccounts}>{t("web.signIn.updatePassword")}</Button>
       )}
       {access.problem === "unreachable" && !hold && (
@@ -272,10 +265,15 @@ export function SchoolWebAccountCard({
   page: SchoolWebPage | undefined;
   onError: (error: unknown) => void;
 }) {
-  const [closedOn, setClosedOn] = useState<string | null>();
+  // The page the card was closed on, with its site: one surface shows
+  // several sites' pages in turn.
+  const [closedOn, setClosedOn] = useState<{
+    site: SchoolSite;
+    url: string | null;
+  }>();
   if (!page?.signIn || page.access || !page.account) return null;
   const name = t(accountName[page.account]);
-  if (closedOn === page.url)
+  if (closedOn?.site === site && closedOn.url === page.url)
     return (
       <Tooltip label={name}>
         <UiButton
@@ -305,7 +303,7 @@ export function SchoolWebAccountCard({
           type="button"
           className="iconButton"
           aria-label={t("common.close")}
-          onClick={() => setClosedOn(page.url)}
+          onClick={() => setClosedOn({ site, url: page.url })}
         >
           <X aria-hidden size={14} />
         </UiButton>

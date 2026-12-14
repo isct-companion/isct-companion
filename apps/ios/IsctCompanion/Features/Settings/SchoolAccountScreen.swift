@@ -174,15 +174,7 @@ struct AccountScreen: View {
 
     @ViewBuilder
     private func recoveryButtons(_ presentation: SignInPresentation) -> some View {
-        if presentation.recovery.contains(.setUpOtpOnPortal) {
-            Button(t("schoolSession.openPortal"), action: openPortal)
-        }
-        if presentation.recovery.contains(.openSchoolPage) {
-            Button(t("settings.schoolAccounts.showPage")) {
-                web.showTab(profile == .science ? .sciencePortal : .tokyoPortal)
-                navigator.tab = .web
-            }
-        }
+        SchoolPageRecovery(presentation: presentation, profile: profile)
         if presentation.recovery.contains(.retry) {
             let wait = SchoolSessionText.retryWait(presentation)
             Button {
@@ -192,13 +184,6 @@ struct AccountScreen: View {
             }
             .disabled(retrying || wait != nil)
         }
-    }
-
-    /// The portal's start page as it is, where the person signs in and sets
-    /// up school OTP by hand.
-    private func openPortal() {
-        web.showUnsigned(.sciencePortal)
-        navigator.tab = .web
     }
 
     private func retry() async {
@@ -236,5 +221,38 @@ struct AccountScreen: View {
         } catch {
             self.error = AppModel.describe(error)
         }
+    }
+}
+
+/// The school page Core's recovery names for an account, on the Web tab: the
+/// portal's start page as it is, where the person signs in and sets up school
+/// OTP by hand; the account's portal; or the LMS. The account page and
+/// Today's banner show the same buttons.
+struct SchoolPageRecovery: View {
+    let presentation: SignInPresentation
+    let profile: SchoolAuthProfile
+    @Environment(WebRouter.self) private var web
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        if presentation.recovery.contains(.setUpOtpOnPortal) {
+            Button(t("schoolSession.openPortal")) {
+                web.showUnsigned(.sciencePortal)
+                navigator.tab = .web
+            }
+        }
+        if presentation.recovery.contains(.openSchoolPage) {
+            Button(t("settings.schoolAccounts.showPage")) {
+                show(profile == .science ? .sciencePortal : .tokyoPortal)
+            }
+        }
+        if presentation.recovery.contains(.openLms) {
+            Button(t("settings.schoolAccounts.showPage")) { show(.scienceLms) }
+        }
+    }
+
+    private func show(_ site: SchoolSite) {
+        web.showTab(site)
+        navigator.tab = .web
     }
 }

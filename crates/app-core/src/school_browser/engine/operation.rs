@@ -24,16 +24,13 @@
 //! identity was written and the page still lands on the sign-in page does it
 //! sign in, write and open the target once more. The network, maintenance
 //! and the store's failures never send a password. While it recovers the view
-//! is covered and the person may cancel. A write already handed to the
-//! platform is the view's fact (`ViewState::write_pending`): it outlives the
-//! operation, the next one waits for it, a navigation sent meanwhile is held,
-//! and a view it covers comes back only when it ended.
+//! is covered and the person may cancel. The platform answers a write well
+//! within `WEB_STORE_LIMIT`; one that did not is a failure of the store, and
+//! the sessions' queue keeps everything behind it in order.
 
 use super::*;
-use crate::school_session::{
-    SchoolSessionState, WebStop, WebWrite, SEED_WAIT, WEB_OPERATION_DEADLINE, WEB_STORE_LIMIT,
-};
-use tokio::{sync::mpsc, time::Instant};
+use crate::school_session::{SchoolSessionState, WebStop, WEB_OPERATION_DEADLINE};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 /// The last page of a view's or popup's visit that the App's Reload opens
@@ -76,6 +73,14 @@ pub(super) struct Visit {
 /// cookies the cookie manager reads back.
 pub(super) fn is_hop(url: &Url) -> bool {
     (on_provider(url) && !is_portal_page(url)) || is_login_url(url)
+}
+
+/// Whether `url`, in a view of `site`, is a school page past every sign-in:
+/// no page of the trip, of no outside site, where the view was going.
+pub(super) fn signed_in_page(site: SchoolSite, url: &Url) -> bool {
+    !is_hop(url)
+        && !outside_school(url.as_str())
+        && Landing::of(site, url) == Some(Landing::Arrived)
 }
 
 fn on_provider(url: &Url) -> bool {
@@ -141,10 +146,7 @@ impl Visit {
     /// provider, on a school site. One the person left the trip for (an
     /// outside link on the sign-in page) says nothing of the session.
     pub(super) fn signs_in(&self, site: SchoolSite, url: &Url) -> bool {
-        self.hopped
-            && !is_hop(url)
-            && !outside_school(url.as_str())
-            && Landing::of(site, url) == Some(Landing::Arrived)
+        self.hopped && signed_in_page(site, url)
     }
 
     /// A misdirected portal landing: the visit keeps where it was going and
@@ -309,7 +311,6 @@ struct Plan {
     profile: SchoolAuthProfile,
     account: u64,
     storage: u64,
-    deadline: Instant,
     /// Where it opens, with a GET, once the identity is written.
     target: Url,
     /// An App link: it opens the target first, and recovers only if that
@@ -336,14 +337,9 @@ fn problem(stop: WebStop) -> Option<SchoolWebProblem> {
 }
 
 impl ViewState {
-    /// Whether Core keeps the view out of sight to sign it in: an operation
-    /// signing it in, a write begun under a cover, or a write past its
-    /// limit. An App link's own write leaves its page in view
-    /// (`Plan::open_first`).
+    /// Whether an operation signs the view in, out of the person's sight.
     pub(super) fn signing_in(&self) -> bool {
-        self.write_storing
-            || (self.write_pending.is_some() && self.write_covers)
-            || self.op.as_ref().is_some_and(|op| op.covering)
+        self.op.as_ref().is_some_and(|op| op.covering)
     }
 
     /// Whether Core keeps the view out of sight now: signing it in, or what
@@ -386,7 +382,6 @@ impl Inner {
             };
             let view = state.views.get_mut(&site)?;
             view.problem = None;
-            view.deferred_navigation = None;
             let previous = view.op.replace(WebOp {
                 id,
                 browser,
@@ -411,7 +406,6 @@ impl Inner {
             profile,
             account: self.sessions.account_generation(profile),
             storage: self.sessions.web_storage(),
-            deadline: Instant::now() + WEB_OPERATION_DEADLINE,
             target,
             open_first,
             explicit,
@@ -431,41 +425,15 @@ impl Inner {
 
     async fn run(
         self: Arc<Self>,
-        mut plan: Plan,
+        plan: Plan,
         mut landed: mpsc::UnboundedReceiver<Landing>,
         cancel: CancellationToken,
     ) {
-        let mut write = None;
-        let mut changed = self.state.with(|state| {
-            state
-                .views
-                .get(&plan.site)
-                .map(|view| view.write_changed.subscribe())
-        });
-        let ended = {
-            let work = async {
-                if let Some(changed) = changed.as_mut() {
-                    loop {
-                        let pending = *changed.borrow_and_update();
-                        if !pending {
-                            break;
-                        }
-                        if changed.changed().await.is_err() {
-                            return Some(None);
-                        }
-                    }
-                }
-                plan.deadline = Instant::now() + WEB_OPERATION_DEADLINE;
-                tokio::time::timeout_at(plan.deadline, self.operate(&plan, &mut landed, &mut write))
-                    .await
-                    .ok()
-            };
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => Some(None),
-                _ = self.tasks.closed() => Some(None),
-                ended = work => ended,
-            }
+        let ended = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Some(None),
+            _ = self.tasks.closed() => Some(None),
+            ended = tokio::time::timeout(WEB_OPERATION_DEADLINE, self.operate(&plan, &mut landed)) => ended.ok(),
         };
         let problem = match ended {
             Some(problem) => problem,
@@ -481,24 +449,6 @@ impl Inner {
                 })
                 .then_some(SchoolWebProblem::Unreachable),
         };
-        // A write already handed to the platform ends before the view is
-        // given back. Past `WEB_STORE_LIMIT` the view stays covered and says
-        // the store has not finished, until the write really ended.
-        if let Some(write) = write.as_mut() {
-            if write.wait(WEB_STORE_LIMIT).await.is_none() {
-                self.storing(&plan);
-                // Only the view waits for as long as the write takes. Core's
-                // exit does not (`SchoolBrowserEngine::shutdown` drains this
-                // task before the sessions stop the queue), and the view
-                // stays covered: its write never ended.
-                tokio::select! {
-                    biased;
-                    _ = write.ended() => {}
-                    _ = self.tasks.closed() => return,
-                }
-            }
-        }
-        self.end_write(&plan);
         self.finish(plan.site, plan.id, problem);
     }
 
@@ -506,18 +456,13 @@ impl Inner {
         self: &Arc<Self>,
         plan: &Plan,
         landed: &mut mpsc::UnboundedReceiver<Landing>,
-        write: &mut Option<WebWrite>,
     ) -> Option<SchoolWebProblem> {
         // ① An App link: its page, with what Core can write without asking the
         // school first (`write_first`). Most pages end here.
         if plan.open_first {
-            let unverified = self.write_first(plan, write).await;
+            let unverified = self.write_first(plan).await;
             if !self.still(plan) {
                 return None;
-            }
-            // The platform still has it: nothing opens over it.
-            if unverified.is_err() && write.as_ref().is_some_and(WebWrite::pending) {
-                return Some(SchoolWebProblem::Storage);
             }
             match self.open_and_land(plan, landed).await? {
                 Landing::SignIn => {}
@@ -553,7 +498,7 @@ impl Inner {
             return None;
         }
         // ③ Into the web view, through the one exit, and the target again.
-        let identity = match self.write(plan, ready.identity, write).await {
+        let identity = match self.write(plan, ready.identity).await {
             Ok(identity) => identity,
             Err(stop) => return problem(stop),
         };
@@ -581,7 +526,7 @@ impl Inner {
         if !self.still(plan) {
             return None;
         }
-        if let Err(stop) = self.write(plan, identity, write).await {
+        if let Err(stop) = self.write(plan, identity).await {
             return problem(stop);
         }
         if !self.still(plan) {
@@ -655,37 +600,15 @@ impl Inner {
 
     /// Writes `identity`, or the verified generation that replaced it while
     /// the write waited for its turn, and returns the generation written.
-    /// An earlier write of the operation ends first. A queued write's handle
-    /// is in `slot` before anything is awaited, so one that has not answered
-    /// within `SEED_WAIT`, or whose operation was stopped meanwhile, is
-    /// still waited for before the view is given back.
-    async fn write(
-        self: &Arc<Self>,
-        plan: &Plan,
-        mut identity: u64,
-        slot: &mut Option<WebWrite>,
-    ) -> Result<u64, WebStop> {
-        if let Some(earlier) = slot.as_mut() {
-            if earlier.wait(WEB_STORE_LIMIT).await.is_none() {
-                return Err(WebStop::Storage);
-            }
-        }
+    async fn write(self: &Arc<Self>, plan: &Plan, mut identity: u64) -> Result<u64, WebStop> {
         for _ in 0..2 {
-            if !self.begin_write(plan) {
+            if self.held(plan) {
                 return Err(WebStop::Stale);
             }
-            let answer = match self
+            let queued = self
                 .sessions
-                .seed(plan.profile, identity, plan.cancel.clone())
-            {
-                Ok(queued) => slot.insert(queued).wait(SEED_WAIT).await,
-                Err(stop) => Some(Err(stop)),
-            };
-            if answer.is_some() {
-                self.end_write(plan);
-            }
-            let answer = answer.unwrap_or(Err(WebStop::Storage));
-            match answer {
+                .seed(plan.profile, identity, plan.cancel.clone())?;
+            match queued.landed().await {
                 Ok(()) => {
                     self.reopen_stuck(plan.profile, Some(plan.browser));
                     return Ok(identity);
@@ -707,86 +630,44 @@ impl Inner {
         !plan.explicit && self.signing_in_by_hand(plan.profile, Some(plan.browser))
     }
 
-    /// Marks the view's write as begun for operation `plan`; `false` when
-    /// the view no longer runs it, another write is pending, or the person
-    /// signs in by hand in another view (`held`).
-    fn begin_write(&self, plan: &Plan) -> bool {
-        if self.held(plan) {
-            return false;
-        }
-        let started = self.state.with(|state| {
-            let Some(view) = state.views.get_mut(&plan.site) else {
-                return false;
-            };
-            if !view.op.as_ref().is_some_and(|op| op.id == plan.id) || view.write_pending.is_some()
-            {
-                return false;
-            }
-            view.write_pending = Some(plan.id);
-            view.write_covers = view.op.as_ref().is_some_and(|op| op.covering);
-            view.write_changed.send_replace(true);
-            true
-        });
-        if started {
-            self.sync_cover(plan.site);
-        }
-        started
-    }
-
     /// What an App link's page is given before it opens: a cold view the
     /// saved web session, any other a freshly verified identity. The answer
     /// is the generation it wrote unverified, which the provider's sign-in
     /// page then proves invalid; a fresh one sent there is written again
     /// before a password goes out.
-    async fn write_first(
-        self: &Arc<Self>,
-        plan: &Plan,
-        slot: &mut Option<WebWrite>,
-    ) -> Result<Option<u64>, WebStop> {
+    async fn write_first(self: &Arc<Self>, plan: &Plan) -> Result<Option<u64>, WebStop> {
         // Claimed before the write: another view opening meanwhile must not
         // put the saved site session over the one this view is getting.
         #[cfg(feature = "web-cookie-records")]
         if self.state.with(|state| state.warm.insert(plan.profile)) {
             let fresh = self.sessions.fresh(plan.profile);
-            let written = self.write_cold(plan, slot).await;
+            let written = self.write_cold(plan).await;
             if written.is_err() {
                 self.state.with(|state| state.warm.remove(&plan.profile));
             }
             return Ok(written?.filter(|generation| fresh != Some(*generation)));
         }
         if let Some(identity) = self.sessions.fresh(plan.profile) {
-            self.write(plan, identity, slot).await?;
+            self.write(plan, identity).await?;
         }
         Ok(None)
     }
 
     /// The cold view's write: the saved web session, and the identity's
-    /// generation when it carried one. Its handle goes in `slot` as a
-    /// `write`'s does.
+    /// generation when it carried one.
     #[cfg(feature = "web-cookie-records")]
-    async fn write_cold(
-        self: &Arc<Self>,
-        plan: &Plan,
-        slot: &mut Option<WebWrite>,
-    ) -> Result<Option<u64>, WebStop> {
-        if !self.begin_write(plan) {
+    async fn write_cold(self: &Arc<Self>, plan: &Plan) -> Result<Option<u64>, WebStop> {
+        if self.held(plan) {
             return Err(WebStop::Stale);
         }
         let queued = self
             .sessions
             .seed_cold(plan.profile, plan.cancel.clone())
-            .await;
-        let (answer, identity) = match queued {
-            Ok(Some(crate::school_session::ColdWrite { write, identity })) => {
-                (slot.insert(write).wait(SEED_WAIT).await, identity)
-            }
-            Ok(None) => (Some(Ok(())), None),
-            Err(stop) => (Some(Err(stop)), None),
+            .await?;
+        let Some(crate::school_session::ColdWrite { write, identity }) = queued else {
+            return Ok(None);
         };
-        if answer.is_some() {
-            self.end_write(plan);
-        }
-        answer.unwrap_or(Err(WebStop::Storage))?;
+        write.landed().await?;
         if identity.is_some() {
             self.reopen_stuck(plan.profile, Some(plan.browser));
         }
@@ -846,43 +727,6 @@ impl Inner {
         if changed.is_some() {
             self.sync_cover(plan.site);
             self.publish_page(plan.site);
-        }
-    }
-
-    /// Operation `plan` ended with a write the platform has not finished:
-    /// its view is covered and says so until the write ends.
-    fn storing(&self, plan: &Plan) {
-        let changed = self.state.with(|state| {
-            let view = state.views.get_mut(&plan.site)?;
-            if view.write_pending != Some(plan.id) {
-                return None;
-            }
-            view.write_storing = true;
-            Some(())
-        });
-        if changed.is_some() {
-            self.sync_cover(plan.site);
-            self.publish_page(plan.site);
-        }
-    }
-
-    fn end_write(&self, plan: &Plan) {
-        let ended = self.state.with(|state| {
-            let view = state.views.get_mut(&plan.site)?;
-            if view.write_pending != Some(plan.id) {
-                return None;
-            }
-            view.write_pending = None;
-            view.write_storing = false;
-            view.write_changed.send_replace(false);
-            Some(view.deferred_navigation.take())
-        });
-        if let Some(deferred) = ended {
-            self.sync_cover(plan.site);
-            self.publish_page(plan.site);
-            if let Some((browser, command)) = deferred.filter(|_| !self.tasks.is_closed()) {
-                let _ = self.dispatch(browser, command);
-            }
         }
     }
 
@@ -996,8 +840,7 @@ impl SchoolBrowserEngine {
     /// The person's "Sign in manually" on the panel over `site`'s view: an
     /// operation signing it in stops, or what the last one left to say goes,
     /// and the page in front is theirs to sign in on (the visit holds the
-    /// automatic recovery back). With an operation, the view comes back once
-    /// a write already handed to the platform has ended.
+    /// automatic recovery back).
     pub fn cancel_sign_in(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
         let stopped = self.0.state.with(|state| {
             let view = state.views.get_mut(&site)?;
@@ -1013,41 +856,22 @@ impl SchoolBrowserEngine {
             }
             Some(cancel)
         });
-        Ok(match stopped {
-            Some(Some(cancel)) => {
-                log::info!(target: "app_core::school_browser", "web operation cancelled site={site:?}");
-                cancel.cancel();
-                true
-            }
-            Some(None) => {
-                log::info!(target: "app_core::school_browser", "sign-in problem dismissed site={site:?}");
-                self.0.publish_page(site);
-                true
-            }
-            None => false,
-        })
+        let Some(cancel) = stopped else {
+            return Ok(false);
+        };
+        log::info!(target: "app_core::school_browser", "signing in by hand site={site:?}");
+        match cancel {
+            Some(cancel) => cancel.cancel(),
+            None => self.0.publish_page(site),
+        }
+        Ok(true)
     }
 }
 
 impl AccountViews for Inner {
-    /// `profile`'s stopped views say until when nobody signs it in.
-    fn hold(&self, profile: SchoolAuthProfile, hold: Option<Hold>) {
-        let sites: Vec<SchoolSite> = self.state.with(|state| {
-            if state.holds.get(&profile) == hold.as_ref() {
-                return Vec::new();
-            }
-            match hold {
-                Some(hold) => state.holds.insert(profile, hold),
-                None => state.holds.remove(&profile),
-            };
-            state
-                .views
-                .keys()
-                .copied()
-                .filter(|site| site_profile(*site) == Some(profile))
-                .collect()
-        });
-        for site in sites {
+    /// The view on screen says again until when nobody signs it in.
+    fn holds_changed(&self) {
+        if let Some(site) = self.state.with(|state| state.browsing()) {
             self.publish_page(site);
         }
     }
