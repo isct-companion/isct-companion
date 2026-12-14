@@ -876,6 +876,7 @@
   "schoolSession.problem.network": "The network connection failed. Check that you're online, then tap \"Retry\".",
   "schoolSession.problem.otpNeeded": "The school asks for a one-time code, but none is set up here. Import it under \"One-time code\", then tap \"Connect\".",
   "schoolSession.problem.passwordChange": "The school wants you to change your password. Change it on the school site first, then enter the new one here.",
+  "schoolSession.problem.lmsPolicy": "The LMS wants you to agree to its site policies first. Tap \"Open school site\" and agree there once.",
   "schoolSession.problem.rateLimited": "There were too many sign-ins in a short time, so the school is limiting them for now. Nothing to do: the app tries again at {{time}}. Please don't keep signing in until then, or the wait may get longer.",
   "schoolSession.problem.failurePause": "Sign-in failed 3 times in a row. To keep the school from locking your account, automatic sign-in is paused; you can try again at {{time}}. If it still fails, check the saved password and one-time code.",
   "schoolSession.problem.unanswered": "The school site didn't answer. Nothing to do: the app will try again shortly, or you can tap \"Retry\" in a few minutes.",

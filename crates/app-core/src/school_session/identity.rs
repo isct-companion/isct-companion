@@ -893,7 +893,11 @@ impl Inner {
         let failed = submitted.load(Ordering::SeqCst)
             && match &end {
                 None => !guard(&self.account(profile).identity.state).current(id),
-                Some(end) => matches!(end, None | Some(End::Refused { .. } | End::Unavailable(_))),
+                Some(None | Some(End::Unavailable(_))) => true,
+                // A page the school stops at after accepting the
+                // credentials (the LMS's site policies) is not theirs.
+                Some(Some(End::Refused { problem, .. })) => !problem.kind.accepted_credentials(),
+                Some(Some(_)) => false,
             };
         if failed {
             self.account(profile).identity.count_failure();

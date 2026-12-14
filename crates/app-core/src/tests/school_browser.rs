@@ -1089,7 +1089,10 @@ async fn recovered(
         let count = |wanted: bool| covers.iter().filter(|(_, c)| *c == wanted).count();
         let ended = count(false) == times
             || (count(false) + 1 == times
-                && matches!(engine.page(site).access, Some(SchoolWebAccess::Problem { .. })));
+                && matches!(
+                    engine.page(site).access,
+                    Some(SchoolWebAccess::Problem { .. })
+                ));
         if count(true) == times && ended {
             return;
         }
@@ -1172,7 +1175,10 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     assert!(engine.cancel_sign_in(SITE).unwrap());
     assert_eq!(browser.covers.lock().unwrap().last(), Some(&(id, false)));
     assert_eq!(engine.page(SITE).access, None);
-    assert!(!engine.cancel_sign_in(SITE).unwrap(), "nothing left to dismiss");
+    assert!(
+        !engine.cancel_sign_in(SITE).unwrap(),
+        "nothing left to dismiss"
+    );
     configured();
     land(SIGN_IN);
     drain().await;

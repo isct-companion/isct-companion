@@ -18,7 +18,7 @@
 
 use super::{
     jar::Jar,
-    walk::{is_lms_acs, is_rejection, Page, Step, Walk, WalkError},
+    walk::{is_lms_acs, is_lms_policy, is_rejection, Page, Step, Walk, WalkError},
     Snapshot, Transport, WebCookie, OTP_MARGIN,
 };
 use crate::{
@@ -315,6 +315,14 @@ async fn science_flow(
         return Err(Fail::NeedsWeb(
             Kind::UnknownPage,
             "the sign-in did not end on the LMS",
+        ));
+    }
+    // The credentials passed: only the person can agree to the policies, and
+    // the attempt is no failure of the credentials (`accepted_credentials`).
+    if is_lms_policy(&page.url) {
+        return Err(Fail::NeedsWeb(
+            Kind::LmsPolicy,
+            "the LMS asks to agree to its site policies",
         ));
     }
     // Moodle shows the log-out action only to a signed-in user; a guest

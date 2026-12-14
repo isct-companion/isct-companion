@@ -22,7 +22,7 @@ use super::{
     guard,
     jar::{Cookies, Jar},
     login::{self, KYOMU_ENTRY, KYOMU_STUDENT, LMS_HOME},
-    walk::{Page, Walk, WalkError},
+    walk::{is_lms_policy, Page, Walk, WalkError},
     Ended, Inner, Permit, Snapshot, RETRY_NOT_BEFORE,
 };
 use crate::{
@@ -805,6 +805,11 @@ pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError>
     }
     if Host::of(&page.url) == Some(Host::ScienceAccount) {
         return Err(SsoError::SignIn);
+    }
+    // The session holds, and a new sign-in would stop at the same page:
+    // no verdict until the person agrees.
+    if is_lms_policy(&page.url) {
+        return Err(WalkError::Off("the LMS asks to agree to its site policies").into());
     }
     Err(WalkError::Off("the LMS did not open its dashboard").into())
 }

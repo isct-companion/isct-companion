@@ -361,7 +361,7 @@ export type CredentialBackupState = "off" | "locked" | "on";
 
 export type SchoolSessionState = "not-configured" | "normal" | "signing-in" | "refused" | "needs-web" | "unavailable";
 
-export type SchoolSignInProblemKind = "invalid-credentials" | "invalid-otp" | "otp-needed" | "invalid-matrix" | "email-otp" | "password-change" | "unknown-page" | "network" | "unanswered" | "anomaly" | "credential-store" | "rate-limited" | "too-many-attempts";
+export type SchoolSignInProblemKind = "invalid-credentials" | "invalid-otp" | "otp-needed" | "invalid-matrix" | "email-otp" | "password-change" | "lms-policy" | "unknown-page" | "network" | "unanswered" | "anomaly" | "credential-store" | "rate-limited" | "too-many-attempts";
 
 export type SignInRecovery = "retry" | "open-school-page" | "set-up-otp-on-portal" | "finish-sign-out";
 

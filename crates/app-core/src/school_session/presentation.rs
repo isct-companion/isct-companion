@@ -36,6 +36,9 @@ pub enum SchoolSignInProblemKind {
     InvalidMatrix,
     EmailOtp,
     PasswordChange,
+    /// The LMS stops at its site policies until the person agrees: the
+    /// credentials passed.
+    LmsPolicy,
     UnknownPage,
     Network,
     /// The password went out and no answer came: counted as submitted.
@@ -62,8 +65,14 @@ impl SchoolSignInProblemKind {
     pub(crate) fn needs_web(self) -> bool {
         matches!(
             self,
-            Self::EmailOtp | Self::PasswordChange | Self::UnknownPage
+            Self::EmailOtp | Self::PasswordChange | Self::LmsPolicy | Self::UnknownPage
         )
+    }
+
+    /// The school accepted the credentials and stopped at a page of its own:
+    /// the sign-in counts toward no hold (`hold::Failures`).
+    pub(crate) fn accepted_credentials(self) -> bool {
+        matches!(self, Self::LmsPolicy)
     }
 }
 
@@ -101,6 +110,7 @@ impl SchoolSignInProblemKind {
             Self::InvalidMatrix => "failure.theMatrixAnswerWasNot",
             Self::EmailOtp => "schoolSession.problem.emailOtp",
             Self::PasswordChange => "schoolSession.problem.passwordChange",
+            Self::LmsPolicy => "schoolSession.problem.lmsPolicy",
             Self::UnknownPage => "schoolSession.problem.unknownPage",
             Self::Network => "schoolSession.problem.network",
             Self::Unanswered => "schoolSession.problem.unanswered",
@@ -114,7 +124,9 @@ impl SchoolSignInProblemKind {
     pub(super) fn page_recovery(self) -> Option<SignInRecovery> {
         match self {
             Self::EmailOtp => Some(SignInRecovery::SetUpOtpOnPortal),
-            Self::PasswordChange | Self::UnknownPage => Some(SignInRecovery::OpenSchoolPage),
+            Self::PasswordChange | Self::LmsPolicy | Self::UnknownPage => {
+                Some(SignInRecovery::OpenSchoolPage)
+            }
             _ => None,
         }
     }

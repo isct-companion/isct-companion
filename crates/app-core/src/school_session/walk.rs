@@ -330,3 +330,10 @@ pub(super) fn is_rejection(url: &Url) -> bool {
 pub(super) fn is_lms_acs(url: &Url) -> bool {
     Host::of(url) == Some(Host::Moodle) && url.path().contains("/auth/saml2/sp/saml2-acs.php")
 }
+
+/// Moodle's site policies (tool_policy), where it stops a signed-in user
+/// until they agree: a new account, or a new version of a policy. The page
+/// uses Moodle's `secure` layout, which has no log-out action.
+pub(super) fn is_lms_policy(url: &Url) -> bool {
+    Host::of(url) == Some(Host::Moodle) && url.path().contains("/admin/tool/policy/")
+}

@@ -876,6 +876,7 @@
   "schoolSession.problem.network": "网络连接失败。请确认已联网，再点「重试」。",
   "schoolSession.problem.otpNeeded": "学校要求输入一次性码，但这里还没设置。请在「一次性码」一栏导入，再点「连接」。",
   "schoolSession.problem.passwordChange": "学校要求修改密码。请先在学校网页里改好，再回到这里填入新密码。",
+  "schoolSession.problem.lmsPolicy": "LMS 要求先同意它的网站使用政策，这一步只能你自己来。请点「打开学校网页」，在里面同意一次即可。",
   "schoolSession.problem.rateLimited": "短时间内登录次数过多，学校暂时限制了登录。不用操作，{{time}} 会自动再试；在此之前请不要反复登录，以免等更久。",
   "schoolSession.problem.failurePause": "登录已连续失败 3 次。为避免账号被学校锁定，已暂停自动登录，{{time}} 可再试。如果之后仍然失败，请检查保存的密码和一次性码是否正确。",
   "schoolSession.problem.unanswered": "学校网页没有回应。不用操作，App 稍后会自动再试，也可以过几分钟点「重试」。",
