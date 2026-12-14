@@ -336,13 +336,22 @@ fn problem(stop: WebStop) -> Option<SchoolWebProblem> {
 }
 
 impl ViewState {
-    /// Whether Core keeps the view out of sight now: an operation signing it
-    /// in, a write begun under a cover, or a write past its limit. An App
-    /// link's own write leaves its page in view (`Plan::open_first`).
-    pub(super) fn wants_cover(&self) -> bool {
+    /// Whether Core keeps the view out of sight to sign it in: an operation
+    /// signing it in, a write begun under a cover, or a write past its
+    /// limit. An App link's own write leaves its page in view
+    /// (`Plan::open_first`).
+    pub(super) fn signing_in(&self) -> bool {
         self.write_storing
             || (self.write_pending.is_some() && self.write_covers)
             || self.op.as_ref().is_some_and(|op| op.covering)
+    }
+
+    /// Whether Core keeps the view out of sight now: signing it in, or what
+    /// the last operation left to say, whose panel takes the page's place
+    /// until the person signs in manually (`cancel_sign_in`) or another page
+    /// arrives (`hhdakh`).
+    pub(super) fn wants_cover(&self) -> bool {
+        self.signing_in() || self.problem.is_some()
     }
 }
 
@@ -984,25 +993,35 @@ impl Inner {
 }
 
 impl SchoolBrowserEngine {
-    /// The person's "Cancel, I'll sign in myself" on a view Core is signing
-    /// in. The view comes back once a write already handed to the platform
-    /// has ended.
+    /// The person's "Sign in manually" on the panel over `site`'s view: an
+    /// operation signing it in stops, or what the last one left to say goes,
+    /// and the page in front is theirs to sign in on (the visit holds the
+    /// automatic recovery back). With an operation, the view comes back once
+    /// a write already handed to the platform has ended.
     pub fn cancel_sign_in(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
-        let op = self.0.state.with(|state| {
-            let (browser, cancel) = state
-                .views
-                .get(&site)
-                .and_then(|view| view.op.as_ref())
-                .map(|op| (op.browser, op.cancel.clone()))?;
+        let stopped = self.0.state.with(|state| {
+            let view = state.views.get_mut(&site)?;
+            let (browser, cancel) = match view.op.as_ref() {
+                Some(op) => (op.browser, Some(op.cancel.clone())),
+                None => {
+                    view.problem.take()?;
+                    (view.popups.last().map_or(view.id, |popup| popup.id), None)
+                }
+            };
             if let Some(visit) = state.visit_mut(browser) {
                 visit.hold();
             }
             Some(cancel)
         });
-        Ok(match op {
-            Some(cancel) => {
+        Ok(match stopped {
+            Some(Some(cancel)) => {
                 log::info!(target: "app_core::school_browser", "web operation cancelled site={site:?}");
                 cancel.cancel();
+                true
+            }
+            Some(None) => {
+                log::info!(target: "app_core::school_browser", "sign-in problem dismissed site={site:?}");
+                self.0.publish_page(site);
                 true
             }
             None => false,

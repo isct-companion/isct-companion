@@ -1,4 +1,7 @@
-import type { SchoolSite } from "../../generated/persistence";
+import type {
+  SchoolAuthProfile,
+  SchoolSite,
+} from "../../generated/persistence";
 import {
   quietly,
   subscribe,
@@ -83,11 +86,11 @@ export type SchoolWebPage = {
   notice: SchoolWebFailure | null;
   access: SchoolWebAccess | null;
   /** The page in front is a sign-in page Core is not signing in now, and the
-   * saved account could: the manual way out, through Reload. */
+   * saved account could: the account card's one-tap sign-in, through
+   * Reload. */
   signIn: boolean;
-  /** The person signs in by hand on the sign-in page in front: Core stays
-   * out of the way (`web.signIn.manualNote`). */
-  manual: boolean;
+  /** The school account the site signs in with; null for a public site. */
+  account: SchoolAuthProfile | null;
   otp: SchoolOtpEnrollment | null;
   /** The site's styles, the app's look and the person's own:
    * whether this device applies them, or null when there are none, so the
@@ -142,7 +145,6 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     typeof page.back === "boolean" &&
     typeof page.forward === "boolean" &&
     typeof page.signIn === "boolean" &&
-    typeof page.manual === "boolean" &&
     (page.styles === null || typeof page.styles === "boolean") &&
     (otp === null ||
       (typeof otp === "object" &&

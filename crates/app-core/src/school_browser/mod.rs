@@ -64,11 +64,12 @@ pub enum SchoolWebProblem {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SchoolWebAccess {
-    /// Core is signing the view in: the view is covered, and the person may
-    /// cancel to sign in on the page themselves.
+    /// Core is signing the view in: the view is covered by its panel, and
+    /// the person may sign in manually on the page instead.
     SigningIn,
     /// The last web operation of the view stopped, or ended with something
-    /// to say. It stays until the view shows another page.
+    /// to say. Its panel covers the view until the person signs in manually
+    /// (`cancel_sign_in`) or the view shows another page.
     Problem {
         problem: SchoolWebProblem,
         /// The locale key to show instead of the problem's own words, with
@@ -100,12 +101,10 @@ pub struct SchoolWebPage {
     /// A web operation runs for the view, or what its last one left to say.
     pub access: Option<SchoolWebAccess>,
     /// The page in front is a sign-in page Core could sign in with the saved
-    /// credentials and is not signing in now: the manual way out (Reload).
+    /// credentials and is not signing in now: the account card's one-tap
+    /// sign-in (Reload) shows, whether the person signs in by hand there or
+    /// the automatic one got stuck (`hhdakh`).
     pub sign_in: bool,
-    /// The person signs in by hand on the sign-in page in front (they chose
-    /// "I'll sign in myself", or brought it about): Core stays out of the
-    /// way, which `web.signIn.manualNote` says.
-    pub manual: bool,
     /// The school account the site signs in with, where "Open Settings"
     /// leads; `None` for a public site.
     pub account: Option<SchoolAuthProfile>,

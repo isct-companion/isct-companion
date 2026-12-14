@@ -1074,12 +1074,23 @@ async fn drain() {
     }
 }
 
-/// Waits for the view to have been covered `times` times and given back.
-async fn recovered(browser: &FakeBrowser, times: usize) {
+/// Waits for the view to have been covered `times` times and for the last
+/// recovery to have ended: the view given back, or its panel saying what the
+/// recovery left (a sign-in page that still asks), which covers the view until
+/// another page arrives (`hhdakh`).
+async fn recovered(
+    browser: &FakeBrowser,
+    engine: &SchoolBrowserEngine,
+    site: SchoolSite,
+    times: usize,
+) {
     for attempt in 0..6_000 {
         let covers = browser.covers.lock().unwrap().clone();
         let count = |wanted: bool| covers.iter().filter(|(_, c)| *c == wanted).count();
-        if count(true) == times && count(false) == times {
+        let ended = count(false) == times
+            || (count(false) + 1 == times
+                && matches!(engine.page(site).access, Some(SchoolWebAccess::Problem { .. })));
+        if count(true) == times && ended {
             return;
         }
         settle(attempt).await;
@@ -1095,7 +1106,8 @@ async fn recovered(browser: &FakeBrowser, times: usize) {
 // page recovers by itself once; a page that keeps coming back cannot keep
 // sending the password, and only the person's own action allows another. The
 // person's own sign-out, Back and unsigned entry stay on the page, with the
-// manual button still there.
+// manual button still there. A recovery the page did not take leaves its panel
+// over the view until the person signs in manually.
 #[tokio::test]
 async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they_left() {
     const SITE: SchoolSite = SchoolSite::ScienceLms;
@@ -1147,16 +1159,29 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     drain().await;
 
     land(SIGN_IN);
-    recovered(&browser, 1).await;
+    recovered(&browser, &engine, SITE, 1).await;
+    // The panel over a sign-in page that still asks gives way to "Sign in
+    // manually": the page is the person's, with the account card's button.
+    assert!(matches!(
+        engine.page(SITE).access,
+        Some(SchoolWebAccess::Problem {
+            problem: SchoolWebProblem::StillSignIn,
+            ..
+        })
+    ));
+    assert!(engine.cancel_sign_in(SITE).unwrap());
+    assert_eq!(browser.covers.lock().unwrap().last(), Some(&(id, false)));
+    assert_eq!(engine.page(SITE).access, None);
+    assert!(!engine.cancel_sign_in(SITE).unwrap(), "nothing left to dismiss");
     configured();
     land(SIGN_IN);
     drain().await;
-    recovered(&browser, 1).await;
+    recovered(&browser, &engine, SITE, 1).await;
     assert!(engine.page(SITE).sign_in, "the manual way out stays");
 
     ask(COURSE, NavigationKind::Link, true);
     land(SIGN_IN);
-    recovered(&browser, 2).await;
+    recovered(&browser, &engine, SITE, 2).await;
     configured();
 
     ask(
@@ -1166,10 +1191,10 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     );
     land(SIGN_IN);
     drain().await;
-    recovered(&browser, 2).await;
+    recovered(&browser, &engine, SITE, 2).await;
     assert!(engine.page(SITE).sign_in);
     assert!(engine.reload(SITE).unwrap());
-    recovered(&browser, 3).await;
+    recovered(&browser, &engine, SITE, 3).await;
     configured();
 
     land(HOME);
@@ -1178,7 +1203,7 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     ask(HOME, NavigationKind::BackForward, false);
     land(SIGN_IN);
     drain().await;
-    recovered(&browser, 3).await;
+    recovered(&browser, &engine, SITE, 3).await;
 
     // Reload opens where the person's link was going, and what they asked
     // for wins over the last page when that link never arrived.
@@ -1194,15 +1219,15 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     engine.open(SITE, "web", SchoolWebEntry::Unsigned).unwrap();
     land(SIGN_IN);
     drain().await;
-    recovered(&browser, 3).await;
+    recovered(&browser, &engine, SITE, 3).await;
 
     // An App link recovers only once its page asked: it stays uncovered until
     // then, and an earlier hold does not outlast the link.
     engine.open(SITE, "web", open(COURSE)).unwrap();
     drain().await;
-    recovered(&browser, 3).await;
+    recovered(&browser, &engine, SITE, 3).await;
     land(SIGN_IN);
-    recovered(&browser, 4).await;
+    recovered(&browser, &engine, SITE, 4).await;
 }
 
 // TSUBAME's ended session lands on its own sign-in page, not the identity
@@ -1267,7 +1292,7 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     land(TOP);
     assert_eq!(opened(3).await, GROUP);
     land(GROUP);
-    recovered(&browser, 1).await;
+    recovered(&browser, &engine, SITE, 1).await;
     assert_eq!(engine.page(SITE).access, None);
 
     // The session ended while browsing, and the identity provider asks too:
@@ -1283,7 +1308,7 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     land(TOP);
     assert_eq!(opened(6).await, TOP);
     land(TOP);
-    recovered(&browser, 2).await;
+    recovered(&browser, &engine, SITE, 2).await;
 
     // Still signed out after the entry: said once, not tried again.
     engine
@@ -1293,7 +1318,7 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     land(SIGNED_OUT);
     assert_eq!(opened(8).await, entry);
     land(SIGNED_OUT);
-    recovered(&browser, 3).await;
+    recovered(&browser, &engine, SITE, 3).await;
     assert_eq!(
         engine.page(SITE).access,
         Some(SchoolWebAccess::Problem {
@@ -1333,7 +1358,7 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     land(GET_ACCESS);
     assert_eq!(opened(11).await, GROUP);
     land(GROUP);
-    recovered(&browser, 4).await;
+    recovered(&browser, &engine, SITE, 4).await;
     assert_eq!(engine.page(SITE).access, None);
 }
 
@@ -1425,7 +1450,7 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
     land(kyomu, STUDENT);
     assert_eq!(opened(kyomu, 4).await, STUDENT);
     land(kyomu, STUDENT);
-    recovered(&browser, 2).await;
+    recovered(&browser, &engine, kyomu, 2).await;
     assert_eq!(opened(portal, 2).await, portal.start_url());
     assert_eq!(engine.page(kyomu).access, None);
 
@@ -1435,7 +1460,7 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
     land(kyomu, MENU);
     assert_eq!(opened(kyomu, 6).await, kyomu.start_url());
     land(kyomu, MENU);
-    recovered(&browser, 3).await;
+    recovered(&browser, &engine, kyomu, 3).await;
     assert_eq!(
         engine.page(kyomu).access,
         Some(SchoolWebAccess::Problem {

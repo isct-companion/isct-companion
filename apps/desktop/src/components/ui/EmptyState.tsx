@@ -66,3 +66,48 @@ export function ErrorBanner({
     </div>
   );
 }
+
+/**
+ * What takes a blocked view's place (slotledger hhdakh): a tinted badge (a
+ * spinner while `busy`), one title, the time it carries on by itself, and at
+ * most a primary and a secondary action, centred over where the view was.
+ * The tone says who acts: accent the app, warn nobody until `time`, danger
+ * the person.
+ */
+export function CoverPanel({
+  tone,
+  icon: Icon,
+  busy,
+  title,
+  time,
+  children,
+}: {
+  tone: "accent" | "warn" | "danger";
+  icon: LucideIcon;
+  busy?: boolean;
+  title: string;
+  time?: string;
+  /** The panel's buttons, primary first. */
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className="uiCover"
+      role={tone === "danger" ? "alert" : "status"}
+      aria-busy={busy || undefined}
+    >
+      <div className="uiCoverCard" data-tone={tone}>
+        <span className="uiCoverBadge">
+          {busy ? (
+            <i className="schoolStatusSpinner uiCoverSpinner" aria-hidden />
+          ) : (
+            <Icon aria-hidden size={22} strokeWidth={1.75} />
+          )}
+        </span>
+        <p className="uiCoverTitle">{title}</p>
+        {time && <span className="uiCoverTime">{time}</span>}
+        {children && <div className="uiCoverActions">{children}</div>}
+      </div>
+    </div>
+  );
+}

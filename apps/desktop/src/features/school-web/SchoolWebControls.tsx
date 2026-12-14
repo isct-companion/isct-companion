@@ -1,10 +1,21 @@
 import { useEffect, useState, type ReactNode } from "react";
+import {
+  CircleAlert,
+  Clock,
+  KeyRound,
+  UserRound,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { DownloadNotice, WebNotice } from "../../components/DownloadNotice";
-import { Tooltip, UiButton } from "../../components/ui";
+import { Button, CoverPanel, Tooltip, UiButton } from "../../components/ui";
 import i18n, { t, type MessageKey } from "../../i18n";
 import { timedText } from "../../lib/sync-text";
 import { desktopBridge } from "../../platform/native";
-import type { SchoolSite } from "../../generated/persistence";
+import type {
+  SchoolAuthProfile,
+  SchoolSite,
+} from "../../generated/persistence";
 import {
   type SchoolDownloadEvent,
   type SchoolLoadFailure,
@@ -20,13 +31,38 @@ const noticeText: Record<SchoolWebNotice["kind"], MessageKey> = {
   reopened: "web.reopenedThisPageWithoutSending",
 };
 
-/** What the line under the address says when Core's sign-in of the view
- * stopped. */
-const problemText: Record<SchoolWebProblem, MessageKey> = {
-  unreachable: "web.signIn.unreachable",
-  rejected: "web.signIn.rejected",
-  storage: "web.signIn.storage",
-  "still-sign-in": "web.signIn.stillSignIn",
+/** The panel over a view whose sign-in stopped: who acts, and its title. */
+const problemPanel: Record<
+  SchoolWebProblem,
+  { tone: "warn" | "danger"; icon: LucideIcon; title: MessageKey }
+> = {
+  unreachable: { tone: "warn", icon: Clock, title: "web.signIn.unreachable" },
+  rejected: { tone: "danger", icon: KeyRound, title: "web.signIn.rejected" },
+  storage: { tone: "danger", icon: CircleAlert, title: "web.signIn.storage" },
+  "still-sign-in": {
+    tone: "danger",
+    icon: UserRound,
+    title: "web.signIn.stillSignIn",
+  },
+};
+
+/** Core's hold on an account's sign-ins (its `notice`): the panel's title,
+ * and when it carries on. */
+const holdPanel: Record<string, { title: MessageKey; at: MessageKey }> = {
+  "web.signIn.rateLimited": {
+    title: "web.signIn.rateLimited",
+    at: "web.signIn.rateLimitedAt",
+  },
+  "web.signIn.failurePause": {
+    title: "web.signIn.failurePause",
+    at: "web.signIn.failurePauseAt",
+  },
+};
+
+/** The account a site signs in with, as the account card names it. */
+const accountName: Record<SchoolAuthProfile, MessageKey> = {
+  science: "settings.registry.scienceTokyoAccount",
+  "tokyo-tech": "settings.registry.tokyoTechAccount",
 };
 
 /** What the notice under the address says when a page did not load. */
@@ -41,13 +77,13 @@ const failureText: Record<SchoolLoadFailure, MessageKey> = {
 
 /**
  * The lines between a surface's toolbar and the school page: the popup in
- * front with its close button, Core signing the view in (the native view is
- * out of sight meanwhile) with "Cancel, I'll sign in myself", why that
- * sign-in stopped, the button that signs a stuck sign-in page in, a failed load with Retry and Open in browser (all from
- * Core's page, so every surface shows the same), Core's one-time note
- * that a reload was sent without the form, and a file being saved to
+ * front with its close button, a failed load with Retry and Open in browser
+ * (all from Core's page, so every surface shows the same), Core's one-time
+ * note that a reload was sent without the form, and a file being saved to
  * Downloads, then saved with its Reveal button. They sit outside the element
  * the native view covers, which a toast at the bottom of the window does not.
+ * A sign-in Core runs or stopped is the view's panel (`SchoolWebPanel`), and
+ * the saved account's sign-in is the toolbar's card (`SchoolWebAccountCard`).
  */
 export function SchoolWebNotices({
   site,
@@ -92,7 +128,6 @@ export function SchoolWebNotices({
     };
   }, [site]);
   const failure = page?.notice;
-  const access = page?.access;
   return (
     <>
       {page?.otp && (
@@ -102,49 +137,6 @@ export function SchoolWebNotices({
           onError={onError}
           openAccounts={openAccounts}
         />
-      )}
-      {access?.kind === "signing-in" && (
-        <WebNotice aria-busy="true">
-          <span>{t("web.signIn.signingIn")}</span>
-          <UiButton
-            type="button"
-            onClick={() =>
-              void desktopBridge?.cancelSchoolWebSignIn?.(site).catch(onError)
-            }
-          >
-            {t("web.signIn.cancel")}
-          </UiButton>
-        </WebNotice>
-      )}
-      {page?.manual && (
-        <WebNotice>
-          <span>{t("web.signIn.manualNote")}</span>
-        </WebNotice>
-      )}
-      {access?.kind === "problem" && (
-        <WebNotice>
-          <span>
-            {(access.notice &&
-              timedText(access.notice, access.time, i18n.language)) ||
-              t(problemText[access.problem])}
-          </span>
-          {access.problem === "rejected" && openAccounts && (
-            <OpenAccounts openAccounts={openAccounts} />
-          )}
-        </WebNotice>
-      )}
-      {page?.signIn && (
-        <WebNotice>
-          <span>{t("web.signIn.asks")}</span>
-          <UiButton
-            type="button"
-            onClick={() =>
-              void desktopBridge?.reloadSchoolWeb?.(site).catch(onError)
-            }
-          >
-            {t("web.signIn.useSaved")}
-          </UiButton>
-        </WebNotice>
       )}
       {page && page.popups > 0 && (
         <WebNotice>
@@ -196,6 +188,132 @@ export function SchoolWebNotices({
   );
 }
 
+/**
+ * What takes the place of a view Core keeps out of sight (slotledger
+ * hhdakh): Core signing it in, or why its sign-in stopped, with "Sign in
+ * manually", which hands the page to the person (`cancelSchoolWebSignIn`).
+ * It sits in the element the native view covers, so it shows only while Core
+ * has the view covered.
+ */
+export function SchoolWebPanel({
+  site,
+  page,
+  onError,
+  openAccounts,
+}: {
+  site: SchoolSite;
+  page: SchoolWebPage | undefined;
+  onError: (error: unknown) => void;
+  openAccounts?: () => void;
+}) {
+  const access = page?.access;
+  if (!access) return null;
+  const manual = (
+    <Button
+      variant="subtle"
+      onClick={() =>
+        void desktopBridge?.cancelSchoolWebSignIn?.(site).catch(onError)
+      }
+    >
+      {t("web.signIn.manual")}
+    </Button>
+  );
+  if (access.kind === "signing-in")
+    return (
+      <CoverPanel
+        tone="accent"
+        icon={UserRound}
+        busy
+        title={t("web.signIn.signingIn")}
+      >
+        {manual}
+      </CoverPanel>
+    );
+  const hold = access.notice ? holdPanel[access.notice] : undefined;
+  const panel = problemPanel[access.problem];
+  return (
+    <CoverPanel
+      tone={hold ? "warn" : panel.tone}
+      icon={hold ? Clock : panel.icon}
+      title={t(hold?.title ?? panel.title)}
+      time={hold && timedText(hold.at, access.time, i18n.language)}
+    >
+      {access.problem === "rejected" && openAccounts && (
+        <Button onClick={openAccounts}>{t("web.signIn.updatePassword")}</Button>
+      )}
+      {access.problem === "unreachable" && !hold && (
+        <Button
+          variant="light"
+          onClick={() =>
+            void desktopBridge?.reloadSchoolWeb?.(site).catch(onError)
+          }
+        >
+          {t("common.retry")}
+        </Button>
+      )}
+      {manual}
+    </CoverPanel>
+  );
+}
+
+/**
+ * The saved account's card at the end of a surface's toolbar, as a password
+ * manager offers a login (slotledger hhdakh): on a sign-in page Core could
+ * sign in and is not signing in now, one tap signs it in (Reload). Closed,
+ * it stays a small button until the page changes. The native view leaves no
+ * room for it over the page.
+ */
+export function SchoolWebAccountCard({
+  site,
+  page,
+  onError,
+}: {
+  site: SchoolSite;
+  page: SchoolWebPage | undefined;
+  onError: (error: unknown) => void;
+}) {
+  const [closedOn, setClosedOn] = useState<string | null>();
+  if (!page?.signIn || page.access || !page.account) return null;
+  const name = t(accountName[page.account]);
+  if (closedOn === page.url)
+    return (
+      <Tooltip label={name}>
+        <UiButton
+          type="button"
+          className="iconButton webPill webAccountDot"
+          aria-label={t("web.signIn.oneTap")}
+          onClick={() => setClosedOn(undefined)}
+        >
+          <UserRound aria-hidden size={15} />
+        </UiButton>
+      </Tooltip>
+    );
+  return (
+    <div className="webPill webAccountCard" role="group" aria-label={name}>
+      <UserRound aria-hidden size={15} />
+      <span>{name}</span>
+      <Button
+        variant="light"
+        onClick={() =>
+          void desktopBridge?.reloadSchoolWeb?.(site).catch(onError)
+        }
+      >
+        {t("web.signIn.oneTap")}
+      </Button>
+      <Tooltip label={t("common.close")}>
+        <UiButton
+          type="button"
+          className="iconButton"
+          aria-label={t("common.close")}
+          onClick={() => setClosedOn(page.url)}
+        >
+          <X aria-hidden size={14} />
+        </UiButton>
+      </Tooltip>
+    </div>
+  );
+}
+
 const otpMessages: Record<SchoolOtpEnrollment["stage"], MessageKey> = {
   "sign-in": "otpEnrollment.signIn",
   checking: "otpEnrollment.checking",
@@ -243,13 +361,13 @@ function OtpNotice({
   );
 }
 
-/** Settings › Accounts, where a refused password is updated. Only a surface
- * inside the app's routes has somewhere to go. */
+/** Settings › Accounts. Only a surface inside the app's routes has somewhere
+ * to go. */
 function OpenAccounts({
-  label = "web.signIn.openSettings",
+  label,
   openAccounts,
 }: {
-  label?: MessageKey;
+  label: MessageKey;
   openAccounts: () => void;
 }) {
   return (

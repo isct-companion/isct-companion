@@ -258,7 +258,6 @@ impl State {
             notice: None,
             access: None,
             sign_in: false,
-            manual: false,
             account: site_profile(site),
             otp: (site == SchoolSite::SciencePortal)
                 .then(|| self.otp.as_ref().map(|otp| otp.view.clone()))
@@ -277,7 +276,7 @@ impl State {
                 notice: None,
                 time: None,
             }),
-            _ if view.wants_cover() => Some(SchoolWebAccess::SigningIn),
+            _ if view.signing_in() => Some(SchoolWebAccess::SigningIn),
             _ => view.problem.map(|problem| {
                 let hold = site_profile(site).and_then(|profile| self.holds.get(&profile));
                 SchoolWebAccess::Problem {
@@ -302,7 +301,6 @@ impl State {
                 page.forward = popup.history.forward;
                 page.notice = popup.failure.clone();
                 page.sign_in = view.op.is_none() && popup.visit.offer;
-                page.manual = view.op.is_none() && popup.visit.held() && on_sign_in(&page.url);
             }
             None => {
                 page.url = (view.last_page > 0).then(|| view.url.clone());
@@ -310,7 +308,6 @@ impl State {
                 page.forward = view.history.forward;
                 page.notice = view.failure.clone();
                 page.sign_in = view.op.is_none() && view.visit.offer;
-                page.manual = view.op.is_none() && view.visit.held() && on_sign_in(&page.url);
             }
         }
         if page
@@ -359,14 +356,6 @@ impl State {
         });
         removed
     }
-}
-
-/// Whether the page at `url` (as the page read model keeps it) is a sign-in
-/// page.
-fn on_sign_in(url: &Option<String>) -> bool {
-    url.as_deref()
-        .and_then(|url| Url::parse(url).ok())
-        .is_some_and(|url| is_sign_in_page(&url))
 }
 
 /// The account whose identity the web view needs for `site`: the sites
@@ -1542,6 +1531,7 @@ impl Inner {
     /// Tells the app the page the person sees of `site` changed. Only the
     /// site on screen is told; `open` and `page` stamp the others.
     fn publish_page(&self, site: SchoolSite) {
+        self.sync_cover(site);
         self.tell_by_hand();
         let page = self.state.with(|state| {
             if state.browsing() != Some(site) {

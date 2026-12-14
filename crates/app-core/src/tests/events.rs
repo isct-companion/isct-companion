@@ -73,7 +73,6 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                     time: None,
                 }),
                 sign_in: true,
-                manual: false,
                 account: None,
                 otp: None,
                 styles: Some(true),
