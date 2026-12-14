@@ -23,6 +23,10 @@ use tauri::{AppHandle, Manager};
 #[derive(Default)]
 struct DownloadState {
     pending: Vec<(String, PathBuf)>,
+    /// Where running popup downloads are written: WebKit wants a path that
+    /// does not exist yet, so until it writes one the name is taken here.
+    #[cfg(target_os = "macos")]
+    popups: Vec<PathBuf>,
 }
 
 #[derive(Default)]
@@ -160,9 +164,14 @@ impl SchoolDownloads {
         }
         let directory = app.path().download_dir().ok()?;
         let name = safe_name(suggested, "");
-        let path = name_candidates(&name)
-            .map(|candidate| directory.join(candidate))
-            .find(|path| !path.exists())?;
+        let path = {
+            let mut state = self.0.state.lock().ok()?;
+            let path = name_candidates(&name)
+                .map(|candidate| directory.join(candidate))
+                .find(|path| !path.exists() && !state.popups.contains(path))?;
+            state.popups.push(path.clone());
+            path
+        };
         emit_download(
             app,
             site,
@@ -181,6 +190,9 @@ impl SchoolDownloads {
         path: PathBuf,
         saved: bool,
     ) {
+        if let Ok(mut state) = self.0.state.lock() {
+            state.popups.retain(|taken| *taken != path);
+        }
         let name = file_name(&path);
         self.finish(app, site, name, saved.then_some(path));
     }

@@ -1007,7 +1007,10 @@ async fn landed(mut file: File) -> Result<(), FetchError> {
     file.sync_all().await.map_err(write_error)
 }
 
-/// Moves a finished staging file to the first free name in `directory`.
+/// Moves a finished staging file to the first free name in `directory`. The
+/// name is taken by creating its file (`create_new`), so two files of one
+/// name that finish together get two names; the rename then replaces that
+/// empty file.
 async fn publish(
     mut temp: TempPath,
     directory: &Path,
@@ -1016,12 +1019,20 @@ async fn publish(
 ) -> Result<SchoolFile, FetchError> {
     for candidate in crate::download_names::name_candidates(name) {
         let path = directory.join(&candidate);
-        if tokio::fs::try_exists(&path).await.map_err(write_error)? {
-            continue;
-        }
-        tokio::fs::rename(&temp.path, &path)
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
             .await
-            .map_err(write_error)?;
+        {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(write_error(error)),
+        }
+        if let Err(error) = tokio::fs::rename(&temp.path, &path).await {
+            let _ = tokio::fs::remove_file(&path).await;
+            return Err(write_error(error));
+        }
         temp.disarm();
         let viewer = {
             let (path, name, mime) = (path.clone(), candidate.clone(), mime_type.clone());
