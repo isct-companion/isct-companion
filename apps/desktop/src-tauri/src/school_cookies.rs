@@ -200,6 +200,34 @@ pub(crate) unsafe fn read_view(
     }
 }
 
+/// Leaves nothing in a view about to close that has a store of its own: its
+/// page stops, and the store's cookies, storage and caches go.
+///
+/// # Safety
+/// As `read_view`.
+#[cfg(target_os = "macos")]
+pub(crate) unsafe fn empty_view(web_view: *mut std::ffi::c_void) {
+    use objc2_web_kit::{WKWebView, WKWebsiteDataStore};
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    // SAFETY: the caller's live view, on the main thread.
+    let Some(view) = (unsafe { (web_view as *const WKWebView).as_ref() }) else {
+        return;
+    };
+    unsafe {
+        view.stopLoading();
+        view.loadHTMLString_baseURL(objc2_foundation::ns_string!(""), None);
+        view.configuration()
+            .websiteDataStore()
+            .removeDataOfTypes_modifiedSince_completionHandler(
+                &WKWebsiteDataStore::allWebsiteDataTypes(mtm),
+                &objc2_foundation::NSDate::distantPast(),
+                &block2::RcBlock::new(|| {}),
+            );
+    }
+}
+
 #[cfg(windows)]
 fn store_view(app: &AppHandle) -> Result<Webview, String> {
     let main = app.get_window("main").ok_or("Main window is unavailable")?;
