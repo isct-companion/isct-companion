@@ -2095,6 +2095,57 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
             retry: Some(RetryPlan { scopes }), ..
         }) if scopes == [Scope::Site { site: SchoolSite::Kyomu }])
     );
+
+    // The school closed the site the page failed on: the failure waits with
+    // the rest, and the maintenance is what shows once nothing runs. What
+    // still needs the person comes first.
+    let sessions: HashMap<_, _> = [(
+        SchoolAuthProfile::TokyoTech,
+        snapshot::Shown {
+            state: SchoolSessionState::Normal,
+            presentation: SignInPresentation::for_profile(
+                SchoolSessionState::Normal,
+                None,
+                None,
+                false,
+            ),
+            maintenance: Some("Until 18:00".into()),
+        },
+    )]
+    .into();
+    let closed = |batches| {
+        snapshot::build(snapshot::Parts {
+            generation: 0,
+            resetting: false,
+            batches,
+            leased: &HashSet::new(),
+            plan: &[],
+            sessions: &sessions,
+            inputs: &inputs,
+            now: now(),
+        })
+        .attention
+    };
+    let paused = [batch(
+        "paused",
+        Dataset::KyomuPage,
+        Priority::Visible,
+        Some(Held::HostPaused {
+            host: Host::Kyomu.name().into(),
+            until: now(),
+        }),
+    )];
+    for batches in [&[][..], &paused] {
+        let attention = closed(batches);
+        assert_eq!(attention.problem, None);
+        assert_eq!(
+            attention.primary,
+            Some(SyncWork::Maintenance {
+                source: "kyomu".into()
+            })
+        );
+    }
+    assert_eq!(closed(&batches[1..2]).primary, Some(SyncWork::Problem));
 }
 
 /// A failure's reason is copy every catalog has, an HTTP status reaches it

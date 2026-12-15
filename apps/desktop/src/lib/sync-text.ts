@@ -226,6 +226,13 @@ export function statusOverview(
     };
   if (line.kind === "held")
     return { kind: "held", text: heldText(line.held, locale) };
+  if (line.kind === "maintenance")
+    return {
+      kind: "held",
+      text: t("syncStatus.sourceIsUnderMaintenance", {
+        source: sourceName(line.source),
+      }),
+    };
   if (line.kind !== "idle")
     return { kind: "busy", text: t("syncStatus.summary.updating") };
   const held = snapshot.sources.find((source) => source.held)?.held;

@@ -146,12 +146,14 @@ enum SchoolSessionText {
 }
 
 /// What the header shows for Core's runs: a ring only when a run has a total,
-/// a spinner for other work, an icon when everything waits or failed.
+/// a spinner for other work, an icon when everything waits or failed, or the
+/// school works on a site.
 enum SyncIndicator: Equatable {
     case progress(Double, emphasized: Bool)
     case spinner(emphasized: Bool)
     case failed
     case held
+    case maintenance
 }
 
 /// The one thing that needs the person, for 今日's banner.
@@ -180,6 +182,7 @@ extension SyncSnapshot {
         case .resetting: return .spinner(emphasized: true)
         case .held: return .held
         case .problem: return .failed
+        case .maintenance: return .maintenance
         case let .active(id):
             guard let run = runs.first(where: { $0.run == id }) else { return nil }
             let emphasized = run.priority != .background
@@ -218,6 +221,8 @@ extension SyncSnapshot {
             if let run = runs.first(where: { $0.run == id }), let held = run.held {
                 return "\(SyncText.label(run.label)) · \(SyncText.held(held))"
             }
+        case let .maintenance(source):
+            return t("syncStatus.sourceIsUnderMaintenance", ["source": SyncText.source(source)])
         case nil: break
         }
         return t("syncStatus.upToDate")
@@ -256,6 +261,8 @@ struct SyncIndicatorView: View {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
         case .held:
             Image(systemName: "pause.circle").foregroundStyle(Theme.muted)
+        case .maintenance:
+            Image(systemName: "wrench.and.screwdriver").foregroundStyle(Theme.warn)
         }
     }
 }
