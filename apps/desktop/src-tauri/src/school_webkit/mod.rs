@@ -1180,11 +1180,12 @@ thread_local! {
     /// until the file is written.
     static DRAINING: RefCell<Vec<Retained<SchoolNavigationDelegate>>> = const { RefCell::new(Vec::new()) };
 
-    /// Main views by id, for the history step a resubmission skips. Weak:
-    /// tauri owns them.
     /// The views for signing in by hand: no site's main view, so no popup
     /// goes over them.
     static SIGN_IN_VIEWS: RefCell<Vec<(BrowserId, Weak<WKWebView>)>> = const { RefCell::new(Vec::new()) };
+
+    /// Main views by id, for the history step a resubmission skips. Weak:
+    /// tauri owns them.
     static MAIN_VIEWS: RefCell<Vec<(BrowserId, Weak<WKWebView>)>> = const { RefCell::new(Vec::new()) };
 }
 
