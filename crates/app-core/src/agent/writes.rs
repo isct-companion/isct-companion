@@ -72,7 +72,7 @@ impl Tool for PlanAdd {
                     latest_workspace,
                     term,
                     vec![offering],
-                    false,
+                    crate::workspace::Clashes::Ignore,
                 )?;
                 let placement = receipt
                     .placements

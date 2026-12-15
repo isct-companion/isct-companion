@@ -100,6 +100,7 @@ pub(crate) fn coded(error: &(impl Coded + ?Sized)) -> SdkError {
         | C::SubmissionUnsupported
         | C::ExamUnavailable => SdkError::Unavailable { detail },
         C::InvalidInput
+        | C::CourseClash
         | C::ExamShareUploadNoFiles
         | C::ExamShareUploadSubject
         | C::ExamShareUploadTeacher

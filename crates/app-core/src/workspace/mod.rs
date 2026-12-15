@@ -16,7 +16,7 @@ pub(crate) use catalog::{
     catalog_instructor_names, catalog_meetings, meetings_from_grid, planned_catalog_course,
 };
 #[cfg(feature = "agent")]
-pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans};
+pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans, Clashes};
 use courses::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};
@@ -124,6 +124,11 @@ pub enum WorkspaceIntent {
         term_id: String,
         #[cfg_attr(feature = "ts", ts(type = "unknown[]"))]
         offerings: Vec<Value>,
+        /// The person agreed to a clash that stays on the timetable. Without
+        /// it such an add is refused as `course-clash` and writes nothing.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+        keep_clashes: bool,
     },
     UndoCatalogCourses {
         term_id: String,
@@ -680,8 +685,18 @@ fn apply_intent(
             course_id,
             on_timetable,
         } => set_course_on_timetable(write, current, &course_id, on_timetable),
-        WorkspaceIntent::AddCatalogCourses { term_id, offerings } => {
-            undo.catalog = Some(add_catalog_courses(write, current, &term_id, offerings)?);
+        WorkspaceIntent::AddCatalogCourses {
+            term_id,
+            offerings,
+            keep_clashes,
+        } => {
+            undo.catalog = Some(add_catalog_courses(
+                write,
+                current,
+                &term_id,
+                offerings,
+                keep_clashes,
+            )?);
             Ok(())
         }
         WorkspaceIntent::UndoCatalogCourses {

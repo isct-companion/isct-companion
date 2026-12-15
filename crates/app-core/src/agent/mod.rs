@@ -61,6 +61,7 @@ impl From<DataError> for AgentError {
     fn from(error: DataError) -> Self {
         match error {
             DataError::ExamUnavailable => Self::Unavailable(error.to_string()),
+            DataError::CourseClash => Self::InvalidInput(error.to_string()),
             DataError::InvalidInput(message) => Self::InvalidInput(message),
             DataError::Conflict(message) => Self::Conflict(message),
             DataError::Compatibility(message) => Self::Compatibility(message),

@@ -657,8 +657,8 @@ export function CourseFinder({
             const eligibilityUnknown =
               row.eligibility?.status === "unknown" && Boolean(eligibilityNote);
             const rec = row.recommended;
-            const clash = !isPlaced && row.clash;
-            const replacing = clash && row.replaces.length > 0;
+            const clash = !isPlaced && row.addition.kind !== "free";
+            const replacing = !isPlaced && row.addition.kind === "replaces";
             return (
               <div
                 key={course.id}
@@ -707,6 +707,9 @@ export function CourseFinder({
                       </i>
                     )}
                     {clash && <i className="clash">{t("courses.conflict")}</i>}
+                    {!isPlaced && row.eventClash && (
+                      <i className="eventClash">{t("courses.eventConflict")}</i>
+                    )}
                     {blocked && (
                       <i className="clash">{unavailableLabel(row)}</i>
                     )}

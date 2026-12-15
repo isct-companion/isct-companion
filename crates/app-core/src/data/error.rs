@@ -8,6 +8,9 @@ pub enum DataError {
     InvalidInput(String),
     #[error("{0}")]
     Conflict(String),
+    /// Adding these courses would leave a time clash nobody agreed to.
+    #[error("The courses clash with others in the same periods.")]
+    CourseClash,
     #[error("{0}")]
     Compatibility(String),
     #[error("{0}")]

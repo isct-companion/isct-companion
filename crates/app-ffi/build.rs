@@ -291,7 +291,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         a.path().is_ident("derive")
                             && a.to_token_stream().to_string().contains("Default")
                     });
-                    if name == "course_query/contracts.rs" && item.ident != "Suggestion" {
+                    if name == "course_query/contracts.rs"
+                        && item.ident != "Suggestion"
+                        && item.ident != "Addition"
+                    {
                         continue;
                     }
                     if name.starts_with("../../adpt-isct/") {

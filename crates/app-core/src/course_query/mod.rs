@@ -10,7 +10,7 @@ pub use contracts::*;
 pub(crate) use matching::run;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
-pub(crate) use personal::{replaceable_drafts, replaced_drafts};
+pub(crate) use personal::{addition, offerings_clash, replaceable_drafts, same_offering};
 pub(crate) use {catalog::department_key, catalog::FinderCatalog, catalog::FinderDepartment};
 pub(crate) use {matching::suggest, matching::IndexedCourse};
 pub(crate) use {
@@ -466,6 +466,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderCourse::decl(cfg),
         FinderSchedule::decl(cfg),
         FinderRowView::decl(cfg),
+        Addition::decl(cfg),
         Suggestion::decl(cfg),
         FinderContext::decl(cfg),
         Recommendation::decl(cfg),

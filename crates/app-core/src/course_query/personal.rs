@@ -1,6 +1,6 @@
-use super::{FinderCatalog, FinderError, FinderRowView, IndexedCourse, Recommendation};
+use super::{Addition, FinderCatalog, FinderError, FinderRowView, IndexedCourse, Recommendation};
 use crate::{
-    schedule::{array, text_or_empty as text},
+    schedule::{array, clock_for_periods, text_or_empty as text, TeachingPeriod},
     study_profile::{CourseEligibility, CourseEligibilityStatus},
 };
 use serde::{Deserialize, Serialize};
@@ -47,14 +47,14 @@ pub(crate) fn clashes(course: &Value, busy: &[BusySlot]) -> bool {
         })
     })
 }
-fn same_offering(placed: &Value, offering: &Value) -> bool {
+pub(crate) fn same_offering(placed: &Value, offering: &Value) -> bool {
     match placed["offeringId"].as_str() {
         Some(id) => offering["id"] == id,
         None => !text(placed, "code").is_empty() && text(placed, "code") == text(offering, "code"),
     }
 }
 
-pub(crate) fn clashing_courses(course: &Value, placed: &[Value]) -> Vec<Value> {
+pub(super) fn clashing_courses<'a>(course: &Value, placed: &'a [Value]) -> Vec<&'a Value> {
     placed
         .iter()
         .filter(|p| {
@@ -73,24 +73,70 @@ pub(crate) fn clashing_courses(course: &Value, placed: &[Value]) -> Vec<Value> {
                     }
                 })
         })
-        .cloned()
         .collect()
 }
 
-/// The plan drafts adding `course` replaces: those it clashes with, and only
-/// when every course it clashes with is one. A course that also clashes with a
-/// registered course is added beside them, so a replacement never keeps a clash.
-/// `replaceable` is the part of `placed` that `replaceable_drafts` returns.
-pub(crate) fn replaced_drafts(
+/// Whether a catalog row's classes overlap one of these weekly events, which
+/// have clock times instead of periods.
+fn clashes_with_event(
+    course: &Value,
+    events: &[&Value],
+    teaching_periods: &[TeachingPeriod],
+) -> bool {
+    weekly(course).any(|slot| {
+        let periods = array(slot, "periods");
+        let period = |index: usize| periods[index].as_u64().and_then(|p| u8::try_from(p).ok());
+        let (Some(from), Some(to)) = (period(0), period(1)) else {
+            return false;
+        };
+        let Ok((start, end)) = clock_for_periods(teaching_periods, [from, to]) else {
+            return false;
+        };
+        events.iter().any(|event| {
+            array(event, "days").contains(&slot["day"])
+                && text(event, "startTime") < end
+                && start < text(event, "endTime")
+        })
+    })
+}
+
+/// Whether two catalog rows share a weekly period.
+pub(crate) fn offerings_clash(one: &Value, other: &Value) -> bool {
+    weekly(one).any(|slot| {
+        let periods = array(slot, "periods");
+        match (periods[0].as_u64(), periods[1].as_u64()) {
+            (Some(from), Some(to)) => {
+                weekly(other).any(|s| s["day"] == slot["day"] && overlap(s, from, to))
+            }
+            _ => false,
+        }
+    })
+}
+
+/// What adding `course` to the `placed` courses does: the one rule behind the
+/// finder's button, its clash count and what the add removes. It replaces only
+/// when every course it clashes with is `replaceable`, so a replacement never
+/// keeps a clash.
+pub(crate) fn addition(
     course: &Value,
     placed: &[Value],
-    replaceable: &[Value],
-) -> Vec<Value> {
-    let drafts = clashing_courses(course, replaceable);
-    if drafts.len() == clashing_courses(course, placed).len() {
-        drafts
+    replaceable: &HashSet<String>,
+) -> Addition {
+    let clashing = clashing_courses(course, placed);
+    if clashing.is_empty() {
+        Addition::Free
+    } else if clashing
+        .iter()
+        .all(|placed| replaceable.contains(text(placed, "id")))
+    {
+        Addition::Replaces {
+            courses: clashing
+                .iter()
+                .map(|placed| text(placed, "id").to_owned())
+                .collect(),
+        }
     } else {
-        Vec::new()
+        Addition::KeepsClash
     }
 }
 
@@ -182,7 +228,7 @@ pub(crate) fn replaceable_drafts(
     plans: &[Value],
     memberships: &[Value],
     term: &str,
-) -> Vec<Value> {
+) -> HashSet<String> {
     let active_here = |row: &Value| crate::schedule::visible(row) && row["termId"] == term;
     let independent: HashSet<_> = memberships
         .iter()
@@ -202,13 +248,13 @@ pub(crate) fn replaceable_drafts(
                 .is_some_and(|id| planned.contains(id))
                 && !independent.contains(text(course, "id"))
         })
-        .cloned()
+        .map(|course| text(course, "id").to_owned())
         .collect()
 }
 
 /// What a search reads from the workspace for one term and catalog,
 /// whatever is typed: recommendations, the timetable, and each row's
-/// eligibility, clashes and replacements.
+/// eligibility and what adding it does.
 pub(crate) struct FinderPersonal {
     pub(super) current_quarter: u8,
     pub(super) recommended: BTreeMap<String, Recommendation>,
@@ -217,8 +263,9 @@ pub(crate) struct FinderPersonal {
     pub(super) ineligible: usize,
     /// Per catalog row: whether a default search lists it.
     pub(super) eligible: Vec<bool>,
-    replacements: BTreeMap<String, Vec<String>>,
-    clashes: HashSet<String>,
+    /// Catalog rows that clash, by id; every other row is free to add.
+    additions: BTreeMap<String, Addition>,
+    event_clashes: HashSet<String>,
     pub(super) placed_offerings: BTreeSet<String>,
 }
 impl FinderPersonal {
@@ -275,20 +322,19 @@ impl FinderPersonal {
             array(workspace, "memberships"),
             term,
         );
-        let replacements = courses()
-            .map(|c| {
-                (
-                    text(c, "id").to_string(),
-                    replaced_drafts(c, &placed, &replaceable)
-                        .iter()
-                        .map(|v| text(v, "id").to_string())
-                        .collect(),
-                )
-            })
+        let additions = courses()
+            .map(|c| (text(c, "id"), addition(c, &placed, &replaceable)))
+            .filter(|(_, addition)| *addition != Addition::Free)
+            .map(|(id, addition)| (id.to_owned(), addition))
             .collect();
-        let clashes = courses()
-            .filter(|c| clashes(c, &busy))
-            .map(|c| text(c, "id").to_string())
+        let teaching_periods = crate::schedule::teaching_periods(workspace)?;
+        let events: Vec<_> = array(workspace, "events")
+            .iter()
+            .filter(|row| crate::schedule::visible(row) && row["termId"] == term)
+            .collect();
+        let event_clashes = courses()
+            .filter(|c| clashes_with_event(c, &events, &teaching_periods))
+            .map(|c| text(c, "id").to_owned())
             .collect();
         let placed_offerings = courses()
             .filter(|course| placed.iter().any(|row| same_offering(row, course)))
@@ -306,8 +352,8 @@ impl FinderPersonal {
             eligibility,
             ineligible,
             eligible,
-            replacements,
-            clashes,
+            additions,
+            event_clashes,
             placed_offerings,
         })
     }
@@ -324,8 +370,8 @@ impl FinderPersonal {
             course: c.course.clone(),
             matched,
             placed: self.placed_offerings.contains(id),
-            clash: self.clashes.contains(id),
-            replaces: self.replacements.get(id).cloned().unwrap_or_default(),
+            addition: self.additions.get(id).cloned().unwrap_or(Addition::Free),
+            event_clash: self.event_clashes.contains(id),
             credits: total_credits(&c.course),
             eligibility: self
                 .eligibility

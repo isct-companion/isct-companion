@@ -214,6 +214,43 @@ fn a_three_q_four_q_course_keeps_its_periods_busy_in_four_q() {
     );
 }
 #[test]
+fn a_weekly_event_marks_the_courses_it_overlaps_without_a_course_clash() {
+    let at = |id: &str, code: &str, periods: [u8; 2]| {
+        let mut row = eligibility_offering(id, code);
+        row["schedule"] = json!([{"kind":"weekly","day":2,"periods":periods}]);
+        row
+    };
+    let event = |term: &str, start: &str, end: &str| {
+        json!({"id":format!("{term}-{start}"),"kind":"event","termId":term,"title":"Work",
+            "days":[2],"startTime":start,"endTime":end})
+    };
+    let workspace = json!({
+        "currentTerm":"2026-3Q", "settings":{}, "courses":[], "memberships":[], "planItems":[],
+        // Ends as periods 3–4 start; another quarter's event does not count.
+        "events":[event("2026-3Q", "10:00", "10:45"), event("2026-4Q", "10:45", "12:25")]
+    });
+    let view = finder_page(
+        &workspace,
+        vec![at("100", "CSC.T101", [1, 2]), at("200", "CSC.T102", [3, 4])],
+        SubjectIndex::default(),
+        serde_json::from_value(json!({"year":2026,"term":"2026-3Q"})).unwrap(),
+    )
+    .unwrap();
+    let mut marks: Vec<_> = view
+        .rows
+        .iter()
+        .map(|row| (text(&row.course, "id"), row.event_clash, &row.addition))
+        .collect();
+    marks.sort_by_key(|(id, ..)| *id);
+    assert_eq!(
+        marks,
+        [
+            ("100", true, &Addition::Free),
+            ("200", false, &Addition::Free)
+        ]
+    );
+}
+#[test]
 fn partial_offerings_have_stable_finder_defaults() {
     let row = normalize_offering(
         json!({"id":"a","code":"ABC.A123","title":{"ja":"A"},"quarters":["3Q"],"format":{}}),
@@ -261,8 +298,8 @@ fn matches_original_typescript_finder_traces() {
         course: c.course.clone(),
         matched: Vec::new(),
         placed: false,
-        clash: false,
-        replaces: Vec::new(),
+        addition: Addition::Free,
+        event_clash: false,
         credits: 0.,
         eligibility: None,
         recommended: None,

@@ -108,8 +108,8 @@ function finderPage(
       course,
       matched: [],
       placed: placedOfferingIds.includes(course.id),
-      clash: false,
-      replaces: [],
+      addition: { kind: "free" },
+      eventClash: false,
       credits:
         course.credits.lecture + course.credits.exercise + course.credits.lab,
       ...(verdict && verdict.status !== "allowed"
@@ -940,6 +940,59 @@ describe("course eligibility", () => {
     expect(
       host.querySelector<HTMLButtonElement>(".finderFoot .primary")?.disabled,
     ).toBe(false);
+  }, 60_000);
+
+  it("asks before keeping a clash Core refuses, and adds only on a yes", async () => {
+    const sent: (boolean | undefined)[] = [];
+    app = await mountApp(
+      {
+        workspace: workspaceFixture(),
+        queries: plannerQueries(),
+        handle: finderHandler({ courses: [eligible] }, (command, args) => {
+          if (command === "mutate_workspace") {
+            const intent = args.intent as {
+              kind: string;
+              keepClashes?: boolean;
+            };
+            if (intent.kind === "addCatalogCourses") {
+              sent.push(intent.keepClashes);
+              if (!intent.keepClashes)
+                throw { code: "course-clash", detail: "clash" };
+            }
+          }
+          return undefined;
+        }),
+      },
+      { route: paths.timetable() },
+    );
+    const { host } = app;
+    const input = await enablePlanning(app);
+    await typeInto(input, "graph");
+    const answer = async (label: string) => {
+      await click(
+        await required(
+          () => host.querySelector<HTMLButtonElement>(".finderAdd"),
+          "the row Add action",
+        ),
+      );
+      const dialog = await required(
+        () => document.querySelector<HTMLElement>('[role="dialog"]'),
+        "the clash question",
+      );
+      await click(buttonByText(dialog, label)!);
+    };
+
+    await answer("Cancel");
+    await settled(() =>
+      expect(host.querySelector(".finderRow .finderAdd")?.textContent).toBe(
+        "Add",
+      ),
+    );
+    expect(sent).toEqual([false]);
+    expect(host.querySelector(".finderError")).toBeNull();
+
+    await answer("Add");
+    await settled(() => expect(sent).toEqual([false, false, true]));
   }, 60_000);
 
   it("shows a first-year upper-level course but disables every way of adding it", async () => {

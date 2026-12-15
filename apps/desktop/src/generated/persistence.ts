@@ -3016,7 +3016,16 @@ export type WorkspaceIntent =
       changes: CourseBatchChanges;
     }
   | { kind: "setCourseOnTimetable"; courseId: string; onTimetable: boolean }
-  | { kind: "addCatalogCourses"; termId: string; offerings: unknown[] }
+  | {
+      kind: "addCatalogCourses";
+      termId: string;
+      offerings: unknown[];
+      /**
+       * The person agreed to a clash that stays on the timetable. Without
+       * it such an add is refused as `course-clash` and writes nothing.
+       */
+      keepClashes?: boolean;
+    }
   | { kind: "undoCatalogCourses"; termId: string; offeringIds: Array<string> }
   | { kind: "saveEvent"; draft: unknown; termId: string; editing?: EditedRow }
   | { kind: "deleteEvent"; event: EditedRow }
@@ -3150,18 +3159,21 @@ export type FinderRowView = {
    * Its code is on the term's timetable.
    */
   placed: boolean;
+  addition: Addition;
   /**
-   * One of its weekly slots overlaps the timetable.
+   * A weekly event of the person's own overlaps it. Only a mark: it
+   * changes neither `addition` nor what the add asks.
    */
-  clash: boolean;
-  /**
-   * The placed plan courses adding it would replace.
-   */
-  replaces: Array<string>;
+  eventClash: boolean;
   credits: number;
   eligibility?: CourseEligibility;
   recommended?: Recommendation;
 };
+
+export type Addition =
+  | { kind: "free" }
+  | { kind: "replaces"; courses: Array<string> }
+  | { kind: "keepsClash" };
 
 export type Suggestion =
   | { kind: "category"; key: string; label: string }
@@ -3382,6 +3394,7 @@ export type ErrorCode =
   | "invalid-input"
   | "exam-unavailable"
   | "conflict"
+  | "course-clash"
   | "storage"
   | "compatibility"
   | "network"

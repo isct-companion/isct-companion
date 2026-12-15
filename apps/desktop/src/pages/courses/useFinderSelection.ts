@@ -41,7 +41,9 @@ export function useFinderSelection(
     )
     .filter((row) => !unavailable(row) && !placed(row));
   const chosenCredits = chosen.reduce((sum, row) => sum + row.credits, 0);
-  const chosenClashes = chosen.filter((row) => row.clash).length;
+  const chosenClashes = chosen.filter(
+    (row) => row.addition.kind === "keepsClash",
+  ).length;
   const toggle = (row: FinderRowView) => {
     if (placed(row) || unavailable(row)) return;
     setSelected((current) => {
