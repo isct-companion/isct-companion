@@ -121,7 +121,7 @@ pub struct SchoolWebPage {
     pub sign_in: bool,
     /// The person signs the account in by hand in a view of its own, which
     /// stands in for all the account's sites: the surface says so, with a
-    /// Cancel (`close_popup`).
+    /// Cancel (`close_popup`). One an App OTP setup is for is told by `otp`.
     pub by_hand: bool,
     /// The school account the site signs in with, where "Open Settings"
     /// leads; `None` for a public site.

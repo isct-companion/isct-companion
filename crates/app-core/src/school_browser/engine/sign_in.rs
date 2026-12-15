@@ -109,8 +109,9 @@ impl State {
 }
 
 impl HandSignIn {
-    pub(super) fn show(&self, page: &mut SchoolWebPage) {
-        page.by_hand = true;
+    /// An App OTP setup it is for has its own line, whose Cancel ends both.
+    pub(super) fn show(&self, page: &mut SchoolWebPage, enrolling: bool) {
+        page.by_hand = !enrolling;
         page.url = self.url.clone();
         page.notice = self.failure.clone();
         if self.taking {
@@ -402,13 +403,18 @@ impl Inner {
         true
     }
 
+    /// The sign-in ends on `url` of `site`. Elsewhere than on the portal
+    /// nothing would go on with the App OTP setup it was for.
     fn hand_goes_to(&self, site: SchoolSite, url: Url) {
-        self.state.with(|state| {
-            let hand = site_profile(site).and_then(|p| state.hand_sign_ins.get_mut(&p));
-            if let Some(hand) = hand {
-                hand.asked = (site, url);
-            }
+        let leaves_setup = self.state.with(|state| {
+            let hand = site_profile(site).and_then(|p| state.hand_sign_ins.get_mut(&p))?;
+            hand.asked = (site, url);
+            let portal = hand.id.site;
+            Some(site != portal && state.enrolling(portal))
         });
+        if leaves_setup == Some(true) {
+            self.leave_otp();
+        }
     }
 
     /// Forgets the sign-in `id`; `dispose` also closes its view, whose store

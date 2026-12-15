@@ -273,7 +273,7 @@ impl State {
                 .and_then(|customization| customization.styles),
         };
         if let Some(hand) = self.hand(site) {
-            hand.show(&mut page);
+            hand.show(&mut page, self.enrolling(site));
             return page;
         }
         let Some(view) = self.views.get(&site) else {

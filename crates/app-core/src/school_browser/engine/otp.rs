@@ -199,6 +199,12 @@ impl SchoolBrowserEngine {
         let inner = &self.0;
         match intent {
             SchoolOtpIntent::Stop => {
+                let running = |state: &State| {
+                    state.enrolling(SITE) && state.otp.as_ref().is_some_and(|otp| otp.view.id == id)
+                };
+                if inner.state.with(|state| running(state)) {
+                    self.close_by_hand(SITE);
+                }
                 inner.stop_otp(id);
                 Ok(true)
             }

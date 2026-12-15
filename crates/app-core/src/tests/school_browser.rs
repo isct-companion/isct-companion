@@ -1412,7 +1412,8 @@ async fn leaving_a_sign_in_by_hand_brings_its_panel_back() {
 // saved account on offer and no step of the setup meanwhile: Back within the
 // sign-in keeps the setup, and once the portal opened signed in under the
 // panel the setup's page opens on screen and is inspected. Leaving the sign-in
-// ends the setup.
+// ends the setup, as going to another site from it does, and stopping the
+// setup ends the sign-in.
 #[tokio::test]
 async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     const SETTINGS: &str = "https://isct.ex-tic.com/idm/user/mfa_setting/";
@@ -1435,7 +1436,7 @@ async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     web.land(view, ByHand::SIGN_IN).await;
     let hand = web.opened(1).await;
     let page = web.engine.page(portal);
-    assert!(page.by_hand && !page.sign_in);
+    assert!(!page.by_hand && !page.sign_in, "one line, the setup's");
     assert_eq!(stage(&web), Some(SchoolOtpStage::SignIn));
     web.browser.listener().history_changed(
         hand,
@@ -1465,9 +1466,28 @@ async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     web.browser.navigation(3).await;
     web.land(view, ByHand::SIGN_IN).await;
     web.opened(2).await;
-    assert!(web.engine.close_popup(portal).unwrap());
+    assert!(web.engine.back(portal).unwrap());
     assert_eq!(stage(&web), Some(SchoolOtpStage::Incomplete));
     assert!(web.engine.page(portal).access.is_some());
+
+    web.engine.open(portal, "settings", setup()).unwrap();
+    web.browser.navigation(4).await;
+    web.land(view, ByHand::SIGN_IN).await;
+    let hand = web.opened(3).await;
+    let id = web.engine.page(portal).otp.unwrap().id;
+    let stop = web.engine.school_otp_intent(id, SchoolOtpIntent::Stop);
+    assert!(stop.unwrap());
+    assert_eq!(stage(&web), None);
+    assert_eq!(web.browser.disposed.lock().unwrap().last(), Some(&hand));
+    assert!(web.engine.page(portal).access.is_some());
+
+    web.engine.open(portal, "settings", setup()).unwrap();
+    web.browser.navigation(5).await;
+    web.land(view, ByHand::SIGN_IN).await;
+    web.opened(4).await;
+    web.go(SchoolSite::ScienceLms, ByHand::COURSE);
+    assert!(web.engine.page(SchoolSite::ScienceLms).by_hand);
+    assert_eq!(stage(&web), Some(SchoolOtpStage::Incomplete));
     web.engine.shutdown().await;
 }
 
