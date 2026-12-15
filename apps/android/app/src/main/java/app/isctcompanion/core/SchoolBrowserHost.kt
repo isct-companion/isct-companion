@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.Message
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -33,6 +34,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONTokener
 
 /** Native storage and UI transport for Core’s resident views and popup trees. */
@@ -77,6 +81,17 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     )
         private set
 
+    /** The sites' looks Core sent (`setLook`), for every view and popup from
+     * the start of each document. */
+    private var look: List<String> = emptyList()
+
+    /** The app left the screen and may be killed there: the session cookies
+     * the school pages set go to disk now, not at the next periodic sync.
+     * Without a view none were set, and the store is left alone. */
+    fun background() {
+        if (tabs.isNotEmpty()) CookieManager.getInstance().flush()
+    }
+
     // NativeBrowser (Core worker threads)
 
     override fun attach(events: BrowserEvents) {
@@ -97,6 +112,14 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         main.post {
             tabs[browser]?.let(::discard)
             runCatching { listener()?.closed(browser) }
+        }
+    }
+
+    override fun setLook(scripts: List<String>) {
+        admit()
+        main.post {
+            look = scripts
+            for (tab in tabs.values) addLook(tab)
         }
     }
 
@@ -219,7 +242,21 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         return popup
     }
 
+    /** Puts the looks in place of those `tab` had, from its next document
+     * on: before its first, for a tab being registered. WebView runs them in
+     * every frame; each script leaves frames alone itself. */
+    private fun addLook(tab: Tab) {
+        tab.look.forEach(ScriptHandler::remove)
+        tab.look = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            look.map { WebViewCompat.addDocumentStartJavaScript(tab.webView, it, setOf("*")) }
+        } else {
+            if (look.isNotEmpty()) Log.w("school-web", "This WebView runs no document-start scripts")
+            emptyList()
+        }
+    }
+
     private fun register(tab: Tab) {
+        addLook(tab)
         tabs[tab.id] = tab
         tab.webView.webViewClient = tab.client
         tab.webView.webChromeClient = tab.chrome
@@ -307,6 +344,8 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         val popups = mutableStateListOf<Tab>()
 
         val front: Tab get() = popups.lastOrNull() ?: this
+
+        var look: List<ScriptHandler> = emptyList()
 
         var sequence: ULong = 0u
             private set

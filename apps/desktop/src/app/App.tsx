@@ -740,8 +740,7 @@ export function WorkspaceApp() {
           : undefined
       }
       refreshReferences={syncAvailable()}
-      showLoginPage={(profile, options) => {
-        const site = profile === "science" ? "science-portal" : "tokyo-portal";
+      showLoginPage={(site, options) => {
         sessionStorage.setItem("isct-companion-active-school-site", site);
         // An explicit entry is consumed on the next opening of this site.
         if (options) {

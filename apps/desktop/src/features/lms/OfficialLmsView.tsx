@@ -9,8 +9,10 @@ import { t } from "../../i18n";
 import {
   boundsOf,
   followBounds,
+  SchoolWebAccountCard,
   SchoolWebNavigation,
   SchoolWebNotices,
+  SchoolWebPanel,
   useSchoolWebPage,
 } from "../school-web";
 import { LmsIcon } from "./LmsIcon";
@@ -92,6 +94,13 @@ export function OfficialLmsView({
           </div>
           <div className="lmsFileActions">
             {available && (
+              <SchoolWebAccountCard
+                site="science-lms"
+                page={page}
+                onError={failed}
+              />
+            )}
+            {available && (
               <SchoolWebNavigation
                 site="science-lms"
                 page={page}
@@ -137,7 +146,17 @@ export function OfficialLmsView({
             {t("lms.theDesktopAppOpensThe")}
           </EmptyState>
         ) : (
-          status && <p role="status">{status}</p>
+          <>
+            {status && <p role="status">{status}</p>}
+            {visible && (
+              <SchoolWebPanel
+                site="science-lms"
+                page={page}
+                onError={failed}
+                openAccounts={openAccounts}
+              />
+            )}
+          </>
         )}
       </div>
     </>

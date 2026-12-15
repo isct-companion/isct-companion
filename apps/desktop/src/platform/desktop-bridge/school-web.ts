@@ -1,4 +1,7 @@
-import type { SchoolSite } from "../../generated/persistence";
+import type {
+  SchoolAuthProfile,
+  SchoolSite,
+} from "../../generated/persistence";
 import {
   quietly,
   subscribe,
@@ -53,7 +56,18 @@ export type SchoolWebProblem =
 /** Core is signing the view in (the view is covered; the person may cancel),
  * or what its last sign-in left to say, until the view shows another page. */
 type SchoolWebAccess =
-  { kind: "signing-in" } | { kind: "problem"; problem: SchoolWebProblem };
+  | { kind: "signing-in" }
+  | {
+      kind: "problem";
+      /** What the panel's colour and icon stand for. */
+      problem: SchoolWebProblem;
+      /** The locale key of the panel's title. */
+      title: string;
+      /** RFC 3339: nobody signs the account in before then. */
+      time: string | null;
+      /** The button beside "Sign in manually". */
+      action: "retry" | "update-password" | null;
+    };
 
 /** A load of the page in front that failed; Core clears it. */
 type SchoolWebFailure = {
@@ -75,8 +89,11 @@ export type SchoolWebPage = {
   notice: SchoolWebFailure | null;
   access: SchoolWebAccess | null;
   /** The page in front is a sign-in page Core is not signing in now, and the
-   * saved account could: the manual way out, through Reload. */
+   * saved account could: the account card's one-tap sign-in, through
+   * Reload. */
   signIn: boolean;
+  /** The school account the site signs in with; null for a public site. */
+  account: SchoolAuthProfile | null;
   otp: SchoolOtpEnrollment | null;
   /** The site's styles, the app's look and the person's own:
    * whether this device applies them, or null when there are none, so the
@@ -154,7 +171,11 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     (access === null ||
       (typeof access === "object" &&
         (access.kind === "signing-in" ||
-          (access.kind === "problem" && typeof access.problem === "string"))))
+          (access.kind === "problem" &&
+            typeof access.problem === "string" &&
+            typeof access.title === "string" &&
+            (access.time === null || typeof access.time === "string") &&
+            (access.action === null || typeof access.action === "string")))))
   );
 };
 

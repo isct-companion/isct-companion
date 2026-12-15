@@ -1,3 +1,5 @@
+use super::Hold;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// One account as shells show it, derived from what Core keeps about it
@@ -34,6 +36,9 @@ pub enum SchoolSignInProblemKind {
     InvalidMatrix,
     EmailOtp,
     PasswordChange,
+    /// The LMS stops at its site policies until the person agrees: the
+    /// credentials passed.
+    LmsPolicy,
     UnknownPage,
     Network,
     /// The password went out and no answer came: counted as submitted.
@@ -43,15 +48,31 @@ pub enum SchoolSignInProblemKind {
     /// The system vault refused to give the saved credentials (a locked or
     /// denied keychain): nothing was sent, and it is not the network.
     CredentialStore,
+    /// The school answered 429: no sign-in until `retry_at`, whoever asks.
+    RateLimited,
+    /// Sign-ins that submitted credentials failed too often: none until
+    /// `retry_at`, whoever asks.
+    TooManyAttempts,
 }
 
 impl SchoolSignInProblemKind {
+    /// Nobody signs in until its hold ends, the person included (`hold`).
+    pub(crate) fn holds_firm(self) -> bool {
+        matches!(self, Self::RateLimited | Self::TooManyAttempts)
+    }
+
     /// The school wants the person on its own page, not other credentials.
     pub(crate) fn needs_web(self) -> bool {
         matches!(
             self,
-            Self::EmailOtp | Self::PasswordChange | Self::UnknownPage
+            Self::EmailOtp | Self::PasswordChange | Self::LmsPolicy | Self::UnknownPage
         )
+    }
+
+    /// The school accepted the credentials and stopped at a page of its own:
+    /// the sign-in counts toward no hold (`hold::Failures`).
+    pub(crate) fn accepted_credentials(self) -> bool {
+        matches!(self, Self::LmsPolicy)
     }
 }
 
@@ -60,7 +81,10 @@ impl SchoolSignInProblemKind {
 #[serde(rename_all = "kebab-case")]
 pub enum SignInRecovery {
     Retry,
+    /// The account's portal, where the school asks for the person.
     OpenSchoolPage,
+    /// Science Tokyo's LMS, where the person agrees to its site policies.
+    OpenLms,
     SetUpOtpOnPortal,
     FinishSignOut,
 }
@@ -72,28 +96,38 @@ pub struct SignInPresentation {
     pub state_key: String,
     pub reason_key: Option<String>,
     pub recovery: Vec<SignInRecovery>,
+    /// The time the keys name (`{{time}}`): the account signs in no earlier.
+    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    pub time: Option<DateTime<Utc>>,
+    /// `Retry` is in `recovery` but does nothing until `time`: shown greyed
+    /// out (a hold nobody goes through).
+    pub retry_waits: bool,
 }
 
 impl SchoolSignInProblemKind {
     fn reason_key(self) -> &'static str {
         match self {
             Self::InvalidCredentials => "failure.theIDOrPasswordWas",
-            Self::InvalidOtp => "failure.theOneTimePasswordWas",
+            Self::InvalidOtp => "schoolSession.problem.invalidOtp",
             Self::OtpNeeded => "schoolSession.problem.otpNeeded",
             Self::InvalidMatrix => "failure.theMatrixAnswerWasNot",
             Self::EmailOtp => "schoolSession.problem.emailOtp",
             Self::PasswordChange => "schoolSession.problem.passwordChange",
+            Self::LmsPolicy => "schoolSession.problem.lmsPolicy",
             Self::UnknownPage => "schoolSession.problem.unknownPage",
             Self::Network => "schoolSession.problem.network",
             Self::Unanswered => "schoolSession.problem.unanswered",
             Self::Anomaly => "schoolSession.problem.anomaly",
             Self::CredentialStore => "schoolSession.problem.credentialStore",
+            Self::RateLimited => "schoolSession.problem.rateLimited",
+            Self::TooManyAttempts => "schoolSession.problem.failurePause",
         }
     }
 
     pub(super) fn page_recovery(self) -> Option<SignInRecovery> {
         match self {
             Self::EmailOtp => Some(SignInRecovery::SetUpOtpOnPortal),
+            Self::LmsPolicy => Some(SignInRecovery::OpenLms),
             Self::PasswordChange | Self::UnknownPage => Some(SignInRecovery::OpenSchoolPage),
             _ => None,
         }
@@ -110,13 +144,16 @@ impl SignInPresentation {
             state_key: state_key.into(),
             reason_key: reason.map(|kind| kind.reason_key().into()),
             recovery: recovery.into_iter().collect(),
+            time: None,
+            retry_waits: false,
         }
     }
 
+    /// `retry_at`: the account signs in no earlier.
     pub(crate) fn for_profile(
         state: SchoolSessionState,
         reason: Option<SchoolSignInProblemKind>,
-        has_retry_at: bool,
+        retry_at: Option<DateTime<Utc>>,
         sign_out_pending: bool,
     ) -> Self {
         use SchoolSessionState::*;
@@ -132,10 +169,25 @@ impl SignInPresentation {
             Refused => ("schoolSession.state.refused", Some(Retry)),
             NeedsWeb if page == Some(SetUpOtpOnPortal) => ("schoolSession.state.otpNotSetUp", None),
             NeedsWeb => ("schoolSession.state.needsWeb", Some(Retry)),
-            Unavailable if has_retry_at => ("schoolSession.state.unavailableRetry", Some(Retry)),
-            Unavailable => ("schoolSession.state.unavailable", Some(Retry)),
+            Unavailable => match reason {
+                Some(kind) if kind.holds_firm() => (firm_key(kind), Some(Retry)),
+                _ if retry_at.is_some() => ("schoolSession.state.unavailableRetry", Some(Retry)),
+                _ => ("schoolSession.state.unavailable", Some(Retry)),
+            },
         };
-        Self::new(key, reason, page.into_iter().chain(retry))
+        Self {
+            time: retry_at.filter(|_| state == Unavailable),
+            retry_waits: state == Unavailable
+                && reason.is_some_and(SchoolSignInProblemKind::holds_firm),
+            ..Self::new(key, reason, page.into_iter().chain(retry))
+        }
+    }
+}
+
+fn firm_key(kind: SchoolSignInProblemKind) -> &'static str {
+    match kind {
+        SchoolSignInProblemKind::RateLimited => "schoolSession.state.rateLimited",
+        _ => "schoolSession.state.failurePause",
     }
 }
 
@@ -194,6 +246,16 @@ impl SchoolConnectOutcome {
     pub(super) fn stopped() -> Self {
         Self::Stopped {
             presentation: SignInPresentation::new("schoolSession.connect.stopped", None, []),
+        }
+    }
+
+    /// A hold nobody goes through stopped it: nothing was sent.
+    pub(super) fn held(hold: &Hold) -> Self {
+        Self::Unreachable {
+            presentation: SignInPresentation {
+                time: Some(hold.until),
+                ..SignInPresentation::new(firm_key(hold.problem.kind), Some(hold.problem.kind), [])
+            },
         }
     }
 

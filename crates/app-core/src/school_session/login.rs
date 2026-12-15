@@ -5,11 +5,12 @@
 //! Only the identity provider's own sign-in page gets the password and the
 //! second factor, and only at its own form address. The flow never trusts a
 //! provider's "carry on" answer: it ends by opening the target (the LMS
-//! dashboard, a 教務Web page), and only that page proves the sign-in. A page
+//! dashboard, GetAccess's resource list with its portal menu: `d/jbch5b`), and
+//! only that page proves the sign-in. A page
 //! asking again for a factor already sent ends the flow instead of sending
-//! it twice: a wrong password or one-time password must never be retried
-//! until the account locks. A maintenance page of the target ends it with
-//! no verdict.
+//! it twice: a wrong password, Matrix answer or one-time password must never
+//! be retried until the account locks (Extic then answers 401 to the right
+//! password too). A maintenance page of the target ends it with no verdict.
 //!
 //! The attempt's jar is thrown away afterwards. What it keeps is the
 //! identity snapshot: every `Set-Cookie` the identity hosts sent, with the
@@ -17,17 +18,19 @@
 
 use super::{
     jar::Jar,
-    walk::{is_lms_acs, is_rejection, Page, Step, Walk, WalkError},
+    walk::{is_lms_acs, is_lms_policy, is_rejection, Page, Step, Walk, WalkError},
     Snapshot, Transport, WebCookie, OTP_MARGIN,
 };
 use crate::{
     net::{Host, NetError},
-    school_auth::{upcoming_otps, OtpWindow, SchoolAuthError, SchoolCredentials},
+    school_auth::{
+        upcoming_otps, OtpWindow, SchoolAuthError, SchoolAuthProfile, SchoolCredentials,
+    },
     school_session::SchoolSignInProblemKind as Kind,
 };
-use adpt_isct::login::{self, Form, SciencePage, TokyoPage};
+use adpt_isct::login::{self, Form, ResourceList, SciencePage, TokyoPage};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,8 +39,11 @@ use url::Url;
 /// The LMS dashboard: opening it starts the SAML hand-off that ends in a
 /// Moodle session, and it is the page that proves an LMS session.
 pub(crate) const LMS_HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
-/// GetAccess's entry for a 教務Web resource; the agreement page follows.
-const GETACCESS_START: &str = "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja";
+/// GetAccess's resource list: where a sign-in starts (the agreement page
+/// follows) and the page whose portal menu proves a Tokyo Tech identity
+/// (`d/jbch5b`).
+pub(crate) const GETACCESS_START: &str =
+    "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja";
 /// 教務Web's sign-in entry: the page that starts the GetAccess ticket round
 /// trip. A deep page opened without it only lands on the portal menu.
 pub(crate) const KYOMU_ENTRY: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx";
@@ -59,6 +65,8 @@ pub(super) enum LoginEnd {
     Maintenance(String),
     /// No verdict: the network, a server error, no answer in time.
     Unavailable(Kind, String),
+    /// The school answered 429: no sign-in until then (`hold`).
+    RateLimited(chrono::DateTime<chrono::Utc>),
 }
 
 #[derive(Clone, Debug)]
@@ -84,20 +92,24 @@ impl From<NetError> for Fail {
 /// Signs in to Extic and finishes on the LMS dashboard. `submitted` turns
 /// true just before the password leaves the device: a sign-in stopped after
 /// that has been seen by the school.
+/// `otp_used` is the account's last submitted one-time password window: a
+/// window's code goes out at most once, across sign-ins.
 pub(super) async fn science(
     transport: &dyn Transport,
     credentials: &SchoolCredentials,
     submitted: &AtomicBool,
+    otp_used: &AtomicU64,
 ) -> LoginEnd {
     let jar = Mutex::new(Jar::default());
     let captured = Mutex::new(Vec::new());
     let walk = Walk::new(transport, &jar).capturing(&[Host::ScienceAccount], &captured);
-    let ended = science_flow(&walk, credentials, submitted).await;
+    let ended = science_flow(&walk, credentials, submitted, otp_used).await;
+    let ended = confirm(&walk, ended, submitted, SchoolAuthProfile::Science).await;
     finish(ended, submitted, &captured)
 }
 
 /// Signs in through GetAccess, answers the Matrix challenge, and finishes on
-/// a 教務Web page.
+/// GetAccess's resource list with its portal menu (`d/jbch5b`).
 pub(super) async fn tokyo(
     transport: &dyn Transport,
     credentials: &SchoolCredentials,
@@ -107,8 +119,46 @@ pub(super) async fn tokyo(
     let captured = Mutex::new(Vec::new());
     let walk =
         Walk::new(transport, &jar).capturing(&[Host::GetAccess, Host::GetAccessRouter], &captured);
-    let ended = tokyo_flow(&walk, &jar, credentials, submitted).await;
+    let ended = tokyo_flow(&walk, credentials, submitted).await;
+    let ended = confirm(&walk, ended, submitted, SchoolAuthProfile::TokyoTech).await;
     finish(ended, submitted, &captured)
+}
+
+/// After credentials went out, a page the flow does not know (an error page
+/// such as Extic's "Invalid Request") may still sit on a finished sign-in:
+/// one SSO with the attempt's own cookies decides (`d/wkdrtx`). Reaching the
+/// signed-in site (the LMS dashboard, 教務Web's student top) makes it a
+/// sign-in, and nothing is sent again.
+async fn confirm(
+    walk: &Walk<'_>,
+    ended: Result<(), Fail>,
+    submitted: &AtomicBool,
+    profile: SchoolAuthProfile,
+) -> Result<(), Fail> {
+    let unexpected = match &ended {
+        Err(Fail::NeedsWeb(Kind::UnknownPage, _)) | Err(Fail::Walk(WalkError::Off(_))) => true,
+        Err(Fail::Walk(WalkError::Http(status))) => *status < 500,
+        _ => false,
+    };
+    if !unexpected || !submitted.load(Ordering::SeqCst) {
+        return ended;
+    }
+    log::info!(target: "app_core::school_session", "an unexpected page after the credentials; checking whether the sign-in finished");
+    let reached = match profile {
+        SchoolAuthProfile::Science => super::site::lms_sso(walk).await,
+        SchoolAuthProfile::TokyoTech => super::site::getaccess_sso(walk).await,
+    };
+    match reached {
+        Ok(None) => {
+            log::info!(target: "app_core::school_session", "the sign-in had finished after all");
+            Ok(())
+        }
+        // Also a verdict: the account holds as after any other 429.
+        Err(super::site::SsoError::Walk(limited @ WalkError::RateLimited(_))) => {
+            Err(Fail::Walk(limited))
+        }
+        _ => ended,
+    }
 }
 
 fn finish(
@@ -127,6 +177,9 @@ fn finish(
         Err(Fail::Rejected(kind, what)) => LoginEnd::Rejected(kind, what.into()),
         Err(Fail::NeedsWeb(kind, what)) => LoginEnd::NeedsWeb(kind, what.into()),
         Err(Fail::Maintenance(notice)) => LoginEnd::Maintenance(notice),
+        Err(Fail::Walk(WalkError::RateLimited(after))) => LoginEnd::RateLimited(
+            super::hold::retry_after(after.as_deref(), crate::clock::now()),
+        ),
         Err(Fail::Walk(WalkError::Http(status))) if status < 500 => LoginEnd::NeedsWeb(
             Kind::UnknownPage,
             format!("the school answered HTTP {status}"),
@@ -149,6 +202,7 @@ async fn science_flow(
     walk: &Walk<'_>,
     credentials: &SchoolCredentials,
     submitted: &AtomicBool,
+    otp_used: &AtomicU64,
 ) -> Result<(), Fail> {
     if credentials.username.is_empty() || credentials.password.is_empty() {
         return Err(Fail::Rejected(
@@ -180,10 +234,11 @@ async fn science_flow(
                 form.set("identifier", &credentials.username);
                 form.set("password", &credentials.password);
                 submitted.store(true, Ordering::SeqCst);
-                // Extic answers a refused password with 401, the same answer
-                // a nameless ID gets: the credentials' verdict.
+                // Extic answers a refused password with 401 or 422, the same
+                // answer a nameless ID and a locked account get: the
+                // credentials' verdict.
                 let step = match walk.post(&action, form.fields(), &page.url, true).await {
-                    Err(WalkError::Http(401)) => {
+                    Err(WalkError::Http(401 | 422)) => {
                         return Err(Fail::Rejected(
                             Kind::InvalidCredentials,
                             "the school did not accept the credentials",
@@ -218,16 +273,23 @@ async fn science_flow(
                     ));
                 }
                 let action = extic_action(&form)?;
-                let (window, _) = fresh_otp(&credentials.otp_secret).await.map_err(|_| {
-                    Fail::Rejected(Kind::InvalidOtp, "the saved OTP setup is not usable")
-                })?;
+                let used = otp_used.load(Ordering::SeqCst);
+                let (window, _) = fresh_otp(&credentials.otp_secret, Some(used))
+                    .await
+                    .map_err(|_| {
+                        Fail::Rejected(Kind::InvalidOtp, "the saved OTP setup is not usable")
+                    })?;
+                // Recorded before it leaves: a code is never sent twice,
+                // whatever this post's answer.
+                let before = otp_used.fetch_max(window.from, Ordering::SeqCst);
+                debug_assert!(before < window.from, "a one-time password sent twice");
                 otp_sent = true;
                 log::info!(target: "app_core::school_session", "step: Extic one-time password");
                 form.set("totp", &window.code);
-                // Extic answers a refused code with 401: the verdict.
+                // Extic answers a refused code with 401 or 422: the verdict.
                 submitted.store(true, Ordering::SeqCst);
                 let step = match walk.post(&action, form.fields(), &page.url, true).await {
-                    Err(WalkError::Http(401)) => return Err(invalid_otp()),
+                    Err(WalkError::Http(401 | 422)) => return Err(invalid_otp()),
                     other => other?,
                 };
                 let referer = page.url.clone();
@@ -255,6 +317,14 @@ async fn science_flow(
             "the sign-in did not end on the LMS",
         ));
     }
+    // The credentials passed: only the person can agree to the policies, and
+    // the attempt is no failure of the credentials (`accepted_credentials`).
+    if is_lms_policy(&page.url) {
+        return Err(Fail::NeedsWeb(
+            Kind::LmsPolicy,
+            "the LMS asks to agree to its site policies",
+        ));
+    }
     // Moodle shows the log-out action only to a signed-in user; a guest
     // session has a MoodleSession cookie too, so the page decides.
     if !page.html.contains("login/logout.php") {
@@ -268,7 +338,6 @@ async fn science_flow(
 
 async fn tokyo_flow(
     walk: &Walk<'_>,
-    jar: &Mutex<Jar>,
     credentials: &SchoolCredentials,
     submitted: &AtomicBool,
 ) -> Result<(), Fail> {
@@ -381,33 +450,28 @@ async fn tokyo_flow(
             TokyoPage::Other => break,
         }
     }
-    let entry = walk.get(url(KYOMU_ENTRY)?, None).await?;
-    maintenance(&entry)?;
-    if entry.url.host_str() != Some(Host::Kyomu.name()) {
-        return Err(Fail::NeedsWeb(
-            Kind::UnknownPage,
-            "教務Web sent the sign-in back to the portal",
-        ));
+    // GetAccess decides (d/jbch5b): the sign-in is done once its resource
+    // list shows the portal menu. 教務Web is a site of its own, whose
+    // session its own instance builds from the identity.
+    let mut verdict = adpt_isct::login::resource_list(&page.html, page.url.as_str());
+    if verdict != ResourceList::SignedIn {
+        let list = walk
+            .get(url(GETACCESS_START)?, Some(page.url.clone()))
+            .await?;
+        maintenance(&list)?;
+        verdict = adpt_isct::login::resource_list(&list.html, list.url.as_str());
     }
-    let target = adpt_isct::kyomu::page_url("profile")
-        .and_then(|url| Url::parse(&url).ok())
-        .ok_or(Fail::NeedsWeb(Kind::UnknownPage, "bad 教務Web address"))?;
-    let page = walk.get(target, None).await?;
-    maintenance(&page)?;
-    let has_session = jar
-        .lock()
-        .map(|jar| jar.has(&page.url, "ASP.NET_SessionId"))
-        .unwrap_or(false);
-    if page.url.host_str() != Some(Host::Kyomu.name())
-        || !has_session
-        || page.html.contains("Template=userpass_key")
-    {
-        return Err(Fail::NeedsWeb(
+    match verdict {
+        ResourceList::SignedIn => Ok(()),
+        ResourceList::SignedOut => Err(Fail::NeedsWeb(
             Kind::UnknownPage,
-            "the sign-in did not end on 教務Web",
-        ));
+            "GetAccess sent the sign-in back to its sign-in page",
+        )),
+        ResourceList::Unknown => Err(Fail::NeedsWeb(
+            Kind::UnknownPage,
+            "the sign-in did not end on the portal menu",
+        )),
     }
-    Ok(())
 }
 
 /// A maintenance page of the target site ends the sign-in with its notice,
@@ -529,18 +593,31 @@ fn unix_now() -> u64 {
         .unwrap_or_default()
 }
 
-/// The code to send now: never one of a window with less than `OTP_MARGIN`
-/// left (Extic's clock runs a little ahead); waits for the next window then.
-pub(crate) async fn fresh_otp(secret: &str) -> Result<(OtpWindow, u64), SchoolAuthError> {
-    let windows = upcoming_otps(secret)?;
+/// The first of `windows` after `used` with at least `OTP_MARGIN` left at
+/// `now`, and the windows' length.
+fn pick_window(windows: Vec<OtpWindow>, now: u64, used: Option<u64>) -> Option<(OtpWindow, u64)> {
     let period = match windows.as_slice() {
         [first, second, ..] => second.from.saturating_sub(first.from),
         _ => 30,
     };
-    let now = unix_now();
-    let window = windows
+    windows
         .into_iter()
-        .find(|window| window.from + period >= now + OTP_MARGIN.as_secs())
+        .find(|window| {
+            window.from + period >= now + OTP_MARGIN.as_secs()
+                && used.is_none_or(|used| window.from > used)
+        })
+        .map(|window| (window, period))
+}
+
+/// The code to send now: never one of a window with less than `OTP_MARGIN`
+/// left (Extic's clock runs a little ahead), nor of `used`, the last window
+/// whose code went out, or an earlier one; waits for the next window then.
+pub(crate) async fn fresh_otp(
+    secret: &str,
+    used: Option<u64>,
+) -> Result<(OtpWindow, u64), SchoolAuthError> {
+    let now = unix_now();
+    let (window, period) = pick_window(upcoming_otps(secret)?, now, used)
         .ok_or_else(|| SchoolAuthError::Storage("No usable one-time password window.".into()))?;
     if window.from > now {
         let wait = window.from - now + 1;

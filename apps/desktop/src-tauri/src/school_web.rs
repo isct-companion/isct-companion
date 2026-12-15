@@ -106,14 +106,17 @@ pub(crate) fn go(webview: &NativeWebview, back: bool) -> Result<(), String> {
 }
 
 /// A resident school view. School pages get no script of the app's: only
-/// Core's own page scripts, which Core evaluates itself. The
-/// platform host decides navigation and windows (`school_webkit/mod.rs`,
-/// `school_webview2/mod.rs`).
+/// Core's own page scripts, which Core evaluates itself, and the sites'
+/// looks Core sent (`set_look`). The platform host decides navigation and
+/// windows (`school_webkit/mod.rs`, `school_webview2/mod.rs`). A macOS view
+/// loads `start` as it is built, so it is built with the looks of now, from
+/// its first document.
 pub(crate) fn create_webview(
     app: &AppHandle,
     site: SchoolSite,
     start: Url,
     callbacks: ViewCallbacks,
+    #[cfg(target_os = "macos")] look: &[String],
 ) -> Result<NativeWebview, String> {
     let main = app
         .get_window("main")
@@ -123,6 +126,10 @@ pub(crate) fn create_webview(
         WebviewBuilder::new(site.webview_label(), WebviewUrl::External(start)),
     )?
     .on_download(move |_, event| (callbacks.download)(event));
+    #[cfg(target_os = "macos")]
+    let builder = look.iter().fold(builder, |builder, script| {
+        builder.initialization_script(script)
+    });
     #[cfg(target_os = "macos")]
     let builder = builder.on_page_load(move |_, payload| {
         if payload.event() == PageLoadEvent::Finished {

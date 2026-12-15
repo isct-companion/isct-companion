@@ -23,9 +23,6 @@ pub struct SchoolProfileSession {
     pub presentation: SignInPresentation,
     pub problem: Option<SchoolSignInProblem>,
     pub refusal_unsaved: bool,
-    /// When Core tries again on its own (`unavailable` only).
-    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
-    pub retry_at: Option<DateTime<Utc>>,
     /// The account's site (LMS, 教務Web) is paused for maintenance.
     pub maintenance: Option<SchoolMaintenance>,
 }
@@ -66,7 +63,7 @@ impl Inner {
         let presentation = SignInPresentation::for_profile(
             state,
             problem.as_ref().map(|problem| problem.kind),
-            retry_at.is_some(),
+            retry_at,
             sign_out_pending,
         );
         SchoolProfileSession {
@@ -75,7 +72,6 @@ impl Inner {
             presentation,
             problem,
             refusal_unsaved: self.auth.refusal_unsaved(profile),
-            retry_at,
             maintenance: self.maintenance(account),
         }
     }
@@ -133,6 +129,13 @@ impl Inner {
         if changed {
             if let Some(events) = self.events.get() {
                 let _ = events.emit(CoreEvent::SchoolSession(snapshot.clone()));
+            }
+            // The web views say why they stopped as the account does.
+            let views = guard(&self.views)
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade);
+            if let Some(views) = views {
+                views.holds_changed();
             }
         }
         snapshot

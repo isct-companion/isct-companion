@@ -28,7 +28,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub(super) struct Shown {
     pub(super) state: SchoolSessionState,
     pub(super) presentation: SignInPresentation,
-    pub(super) retry_at: Option<DateTime<Utc>>,
     pub(super) maintenance: Option<String>,
 }
 
@@ -45,6 +44,21 @@ pub(super) struct Parts<'a> {
 
 pub(super) fn label_name(dataset: Dataset) -> String {
     dataset.name().replace('.', "-")
+}
+
+/// What a failure of `kind` explains when its banner is tapped: the network
+/// gone, or the school not answering. Other reasons (the school's errors, a
+/// changed site, storage) have nothing a person can do beyond what the banner
+/// says.
+pub(crate) fn failure_explanation(kind: &str) -> Option<String> {
+    let key = match kind {
+        "offline" => "schoolSession.problem.network",
+        "timeout" | "network" | "dns" | "tls" | "connect" | "stalled" | "host-paused" => {
+            "schoolSession.problem.unanswered"
+        }
+        _ => return None,
+    };
+    Some(key.to_owned())
 }
 
 /// The sentence a person sees for a failed read's `error_kind`.
@@ -126,6 +140,7 @@ fn failure<'a>(
         .map(|(kind, _)| kind.to_string())?;
     Some(SyncFailure {
         reason: failure_reason(&kind),
+        explanation: failure_explanation(&kind),
         kind,
         keys_failed: count,
         retry_at,
@@ -482,7 +497,6 @@ fn attention(parts: &Parts<'_>, runs: &[RunView], sources: &[SourceView]) -> Syn
             SyncAttentionProblem::Account {
                 profile,
                 presentation: session.map(|session| session.presentation.clone()),
-                retry_at: session.and_then(|session| session.retry_at),
             }
         })
         .or_else(|| {

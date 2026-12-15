@@ -1,6 +1,6 @@
 import type {
   Preference,
-  SchoolAuthProfile,
+  SchoolSite,
 } from "../../generated/persistence";
 import { TitleRow } from "../../components/TitleRow";
 import { notify as appNotify } from "../../components/notifications/notify";
@@ -116,10 +116,10 @@ function SettingsBody({
   section: Section;
   setSection: (s: Section) => void;
   notify: (s: string) => void;
-  /** Shows the account's school portal on the Web page; `unsigned` opens its
-   * start page without signing in. */
+  /** Shows a school site on the Web page; `unsigned` opens its start page
+   * without signing in. */
   showLoginPage: (
-    profile: SchoolAuthProfile,
+    site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
   runScheduledTask?: (task: ScheduledTask) => Promise<string>;

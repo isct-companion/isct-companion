@@ -126,8 +126,6 @@ private fun SessionStatus(
     session: SchoolProfileSession,
     retrying: Boolean,
     enabled: Boolean,
-    openPortal: () -> Unit,
-    openSchoolPage: () -> Unit,
     retry: () -> Unit,
 ) {
     val state = session.state
@@ -138,10 +136,11 @@ private fun SessionStatus(
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
             if (presentation.recovery.isNotEmpty()) {
                 Text(AppModel.sessionText(session), color = stateColor(state))
-                SchoolPageRecovery(presentation, openPortal, openSchoolPage)
+                SchoolPageRecovery(profile, presentation, Modifier.fillMaxWidth())
                 if (SignInRecovery.RETRY in presentation.recovery) {
-                    OutlinedButton(onClick = retry, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                        if (retrying) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(t("common.retry"))
+                    val wait = AppModel.retryWaitText(presentation)
+                    OutlinedButton(onClick = retry, enabled = enabled && wait == null, modifier = Modifier.fillMaxWidth()) {
+                        if (retrying) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(wait ?: t("common.retry"))
                     }
                 }
                 if (state == SchoolSessionState.REFUSED) {
@@ -182,16 +181,6 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
     val changed = password.isNotEmpty() || otpSecret.isNotEmpty() || matrix.isNotEmpty() ||
         username != summary?.username.orEmpty()
     val session = if (profile == SchoolAuthProfile.SCIENCE) model.sessions?.science else model.sessions?.tokyoTech
-    // The portal's start page as it is, where the person signs in and sets up
-    // school OTP by hand.
-    val openPortal: () -> Unit = {
-        model.web.openUnsigned(SchoolSite.SCIENCE_PORTAL)
-        navigator.openTab("tab/web")
-    }
-    val openSchoolPage: () -> Unit = {
-        model.web.showTab(if (profile == SchoolAuthProfile.SCIENCE) SchoolSite.SCIENCE_PORTAL else SchoolSite.TOKYO_PORTAL)
-        navigator.openTab("tab/web")
-    }
     val finishingSignOut = session?.presentation?.recovery?.contains(SignInRecovery.FINISH_SIGN_OUT) == true
     // The update prompt and other automatic messages never cover the form
     // while the person signs in.
@@ -200,7 +189,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         if (session != null && finishingSignOut) {
             Footer(AppModel.sessionText(session), Theme.colors.danger)
         } else if (session != null) {
-            SessionStatus(profile, session, retrying, enabled = !busy, openPortal = openPortal, openSchoolPage = openSchoolPage) {
+            SessionStatus(profile, session, retrying, enabled = !busy) {
                 scope.launch {
                     retrying = true
                     error = null
@@ -243,7 +232,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                 MatrixImportSection(summary?.hasMatrix == true) { matrix = it }
             }
         }
-        outcome?.let { ConnectOutcome(it, openPortal, openSchoolPage) }
+        outcome?.let { ConnectOutcome(profile, it) }
         error?.let { Footer(it, Theme.colors.danger) }
         Button(
             onClick = {
@@ -334,7 +323,7 @@ private fun SyncPrompt(saved: Boolean, open: () -> Unit) {
 
 /** What a Connect ended with, under the form. */
 @Composable
-private fun ConnectOutcome(outcome: SchoolConnectOutcome, openPortal: () -> Unit, openSchoolPage: () -> Unit) {
+private fun ConnectOutcome(profile: SchoolAuthProfile, outcome: SchoolConnectOutcome) {
     val (presentation, color) = when (outcome) {
         is SchoolConnectOutcome.Connected -> outcome.presentation to Theme.colors.ok
         is SchoolConnectOutcome.Refused -> outcome.presentation to Theme.colors.danger
@@ -344,22 +333,42 @@ private fun ConnectOutcome(outcome: SchoolConnectOutcome, openPortal: () -> Unit
         is SchoolConnectOutcome.Stopped -> outcome.presentation to Theme.colors.muted
     }
     val text = if (outcome is SchoolConnectOutcome.Refused || outcome is SchoolConnectOutcome.NeedsWeb) {
-        val reason = presentation.reasonKey?.let { t(it) } ?: t(presentation.stateKey)
+        val reason = AppModel.reasonText(presentation) ?: AppModel.stateText(presentation)
         "$reason\n${t("schoolSession.connect.notSaved")}"
     } else AppModel.signInText(presentation)
     Footer(text, color)
-    SchoolPageRecovery(presentation, openPortal, openSchoolPage)
+    SchoolPageRecovery(profile, presentation, Modifier.fillMaxWidth())
 }
 
+/** The school page Core's recovery names for an account, on the Web tab: the
+ * portal's start page as it is, where the person signs in and sets up school
+ * OTP by hand; the account's portal; or the LMS. The account page and 今日's
+ * banner show the same buttons. */
 @Composable
-private fun SchoolPageRecovery(presentation: SignInPresentation, openPortal: () -> Unit, openSchoolPage: () -> Unit) {
+internal fun SchoolPageRecovery(profile: SchoolAuthProfile, presentation: SignInPresentation, modifier: Modifier = Modifier) {
+    val web = LocalModel.current.web
+    val navigator = LocalNavigator.current
+    val show: (SchoolSite) -> Unit = { site ->
+        web.showTab(site)
+        navigator.openTab("tab/web")
+    }
     if (SignInRecovery.SET_UP_OTP_ON_PORTAL in presentation.recovery) {
-        OutlinedButton(onClick = openPortal, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = {
+            web.openUnsigned(SchoolSite.SCIENCE_PORTAL)
+            navigator.openTab("tab/web")
+        }, modifier = modifier) {
             Text(t("schoolSession.openPortal"))
         }
     }
     if (SignInRecovery.OPEN_SCHOOL_PAGE in presentation.recovery) {
-        OutlinedButton(onClick = openSchoolPage, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = {
+            show(if (profile == SchoolAuthProfile.SCIENCE) SchoolSite.SCIENCE_PORTAL else SchoolSite.TOKYO_PORTAL)
+        }, modifier = modifier) {
+            Text(t("settings.schoolAccounts.showPage"))
+        }
+    }
+    if (SignInRecovery.OPEN_LMS in presentation.recovery) {
+        OutlinedButton(onClick = { show(SchoolSite.SCIENCE_LMS) }, modifier = modifier) {
             Text(t("settings.schoolAccounts.showPage"))
         }
     }

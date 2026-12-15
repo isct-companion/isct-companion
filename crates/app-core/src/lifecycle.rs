@@ -24,6 +24,13 @@ pub enum SchoolSite {
     StudyGuide,
 }
 
+/// The catalog key of the name of the school site `url` belongs to, for a
+/// title such as the HTTP sign-in sheet's (`schoolWeb.signIn.title`);
+/// `None` for a page of no school site, which shows its host.
+pub fn school_site_name_key(url: &str) -> Option<&'static str> {
+    SchoolSite::for_url(url).map(SchoolSite::name_key)
+}
+
 impl SchoolSite {
     pub const ALL: [Self; 9] = [
         Self::SciencePortal,
@@ -51,6 +58,20 @@ impl SchoolSite {
             "portal.t4.gsic.titech.ac.jp" => Some(Self::Tsubame),
             "www.titech.ac.jp" => Some(Self::StudyGuide),
             _ => None,
+        }
+    }
+
+    pub const fn name_key(self) -> &'static str {
+        match self {
+            Self::SciencePortal => "web.site.sciencePortal",
+            Self::ScienceLms => "web.site.scienceLms",
+            Self::TokyoPortal => "webRouter.tokyoTechPortal",
+            Self::TokyoMail => "web.site.tokyoMail",
+            Self::Kyomu => "web.site.kyomu",
+            Self::Library => "web.site.library",
+            Self::Tsubame => "web.site.tsubame",
+            Self::Syllabus => "common.syllabus",
+            Self::StudyGuide => "web.site.studyGuide",
         }
     }
 

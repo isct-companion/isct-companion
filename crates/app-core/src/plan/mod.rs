@@ -217,7 +217,7 @@ pub enum AccountWait {
     /// page, or a sign-out is pending. Until the credentials change, or the
     /// person's Retry or Connect.
     Person,
-    /// A pause after a sign-in without a verdict, until `until`.
+    /// The account signs in no earlier than `until`.
     Paused {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         until: DateTime<Utc>,
@@ -234,6 +234,9 @@ pub struct SyncFailure {
     pub keys_failed: u32,
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     pub retry_at: Option<DateTime<Utc>>,
+    /// What the failure's banner opens, a catalog key, beside its own retry
+    /// (`RetryPlan`); `None` for a reason with nothing to add.
+    pub explanation: Option<String>,
     /// Which pages of a run failed and why, one `page: reason` line each.
     /// Diagnostic text a person can quote in a report, not translated; only
     /// the runs of this launch hold it, `kind` is what is stored.
@@ -371,8 +374,6 @@ pub enum SyncAttentionProblem {
     Account {
         profile: SchoolAuthProfile,
         presentation: Option<SignInPresentation>,
-        #[cfg_attr(feature = "ts", ts(type = "string | null"))]
-        retry_at: Option<DateTime<Utc>>,
     },
     RunFailed {
         dataset: String,

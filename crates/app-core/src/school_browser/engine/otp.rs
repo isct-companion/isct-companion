@@ -116,7 +116,6 @@ impl State {
                     && view.navigation.is_none()
                     && !view.otp_loading
                     && !view.covered
-                    && view.write_pending.is_none()
                     && view.popups.is_empty()
             })
     }
@@ -545,7 +544,7 @@ impl Inner {
                         inner.fail_otp(id, error);
                         return;
                     }
-                    let Ok((window, period)) = fresh_otp(&setup).await else {
+                    let Ok((window, period)) = fresh_otp(&setup, None).await else {
                         inner.fail_otp(id, EnrollmentError::Invalid);
                         return;
                     };

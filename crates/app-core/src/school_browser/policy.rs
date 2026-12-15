@@ -134,6 +134,12 @@ const NOT_REOPENED: &[&str] = &[
     "password",
 ];
 
+/// `url`'s path without its parameters, which can hold a session
+/// (TSUBAME's `;jsessionid=`): what a log may say of it.
+pub(crate) fn bare_path(url: &Url) -> &str {
+    url.path().split(';').next().unwrap_or_default()
+}
+
 /// The address the App's Reload opens again for a page the person visited:
 /// the school page as it was, its fragment and the `NOT_REOPENED`
 /// parameters dropped, so the page (a forum discussion's `d`, a search's
@@ -193,10 +199,22 @@ pub fn browsing_target(
 /// detector shared by the browser engine and the LMS downloaders.
 pub(crate) fn is_login_url(url: &Url) -> bool {
     is_sign_in_page(url)
-        || url.path_segments().is_some_and(|mut segments| {
-            segments.any(|segment| segment == "login" || segment == "auth")
-        })
+        || url
+            .path_segments()
+            .is_some_and(|mut segments| segments.any(|segment| LOGIN_SEGMENTS.contains(&segment)))
 }
+
+/// The path segments of a service's own login or SSO hand-off route.
+pub(crate) const LOGIN_SEGMENTS: [&str; 2] = ["login", "auth"];
+/// TSUBAME's host, and the paths (before `;`, without the trailing `/`) it
+/// answers a page with when its session is missing (`signed_out_site`).
+pub(crate) const TSUBAME_HOST: &str = "portal.t4.gsic.titech.ac.jp";
+pub(crate) const TSUBAME_SIGN_IN_PATHS: [&str; 2] = ["/ptl", "/ptl/requestLogin"];
+/// GetAccess's host and resource list, and the start of the `ReturnUrl` of
+/// a 教務Web page sent there signed out (`signed_out_site`).
+pub(crate) const GETACCESS_HOST: &str = "portal.nap.gsic.titech.ac.jp";
+pub(crate) const GETACCESS_RESOURCE_LIST: &str = "/GetAccess/ResourceList";
+pub(crate) const KYOMU_RETURN_PREFIX: &str = "/titech/";
 
 /// A page that signs the person out: the sign-in page it ends on is what they
 /// asked for. A school's logout route says so in its path.
@@ -222,18 +240,16 @@ pub(crate) fn is_sign_in_page(url: &Url) -> bool {
 /// never returns to: with the account signed in there, the list itself is
 /// shown. Without `ReturnUrl` the list is the Tokyo Tech portal's own page.
 pub(crate) fn signed_out_site(url: &Url) -> Option<SchoolSite> {
-    let path = url.path().split(';').next().unwrap_or_default();
+    let path = bare_path(url);
     match url.host_str()? {
-        "portal.t4.gsic.titech.ac.jp"
-            if matches!(path.trim_end_matches('/'), "/ptl" | "/ptl/requestLogin") =>
-        {
+        TSUBAME_HOST if TSUBAME_SIGN_IN_PATHS.contains(&path.trim_end_matches('/')) => {
             Some(SchoolSite::Tsubame)
         }
-        "portal.nap.gsic.titech.ac.jp"
-            if path == "/GetAccess/ResourceList"
+        GETACCESS_HOST
+            if path == GETACCESS_RESOURCE_LIST
                 && url.query_pairs().any(|(key, value)| {
                     key.eq_ignore_ascii_case("ReturnUrl")
-                        && value.to_ascii_lowercase().starts_with("/titech/")
+                        && value.to_ascii_lowercase().starts_with(KYOMU_RETURN_PREFIX)
                 }) =>
         {
             Some(SchoolSite::Kyomu)

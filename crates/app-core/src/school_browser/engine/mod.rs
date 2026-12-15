@@ -1,14 +1,15 @@
 use super::policy::{
-    browsing_url, is_identity_login, is_login_url, is_logout_url, is_sign_in_page, navigation_rule,
-    new_window_rule, reopen_url, restore_record, signed_out_site, DenyReason, Verdict,
+    bare_path, browsing_url, is_identity_login, is_login_url, is_logout_url, is_sign_in_page,
+    navigation_rule, new_window_rule, outside_school, reopen_url, restore_record, signed_out_site,
+    DenyReason, Verdict,
 };
 use super::{
     ActionId, BecameDownload, BrowserAction, BrowserCommand, BrowserError, BrowserId,
     DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision, NavigationKind,
     NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded, SchoolBrowser,
     SchoolBrowserError, SchoolBrowserListener, SchoolPageCustomization, SchoolWebAccess,
-    SchoolWebEntry, SchoolWebFailure, SchoolWebNotice, SchoolWebPage, SchoolWebProblem,
-    SchoolWebResult,
+    SchoolWebAction, SchoolWebEntry, SchoolWebFailure, SchoolWebNotice, SchoolWebPage,
+    SchoolWebProblem, SchoolWebResult,
 };
 use super::{OtpScript, SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
@@ -17,7 +18,7 @@ use crate::{
     ports::EventSink,
     runtime_tasks::RuntimeTasks,
     school_auth::SchoolAuthProfile,
-    school_session::{AccountViews, SchoolSessions},
+    school_session::{AccountViews, Hold, SchoolSessions, SchoolSignInProblemKind},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,7 @@ mod operation;
 mod otp;
 mod presentation;
 mod restore;
+mod shared;
 
 use away::Clock;
 #[cfg(test)]
@@ -80,7 +82,16 @@ struct Inner {
     kyomu_left: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Told the LMS activity (cmid) whose hand-in page the person left.
     hand_in_left: Mutex<Option<HandInLeft>>,
+    /// The document-start scripts last sent to the views
+    /// (`SchoolBrowser::set_look`). Held while sending, so the last change
+    /// is the last sent.
+    look: Mutex<Vec<String>>,
     clock: Clock,
+    /// Moves whenever a view's or popup's page arrives or fails
+    /// (`shared::reopen_stuck` waits on it).
+    page_moves: tokio::sync::watch::Sender<u64>,
+    /// One pass of `shared::reopen_stuck` at a time.
+    reopen_turn: tokio::sync::Mutex<()>,
 }
 
 /// Takes the cmid of the LMS activity whose hand-in page the person left.
@@ -107,6 +118,10 @@ struct State {
     restore_epoch: u64,
     /// The page last published for each site (`school-web-page`).
     pages: HashMap<SchoolSite, SchoolWebPage>,
+    /// The accounts a web operation opened a page of since the store was
+    /// last empty: the others' next view is cold (`Inner::write_cold`).
+    #[cfg(feature = "web-cookie-records")]
+    warm: std::collections::HashSet<SchoolAuthProfile>,
     page_revision: u64,
 }
 
@@ -119,18 +134,6 @@ struct ViewState {
     actions: HashMap<ActionId, bool>,
     /// The web operation signing the view in (`operation`).
     op: Option<WebOp>,
-    /// The operation whose cookie write the platform has not answered: a
-    /// fact of the view, not of that operation, so nothing superseding it
-    /// opens over the write.
-    write_pending: Option<u64>,
-    /// That write began under a cover, which stays until it ends.
-    write_covers: bool,
-    /// It ran past `WEB_STORE_LIMIT`: the view is covered and says so.
-    write_storing: bool,
-    /// Whether a write is pending, for the operation waiting to start.
-    write_changed: tokio::sync::watch::Sender<bool>,
-    /// A navigation sent while a write was pending, sent when it ends.
-    deferred_navigation: Option<(BrowserId, BrowserAction)>,
     /// What the last operation left to say, until the view shows another
     /// page.
     problem: Option<SchoolWebProblem>,
@@ -226,8 +229,9 @@ impl State {
     }
 
     /// The page the person sees of `site`, with the revision left for the
-    /// caller to stamp.
-    fn page(&self, site: SchoolSite) -> SchoolWebPage {
+    /// caller to stamp; `hold` is the one nobody goes through on the sign-ins
+    /// of its account (`Inner::held_firm`).
+    fn page(&self, site: SchoolSite, hold: Option<&Hold>) -> SchoolWebPage {
         let mut page = SchoolWebPage {
             site,
             revision: 0,
@@ -238,6 +242,7 @@ impl State {
             notice: None,
             access: None,
             sign_in: false,
+            account: site_profile(site),
             otp: (site == SchoolSite::SciencePortal)
                 .then(|| self.otp.as_ref().map(|otp| otp.view.clone()))
                 .flatten(),
@@ -249,14 +254,10 @@ impl State {
         let Some(view) = self.views.get(&site) else {
             return page;
         };
-        page.access = match &view.op {
-            _ if view.write_storing => Some(SchoolWebAccess::Problem {
-                problem: SchoolWebProblem::Storage,
-            }),
-            _ if view.wants_cover() => Some(SchoolWebAccess::SigningIn),
-            _ => view
-                .problem
-                .map(|problem| SchoolWebAccess::Problem { problem }),
+        page.access = if view.signing_in() {
+            Some(SchoolWebAccess::SigningIn)
+        } else {
+            view.problem.map(|problem| problem.panel(hold))
         };
         match view.popups.last() {
             Some(popup) => {
@@ -289,8 +290,8 @@ impl State {
 
     /// The page of `site` under the revision it was last stamped with, or a
     /// new revision when it changed since; true when it changed.
-    fn stamp_page(&mut self, site: SchoolSite) -> (SchoolWebPage, bool) {
-        let mut page = self.page(site);
+    fn stamp_page(&mut self, site: SchoolSite, hold: Option<&Hold>) -> (SchoolWebPage, bool) {
+        let mut page = self.page(site, hold);
         if let Some(last) = self.pages.get(&site) {
             page.revision = last.revision;
             if *last == page {
@@ -394,7 +395,10 @@ impl SchoolBrowserEngine {
             restore_io: Mutex::new(()),
             kyomu_left: Mutex::new(None),
             hand_in_left: Mutex::new(None),
+            look: Mutex::new(Vec::new()),
             clock,
+            page_moves: tokio::sync::watch::channel(0).0,
+            reopen_turn: tokio::sync::Mutex::new(()),
         });
         let listener: Arc<dyn SchoolBrowserListener> = Arc::new(Listener(Arc::downgrade(&inner)));
         browser.attach(Arc::downgrade(&listener))?;
@@ -490,6 +494,13 @@ impl SchoolBrowserEngine {
                         visit.hold();
                     }
                 });
+            } else if navigates {
+                // Where a sign-in on the way comes back to, whoever opens it.
+                self.0.state.with(|state| {
+                    if let Some(visit) = state.visit_mut(browser) {
+                        visit.ask(&url);
+                    }
+                });
             }
             // An app link lands in the view itself, never under a popup.
             if already_open && explicit_target {
@@ -539,7 +550,10 @@ impl SchoolBrowserEngine {
     /// `school-web-page` first and then reads this, keeping the higher
     /// revision.
     pub fn page(&self, site: SchoolSite) -> SchoolWebPage {
-        self.0.state.with(|state| state.stamp_page(site).0)
+        let hold = self.0.held_firm(site);
+        self.0
+            .state
+            .with(|state| state.stamp_page(site, hold.as_ref()).0)
     }
 
     /// What `site`'s pages take from now on, in every view. A page already
@@ -569,6 +583,7 @@ impl SchoolBrowserEngine {
                 showing,
             )
         });
+        self.0.send_look()?;
         // The page's styles switch follows at once.
         self.0.publish_page(site);
         for (view, loaded) in showing {
@@ -880,11 +895,6 @@ impl SchoolBrowserEngine {
                     navigation: None,
                     actions: HashMap::new(),
                     op: None,
-                    write_pending: None,
-                    write_covers: false,
-                    write_storing: false,
-                    write_changed: tokio::sync::watch::channel(false).0,
-                    deferred_navigation: None,
                     problem: None,
                     covered: false,
                     visit: Visit::default(),
@@ -1015,27 +1025,16 @@ impl Inner {
         self.page_available(event);
     }
 
-    /// The styles of the site a page belongs to (`SchoolWebPage::styles`),
-    /// on a page that loaded in a view or popup of any site. The page carries
-    /// its site, which the CSS scopes its rules with
-    /// (`[data-isct-site="kyomu"]`).
-    fn style_page(&self, browser: BrowserId, url: &Url) {
-        let Some(site) = super::presets::site_of_page(url) else {
-            return;
-        };
-        let own = self
+    fn send_look(&self) -> Result<(), BrowserError> {
+        let mut sent = self.look.guard();
+        let scripts = self
             .state
-            .with(|state| state.customizations.get(&site).cloned())
-            .filter(|own| own.styles == Some(true));
-        let Some((sheets, script)) = own.and_then(|own| super::presets::look(site, &own)) else {
-            return;
-        };
-        let (Ok(sheets), Ok(site)) = (serde_json::to_string(&sheets), serde_json::to_string(&site))
-        else {
-            return;
-        };
-        let _ = self.dispatch_eval(browser, format!("(()=>{{const d=document.documentElement;d.dataset.isctSite={site};for(const css of {sheets}){{const s=document.createElement('style');s.textContent=css;d.appendChild(s)}}}})()"), false);
-        let _ = self.dispatch_eval(browser, script, false);
+            .with(|state| super::presets::document_scripts(&state.customizations));
+        if *sent != scripts {
+            self.browser.set_look(scripts.clone())?;
+            *sent = scripts;
+        }
+        Ok(())
     }
 
     fn left_hand_in(&self, activity: Option<u64>) {
@@ -1048,9 +1047,9 @@ impl Inner {
         });
     }
 
-    /// A popup's page moves the address the person sees and takes the site's
-    /// styles; Core runs nothing else in it, keeps no restore record, and
-    /// only recovers its sign-in page.
+    /// A popup's page moves the address the person sees (its look came with
+    /// the document, `send_look`); Core runs nothing else in it, keeps no
+    /// restore record, and only recovers its sign-in page.
     fn popup_loaded(self: &Arc<Self>, event: PageLoaded) {
         if self.tasks.is_closed() {
             return;
@@ -1072,12 +1071,17 @@ impl Inner {
             popup.last_page = event.page.sequence;
             popup.url = Some(url);
             popup.failure = None;
-            Some(popup.visit.arrived(&event.url))
+            let signed_in = popup.visit.signs_in(browser.site, &event.url);
+            Some((popup.visit.arrived(&event.url), signed_in))
         });
-        if let Some(left) = moved {
+        if let Some((left, signed_in)) = moved {
+            self.page_moved();
             self.left_hand_in(left);
+            if signed_in {
+                self.signed_in(browser);
+            }
             self.publish_page(browser.site);
-            self.style_page(browser, &event.url);
+            self.arrived(browser, &event.url);
             if let Some(landing) = Landing::of(browser.site, &event.url) {
                 self.landed(browser, event.cause, landing);
                 if matches!(landing, Landing::SignIn | Landing::SignedOut) {
@@ -1095,7 +1099,7 @@ impl Inner {
         let Some(safe_loaded) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let (guide, restore, foreground, left) = {
+        let (guide, restore, foreground, left, signed_in, reroute) = {
             let mut state = self.state.guard();
             let foreground = state.browsing() == Some(event.page.browser.site);
             let Some(view) = state.views.get_mut(&event.page.browser.site) else {
@@ -1122,21 +1126,46 @@ impl Inner {
             view.navigation = None;
             view.url = safe_loaded.clone();
             view.failure = None;
-            let left = view.visit.arrived(&event.url);
-            // Another page: what an operation left to say is over.
-            if view.op.is_none() {
-                view.problem = None;
+            // A finished sign-in sent to another site's portal page: the
+            // view's own target opens again, once, and that page is the
+            // landing.
+            let site = event.page.browser.site;
+            if operation::misdirected(site, &event.url) && view.visit.reroutes() {
+                let target = view.visit.reroute(site);
+                (None, None, foreground, None, false, target)
+            } else {
+                let signed_in = view.visit.signs_in(site, &event.url);
+                let left = view.visit.arrived(&event.url);
+                // Another page: what an operation left to say is over.
+                if view.op.is_none() {
+                    view.problem = None;
+                }
+                (
+                    (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
+                        .then(|| crate::kyomu_guide::script(&state.guide))
+                        .flatten(),
+                    foreground.then(|| state.restore.clone()).flatten(),
+                    foreground,
+                    left,
+                    signed_in,
+                    None,
+                )
             }
-            (
-                (SchoolSite::for_url(&safe_loaded) == Some(SchoolSite::Kyomu))
-                    .then(|| crate::kyomu_guide::script(&state.guide))
-                    .flatten(),
-                foreground.then(|| state.restore.clone()).flatten(),
-                foreground,
-                left,
-            )
         };
+        if let Some(target) = reroute {
+            self.page_moved();
+            if foreground {
+                self.publish_page(event.page.browser.site);
+            }
+            self.reroute(event.page.browser, target);
+            return;
+        }
         self.left_hand_in(left);
+        self.page_moved();
+        if signed_in {
+            self.signed_in(event.page.browser);
+        }
+        self.arrived(event.page.browser, &event.url);
         if event.page.browser.site == SchoolSite::SciencePortal
             && self
                 .state
@@ -1165,7 +1194,6 @@ impl Inner {
         if official_loaded.is_none() {
             return;
         }
-        self.style_page(event.page.browser, &event.url);
         let _ = self.inject_submission(event.page.browser, event.url.as_str());
         if let Some(guide) = guide {
             let _ = self.dispatch_eval(event.page.browser, guide, false);
@@ -1185,7 +1213,7 @@ impl Inner {
             browser.site,
             event.reason,
             event.url.as_ref().and_then(Url::host_str).unwrap_or("-"),
-            event.url.as_ref().map_or("-", Url::path),
+            event.url.as_ref().map_or("-", bare_path),
             event.message
         );
         let failure = SchoolWebFailure {
@@ -1224,6 +1252,7 @@ impl Inner {
                 }
             }
         });
+        self.page_moved();
         self.publish_page(browser.site);
         self.landed(browser, event.cause, Landing::Failed);
     }
@@ -1288,7 +1317,7 @@ impl Inner {
                 NavigationDecision::Allow
             }
             Verdict::External => {
-                log::info!(target: "app_core::school_browser", "to system browser site={:?} host={} path={}", browser.site, request.url.host_str().unwrap_or("-"), request.url.path());
+                log::info!(target: "app_core::school_browser", "to system browser site={:?} host={} path={}", browser.site, request.url.host_str().unwrap_or("-"), bare_path(&request.url));
                 NavigationDecision::External(request.url)
             }
             Verdict::Deny(reason) => {
@@ -1367,7 +1396,7 @@ impl Inner {
                 NewWindowDecision::Popup(id)
             }
             Verdict::External => {
-                log::info!(target: "app_core::school_browser", "window to system browser site={:?} host={} path={}", opener.site, request.url.host_str().unwrap_or("-"), request.url.path());
+                log::info!(target: "app_core::school_browser", "window to system browser site={:?} host={} path={}", opener.site, request.url.host_str().unwrap_or("-"), bare_path(&request.url));
                 NewWindowDecision::External(request.url)
             }
             Verdict::Deny(reason) => {
@@ -1463,14 +1492,22 @@ impl Inner {
         }
     }
 
+    /// The hold nobody goes through on the sign-ins of `site`'s account,
+    /// which its stopped views name.
+    fn held_firm(&self, site: SchoolSite) -> Option<Hold> {
+        site_profile(site).and_then(|profile| self.sessions.held_firm(profile))
+    }
+
     /// Tells the app the page the person sees of `site` changed. Only the
     /// site on screen is told; `open` and `page` stamp the others.
     fn publish_page(&self, site: SchoolSite) {
+        self.sync_cover(site);
+        let hold = self.held_firm(site);
         let page = self.state.with(|state| {
             if state.browsing() != Some(site) {
                 return None;
             }
-            let (page, changed) = state.stamp_page(site);
+            let (page, changed) = state.stamp_page(site, hold.as_ref());
             changed.then_some(page)
         });
         if let Some(page) = page {
@@ -1546,21 +1583,12 @@ impl Inner {
             BrowserAction::Navigate(_) | BrowserAction::GoBack | BrowserAction::GoForward
         );
         let mut superseded = None;
-        let mut deferred = false;
         // A navigation Core sends leaves the failure it may fix behind.
         let cleared = navigation
             && self.state.with(|state| {
                 let Some(view) = state.views.get_mut(&browser.site) else {
                     return false;
                 };
-                if view.write_pending.is_some() {
-                    if op.is_none() {
-                        superseded = view.op.take();
-                        view.deferred_navigation = Some((browser, command.clone()));
-                    }
-                    deferred = true;
-                    return false;
-                }
                 if op.is_none() {
                     superseded = view.op.take();
                     view.problem = None;
@@ -1584,11 +1612,8 @@ impl Inner {
             superseded.cancel();
             self.sync_cover(browser.site);
         }
-        if cleared || superseded.is_some() || deferred {
+        if cleared || superseded.is_some() {
             self.publish_page(browser.site);
-        }
-        if deferred {
-            return Ok(action);
         }
         self.sent(
             browser,
@@ -1672,15 +1697,15 @@ impl Inner {
     }
 }
 
-/// Logs a refusal with the URL's scheme and host only: paths and queries
-/// carry SSO tokens and personal data.
+/// Logs a refusal with the URL's scheme, host and bare path only: queries
+/// and path parameters carry SSO tokens and personal data.
 fn denied(site: SchoolSite, reason: DenyReason, url: &Url) {
     log::info!(
         target: "app_core::school_browser",
         "denied site={site:?} reason={reason:?} url={}://{}{}",
         url.scheme(),
         url.host_str().unwrap_or(""),
-        url.path()
+        bare_path(url)
     );
 }
 fn interactive_url(raw: &str) -> Result<Url, SchoolBrowserError> {

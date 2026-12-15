@@ -5,6 +5,7 @@ import app.isctcompanion.core.DeadlineState
 import app.isctcompanion.core.TaskDeadlineView
 import app.isctcompanion.shared.screenNow
 import java.text.NumberFormat
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -65,6 +66,18 @@ object Format {
         val at = tokyo(instant)
         return "%d:%02d".format(at.hour, at.minute)
     }
+
+    /** When something waited for comes: `14:05`, with its day once that is
+     * more than half a day away. */
+    fun clock(raw: String?, now: Instant = screenNow()): String? {
+        val at = date(raw) ?: return null
+        val far = Duration.between(now, at).abs() > Duration.ofHours(12)
+        return if (far) "${dayTitle(tokyo(at).toLocalDate())} ${time(at)}" else time(at)
+    }
+
+    /** A catalog text, with the time it names (`{{time}}`) when it names one. */
+    fun waits(key: String, until: String?): String =
+        clock(until)?.let { t(key, "time" to it) } ?: t(key)
 
     /** `今日 23:59`, `Tomorrow 23:59`, `2026/10/18 (Sun) 23:59` */
     fun due(raw: String?, now: Instant = screenNow()): String {

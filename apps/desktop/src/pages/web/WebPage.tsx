@@ -24,8 +24,10 @@ import { serviceTiers } from "./services";
 import {
   boundsOf,
   followBounds,
+  SchoolWebAccountCard,
   SchoolWebNavigation,
   SchoolWebNotices,
+  SchoolWebPanel,
   useSchoolWebPage,
 } from "../../features/school-web";
 import type { Workspace } from "../../lib/model";
@@ -479,6 +481,9 @@ function WebBody({
               {opensSchoolWindow ? <AppWindow /> : <ExternalLink />}
             </UiButton>
           </Tooltip>
+          {embedded && (
+            <SchoolWebAccountCard site={site} page={page} onError={failed} />
+          )}
         </form>
         {failure && (
           <ErrorBanner
@@ -499,7 +504,14 @@ function WebBody({
           />
         )}
         <div className="webHost" ref={host}>
-          {embedded ? null : platform === "browser-preview" && frameable ? (
+          {embedded ? (
+            <SchoolWebPanel
+              site={site}
+              page={page}
+              onError={failed}
+              openAccounts={openAccounts}
+            />
+          ) : platform === "browser-preview" && frameable ? (
             <iframe
               key={`${site}:${targetUrl}`}
               title={t(siteName[site])}

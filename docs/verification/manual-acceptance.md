@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 173 checks must be re-run before the next release.**
+**5 of 174 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,13 +25,14 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**168 checks have never been run or could not be run:**
+**169 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
 - `WIDGET-ANDROID-BACKGROUND` — never verified
 - `SCHOOL-SIGNIN-SCIENCE` — never verified
 - `SCHOOL-SESSION-WINDOWS-VAULT` — never verified
+- `SCHOOL-WEB-SESSION-RELAUNCH` — never verified
 - `SCHOOL-LMS-TOKEN-PULL` — never verified
 - `SCHOOL-SYNC-REFUSED-PASSWORD-TOKEN` — never verified
 - `IDENTITY-FIRST-YEAR-GATE` — never verified
@@ -205,6 +206,7 @@ an unverified area becomes an assumed-good one.
 | `WIDGET-ANDROID-BACKGROUND` | native | Mobile commuter checking class and assignment widgets | —<br>not run | apps/android/app/src/main/AndroidManifest.xml<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt<br>apps/android/app/src/main/java/app/isctcompanion/widgets/**<br>crates/app-core/src/widgets.rs |
 | `SCHOOL-SIGNIN-SCIENCE` | school | 理工学系 1年生・初学期 | —<br>not run | crates/app-core/src/school_session/**<br>crates/adpt-isct/src/login.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx |
 | `SCHOOL-SESSION-WINDOWS-VAULT` | school | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/secret_parts.rs<br>crates/app-core/src/school_session/store.rs |
+| `SCHOOL-WEB-SESSION-RELAUNCH` | school | Mobile commuter checking class and assignment widgets | —<br>not run | crates/app-core/src/school_session/exchange.rs<br>crates/app-core/src/school_session/cookies.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
 | `SCHOOL-LMS-TOKEN-HTTP` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-20 · codex · `07bc592` | crates/app-core/src/downloads.rs |
 | `SCHOOL-LMS-PULL` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-core/src/lms_ingest.rs<br>crates/app-core/src/school_session/site.rs<br>crates/adpt-isct/src/lms.rs<br>crates/adpt-isct/src/lms/pages.rs<br>crates/app-core/src/net/moodle/reader.rs<br>crates/app-core/src/net/moodle/ajax.rs<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/data/school_projection.rs<br>crates/app-core/src/schedule/search.rs<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx |
 | `SCHOOL-LMS-TOKEN-PULL` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/moodle/mod.rs<br>crates/app-core/src/net/moodle/reader.rs<br>crates/app-core/src/net/moodle/mapping.rs<br>crates/app-core/src/net/moodle/token.rs<br>crates/app-core/src/net/moodle/rest.rs<br>crates/app-core/src/net/moodle/ajax.rs<br>crates/app-core/src/school_auth/mod.rs<br>crates/app-core/src/school_auth/matrix.rs<br>crates/app-core/src/school_auth/otp_setup.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/plan/planner.rs<br>docs/lms-api/README.md |
@@ -739,6 +741,72 @@ whether a real session fits the bound and comes back signed in.
 - `apps/desktop/src-tauri/src/secrets.rs`
 - `crates/app-core/src/secret_parts.rs`
 - `crates/app-core/src/school_session/store.rs`
+
+**Last recorded** never run
+
+### The school web view stays signed in across a quit and relaunch (`SCHOOL-WEB-SESSION-RELAUNCH`)
+
+**Area** school · **Persona** Mobile commuter checking class and assignment widgets · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A build of this commit (macOS, Windows, iPhone or Android) with a real
+Science Tokyo account saved and signed in, a network reaching the LMS,
+and no other instance of the app running. Look at log lines only,
+never at a cookie's value.
+
+**Steps**
+
+1. Open the LMS in the Web page and wait until the dashboard shows. If
+   it went through the sign-in, wait for "web operation ... ended".
+   - *Why:* The web's sign-in is kept only after a page landed signed in past
+     the identity provider; a run that never reached the dashboard saved
+     nothing.
+2. Send the app to the background (another window in front, the home
+   screen on a phone), then quit it fully: Quit from the menu or tray,
+   or swipe it away on a phone.
+   - *Why:* The identity provider's and the sites' cookies are session cookies:
+     WebKit and WebView2 drop them when the process ends, and Android's
+     CookieManager writes them out only when the app flushes it on the
+     way to the background. A quit is exactly what this is for.
+3. Start the app again and open the same LMS page. Read the log from
+   this launch.
+   - *Why:* Before this change the page landed on isct.ex-tic.com/auth/session
+     and was covered for about two seconds while Core verified or signed
+     in again; a restore that only appeared to work would still do that.
+
+**Where to look**
+
+The LMS in the Web page, and the log in Settings → Diagnostics (or the
+platform's log stream).
+
+**Expected**
+
+After the relaunch the log has no "signing in profile=Science" or
+"identity checked" for that open, and the dashboard shows without the
+"正在登录此页面…" cover. On macOS, Windows and iPhone the log also has
+"writing the saved identity into a cold view profile=Science",
+followed by "web cookies written" and no "web cookies not written"
+(on Windows the first view did not exist yet when its cookies came).
+
+**Why this is manual**
+
+Needs a real account's session and each platform's real cookie store
+(WebKit, WebView2, Android's CookieManager) across a real process end;
+Core's tests drive the records and the barrier over a test store, but
+only the app shows that a platform takes the written cookies back and
+the school honours them.
+
+**Covers**
+
+- `crates/app-core/src/school_session/exchange.rs`
+- `crates/app-core/src/school_session/cookies.rs`
+- `apps/desktop/src-tauri/src/school_cookies.rs`
+- `apps/desktop/src-tauri/src/school_browser_native.rs`
+- `apps/ios/IsctCompanion/Core/WebCookieSeed.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt`
 
 **Last recorded** never run
 

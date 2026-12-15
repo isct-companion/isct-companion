@@ -24,17 +24,21 @@ export const iosDeploymentTarget = "17.0";
 export const androidMinSdk = 34;
 export const androidCompileSdk = 34;
 // `campusMap`: the campus map's reads, built into the iOS and Android SDKs.
+// `webCookieRecords`: Core keeps the web view's identity provider cookies, for iOS
+// (Android's WebView store keeps its own).
 // `demo`: the website screenshot scene, for the separate iOS demo app only.
 export function sdkFeatureArgs({
   bindgen = false,
   ocr = false,
   campusMap = false,
+  webCookieRecords = false,
   demo = false,
 } = {}) {
   const features = [
     bindgen && "bindgen",
     ocr && "ocr",
     campusMap && "campus-map",
+    webCookieRecords && "web-cookie-records",
     demo && "demo",
   ].filter(Boolean);
   return features.length > 0 ? ["--features", features.join(",")] : [];

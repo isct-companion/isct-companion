@@ -3,8 +3,8 @@
 //! derived from those facts.
 //!
 //! The facts: whether credentials are saved (and the school's refusal of
-//! exact credentials, which `school_auth` keeps with them); a pause after a
-//! sign-in that got no verdict; the identity cookie snapshot, whether the
+//! exact credentials, which `school_auth` keeps with them); the time before
+//! which it does not sign in (`hold`); the identity cookie snapshot, whether the
 //! school found it invalid and when it last confirmed it; and the running
 //! sign-in. No state is stored and moved from one value to another: `view`
 //! derives what shells render.
@@ -15,8 +15,10 @@
 //! into a new verified generation, or finds it invalid when the school
 //! sends it to the sign-in page. A network failure, the device offline or a
 //! site's maintenance leaves it unverified. A web page landing on the
-//! sign-in page says nothing about the identity, and a read that reused a
-//! site's instance verifies nothing.
+//! sign-in page says nothing about the identity, unless that page's view was
+//! just written with it unverified (`exchange::cold_refused`); a web page
+//! landing signed in with it confirms it; and a read that reused a site's
+//! instance verifies nothing.
 //!
 //! The sign-in belongs to the identity, not to whoever asked: a caller that
 //! stops waiting leaves it running for the others; signing out, a reset,
@@ -30,7 +32,9 @@
 //! send them again on its own until they change or the person retries.
 
 use super::{
-    guard, login,
+    guard,
+    hold::{Failures, Hold},
+    login,
     site::{Site, Walked},
     Inner, Permit, SchoolSessionState, SchoolSignInProblem, SchoolSignInProblemKind as Kind,
     Snapshot, RETRY_NOT_BEFORE, SIGN_IN_DEADLINE, VERIFIED_FRESH, VERIFY_DEADLINE,
@@ -61,10 +65,10 @@ pub(super) enum How {
     /// A read or a download found the identity gone.
     Background,
     /// A web operation's one sign-in. `past_pause`: the person's Reload on
-    /// the sign-in page, which may go through a pause, never through a
-    /// refusal.
+    /// the sign-in page, which may go through an ordinary hold, never
+    /// through a refusal.
     Web { past_pause: bool },
-    /// The person's Retry: once through a refusal or a pause. It runs in
+    /// The person's Retry: once through a refusal or an ordinary hold. It runs in
     /// account generation `account`, whose permit the Retry took first.
     Retry {
         account: u64,
@@ -95,7 +99,7 @@ impl How {
         }
     }
 
-    fn lifts_pause(&self) -> bool {
+    fn lifts_hold(&self) -> bool {
         self.lifts_refusal() || matches!(self, Self::Web { past_pause: true })
     }
 }
@@ -109,7 +113,7 @@ pub(crate) enum Ended {
     /// (`SchoolSignInProblemKind::needs_web`).
     Refused(SchoolSignInProblem),
     /// No verdict: the network, an unanswered password, an anomaly. A
-    /// sign-in other than a Connect then pauses (`Identity::pause_until`).
+    /// sign-in other than a Connect then holds the next one (`hold`).
     Unavailable(SchoolSignInProblem),
     /// The shell reports no network: nothing was sent.
     Offline,
@@ -130,7 +134,7 @@ pub(crate) enum SignInAdmission {
     /// No credentials, or the school refused them or wants its own page:
     /// until they change or the person retries.
     Person,
-    /// A pause after a sign-in without a verdict, until `until`.
+    /// The account signs in no earlier than `until` (`hold`).
     Paused {
         until: DateTime<Utc>,
     },
@@ -146,13 +150,6 @@ pub(super) enum Checked {
     Expired,
     /// No verdict: offline, the network, maintenance, out of time, stopped.
     Unconfirmed,
-}
-
-/// No sign-in on Core's own before `until`, and why.
-#[derive(Clone)]
-struct Pause {
-    until: Instant,
-    problem: SchoolSignInProblem,
 }
 
 /// The Connect or Retry whose sign-in is about to start, and the channel a
@@ -193,7 +190,10 @@ struct State {
     /// Grows with every new snapshot. A site that finds its copy refused
     /// signs in only while this has not moved since it copied it.
     generation: u64,
-    pause: Option<Pause>,
+    /// The account signs in no earlier than its end.
+    hold: Option<Hold>,
+    /// Sign-ins that submitted credentials and failed, lately.
+    failures: Failures,
     flight: Option<Flight>,
     /// A person's Connect or Retry is reading the vault, its sign-in still to
     /// come (`PersonTurn`). Nothing else starts one meanwhile.
@@ -213,10 +213,35 @@ impl State {
             .is_some_and(|running| running.id == flight)
     }
 
-    fn paused(&self) -> Option<&Pause> {
-        self.pause
+    fn held(&self) -> Option<&Hold> {
+        self.hold
             .as_ref()
-            .filter(|pause| Instant::now() < pause.until)
+            .filter(|hold| hold.active(crate::clock::now()))
+    }
+
+    fn held_firm(&self) -> Option<&Hold> {
+        self.held().filter(|hold| hold.firm())
+    }
+
+    /// Holds sign-ins back, unless a stronger hold already runs.
+    fn set_hold(&mut self, hold: Hold) {
+        let running = self.held().cloned();
+        self.hold = Some(hold.or_stronger(running));
+    }
+
+    fn hold_for(&mut self, left: std::time::Duration, problem: SchoolSignInProblem) {
+        self.set_hold(Hold {
+            until: crate::clock::now() + chrono::Duration::from_std(left).unwrap_or_default(),
+            problem,
+        });
+    }
+
+    /// The school accepted the identity: an ordinary hold is over. Whether
+    /// one ran.
+    fn accepted(&mut self) -> bool {
+        let ran = self.held().is_some_and(|hold| !hold.firm());
+        self.hold = self.held_firm().cloned();
+        ran
     }
 
     /// Whether a site may take a new instance from the snapshot without a
@@ -229,8 +254,8 @@ impl State {
         self.snapshot.is_some()
             && self.trust != Trust::Invalid
             && !self
-                .paused()
-                .is_some_and(|pause| pause.problem.kind == Kind::Anomaly)
+                .held()
+                .is_some_and(|hold| hold.problem.kind == Kind::Anomaly)
     }
 }
 
@@ -253,7 +278,8 @@ impl Identity {
                 snapshot: None,
                 trust: Trust::Unverified,
                 generation: 0,
-                pause: None,
+                hold: None,
+                failures: Failures::default(),
                 flight: None,
                 person: None,
                 flights: 0,
@@ -339,9 +365,34 @@ impl Identity {
         }
     }
 
-    /// When a pause still running ends.
-    pub(super) fn pause_until(&self) -> Option<Instant> {
-        guard(&self.state).paused().map(|pause| pause.until)
+    pub(super) fn held_firm(&self) -> Option<Hold> {
+        guard(&self.state).held_firm().cloned()
+    }
+
+    pub(super) fn held_until(&self) -> Option<DateTime<Utc>> {
+        guard(&self.state).held().map(|hold| hold.until)
+    }
+
+    pub(super) fn limits(&self) -> (Option<Hold>, Failures) {
+        let state = guard(&self.state);
+        (state.held().cloned(), state.failures.clone())
+    }
+
+    /// The hold and failures read back after a relaunch, kept with what this
+    /// process already knows.
+    pub(super) fn restore_limits(&self, hold: Option<Hold>, failures: Failures) {
+        let mut state = guard(&self.state);
+        if let Some(hold) = hold {
+            state.set_hold(hold);
+        }
+        if state.failures.is_empty() {
+            state.failures = failures;
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn assume_hold(&self, hold: Hold) {
+        guard(&self.state).hold = Some(hold);
     }
 
     /// The school sent `generation` to its sign-in page: it is no identity
@@ -353,14 +404,63 @@ impl Identity {
         }
     }
 
-    /// What `store` keeps: the snapshot.
-    pub(super) fn persisted(&self) -> Option<Arc<Snapshot>> {
-        guard(&self.state).snapshot.clone()
+    /// The identity and its generation, however far it is trusted.
+    #[cfg(feature = "web-cookie-records")]
+    pub(super) fn current(&self) -> Option<(Arc<Snapshot>, u64)> {
+        let state = guard(&self.state);
+        state
+            .snapshot
+            .clone()
+            .map(|snapshot| (snapshot, state.generation))
+    }
+
+    /// The identity and its generation unless the school found it invalid,
+    /// verified or not: what a cold web view is written
+    /// (`approach/school-web-identity-write-gate`).
+    #[cfg(feature = "web-cookie-records")]
+    pub(super) fn usable(&self) -> Option<(Arc<Snapshot>, u64)> {
+        let state = guard(&self.state);
+        let snapshot = state.snapshot.clone()?;
+        (state.trust != Trust::Invalid).then_some((snapshot, state.generation))
+    }
+
+    /// A web page landed signed in with the identity of `generation`: the
+    /// school confirmed it now, and its generation stays. Whether what
+    /// `store` keeps of it changed.
+    #[cfg(feature = "web-cookie-records")]
+    pub(super) fn confirm(&self, generation: u64) -> bool {
+        let mut state = guard(&self.state);
+        if state.generation != generation {
+            return false;
+        }
+        let was_invalid = state.trust == Trust::Invalid;
+        state.trust = Trust::Verified(Instant::now());
+        state.accepted() || was_invalid
+    }
+
+    /// A web page landed signed in with another identity: it is the
+    /// account's from now on, verified.
+    #[cfg(feature = "web-cookie-records")]
+    pub(super) fn adopt(&self, snapshot: Snapshot) -> u64 {
+        let mut state = guard(&self.state);
+        state.generation += 1;
+        state.snapshot = Some(Arc::new(snapshot));
+        state.trust = Trust::Verified(Instant::now());
+        state.accepted();
+        state.generation
+    }
+
+    /// What `store` keeps: the snapshot, and whether the school found it
+    /// invalid.
+    pub(super) fn persisted(&self) -> Option<(Arc<Snapshot>, bool)> {
+        let state = guard(&self.state);
+        Some((state.snapshot.clone()?, state.trust == Trust::Invalid))
     }
 
     /// The state shells render, from the facts: a running sign-in first,
-    /// then missing credentials, the school's `refusal` of the saved ones,
-    /// a pause still running, and otherwise normal.
+    /// then missing credentials, a hold nobody goes through, the school's
+    /// `refusal` of the saved credentials, an ordinary hold, and otherwise
+    /// normal.
     pub(super) fn view(
         &self,
         refusal: Option<SchoolSignInProblem>,
@@ -376,7 +476,8 @@ impl Identity {
         if !state.configured {
             return (SchoolSessionState::NotConfigured, None, None);
         }
-        if let Some(problem) = refusal {
+        let firm = state.held_firm().is_some();
+        if let Some(problem) = refusal.filter(|_| !firm) {
             let shown = if problem.kind.needs_web() {
                 SchoolSessionState::NeedsWeb
             } else {
@@ -384,29 +485,31 @@ impl Identity {
             };
             return (shown, Some(problem), None);
         }
-        if let Some(pause) = state.paused() {
-            let left = pause.until.saturating_duration_since(Instant::now());
-            let retry_at =
-                crate::clock::now() + chrono::Duration::from_std(left).unwrap_or_default();
+        if let Some(hold) = state.held() {
             return (
                 SchoolSessionState::Unavailable,
-                Some(pause.problem.clone()),
-                Some(retry_at),
+                Some(hold.problem.clone()),
+                Some(hold.until),
             );
         }
         (SchoolSessionState::Normal, None, None)
     }
 
-    /// A snapshot read back from the vault, unverified. `None` when a
-    /// sign-in already made a newer one.
-    pub(super) fn restore(&self, snapshot: Snapshot) -> Option<u64> {
+    /// A snapshot read back from the vault, unverified, or still invalid
+    /// when the school had found it so. `None` when a sign-in already made a
+    /// newer one.
+    pub(super) fn restore(&self, snapshot: Snapshot, invalid: bool) -> Option<u64> {
         let mut state = guard(&self.state);
         if state.snapshot.is_some() {
             return None;
         }
         state.generation += 1;
         state.snapshot = Some(Arc::new(snapshot));
-        state.trust = Trust::Unverified;
+        state.trust = if invalid {
+            Trust::Invalid
+        } else {
+            Trust::Unverified
+        };
         Some(state.generation)
     }
 
@@ -425,27 +528,28 @@ impl Identity {
         state.configured = true;
     }
 
-    /// Drops a pause that ran out. `true` when it did.
-    /// When the pause ends, run out or not: the `PlanEngine` lifts it then.
-    pub(super) fn pause_end(&self) -> Option<Instant> {
-        guard(&self.state).pause.as_ref().map(|pause| pause.until)
+    /// When the hold ends, run out or not: the `PlanEngine` lifts it then.
+    pub(super) fn hold_end(&self) -> Option<DateTime<Utc>> {
+        guard(&self.state).hold.as_ref().map(|hold| hold.until)
     }
 
-    pub(super) fn expire_pause(&self, now: Instant) -> bool {
+    pub(super) fn lift_hold(&self) -> bool {
         let mut state = guard(&self.state);
-        if state.pause.as_ref().is_some_and(|pause| now >= pause.until) {
-            state.pause = None;
-            return true;
+        let over = state.hold.is_some() && state.held().is_none();
+        if over {
+            state.hold = None;
         }
-        false
+        over
     }
 
-    /// Drops the account's identity (the barrier).
+    /// Drops the account's identity and what held its sign-ins back (the
+    /// barrier).
     pub(super) fn forget(&self) {
         let mut state = guard(&self.state);
         state.snapshot = None;
         state.trust = Trust::Unverified;
-        state.pause = None;
+        state.hold = None;
+        state.failures = Failures::default();
         state.flight = None;
         state.check = None;
         state.generation += 1;
@@ -468,24 +572,34 @@ impl Identity {
     }
 
     /// The fresh snapshot of `generation` was sent straight back to the
-    /// sign-in page: no further sign-in on Core's own until the pause ends.
+    /// sign-in page: no further sign-in on Core's own until the hold ends.
     pub(super) fn anomaly(&self, generation: u64) {
         let mut state = guard(&self.state);
-        if state.generation != generation || state.paused().is_some() {
+        if state.generation != generation || state.held().is_some() {
             return;
         }
-        state.pause = Some(Pause {
-            until: Instant::now() + RETRY_NOT_BEFORE,
-            problem: problem(
+        state.hold_for(
+            RETRY_NOT_BEFORE,
+            problem(
                 Kind::Anomaly,
                 "the school sent a fresh sign-in back to the sign-in page",
             ),
-        });
+        );
+    }
+
+    /// A sign-in submitted credentials and the school did not accept them: it
+    /// counts toward a firm hold, whether or not another replaced it.
+    fn count_failure(&self) {
+        let mut state = guard(&self.state);
+        if let Some(hold) = state.failures.record(crate::clock::now()) {
+            log::warn!(target: "app_core::school_session", "sign-ins stopped after repeated failures");
+            state.set_hold(hold);
+        }
     }
 
     /// Applies sign-in `id`'s end to the identity, while it is still the
     /// account's sign-in; `None` once another replaced it. Only a sign-in
-    /// on Core's own (not a Connect) pauses after no verdict.
+    /// on Core's own (not a Connect) holds the next one after no verdict.
     fn apply(&self, id: u64, connect: bool, end: End) -> Option<Result<u64, Ended>> {
         let mut state = guard(&self.state);
         if !state.current(id) {
@@ -496,29 +610,25 @@ impl Identity {
                 state.generation += 1;
                 state.snapshot = Some(Arc::new(snapshot));
                 state.trust = Trust::Verified(Instant::now());
-                state.pause = None;
+                state.hold = None;
+                state.failures = Failures::default();
                 Ok(state.generation)
             }
             End::Refused { problem, .. } => Err(Ended::Refused(problem)),
             End::Unavailable(problem) => {
                 if !connect {
-                    state.pause = Some(Pause {
-                        until: Instant::now() + RETRY_NOT_BEFORE,
-                        problem: problem.clone(),
-                    });
+                    state.hold_for(RETRY_NOT_BEFORE, problem.clone());
                 }
                 Err(Ended::Unavailable(problem))
             }
             End::Maintenance { left } => {
                 let problem = problem(Kind::Network, "the school's site is under maintenance");
                 if !connect {
-                    state.pause = Some(Pause {
-                        until: Instant::now() + left,
-                        problem: problem.clone(),
-                    });
+                    state.hold_for(left, problem.clone());
                 }
                 Err(Ended::Unavailable(problem))
             }
+            End::RateLimited(until) => Err(Ended::Unavailable(Hold::rate_limited(until).problem)),
             End::NotConfigured => Err(Ended::NotConfigured),
             End::Offline => Err(Ended::Offline),
             End::Stopped => Err(Ended::Stopped),
@@ -564,6 +674,8 @@ enum End {
     Offline,
     /// Stopped before the school's verdict, the password not yet sent.
     Stopped,
+    /// The school answered 429: no sign-in until then (`hold`).
+    RateLimited(DateTime<Utc>),
 }
 
 /// The vault would not give the saved credentials: no verdict, and nothing
@@ -579,7 +691,7 @@ impl Inner {
     /// Makes sure `profile` has an identity newer than `seen`: one that
     /// appeared meanwhile is used as it is; otherwise this joins the running
     /// sign-in or starts one, unless the facts hold it back (no credentials,
-    /// a refusal of them, a pause). The person's Connect never joins: it
+    /// a refusal of them, a hold). The person's Connect never joins: it
     /// replaces the running sign-in with its own at once.
     pub(super) async fn sign_in(
         self: &Arc<Self>,
@@ -619,6 +731,11 @@ impl Inner {
                 match running {
                     Some(done) => done,
                     None => {
+                        // No credentials go out through a firm hold, whoever
+                        // asks (d/wkdrtx).
+                        if let Some(hold) = state.held_firm() {
+                            return Err(Ended::Unavailable(hold.problem.clone()));
+                        }
                         match &state.flight {
                             Some(replaced) => replaced.cancel.cancel(),
                             None if joins => self.admission(profile, &state, &how)?,
@@ -685,13 +802,16 @@ impl Inner {
         if !state.configured {
             return Err(Ended::NotConfigured);
         }
+        if let Some(hold) = state.held_firm() {
+            return Err(Ended::Unavailable(hold.problem.clone()));
+        }
         if !how.lifts_refusal() {
             if let Some(problem) = self.auth.refusal(profile) {
                 return Err(Ended::Refused(problem));
             }
         }
-        match state.paused() {
-            Some(pause) if !how.lifts_pause() => Err(Ended::Unavailable(pause.problem.clone())),
+        match state.held() {
+            Some(hold) if !how.lifts_hold() => Err(Ended::Unavailable(hold.problem.clone())),
             _ => Ok(()),
         }
     }
@@ -704,16 +824,11 @@ impl Inner {
         let identity = state.silent_sso();
         let admission = match self.admission(profile, &state, &How::Background) {
             Ok(()) => SignInAdmission::Allowed,
-            Err(Ended::Unavailable(_)) => {
-                let left = state
-                    .paused()
-                    .map(|pause| pause.until.saturating_duration_since(Instant::now()))
-                    .unwrap_or_default();
-                SignInAdmission::Paused {
-                    until: crate::clock::now()
-                        + chrono::Duration::from_std(left).unwrap_or_default(),
-                }
-            }
+            Err(Ended::Unavailable(_)) => SignInAdmission::Paused {
+                until: state
+                    .held()
+                    .map_or_else(crate::clock::now, |hold| hold.until),
+            },
             Err(_) => SignInAdmission::Person,
         };
         (identity, admission)
@@ -739,6 +854,33 @@ impl Inner {
                 end = tokio::time::timeout(SIGN_IN_DEADLINE, flow) => Some(end.ok()),
             }
         };
+        // Credentials the school was sent and did not accept count toward a
+        // firm hold (d/wkdrtx), and so do those of a sign-in the person's next
+        // Retry or Connect replaced: pressing again must not send them any
+        // number of times. A sign-in Core or the system stopped, the site's
+        // maintenance and a 429, which holds by itself, do not.
+        let failed = submitted.load(Ordering::SeqCst)
+            && match &end {
+                None => !guard(&self.account(profile).identity.state).current(id),
+                Some(None | Some(End::Unavailable(_))) => true,
+                // A page the school stops at after accepting the
+                // credentials (the LMS's site policies) is not theirs.
+                Some(Some(End::Refused { problem, .. })) => !problem.kind.accepted_credentials(),
+                Some(Some(_)) => false,
+            };
+        if failed {
+            self.account(profile).identity.count_failure();
+        }
+        // The school asked to slow down: nothing lifts it early, a Connect
+        // included.
+        let limited = match end {
+            Some(Some(End::RateLimited(until))) => {
+                let hold = Hold::rate_limited(until);
+                guard(&self.account(profile).identity.state).set_hold(hold);
+                true
+            }
+            _ => false,
+        };
         let end = match end {
             Some(Some(end)) => end,
             // Stopped (cancelled or out of time) before the verdict. A
@@ -760,6 +902,9 @@ impl Inner {
         let result = self
             .finish_sign_in(profile, id, permit.generation(), &how, used, end)
             .await;
+        if failed || limited {
+            self.persist(profile, permit.generation()).await;
+        }
         self.account(profile).identity.land(id);
         drop(permit);
         self.changed();
@@ -821,7 +966,8 @@ impl Inner {
         log::info!(target: "app_core::school_session", "signing in profile={profile:?}");
         let end = match profile {
             SchoolAuthProfile::Science => {
-                login::science(self.transport.as_ref(), &credentials, submitted).await
+                let used = &self.account(profile).otp_used;
+                login::science(self.transport.as_ref(), &credentials, submitted, used).await
             }
             SchoolAuthProfile::TokyoTech => {
                 login::tokyo(self.transport.as_ref(), &credentials, submitted).await
@@ -831,7 +977,7 @@ impl Inner {
             login::LoginEnd::SignedIn(snapshot) => End::SignedIn(snapshot),
             // Only a verdict on a secret the school was sent is about these
             // credentials. A page that stopped a sign-in on Core's own before
-            // it sent any is no verdict: it pauses, or sync would sign in
+            // it sent any is no verdict: it holds, or sync would sign in
             // again at once, forever, since nothing it holds on would change.
             login::LoginEnd::Rejected(kind, message) | login::LoginEnd::NeedsWeb(kind, message)
                 if matches!(how, How::Background) && !submitted.load(Ordering::SeqCst) =>
@@ -845,19 +991,21 @@ impl Inner {
                 }
             }
             login::LoginEnd::Unavailable(kind, message) => End::Unavailable(problem(kind, message)),
+            login::LoginEnd::RateLimited(until) => End::RateLimited(until),
             // The site's maintenance is its session's fact, not the
             // credentials': no verdict, and the host's pause bounds the next
             // sign-in.
             login::LoginEnd::Maintenance(notice) => {
-                let site = match profile {
-                    SchoolAuthProfile::Science => Site::Lms,
-                    SchoolAuthProfile::TokyoTech => Site::Kyomu,
-                };
-                let left = match self.under_maintenance(site, notice) {
-                    crate::net::NetError::HostPaused { until_unix, .. } => {
-                        u64::try_from(until_unix - crate::clock::now().timestamp()).unwrap_or(0)
-                    }
-                    _ => 0,
+                // A Tokyo Tech sign-in meets only GetAccess (d/jbch5b): its
+                // maintenance pauses the sign-in, never 教務Web.
+                let left = match profile {
+                    SchoolAuthProfile::Science => match self.under_maintenance(Site::Lms, notice) {
+                        crate::net::NetError::HostPaused { until_unix, .. } => {
+                            u64::try_from(until_unix - crate::clock::now().timestamp()).unwrap_or(0)
+                        }
+                        _ => 0,
+                    },
+                    SchoolAuthProfile::TokyoTech => 0,
                 };
                 End::Maintenance {
                     left: std::time::Duration::from_secs(left).max(RETRY_NOT_BEFORE),
@@ -1068,8 +1216,7 @@ impl Inner {
                         state.generation += 1;
                         state.snapshot = Some(Arc::new(fresh));
                         state.trust = Trust::Verified(Instant::now());
-                        // The school answered: a pause after a failure is over.
-                        state.pause = None;
+                        state.accepted();
                         Checked::Verified(state.generation)
                     }
                     Some(Walked::SignIn) => {
@@ -1081,13 +1228,11 @@ impl Inner {
             }
         };
         log::info!(target: "app_core::school_session", "identity checked profile={profile:?} {checked:?}");
-        if matches!(checked, Checked::Verified(verified) if verified > generation) {
-            self.persist(profile, account).await;
-        }
-        drop(permit);
         if checked != Checked::Unconfirmed {
+            self.persist(profile, account).await;
             self.changed();
         }
+        drop(permit);
         self.publish();
         checked
     }

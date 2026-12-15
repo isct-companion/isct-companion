@@ -962,6 +962,12 @@ impl SchoolAuthService {
         self.accepted(&mut accounts, profile)
     }
 
+    /// The person got past the page the school stopped at after accepting
+    /// the credentials: that refusal goes.
+    pub(crate) fn lift_refusal(&self, profile: SchoolAuthProfile) -> Result<(), SchoolAuthError> {
+        self.accepted(&mut *self.lock()?, profile)
+    }
+
     /// The refusal of the profile's credentials, as the vault was last read.
     /// Never touches the vault.
     pub(crate) fn refusal(&self, profile: SchoolAuthProfile) -> Option<SchoolSignInProblem> {

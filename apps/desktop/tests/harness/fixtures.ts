@@ -71,9 +71,10 @@ export function schoolProfiles(
       }[state],
       reasonKey: null,
       recovery: [],
+      time: null,
+      retryWaits: false,
     },
     problem: null,
-    retryAt: null,
     maintenance: null,
   });
   return { science: session(science), tokyoTech: session(tokyoTech) };
