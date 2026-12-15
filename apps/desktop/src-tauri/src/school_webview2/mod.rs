@@ -539,7 +539,11 @@ impl Ctx {
             if let Ok(source) = Url::parse(&source) {
                 self.host.loaded(self.id, source);
             }
-        } else if !cancelled
+        // Only a navigation the host saw start can fail a page: the view's
+        // own blank start ran before the host was installed, and a load cut
+        // short then would end the web operation waiting for Core's page.
+        } else if url.is_some()
+            && !cancelled
             && !downloading
             && status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
         {

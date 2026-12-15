@@ -485,11 +485,16 @@ pub fn run() {
             )));
             #[cfg(not(feature = "demo"))]
             exam_share::open(app.handle(), vault);
-            core_ports::core(app.handle()).attach_web_cookies(std::sync::Arc::new(
-                school_cookies::DesktopWebCookies::new(app.handle().clone()),
-            ));
             let school_controller = tauri::async_runtime::block_on(async {
                 let native = school_browser_native::NativeBrowser::new(app.handle().clone())?;
+                // Windows reaches the cookie store through the school views.
+                core_ports::core(app.handle()).attach_web_cookies(std::sync::Arc::new(
+                    school_cookies::DesktopWebCookies::new(
+                        app.handle().clone(),
+                        #[cfg(windows)]
+                        native.clone(),
+                    ),
+                ));
                 let engine =
                     core_ports::core(app.handle()).attach_school_browser(native.clone())?;
                 Ok::<_, app_core::school_browser::SchoolBrowserError>(SchoolWebController::new(

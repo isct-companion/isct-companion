@@ -139,6 +139,11 @@ enum Operation {
     Dispatch(BrowserCommand),
     Dispose(BrowserId),
     Look(Vec<String>),
+    /// A main view, the way into the school views' cookie store
+    /// (`school_cookies`), answered in queue order: after every view Core
+    /// asked for before it exists.
+    #[cfg(windows)]
+    Store(tokio::sync::oneshot::Sender<Option<NativeWebview>>),
 }
 /// This queue serializes native dispatch only. It has no login/pull/session policy.
 pub(crate) struct NativeBrowser {
@@ -298,6 +303,16 @@ impl NativeBrowser {
                 }
                 return;
             }
+            #[cfg(windows)]
+            Operation::Store(answer) => {
+                let view = self
+                    .presentation
+                    .lock()
+                    .ok()
+                    .and_then(|p| p.views.values().next().map(|view| view.native.clone()));
+                let _ = answer.send(view);
+                return;
+            }
             Operation::Dispose(id) if self.is_popup(id) => {
                 self.close_popup(id);
                 if let Some(listener) = self.listener() {
@@ -413,6 +428,18 @@ impl NativeBrowser {
         if let Some(listener) = self.listener() {
             listener.closed(id);
         }
+    }
+    /// A main view for reaching the school views' cookie store, `None` when
+    /// none is open. It answers behind the operations queued before it, so a
+    /// view Core asked for just before (`SchoolBrowser::ensure`) is open by
+    /// then: Core writes a cold view's cookies right after asking for it.
+    #[cfg(windows)]
+    pub(crate) fn store_view(
+        &self,
+    ) -> Result<tokio::sync::oneshot::Receiver<Option<NativeWebview>>, BrowserError> {
+        let (answer, view) = tokio::sync::oneshot::channel();
+        self.send(Operation::Store(answer))?;
+        Ok(view)
     }
     fn is_popup(&self, id: BrowserId) -> bool {
         self.presentation
@@ -619,9 +646,14 @@ impl NativeBrowser {
             );
             (state.shown_site() == Some(id.site), state.bounds)
         };
+        // A view Core starts blank is blank already, and Core's own first
+        // navigation follows: a second blank load would only be cut short by
+        // it.
         #[cfg(windows)]
-        view.navigate(url)
-            .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
+        if url.as_str() != "about:blank" {
+            view.navigate(url)
+                .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
+        }
         log::info!(
             "[school-web] {:?} view {} mounted window={} shown={visible}",
             id.site,

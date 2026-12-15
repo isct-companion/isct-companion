@@ -20,10 +20,16 @@
 //!   a read is `getAllCookies`, with every attribute WebKit keeps; a clear
 //!   removes the website data records (cookies, storage, caches) of every
 //!   school domain.
-//! - Windows: WebView2's `CookieManager`, with the leading dot of a Domain
-//!   attribute put back. `AddOrUpdateCookie` has no completion; it applies
-//!   in call order on the view's thread, before the navigation Core sends
-//!   after it. The school views have a WebView2 data directory of their own
+//! - Windows: WebView2's `CookieManager`, reached through a school view,
+//!   which the school views' queue hands over behind the views Core asked
+//!   for before (`NativeBrowser::store_view`): Core writes a cold view's
+//!   cookies right after asking for the view, before WebView2 has built it.
+//!   A write is `AddOrUpdateCookie` with the leading dot of a Domain
+//!   attribute put back. It has no completion and the network process
+//!   applies it later, so the next navigation could go without the cookie
+//!   and land on the sign-in page; a `GetCookies` behind the writes, on the
+//!   same cookie manager, answers once they are in the store. The school
+//!   views have a WebView2 data directory of their own
 //!   (`school_web::school_profile`), so a clear removes all of that
 //!   profile's browsing data (`ClearBrowsingDataAll`), awaited through its
 //!   completion handler. A read is `GetCookies` for every URL, through its
@@ -33,37 +39,46 @@ use app_core::{
     net::BoxFuture,
     school_session::{WebCookie, WebCookieRead, WebCookieSeed},
 };
+#[cfg(windows)]
+use std::sync::Arc;
 use tauri::AppHandle;
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 use tauri::{
     webview::WebviewBuilder, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl,
 };
 
-/// The resident school views, which share the school store
-/// (`school_web::school_profile`).
-#[cfg(not(target_os = "macos"))]
-const SCHOOL_VIEW_PREFIX: &str = "school-web-";
 /// A view in the school store, made only when a clear finds no school view
 /// in this process: cookies are reached through a view.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 const CLEAR_LABEL: &str = "school-cookie-clear";
 
 pub(crate) struct DesktopWebCookies {
     app: AppHandle,
+    /// The school views, which share the school store
+    /// (`school_web::school_profile`).
+    #[cfg(windows)]
+    views: Arc<crate::school_browser_native::NativeBrowser>,
 }
 
 impl DesktopWebCookies {
-    pub(crate) fn new(app: AppHandle) -> Self {
-        Self { app }
+    pub(crate) fn new(
+        app: AppHandle,
+        #[cfg(windows)] views: Arc<crate::school_browser_native::NativeBrowser>,
+    ) -> Self {
+        Self {
+            app,
+            #[cfg(windows)]
+            views,
+        }
     }
 
-    #[cfg(not(target_os = "macos"))]
-    fn school_view(&self) -> Option<Webview> {
-        self.app
-            .webviews()
-            .into_iter()
-            .find(|(label, _)| label.starts_with(SCHOOL_VIEW_PREFIX))
-            .map(|(_, view)| view)
+    /// A school view, once every view Core asked for before this call is
+    /// open; `None` when none is.
+    #[cfg(windows)]
+    async fn school_view(&self) -> Result<Option<Webview>, String> {
+        let view = self.views.store_view().map_err(|error| error.to_string())?;
+        view.await
+            .map_err(|_| "the school views went away".to_string())
     }
 }
 
@@ -106,14 +121,15 @@ impl WebCookieSeed for DesktopWebCookies {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 impl WebCookieSeed for DesktopWebCookies {
     fn write(&self, cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
-            // Core creates the site's view before it writes, so a school
+            // Core asks for the site's view before it writes, so a school
             // view exists whenever a write is due.
             let view = self
                 .school_view()
+                .await?
                 .ok_or_else(|| "no school view holds the store".to_string())?;
             let (sender, receiver) = tokio::sync::oneshot::channel();
             view.with_webview(move |platform| native::write(platform, &cookies, sender))
@@ -130,6 +146,7 @@ impl WebCookieSeed for DesktopWebCookies {
             // read: an empty answer would say every stored cookie is gone.
             let view = self
                 .school_view()
+                .await?
                 .ok_or_else(|| "no school view holds the store".to_string())?;
             let (sender, receiver) = tokio::sync::oneshot::channel();
             view.with_webview(move |platform| native::read(platform, sender))
@@ -144,7 +161,7 @@ impl WebCookieSeed for DesktopWebCookies {
         Box::pin(async move {
             // The store is reached through a view: a temporary one when no
             // school view exists.
-            let (view, temporary) = match self.school_view() {
+            let (view, temporary) = match self.school_view().await? {
                 Some(view) => (view, false),
                 None => (store_view(&self.app)?, true),
             };
@@ -164,7 +181,7 @@ impl WebCookieSeed for DesktopWebCookies {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 fn store_view(app: &AppHandle) -> Result<Webview, String> {
     let main = app.get_window("main").ok_or("Main window is unavailable")?;
     let blank = Url::parse("about:blank").map_err(|error| error.to_string())?;
@@ -359,9 +376,10 @@ mod native {
     use webview2_com::{
         take_pwstr, ClearBrowsingDataCompletedHandler, GetCookiesCompletedHandler,
         Microsoft::Web::WebView2::Win32::{
-            ICoreWebView2Cookie, ICoreWebView2CookieList, ICoreWebView2Profile2, ICoreWebView2_13,
-            ICoreWebView2_2, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX,
-            COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT,
+            ICoreWebView2Cookie, ICoreWebView2CookieList, ICoreWebView2CookieManager,
+            ICoreWebView2Profile2, ICoreWebView2_13, ICoreWebView2_2,
+            COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE,
+            COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT,
         },
     };
     use windows::core::{Interface, HSTRING};
@@ -484,21 +502,44 @@ mod native {
     }
 
     /// Writes every cookie into WebView2's cookie manager on the view's
-    /// thread. `AddOrUpdateCookie` applies in call order on this thread,
-    /// before the navigation Core sends next, so returning is the
-    /// completion.
+    /// thread and answers once they are in the store. `AddOrUpdateCookie`
+    /// has no completion and the network process applies it later, so a
+    /// navigation sent at once could go without the cookie. The manager
+    /// takes its calls in order, so a `GetCookies` sent after the writes
+    /// answers once they are in.
     pub(super) fn write(
         platform: tauri::webview::PlatformWebview,
         cookies: &[WebCookie],
         done: Sender<Result<(), String>>,
     ) {
-        let _ = done.send(add(&platform, cookies));
+        let manager = match add(&platform, cookies) {
+            Ok(manager) => manager,
+            Err(error) => {
+                let _ = done.send(Err(error));
+                return;
+            }
+        };
+        let done: Done = Rc::new(RefCell::new(Some(done)));
+        let handler = {
+            let done = done.clone();
+            GetCookiesCompletedHandler::create(Box::new(
+                move |result: windows::core::Result<()>, _: Option<ICoreWebView2CookieList>| {
+                    answer(&done, result.map_err(|error| error.message().to_string()));
+                    Ok(())
+                },
+            ))
+        };
+        // SAFETY: on the view's thread, on the manager the writes went to.
+        // An empty URI asks for every cookie.
+        if let Err(error) = unsafe { manager.GetCookies(&HSTRING::new(), &handler) } {
+            answer(&done, Err(error.message().to_string()));
+        }
     }
 
     fn add(
         platform: &tauri::webview::PlatformWebview,
         cookies: &[WebCookie],
-    ) -> Result<(), String> {
+    ) -> Result<ICoreWebView2CookieManager, String> {
         let error = |error: windows::core::Error| error.message().to_string();
         // SAFETY: WebView2 calls on the view's own (UI) thread, where
         // `with_webview` runs this.
@@ -556,8 +597,8 @@ mod native {
                 }
                 manager.AddOrUpdateCookie(&native).map_err(error)?;
             }
+            Ok(manager)
         }
-        Ok(())
     }
 
     /// RFC 6265 §5.1.4: the request path up to its last `/`, or `/`.
