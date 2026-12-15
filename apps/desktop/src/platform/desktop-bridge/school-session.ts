@@ -1,4 +1,5 @@
 import type {
+  SavedSecret,
   SchoolAuthProfile,
   SchoolConnectOutcome,
   SchoolCredentialStatus,
@@ -11,6 +12,7 @@ import type {
 import {
   quietly,
   requireString,
+  subscribe,
   type BridgeCommands,
   type ListenNative,
 } from "./helpers";
@@ -51,13 +53,19 @@ export interface SchoolSessionBridge {
     credentials: SchoolCredentials,
   ): Promise<SchoolConnectOutcome>;
   deleteSchoolCredentials(profile: SchoolAuthProfile): Promise<boolean>;
-  /** Copies the saved Matrix to the system clipboard without exposing it to the WebView. */
-  copySchoolMatrix(): Promise<boolean>;
-  copySchoolOtp(setup?: string): Promise<boolean>;
-  /** SVG QR code of the OTP setup, for another authenticator to scan. */
-  schoolOtpQr(): Promise<string>;
+  /** A saved secret in plain text, once the system confirmed the device's
+   * owner; rejects with `cancelled` when the person closed its prompt. */
+  readSavedSecret(secret: SavedSecret): Promise<string>;
+  /** Copies a saved secret after the same check, without it reaching the page. */
+  copySavedSecret(secret: SavedSecret): Promise<void>;
+  /** Copies what the page already shows. It leaves the clipboard at
+   * `expiresAt` (Unix seconds), or after Core's time for a secret. */
+  copyShownSecret(secret: string, expiresAt?: number): Promise<void>;
+  /** The window was closed or minimized: hide what is shown. */
+  onSavedSecretsHidden(callback: () => void): () => void;
+  /** Copies the OTP setup being typed, once Core accepts it as one. */
+  copyOtpDraft(otpSetup: string): Promise<void>;
   schoolOtpCode(): Promise<SchoolOtpCode | null>;
-  copySchoolOtpCode(otp: string): Promise<void>;
   schoolSessionSnapshot(): Promise<SchoolSessionSnapshot>;
   /** One foreground sign-in with the saved credentials, read again from the
    * synced store; the credentials themselves do not change. */
@@ -77,13 +85,21 @@ export function schoolSessionCommands(
       result("connect_school", { profile, credentials }),
     deleteSchoolCredentials: (profile) =>
       booleanCommand("delete_school_credentials", { profile }),
-    copySchoolMatrix: () => booleanCommand("copy_school_matrix"),
-    copySchoolOtp: (setup) => booleanCommand("copy_school_otp", { setup }),
+    readSavedSecret: async (secret) => {
+      const shown = await result<{ secret: unknown }>("read_saved_secret", {
+        secret,
+      });
+      return requireString("read_saved_secret", shown.secret);
+    },
+    copySavedSecret: (secret) =>
+      invokeCommand<void>("copy_saved_secret", { secret }),
+    copyShownSecret: (secret, expiresAt) =>
+      invokeCommand<void>("copy_shown_secret", { secret, expiresAt }),
+    onSavedSecretsHidden: (callback) =>
+      subscribe<null>(listen, "saved-secrets-hidden", () => null, callback),
+    copyOtpDraft: (otpSetup) =>
+      invokeCommand<void>("copy_otp_draft", { otpSetup }),
     schoolOtpCode: () => invokeCommand<SchoolOtpCode | null>("school_otp_code"),
-    copySchoolOtpCode: (otp) =>
-      invokeCommand<void>("copy_school_otp_code", { otp }),
-    schoolOtpQr: async () =>
-      requireString("school_otp_qr", await invokeCommand("school_otp_qr")),
     schoolSessionSnapshot: async () => {
       const snapshot = await invokeCommand("school_session_snapshot");
       if (!isSchoolSessionSnapshot(snapshot))

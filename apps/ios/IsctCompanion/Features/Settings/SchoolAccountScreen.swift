@@ -23,6 +23,14 @@ struct AccountScreen: View {
     @State private var error: String?
     /// What the last Connect did, shown until the next one.
     @State private var outcome: SchoolConnectOutcome?
+    @State private var savedPassword: SavedSecretAccess
+    @State private var savedMatrix = SavedSecretAccess(.matrix)
+
+    init(profile: SchoolAuthProfile, name: String) {
+        self.profile = profile
+        self.name = name
+        _savedPassword = State(initialValue: SavedSecretAccess(profile == .science ? .sciencePassword : .tokyoTechPassword))
+    }
 
     private var summary: CredentialSummary? {
         profile == .science ? model.credentials?.science : model.credentials?.tokyoTech
@@ -47,7 +55,9 @@ struct AccountScreen: View {
                         .keyboardType(.asciiCapable)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField(summary?.saved == true ? t("settings.main.passwordEnterOnlyToChange") : t("settings.main.password"), text: $password)
+                    SecretField(
+                        summary?.saved == true ? t("settings.main.passwordEnterOnlyToChange") : t("settings.main.password"),
+                        text: $password, saved: summary?.saved == true ? savedPassword : nil)
                         .textContentType(.password)
                 } footer: {
                     Text(t("settings.main.thePasswordIsSavedIn"))
@@ -69,7 +79,7 @@ struct AccountScreen: View {
                         }
                     )
                 } else {
-                    MatrixImportSection(saved: summary?.hasMatrix == true, matrix: $matrix)
+                    MatrixImportSection(saved: summary?.hasMatrix == true ? savedMatrix : nil, matrix: $matrix)
                 }
                 if let error {
                     Section { Text(error).foregroundStyle(Theme.danger) }
@@ -111,6 +121,7 @@ struct AccountScreen: View {
         // The update prompt and other automatic messages never cover the form
         // while the person signs in.
         .appNoticeFlow()
+        .hidesSecrets(savedPassword, savedMatrix)
         .onAppear { if username.isEmpty { username = summary?.username ?? "" } }
         .onChange(of: summary?.username) { _, owner in
             if username.isEmpty { username = owner ?? "" }

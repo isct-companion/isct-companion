@@ -408,6 +408,17 @@ textarea.uiInput {
   justify-content: center;
   width: 32px;
 }
+.uiInputSection:has(.uiInputAction) {
+  width: auto;
+}
+.uiInputAction {
+  width: 30px;
+  min-width: 0;
+  padding: 0;
+}
+.uiInputWrapper:has(.uiInputAction + .uiInputAction) > .uiInput {
+  padding-right: 64px;
+}
 .uiCheckField {
   display: flex;
   align-items: flex-start;

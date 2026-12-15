@@ -55,6 +55,8 @@ codes! {
     WriteDenied => "write-denied",
     TooLarge => "too-large",
     VaultUnavailable => "vault-unavailable",
+    DeviceLockMissing => "device-lock-missing",
+    DeviceCheckFailed => "device-check-failed",
     SignOutIncomplete => "sign-out-incomplete",
     WebSignOutIncomplete => "web-sign-out-incomplete",
     SignInRequired => "sign-in-required",
@@ -227,6 +229,7 @@ use crate::{
     reset::ResetError,
     runtime::RuntimeError,
     runtime_tasks::RuntimeTaskError,
+    saved_secrets::{OwnerCheckError, SavedSecretError},
     schedule::{NotificationSinkError, ReminderError, ScheduleError},
     scheduler::{ExportError, SchedulerError},
     school_auth::{OtpImportError, SchoolAuthError},
@@ -465,6 +468,18 @@ coded!(SchoolAuthError, |e| match e {
     SchoolAuthError::Compatibility(_) => C::Compatibility,
     SchoolAuthError::Storage(_) => C::Storage,
     SchoolAuthError::SignOutIncomplete(_) => C::SignOutIncomplete,
+});
+coded!(OwnerCheckError, |e| match e {
+    OwnerCheckError::Cancelled => C::Cancelled,
+    OwnerCheckError::NoDeviceLock => C::DeviceLockMissing,
+    OwnerCheckError::Failed(_) => C::DeviceCheckFailed,
+});
+coded!(SavedSecretError, |e| match e {
+    SavedSecretError::Check(e) => e.code(),
+    SavedSecretError::School(e) => e.code(),
+    SavedSecretError::Vault(e) => e.code(),
+    SavedSecretError::Task(e) => e.code(),
+    SavedSecretError::Missing => C::InvalidInput,
 });
 coded!(OtpImportError, |e| match e {
     OtpImportError::Invalid => C::OtpImportInvalid,

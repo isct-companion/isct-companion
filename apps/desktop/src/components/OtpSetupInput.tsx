@@ -1,5 +1,4 @@
-import { errorText } from "../lib/error-text";
-import { Check } from "lucide-react";
+import { Check, KeyRound, Pencil, QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -8,13 +7,12 @@ import {
   Group,
   Input,
   Modal,
+  PasswordInput,
   SegmentedControl,
   Stack,
   Text,
-  TextInput,
 } from "./ui";
 import { t } from "../i18n";
-import { useTimeout } from "usehooks-ts";
 import { desktopBridge } from "../platform/native";
 import {
   importOtp,
@@ -25,7 +23,8 @@ import {
 import { NativeError } from "../platform/native-error";
 import { confirmAction } from "./confirm";
 import { OtpGuideButton } from "./OtpGuide";
-import { SchoolOtpCodeButton } from "./SchoolOtpCode";
+import { SchoolOtpCode } from "./SchoolOtpCode";
+import { useSavedSecret, useSecretCopy } from "./saved-secret";
 import { QrCamera } from "./QrCamera";
 import "./otp-setup-input.css";
 
@@ -95,32 +94,9 @@ export function OtpSetupInput({
   onScanState: (scanning: boolean) => void;
   openSetup: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
-  useTimeout(() => setCopied(false), copied ? 2000 : null);
-  const copy = async () => {
-    setError("");
-    try {
-      if (
-        !desktopBridge ||
-        !(await desktopBridge.copySchoolOtp(value.trim() || undefined))
-      )
-        throw new Error(t("settings.otp.copyFailed"));
-      setCopied(true);
-    } catch (reason) {
-      setError(errorText(reason, { nativeMessage: false }) ?? String(reason));
-    }
-  };
+  const { copied, copy } = useSecretCopy();
   // The SVG holds the secret, so it lives only while the dialog is open.
-  const [qr, setQr] = useState("");
-  const showQr = async () => {
-    setError("");
-    try {
-      if (!desktopBridge) throw new Error(t("settings.otp.copyFailed"));
-      setQr(await desktopBridge.schoolOtpQr());
-    } catch (reason) {
-      setError(errorText(reason, { nativeMessage: false }) ?? String(reason));
-    }
-  };
+  const qr = useSavedSecret("otp-qr");
   const [camera, setCamera] = useState(false);
   const [reading, setReading] = useState(false);
   const [accounts, setAccounts] = useState<OtpImportAccount[]>([]);
@@ -217,7 +193,22 @@ export function OtpSetupInput({
       size="xs"
       aria-label={t("settings.otp.copyOTPSetup")}
       disabled={busy || (!value.trim() && !saved) || !desktopBridge}
-      onClick={() => void copy()}
+      leftSection={
+        copied ? (
+          <Check size={14} strokeWidth={1.75} aria-hidden />
+        ) : (
+          <KeyRound size={14} strokeWidth={1.75} aria-hidden />
+        )
+      }
+      onClick={() =>
+        // What is being typed is the person's own; the saved setup is read
+        // only after the system's check.
+        void copy(() =>
+          value.trim()
+            ? desktopBridge?.copyOtpDraft(value)
+            : desktopBridge?.copySavedSecret("otp-setup"),
+        )
+      }
     >
       {t(
         copied
@@ -227,17 +218,18 @@ export function OtpSetupInput({
     </Button>
   );
   const exportButtons = (
-    <Group gap="space-3" wrap="nowrap">
-      {copyButton}
+    <Group gap="space-2" wrap="nowrap">
       <Button
         variant="default"
         size="xs"
-        disabled={busy || otpOnly || !canShowCode || !desktopBridge}
+        leftSection={<QrCode size={14} strokeWidth={1.75} aria-hidden />}
+        disabled={busy || qr.busy || otpOnly || !canShowCode || !desktopBridge}
         title={otpOnly ? t("otpEnrollment.connectBeforeExport") : undefined}
-        onClick={() => void showQr()}
+        onClick={() => void qr.show()}
       >
         {t("settings.otp.showQRCode")}
       </Button>
+      {copyButton}
     </Group>
   );
   return (
@@ -247,29 +239,33 @@ export function OtpSetupInput({
       id="school-otp-setup"
     >
       {!choosing ? (
-        <div className="otpSaved" role="status">
+        <div className="otpSaved">
           <Check size={16} strokeWidth={1.75} aria-hidden />
-          <Text size="sm">
-            {read
-              ? readText
-              : t(
-                  otpOnly
-                    ? "otpEnrollment.savedOnDevice"
-                    : "settings.credentialImport.codesAreFilledInFor",
-                )}
-          </Text>
-          {saved && !read && canShowCode && (
-            <SchoolOtpCodeButton disabled={busy} />
+          {saved && !read && canShowCode ? (
+            <SchoolOtpCode disabled={busy} />
+          ) : (
+            <Text size="sm">
+              {read
+                ? readText
+                : t(
+                    otpOnly
+                      ? "otpEnrollment.savedOnDevice"
+                      : "settings.credentialImport.codesAreFilledInFor",
+                  )}
+            </Text>
           )}
-          {exportButtons}
-          <Button
-            variant="subtle"
-            size="xs"
-            disabled={busy}
-            onClick={() => setChanging(true)}
-          >
-            {t("settings.credentialImport.change")}
-          </Button>
+          <div className="otpSavedActions">
+            {exportButtons}
+            <Button
+              variant="subtle"
+              size="xs"
+              disabled={busy}
+              leftSection={<Pencil size={14} strokeWidth={1.75} aria-hidden />}
+              onClick={() => setChanging(true)}
+            >
+              {t("settings.credentialImport.change")}
+            </Button>
+          </div>
         </div>
       ) : (
         <div
@@ -365,9 +361,8 @@ export function OtpSetupInput({
                   {t("settings.credentialImport.pasteFromTitechApp")}
                 </Text>
                 <div className="otpSetupRow">
-                  <TextInput
+                  <PasswordInput
                     id="school-otp-setup"
-                    type="password"
                     size="xs"
                     aria-label={t(
                       "settings.credentialImport.setupLinkOrSecret",
@@ -375,7 +370,6 @@ export function OtpSetupInput({
                     value={value}
                     autoCapitalize="none"
                     autoComplete="off"
-                    spellCheck={false}
                     disabled={disabled || reading}
                     placeholder={t(
                       "settings.credentialImport.otpauthOrSecretKey",
@@ -459,18 +453,18 @@ export function OtpSetupInput({
           }}
         />
       )}
-      {qr && (
+      {qr.value && (
         <Modal
           opened
           centered
-          onClose={() => setQr("")}
+          onClose={qr.hide}
           title={t("settings.otp.addToAnotherAuthenticator")}
         >
           <Stack gap="space-5" align="center">
             <img
               className="otpQr"
               alt={t("settings.otp.otpSetupQRCode")}
-              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr)}`}
+              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.value)}`}
             />
             <Text size="sm">
               {t("settings.otp.scanThisWithAnyAuthenticator")}

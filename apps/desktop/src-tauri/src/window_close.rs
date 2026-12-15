@@ -2,7 +2,7 @@
 //! keeps the Dock icon, Windows a tray icon), or ask with the system's own
 //! prompt, which can remember the answer as the `closeWindow` device
 //! preference.
-use crate::{core_ports, native_text};
+use crate::{commands::saved_secrets, core_ports, native_text};
 use app_core::workspace::WorkspaceIntent;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
@@ -75,6 +75,10 @@ fn to_background(app: &AppHandle) {
     if let Some(window) = app.get_window("main") {
         let _ = window.hide();
     }
+    // Closing the window reads as being done, so the window that comes back
+    // shows no password and asks before it shows one again.
+    core_ports::core(app).lock_saved_secrets();
+    saved_secrets::hide(app);
     #[cfg(target_os = "windows")]
     platform::show_tray(app);
     say_once_where_it_went(app);

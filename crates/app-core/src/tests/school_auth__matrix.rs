@@ -14,7 +14,7 @@ fn matrix_text_follows_the_editors_visual_row_order() {
                 username: "user".into(),
                 password: "password".into(),
                 otp_secret: String::new(),
-                matrix,
+                matrix: matrix.clone(),
             },
         )
         .unwrap();
@@ -26,16 +26,11 @@ fn matrix_text_follows_the_editors_visual_row_order() {
     assert_eq!(rows[6], "IJKLMNOPQR");
 
     // The copy pastes back as the same cells, lower case and tabs included.
-    let stored = service
-        .load(SchoolAuthProfile::TokyoTech)
-        .unwrap()
-        .unwrap()
-        .matrix;
     for pasted in [text.clone(), text.to_lowercase().replace('\n', "\t")] {
         assert_eq!(
             parse_matrix_text(&pasted).unwrap(),
             MatrixPaste {
-                cells: stored.clone(),
+                cells: matrix.clone(),
                 order: MatrixOrder::Rows
             }
         );
@@ -51,19 +46,17 @@ fn titech_app_export_pastes_down_columns_and_bad_pastes_are_rejected() {
         serde_json::to_string(&export.chars().map(String::from).collect::<Vec<_>>()).unwrap();
     let pasted = parse_matrix_text(&format!("{json}\n")).unwrap();
     assert_eq!(pasted.order, MatrixOrder::Columns);
-    let cells: Vec<char> = pasted.cells.chars().collect();
-    // Column A is the first seven entries; row 1 takes every seventh.
-    assert_eq!(
-        (0..7)
-            .map(|row| cells[row * MATRIX_COLUMNS])
-            .collect::<String>(),
-        "LCIVTBA"
-    );
-    assert_eq!(cells[..10].iter().collect::<String>(), "LQTIWFLRZP");
-    for (cell, &found) in cells.iter().enumerate() {
-        let (row, column) = (cell / MATRIX_COLUMNS, cell % MATRIX_COLUMNS);
-        assert_eq!(found, export.as_bytes()[column * MATRIX_ROWS + row] as char);
-    }
+    // The same card as printed: column A reads LCIVTBA from top to bottom.
+    let card = [
+        "LQTIWFLRZP",
+        "CMIMCNUTCL",
+        "ICRLANNYXM",
+        "VMNFCMLZCR",
+        "TJPZIVIUAS",
+        "BXLXOOEXOV",
+        "ALZHGPRISI",
+    ];
+    assert_eq!(pasted.cells, card.concat());
 
     let entries = |count: usize, entry: &str| serde_json::to_string(&vec![entry; count]).unwrap();
     for bad in [

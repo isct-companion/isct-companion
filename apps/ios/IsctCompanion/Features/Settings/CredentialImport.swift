@@ -102,7 +102,8 @@ struct OtpImportField: View {
     /// still holds that setup. An empty name is a bare secret.
     @State private var read: (setup: String, name: String)?
     @State private var error: String?
-    @State private var copied = false
+    /// The link is the second factor itself, so it is copied like a password.
+    @State private var savedSetup = SavedSecretAccess(.otpLink)
     @FocusState private var editing: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -156,14 +157,15 @@ struct OtpImportField: View {
                 Button(t("settings.credentialImport.change")) { changing = true }
             }
             if canShowCode {
-                SchoolOtpCodeButton()
+                SchoolOtpCodeRow()
             }
             // A QR on this screen cannot be scanned by this phone, so the
             // `otpauth://` link goes straight to the installed authenticator.
             if verifiedAccount && canShowCode {
                 SourceTiles {
                     Button(t("settings.credentialImport.addToAuthenticator"), systemImage: "key.viewfinder") { Task { await addToAuthenticator() } }
-                    Button(t(copied ? "settings.credentialImport.copied" : "settings.credentialImport.copySetup"), systemImage: "doc.on.doc") { Task { await copySetup() } }
+                    Button(t(savedSetup.copied ? "settings.credentialImport.copied" : "settings.credentialImport.copySetup"), systemImage: "doc.on.doc") { savedSetup.copy(model) }
+                        .disabled(savedSetup.busy)
                 }
             }
             Text(t(verifiedAccount ? "settings.credentialImport.ifYouResetOTPAt" : "otpEnrollment.connectBeforeExport"))
@@ -332,26 +334,13 @@ struct OtpImportField: View {
     private func addToAuthenticator() async {
         error = nil
         do {
-            let link = try await model.otpSetupLink()
+            let link = try await model.readSavedSecret(.otpLink)
             guard let url = URL(string: link) else { return }
             openURL(url) { accepted in
                 if !accepted { error = t("settings.credentialImport.noAuthenticatorAppOnThis") }
             }
-        } catch {
-            self.error = AppModel.describe(error)
-        }
-    }
-
-    /// Kept off Universal Clipboard and cleared after two minutes: the link
-    /// is the second factor itself.
-    private func copySetup() async {
-        error = nil
-        do {
-            let link = try await model.otpSetupLink()
-            copySensitiveOtp(link, expiresAt: Date().addingTimeInterval(120))
-            copied = true
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
+        } catch SdkError.Cancelled {
+            // The person closed the system's prompt.
         } catch {
             self.error = AppModel.describe(error)
         }
@@ -431,9 +420,10 @@ private struct QRScanner: UIViewControllerRepresentable {
 /// saving. Pasting all 70 letters (copied from the desktop app) fills the grid
 /// too.
 struct MatrixImportSection: View {
-    let saved: Bool
+    let saved: SavedSecretAccess?
     @Binding var matrix: String
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var cells = Array(repeating: "", count: 70)
     @State private var confidence: [MatrixConfidence?] = Array(repeating: nil, count: 70)
     @State private var editing = false
@@ -449,8 +439,14 @@ struct MatrixImportSection: View {
     var body: some View {
         Section {
             if !editing {
-                Text(saved ? t("settings.credentialImport.saved") : t("settings.studyProfile.notSet"))
-                    .foregroundStyle(saved ? Theme.ok : Theme.muted)
+                HStack(spacing: Theme.space6) {
+                    Text(saved != nil ? t("settings.credentialImport.saved") : t("settings.studyProfile.notSet"))
+                        .foregroundStyle(saved != nil ? Theme.ok : Theme.muted)
+                    if let saved {
+                        Spacer(minLength: 0)
+                        SavedSecretButtons(saved: saved)
+                    }
+                }
             }
             SourceTiles {
                 if model.canScanMatrix {
@@ -509,9 +505,9 @@ struct MatrixImportSection: View {
                     Text(t("settings.credentialImport.readingDone70", ["done": model.ocrProgress])).font(.footnote)
                 }
             }
-            if editing {
-                MatrixGrid(cells: $cells, confidence: $confidence)
-                legend
+            if editing || savedCells != nil {
+                MatrixGrid(cells: grid, confidence: $confidence)
+                if editing { legend }
             }
             if let note { Text(note).font(.footnote).foregroundStyle(Theme.muted) }
             if let error { Text(error).font(.footnote).foregroundStyle(Theme.danger) }
@@ -521,6 +517,23 @@ struct MatrixImportSection: View {
             Text(model.canScanMatrix
                 ? t("settings.credentialImport.layTheCardFlatAnd")
                 : t("settings.credentialImport.readingIsNotAvailableOn"))
+        }
+    }
+
+    private var savedCells: [String]? {
+        guard !editing, scenePhase == .active, let text = saved?.value else { return nil }
+        return text.filter { !$0.isWhitespace }.map(String.init)
+    }
+
+    /// The card being entered, or the saved one on show: its first changed
+    /// letter makes it a new card to save.
+    private var grid: Binding<[String]> {
+        Binding {
+            savedCells ?? cells
+        } set: { next in
+            cells = next
+            editing = true
+            saved?.hide()
         }
     }
 
@@ -747,6 +760,12 @@ private struct MatrixLetterField: UIViewRepresentable {
 
         func textFieldDidBeginEditing(_ field: UITextField) { parent.began() }
         func textFieldDidEndEditing(_ field: UITextField) { parent.ended() }
+
+        /// Unlike SwiftUI's field, a UIKit one keeps the keyboard on Return.
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            field.resignFirstResponder()
+            return false
+        }
 
         /// A typed or pasted letter replaces the cell's; Delete empties it.
         func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {

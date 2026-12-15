@@ -39,6 +39,7 @@ import app.isctcompanion.core.EventProblem
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
+import app.isctcompanion.design.tapClearsFocus
 import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -86,6 +87,7 @@ internal fun NewEventDialog(request: NewEventRequest, dismiss: () -> Unit) {
     AlertDialog(
         // Not while saving: the answer would land on a closed form.
         onDismissRequest = { if (!busy) dismiss() },
+        modifier = Modifier.tapClearsFocus(),
         title = { Text(t("courses.newWeeklyEvent")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {

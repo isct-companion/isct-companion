@@ -6,7 +6,6 @@ use app_core::school_auth::{
     SchoolCredentials,
 };
 use std::sync::Arc;
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 // Do not share the database command gate: a Keychain prompt must never block
 // workspace loading. SchoolAuthService already serializes credential changes.
@@ -78,25 +77,6 @@ pub(crate) async fn retry_school(
         .map_err(coded)
 }
 
-/// Export the current draft or saved OTP setup directly to the OS clipboard.
-#[tauri::command]
-pub(crate) async fn copy_school_otp(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-    auth: tauri::State<'_, Arc<SchoolAuthService>>,
-    setup: Option<String>,
-) -> Result<bool, CommandError> {
-    require_local_main(&webview)?;
-    let text = with_credentials(auth.inner().clone(), move |auth| {
-        auth.otp_setup_text(setup.as_deref())
-    })
-    .await?;
-    app.clipboard()
-        .write_text(text)
-        .map_err(|_| "settings.otp.clipboardFailed".to_string())?;
-    Ok(true)
-}
-
 #[tauri::command]
 pub(crate) async fn school_otp_code(
     webview: tauri::Webview,
@@ -108,45 +88,6 @@ pub(crate) async fn school_otp_code(
         .await
         .map_err(|_| "The credential operation stopped unexpectedly.".to_string())?
         .map_err(coded)
-}
-
-#[tauri::command]
-pub(crate) fn copy_school_otp_code(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-    otp: String,
-) -> Result<(), CommandError> {
-    require_local_main(&webview)?;
-    app.clipboard()
-        .write_text(otp)
-        .map_err(|_| "settings.otp.copyFailed".to_string().into())
-}
-
-/// The same export as a QR code. The WebView receives only the SVG, and
-/// only while the user has the QR dialog open.
-#[tauri::command]
-pub(crate) async fn school_otp_qr(
-    webview: tauri::Webview,
-    auth: tauri::State<'_, Arc<SchoolAuthService>>,
-) -> Result<String, CommandError> {
-    require_local_main(&webview)?;
-    with_credentials(auth.inner().clone(), |auth| auth.otp_setup_qr()).await
-}
-
-/// Copies the saved Matrix directly from the vault to the system clipboard,
-/// so the plaintext never passes through the WebView.
-#[tauri::command]
-pub(crate) async fn copy_school_matrix(
-    webview: tauri::Webview,
-    app: tauri::AppHandle,
-    auth: tauri::State<'_, std::sync::Arc<SchoolAuthService>>,
-) -> Result<bool, CommandError> {
-    require_local_main(&webview)?;
-    let text = with_credentials(auth.inner().clone(), |auth| auth.matrix_text()).await?;
-    app.clipboard()
-        .write_text(text)
-        .map_err(|_| "Matrix could not be copied to the clipboard.".to_string())?;
-    Ok(true)
 }
 
 #[tauri::command]

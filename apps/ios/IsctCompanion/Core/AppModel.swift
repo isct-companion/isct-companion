@@ -172,6 +172,7 @@ final class AppModel {
             if let widgets = WidgetStorage() {
                 try session.attachWidgets(port: widgets)
             }
+            try session.attachOwnerCheck(port: OwnerCheck())
             try session.attachReminderPort(port: NotificationScheduler(session: session))
             self.session = session
             let stream = try session.subscribe()

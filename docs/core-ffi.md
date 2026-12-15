@@ -89,7 +89,7 @@ row the shell showed carries that row's `rev`, which Core checks;
 | Surface               | Main methods                                                                                                     |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Workspace/read models | `mutateCommit`, `scheduleQuery` (view queries, including `records(fields)`), `finderQuery`                       |
-| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpLink`, `deleteCredentials`                                        |
+| Accounts              | `credentialStatus`, `connectSchool`, `schoolOtpCode`, `readSavedSecret`, `deleteCredentials`                     |
 | School                | `openSchool`, `schoolWebPage`, `schoolSession`, `schoolLifecycle`, `leaveSchool`, back/forward/reload            |
 | Reads                 | `syncHint` (the planner decides what is read), `syncSnapshot`                                                    |
 | Files/notes           | `openMaterial`, `cleanMaterials`, `saveNote`, `readNote`, `listNotes`, `parseLmsResource`                        |
@@ -181,6 +181,12 @@ Native ports are mechanisms:
   pending reminder times and payloads, then apply Core's registrations, updates,
   cancellations and immediate deliveries. Core records possible OS ownership
   before dispatch and uses the port's receipt to distinguish confirmed results.
+- `NativeOwnerCheck`, installed by `attachOwnerCheck`: the system's prompt that
+  the device's owner is there (biometrics, or the device passcode).
+  `readSavedSecret` answers only after it says `Confirmed`; without the port
+  every saved secret stays closed. Decide nothing else here: which secrets
+  need the check, and that one answer counts for five minutes, is Core's. Ask
+  the system each time Core calls.
 
 `BrowserEvents` holds only a weak engine listener. Stale generations are rejected
 by Core, and callbacks retained beyond shutdown return Closed. Native browser
