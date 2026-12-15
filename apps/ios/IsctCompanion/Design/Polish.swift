@@ -84,9 +84,9 @@ private struct OKLab {
 extension View {
     /// A List or Form on the background theme. The system's grouped greys
     /// ignore Settings → theme, so a page of them looked unchanged when a
-    /// theme was picked on it.
+    /// theme was picked on it. A tap outside a field puts its keyboard away.
     func themedList() -> some View {
-        scrollContentBackground(.hidden).background(Theme.bg)
+        scrollContentBackground(.hidden).background(Theme.bg).tapDismissesKeyboard()
     }
 
     /// The rows inside a themed List or Form; a row's own

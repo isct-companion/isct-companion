@@ -761,6 +761,12 @@ private struct MatrixLetterField: UIViewRepresentable {
         func textFieldDidBeginEditing(_ field: UITextField) { parent.began() }
         func textFieldDidEndEditing(_ field: UITextField) { parent.ended() }
 
+        /// As a SwiftUI field does on Return; a UIKit one keeps the keyboard.
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            field.resignFirstResponder()
+            return false
+        }
+
         /// A typed or pasted letter replaces the cell's; Delete empties it.
         func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
             let letter = String(string.uppercased().filter { $0.isASCII && $0.isLetter }.suffix(1))

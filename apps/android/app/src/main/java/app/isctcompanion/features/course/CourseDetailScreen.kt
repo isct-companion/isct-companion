@@ -25,6 +25,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
@@ -43,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import app.isctcompanion.core.CourseSearch
 import kotlinx.coroutines.delay
@@ -251,6 +253,7 @@ private fun Lessons(
 
 @Composable
 private fun SearchField(query: String, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         query, change,
         singleLine = true,
@@ -262,6 +265,8 @@ private fun SearchField(query: String, change: (String) -> Unit) {
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // Results follow the typing; Search has no default action of its own.
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -347,7 +347,10 @@ fun OtpImportField(
                     ),
                     // A finished entry is read at once, like a paste; saving is only
                     // for whether the school accepts it.
-                    keyboardActions = KeyboardActions(onDone = { if (setup.isNotBlank() && label == null && error == null) read(setup, pasted = true, fold = false) }),
+                    keyboardActions = KeyboardActions(onDone = {
+                        defaultKeyboardAction(ImeAction.Done)
+                        if (setup.isNotBlank() && label == null && error == null) read(setup, pasted = true, fold = false)
+                    }),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
                         if (editing && !focus.isFocused && setup.isNotBlank() && label == null && error == null) read(setup, pasted = true, fold = false)
                         editing = focus.isFocused
