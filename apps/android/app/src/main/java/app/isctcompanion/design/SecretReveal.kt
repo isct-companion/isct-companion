@@ -29,7 +29,6 @@ class SecretReveal internal constructor() {
     fun Toggle() = RevealButton(shown) { shown = !shown }
 }
 
-/** The eye that shows or hides a secret. */
 @Composable
 fun RevealButton(shown: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled) {

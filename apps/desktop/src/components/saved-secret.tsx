@@ -8,7 +8,6 @@ import { errorCode } from "../platform/native-error";
 import { notify } from "./notifications/notify";
 import { Button, PasswordInput, Tooltip } from "./ui";
 
-/** What a saved secret shows in its empty field. */
 const SAVED_SECRET = "••••••••";
 
 /** Runs a copy and says so for two seconds. Closing the system's prompt is
@@ -90,7 +89,6 @@ export function useSavedSecret(secret: SavedSecret) {
   };
 }
 
-/** The copy button after the eye in a password field. */
 export function SecretCopyButton({
   copied,
   disabled,
@@ -133,9 +131,7 @@ export function SavedPasswordInput({
   ...props
 }: {
   saved: ReturnType<typeof useSavedSecret>;
-  /** A password is saved. */
   kept: boolean;
-  /** What was typed to replace it. */
   value: string;
   onEdit?: (value: string) => void;
 } & Omit<

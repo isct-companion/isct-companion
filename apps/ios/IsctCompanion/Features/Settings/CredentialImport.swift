@@ -420,7 +420,6 @@ private struct QRScanner: UIViewControllerRepresentable {
 /// saving. Pasting all 70 letters (copied from the desktop app) fills the grid
 /// too.
 struct MatrixImportSection: View {
-    /// The saved card, when there is one.
     let saved: SavedSecretAccess?
     @Binding var matrix: String
     @Environment(AppModel.self) private var model
@@ -521,7 +520,6 @@ struct MatrixImportSection: View {
         }
     }
 
-    /// The saved card's letters while they are shown.
     private var savedCells: [String]? {
         guard !editing, scenePhase == .active, let text = saved?.value else { return nil }
         return text.filter { !$0.isWhitespace }.map(String.init)

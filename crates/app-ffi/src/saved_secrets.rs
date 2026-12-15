@@ -45,7 +45,6 @@ impl OwnerCheck for Port {
     }
 }
 
-/// How long a copied secret may stay on the clipboard.
 #[uniffi::export]
 pub fn copied_secret_seconds() -> u32 {
     COPIED_SECRET_SECONDS

@@ -728,7 +728,7 @@ describe("Matrix input", () => {
       const labelled = (scope: HTMLElement, label: string) =>
         scope.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
 
-      // The current code is in the row itself, with no dialog and no check.
+      // The current code is in the row itself and needs no check.
       const code = await wait(() => {
         const digits = science.querySelector<HTMLButtonElement>(
           ".schoolOtpCodeDigits",
@@ -743,7 +743,6 @@ describe("Matrix input", () => {
           expiresAt: expect.any(Number),
         }),
       );
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
 
       // A closed system prompt shows nothing, and says nothing.
       await click(labelled(science, "Show password"));

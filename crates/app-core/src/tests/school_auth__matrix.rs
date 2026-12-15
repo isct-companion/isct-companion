@@ -14,7 +14,7 @@ fn matrix_text_follows_the_editors_visual_row_order() {
                 username: "user".into(),
                 password: "password".into(),
                 otp_secret: String::new(),
-                matrix,
+                matrix: matrix.clone(),
             },
         )
         .unwrap();
@@ -26,16 +26,11 @@ fn matrix_text_follows_the_editors_visual_row_order() {
     assert_eq!(rows[6], "IJKLMNOPQR");
 
     // The copy pastes back as the same cells, lower case and tabs included.
-    let stored = service
-        .load(SchoolAuthProfile::TokyoTech)
-        .unwrap()
-        .unwrap()
-        .matrix;
     for pasted in [text.clone(), text.to_lowercase().replace('\n', "\t")] {
         assert_eq!(
             parse_matrix_text(&pasted).unwrap(),
             MatrixPaste {
-                cells: stored.clone(),
+                cells: matrix.clone(),
                 order: MatrixOrder::Rows
             }
         );

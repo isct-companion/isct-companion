@@ -77,7 +77,6 @@ private struct HidesSecrets: ViewModifier {
     }
 }
 
-/// The eye that shows or hides a secret.
 struct RevealButton: View {
     let shown: Bool
     let action: () -> Void
@@ -91,7 +90,6 @@ struct RevealButton: View {
     }
 }
 
-/// The copy button beside a secret.
 struct SecretCopyButton: View {
     let copied: Bool
     let action: () -> Void
@@ -105,7 +103,6 @@ struct SecretCopyButton: View {
     }
 }
 
-/// The eye and the copy button of a saved secret.
 struct SavedSecretButtons: View {
     let saved: SavedSecretAccess
     @Environment(AppModel.self) private var model

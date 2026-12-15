@@ -37,7 +37,6 @@ pub(crate) struct ShownSecret {
     secret: String,
 }
 
-/// The secret for the page to show until it is hidden again.
 #[tauri::command]
 pub(crate) async fn read_saved_secret(
     webview: tauri::Webview,

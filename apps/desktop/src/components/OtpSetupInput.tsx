@@ -217,7 +217,6 @@ export function OtpSetupInput({
       )}
     </Button>
   );
-  // Both take the setup to another authenticator.
   const exportButtons = (
     <Group gap="space-2" wrap="nowrap">
       <Button

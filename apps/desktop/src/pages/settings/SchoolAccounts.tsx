@@ -265,7 +265,6 @@ function MatrixEditor({
             </Button>
           </Tooltip>
         )}
-        {/* The ways to enter the card again, apart from the saved one. */}
         <div className="matrixSources">
           <Button
             variant="default"

@@ -25,7 +25,6 @@
   flex: none;
   color: var(--ok);
 }
-/* Takes the setup elsewhere, then replaces it; they wrap as one. */
 .otpSavedActions {
   display: flex;
   align-items: center;

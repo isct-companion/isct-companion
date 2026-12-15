@@ -32,7 +32,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** What a saved secret shows while it is hidden. */
 internal const val HIDDEN_SECRET = "••••••••"
 
 /** Copies a secret: hidden in clipboard previews, and gone after
@@ -118,14 +117,12 @@ fun rememberSavedSecret(secret: SavedSecret): SavedSecretAccess {
     return access
 }
 
-/** The eye and the copy button of a saved secret. */
 @Composable
 fun SavedSecretButtons(saved: SavedSecretAccess) {
     RevealButton(saved.value != null, enabled = !saved.busy, onClick = saved::toggle)
     SecretCopyButton(saved.copied, enabled = !saved.busy, onClick = saved::copy)
 }
 
-/** The copy button beside a secret. */
 @Composable
 fun SecretCopyButton(copied: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled) {

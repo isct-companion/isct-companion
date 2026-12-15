@@ -265,7 +265,6 @@ export const TextInput = forwardRef<HTMLInputElement, InputProps & FieldProps>(
     );
   },
 );
-/** The eye that shows or hides a secret, beside it or in its field. */
 export function RevealButton({
   shown,
   label,

@@ -277,7 +277,6 @@ impl<A: DriveAuthorization> CredentialFiles for GoogleDrive<A> {
     }
 }
 
-/// The encryption password this device keeps, if it keeps one.
 pub(crate) fn saved_password(vault: &dyn SecretVault) -> Result<Option<String>, SecretError> {
     vault.load(PASSWORD_ACCOUNT)
 }

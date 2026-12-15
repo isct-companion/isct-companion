@@ -566,7 +566,6 @@ fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
         }
     }
 
-    // The saved card's letters while they are shown.
     val shown = saved?.value?.takeIf { !editing }
     val shownCells = remember(shown) {
         mutableStateListOf(*shown.orEmpty().filterNot { it.isWhitespace() }.map { it.toString() }.toTypedArray())

@@ -408,7 +408,6 @@ textarea.uiInput {
   justify-content: center;
   width: 32px;
 }
-/* Icon buttons in a field: one each, side by side. */
 .uiInputSection:has(.uiInputAction) {
   width: auto;
 }
