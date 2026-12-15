@@ -8,9 +8,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /** `NativeWebCookies` over the process `CookieManager`, the store every
- * school `WebView` reads. Core writes an account's verified sign-in cookies
- * here before it opens a school page, and clears every school sign-in, both
- * accounts', on sign-out and reset; it never reads them back.
+ * school `WebView` reads. Core writes an account's sign-in cookies here
+ * before it opens a school page, and clears every school sign-in, both
+ * accounts', on sign-out and reset. It never reads them back: the store keeps
+ * session cookies on disk itself (`SchoolBrowserHost.background` flushes it).
  *
  * Core runs the calls one at a time and drops stale writes; each call here
  * answers once `CookieManager` reported it done, however long that takes.

@@ -249,6 +249,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             deadlineJob?.cancel()
             deadlineJob = null
             hint(Hint.Background)
+            browser.background()
             runCatching { session.suspend() }
             scope.launch { BackgroundWake.schedule(context, directive) }
         }
@@ -902,24 +903,28 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     companion object {
-        fun sessionText(session: SchoolProfileSession): String =
-            signInText(session.presentation, session.retryAt)
+        fun sessionText(session: SchoolProfileSession): String = signInText(session.presentation)
 
-        fun signInText(presentation: SignInPresentation, retryAt: String? = null): String {
-            val time = Format.date(retryAt)?.let { Format.time(it) }
-            val state = if (time != null) t(presentation.stateKey, "time" to time) else t(presentation.stateKey)
-            return listOfNotNull(state, presentation.reasonKey?.let { t(it) }).joinToString(" · ")
-        }
+        fun signInText(presentation: SignInPresentation): String =
+            listOfNotNull(stateText(presentation), reasonText(presentation)).joinToString(" · ")
+
+        fun stateText(presentation: SignInPresentation): String =
+            Format.waits(presentation.stateKey, presentation.time)
+
+        fun reasonText(presentation: SignInPresentation): String? =
+            presentation.reasonKey?.let { Format.waits(it, presentation.time) }
+
+        /** Retry while nobody may sign in: greyed out, saying when it works. */
+        fun retryWaitText(presentation: SignInPresentation): String? =
+            if (presentation.retryWaits) Format.waits("schoolSession.retryWhen", presentation.time) else null
 
         /** An account's site paused for maintenance (LMS for Science Tokyo,
          * 教務Web for Tokyo Tech), until when, with the school's notice. */
         fun maintenanceText(profile: SchoolAuthProfile, maintenance: SchoolMaintenance): String {
             val source = t(if (profile == SchoolAuthProfile.SCIENCE) "syncStatus.source.lms" else "syncStatus.source.kyomu")
-            val line = if (Format.date(maintenance.until) != null) {
-                t("schoolSession.maintenance.until", "site" to source, "time" to Format.due(maintenance.until))
-            } else {
-                t("syncStatus.sourceIsUnderMaintenance", "source" to source)
-            }
+            val line = Format.clock(maintenance.until)
+                ?.let { t("schoolSession.maintenance.until", "site" to source, "time" to it) }
+                ?: t("syncStatus.sourceIsUnderMaintenance", "source" to source)
             return listOfNotNull(line, maintenance.notice?.ifBlank { null }).joinToString("\n")
         }
 

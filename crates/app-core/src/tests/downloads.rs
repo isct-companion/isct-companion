@@ -129,7 +129,7 @@ impl DownloadTransport for FakeTransport {
         &'a self,
         _session: Session,
         _url: &'a Url,
-        mut file: File,
+        file: &'a mut File,
         _limit: Option<u64>,
         tasks: RuntimeTasks,
     ) -> FetchFuture<'a, Fetched> {
@@ -147,7 +147,6 @@ impl DownloadTransport for FakeTransport {
                     file.write_all(&bytes)
                         .await
                         .map_err(|_| FetchError::Network)?;
-                    file.flush().await.map_err(|_| FetchError::Network)?;
                     Ok(Fetched::Saved)
                 }
                 DownloadStep::PartialThenError(bytes) => {
@@ -204,7 +203,7 @@ impl DownloadTransport for FakeTransport {
         _session: Session,
         _url: &'a Url,
         _referer: Option<&'a Url>,
-        mut file: File,
+        file: &'a mut File,
         _tasks: RuntimeTasks,
     ) -> FetchFuture<'a, SchoolResponse> {
         Box::pin(async move {
@@ -424,33 +423,40 @@ async fn a_school_file_is_staged_under_the_responses_name() {
     );
     let downloader = downloader(transport.clone());
     let directory = target("school").parent().unwrap().join("staging");
+    let save = || {
+        downloader.save_school_file(school_request(report, "application/pdf"), directory.clone())
+    };
+    // Two saves of one name finish together, again and again: neither ever
+    // overwrites the other, or a file the shell has not collected.
     let mut saved = Vec::new();
-    for _ in 0..2 {
-        let file = downloader
-            .save_school_file(school_request(report, "application/pdf"), directory.clone())
-            .await
-            .unwrap();
-        let SchoolFile::Saved {
-            path,
-            name,
-            mime_type,
-            viewer,
-        } = file
-        else {
-            panic!("{file:?}");
-        };
-        assert_eq!(mime_type, "application/pdf");
-        // A shell whose web view shows no PDF opens it in the app's reader.
-        assert_eq!(viewer, crate::file_preview::Viewer::Pdf);
-        assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-1.7");
-        saved.push(name);
+    for _ in 0..10 {
+        let (first, second) = tokio::join!(save(), save());
+        for file in [first.unwrap(), second.unwrap()] {
+            let SchoolFile::Saved {
+                path,
+                name,
+                mime_type,
+                viewer,
+            } = file
+            else {
+                panic!("{file:?}");
+            };
+            assert_eq!(mime_type, "application/pdf");
+            // A shell whose web view shows no PDF opens it in the app's reader.
+            assert_eq!(viewer, crate::file_preview::Viewer::Pdf);
+            assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-1.7");
+            saved.push(name);
+        }
     }
-    // A second save never overwrites a file the shell has not collected.
-    assert_eq!(saved, ["環境報告書2026.pdf", "環境報告書2026 (1).pdf"]);
-    assert_eq!(
-        staged(&directory),
-        ["環境報告書2026 (1).pdf", "環境報告書2026.pdf"]
+    saved.sort();
+    assert!(
+        saved.contains(&"環境報告書2026.pdf".to_owned()),
+        "{saved:?}"
     );
+    assert_eq!(staged(&directory), saved);
+    assert_eq!(saved.len(), 20);
+    saved.dedup();
+    assert_eq!(saved.len(), 20, "two saves got one name");
     downloader.shutdown().await;
 }
 

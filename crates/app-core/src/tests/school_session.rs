@@ -7,7 +7,7 @@
 use super::*;
 use std::time::Duration;
 
-const EXTIC_SESSION: &str = "https://isct.ex-tic.com/auth/session";
+pub(super) const EXTIC_SESSION: &str = "https://isct.ex-tic.com/auth/session";
 
 #[test]
 fn a_jar_keeps_session_cookies_and_refuses_a_public_suffix() {
@@ -93,34 +93,49 @@ async fn the_account_barrier_drains_permits_before_the_next_generation() {
     assert!(owner.permit_of(1).is_none());
 }
 
+/// An identity whose one cookie is Extic's, as `value`.
+pub(super) fn extic(value: &str) -> Snapshot {
+    Snapshot {
+        cookies: vec![WebCookie {
+            url: EXTIC_SESSION.into(),
+            set_cookie: format!("_idp={value}; Path=/; Secure"),
+        }],
+    }
+}
+
 /// A web view's cookie store that records what Core asked of it. A write
 /// waits at its gate while the gate is shut.
-struct WebStore {
+pub(super) struct WebStore {
     calls: Mutex<Vec<String>>,
-    writes: Mutex<Vec<Vec<WebCookie>>>,
+    pub(super) writes: Mutex<Vec<Vec<WebCookie>>>,
     /// Clears of every school website.
     clears: Mutex<usize>,
     gate: tokio::sync::Semaphore,
+    /// What a read of the store answers.
+    #[cfg(feature = "web-cookie-records")]
+    pub(super) held: Mutex<Vec<WebCookieRead>>,
 }
 
 impl WebStore {
-    fn open() -> Arc<Self> {
+    pub(super) fn open() -> Arc<Self> {
         let store = Self::shut();
         store.release();
         store
     }
 
-    fn shut() -> Arc<Self> {
+    pub(super) fn shut() -> Arc<Self> {
         Arc::new(Self {
             calls: Mutex::default(),
             writes: Mutex::default(),
             clears: Mutex::default(),
             gate: tokio::sync::Semaphore::new(0),
+            #[cfg(feature = "web-cookie-records")]
+            held: Mutex::default(),
         })
     }
 
     /// Lets every write through from now on.
-    fn release(&self) {
+    pub(super) fn release(&self) {
         self.gate
             .add_permits(tokio::sync::Semaphore::MAX_PERMITS / 2);
     }
@@ -140,6 +155,14 @@ impl WebCookieSeed for WebStore {
         })
     }
 
+    #[cfg(feature = "web-cookie-records")]
+    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
+        Box::pin(async move {
+            self.calls.lock().unwrap().push("read".into());
+            Ok(self.held.lock().unwrap().clone())
+        })
+    }
+
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             self.calls.lock().unwrap().push("clear".into());
@@ -150,7 +173,7 @@ impl WebCookieSeed for WebStore {
 }
 
 // The queue never moves past a call the platform has not answered: the
-// caller stops waiting after SEED_WAIT, the store becomes unusable after
+// caller stops waiting at its own limit, the store becomes unusable after
 // WEB_STORE_LIMIT, and the clear queued behind runs only once the write
 // answers. A write queued before an account's admission closed is dropped.
 #[tokio::test(start_paused = true)]
@@ -172,7 +195,9 @@ async fn the_web_queue_never_lets_a_later_call_overtake_an_unanswered_one() {
         Box::new(|| true),
     );
     assert!(
-        tokio::time::timeout(SEED_WAIT, &mut first).await.is_err(),
+        tokio::time::timeout(WEB_STORE_LIMIT / 2, &mut first)
+            .await
+            .is_err(),
         "the caller stops waiting; the write stays queued"
     );
     queue.close_admission(&[SchoolAuthProfile::Science]);
@@ -503,14 +528,7 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
     sessions.0.restore(profile).await;
     let identity = &sessions.0.account(profile).identity;
     identity.set_configured(true);
-    let generation = identity
-        .restore(Snapshot {
-            cookies: vec![WebCookie {
-                url: EXTIC_SESSION.into(),
-                set_cookie: "_idp=t1; path=/; secure".into(),
-            }],
-        })
-        .unwrap();
+    let generation = identity.restore(extic("t1"), false).unwrap();
     let facts = sessions.account_facts(profile);
     assert!(facts.admitted && facts.identity && facts.sites.is_empty());
     assert_eq!(facts.sign_in, SignInAdmission::Allowed);
@@ -551,46 +569,54 @@ async fn an_anomaly_pause_stops_silent_sso_but_keeps_the_identity() {
     assert!(identity.snapshot().is_none());
     assert!(identity.persisted().is_some(), "the snapshot is kept");
 
-    assert!(identity.expire_pause(tokio::time::Instant::now() + RETRY_NOT_BEFORE));
+    // The pause over.
+    identity.assume_hold(Hold {
+        until: crate::clock::now(),
+        ..identity.limits().0.unwrap()
+    });
+    sessions.lift_holds();
+    assert_eq!(sessions.next_hold_end(), None);
     assert!(sessions.account_facts(profile).identity);
     assert_eq!(identity.snapshot().map(|(_, at)| at), Some(generation));
 }
 
 // Credential Manager refuses a session past one item's limit, as every real
-// Tokyo Tech session with its site jars is. The session still comes back after
-// a relaunch, unverified; a sign-out leaves none of its items behind.
+// Tokyo Tech session with its site jars is. The session still comes back
+// after a relaunch, unverified, and an identity the school found invalid
+// comes back invalid; a sign-out leaves none of its items behind.
 #[tokio::test]
 async fn a_session_too_long_for_one_vault_item_comes_back_after_a_relaunch() {
     let profile = SchoolAuthProfile::Science;
     let vault = crate::secret_parts::tests::LimitedVault::with_limit(Some(1280));
-    let auth = Arc::new(SchoolAuthService::new(vault.clone()));
-    let sessions = SchoolSessions::new(None, auth);
+    let launch = || SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
+    let sessions = launch();
     sessions.0.restore(profile).await;
-    let long = format!("_idp={}; path=/; secure", "t".repeat(4000));
-    let identity = &sessions.0.account(profile).identity;
-    identity.set_configured(true);
-    identity
-        .restore(Snapshot {
-            cookies: vec![WebCookie {
-                url: EXTIC_SESSION.into(),
-                set_cookie: long.clone(),
-            }],
-        })
-        .unwrap();
+    let long = extic(&"t".repeat(4000));
+    let account = sessions.0.account(profile);
+    account.identity.restore(long.clone(), false).unwrap();
     let generation = sessions.account_generation(profile);
     sessions.0.persist(profile, generation).await;
     assert!(vault.parts() > 1, "spread over several items");
 
-    let auth = Arc::new(SchoolAuthService::new(vault.clone()));
-    let relaunched = SchoolSessions::new(None, auth);
+    let relaunched = launch();
     relaunched.0.restore(profile).await;
-    let (snapshot, _) = relaunched.0.account(profile).identity.snapshot().unwrap();
-    assert_eq!(snapshot.cookies[0].set_cookie, long);
+    let account = relaunched.0.account(profile);
+    let (snapshot, restored) = account.identity.snapshot().unwrap();
+    assert_eq!(*snapshot, long);
     assert_eq!(
         relaunched.fresh(profile),
         None,
         "unverified after a relaunch"
     );
+
+    account.identity.invalidate(restored);
+    let generation = relaunched.account_generation(profile);
+    relaunched.0.persist(profile, generation).await;
+    let relaunched = launch();
+    relaunched.0.restore(profile).await;
+    let account = relaunched.0.account(profile);
+    assert!(account.identity.snapshot().is_none(), "still invalid");
+    assert!(account.identity.persisted().is_some());
 
     assert_eq!(relaunched.sign_out(profile).await, Ok(true));
     assert_eq!(vault.parts(), 0);
@@ -727,7 +753,7 @@ async fn a_retry_the_vault_refuses_says_why() {
         session.problem.as_ref().map(|problem| problem.kind),
         Some(SchoolSignInProblemKind::CredentialStore)
     );
-    assert!(session.retry_at.is_some());
+    assert!(session.presentation.time.is_some());
     assert_eq!(session.presentation.recovery, [SignInRecovery::Retry]);
     assert_eq!(sessions.0.account(profile).identity.sign_ins_started(), 1);
     assert!(sessions.0.account(profile).identity.configured());
@@ -797,6 +823,55 @@ async fn a_sign_in_stopped_before_sending_anything_pauses() {
         sessions.account_facts(profile).sign_in,
         identity::SignInAdmission::Paused { .. }
     ));
+}
+
+// The LMS stopped a sign-in at its site policies after accepting the
+// credentials: once a page of the LMS shows signed in past them (the person
+// agreed on the web), that refusal goes, on record too, and Core signs in by
+// itself again. The policies page itself clears nothing, and no LMS page
+// clears a refusal of the credentials.
+#[tokio::test]
+async fn the_lms_past_its_policies_lifts_only_that_refusal() {
+    let profile = SchoolAuthProfile::Science;
+    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    let auth = Arc::new(SchoolAuthService::new(vault.clone()));
+    auth.promote(profile, &saved_credentials()).unwrap();
+    let sessions = SchoolSessions::new(None, auth.clone());
+    sessions.assume_configured(profile);
+    let refused = |kind| {
+        let problem = SchoolSignInProblem {
+            kind,
+            message: String::new(),
+        };
+        auth.record_refusal(profile, &saved_credentials(), &problem)
+            .unwrap();
+        problem
+    };
+    let policies = Url::parse("https://lms.s.isct.ac.jp/2025/admin/tool/policy/index.php").unwrap();
+    let dashboard = Url::parse("https://lms.s.isct.ac.jp/2025/my/").unwrap();
+
+    refused(SchoolSignInProblemKind::LmsPolicy);
+    let shown = sessions.snapshot().profile(profile).clone();
+    assert_eq!(shown.state, SchoolSessionState::NeedsWeb);
+    assert_eq!(
+        shown.presentation.recovery,
+        [SignInRecovery::OpenLms, SignInRecovery::Retry]
+    );
+    sessions.passed_on_web(profile, &policies).await;
+    assert!(auth.refusal(profile).is_some());
+    sessions.passed_on_web(profile, &dashboard).await;
+    assert_eq!(auth.refusal(profile), None);
+    assert_eq!(
+        sessions.snapshot().profile(profile).state,
+        SchoolSessionState::Normal
+    );
+    let relaunched = SchoolAuthService::new(vault.clone());
+    relaunched.load_refusals().unwrap();
+    assert_eq!(relaunched.refusal(profile), None);
+
+    let wrong = refused(SchoolSignInProblemKind::InvalidCredentials);
+    sessions.passed_on_web(profile, &dashboard).await;
+    assert_eq!(auth.refusal(profile), Some(wrong));
 }
 
 /// A vault that refuses writes of the saved credentials past
@@ -933,4 +1008,91 @@ fn a_school_session_revision_always_carries_its_own_view() {
             SchoolSessionState::NotConfigured
         }
     );
+}
+
+// A hold nobody goes through (d/wkdrtx), which a 429 starts for as long as
+// its `Retry-After` says and the third failure within ten minutes for ten: no
+// sign-in starts, a background read's, the person's Reload, Retry or Connect
+// alike, and the account says why and until when, with Retry greyed out until
+// then, also right after a Retry. It outlives a relaunch and ends with a
+// sign-out. An ordinary hold gives way to the person's Retry.
+#[tokio::test]
+async fn a_firm_hold_stops_every_sign_in_until_a_sign_out() {
+    let profile = SchoolAuthProfile::Science;
+    let vault = crate::secret_parts::tests::LimitedVault::with_limit(None);
+    SchoolAuthService::new(vault.clone())
+        .promote(profile, &saved_credentials())
+        .unwrap();
+    let launch = || SchoolSessions::new(None, Arc::new(SchoolAuthService::new(vault.clone())));
+    let retry = |sessions: &SchoolSessions| identity::How::Retry {
+        account: sessions.account_generation(profile),
+        intent: sessions.0.account(profile).identity.begin_connect().intent,
+        credentials: Ok(Some(saved_credentials())),
+    };
+    let sessions = launch();
+    sessions.0.restore(profile).await;
+    let account = sessions.0.account(profile);
+    account.identity.set_configured(true);
+
+    let now = crate::clock::now();
+    let minutes = chrono::Duration::minutes;
+    assert_eq!(hold::retry_after(None, now), now + minutes(5));
+    assert_eq!(hold::retry_after(Some("120"), now), now + minutes(2));
+    let date = (now + minutes(30)).to_rfc2822();
+    let until = hold::retry_after(Some(&date), now);
+    assert_eq!(until.timestamp(), (now + minutes(30)).timestamp());
+    let mut failures = hold::Failures::default();
+    assert_eq!(failures.record(now - minutes(11)), None);
+    assert_eq!(failures.record(now - minutes(2)), None);
+    assert_eq!(failures.record(now - minutes(1)), None, "one is too old");
+    let hold = failures.record(now).unwrap();
+    assert!(hold.firm() && hold.until == now + minutes(10));
+
+    account.identity.assume_hold(hold.clone());
+    for which in 0..4 {
+        let how = match which {
+            0 => identity::How::Background,
+            1 => identity::How::Web { past_pause: true },
+            2 => retry(&sessions),
+            _ => identity::How::Connect {
+                credentials: saved_credentials(),
+                account: sessions.account_generation(profile),
+                intent: account.identity.begin_connect().intent,
+            },
+        };
+        let seen = account.identity.generation();
+        let ended = sessions.0.sign_in(profile, seen, how).await;
+        assert_eq!(ended, Err(Ended::Unavailable(hold.problem.clone())));
+    }
+    assert_eq!(account.identity.sign_ins_started(), 0);
+    let shown = sessions.retry(profile).await.profile(profile).clone();
+    assert_eq!(shown.state, SchoolSessionState::Unavailable);
+    assert_eq!(shown.presentation.time, Some(hold.until));
+    assert_eq!(shown.presentation.recovery, [SignInRecovery::Retry]);
+    assert!(shown.presentation.retry_waits);
+    assert!(matches!(
+        sessions.account_facts(profile).sign_in,
+        SignInAdmission::Paused { until } if until == hold.until
+    ));
+
+    let generation = sessions.account_generation(profile);
+    sessions.0.persist(profile, generation).await;
+    let relaunched = launch();
+    relaunched.0.restore(profile).await;
+    let identity = &relaunched.0.account(profile).identity;
+    assert_eq!(identity.held_firm(), Some(hold));
+    assert_eq!(relaunched.sign_out(profile).await, Ok(true));
+    assert_eq!(identity.held_until(), None);
+    let after = launch();
+    after.0.restore(profile).await;
+    assert_eq!(after.0.account(profile).identity.held_until(), None);
+
+    // Offline here, so the Retry ends without sending anything.
+    let identity = &after.0.account(profile).identity;
+    identity.set_configured(true);
+    let seen = identity.generation();
+    identity.anomaly(seen);
+    assert!(identity.held_until().is_some() && identity.held_firm().is_none());
+    let _ = after.0.sign_in(profile, seen, retry(&after)).await;
+    assert_eq!(identity.sign_ins_started(), 1);
 }

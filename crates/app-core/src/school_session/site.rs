@@ -16,13 +16,13 @@
 //! A top-level `run` has one recovery: the operation gets this attempt's
 //! handle, never the site session, so it cannot start a nested run with a
 //! recovery of its own; a second loss of the session ends the call. Across
-//! calls the identity's pause bounds sign-ins.
+//! calls the identity's hold bounds sign-ins.
 
 use super::{
     guard,
     jar::{Cookies, Jar},
     login::{self, KYOMU_ENTRY, KYOMU_STUDENT, LMS_HOME},
-    walk::{Page, Walk, WalkError},
+    walk::{is_lms_policy, Page, Walk, WalkError},
     Ended, Inner, Permit, Snapshot, RETRY_NOT_BEFORE,
 };
 use crate::{
@@ -185,6 +185,7 @@ impl SiteSession {
         state.notice = None;
     }
 
+    /// The current instance's jar, as `Jar::load` reads it back.
     pub(super) fn saved_jar(&self) -> Option<String> {
         self.current()
             .and_then(|instance| instance.jar.lock().ok().and_then(|jar| jar.save()))
@@ -674,23 +675,24 @@ impl Inner {
         }
     }
 
-    /// The end of `profile`'s pause, as a wait.
+    /// The end of what holds `profile`'s sign-ins back, as a wait.
     fn paused(&self, profile: SchoolAuthProfile) -> AccountWait {
-        let left = self
-            .account(profile)
-            .identity
-            .pause_until()
-            .map_or(RETRY_NOT_BEFORE, |until| {
-                until.saturating_duration_since(Instant::now())
-            });
         AccountWait::Paused {
-            until: crate::clock::now() + chrono::Duration::from_std(left).unwrap_or_default(),
+            until: self
+                .account(profile)
+                .identity
+                .held_until()
+                .unwrap_or_else(|| {
+                    crate::clock::now()
+                        + chrono::Duration::from_std(RETRY_NOT_BEFORE).unwrap_or_default()
+                }),
         }
     }
 
     /// One SSO of `profile`'s account from a new jar holding `snapshot`
-    /// (the LMS for Science Tokyo, 教務Web for Tokyo Tech), keeping the
-    /// identity cookies the school sets on the way: a verification
+    /// (the LMS for Science Tokyo, GetAccess's resource list for Tokyo Tech:
+    /// `d/jbch5b`), keeping the identity cookies the school sets on the way: a
+    /// verification
     /// (`identity::verify`). Nothing of it is installed as a site instance.
     pub(super) async fn check_sso(
         &self,
@@ -704,9 +706,11 @@ impl Inner {
             SchoolAuthProfile::TokyoTech => &[Host::GetAccess, Host::GetAccessRouter],
         };
         let walk = Walk::new(self.transport.as_ref(), &jar).capturing(hosts, &captured);
+        // Tokyo Tech's identity is GetAccess's to judge (d/jbch5b): a
+        // maintenance page there pauses no site of the account.
         let (site, ended) = match profile {
-            SchoolAuthProfile::Science => (Site::Lms, lms_sso(&walk).await),
-            SchoolAuthProfile::TokyoTech => (Site::Kyomu, kyomu_sso(&walk, false).await),
+            SchoolAuthProfile::Science => (Some(Site::Lms), lms_sso(&walk).await),
+            SchoolAuthProfile::TokyoTech => (None, getaccess_sso(&walk).await),
         };
         match ended {
             Ok(None) => {
@@ -717,7 +721,9 @@ impl Inner {
             }
             Err(SsoError::SignIn) => Walked::SignIn,
             Ok(Some(notice)) => {
-                self.under_maintenance(site, notice);
+                if let Some(site) = site {
+                    self.under_maintenance(site, notice);
+                }
                 Walked::Failed
             }
             // The network, an unknown page: no verdict.
@@ -738,6 +744,7 @@ impl Inner {
             Err(SsoError::SignIn) => Sso::SignIn,
             Err(SsoError::Walk(WalkError::Net(error))) => Sso::Failed(error),
             Err(SsoError::Walk(WalkError::Http(status))) => Sso::Failed(NetError::Http(status)),
+            Err(SsoError::Walk(WalkError::RateLimited(_))) => Sso::Failed(NetError::Http(429)),
             Err(SsoError::Walk(WalkError::Off(what))) => {
                 log::warn!(target: "app_core::school_session", "{site:?} SSO: {what}");
                 Sso::Failed(NetError::Invalid(what.into()))
@@ -759,7 +766,7 @@ async fn bounded<T>(
     }
 }
 
-enum SsoError {
+pub(super) enum SsoError {
     SignIn,
     Walk(WalkError),
 }
@@ -774,7 +781,7 @@ impl From<WalkError> for SsoError {
 /// the dashboard with the log-out action proves the session: the first LMS
 /// answer already sets a guest `MoodleSession`. `Some` is a maintenance
 /// notice.
-async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
+pub(super) async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
     let home = Url::parse(LMS_HOME).map_err(|_| WalkError::Off("bad LMS address"))?;
     let mut page = walk.get(home, None).await?;
     for _ in 0..4 {
@@ -792,6 +799,12 @@ async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
     if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
         return Ok(Some(notice));
     }
+    // The session holds, and a new sign-in would stop at the same page:
+    // no verdict until the person agrees. Checked first, as the sign-in
+    // does (`login::science_flow`).
+    if is_lms_policy(&page.url) {
+        return Err(WalkError::Off("the LMS asks to agree to its site policies").into());
+    }
     if Host::of(&page.url) == Some(Host::Moodle) && page.html.contains("login/logout.php") {
         return Ok(None);
     }
@@ -799,6 +812,24 @@ async fn lms_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
         return Err(SsoError::SignIn);
     }
     Err(WalkError::Off("the LMS did not open its dashboard").into())
+}
+
+/// The Tokyo Tech identity's check (`d/jbch5b`): GetAccess's resource list
+/// opened with it. `Some` is a maintenance notice.
+pub(super) async fn getaccess_sso(walk: &Walk<'_>) -> Result<Option<String>, SsoError> {
+    let list =
+        Url::parse(login::GETACCESS_START).map_err(|_| WalkError::Off("bad GetAccess address"))?;
+    let page = walk.get(list, None).await?;
+    if let Some(notice) = adpt_isct::maintenance_notice(&page.url, &page.html) {
+        return Ok(Some(notice));
+    }
+    match adpt_isct::login::resource_list(&page.html, page.url.as_str()) {
+        adpt_isct::login::ResourceList::SignedIn => Ok(None),
+        adpt_isct::login::ResourceList::SignedOut => Err(SsoError::SignIn),
+        adpt_isct::login::ResourceList::Unknown => {
+            Err(WalkError::Off("GetAccess did not show the portal menu").into())
+        }
+    }
 }
 
 /// 教務Web's SSO: its sign-in entry, through GetAccess, to the student top.
@@ -812,16 +843,26 @@ async fn kyomu_sso(walk: &Walk<'_>, english: bool) -> Result<Option<String>, Sso
         return Ok(Some(notice));
     }
     if Host::of(&page.url) != Some(Host::Kyomu) || !page.url.path().starts_with(KYOMU_STUDENT) {
-        return match adpt_isct::login::tokyo(&page.html, page.url.as_str()) {
-            adpt_isct::login::TokyoPage::Other
-                if matches!(
-                    Host::of(&page.url),
-                    Some(Host::Kyomu | Host::GetAccess | Host::GetAccessRouter)
-                ) && !page.url.as_str().contains("ResourceList") =>
-            {
-                Err(WalkError::Off("教務Web did not open the student top").into())
+        return match adpt_isct::login::resource_list(&page.html, page.url.as_str()) {
+            adpt_isct::login::ResourceList::SignedOut => Err(SsoError::SignIn),
+            // The portal menu: the identity holds and 教務Web did not take
+            // it, which is 教務Web's failure, not the account's (d/jbch5b).
+            adpt_isct::login::ResourceList::SignedIn => {
+                Err(WalkError::Off("教務Web sent the sign-in to the portal menu").into())
             }
-            _ => Err(SsoError::SignIn),
+            adpt_isct::login::ResourceList::Unknown => {
+                match adpt_isct::login::tokyo(&page.html, page.url.as_str()) {
+                    adpt_isct::login::TokyoPage::Other
+                        if matches!(
+                            Host::of(&page.url),
+                            Some(Host::Kyomu | Host::GetAccess | Host::GetAccessRouter)
+                        ) =>
+                    {
+                        Err(WalkError::Off("教務Web did not open the student top").into())
+                    }
+                    _ => Err(SsoError::SignIn),
+                }
+            }
         };
     }
     if english {

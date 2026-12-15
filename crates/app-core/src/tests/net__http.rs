@@ -132,3 +132,29 @@ async fn a_broken_response_ends_in_an_error_and_frees_its_connection() {
     .unwrap();
     assert_eq!(response.unwrap().body.as_ref(), b"ok");
 }
+
+/// A connection that never comes up is a failure to reach the host, not a
+/// response that stopped: a peer that takes the TCP connection but never
+/// answers the TLS handshake runs out the connect budget, and the read says
+/// "couldn't reach" (`connect`), never "the connection dropped" (`stalled`).
+#[tokio::test]
+async fn a_connection_that_never_comes_up_is_unreachable_not_stalled() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = url::Url::parse(&format!("https://{}/", listener.local_addr().unwrap())).unwrap();
+    let client = crate::net::client_builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_millis(200))
+        .build()
+        .unwrap();
+    let (result, _peer) = timeout(IO_TIMEOUT, async {
+        tokio::join!(
+            exchange(&client, NetRequest::get(Host::Moodle, url)),
+            listener.accept()
+        )
+    })
+    .await
+    .unwrap();
+    let error = result.unwrap_err();
+    assert!(matches!(error, NetError::Connect(_)), "{error:?}");
+    assert_eq!(error.kind(), "connect");
+}

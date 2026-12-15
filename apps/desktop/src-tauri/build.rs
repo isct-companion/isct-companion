@@ -160,6 +160,18 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
                     .ok_or_else(|| format!("{language}: missing {key}"))?;
                 writeln!(source, "        {field}: {value:?},")?;
             }
+            // The school sites' names, which Core names by key
+            // (`app_core::lifecycle::school_site_name_key`).
+            writeln!(source, "        sites: &[")?;
+            for (key, value) in &catalog {
+                if key.starts_with("web.site.")
+                    || key == "webRouter.tokyoTechPortal"
+                    || key == "common.syllabus"
+                {
+                    writeln!(source, "            ({key:?}, {value:?}),")?;
+                }
+            }
+            writeln!(source, "        ],")?;
             writeln!(source, "    }},")?;
         }
         if os == "windows" {

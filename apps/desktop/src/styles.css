@@ -1800,6 +1800,37 @@ summary,
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent);
 }
+/* The saved account's card at the toolbar's end (SchoolWebAccountCard,
+   slotledger hhdakh), as a password manager offers a login; closed, it is a
+   round button. */
+.webAccountCard {
+  gap: var(--space-3);
+  padding: 0 var(--space-1) 0 var(--space-5);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.webAccountCard > span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.webAccountCard > .uiButton {
+  min-height: 24px;
+  padding: 0 var(--space-4);
+  background: var(--surface);
+}
+.webAccountDot {
+  display: grid;
+  place-items: center;
+  width: 30px !important;
+  height: 30px !important;
+  background: var(--accent-soft);
+  color: var(--accent) !important;
+}
 .webWorkspace > .webNotice,
 .webWorkspace > .uiBanner {
   margin: var(--space-3) var(--space-3) 0;

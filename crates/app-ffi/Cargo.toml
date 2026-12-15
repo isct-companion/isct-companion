@@ -14,6 +14,9 @@ bindgen = ["uniffi/cli"]
 ocr = ["dep:app-ocr", "dep:app-ocr-adapter"]
 # The campus map's reads; the iOS and Android bindings build it.
 campus-map = ["app-core/campus-map"]
+# Core keeps the web view's identity provider cookies; the iOS bindings build
+# it (Android's `CookieManager` keeps its own).
+web-cookie-records = ["app-core/web-cookie-records"]
 # The website screenshot scene (app-core's `demo`): a debug build of the
 # separate iOS demo app only (`build-ios.mjs --demo`).
 demo = ["app-core/demo"]

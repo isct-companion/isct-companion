@@ -2,7 +2,7 @@ package app.isctcompanion.core
 
 import app.isctcompanion.design.t
 
-/** "Save and connect": Core signs in with the entered details and keeps
+/** "Connect": Core signs in with the entered details and keeps
  * them only when the school accepted them (`Connected`); every other
  * outcome saved nothing. */
 internal suspend fun AppModel.connect(profile: SchoolAuthProfile, credentials: SchoolCredentials): SchoolConnectOutcome? {

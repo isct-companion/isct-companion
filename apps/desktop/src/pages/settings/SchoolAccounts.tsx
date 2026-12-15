@@ -2,6 +2,7 @@ import { errorText } from "../../lib/error-text";
 import { notify as appNotify } from "../../components/notifications/notify";
 import {
   sessionDetails,
+  retryWaitText,
   sessionText,
   signInReason,
   signInText,
@@ -51,6 +52,7 @@ import type {
   SchoolCredentialStatus,
   SchoolCredentials,
   SchoolSessionState,
+  SchoolSite,
 } from "../../generated/persistence";
 
 import {
@@ -97,6 +99,11 @@ const SESSION_BADGE: Record<SchoolSessionState, string> = {
   unavailable: "orange",
 };
 
+const portal: Record<SchoolAuthProfile, SchoolSite> = {
+  science: "science-portal",
+  "tokyo-tech": "tokyo-portal",
+};
+
 const OUTCOME_COLOR: Record<SchoolConnectOutcome["kind"], string> = {
   connected: "green",
   refused: "red",
@@ -109,8 +116,8 @@ const OUTCOME_COLOR: Record<SchoolConnectOutcome["kind"], string> = {
 /** What the form says about its last Connect. Only `connected` saved the
  * entered credentials; every other outcome says they were not saved. */
 function connectOutcomeText(outcome: SchoolConnectOutcome) {
-  const reason = signInReason(outcome.presentation);
-  const state = signInText(outcome.presentation, null, i18n.language);
+  const reason = signInReason(outcome.presentation, i18n.language);
+  const state = signInText(outcome.presentation, i18n.language);
   return outcome.kind === "refused" || outcome.kind === "needs-web"
     ? [reason ?? state, t("schoolSession.connect.notSaved")].join(" ")
     : [state, reason].filter(Boolean).join(" · ");
@@ -457,7 +464,7 @@ function Account({
   refresh: () => Promise<void>;
   notify: (message: string) => void;
   showLoginPage: (
-    profile: SchoolAuthProfile,
+    site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
 }) {
@@ -495,6 +502,9 @@ function Account({
   const [scanning, setScanning] = useState(false);
   // Core's session read model; nothing while the first snapshot is out.
   const session = useSchoolSession(desktopBridge, profile);
+  const retryWait = session
+    ? retryWaitText(session.presentation, i18n.language)
+    : undefined;
   const details = session
     ? sessionDetails(profile, session, i18n.language)
     : [];
@@ -506,7 +516,7 @@ function Account({
         <Button
           variant="subtle"
           size="compact-xs"
-          onClick={() => showLoginPage(profile, { unsigned: true })}
+          onClick={() => showLoginPage("science-portal", { unsigned: true })}
         >
           {t("schoolSession.openPortal")}
         </Button>
@@ -515,7 +525,16 @@ function Account({
         <Button
           variant="subtle"
           size="compact-xs"
-          onClick={() => showLoginPage(profile)}
+          onClick={() => showLoginPage(portal[profile])}
+        >
+          {t("settings.schoolAccounts.showPage")}
+        </Button>
+      )}
+      {actions.includes("open-lms") && (
+        <Button
+          variant="subtle"
+          size="compact-xs"
+          onClick={() => showLoginPage("science-lms")}
         >
           {t("settings.schoolAccounts.showPage")}
         </Button>
@@ -648,11 +667,11 @@ function Account({
               <Button
                 variant="subtle"
                 size="compact-xs"
-                disabled={busy || retrying}
+                disabled={busy || retrying || Boolean(retryWait)}
                 loading={retrying}
                 onClick={() => void retry()}
               >
-                {t("common.retry")}
+                {retryWait ?? t("common.retry")}
               </Button>
             )}
           </div>
@@ -748,7 +767,9 @@ function Account({
               onScanState={setScanning}
               openSetup={() => {
                 edit({ ...draft, otpSecret: "" });
-                showLoginPage(profile, { otpUsername: draft.username });
+                showLoginPage("science-portal", {
+                  otpUsername: draft.username,
+                });
               }}
               onChange={(otpSecret) => edit({ ...draft, otpSecret })}
             />
@@ -823,7 +844,7 @@ export function SchoolAccounts({
 }: {
   notify: (message: string) => void;
   showLoginPage: (
-    profile: SchoolAuthProfile,
+    site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
   openSync: () => void;

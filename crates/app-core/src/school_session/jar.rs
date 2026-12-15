@@ -36,13 +36,6 @@ impl Jar {
         }
     }
 
-    /// Whether a non-empty `name` would be sent to `url`.
-    pub(crate) fn has(&self, url: &Url, name: &str) -> bool {
-        self.0
-            .get_request_values(url)
-            .any(|(found, value)| found == name && !value.is_empty())
-    }
-
     /// Every cookie, session cookies included: a school session is mostly
     /// session cookies, which `cookie_store`'s plain `save` leaves out.
     pub(crate) fn save(&self) -> Option<String> {

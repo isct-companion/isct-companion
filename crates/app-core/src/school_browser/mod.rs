@@ -7,7 +7,7 @@ pub(crate) mod presets;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
-pub(crate) use policy::{domain_under, outside_school, school_domains};
+pub(crate) use policy::{bare_path, domain_under, outside_school, school_domains};
 pub use port::*;
 pub use submission::SubmissionFile;
 pub use {
@@ -22,7 +22,7 @@ pub(crate) use {submission::MAX_SUBMISSION_BYTES, submission::MAX_SUBMISSION_FIL
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) use submission::{assignment_detail_in, draft_page};
 
-use crate::lifecycle::SchoolSite;
+use crate::{lifecycle::SchoolSite, school_auth::SchoolAuthProfile};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -60,16 +60,35 @@ pub enum SchoolWebProblem {
     StillSignIn,
 }
 
+/// What the panel over a stopped sign-in offers beside "Sign in manually".
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SchoolWebAction {
+    /// The App's Reload.
+    Retry,
+    /// Settings, at the page's account.
+    UpdatePassword,
+}
+
 /// The sign-in state of the visit in front of a site.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SchoolWebAccess {
-    /// Core is signing the view in: the view is covered, and the person may
-    /// cancel to sign in on the page themselves.
+    /// Core is signing the view in: the view is covered by its panel, and
+    /// the person may sign in manually on the page instead.
     SigningIn,
     /// The last web operation of the view stopped, or ended with something
-    /// to say. It stays until the view shows another page.
-    Problem { problem: SchoolWebProblem },
+    /// to say. Its panel covers the view until the person signs in manually
+    /// (`cancel_sign_in`) or the view shows another page.
+    Problem {
+        /// What the panel's colour and icon stand for.
+        problem: SchoolWebProblem,
+        /// The locale key of the panel's title.
+        title: String,
+        /// Nobody signs the account in before then.
+        time: Option<chrono::DateTime<chrono::Utc>>,
+        action: Option<SchoolWebAction>,
+    },
 }
 
 /// The page the person sees of a site: the frontmost popup's when one is
@@ -94,8 +113,13 @@ pub struct SchoolWebPage {
     /// A web operation runs for the view, or what its last one left to say.
     pub access: Option<SchoolWebAccess>,
     /// The page in front is a sign-in page Core could sign in with the saved
-    /// credentials and is not signing in now: the manual way out (Reload).
+    /// credentials and is not signing in now: the account card's one-tap
+    /// sign-in (Reload) shows, whether the person signs in by hand there or
+    /// the automatic one got stuck (`hhdakh`).
     pub sign_in: bool,
+    /// The school account the site signs in with, where "Open Settings"
+    /// leads; `None` for a public site.
+    pub account: Option<SchoolAuthProfile>,
     pub otp: Option<SchoolOtpEnrollment>,
     /// The site's styles (experimental), the app's own look and the person's
     /// CSS and script: whether this device applies them, or `None` when

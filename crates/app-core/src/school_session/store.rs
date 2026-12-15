@@ -1,52 +1,46 @@
-//! An account's session as the device keeps it: one device-only vault record
-//! per account (`school-session-science`, `school-session-tokyo-tech`) with
-//! the identity snapshot and each site's jar, spread over several items where
-//! one is too small for it (`secret_parts`). Never synchronized. A session
-//! read back is only a candidate: the first request finds out whether the
-//! school still honours it.
+//! An account's session as the device keeps it: the identity, Core's site
+//! instances and the hold on its sign-ins, in one device-only vault item per
+//! account
+//! (`school-session-science`, `school-session-tokyo-tech`), spread over
+//! several items where one is too small for it (`secret_parts`). Never
+//! synchronized; the account barrier deletes it. Cookies read back are only
+//! a candidate: the first request finds out whether the school still
+//! honours them.
 
-use super::{jar::Jar, Inner, Site, Snapshot, WebCookie};
+use super::{
+    hold::{Failures, Hold},
+    jar::Jar,
+    Inner, Snapshot, WebCookie,
+};
 use crate::school_auth::SchoolAuthProfile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-const VERSION: u8 = 2;
+/// An item of another version is not read: the next sign-in replaces it.
+const VERSION: u8 = 4;
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct Saved {
+#[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Saved {
     version: u8,
-    pub(super) identity: Vec<WebCookie>,
-    /// Each site's jar, as `jar::Jar::save` wrote it.
-    pub(super) sites: BTreeMap<String, String>,
+    identity: Option<SavedIdentity>,
+    /// Core's site instances, each jar as `jar::Jar::save` wrote it.
+    sites: BTreeMap<String, String>,
+    /// Kept so a relaunch does not reset it (`d/wkdrtx`).
+    hold: Option<Hold>,
+    failures: Failures,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedIdentity {
+    cookies: Vec<WebCookie>,
+    /// The school sent it to the sign-in page: no view and no SSO gets it.
+    invalid: bool,
 }
 
 impl Saved {
-    pub(super) fn new(identity: Vec<WebCookie>) -> Self {
-        Self {
-            version: VERSION,
-            identity,
-            sites: BTreeMap::new(),
-        }
-    }
-
-    pub(super) fn with_site(mut self, site: Site, jar: Option<String>) -> Self {
-        if let Some(jar) = jar {
-            self.sites.insert(site.key().to_owned(), jar);
-        }
-        self
-    }
-
-    pub(super) fn site(&self, site: Site) -> Option<&str> {
-        self.sites.get(site.key()).map(String::as_str)
-    }
-
-    pub(super) fn encode(&self) -> Option<String> {
-        serde_json::to_string(self).ok()
-    }
-
-    /// A record of another version is not read: the next sign-in replaces it.
-    pub(super) fn decode(text: &str) -> Option<Self> {
+    fn decode(text: &str) -> Option<Self> {
         serde_json::from_str::<Self>(text)
             .ok()
             .filter(|saved| saved.version == VERSION)
@@ -54,18 +48,18 @@ impl Saved {
 }
 
 impl Inner {
-    /// Reads the account's vault items once: its identity, the sites' jars
-    /// and the refusals kept on this device. The read holds a permit until
-    /// what it read is installed, so a barrier forgets and deletes only
-    /// after it; the blocking read holds one of its own to its end, since a
-    /// shell's vault is free to write while it reads.
+    /// Reads the account's vault items once: its session and the refusals
+    /// kept on this device. The read holds a permit until what it read is
+    /// installed, so a barrier forgets and deletes only after it; the
+    /// blocking read holds one of its own to its end, since a shell's vault
+    /// is free to write while it reads.
     pub(super) async fn restore(&self, profile: SchoolAuthProfile) {
         let account = self.account(profile);
-        let first = AtomicBool::new(false);
+        let mut first = false;
         account
             .restored
             .get_or_init(|| async {
-                first.store(true, Ordering::SeqCst);
+                first = true;
                 // A barrier is running: it deletes the item anyway.
                 let Some(permit) = account.owner.permit() else {
                     return;
@@ -86,48 +80,81 @@ impl Inner {
                 .ok()
                 .flatten();
                 let Some(saved) = loaded else { return };
-                let snapshot = Snapshot {
-                    cookies: saved.identity.clone(),
-                };
-                let Some(generation) = account.identity.restore(snapshot) else {
-                    return;
-                };
-                for site in &account.sites {
-                    if let Some(jar) = saved.site(site.site).and_then(Jar::load) {
-                        site.install_restored(jar, generation);
+                account.identity.restore_limits(saved.hold, saved.failures);
+                if let Some(identity) = saved.identity {
+                    let snapshot = Snapshot {
+                        cookies: identity.cookies,
+                    };
+                    let Some(generation) = account.identity.restore(snapshot, identity.invalid)
+                    else {
+                        return;
+                    };
+                    for site in &account.sites {
+                        let jar = saved.sites.get(site.site.key());
+                        if let Some(jar) = jar.and_then(|jar| Jar::load(jar)) {
+                            site.install_restored(jar, generation);
+                        }
                     }
                 }
                 log::info!(target: "app_core::school_session", "restored the saved session profile={profile:?}");
             })
             .await;
         // The jars and refusals are known now, no longer unchecked.
-        if first.load(Ordering::SeqCst) {
+        if first {
             self.changed();
         }
         self.publish();
     }
 
-    /// Saves the identity and every site's jar of the account, for an
-    /// operation of account generation `generation`. The write holds a
-    /// permit of that generation until it lands, however the caller ends: a
-    /// barrier waits for it, so it never lands after the barrier deleted
-    /// the item, and an operation of an older generation writes nothing.
+    fn session(&self, profile: SchoolAuthProfile) -> Option<Saved> {
+        let account = self.account(profile);
+        let (hold, failures) = account.identity.limits();
+        let saved = Saved {
+            version: VERSION,
+            identity: account
+                .identity
+                .persisted()
+                .map(|(snapshot, invalid)| SavedIdentity {
+                    cookies: snapshot.cookies.clone(),
+                    invalid,
+                }),
+            sites: account
+                .sites
+                .iter()
+                .filter_map(|site| Some((site.site.key().to_owned(), site.saved_jar()?)))
+                .collect(),
+            hold,
+            failures,
+        };
+        let empty = Saved {
+            version: VERSION,
+            ..Saved::default()
+        };
+        (saved != empty).then_some(saved)
+    }
+
+    /// Saves the account's session, for an operation of account generation
+    /// `generation`. The write holds a permit of that generation until it
+    /// lands, however the caller ends: a barrier waits for it, so it never
+    /// lands after the barrier deleted the item, and an operation of an
+    /// older generation writes nothing. The account's writes go one after
+    /// another, each with the session as it stands at its turn, so an older
+    /// one never lands over a newer.
     pub(super) async fn persist(&self, profile: SchoolAuthProfile, generation: u64) {
         let account = self.account(profile);
+        let turn = account.saving.clone().lock_owned().await;
         let Some(permit) = account.owner.permit_of(generation) else {
             return;
         };
-        let Some(snapshot) = account.identity.persisted() else {
+        let Some(text) = self
+            .session(profile)
+            .and_then(|saved| serde_json::to_string(&saved).ok())
+        else {
             return;
         };
-        let mut saved = Saved::new(snapshot.cookies.clone());
-        for site in &account.sites {
-            saved = saved.with_site(site.site, site.saved_jar());
-        }
-        let Some(text) = saved.encode() else { return };
         let auth = self.auth.clone();
         let stored = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
+            let (_permit, _turn) = (permit, turn);
             auth.store_session(profile, &text)
         })
         .await;

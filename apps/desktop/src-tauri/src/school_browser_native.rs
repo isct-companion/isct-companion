@@ -138,6 +138,12 @@ enum Operation {
     Ensure(BrowserId, Url),
     Dispatch(BrowserCommand),
     Dispose(BrowserId),
+    Look(Vec<String>),
+    /// A main view, the way into the school views' cookie store
+    /// (`school_cookies`), answered in queue order: after every view Core
+    /// asked for before it exists.
+    #[cfg(windows)]
+    Store(tokio::sync::oneshot::Sender<Option<NativeWebview>>),
 }
 /// This queue serializes native dispatch only. It has no login/pull/session policy.
 pub(crate) struct NativeBrowser {
@@ -147,6 +153,9 @@ pub(crate) struct NativeBrowser {
     sender: mpsc::UnboundedSender<Operation>,
     tasks: RuntimeTasks,
     downloads: crate::school_downloads::SchoolDownloads,
+    /// The sites' looks a new view is built with (`create_webview`).
+    #[cfg(target_os = "macos")]
+    look: Mutex<Vec<String>>,
 }
 impl NativeBrowser {
     pub(crate) fn new(app: AppHandle) -> Result<Arc<Self>, BrowserError> {
@@ -158,6 +167,8 @@ impl NativeBrowser {
             sender,
             tasks: RuntimeTasks::default(),
             downloads: Default::default(),
+            #[cfg(target_os = "macos")]
+            look: Mutex::new(Vec::new()),
         });
         let weak = Arc::downgrade(&this);
         let tasks = this.tasks.clone();
@@ -277,6 +288,31 @@ impl NativeBrowser {
                 });
                 (id, cause, result)
             }
+            Operation::Look(scripts) => {
+                // Ahead of the commands queued after it, on the thread the
+                // views live on.
+                let posted = self.app().map(|app| {
+                    #[cfg(target_os = "macos")]
+                    let work = move || crate::school_webkit::set_look(scripts);
+                    #[cfg(windows)]
+                    let work = move || crate::school_webview2::set_look(scripts);
+                    app.run_on_main_thread(work)
+                });
+                if let Ok(Err(error)) = posted {
+                    log::warn!("[school-web] looks not sent: {error}");
+                }
+                return;
+            }
+            #[cfg(windows)]
+            Operation::Store(answer) => {
+                let view = self
+                    .presentation
+                    .lock()
+                    .ok()
+                    .and_then(|p| p.views.values().next().map(|view| view.native.clone()));
+                let _ = answer.send(view);
+                return;
+            }
             Operation::Dispose(id) if self.is_popup(id) => {
                 self.close_popup(id);
                 if let Some(listener) = self.listener() {
@@ -392,6 +428,18 @@ impl NativeBrowser {
         if let Some(listener) = self.listener() {
             listener.closed(id);
         }
+    }
+    /// A main view for reaching the school views' cookie store, `None` when
+    /// none is open. It answers behind the operations queued before it, so a
+    /// view Core asked for just before (`SchoolBrowser::ensure`) is open by
+    /// then: Core writes a cold view's cookies right after asking for it.
+    #[cfg(windows)]
+    pub(crate) fn store_view(
+        &self,
+    ) -> Result<tokio::sync::oneshot::Receiver<Option<NativeWebview>>, BrowserError> {
+        let (answer, view) = tokio::sync::oneshot::channel();
+        self.send(Operation::Store(answer))?;
+        Ok(view)
     }
     fn is_popup(&self, id: BrowserId) -> bool {
         self.presentation
@@ -563,10 +611,19 @@ impl NativeBrowser {
         let start = Url::parse("about:blank").map_err(|e| BrowserError::Dispatch(e.to_string()))?;
         #[cfg(target_os = "macos")]
         let start = url;
-        let view =
-            create_webview(&app, id.site, start, callbacks).map_err(BrowserError::Dispatch)?;
         #[cfg(target_os = "macos")]
-        let host = self.install_host(id, &view);
+        let look = self.look.lock().map_err(|_| BrowserError::Stopped)?.clone();
+        let view = create_webview(
+            &app,
+            id.site,
+            start,
+            callbacks,
+            #[cfg(target_os = "macos")]
+            &look,
+        )
+        .map_err(BrowserError::Dispatch)?;
+        #[cfg(target_os = "macos")]
+        let host = self.install_host(id, &view, look);
         #[cfg(windows)]
         if let Err(error) = self.install_host(id, &view) {
             let _ = view.close();
@@ -589,9 +646,14 @@ impl NativeBrowser {
             );
             (state.shown_site() == Some(id.site), state.bounds)
         };
+        // A view Core starts blank is blank already, and Core's own first
+        // navigation follows: a second blank load would only be cut short by
+        // it.
         #[cfg(windows)]
-        view.navigate(url)
-            .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
+        if url.as_str() != "about:blank" {
+            view.navigate(url)
+                .map_err(|e| BrowserError::Dispatch(e.to_string()))?;
+        }
         log::info!(
             "[school-web] {:?} view {} mounted window={} shown={visible}",
             id.site,
@@ -608,6 +670,7 @@ impl NativeBrowser {
         self: &Arc<Self>,
         id: BrowserId,
         view: &NativeWebview,
+        built_with: Vec<String>,
     ) -> Option<crate::school_webkit::DelegateHandle> {
         let (sender, receiver) = std::sync::mpsc::channel();
         let host = SiteHost {
@@ -618,7 +681,12 @@ impl NativeBrowser {
             // SAFETY: `inner()` is this view's live WKWebView, and
             // `with_webview` invokes this closure on the main thread.
             let handle = unsafe {
-                crate::school_webkit::install(platform.inner(), id, std::rc::Rc::new(host))
+                crate::school_webkit::install(
+                    platform.inner(),
+                    id,
+                    std::rc::Rc::new(host),
+                    &built_with,
+                )
             };
             let _ = sender.send(handle);
         });
@@ -704,6 +772,13 @@ impl SchoolBrowser for NativeBrowser {
     }
     fn dispose(&self, id: BrowserId) -> Result<(), BrowserError> {
         self.send(Operation::Dispose(id))
+    }
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), BrowserError> {
+        #[cfg(target_os = "macos")]
+        {
+            *self.look.lock().map_err(|_| BrowserError::Stopped)? = scripts.clone();
+        }
+        self.send(Operation::Look(scripts))
     }
     fn cover(&self, id: BrowserId, covered: bool) -> Result<(), BrowserError> {
         {

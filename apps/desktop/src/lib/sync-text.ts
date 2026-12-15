@@ -245,23 +245,34 @@ const MAINTENANCE_SOURCES: Record<SchoolAuthProfile, MessageKey> = {
   "tokyo-tech": "syncStatus.source.kyomu",
 };
 
-export function signInText(
-  presentation: SignInPresentation,
-  retryAt: string | null,
+export const timedText = (
+  key: string,
+  time: string | null | undefined,
   locale: string,
-) {
-  return lookup(
-    presentation.stateKey,
-    retryAt ? { time: clock(retryAt, locale) } : undefined,
-  );
-}
+) => lookup(key, time ? { time: clock(time, locale) } : undefined);
 
-export function signInReason(presentation: SignInPresentation) {
-  return presentation.reasonKey ? lookup(presentation.reasonKey) : undefined;
-}
+export const signInText = (presentation: SignInPresentation, locale: string) =>
+  timedText(presentation.stateKey, presentation.time, locale);
+
+export const signInReason = (
+  presentation: SignInPresentation,
+  locale: string,
+) =>
+  presentation.reasonKey
+    ? timedText(presentation.reasonKey, presentation.time, locale)
+    : undefined;
+
+/** Retry while nobody may sign in: shown greyed out, saying when it works. */
+export const retryWaitText = (
+  presentation: SignInPresentation,
+  locale: string,
+) =>
+  presentation.retryWaits
+    ? timedText("schoolSession.retryWhen", presentation.time, locale)
+    : undefined;
 
 export function sessionText(session: SchoolProfileSession, locale: string) {
-  return signInText(session.presentation, session.retryAt, locale);
+  return signInText(session.presentation, locale);
 }
 
 /** The sentences under the label: the reason by kind, what the person can
@@ -272,12 +283,9 @@ export function sessionDetails(
   locale: string,
 ): string[] {
   const lines: string[] = [];
-  // A kind this build does not know yet shows Core's own diagnostic.
-  const reason = signInReason(session.presentation);
+  const reason = signInReason(session.presentation, locale);
   if (reason) lines.push(reason);
   if (session.refusalUnsaved) lines.push(t("schoolSession.refusalUnsaved"));
-  if (session.presentation.recovery.includes("open-school-page"))
-    lines.push(t("schoolSession.needsWeb.signInYourself"));
   if (session.maintenance)
     lines.push(
       t("schoolSession.maintenance.until", {
@@ -307,6 +315,13 @@ export type StatusMenuEntry =
 const failureLines = (failure: SyncFailure): StatusMenuEntry[] =>
   failure.detail ? [{ kind: "label", text: failure.detail }] : [];
 
+/** The full explanation of a failure's reason, after the failure's own line;
+ * the Retry it names is that line's action. */
+const explanationLines = (failure: SyncFailure): StatusMenuEntry[] => {
+  const text = failure.explanation && lookup(failure.explanation);
+  return text ? [{ kind: "label", text }] : [];
+};
+
 const ACCOUNTS: [SchoolAuthProfile, string][] = [
   ["science", "Science Tokyo"],
   ["tokyo-tech", "Tokyo Tech"],
@@ -332,12 +347,17 @@ export function statusMenu(
         ].join(" · ")
       : t("app.checkingSession");
     entries.push({ kind: "label", text: `${name} — ${state}` });
+    const wait = session && retryWaitText(session.presentation, locale);
     if (session?.presentation.recovery.includes("retry"))
-      entries.push({
-        kind: "action",
-        text: `${t("common.retry")} · ${name}`,
-        action: { kind: "retryAccount", profile },
-      });
+      entries.push(
+        wait
+          ? { kind: "label", text: `${wait} · ${name}` }
+          : {
+              kind: "action",
+              text: `${t("common.retry")} · ${name}`,
+              action: { kind: "retryAccount", profile },
+            },
+      );
   }
   const now =
     line.kind === "resetting"
@@ -366,6 +386,7 @@ export function statusMenu(
                   kind: "label",
                   text: failureText(run.dataset, run.failure, locale),
                 },
+            ...explanationLines(run.failure),
           ]
         : [],
     ),
@@ -385,6 +406,7 @@ export function statusMenu(
               action: { kind: "retrySync", plan: source.retry },
             }
           : { kind: "label", text },
+        ...explanationLines(source.failure),
       ];
     }),
   ];

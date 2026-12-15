@@ -361,11 +361,20 @@ export type CredentialBackupState = "off" | "locked" | "on";
 
 export type SchoolSessionState = "not-configured" | "normal" | "signing-in" | "refused" | "needs-web" | "unavailable";
 
-export type SchoolSignInProblemKind = "invalid-credentials" | "invalid-otp" | "otp-needed" | "invalid-matrix" | "email-otp" | "password-change" | "unknown-page" | "network" | "unanswered" | "anomaly" | "credential-store";
+export type SchoolSignInProblemKind = "invalid-credentials" | "invalid-otp" | "otp-needed" | "invalid-matrix" | "email-otp" | "password-change" | "lms-policy" | "unknown-page" | "network" | "unanswered" | "anomaly" | "credential-store" | "rate-limited" | "too-many-attempts";
 
-export type SignInRecovery = "retry" | "open-school-page" | "set-up-otp-on-portal" | "finish-sign-out";
+export type SignInRecovery = "retry" | "open-school-page" | "open-lms" | "set-up-otp-on-portal" | "finish-sign-out";
 
-export type SignInPresentation = { stateKey: string, reasonKey: string | null, recovery: Array<SignInRecovery>, };
+export type SignInPresentation = { stateKey: string, reasonKey: string | null, recovery: Array<SignInRecovery>, 
+/**
+ * The time the keys name (`{{time}}`): the account signs in no earlier.
+ */
+time: string | null, 
+/**
+ * `Retry` is in `recovery` but does nothing until `time`: shown greyed
+ * out (a hold nobody goes through).
+ */
+retryWaits: boolean, };
 
 export type SchoolSignInProblem = { kind: SchoolSignInProblemKind, 
 /**
@@ -378,10 +387,6 @@ export type SchoolConnectOutcome = { "kind": "connected", presentation: SignInPr
 export type SchoolMaintenance = { notice: string | null, until: string, };
 
 export type SchoolProfileSession = { signOutPending: boolean, state: SchoolSessionState, presentation: SignInPresentation, problem: SchoolSignInProblem | null, refusalUnsaved: boolean, 
-/**
- * When Core tries again on its own (`unavailable` only).
- */
-retryAt: string | null, 
 /**
  * The account's site (LMS, 教務Web) is paused for maintenance.
  */
@@ -416,6 +421,11 @@ export type SyncFailure = {
  * `sync_runs.error_kind` code (`timeout`, `http-503`, …).
  */
 kind: string, reason: SyncLabel, keysFailed: number, retryAt: string | null, 
+/**
+ * What the failure's banner opens, a catalog key, beside its own retry
+ * (`RetryPlan`); `None` for a reason with nothing to add.
+ */
+explanation: string | null, 
 /**
  * Which pages of a run failed and why, one `page: reason` line each.
  * Diagnostic text a person can quote in a report, not translated; only
@@ -472,7 +482,7 @@ year: number | null, status: DataStatus, };
 
 export type SyncWork = { "kind": "resetting" } | { "kind": "active", run: string, } | { "kind": "held", run: string, } | { "kind": "problem" };
 
-export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, retryAt: string | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: string, failure: SyncFailure, retry: RetryPlan | null, };
+export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: string, failure: SyncFailure, retry: RetryPlan | null, };
 
 export type SyncAttention = { primary: SyncWork | null, problem: SyncAttentionProblem | null, busy: boolean, };
 
