@@ -31,22 +31,25 @@ final class WebCookieSeed: NativeWebCookies, @unchecked Sendable {
     /// Every school cookie of the store, session cookies included, with what
     /// WebKit keeps of it (the domain's leading dot included).
     func read() async throws -> [WebCookieRead] {
-        await onMain {
-            await WKWebsiteDataStore.default().httpCookieStore.allCookies()
-                .filter { isSchoolDomain(domain: $0.domain) }
-                .map { cookie in
-                    WebCookieRead(
-                        name: cookie.name,
-                        value: cookie.value,
-                        domain: cookie.domain,
-                        path: cookie.path,
-                        secure: cookie.isSecure,
-                        httpOnly: cookie.isHTTPOnly,
-                        sameSite: cookie.sameSitePolicy?.rawValue,
-                        expires: cookie.expiresDate.map { Int64($0.timeIntervalSince1970) }
-                    )
-                }
-        }
+        await onMain { await Self.schoolCookies(of: .default()) }
+    }
+
+    /// The school cookies `store` holds.
+    @MainActor static func schoolCookies(of store: WKWebsiteDataStore) async -> [WebCookieRead] {
+        await store.httpCookieStore.allCookies()
+            .filter { isSchoolDomain(domain: $0.domain) }
+            .map { cookie in
+                WebCookieRead(
+                    name: cookie.name,
+                    value: cookie.value,
+                    domain: cookie.domain,
+                    path: cookie.path,
+                    secure: cookie.isSecure,
+                    httpOnly: cookie.isHTTPOnly,
+                    sameSite: cookie.sameSitePolicy?.rawValue,
+                    expires: cookie.expiresDate.map { Int64($0.timeIntervalSince1970) }
+                )
+            }
     }
 
     /// Removes every school cookie, then the rest of the school sites'

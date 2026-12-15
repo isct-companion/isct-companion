@@ -883,7 +883,24 @@ async fn callback_errors_keep_their_category_and_last_session_drop_releases_port
 }
 #[derive(Default)]
 struct BrowserFixture(Mutex<Option<Arc<crate::ports::BrowserEvents>>>);
+#[cfg_attr(feature = "isolated-sign-in", async_trait::async_trait)]
 impl crate::ports::NativeBrowser for BrowserFixture {
+    #[cfg(feature = "isolated-sign-in")]
+    fn ensure_apart(
+        &self,
+        _: BrowserId,
+        _: String,
+        _: Vec<crate::types::SchoolSite>,
+    ) -> Result<(), SdkError> {
+        Ok(())
+    }
+    #[cfg(feature = "isolated-sign-in")]
+    async fn apart_cookies(
+        &self,
+        _: BrowserId,
+    ) -> Result<Vec<crate::ports::WebCookieRead>, SdkError> {
+        Ok(Vec::new())
+    }
     fn attach(&self, e: Arc<crate::ports::BrowserEvents>) -> Result<(), SdkError> {
         *self.0.lock().unwrap() = Some(e);
         Ok(())

@@ -24,6 +24,11 @@ desktop (`apps/desktop/src-tauri/src/school_browser_native.rs` with
   own (the opener's site, a new generation) and registers it as a child of its
   opener, which may be the view or another popup. A popup lives and closes
   with its opener.
+- A **sign-in view** is one Core asks for when the person signs in by hand,
+  where the host has `ensureApart(browser, initialUrl, over)` (macOS, iOS).
+  It has a cookie store of its own in memory, stands in for the views of the
+  sites `over` until it is disposed, and takes the store with it. Core reads
+  the store once (`apartCookies`) when the school accepted the person.
 - `BrowserId { site, generation }` names a view or popup generation.
   `PageId { browser, sequence }` names a page in it: the host increments
   `sequence` for every page it reports loaded or failed, and passes the last

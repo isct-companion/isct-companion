@@ -26,12 +26,15 @@ export const androidCompileSdk = 34;
 // `campusMap`: the campus map's reads, built into the iOS and Android SDKs.
 // `webCookieRecords`: Core keeps the web view's identity provider cookies, for iOS
 // (Android's WebView store keeps its own).
+// `isolatedSignIn`: the person signs in by hand in a view with a store of its
+// own, for iOS.
 // `demo`: the website screenshot scene, for the separate iOS demo app only.
 export function sdkFeatureArgs({
   bindgen = false,
   ocr = false,
   campusMap = false,
   webCookieRecords = false,
+  isolatedSignIn = false,
   demo = false,
 } = {}) {
   const features = [
@@ -39,6 +42,7 @@ export function sdkFeatureArgs({
     ocr && "ocr",
     campusMap && "campus-map",
     webCookieRecords && "web-cookie-records",
+    isolatedSignIn && "isolated-sign-in",
     demo && "demo",
   ].filter(Boolean);
   return features.length > 0 ? ["--features", features.join(",")] : [];
