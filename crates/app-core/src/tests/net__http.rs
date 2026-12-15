@@ -133,6 +133,40 @@ async fn a_broken_response_ends_in_an_error_and_frees_its_connection() {
     assert_eq!(response.unwrap().body.as_ref(), b"ok");
 }
 
+/// A server error whose sender hangs up in the middle of a body of no declared
+/// length keeps the words that came, which may say why; data cut off the same
+/// way is never an answer. (教務Web's front server does it under TLS, where the
+/// missing end of the session is the same early end of the stream.)
+#[tokio::test]
+async fn a_server_error_cut_off_by_its_sender_keeps_its_words() {
+    for (status, kept) in [("503 Service Unavailable", true), ("200 OK", false)] {
+        let (listener, client, request) = endpoint().await;
+        let head =
+            format!("HTTP/1.1 {status}\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nclosed\r\n");
+        let (peer, read) = tokio::join!(
+            async {
+                drop(
+                    timeout(IO_TIMEOUT, reply(&listener, head.as_bytes()))
+                        .await
+                        .unwrap(),
+                )
+            },
+            exchange(&client, request),
+        );
+        let () = peer;
+        match read {
+            Ok(response) => {
+                assert!(kept, "cut data was taken as whole");
+                assert_eq!(
+                    (response.status, &response.body[..]),
+                    (503, b"closed".as_slice())
+                );
+            }
+            Err(error) => assert!(!kept && matches!(error, NetError::Connect(_)), "{error:?}"),
+        }
+    }
+}
+
 /// A connection that never comes up is a failure to reach the host, not a
 /// response that stopped: a peer that takes the TCP connection but never
 /// answers the TLS handshake runs out the connect budget, and the read says
