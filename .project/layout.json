@@ -4547,7 +4547,6 @@
     "goal/product-promise",
     "approach/course-editing-desktop-only",
     "goal/school-owner-only",
-    "goal/out-of-scope",
     "goal/product-targets"
    ],
    "names": [
@@ -6813,12 +6812,12 @@
    "members": [
     "approach/campus-map-geojson-in-core",
     "approach/campus-map-entrances",
-    "approach/campus-map-room-matching",
     "approach/campus-map-auto-focus",
     "approach/campus-map-selection",
     "approach/campus-map-external-maps",
     "approach/campus-map-search",
-    "d/28r92c"
+    "d/28r92c",
+    "approach/campus-map-room-matching"
    ],
    "names": [
     {
@@ -6995,6 +6994,11 @@
      "kind": "object",
      "name": "双击判断",
      "def": "地图上的双击手势判定"
+    },
+    {
+     "kind": "object",
+     "name": "统一教室表",
+     "def": "Isct-Data 的 rooms.json，判断文字指哪间教室的唯一依据"
     }
    ],
    "title": "校园地图交互与渲染",
@@ -7238,9 +7242,9 @@
   {
    "id": "t55",
    "members": [
-    "approach/campus-map-tests",
     "approach/ios-device-verification",
-    "d/ar5t4y"
+    "d/ar5t4y",
+    "approach/campus-map-tests"
    ],
    "names": [
     {
@@ -7292,6 +7296,11 @@
      "kind": "cond",
      "name": "用户确认",
      "def": "用户是否明确确认"
+    },
+    {
+     "kind": "cond",
+     "name": "运行类型",
+     "def": "本次 CI 是普通检查还是完整检查"
     }
    ],
    "title": "测试与验证流程",
