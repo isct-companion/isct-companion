@@ -118,6 +118,13 @@ fun rememberSavedSecret(secret: SavedSecret): SavedSecretAccess {
     return access
 }
 
+/** The eye and the copy button of a saved secret. */
+@Composable
+fun SavedSecretButtons(saved: SavedSecretAccess) {
+    RevealButton(saved.value != null, enabled = !saved.busy, onClick = saved::toggle)
+    SecretCopyButton(saved.copied, enabled = !saved.busy, onClick = saved::copy)
+}
+
 /** The copy button beside a secret. */
 @Composable
 fun SecretCopyButton(copied: Boolean, enabled: Boolean = true, onClick: () -> Unit) {

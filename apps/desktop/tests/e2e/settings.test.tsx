@@ -692,6 +692,7 @@ describe("Matrix input", () => {
     async () => {
       const cells = "ABCDEFGHIJ".repeat(7);
       let confirmed = false;
+      let prompt = Promise.resolve();
       const status = {
         science: saved({ username: "student", hasOtp: true }),
         tokyoTech: saved({ hasMatrix: true }),
@@ -708,12 +709,11 @@ describe("Matrix input", () => {
             };
           if (command === "read_saved_secret") {
             if (!confirmed) throw { code: "cancelled", detail: "" };
-            return {
-              secret:
-                args.secret === "matrix"
-                  ? cells.match(/.{10}/g)!.join("\n")
-                  : "hunter2 saved",
-            };
+            const secret =
+              args.secret === "matrix"
+                ? cells.match(/.{10}/g)!.join("\n")
+                : "hunter2 saved";
+            return prompt.then(() => ({ secret }));
           }
           if (command === "connect_school") return connected;
           if (command.startsWith("copy_")) return null;
@@ -774,6 +774,19 @@ describe("Matrix input", () => {
         emitNative(mounted.core, "saved-secrets-hidden", null),
       );
       await wait(() => expect(password().value).toBe(""));
+      // So does a prompt still open when the window goes: passed afterwards,
+      // it shows nothing.
+      let pass = () => {};
+      prompt = new Promise((resolve) => (pass = resolve));
+      await click(labelled(science, "Show password"));
+      await act(async () =>
+        emitNative(mounted.core, "saved-secrets-hidden", null),
+      );
+      await act(async () => pass());
+      await wait(() =>
+        expect(labelled(science, "Show password").disabled).toBe(false),
+      );
+      expect(password().value).toBe("");
       await click(labelled(science, "Show password"));
       await wait(() => expect(password().value).toBe("hunter2 saved"));
       await click(labelled(science, "Hide password"));

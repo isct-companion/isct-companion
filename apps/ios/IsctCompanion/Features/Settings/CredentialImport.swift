@@ -102,7 +102,8 @@ struct OtpImportField: View {
     /// still holds that setup. An empty name is a bare secret.
     @State private var read: (setup: String, name: String)?
     @State private var error: String?
-    @State private var copied = false
+    /// The link is the second factor itself, so it is copied like a password.
+    @State private var savedSetup = SavedSecretAccess(.otpLink)
     @FocusState private var editing: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -163,7 +164,8 @@ struct OtpImportField: View {
             if verifiedAccount && canShowCode {
                 SourceTiles {
                     Button(t("settings.credentialImport.addToAuthenticator"), systemImage: "key.viewfinder") { Task { await addToAuthenticator() } }
-                    Button(t(copied ? "settings.credentialImport.copied" : "settings.credentialImport.copySetup"), systemImage: "doc.on.doc") { Task { await copySetup() } }
+                    Button(t(savedSetup.copied ? "settings.credentialImport.copied" : "settings.credentialImport.copySetup"), systemImage: "doc.on.doc") { savedSetup.copy(model) }
+                        .disabled(savedSetup.busy)
                 }
             }
             Text(t(verifiedAccount ? "settings.credentialImport.ifYouResetOTPAt" : "otpEnrollment.connectBeforeExport"))
@@ -344,22 +346,6 @@ struct OtpImportField: View {
         }
     }
 
-    /// The link is the second factor itself, so it is read and copied like a
-    /// password.
-    private func copySetup() async {
-        error = nil
-        do {
-            copySecret(try await model.readSavedSecret(.otpLink))
-            copied = true
-            try? await Task.sleep(for: .seconds(2))
-            copied = false
-        } catch SdkError.Cancelled {
-            // The person closed the system's prompt.
-        } catch {
-            self.error = AppModel.describe(error)
-        }
-    }
-
     /// A good read from a scan, a photo or a paste folds the chooser into one
     /// line. A typed entry read as the field loses focus stays open: that is
     /// often the tap on Save and Connect, which must not move under the finger.
@@ -459,13 +445,9 @@ struct MatrixImportSection: View {
                         .foregroundStyle(saved != nil ? Theme.ok : Theme.muted)
                     if let saved {
                         Spacer(minLength: 0)
-                        RevealButton(shown: saved.value != nil) {
-                            if saved.value == nil { saved.show(model) } else { saved.hide() }
-                        }
-                        SecretCopyButton(copied: saved.copied) { saved.copy(model) }
+                        SavedSecretButtons(saved: saved)
                     }
                 }
-                .disabled(saved?.busy == true)
             }
             SourceTiles {
                 if model.canScanMatrix {

@@ -15,14 +15,13 @@ import {
   FileButton,
   Group,
   Paper,
-  PasswordInput,
   RevealButton,
   Text,
   TextInput,
   Tooltip,
 } from "../../components/ui";
 import {
-  SAVED_SECRET,
+  SavedPasswordInput,
   SecretCopyButton,
   useSavedSecret,
 } from "../../components/saved-secret";
@@ -487,9 +486,6 @@ function Account({
     profile === "science" ? "science-password" : "tokyo-tech-password",
   );
   const matrix = useSavedSecret("matrix");
-  const [typedShown, setTypedShown] = useState(false);
-  // An empty field stands for the saved password; the first edit replaces it.
-  const passwordIsSaved = summary.saved && !draft.password;
   const hideSaved = () => {
     password.hide();
     matrix.hide();
@@ -571,7 +567,6 @@ function Account({
       if (next.kind === "connected") {
         setDraft({ ...emptyDraft(), username: draft.username.trim() });
         setMatrixReplacing(false);
-        setTypedShown(false);
         hideSaved();
       }
       // The card follows Core's session; the form says what this click did.
@@ -729,33 +724,13 @@ function Account({
             }
           />
           {/* A saved secret shows as fixed dots; typing replaces it, blank keeps it. */}
-          <PasswordInput
+          <SavedPasswordInput
             label={t("settings.main.password")}
-            value={draft.password || password.value || ""}
-            placeholder={summary.saved ? SAVED_SECRET : ""}
+            saved={password}
+            kept={summary.saved}
+            value={draft.password}
             autoComplete="current-password"
-            shown={passwordIsSaved ? password.value !== null : typedShown}
-            onShownChange={(shown) => {
-              if (!passwordIsSaved) setTypedShown(shown);
-              else if (shown) void password.show();
-              else password.hide();
-            }}
-            revealing={password.busy}
-            trailing={
-              passwordIsSaved && (
-                <SecretCopyButton
-                  copied={password.copied}
-                  disabled={password.busy}
-                  onCopy={() => void password.copy()}
-                />
-              )
-            }
-            onChange={(event) => {
-              // Editing a password on screen keeps it there.
-              if (password.value !== null) setTypedShown(true);
-              password.hide();
-              edit({ ...draft, password: event.target.value });
-            }}
+            onEdit={(next) => edit({ ...draft, password: next })}
           />
           {profile === "science" && (
             <OtpSetupInput

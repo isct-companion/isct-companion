@@ -1,4 +1,3 @@
-import { errorText } from "../lib/error-text";
 import { Check, KeyRound, Pencil, QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -21,11 +20,11 @@ import {
   readOtpImage,
   type OtpImportAccount,
 } from "../platform/otp-import";
-import { errorCode, NativeError } from "../platform/native-error";
+import { NativeError } from "../platform/native-error";
 import { confirmAction } from "./confirm";
 import { OtpGuideButton } from "./OtpGuide";
 import { SchoolOtpCode } from "./SchoolOtpCode";
-import { useSecretCopy } from "./saved-secret";
+import { useSavedSecret, useSecretCopy } from "./saved-secret";
 import { QrCamera } from "./QrCamera";
 import "./otp-setup-input.css";
 
@@ -97,17 +96,7 @@ export function OtpSetupInput({
 }) {
   const { copied, copy } = useSecretCopy();
   // The SVG holds the secret, so it lives only while the dialog is open.
-  const [qr, setQr] = useState("");
-  const showQr = async () => {
-    setError("");
-    try {
-      setQr((await desktopBridge?.readSavedSecret("otp-qr")) ?? "");
-    } catch (reason) {
-      // The person closed the system's prompt.
-      if (errorCode(reason) === "cancelled") return;
-      setError(errorText(reason, { nativeMessage: false }) ?? String(reason));
-    }
-  };
+  const qr = useSavedSecret("otp-qr");
   const [camera, setCamera] = useState(false);
   const [reading, setReading] = useState(false);
   const [accounts, setAccounts] = useState<OtpImportAccount[]>([]);
@@ -235,9 +224,9 @@ export function OtpSetupInput({
         variant="default"
         size="xs"
         leftSection={<QrCode size={14} strokeWidth={1.75} aria-hidden />}
-        disabled={busy || otpOnly || !canShowCode || !desktopBridge}
+        disabled={busy || qr.busy || otpOnly || !canShowCode || !desktopBridge}
         title={otpOnly ? t("otpEnrollment.connectBeforeExport") : undefined}
-        onClick={() => void showQr()}
+        onClick={() => void qr.show()}
       >
         {t("settings.otp.showQRCode")}
       </Button>
@@ -465,18 +454,18 @@ export function OtpSetupInput({
           }}
         />
       )}
-      {qr && (
+      {qr.value && (
         <Modal
           opened
           centered
-          onClose={() => setQr("")}
+          onClose={qr.hide}
           title={t("settings.otp.addToAnotherAuthenticator")}
         >
           <Stack gap="space-5" align="center">
             <img
               className="otpQr"
               alt={t("settings.otp.otpSetupQRCode")}
-              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr)}`}
+              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.value)}`}
             />
             <Text size="sm">
               {t("settings.otp.scanThisWithAnyAuthenticator")}

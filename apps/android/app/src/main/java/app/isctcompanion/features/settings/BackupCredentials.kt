@@ -29,8 +29,7 @@ import app.isctcompanion.core.SavedSecret
 import app.isctcompanion.core.credentialPasswordLength
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.HIDDEN_SECRET
-import app.isctcompanion.design.RevealButton
-import app.isctcompanion.design.SecretCopyButton
+import app.isctcompanion.design.SavedSecretButtons
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.rememberSavedSecret
@@ -180,8 +179,7 @@ internal fun BackupCredentials() {
                         Text(t("settings.backup.encryptionPassword"), color = Theme.colors.ink)
                         Text(saved.value ?: HIDDEN_SECRET, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
                     }
-                    RevealButton(saved.value != null, enabled = !saved.busy, onClick = saved::toggle)
-                    SecretCopyButton(saved.copied, enabled = !saved.busy, onClick = saved::copy)
+                    SavedSecretButtons(saved)
                 }
             }
             Row(

@@ -88,11 +88,10 @@ import app.isctcompanion.core.SavedSecret
 import app.isctcompanion.core.SdkException
 import app.isctcompanion.core.importOtp
 import app.isctcompanion.core.parseMatrixText
-import app.isctcompanion.design.RevealButton
 import app.isctcompanion.design.SavedSecretAccess
-import app.isctcompanion.design.SecretCopyButton
+import app.isctcompanion.design.SavedSecretButtons
 import app.isctcompanion.design.Theme
-import app.isctcompanion.design.copySecret
+import app.isctcompanion.design.rememberSavedSecret
 import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.t
 import com.google.android.gms.common.moduleinstall.ModuleInstall
@@ -106,7 +105,6 @@ import com.google.mlkit.vision.common.InputImage
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -180,7 +178,8 @@ fun OtpImportField(
     // imported ("import") from an export QR or a pasted secret (`path`).
     var branch by remember { mutableStateOf("help") }
     var path by remember { mutableStateOf("export") }
-    var copied by remember { mutableStateOf(false) }
+    // The link is the second factor itself, so it is copied like a password.
+    val savedSetup = rememberSavedSecret(SavedSecret.OTP_LINK)
     var choices by remember { mutableStateOf<List<OtpImportAccount>>(emptyList()) }
     // What was read: the account's name, or "" for a bare secret.
     var label by remember { mutableStateOf<String?>(null) }
@@ -198,11 +197,6 @@ fun OtpImportField(
         branch = "import"
         path = "paste"
         changing = !fold
-    }
-
-    // Closing the system's prompt is the person's own answer.
-    fun refused(failure: Throwable) {
-        if (failure !is SdkException.Cancelled) error = AppModel.describe(failure)
     }
 
     // `pasted` text is a setup link or secret, not a QR code, so a payload
@@ -252,21 +246,14 @@ fun OtpImportField(
                                     error = t("settings.credentialImport.noAuthenticatorAppOnThis")
                                 }
                             }
-                            .onFailure(::refused)
+                            // Closing the system's prompt is the person's own answer.
+                            .onFailure { if (it !is SdkException.Cancelled) error = AppModel.describe(it) }
                     }
                 }
-                SourceChip(if (copied) t("settings.credentialImport.copied") else t("settings.credentialImport.copySetup"), Icons.Rounded.ContentCopy) {
-                    scope.launch {
-                        error = null
-                        runCatching { model.readSavedSecret(SavedSecret.OTP_LINK) }
-                            .onSuccess { link ->
-                                copied = copySecret(context, link)
-                                delay(2_000)
-                                copied = false
-                            }
-                            .onFailure(::refused)
-                    }
-                }
+                SourceChip(
+                    t(if (savedSetup.copied) "settings.credentialImport.copied" else "settings.credentialImport.copySetup"),
+                    Icons.Rounded.ContentCopy, enabled = !savedSetup.busy, onClick = savedSetup::copy,
+                )
             }
         }
         Hint(t(if (verifiedAccount) "settings.credentialImport.ifYouResetOTPAt" else "otpEnrollment.connectBeforeExport"))
@@ -592,8 +579,7 @@ fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             if (saved != null) {
-                RevealButton(shown != null, enabled = !saved.busy, onClick = saved::toggle)
-                SecretCopyButton(saved.copied, enabled = !saved.busy, onClick = saved::copy)
+                SavedSecretButtons(saved)
             }
         }
     }

@@ -85,12 +85,8 @@ struct BackupCredentials: View {
                     .privacySensitive()
             }
             Spacer(minLength: 0)
-            RevealButton(shown: saved.value != nil) {
-                if saved.value == nil { saved.show(model) } else { saved.hide() }
-            }
-            SecretCopyButton(copied: saved.copied) { saved.copy(model) }
+            SavedSecretButtons(saved: saved)
         }
-        .disabled(saved.busy)
     }
 
     private var actions: some View {

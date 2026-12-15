@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { FileButton, PasswordInput, UiButton } from "../../components/ui";
 import {
-  SAVED_SECRET,
-  SecretCopyButton,
+  SavedPasswordInput,
   useSavedSecret,
 } from "../../components/saved-secret";
 import { t, type MessageKey } from "../../i18n";
@@ -563,24 +562,13 @@ function DriveCredentialSync({
           group
           title="settings.backup.encryptionPassword"
         >
-          <PasswordInput
+          <SavedPasswordInput
             readOnly
-            value={saved.value ?? ""}
-            placeholder={SAVED_SECRET}
+            saved={saved}
+            kept
+            value=""
             autoComplete="off"
             aria-label={t("settings.backup.encryptionPassword")}
-            shown={saved.value !== null}
-            onShownChange={(shown) =>
-              shown ? void saved.show() : saved.hide()
-            }
-            revealing={saved.busy}
-            trailing={
-              <SecretCopyButton
-                copied={saved.copied}
-                disabled={saved.busy}
-                onCopy={() => void saved.copy()}
-              />
-            }
           />
         </Row>
       )}

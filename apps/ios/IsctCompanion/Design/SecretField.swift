@@ -25,8 +25,8 @@ final class SavedSecretAccess {
 
     func hide() { value = nil }
 
-    func show(_ model: AppModel) {
-        read(model) { self.value = $0 }
+    func toggle(_ model: AppModel) {
+        if value != nil { hide() } else { read(model) { self.value = $0 } }
     }
 
     func copy(_ model: AppModel) {
@@ -105,6 +105,20 @@ struct SecretCopyButton: View {
     }
 }
 
+/// The eye and the copy button of a saved secret.
+struct SavedSecretButtons: View {
+    let saved: SavedSecretAccess
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            RevealButton(shown: saved.value != nil) { saved.toggle(model) }
+            SecretCopyButton(copied: saved.copied) { saved.copy(model) }
+        }
+        .disabled(saved.busy)
+    }
+}
+
 /// The one password field, with an eye to check what is typed. With `saved`
 /// an empty field stands for the saved password: the eye and the copy button
 /// then reach that one, and the first edit replaces it.
@@ -112,7 +126,6 @@ struct SecretField: View {
     let title: String
     @Binding var text: String
     var saved: SavedSecretAccess?
-    @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var typedShown = false
     @FocusState private var focused: Bool
@@ -157,20 +170,15 @@ struct SecretField: View {
                 }
             }
             .focused($focused)
-            RevealButton(shown: shown, action: toggle)
-                .disabled(standing?.busy == true)
             if let standing {
-                SecretCopyButton(copied: standing.copied) { standing.copy(model) }
-                    .disabled(standing.busy)
+                SavedSecretButtons(saved: standing)
+            } else {
+                RevealButton(shown: shown, action: toggle)
             }
         }
     }
 
     private func toggle() {
-        if let standing {
-            if shown { standing.hide() } else { standing.show(model) }
-            return
-        }
         // Two fields take turns, so the keyboard is handed to the new one.
         let typing = focused
         typedShown.toggle()

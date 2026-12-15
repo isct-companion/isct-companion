@@ -60,9 +60,8 @@ import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.design.NoticeFlow
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
-import app.isctcompanion.design.RevealButton
 import app.isctcompanion.design.SavedSecretAccess
-import app.isctcompanion.design.SecretCopyButton
+import app.isctcompanion.design.SavedSecretButtons
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.rememberSavedSecret
@@ -408,8 +407,7 @@ private fun LoginPassword(typed: String, onChange: (String) -> Unit, label: Stri
         visualTransformation = if (shown != null) VisualTransformation.None else reveal.transformation,
         trailingIcon = {
             if (standing == null) reveal.Toggle() else Row {
-                RevealButton(shown != null, enabled = !standing.busy, onClick = standing::toggle)
-                SecretCopyButton(standing.copied, enabled = !standing.busy, onClick = standing::copy)
+                SavedSecretButtons(standing)
             }
         },
         keyboardOptions = KeyboardOptions(
