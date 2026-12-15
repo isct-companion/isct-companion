@@ -22,10 +22,10 @@ demo = ["url/serde"]
 # (app-ffi turns it on for that target only). iOS never prints to it.
 campus-printer = ["dep:adpt-printer", "dep:ipp", "tokio/net"]
 campus-vpn = ["dep:vpn-protocol", "adpt-isct/campus-vpn"]
-# The web view keeps school session cookies in memory only (WebKit,
-# WebView2), so Core keeps the identity provider's: the desktops and iOS.
-# Android's `CookieManager` keeps its own.
-web-cookie-records = []
+# The web view forgets session cookies when the process ends (WebKit,
+# WebView2), so an account's first view is given the saved identity before its
+# first page: the desktops and iOS. Android's `CookieManager` keeps its own.
+volatile-web-sessions = []
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.

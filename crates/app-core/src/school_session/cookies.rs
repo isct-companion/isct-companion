@@ -1,7 +1,6 @@
 //! The rules for the cookies a web view holds: which of them are an
 //! account's identity, and when two identities are one. Core reads them from
-//! the store a person signed in by hand in, and, where the engine keeps
-//! session cookies in memory only (`web-cookie-records`), from the views'.
+//! the store a person signed in by hand in.
 
 use super::WebCookie;
 use crate::school_auth::SchoolAuthProfile;
@@ -31,7 +30,7 @@ impl WebCookieRead {
     /// names. It is written as a `Set-Cookie` value, except that a host-only
     /// cookie has a `domain` too, without the leading dot of a domain
     /// cookie's, which a `Set-Cookie` parser would not tell apart.
-    #[cfg(any(test, not(feature = "web-cookie-records")))]
+    #[cfg(any(test, not(feature = "volatile-web-sessions")))]
     pub fn from_cookie_info(line: &str) -> Option<Self> {
         let parsed = cookie_store::RawCookie::parse(line).ok()?;
         let domain = line.split(';').skip(1).find_map(|attribute| {

@@ -54,7 +54,7 @@ fn portal(profile: SchoolAuthProfile) -> SchoolSite {
 
 /// The addresses whose cookies are the identity of `site`'s account, for a
 /// store that is read one address at a time (Android's).
-#[cfg(not(feature = "web-cookie-records"))]
+#[cfg(not(feature = "volatile-web-sessions"))]
 pub fn identity_pages(site: SchoolSite) -> &'static [&'static str] {
     site_profile(site).map_or(&[], crate::school_session::identity_pages)
 }
@@ -534,7 +534,7 @@ impl SchoolBrowserEngine {
         if let Err(stop) = &written {
             log::warn!(target: "app_core::school_browser", "the identity of the sign-in by hand was not written: {stop:?}");
         } else {
-            #[cfg(feature = "web-cookie-records")]
+            #[cfg(feature = "volatile-web-sessions")]
             self.0.state.with(|state| state.warm.insert(profile));
         }
         let shown = self.arrive(profile, id).await;

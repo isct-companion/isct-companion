@@ -17,12 +17,11 @@
 //!
 //! The web view gets cookies from a web operation only, through one exit and
 //! one queue (`seed`, `web`): a verified generation of the identity, while
-//! the account is usable. Where the engine keeps session cookies in memory
-//! only (`web-cookie-records`: macOS, Windows, iOS), Core also writes the saved
-//! identity into a cold view and takes the one a page landed signed in with
-//! (`exchange`). Signing either account
-//! out clears every school website of the web view, both accounts' alike, in
-//! a fixed order (`clear_web`): the account still signed in has its identity
+//! the account is usable. Where the engine forgets session cookies when the
+//! process ends (`volatile-web-sessions`: macOS, Windows, iOS), Core also
+//! writes the saved identity before an account's first page. It takes one
+//! only from a sign-in by hand (`exchange`). Signing either account out clears
+//! every school website of the web view, both accounts' alike, in a fixed order (`clear_web`): the account still signed in has its identity
 //! written again by its next web operation, which opens a new view.
 //!
 //! Every change of an account goes through its owner (`owner`): permits
@@ -50,7 +49,7 @@ mod vpn;
 mod walk;
 mod web;
 
-#[cfg(not(feature = "web-cookie-records"))]
+#[cfg(not(feature = "volatile-web-sessions"))]
 pub(crate) use cookies::identity_pages;
 pub use cookies::WebCookieRead;
 pub(crate) use hold::Hold;
@@ -1131,7 +1130,7 @@ impl SchoolSessions {
         self.0.seed_cold(profile, cancel).await
     }
 
-    #[cfg(feature = "web-cookie-records")]
+    #[cfg(feature = "volatile-web-sessions")]
     pub(crate) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
         self.0.cold_refused(profile, generation).await;
     }
@@ -1142,11 +1141,6 @@ impl SchoolSessions {
         reads: &[WebCookieRead],
     ) -> bool {
         self.0.accept_web_sign_in(profile, reads).await
-    }
-
-    #[cfg(feature = "web-cookie-records")]
-    pub(crate) async fn read_web_identity(&self, profile: SchoolAuthProfile) {
-        self.0.read_web_identity(profile).await;
     }
 
     pub(crate) fn sign_out_pending(&self, profile: SchoolAuthProfile) -> bool {

@@ -19,7 +19,8 @@ desktop (`apps/desktop/src-tauri/src/school_browser_native.rs` with
   `ensure(browser, initialUrl)`. Its session is the web page's alone: Core
   signs in and reads over HTTP with sessions of its own
   (`crates/app-core/src/school_session`), and only writes an identity into the
-  view when a page needs one.
+  view when a page needs one. It never takes one from a view: a sign-in of
+  the person's runs in a sign-in view.
 - A **popup** is a window a page opened. Core gives it a `BrowserId` of its
   own (the opener's site, a new generation) and registers it as a child of its
   opener, which may be the view or another popup. A popup lives and closes
@@ -189,7 +190,8 @@ disposes a view's popups before the view.
 
 OTP enrollment on every platform shares Core's state machine and
 `adpt-isct/assets/otp-enrollment.js`. Settings consent starts
-`openSchool(site, surface, OtpSetup(username))`; the school sign-in stays manual. Before
+`openSchool(site, surface, OtpSetup(username))`; the school sign-in stays manual,
+in a sign-in view. Before
 executing `EvaluateOtp` on the UI thread, the host checks that the exact
 main document is current, finished loading and visible in the foreground,
 then calls `otpScriptAllowed(page, actionId, url)`. It sends the script's

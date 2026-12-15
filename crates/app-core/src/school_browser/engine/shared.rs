@@ -6,8 +6,8 @@
 //! view that loads later takes over the return target.
 //!
 //! So the engine:
-//! - reads the identity back, where Core keeps the web's, only when a view
-//!   just landed signed in (`signed_in`);
+//! - never takes an identity from the views: a sign-in of the person's runs
+//!   in a store of its own (`sign_in`), and every other is Core's;
 //! - once the shared identity changed (Core wrote one, or a view landed
 //!   signed in), reopens, one at a time and with a GET to each one's own
 //!   target, the account's other views left on the provider's sign-in page,
@@ -192,13 +192,6 @@ impl Inner {
         let Some(profile) = site_profile(browser.site) else {
             return;
         };
-        #[cfg(feature = "web-cookie-records")]
-        {
-            let sessions = self.sessions.clone();
-            self.tasks.spawn_on(&self.runtime, async move {
-                sessions.read_web_identity(profile).await;
-            });
-        }
         self.reopen_stuck(profile, Some(browser));
     }
 

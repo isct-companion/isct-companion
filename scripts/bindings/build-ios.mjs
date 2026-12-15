@@ -30,7 +30,7 @@ if (demo && profile !== "dev")
   throw new Error("--demo builds only with ISCT_SDK_PROFILE=dev");
 // The bindings are generated from the same features the library has, so the
 // campus map's records and calls are in the Swift package.
-const sdk = { ocr, campusMap: true, webCookieRecords: true };
+const sdk = { ocr, campusMap: true, volatileWebSessions: true };
 const bindingFeatures = sdkFeatureArgs({ ...sdk, bindgen: true });
 const targetFeatures = sdkFeatureArgs({ ...sdk, demo });
 reportCargo("Host Rust and bindgen", [

@@ -523,8 +523,8 @@ pub struct WebCookie {
     pub set_cookie: String,
 }
 
-/// One cookie as the shell read it from a web store (`NativeWebCookies::read`,
-/// `NativeBrowser::apart_cookies`), with every attribute the platform keeps.
+/// One cookie as the shell read it from the store of a sign-in by hand
+/// (`NativeBrowser::apart_cookies`), with every attribute the platform keeps.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct WebCookieRead {
     pub name: String,
@@ -555,7 +555,7 @@ impl From<WebCookieRead> for app_core::school_session::WebCookieRead {
     }
 }
 
-#[cfg(not(feature = "web-cookie-records"))]
+#[cfg(not(feature = "volatile-web-sessions"))]
 impl From<app_core::school_session::WebCookieRead> for WebCookieRead {
     fn from(read: app_core::school_session::WebCookieRead) -> Self {
         Self {
@@ -588,7 +588,7 @@ pub fn is_school_domain(domain: String) -> bool {
 
 /// The addresses whose cookies `NativeBrowser::apart_cookies` answers for a
 /// sign-in view of `site`, where the engine is asked by address (Android).
-#[cfg(not(feature = "web-cookie-records"))]
+#[cfg(not(feature = "volatile-web-sessions"))]
 #[uniffi::export]
 pub fn identity_pages(site: crate::types::SchoolSite) -> Result<Vec<String>, SdkError> {
     let pages = app_core::school_browser::identity_pages(project_input(site)?);
@@ -596,7 +596,7 @@ pub fn identity_pages(site: crate::types::SchoolSite) -> Result<Vec<String>, Sdk
 }
 
 /// The cookie a line of Android's `CookieManagerCompat.getCookieInfo` names.
-#[cfg(not(feature = "web-cookie-records"))]
+#[cfg(not(feature = "volatile-web-sessions"))]
 #[uniffi::export]
 pub fn read_cookie_info(line: String) -> Option<WebCookieRead> {
     app_core::school_session::WebCookieRead::from_cookie_info(&line).map(Into::into)
@@ -610,43 +610,22 @@ pub fn attachment_shown_in_place(mime: String) -> bool {
     app_core::school_browser::attachment_shown_in_place(&mime)
 }
 
-/// `NativeWebCookies`, with the methods a feature adds. `uniffi::export` does
-/// not read `cfg` on a trait's methods, so the trait is written out per
-/// feature set.
-macro_rules! native_web_cookies {
-    ($($added:tt)*) => {
-        /// The shell's web cookie store. Core writes an account's identity
-        /// before it opens a school page for the person, and clears every
-        /// school website when an account goes. Where the engine keeps
-        /// session cookies in memory only (`web-cookie-records`), Core also
-        /// reads the school cookies back when a page lands signed in. Core
-        /// runs the calls one at a time, in order, and
-        /// decides which writes are stale: a shell answers each call once the
-        /// platform's completion callback ran, however long that takes, and
-        /// never gives up on one itself.
-        #[uniffi::export(rust, foreign)]
-        #[async_trait::async_trait]
-        pub trait NativeWebCookies: Send + Sync {
-            /// Writes each cookie with the platform's own `Set-Cookie` parser
-            /// for its URL (never rebuilt from properties: that loses a
-            /// Domain's leading dot).
-            async fn write(&self, cookies: Vec<WebCookie>) -> Result<(), SdkError>;
-            $($added)*
-            /// Removes every school website's data (`is_school_domain`), both
-            /// accounts' alike.
-            async fn clear(&self) -> Result<(), SdkError>;
-        }
-    };
+/// The shell's web cookie store. Core writes an account's identity before it
+/// opens a school page for the person, and clears every school website when an
+/// account goes; it never reads the store. Core runs the calls one at a time,
+/// in order, and decides which writes are stale: a shell answers each call once
+/// the platform's completion callback ran, however long that takes, and never
+/// gives up on one itself.
+#[uniffi::export(rust, foreign)]
+#[async_trait::async_trait]
+pub trait NativeWebCookies: Send + Sync {
+    /// Writes each cookie with the platform's own `Set-Cookie` parser for its
+    /// URL (never rebuilt from properties: that loses a Domain's leading dot).
+    async fn write(&self, cookies: Vec<WebCookie>) -> Result<(), SdkError>;
+    /// Removes every school website's data (`is_school_domain`), both
+    /// accounts' alike.
+    async fn clear(&self) -> Result<(), SdkError>;
 }
-
-#[cfg(feature = "web-cookie-records")]
-native_web_cookies! {
-    /// Every school website's cookie (`is_school_domain`) the store holds,
-    /// session cookies included.
-    async fn read(&self) -> Result<Vec<WebCookieRead>, SdkError>;
-}
-#[cfg(not(feature = "web-cookie-records"))]
-native_web_cookies! {}
 
 pub(crate) struct WebCookies(pub Arc<dyn NativeWebCookies>);
 
@@ -668,23 +647,6 @@ impl app_core::school_session::WebCookieSeed for WebCookies {
                 )
                 .await
                 .map_err(|error| error.to_string())
-        })
-    }
-
-    #[cfg(feature = "web-cookie-records")]
-    fn read(
-        &self,
-    ) -> app_core::net::BoxFuture<'_, Result<Vec<app_core::school_session::WebCookieRead>, String>>
-    {
-        Box::pin(async move {
-            Ok(self
-                .0
-                .read()
-                .await
-                .map_err(|error| error.to_string())?
-                .into_iter()
-                .map(Into::into)
-                .collect())
         })
     }
 

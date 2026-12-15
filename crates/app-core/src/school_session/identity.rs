@@ -16,8 +16,8 @@
 //! sends it to the sign-in page. A network failure, the device offline or a
 //! site's maintenance leaves it unverified. A web page landing on the
 //! sign-in page says nothing about the identity, unless that page's view was
-//! just written with it unverified (`exchange::cold_refused`); a web page
-//! landing signed in with it confirms it; and a read that reused a site's
+//! just written with it unverified (`exchange::cold_refused`); a sign-in by
+//! hand that ends with it confirms it; and a read that reused a site's
 //! instance verifies nothing.
 //!
 //! The sign-in belongs to the identity, not to whoever asked: a caller that
@@ -422,7 +422,7 @@ impl Identity {
         (state.trust != Trust::Invalid).then_some((snapshot, state.generation))
     }
 
-    /// A web page landed signed in with the identity of `generation`: the
+    /// A sign-in by hand ended with the identity of `generation`: the
     /// school confirmed it now, and its generation stays. Whether what
     /// `store` keeps of it changed.
     pub(super) fn confirm(&self, generation: u64) -> bool {
@@ -435,7 +435,7 @@ impl Identity {
         state.accepted() || was_invalid
     }
 
-    /// A web page landed signed in with another identity: it is the
+    /// A sign-in by hand ended with another identity: it is the
     /// account's from now on, verified.
     pub(super) fn adopt(&self, snapshot: Snapshot) -> u64 {
         let mut state = guard(&self.state);

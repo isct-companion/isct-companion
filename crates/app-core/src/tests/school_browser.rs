@@ -862,10 +862,6 @@ impl WebCookieSeed for AnyWebStore {
     fn write(&self, _cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
-    #[cfg(feature = "web-cookie-records")]
-    fn read(&self) -> BoxFuture<'_, Result<Vec<crate::school_session::WebCookieRead>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
@@ -906,10 +902,6 @@ impl WebCookieSeed for GatedWebStore {
             let _ = gate.wait_for(|open| *open).await;
             Ok(())
         })
-    }
-    #[cfg(feature = "web-cookie-records")]
-    fn read(&self) -> BoxFuture<'_, Result<Vec<crate::school_session::WebCookieRead>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
     }
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })

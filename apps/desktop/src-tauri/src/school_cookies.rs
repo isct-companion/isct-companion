@@ -1,7 +1,7 @@
 //! The school views' cookie store as Core's `WebCookieSeed`: Core writes an
-//! account's identity before a web operation opens a school page, reads the
-//! school cookies back when a page landed signed in, and clears every school
-//! website, both accounts', when an account goes.
+//! account's identity before a web operation opens a school page, and clears
+//! every school website, both accounts', when an account goes. Only the store
+//! of a sign-in by hand is read (`read_view`).
 //! Nothing here decides: Core's queue runs the calls one at a time, drops
 //! stale writes and bounds the wait. A call answers once the platform
 //! confirmed it, however long that takes.
@@ -95,18 +95,6 @@ impl WebCookieSeed for DesktopWebCookies {
         })
     }
 
-    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
-        Box::pin(async move {
-            let (sender, receiver) = tokio::sync::oneshot::channel();
-            self.app
-                .run_on_main_thread(move || native::read(sender))
-                .map_err(|error| error.to_string())?;
-            receiver
-                .await
-                .map_err(|_| "the school store went away".to_string())?
-        })
-    }
-
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -132,23 +120,6 @@ impl WebCookieSeed for DesktopWebCookies {
                 .ok_or_else(|| "no school view holds the store".to_string())?;
             let (sender, receiver) = tokio::sync::oneshot::channel();
             view.with_webview(move |platform| native::write(platform, &cookies, sender))
-                .map_err(|error| error.to_string())?;
-            receiver
-                .await
-                .map_err(|_| "the school view went away".to_string())?
-        })
-    }
-
-    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
-        Box::pin(async move {
-            // The store is reached through a view. With none open nothing was
-            // read: an empty answer would say every stored cookie is gone.
-            let view = self
-                .school_view()
-                .await?
-                .ok_or_else(|| "no school view holds the store".to_string())?;
-            let (sender, receiver) = tokio::sync::oneshot::channel();
-            view.with_webview(move |platform| native::read(platform, sender))
                 .map_err(|error| error.to_string())?;
             receiver
                 .await
@@ -325,15 +296,6 @@ mod native {
             // SAFETY: on the main thread, with the store's own cookie store.
             unsafe { cookie_store.setCookie_completionHandler(&cookie, Some(&handler)) };
         }
-    }
-
-    /// Reads the school views' store.
-    pub(super) fn read(done: Sender<Result<Vec<WebCookieRead>, String>>) {
-        let Some(mtm) = MainThreadMarker::new() else {
-            let _ = done.send(Err("the school store is reached on the main thread".into()));
-            return;
-        };
-        read_store(&store(mtm), done);
     }
 
     /// Answers once WebKit has called back. Runs on the main thread.

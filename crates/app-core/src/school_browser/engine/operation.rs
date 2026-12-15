@@ -515,7 +515,7 @@ impl Inner {
         // ① An App link: its page, with what Core can write without asking the
         // school first (`write_first`). Most pages end here.
         if plan.open_first {
-            #[cfg_attr(not(feature = "web-cookie-records"), allow(unused_variables))]
+            #[cfg_attr(not(feature = "volatile-web-sessions"), allow(unused_variables))]
             let unverified = self.write_first(plan).await;
             if !self.still(plan) {
                 return None;
@@ -528,7 +528,7 @@ impl Inner {
             // The identity it wrote led to the identity provider's sign-in
             // page: that identity is no identity, and step ② signs in at once.
             // A site's own sign-in page (above) proves nothing of it.
-            #[cfg(feature = "web-cookie-records")]
+            #[cfg(feature = "volatile-web-sessions")]
             if let Ok(Some(generation)) = unverified {
                 self.sessions.cold_refused(plan.profile, generation).await;
             }
@@ -695,7 +695,7 @@ impl Inner {
         // Claimed before the write: in a view opening meanwhile the store
         // is no longer empty, and an unverified identity could replace a
         // sign-in of this one.
-        #[cfg(feature = "web-cookie-records")]
+        #[cfg(feature = "volatile-web-sessions")]
         if self.state.with(|state| state.warm.insert(plan.profile)) {
             let fresh = self.sessions.fresh(plan.profile);
             let written = self.write_cold(plan).await;
@@ -710,7 +710,7 @@ impl Inner {
         Ok(None)
     }
 
-    #[cfg(feature = "web-cookie-records")]
+    #[cfg(feature = "volatile-web-sessions")]
     async fn write_cold(self: &Arc<Self>, plan: &Plan) -> Result<Option<u64>, WebStop> {
         if self.held(plan) {
             return Err(WebStop::Stale);
@@ -956,7 +956,7 @@ impl AccountViews for Inner {
             if let Some(otp) = state.otp.as_mut() {
                 otp.stop();
             }
-            #[cfg(feature = "web-cookie-records")]
+            #[cfg(feature = "volatile-web-sessions")]
             state.warm.clear();
             std::mem::take(&mut state.views)
         });

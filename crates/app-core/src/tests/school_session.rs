@@ -111,9 +111,6 @@ pub(super) struct WebStore {
     /// Clears of every school website.
     clears: Mutex<usize>,
     gate: tokio::sync::Semaphore,
-    /// What a read of the store answers.
-    #[cfg(feature = "web-cookie-records")]
-    pub(super) held: Mutex<Vec<WebCookieRead>>,
 }
 
 impl WebStore {
@@ -129,8 +126,6 @@ impl WebStore {
             writes: Mutex::default(),
             clears: Mutex::default(),
             gate: tokio::sync::Semaphore::new(0),
-            #[cfg(feature = "web-cookie-records")]
-            held: Mutex::default(),
         })
     }
 
@@ -152,14 +147,6 @@ impl WebCookieSeed for WebStore {
             self.calls.lock().unwrap().push("write".into());
             self.writes.lock().unwrap().push(cookies);
             Ok(())
-        })
-    }
-
-    #[cfg(feature = "web-cookie-records")]
-    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
-        Box::pin(async move {
-            self.calls.lock().unwrap().push("read".into());
-            Ok(self.held.lock().unwrap().clone())
         })
     }
 

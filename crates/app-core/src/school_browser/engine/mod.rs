@@ -38,7 +38,7 @@ mod presentation;
 mod restore;
 mod shared;
 mod sign_in;
-#[cfg(not(feature = "web-cookie-records"))]
+#[cfg(not(feature = "volatile-web-sessions"))]
 pub use sign_in::identity_pages;
 
 use away::Clock;
@@ -123,7 +123,7 @@ struct State {
     pages: HashMap<SchoolSite, SchoolWebPage>,
     /// The accounts a web operation opened a page of since the store was
     /// last empty: the others' next view is cold (`Inner::write_cold`).
-    #[cfg(feature = "web-cookie-records")]
+    #[cfg(feature = "volatile-web-sessions")]
     warm: std::collections::HashSet<SchoolAuthProfile>,
     page_revision: u64,
     /// The accounts the person is signing in by hand.
