@@ -18,9 +18,10 @@
     && form.querySelector('input[name="_csrf"]')?.value;
   if (config.action === "remove") {
     if (path !== "/idm/user/mfa_setting") return send("error");
+    // The row's own button only opens the school's question, which holds
+    // the form and the button that sends it.
     const form = document.querySelector("form#del_totp");
-    const row = document.querySelector('label[for="appAuth"]')?.closest(".form-group");
-    const button = row?.querySelector('button[onclick*="del_totp"]');
+    const button = form?.querySelector('button[onclick*="del_totp"]');
     if (!validForm(form, "/idm/user/totp_setting/del") || !button || owner !== config.owner) return send("error");
     button.click();
     return send("sent");
@@ -41,11 +42,11 @@
     return send("sent");
   }
   if (path === "/idm/user/mfa_setting") {
+    // Remove is offered for what is set. Nothing else of the row is relied
+    // on: while one is set, the page to add one only leads back here.
     const row = document.querySelector('label[for="appAuth"]')?.closest(".form-group");
-    const unset = !!row?.querySelector('button[onclick*="totp_setting/add"]');
-    const registered = !!row?.querySelector("button.btn-danger");
-    if (unset === registered) return send("error");
-    return send("settings", { owner, registered });
+    if (!row) return send("error");
+    return send("settings", { owner, registered: !!row.querySelector("button.btn-danger") });
   }
   if (path === "/idm/user/totp_setting/add") {
     const input = document.querySelector('input#token[name="token"]');

@@ -533,7 +533,7 @@ impl Ctx {
             args.WebErrorStatus(&mut status)?;
         }
         let success = flag(|value| unsafe { args.IsSuccess(value) });
-        let (cancelled, url, downloading) = {
+        let (cancelled, url, downloading, superseded) = {
             let mut state = self.state.borrow_mut();
             let cancelled = state.cancelled.remove(&navigation);
             if success {
@@ -543,6 +543,9 @@ impl Ctx {
                 cancelled,
                 state.started.remove(&navigation),
                 state.downloading,
+                // WebView2 says "aborted" of a load another one replaced.
+                status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
+                    && !state.started.is_empty(),
             )
         };
         if success {
@@ -563,6 +566,7 @@ impl Ctx {
         } else if url.is_some()
             && !cancelled
             && !downloading
+            && !superseded
             && status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
         {
             log::info!(

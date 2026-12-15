@@ -1411,7 +1411,10 @@ async fn leaving_a_sign_in_by_hand_brings_its_panel_back() {
 // An App OTP setup has the person sign in apart from the portal too, with no
 // saved account on offer and no step of the setup meanwhile: Back within the
 // sign-in keeps the setup, and once the portal opened signed in under the
-// panel the setup's page opens on screen and is inspected. Leaving the sign-in
+// panel the setup's page opens on screen and is inspected. The portal has a
+// session of its own to make first: the provider's hand-off pages on the way
+// are no arrival, and the page it then answers with has `?continue`. Leaving
+// the sign-in
 // ends the setup, as going to another site from it does, and stopping the
 // setup ends the sign-in.
 #[tokio::test]
@@ -1451,14 +1454,23 @@ async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     web.browser.apart_cookies.lock().unwrap().push(signed_in());
     web.land(hand, ByHand::PORTAL).await;
     web.browser.navigation(1).await;
-    web.land(view, ByHand::PORTAL).await;
+    for hop in [
+        "https://isct.ex-tic.com/auth/saml2/a/assertions/b",
+        "https://isct.ex-tic.com/idm/user/login/saml2/sso/user-isct",
+    ] {
+        web.land(view, hop).await;
+        assert!(web.browser.disposed.lock().unwrap().is_empty());
+        assert_eq!(navigations(&web.browser).len(), 2);
+    }
+    web.land(view, &format!("{}?continue", ByHand::PORTAL))
+        .await;
     assert_eq!(
         web.browser.navigation(2).await.command,
         BrowserAction::Navigate(Url::parse(SETTINGS).unwrap())
     );
     assert_eq!(*web.browser.disposed.lock().unwrap(), [hand]);
     assert_eq!(inspections(&web), 0);
-    web.land(view, SETTINGS).await;
+    web.land(view, &format!("{SETTINGS}?continue")).await;
     assert_eq!(inspections(&web), 1);
     assert_eq!(stage(&web), Some(SchoolOtpStage::Checking));
 
@@ -1488,6 +1500,63 @@ async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
     web.go(SchoolSite::ScienceLms, ByHand::COURSE);
     assert!(web.engine.page(SchoolSite::ScienceLms).by_hand);
     assert_eq!(stage(&web), Some(SchoolOtpStage::Incomplete));
+    web.engine.shutdown().await;
+}
+
+// What a removal did is read on the settings page, wherever the school's form
+// ended, before a new setup is asked for.
+#[tokio::test]
+async fn an_otp_setup_reads_what_a_removal_did_on_the_settings_page() {
+    const SETTINGS: &str = "https://isct.ex-tic.com/idm/user/mfa_setting/";
+    let portal = SchoolSite::SciencePortal;
+    let web = ByHand::new();
+    let setup = SchoolWebEntry::OtpSetup {
+        username: "student".into(),
+    };
+    web.engine.open(portal, "settings", setup).unwrap();
+    let view = web.browser.navigation(0).await.browser;
+    let answer = async |count: usize, reply: &str| {
+        let evals = |web: &ByHand| {
+            let commands = web.browser.commands.lock().unwrap();
+            let eval = commands
+                .iter()
+                .filter_map(|command| match &command.command {
+                    BrowserAction::EvalOtp { page, .. } => Some((*page, command.action)),
+                    _ => None,
+                });
+            eval.collect::<Vec<_>>()
+        };
+        web.until("no script ran", |web| evals(web).len() == count)
+            .await;
+        let (page, action) = evals(&web)[count - 1];
+        let listener = web.browser.listener();
+        listener.otp_script_result(page, action, Some(reply.into()));
+        drain().await;
+    };
+    let goes_to = async |count: usize, url: &str| {
+        let sent = web.browser.navigation(count).await.command;
+        assert_eq!(sent, BrowserAction::Navigate(Url::parse(url).unwrap()));
+    };
+
+    web.land(view, SETTINGS).await;
+    answer(
+        1,
+        r#"{"kind":"settings","owner":"student","registered":true}"#,
+    )
+    .await;
+    answer(2, r#"{"kind":"sent"}"#).await;
+    web.land(view, "https://isct.ex-tic.com/idm/user/totp_setting/del")
+        .await;
+    goes_to(1, SETTINGS).await;
+    web.land(view, SETTINGS).await;
+    answer(
+        3,
+        r#"{"kind":"settings","owner":"student","registered":false}"#,
+    )
+    .await;
+    goes_to(2, "https://isct.ex-tic.com/idm/user/totp_setting/add").await;
+    let stage = web.engine.page(portal).otp.unwrap().stage;
+    assert_eq!(stage, SchoolOtpStage::SettingUp);
     web.engine.shutdown().await;
 }
 

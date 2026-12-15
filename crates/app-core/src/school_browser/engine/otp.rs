@@ -42,6 +42,8 @@ pub(super) struct Enrollment {
     mutation: bool,
     reset_removed: bool,
     redirected: bool,
+    /// The settings page was asked what the last request did.
+    asked: bool,
     /// The first load must be the navigation that opens the setup visit.
     first_page: u64,
 }
@@ -93,9 +95,10 @@ enum Reply {
     Error,
 }
 
+/// The setup's page at `url`, whatever the portal added to it (`?continue`
+/// once it made its own session).
 fn otp_path(url: &Url) -> Option<&str> {
     if url.origin().ascii_serialization() != ORIGIN
-        || url.query().is_some()
         || !url.username().is_empty()
         || url.password().is_some()
     {
@@ -172,6 +175,7 @@ impl SchoolBrowserEngine {
                 mutation: false,
                 reset_removed: false,
                 redirected: false,
+                asked: false,
                 first_page,
             });
             true
@@ -305,6 +309,7 @@ impl Inner {
             if let Some(phase) = mutation {
                 otp.phase = phase;
                 otp.mutation = true;
+                otp.asked = false;
                 otp.view.stage = SchoolOtpStage::SettingUp;
             }
             true
@@ -378,8 +383,12 @@ impl Inner {
                 _ => false,
             };
             if !expected {
-                // A submitted form may return to its own page with an error.
-                // It doesn't prove whether a destructive request took effect.
+                // Where a submitted form ends doesn't prove whether the
+                // request took effect: the settings page does.
+                if otp.mutation && path != Some(SETTINGS) && !otp.asked {
+                    otp.asked = true;
+                    return Some((otp.view.id, None));
+                }
                 otp.stop();
                 return None;
             }

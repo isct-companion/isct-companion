@@ -285,10 +285,10 @@ impl Landing {
         }
         // The provider's own site (the Science Tokyo portal on Extic) and
         // the portal pages it hosts are destinations; its other pages are
-        // the trip.
+        // the trip, the portal's own hand-off included.
         if on_provider(url)
             && !is_portal_page(url)
-            && SchoolSite::for_url(url.as_str()) != Some(site)
+            && (SchoolSite::for_url(url.as_str()) != Some(site) || is_login_url(url))
         {
             return None;
         }
