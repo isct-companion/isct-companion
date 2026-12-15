@@ -1188,6 +1188,20 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     assert_eq!(browser.covers.lock().unwrap().last(), Some(&(id, false)));
 }
 
+/// The provider's session in a store the person signed in in.
+fn signed_in() -> crate::school_session::WebCookieRead {
+    crate::school_session::WebCookieRead {
+        name: "_exgen_idp_session".into(),
+        value: "signed-in".into(),
+        domain: "isct.ex-tic.com".into(),
+        path: "/".into(),
+        secure: true,
+        http_only: true,
+        same_site: None,
+        expires: None,
+    }
+}
+
 /// A school browser with a sign-in page in front, for signing in by hand.
 struct ByHand {
     sessions: SchoolSessions,
@@ -1321,20 +1335,7 @@ async fn a_sign_in_by_hand_runs_apart_and_opens_the_page_asked_for_last() {
     assert!(web.engine.page(lms).by_hand);
     assert_eq!(web.store.writes.load(Ordering::SeqCst), 0);
 
-    web.browser
-        .apart_cookies
-        .lock()
-        .unwrap()
-        .push(crate::school_session::WebCookieRead {
-            name: "_exgen_idp_session".into(),
-            value: "signed-in".into(),
-            domain: "isct.ex-tic.com".into(),
-            path: "/".into(),
-            secure: true,
-            http_only: true,
-            same_site: None,
-            expires: None,
-        });
+    web.browser.apart_cookies.lock().unwrap().push(signed_in());
     web.land(hand, ByHand::PORTAL).await;
     assert_eq!(
         web.browser.navigation(1).await.command,
@@ -1412,6 +1413,69 @@ async fn leaving_a_sign_in_by_hand_brings_its_panel_back() {
     web.sessions.reset(true, false).await.unwrap();
     assert!(!web.engine.page(portal).by_hand);
     assert_eq!(web.browser.disposed.lock().unwrap().len(), 6);
+    web.engine.shutdown().await;
+}
+
+// An App OTP setup has the person sign in apart from the portal too, with no
+// saved account on offer and no step of the setup meanwhile: Back within the
+// sign-in keeps the setup, and once the portal opened signed in under the
+// panel the setup's page opens on screen and is inspected. Leaving the sign-in
+// ends the setup.
+#[tokio::test]
+async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
+    const SETTINGS: &str = "https://isct.ex-tic.com/idm/user/mfa_setting/";
+    let portal = SchoolSite::SciencePortal;
+    let web = ByHand::new();
+    web.sessions.assume_configured(SchoolAuthProfile::Science);
+    let setup = || SchoolWebEntry::OtpSetup {
+        username: "student".into(),
+    };
+    let stage = |web: &ByHand| web.engine.page(portal).otp.map(|otp| otp.stage);
+    let inspections = |web: &ByHand| {
+        let commands = web.browser.commands.lock().unwrap();
+        let eval =
+            |command: &&BrowserCommand| matches!(command.command, BrowserAction::EvalOtp { .. });
+        commands.iter().filter(eval).count()
+    };
+
+    web.engine.open(portal, "settings", setup()).unwrap();
+    let view = web.browser.navigation(0).await.browser;
+    web.land(view, ByHand::SIGN_IN).await;
+    let hand = web.opened(1).await;
+    let page = web.engine.page(portal);
+    assert!(page.by_hand && !page.sign_in);
+    assert_eq!(stage(&web), Some(SchoolOtpStage::SignIn));
+    web.browser.listener().history_changed(
+        hand,
+        History {
+            back: true,
+            forward: false,
+        },
+    );
+    assert!(web.engine.back(portal).unwrap());
+    assert_eq!(stage(&web), Some(SchoolOtpStage::SignIn));
+
+    web.browser.apart_cookies.lock().unwrap().push(signed_in());
+    web.land(hand, ByHand::PORTAL).await;
+    web.browser.navigation(1).await;
+    web.land(view, ByHand::PORTAL).await;
+    assert_eq!(
+        web.browser.navigation(2).await.command,
+        BrowserAction::Navigate(Url::parse(SETTINGS).unwrap())
+    );
+    assert_eq!(*web.browser.disposed.lock().unwrap(), [hand]);
+    assert_eq!(inspections(&web), 0);
+    web.land(view, SETTINGS).await;
+    assert_eq!(inspections(&web), 1);
+    assert_eq!(stage(&web), Some(SchoolOtpStage::Checking));
+
+    web.engine.open(portal, "settings", setup()).unwrap();
+    web.browser.navigation(3).await;
+    web.land(view, ByHand::SIGN_IN).await;
+    web.opened(2).await;
+    assert!(web.engine.close_popup(portal).unwrap());
+    assert_eq!(stage(&web), Some(SchoolOtpStage::Incomplete));
+    assert!(web.engine.page(portal).access.is_some());
     web.engine.shutdown().await;
 }
 

@@ -1,4 +1,6 @@
-//! User-authorized enrollment on the visible Extic portal.
+//! User-authorized enrollment on the visible Extic portal. Where the portal
+//! asks for a sign-in, the person signs in apart from it as anywhere else
+//! (`sign_in`), and the enrollment goes on once that is the account's.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
@@ -107,8 +109,14 @@ fn otp_path(url: &Url) -> Option<&str> {
 }
 
 impl State {
+    /// Whether `site`'s view is the one an enrollment runs in.
+    pub(super) fn enrolling(&self, site: SchoolSite) -> bool {
+        site == SITE && self.otp.as_ref().is_some_and(Enrollment::active)
+    }
+
     fn otp_document(&self, page: PageId) -> bool {
         self.browsing() == Some(SITE)
+            && self.hand(SITE).is_none()
             && page.browser.site == SITE
             && self.views.get(&SITE).is_some_and(|view| {
                 view.id == page.browser
@@ -378,7 +386,25 @@ impl Inner {
         match ready {
             Some((id, Some(path))) => self.otp_eval(id, page, path, "inspect", json!({}), None),
             Some((id, None)) => self.otp_navigate(id, page, ENTRY),
-            None => {}
+            // A sign-in page is the person's.
+            None => self.hand_over(SITE),
+        }
+    }
+
+    /// The person signed in for the enrollment (`sign_in`): its settings page
+    /// opens, now on screen.
+    pub(super) fn resume_otp(&self) {
+        let waiting = self.state.with(|state| {
+            let otp = state.otp.as_ref().filter(|otp| otp.active())?;
+            let view = state.views.get(&SITE)?;
+            let page = PageId {
+                browser: view.id,
+                sequence: view.last_page,
+            };
+            Some((otp.view.id, page))
+        });
+        if let Some((id, page)) = waiting {
+            self.otp_navigate(id, page, ENTRY);
         }
     }
 

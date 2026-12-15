@@ -828,11 +828,7 @@ impl Inner {
     /// recovery or why there is none.
     pub(super) fn sign_in_page(self: &Arc<Self>, browser: BrowserId) {
         let site = browser.site;
-        if site == SchoolSite::SciencePortal
-            && self
-                .state
-                .with(|state| state.otp.as_ref().is_some_and(otp::Enrollment::active))
-        {
+        if self.state.with(|state| state.enrolling(site)) {
             return;
         }
         let Some(profile) = site_profile(site).filter(|_| self.sessions.seeds_web()) else {

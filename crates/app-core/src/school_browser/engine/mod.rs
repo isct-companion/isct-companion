@@ -476,15 +476,15 @@ impl SchoolBrowserEngine {
         };
         let unsigned = entry == SchoolWebEntry::Unsigned;
         let unsigned = unsigned || enrollment.is_some();
+        let target = entry_target(entry.clone(), presenter.as_deref(), surface, site);
+        if enrollment.is_none() && site == SchoolSite::SciencePortal && target.is_some() {
+            self.0.leave_otp();
+        }
         if enrollment.is_some() {
-            // App OTP setup has the person sign in on the portal itself.
+            // The setup starts over, with its own sign-in.
             self.close_by_hand(site);
         } else if let Some(opened) = self.open_by_hand(site, surface, &entry)? {
             return Ok(opened);
-        }
-        let target = entry_target(entry, presenter.as_deref(), surface, site);
-        if enrollment.is_none() && site == SchoolSite::SciencePortal && target.is_some() {
-            self.0.leave_otp();
         }
         if unsigned {
             self.stop_sign_in(site, false);
@@ -719,11 +719,11 @@ impl SchoolBrowserEngine {
     /// start of its history closes instead, as a browser closes a tab a page
     /// opened, and the page under it is in front again.
     pub fn back(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
-        if site == SchoolSite::SciencePortal {
-            self.0.leave_otp();
-        }
         if let Some(stepped) = self.step_by_hand(site, true)? {
             return Ok(stepped);
+        }
+        if site == SchoolSite::SciencePortal {
+            self.0.leave_otp();
         }
         let Some((browser, popup, history)) = self.front_history(site) else {
             return Ok(false);
@@ -740,11 +740,11 @@ impl SchoolBrowserEngine {
 
     /// The app's Forward, the counterpart of Back.
     pub fn forward(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
-        if site == SchoolSite::SciencePortal {
-            self.0.leave_otp();
-        }
         if let Some(stepped) = self.step_by_hand(site, false)? {
             return Ok(stepped);
+        }
+        if site == SchoolSite::SciencePortal {
+            self.0.leave_otp();
         }
         let Some((browser, _, history)) = self.front_history(site) else {
             return Ok(false);
@@ -1238,10 +1238,11 @@ impl Inner {
             self.signed_in(event.page.browser);
         }
         self.arrived(event.page.browser, &event.url);
-        if event.page.browser.site == SchoolSite::SciencePortal
-            && self
-                .state
-                .with(|state| state.otp.as_ref().is_some_and(otp::Enrollment::active))
+        // Under a sign-in by hand it is the page that sign-in ends on.
+        let site = event.page.browser.site;
+        if self
+            .state
+            .with(|state| state.enrolling(site) && state.hand(site).is_none())
         {
             self.otp_page(&event);
             return;

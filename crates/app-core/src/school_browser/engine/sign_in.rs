@@ -6,7 +6,8 @@
 //! until it is done.
 //!
 //! It opens where a page is the person's to sign in on: "Sign in manually",
-//! or an identity provider's page Core does not sign in on (`hand_over`).
+//! or an identity provider's page Core does not sign in on (`hand_over`), an
+//! App OTP setup's included.
 //! Going to another site of the account meanwhile shows it again and only
 //! moves where it ends (`HandSignIn::asked`). Once the provider's portal
 //! arrives, Core checks the identity the store holds, makes it the account's,
@@ -250,6 +251,9 @@ impl SchoolBrowserEngine {
             return;
         };
         let (site, url) = hand.asked;
+        if self.0.state.with(|state| state.enrolling(site)) {
+            self.0.leave_otp();
+        }
         if self.0.state.with(|state| state.browsing()) != Some(site) {
             return;
         }
@@ -325,11 +329,9 @@ impl Inner {
     /// The identity provider's page in front of `site` is the person's: they
     /// sign in apart from it.
     pub(super) fn hand_over(&self, site: SchoolSite) {
-        let theirs = self.state.with(|state| {
-            let enrolling = site == SchoolSite::SciencePortal
-                && state.otp.as_ref().is_some_and(otp::Enrollment::active);
-            state.browsing() == Some(site) && !enrolling && state.awaits_person(site)
-        });
+        let theirs = self
+            .state
+            .with(|state| state.browsing() == Some(site) && state.awaits_person(site));
         if theirs {
             self.sign_in_by_hand(site, None);
         }
@@ -365,6 +367,8 @@ impl Inner {
                 return None;
             }
             let asked = state.visit(state.front(site)?)?.reopen(site)?;
+            // An App OTP setup is for the person to sign in themselves.
+            let offer = offer && !state.enrolling(site);
             state.hand_sign_ins.insert(
                 profile,
                 HandSignIn {
@@ -549,6 +553,9 @@ impl SchoolBrowserEngine {
             });
         }
         self.0.reopen_stuck(profile, shown);
+        if shown.is_some_and(|browser| self.0.state.with(|state| state.enrolling(browser.site))) {
+            self.0.resume_otp();
+        }
         if let Some(site) = self.0.state.with(|state| state.browsing()) {
             self.0.publish_page(site);
         }
