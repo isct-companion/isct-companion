@@ -309,7 +309,7 @@ jobs:
         if: inputs.warm || needs.route.outputs.core-contracts != 'true'
         # iOS's and Android's feature sets.
         run: |
-          cargo check -p app-ffi --features campus-map,isolated-sign-in --locked
+          cargo check -p app-ffi --features campus-map,web-cookie-records --locked
           cargo check -p app-ffi --features campus-map --locked
       - name: Prepare Isct-Data fixtures
         if: needs.route.outputs.core-contracts == 'true'

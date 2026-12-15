@@ -185,59 +185,43 @@ pub enum NewWindowDecision {
         reason: DenyReason,
     },
 }
-/// `NativeBrowser`, with the methods a feature adds: `uniffi::export` does not
-/// read `cfg` on a trait's methods.
-macro_rules! native_browser {
-    ([$($attribute:tt)*] $($added:tt)*) => {
-        /// Callbacks enqueue native UI work and return promptly. BrowserEvents
-        /// correlates the completion. A callback must never synchronously wait
-        /// for the UI thread.
-        #[uniffi::export(rust, foreign)]
-        $($attribute)*
-        pub trait NativeBrowser: Send + Sync {
-            fn attach(&self, events: Arc<BrowserEvents>) -> Result<(), SdkError>;
-            fn present(&self, front: Option<crate::types::SchoolWebSurface>) -> Result<(), SdkError>;
-            fn ensure(&self, browser: BrowserId, initial_url: String) -> Result<(), SdkError>;
-            fn dispatch(&self, command: BrowserCommand) -> Result<(), SdkError>;
-            fn dispose(&self, browser: BrowserId) -> Result<(), SdkError>;
-            /// Takes the view, with its popups, out of sight and out of input
-            /// while Core signs it in (`covered`), or gives it back; the
-            /// screen shows Core's sign-in panel (the page's `access`) in its
-            /// place.
-            fn cover(&self, browser: BrowserId, covered: bool) -> Result<(), SdkError>;
-            /// The scripts every view and popup runs at the start of each
-            /// document, in the main frame only, before the page's own
-            /// scripts: `WKUserScript` at `.atDocumentStart`,
-            /// `WebViewCompat.addDocumentStartJavaScript`. They replace the
-            /// ones sent before, in the views and popups open now and in those
-            /// created later; an empty list runs nothing.
-            fn set_look(&self, scripts: Vec<String>) -> Result<(), SdkError>;
-            $($added)*
-            fn shutdown(&self) -> Result<(), SdkError>;
-        }
-    };
-}
-
-#[cfg(feature = "isolated-sign-in")]
-native_browser! {
-    [#[async_trait::async_trait]]
+/// Callbacks enqueue native UI work and return promptly. BrowserEvents correlates
+/// the completion. A callback must never synchronously wait for the UI thread.
+#[uniffi::export(rust, foreign)]
+#[async_trait::async_trait]
+pub trait NativeBrowser: Send + Sync {
+    fn attach(&self, events: Arc<BrowserEvents>) -> Result<(), SdkError>;
+    fn present(&self, front: Option<crate::types::SchoolWebSurface>) -> Result<(), SdkError>;
+    fn ensure(&self, browser: BrowserId, initial_url: String) -> Result<(), SdkError>;
     /// Creates `browser` at `initial_url` with a cookie store of its own,
-    /// never written to disk, for the person to sign in by hand in. Until it
-    /// is disposed, and its store with it, it is shown in the place of the
-    /// views of the sites `over`, popups included; covered, none of them shows.
+    /// empty, for the person to sign in by hand in. Until it is disposed, and
+    /// what its store holds with it, it is shown in the place of the views of
+    /// the sites `over`, popups included; covered, none of them shows. An
+    /// engine that cannot keep a second store answers with an error, and the
+    /// person signs in on the page itself.
     fn ensure_apart(
         &self,
         browser: BrowserId,
         initial_url: String,
         over: Vec<crate::types::SchoolSite>,
     ) -> Result<(), SdkError>;
-    /// Every school website's cookie (`is_school_domain`) in the store
-    /// `ensure_apart` made.
+    /// The school websites' cookies (`is_school_domain`) in the store
+    /// `ensure_apart` made, those of the account's identity at least.
     async fn apart_cookies(&self, browser: BrowserId) -> Result<Vec<WebCookieRead>, SdkError>;
+    fn dispatch(&self, command: BrowserCommand) -> Result<(), SdkError>;
+    fn dispose(&self, browser: BrowserId) -> Result<(), SdkError>;
+    /// Takes the view, with its popups, out of sight and out of input while
+    /// Core signs it in (`covered`), or gives it back; the screen shows Core's
+    /// sign-in panel (the page's `access`) in its place.
+    fn cover(&self, browser: BrowserId, covered: bool) -> Result<(), SdkError>;
+    /// The scripts every view and popup runs at the start of each document,
+    /// in the main frame only, before the page's own scripts: `WKUserScript`
+    /// at `.atDocumentStart`, `WebViewCompat.addDocumentStartJavaScript`.
+    /// They replace the ones sent before, in the views and popups open now
+    /// and in those created later; an empty list runs nothing.
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), SdkError>;
+    fn shutdown(&self) -> Result<(), SdkError>;
 }
-#[cfg(not(feature = "isolated-sign-in"))]
-native_browser! { [] }
-
 #[derive(uniffi::Object)]
 pub struct BrowserEvents {
     listener: Mutex<Option<Weak<dyn browser::SchoolBrowserListener>>>,
@@ -447,7 +431,6 @@ impl browser::SchoolBrowser for Browser {
             .ensure(project(id).map_err(dispatch_error)?, initial.into())
             .map_err(dispatch_error)
     }
-    #[cfg(feature = "isolated-sign-in")]
     fn ensure_apart(
         &self,
         id: browser::BrowserId,
@@ -462,7 +445,6 @@ impl browser::SchoolBrowser for Browser {
             )
             .map_err(dispatch_error)
     }
-    #[cfg(feature = "isolated-sign-in")]
     fn apart_cookies(
         &self,
         id: browser::BrowserId,
@@ -541,9 +523,8 @@ pub struct WebCookie {
     pub set_cookie: String,
 }
 
-/// One cookie as the shell read it from its web store
-/// (`NativeWebCookies::read`), with every attribute the platform keeps.
-#[cfg(feature = "web-cookie-records")]
+/// One cookie as the shell read it from a web store (`NativeWebCookies::read`,
+/// `NativeBrowser::apart_cookies`), with every attribute the platform keeps.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct WebCookieRead {
     pub name: String,
@@ -559,9 +540,24 @@ pub struct WebCookieRead {
     pub expires: Option<i64>,
 }
 
-#[cfg(feature = "web-cookie-records")]
 impl From<WebCookieRead> for app_core::school_session::WebCookieRead {
     fn from(read: WebCookieRead) -> Self {
+        Self {
+            name: read.name,
+            value: read.value,
+            domain: read.domain,
+            path: read.path,
+            secure: read.secure,
+            http_only: read.http_only,
+            same_site: read.same_site,
+            expires: read.expires,
+        }
+    }
+}
+
+#[cfg(not(feature = "web-cookie-records"))]
+impl From<app_core::school_session::WebCookieRead> for WebCookieRead {
+    fn from(read: app_core::school_session::WebCookieRead) -> Self {
         Self {
             name: read.name,
             value: read.value,
@@ -588,6 +584,22 @@ pub fn school_site_name(url: String) -> Option<String> {
 #[uniffi::export]
 pub fn is_school_domain(domain: String) -> bool {
     app_core::school_session::is_school_domain(&domain)
+}
+
+/// The addresses whose cookies `NativeBrowser::apart_cookies` answers for a
+/// sign-in view of `site`, where the engine is asked by address (Android).
+#[cfg(not(feature = "web-cookie-records"))]
+#[uniffi::export]
+pub fn identity_pages(site: crate::types::SchoolSite) -> Result<Vec<String>, SdkError> {
+    let pages = app_core::school_browser::identity_pages(project_input(site)?);
+    Ok(pages.iter().map(|page| (*page).to_owned()).collect())
+}
+
+/// The cookie a line of Android's `CookieManagerCompat.getCookieInfo` names.
+#[cfg(not(feature = "web-cookie-records"))]
+#[uniffi::export]
+pub fn read_cookie_info(line: String) -> Option<WebCookieRead> {
+    app_core::school_session::WebCookieRead::from_cookie_info(&line).map(Into::into)
 }
 
 /// Whether a school attachment (`Content-Disposition: attachment`) of

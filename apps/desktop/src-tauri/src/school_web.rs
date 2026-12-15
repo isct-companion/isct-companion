@@ -54,16 +54,25 @@ pub(crate) fn apply_bounds(webview: &NativeWebview, bounds: WebBounds) -> Result
 }
 
 /// The browser profile every school webview uses: one cookie store, so the
-/// identity Core writes reaches every school view.
+/// identity Core writes reaches every school view. A view `apart` has a store
+/// of its own in memory instead, named after it on Windows: InPrivate views
+/// of one data directory share one store until the last of them closes, and
+/// each account's sign-in needs its own.
 pub(crate) fn school_profile<R: tauri::Runtime>(
     app: &AppHandle<R>,
     builder: WebviewBuilder<R>,
+    apart: Option<&str>,
 ) -> Result<WebviewBuilder<R>, String> {
     // Every view in this window leaves OS file drops to the browser's native
     // upload handling.
     let builder = builder.disable_drag_drop_handler();
+    let builder = builder.incognito(apart.is_some());
     #[cfg(target_os = "macos")]
-    let builder = builder.data_store_identifier(SCHOOL_DATA_STORE);
+    let builder = if apart.is_some() {
+        builder
+    } else {
+        builder.data_store_identifier(SCHOOL_DATA_STORE)
+    };
     // Views sharing a data directory share one WebView2 environment and must
     // pass identical arguments; the switch keeps the features wry disables by
     // default.
@@ -73,7 +82,10 @@ pub(crate) fn school_profile<R: tauri::Runtime>(
             app.path()
                 .app_data_dir()
                 .map_err(|_| "School web data path is unavailable.")?
-                .join("shared-webview-data"),
+                .join(apart.map_or_else(
+                    || "shared-webview-data".into(),
+                    |name| std::path::Path::new("sign-in-webview-data").join(name),
+                )),
         )
         .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection");
     #[cfg(not(target_os = "windows"))]
@@ -117,25 +129,21 @@ pub(crate) fn create_webview(
     id: BrowserId,
     start: Url,
     callbacks: ViewCallbacks,
-    #[cfg(target_os = "macos")] apart: bool,
+    apart: bool,
     #[cfg(target_os = "macos")] look: &[String],
 ) -> Result<NativeWebview, String> {
     let main = app
         .get_window("main")
         .ok_or("Main window is unavailable.")?;
     let label = id.site.webview_label();
-    #[cfg(target_os = "macos")]
-    let builder = if apart {
-        let label = format!("{label}-sign-in-{}", id.generation);
-        WebviewBuilder::new(label, WebviewUrl::External(start))
-            .disable_drag_drop_handler()
-            .incognito(true)
-    } else {
-        school_profile(app, WebviewBuilder::new(label, WebviewUrl::External(start)))?
+    let apart = apart.then_some(label);
+    let label = match apart {
+        Some(label) => format!("{label}-sign-in-{}", id.generation),
+        None => label.to_owned(),
     };
-    #[cfg(windows)]
-    let builder = school_profile(app, WebviewBuilder::new(label, WebviewUrl::External(start)))?;
-    let builder = builder.on_download(move |_, event| (callbacks.download)(event));
+    let builder = WebviewBuilder::new(&label, WebviewUrl::External(start));
+    let builder = school_profile(app, builder, apart)?
+        .on_download(move |_, event| (callbacks.download)(event));
     #[cfg(target_os = "macos")]
     let builder = look.iter().fold(builder, |builder, script| {
         builder.initialization_script(script)
@@ -147,7 +155,7 @@ pub(crate) fn create_webview(
         }
     });
     #[cfg(windows)]
-    let builder = crate::school_webview2::decided_by_host(builder, label);
+    let builder = crate::school_webview2::decided_by_host(builder, &label);
     let bounds = WebBounds {
         x: 0.,
         y: 0.,

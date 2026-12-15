@@ -1,7 +1,9 @@
-//! The identity Core and the web view give each other where Core keeps it
-//! for the web (`web-cookie-records`: macOS, Windows and iOS, whose engines
-//! keep session cookies in memory only; Android's `CookieManager` keeps them
-//! itself, so there Core only writes the identity).
+//! The identity Core and the web view give each other. Where the engine keeps
+//! session cookies in memory only (`web-cookie-records`: macOS, Windows and
+//! iOS) Core keeps it for the web, from any page that landed signed in, and
+//! opens the first view of a process with it; Android's `CookieManager` keeps
+//! its own. A sign-in by hand, which has a store of its own, is read and
+//! written into the views' store on every platform (`accept_web_sign_in`).
 //!
 //! The app has one user: the saved account and the one signed in by hand on
 //! a school page are the same person's, so an account has one identity, the
@@ -20,11 +22,10 @@
 //! process) gets the identity, unless the school found it invalid, before
 //! its first page and without a verification (`seed_cold`).
 
-#[cfg(feature = "isolated-sign-in")]
 use super::site::Walked;
 use super::{
     cookies::{self, same_identity, WebCookieRead},
-    Inner, Snapshot, WebCookie, WebStop, WebWrite, WEB_STORE_LIMIT,
+    Inner, Snapshot, WebCookie, WebStop, WebWrite,
 };
 use crate::school_auth::SchoolAuthProfile;
 use std::sync::Arc;
@@ -33,10 +34,11 @@ use tokio_util::sync::CancellationToken;
 impl Inner {
     /// A page of `profile` just landed signed in after the identity provider:
     /// the school accepted the identity the web's store holds now.
+    #[cfg(feature = "web-cookie-records")]
     pub(super) async fn read_web_identity(&self, profile: SchoolAuthProfile) {
         let generation = self.account(profile).owner.generation();
         let wait = self.web.read(&self.tasks);
-        let reads = match tokio::time::timeout(WEB_STORE_LIMIT, wait).await {
+        let reads = match tokio::time::timeout(super::WEB_STORE_LIMIT, wait).await {
             Ok(Ok(Ok(reads))) => reads,
             Ok(Ok(Err(error))) => {
                 log::warn!(target: "app_core::school_session", "web cookies not read: {error}");
@@ -90,7 +92,6 @@ impl Inner {
     /// `reads` now: one SSO from them decides, and only the school sending it
     /// back to the sign-in turns them down. Answers whether they are the
     /// account's identity from now on.
-    #[cfg(feature = "isolated-sign-in")]
     pub(super) async fn accept_web_sign_in(
         &self,
         profile: SchoolAuthProfile,
@@ -138,6 +139,7 @@ impl Inner {
 
     /// A cold view landed on the identity provider's sign-in page with
     /// identity `generation` written: it is no identity any more.
+    #[cfg(feature = "web-cookie-records")]
     pub(super) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
         let account = self.account(profile);
         log::info!(target: "app_core::school_session", "the web refused the written identity profile={profile:?} generation={generation}");
@@ -148,6 +150,6 @@ impl Inner {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "web-cookie-records"))]
 #[path = "../tests/school_session__exchange.rs"]
 mod tests;

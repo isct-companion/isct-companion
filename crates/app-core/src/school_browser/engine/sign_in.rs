@@ -51,6 +51,13 @@ fn portal(profile: SchoolAuthProfile) -> SchoolSite {
     }
 }
 
+/// The addresses whose cookies are the identity of `site`'s account, for a
+/// store that is read one address at a time (Android's).
+#[cfg(not(feature = "web-cookie-records"))]
+pub fn identity_pages(site: SchoolSite) -> &'static [&'static str] {
+    site_profile(site).map_or(&[], crate::school_session::identity_pages)
+}
+
 impl State {
     pub(super) fn hand(&self, site: SchoolSite) -> Option<&HandSignIn> {
         self.hand_sign_ins.get(&site_profile(site)?)
@@ -81,6 +88,16 @@ impl State {
             .get(&site)
             .is_some_and(|view| view.op.is_none() && view.problem.is_none())
             && self.on_identity_login(site)
+    }
+
+    /// Whether `site` has no page but the identity provider's: it shows that
+    /// one, or none yet.
+    fn unsigned(&self, site: SchoolSite) -> bool {
+        self.on_identity_login(site)
+            || self
+                .views
+                .get(&site)
+                .is_some_and(|view| view.last_page == 0)
     }
 
     fn on_identity_login(&self, site: SchoolSite) -> bool {
@@ -238,11 +255,7 @@ impl SchoolBrowserEngine {
         }
         if self.resident(site, &url).is_ok() {
             self.0.state.with(|state| {
-                let waits = state.on_identity_login(site)
-                    || state
-                        .views
-                        .get(&site)
-                        .is_some_and(|view| view.last_page == 0);
+                let waits = state.unsigned(site);
                 if let Some(view) = state.views.get_mut(&site).filter(|_| waits) {
                     view.problem = Some(hand.stopped);
                 }
@@ -348,7 +361,7 @@ impl Inner {
             generation: self.next_generation.fetch_add(1, Ordering::Relaxed),
         };
         let opened = self.state.with(|state| {
-            if state.hand_sign_ins.contains_key(&profile) || !state.on_identity_login(site) {
+            if state.hand_sign_ins.contains_key(&profile) || !state.unsigned(site) {
                 return None;
             }
             let asked = state.visit(state.front(site)?)?.reopen(site)?;
@@ -517,6 +530,7 @@ impl SchoolBrowserEngine {
         if let Err(stop) = &written {
             log::warn!(target: "app_core::school_browser", "the identity of the sign-in by hand was not written: {stop:?}");
         } else {
+            #[cfg(feature = "web-cookie-records")]
             self.0.state.with(|state| state.warm.insert(profile));
         }
         let shown = self.arrive(profile, id).await;

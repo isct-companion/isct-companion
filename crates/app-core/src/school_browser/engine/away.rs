@@ -92,7 +92,6 @@ impl SchoolBrowserEngine {
             let Some(view) = state.views.get(&site) else {
                 return false;
             };
-            #[cfg(feature = "isolated-sign-in")]
             if state.hand(site).is_some() {
                 return false;
             }

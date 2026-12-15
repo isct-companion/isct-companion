@@ -37,8 +37,9 @@ mod otp;
 mod presentation;
 mod restore;
 mod shared;
-#[cfg(feature = "isolated-sign-in")]
 mod sign_in;
+#[cfg(not(feature = "web-cookie-records"))]
+pub use sign_in::identity_pages;
 
 use away::Clock;
 #[cfg(test)]
@@ -126,7 +127,6 @@ struct State {
     warm: std::collections::HashSet<SchoolAuthProfile>,
     page_revision: u64,
     /// The accounts the person is signing in by hand.
-    #[cfg(feature = "isolated-sign-in")]
     hand_sign_ins: HashMap<SchoolAuthProfile, sign_in::HandSignIn>,
 }
 
@@ -168,7 +168,6 @@ struct Popup {
 impl State {
     /// Whether the view or popup `browser` still exists.
     fn alive(&self, browser: BrowserId) -> bool {
-        #[cfg(feature = "isolated-sign-in")]
         if self.is_hand(browser) {
             return true;
         }
@@ -234,7 +233,6 @@ impl State {
     }
 
     fn shown(&self, browser: BrowserId) -> bool {
-        #[cfg(feature = "isolated-sign-in")]
         if self.hand(browser.site).is_some() {
             return self.hand_shown(browser);
         }
@@ -244,7 +242,6 @@ impl State {
     /// Whether `browser` belongs to what is on screen: the site in front, or
     /// the sign-in by hand in its place.
     fn in_front(&self, browser: BrowserId) -> bool {
-        #[cfg(feature = "isolated-sign-in")]
         if self.is_hand(browser) {
             return self.hand_shown(browser);
         }
@@ -275,7 +272,6 @@ impl State {
                 .get(&self.styled_site(site))
                 .and_then(|customization| customization.styles),
         };
-        #[cfg(feature = "isolated-sign-in")]
         if let Some(hand) = self.hand(site) {
             hand.show(&mut page);
             return page;
@@ -480,7 +476,6 @@ impl SchoolBrowserEngine {
         };
         let unsigned = entry == SchoolWebEntry::Unsigned;
         let unsigned = unsigned || enrollment.is_some();
-        #[cfg(feature = "isolated-sign-in")]
         if enrollment.is_some() {
             // App OTP setup has the person sign in on the portal itself.
             self.close_by_hand(site);
@@ -652,7 +647,6 @@ impl SchoolBrowserEngine {
         if site == SchoolSite::SciencePortal {
             self.0.leave_otp();
         }
-        #[cfg(feature = "isolated-sign-in")]
         if self.navigate_by_hand(site, &url)? {
             return Ok(true);
         }
@@ -671,7 +665,6 @@ impl SchoolBrowserEngine {
     /// page's `sign_in` button calls this too: the way out when the automatic
     /// recovery got stuck.
     pub fn reload(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
-        #[cfg(feature = "isolated-sign-in")]
         if self.reload_by_hand(site)? {
             return Ok(true);
         }
@@ -729,7 +722,6 @@ impl SchoolBrowserEngine {
         if site == SchoolSite::SciencePortal {
             self.0.leave_otp();
         }
-        #[cfg(feature = "isolated-sign-in")]
         if let Some(stepped) = self.step_by_hand(site, true)? {
             return Ok(stepped);
         }
@@ -751,7 +743,6 @@ impl SchoolBrowserEngine {
         if site == SchoolSite::SciencePortal {
             self.0.leave_otp();
         }
-        #[cfg(feature = "isolated-sign-in")]
         if let Some(stepped) = self.step_by_hand(site, false)? {
             return Ok(stepped);
         }
@@ -780,7 +771,6 @@ impl SchoolBrowserEngine {
     /// Closes the frontmost popup over `site`'s view, and any it opened, or
     /// leaves the sign-in by hand in its place.
     pub fn close_popup(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
-        #[cfg(feature = "isolated-sign-in")]
         if self.close_by_hand(site) {
             return Ok(true);
         }
@@ -1003,7 +993,6 @@ impl SchoolBrowserListener for Listener {
         self.0.upgrade().is_some_and(|inner| {
             !inner.tasks.is_closed()
                 && inner.state.with(|state| {
-                    #[cfg(feature = "isolated-sign-in")]
                     if state.is_hand(browser) {
                         return state.hand_shown(browser);
                     }
@@ -1066,7 +1055,6 @@ impl SchoolBrowserListener for Listener {
     }
     fn closed(&self, browser: BrowserId) {
         if let Some(inner) = self.0.upgrade() {
-            #[cfg(feature = "isolated-sign-in")]
             if inner.state.with(|state| state.is_hand(browser)) {
                 SchoolBrowserEngine(inner).cancel_hand(browser, false);
                 return;
@@ -1092,7 +1080,6 @@ impl Inner {
     }
 
     fn page_loaded(self: &Arc<Self>, event: PageLoaded) {
-        #[cfg(feature = "isolated-sign-in")]
         if self.state.with(|state| state.is_hand(event.page.browser)) {
             self.hand_loaded(event);
             return;
@@ -1308,7 +1295,6 @@ impl Inner {
                 .and_then(|url| browsing_url(url.as_str())),
             reason: event.reason,
         };
-        #[cfg(feature = "isolated-sign-in")]
         if self.state.with(|state| state.is_hand(browser)) {
             self.hand_failed(event.page, failure);
             return;
@@ -1458,7 +1444,6 @@ impl Inner {
         }
         match new_window_rule(&request) {
             // A window of the sign-in's page opens in its place.
-            #[cfg(feature = "isolated-sign-in")]
             Verdict::Popup if self.state.guard().is_hand(opener) => {
                 let _ = self.dispatch(opener, BrowserAction::Navigate(request.url));
                 NewWindowDecision::Deny(DenyReason::TooManyPopups)
@@ -1574,7 +1559,6 @@ impl Inner {
     }
 
     fn history_changed(&self, browser: BrowserId, history: History) {
-        #[cfg(feature = "isolated-sign-in")]
         if self.state.with(|state| state.is_hand(browser)) {
             self.hand_history(browser, history);
             return;
@@ -1682,7 +1666,6 @@ impl Inner {
         op: Option<u64>,
     ) -> Result<ActionId, SchoolBrowserError> {
         let action = ActionId(self.next_action.fetch_add(1, Ordering::Relaxed));
-        #[cfg(feature = "isolated-sign-in")]
         if self.state.with(|state| state.is_hand(browser)) {
             self.browser.dispatch(BrowserCommand {
                 browser,

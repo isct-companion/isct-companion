@@ -108,11 +108,21 @@ struct State {
     look: Vec<String>,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Role {
+    /// A site's resident view.
+    Main,
+    /// A view for signing in by hand: no site's main view, though it names
+    /// the account's portal.
+    SignIn,
+    Popup,
+}
+
 /// A school view or popup and its engine.
 struct Ctx {
     id: BrowserId,
     label: String,
-    popup: bool,
+    role: Role,
     host: Rc<SiteHost>,
     webview: NativeWebview,
     controller: ICoreWebView2Controller,
@@ -270,21 +280,25 @@ pub(crate) fn decided_by_host(builder: WebviewBuilder<Wry>, label: &str) -> Webv
     })
 }
 
-/// Installs the host on a new main view, which is still on `about:blank`.
-/// Runs on the main thread. A main view an earlier install left (the shell
-/// timed out waiting for it) is dropped first.
+/// Installs the host on a new main view or sign-in view (`apart`), which is
+/// still on `about:blank`. Runs on the main thread. A main view an earlier
+/// install left (the shell timed out waiting for it) is dropped first.
 pub(crate) fn install(
     platform: &PlatformWebview,
     webview: NativeWebview,
     id: BrowserId,
+    apart: bool,
     host: SiteHost,
 ) -> Result<(), String> {
-    VIEWS.with_borrow_mut(|views| views.retain(|ctx| ctx.popup || ctx.id.site != id.site));
-    attach(platform, webview, id, Rc::new(host), false).map_err(|e| e.message())?;
+    let role = if apart { Role::SignIn } else { Role::Main };
+    VIEWS.with_borrow_mut(|views| {
+        views.retain(|ctx| ctx.role != role || ctx.id.site != id.site);
+    });
+    attach(platform, webview, id, Rc::new(host), role).map_err(|e| e.message())?;
     Ok(())
 }
 
-/// Forgets a main view the shell closed.
+/// Forgets a main view or sign-in view the shell closed.
 pub(crate) fn forget(id: BrowserId) {
     VIEWS.with_borrow_mut(|views| views.retain(|ctx| ctx.id != id));
 }
@@ -296,7 +310,7 @@ fn attach(
     webview: NativeWebview,
     id: BrowserId,
     host: Rc<SiteHost>,
-    popup: bool,
+    role: Role,
 ) -> windows::core::Result<Rc<Ctx>> {
     let controller = platform.controller();
     // SAFETY: every call below runs on the main thread, where WebView2 lives,
@@ -306,7 +320,7 @@ fn attach(
     let ctx = Rc::new(Ctx {
         id,
         label: webview.label().to_owned(),
-        popup,
+        role,
         host,
         webview,
         controller: controller.clone(),
@@ -347,7 +361,7 @@ fn attach(
                         log::error!(
                             "[school-web] cancelled navigation ran site={:?} popup={}",
                             ctx.id.site,
-                            ctx.popup
+                            ctx.popup()
                         );
                     }
                 }
@@ -432,6 +446,10 @@ fn attach(
 }
 
 impl Ctx {
+    fn popup(&self) -> bool {
+        self.role == Role::Popup
+    }
+
     fn starting(
         &self,
         args: &ICoreWebView2NavigationStartingEventArgs,
@@ -495,7 +513,7 @@ impl Ctx {
                 log::info!(
                     "[school-web] navigation cancelled site={:?} popup={} host={}",
                     self.id.site,
-                    self.popup,
+                    self.popup(),
                     host_of(&url)
                 );
             }
@@ -532,7 +550,7 @@ impl Ctx {
                 log::error!(
                     "[school-web] cancelled navigation ran site={:?} popup={}",
                     self.id.site,
-                    self.popup
+                    self.popup()
                 );
             }
             let source = string(|value| unsafe { self.core.Source(value) })?;
@@ -550,7 +568,7 @@ impl Ctx {
             log::info!(
                 "[school-web] load failed site={:?} popup={} status={}",
                 self.id.site,
-                self.popup,
+                self.popup(),
                 status.0
             );
             self.host.failed(
@@ -579,7 +597,7 @@ impl Ctx {
         let Some(app) = self.host.app() else { return };
         let id = self.id;
         let native = self.host.native();
-        let popup = self.popup;
+        let popup = self.popup();
         post(&app, move || {
             let Some(native) = native.upgrade() else {
                 return;
@@ -622,7 +640,10 @@ impl Ctx {
         let Some(app) = self.host.app() else {
             return Ok(());
         };
-        let site = self.id.site;
+        let native = self.host.native().upgrade();
+        let Some(site) = native.and_then(|native| native.front_site()) else {
+            return Ok(());
+        };
         tauri::async_runtime::spawn(async move {
             if let Err(error) = app.state::<SchoolWebController>().engine.reload(site) {
                 log::warn!("[school-web] reload failed: {error}");
@@ -757,6 +778,7 @@ fn popup_webview(opener: &Ctx, id: BrowserId) -> Result<NativeWebview, String> {
     let builder = school_profile(
         &app,
         WebviewBuilder::new(&label, WebviewUrl::External(blank)),
+        None,
     )?
     // The opener's environment and profile: one cookie store, and
     // WebView2 loads the request it already started into this webview.
@@ -787,7 +809,13 @@ fn finish_popup(key: u64, platform: &PlatformWebview, webview: NativeWebview) {
         let _ = webview.close();
         return complete_popup(&args, &deferral, None);
     };
-    let ctx = match attach(platform, webview.clone(), id, opener.host.clone(), true) {
+    let ctx = match attach(
+        platform,
+        webview.clone(),
+        id,
+        opener.host.clone(),
+        Role::Popup,
+    ) {
         Ok(ctx) => ctx,
         Err(error) => {
             log::error!("[school-web] popup host unavailable: {}", error.message());
@@ -849,7 +877,7 @@ fn fail_popup(key: u64, error: &str) {
 /// sight. A popup whose page closed it is already gone and is skipped.
 pub(crate) fn arrange_popups(placement: Placement) {
     let popups: Vec<_> =
-        VIEWS.with_borrow(|views| views.iter().filter(|ctx| ctx.popup).cloned().collect());
+        VIEWS.with_borrow(|views| views.iter().filter(|ctx| ctx.popup()).cloned().collect());
     let mut front = None;
     for ctx in popups {
         let shown = placement.shown == Some(ctx.id.site) && !ctx.state.borrow().closing;
@@ -875,7 +903,7 @@ pub(crate) fn arrange_popups(placement: Placement) {
 /// Takes a popup off the screen and out of the registry; one still writing a
 /// download is hidden and closed when it ends.
 pub(crate) fn close_popup(id: BrowserId) {
-    let Some(ctx) = find(id).filter(|ctx| ctx.popup) else {
+    let Some(ctx) = find(id).filter(|ctx| ctx.popup()) else {
         return;
     };
     let downloading = {
@@ -897,7 +925,10 @@ pub(crate) fn close_popup(id: BrowserId) {
 /// Sets the zoom of `site`'s popups, as the app's zoom sets the view's.
 pub(crate) fn zoom_popups(site: SchoolSite, scale: f64) {
     VIEWS.with_borrow(|views| {
-        for ctx in views.iter().filter(|ctx| ctx.popup && ctx.id.site == site) {
+        for ctx in views
+            .iter()
+            .filter(|ctx| ctx.popup() && ctx.id.site == site)
+        {
             // SAFETY: on the main thread, with the popup's live controller.
             let _ = unsafe { ctx.controller.SetZoomFactor(scale) };
         }
@@ -947,7 +978,7 @@ pub(crate) fn download_started(id: BrowserId) {
     log::info!(
         "[school-web] became a download site={:?} popup={} had_page={had_page}",
         id.site,
-        ctx.popup
+        ctx.popup()
     );
     ctx.host.became_download(id, had_page, false);
 }

@@ -798,7 +798,6 @@ impl Inner {
             log::info!(target: "app_core::school_browser", "web operation {id} ended site={site:?} problem={problem:?}");
             self.sync_cover(site);
             self.publish_page(site);
-            #[cfg(feature = "isolated-sign-in")]
             {
                 self.page_moved();
                 self.hand_over(site);
@@ -868,7 +867,6 @@ impl Inner {
             Some(true) => self.start(site, browser, profile, Start::Landed),
             Some(false) => {
                 self.publish_page(site);
-                #[cfg(feature = "isolated-sign-in")]
                 self.hand_over(site);
             }
             None => {}
@@ -902,10 +900,9 @@ impl SchoolBrowserEngine {
     /// The person's "Sign in manually" on the panel over `site`'s view: an
     /// operation signing it in stops, or what the last one left to say goes,
     /// and the page in front is theirs to sign in on (the visit holds the
-    /// automatic recovery back), in a view apart where the shell has one
+    /// automatic recovery back), in a view apart
     /// (`sign_in`).
     pub fn cancel_sign_in(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
-        #[cfg(feature = "isolated-sign-in")]
         if self.0.state.with(|state| state.hand(site).is_some()) {
             return Ok(false);
         }
@@ -936,12 +933,9 @@ impl SchoolBrowserEngine {
         };
         log::info!(target: "app_core::school_browser", "signing in by hand site={site:?}");
         // Before the page under it shows again.
-        #[cfg(feature = "isolated-sign-in")]
         if apart {
             self.0.sign_in_by_hand(site, problem);
         }
-        #[cfg(not(feature = "isolated-sign-in"))]
-        let _ = (apart, problem);
         match cancel {
             Some(cancel) => cancel.cancel(),
             None => self.0.publish_page(site),
@@ -970,7 +964,6 @@ impl AccountViews for Inner {
             state.warm.clear();
             std::mem::take(&mut state.views)
         });
-        #[cfg(feature = "isolated-sign-in")]
         self.end_hands();
         for view in gone.into_values() {
             if let Some(op) = &view.op {

@@ -405,7 +405,6 @@ impl Identity {
     }
 
     /// The identity and its generation, however far it is trusted.
-    #[cfg(feature = "web-cookie-records")]
     pub(super) fn current(&self) -> Option<(Arc<Snapshot>, u64)> {
         let state = guard(&self.state);
         state
@@ -417,7 +416,6 @@ impl Identity {
     /// The identity and its generation unless the school found it invalid,
     /// verified or not: what a cold web view is written
     /// (`approach/school-web-identity-write-gate`).
-    #[cfg(feature = "web-cookie-records")]
     pub(super) fn usable(&self) -> Option<(Arc<Snapshot>, u64)> {
         let state = guard(&self.state);
         let snapshot = state.snapshot.clone()?;
@@ -427,7 +425,6 @@ impl Identity {
     /// A web page landed signed in with the identity of `generation`: the
     /// school confirmed it now, and its generation stays. Whether what
     /// `store` keeps of it changed.
-    #[cfg(feature = "web-cookie-records")]
     pub(super) fn confirm(&self, generation: u64) -> bool {
         let mut state = guard(&self.state);
         if state.generation != generation {
@@ -440,7 +437,6 @@ impl Identity {
 
     /// A web page landed signed in with another identity: it is the
     /// account's from now on, verified.
-    #[cfg(feature = "web-cookie-records")]
     pub(super) fn adopt(&self, snapshot: Snapshot) -> u64 {
         let mut state = guard(&self.state);
         state.generation += 1;

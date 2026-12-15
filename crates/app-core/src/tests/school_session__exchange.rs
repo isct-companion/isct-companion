@@ -123,3 +123,33 @@ async fn the_identity_a_page_landed_with_opens_the_first_page_of_the_next_proces
     let nothing = launch().seed_cold(PROFILE, CancellationToken::new()).await;
     assert!(nothing.unwrap().is_none());
 }
+
+// Android names a host-only cookie's host in `domain` too. Written back as
+// such, the provider's session would become a domain cookie beside the one
+// the provider sets, and the sign-in would be lost to whichever goes first.
+#[test]
+fn a_cookie_android_reports_keeps_its_host_or_its_domain() {
+    let written = |line: &str| {
+        let cookie = WebCookieRead::from_cookie_info(line).unwrap().cookie();
+        (cookie.url, cookie.set_cookie)
+    };
+    assert_eq!(
+        written("_idp=a=b%3D; domain=isct.ex-tic.com; path=/; secure; httponly; samesite=lax"),
+        (
+            "https://isct.ex-tic.com/".into(),
+            "_idp=a=b%3D; Path=/; Secure; HttpOnly; SameSite=Lax".into()
+        )
+    );
+    assert_eq!(
+        written(
+            "AUTH_SESSION_ID=t; domain=.titech.ac.jp; path=/; \
+             expires=Thu, 31 Dec 2026 00:00:00 GMT; secure"
+        ),
+        (
+            "https://titech.ac.jp/".into(),
+            "AUTH_SESSION_ID=t; Domain=.titech.ac.jp; Path=/; Secure; \
+             Expires=Thu, 31 Dec 2026 00:00:00 GMT"
+                .into()
+        )
+    );
+}

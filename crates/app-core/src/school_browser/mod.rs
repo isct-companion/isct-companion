@@ -6,6 +6,8 @@ mod port;
 pub(crate) mod presets;
 mod submission;
 
+#[cfg(not(feature = "web-cookie-records"))]
+pub use engine::identity_pages;
 pub use engine::SchoolBrowserEngine;
 pub(crate) use policy::{bare_path, domain_under, outside_school, school_domains};
 pub use port::*;

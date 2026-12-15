@@ -26,9 +26,6 @@ campus-vpn = ["dep:vpn-protocol", "adpt-isct/campus-vpn"]
 # WebView2), so Core keeps the identity provider's: the desktops and iOS.
 # Android's `CookieManager` keeps its own.
 web-cookie-records = []
-# The shell can open a web view with a cookie store of its own, in which the
-# person signs in by hand (`school_browser::engine::sign_in`).
-isolated-sign-in = ["web-cookie-records"]
 # The campus map: its Isct-Data file, room matching and floor read models;
 # the iOS and Android bindings switch it on, desktop does not. `hmac` signs
 # floor photo uploads.

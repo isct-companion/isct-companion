@@ -34,9 +34,7 @@
 //! token's `MoodleClient::token_fact`) and is told when any of it changes
 //! (`CredentialSignal`); it keeps none of it itself.
 
-#[cfg(feature = "web-cookie-records")]
 mod cookies;
-#[cfg(feature = "web-cookie-records")]
 mod exchange;
 mod hold;
 mod identity;
@@ -52,7 +50,8 @@ mod vpn;
 mod walk;
 mod web;
 
-#[cfg(feature = "web-cookie-records")]
+#[cfg(not(feature = "web-cookie-records"))]
+pub(crate) use cookies::identity_pages;
 pub use cookies::WebCookieRead;
 pub(crate) use hold::Hold;
 pub(crate) use identity::{Ended, SignInAdmission};
@@ -523,7 +522,7 @@ impl SchoolSessions {
     }
 
     /// Lets a test act as if nobody may sign the account in for now.
-    #[cfg(all(test, not(feature = "isolated-sign-in")))]
+    #[cfg(test)]
     pub(crate) fn assume_hold(&self, profile: SchoolAuthProfile, hold: Hold) {
         self.0.account(profile).identity.assume_hold(hold);
     }
@@ -1124,7 +1123,6 @@ impl SchoolSessions {
         self.0.seed(profile, identity, cancel, Inner::writable)
     }
 
-    #[cfg(feature = "web-cookie-records")]
     pub(crate) async fn seed_cold(
         &self,
         profile: SchoolAuthProfile,
@@ -1138,7 +1136,6 @@ impl SchoolSessions {
         self.0.cold_refused(profile, generation).await;
     }
 
-    #[cfg(feature = "isolated-sign-in")]
     pub(crate) async fn accept_web_sign_in(
         &self,
         profile: SchoolAuthProfile,

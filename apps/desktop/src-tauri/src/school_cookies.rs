@@ -181,16 +181,14 @@ impl WebCookieSeed for DesktopWebCookies {
 }
 
 /// The school cookies in the store of one view (`SchoolBrowser::ensure_apart`).
-///
-/// # Safety
-/// `web_view` must be a live `WKWebView` (tauri's `PlatformWebview::inner()`),
-/// and this must run on the main thread (inside `Webview::with_webview`).
 #[cfg(target_os = "macos")]
-pub(crate) unsafe fn read_view(
-    web_view: *mut std::ffi::c_void,
+pub(crate) fn read_view(
+    platform: tauri::webview::PlatformWebview,
     done: tokio::sync::oneshot::Sender<Result<Vec<WebCookieRead>, String>>,
 ) {
-    let store = unsafe { (web_view as *const objc2_web_kit::WKWebView).as_ref() }
+    // SAFETY: `inner()` is the live WKWebView of the view whose
+    // `with_webview` runs this, on the main thread.
+    let store = unsafe { (platform.inner() as *const objc2_web_kit::WKWebView).as_ref() }
         .map(|view| unsafe { view.configuration().websiteDataStore() });
     match store {
         Some(store) => native::read_store(&store, done),
@@ -202,17 +200,14 @@ pub(crate) unsafe fn read_view(
 
 /// Leaves nothing in a view about to close that has a store of its own: its
 /// page stops, and the store's cookies, storage and caches go.
-///
-/// # Safety
-/// As `read_view`.
 #[cfg(target_os = "macos")]
-pub(crate) unsafe fn empty_view(web_view: *mut std::ffi::c_void) {
+pub(crate) fn empty_view(platform: tauri::webview::PlatformWebview) {
     use objc2_web_kit::{WKWebView, WKWebsiteDataStore};
     let Some(mtm) = objc2::MainThreadMarker::new() else {
         return;
     };
-    // SAFETY: the caller's live view, on the main thread.
-    let Some(view) = (unsafe { (web_view as *const WKWebView).as_ref() }) else {
+    // SAFETY: as in `read_view`.
+    let Some(view) = (unsafe { (platform.inner() as *const WKWebView).as_ref() }) else {
         return;
     };
     unsafe {
@@ -229,12 +224,16 @@ pub(crate) unsafe fn empty_view(web_view: *mut std::ffi::c_void) {
 }
 
 #[cfg(windows)]
+pub(crate) use native::read as read_view;
+
+#[cfg(windows)]
 fn store_view(app: &AppHandle) -> Result<Webview, String> {
     let main = app.get_window("main").ok_or("Main window is unavailable")?;
     let blank = Url::parse("about:blank").map_err(|error| error.to_string())?;
     let builder = crate::school_web::school_profile(
         app,
         WebviewBuilder::new(CLEAR_LABEL, WebviewUrl::External(blank)),
+        None,
     )?;
     let view = main
         .add_child(
@@ -473,7 +472,7 @@ mod native {
     }
 
     /// Answers once WebView2 has called back. Runs on the view's thread.
-    pub(super) fn read(
+    pub(crate) fn read(
         platform: tauri::webview::PlatformWebview,
         done: Sender<Result<Vec<WebCookieRead>, String>>,
     ) {

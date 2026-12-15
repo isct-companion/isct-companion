@@ -60,9 +60,9 @@ struct FakeBrowser {
     looks: Mutex<Vec<Vec<String>>>,
     /// Every view Core asked for with a store of its own, the sites it
     /// stands in for, and what such a store holds.
-    #[cfg(feature = "isolated-sign-in")]
     apart: Mutex<Vec<(BrowserId, Url, Vec<SchoolSite>)>>,
-    #[cfg(feature = "isolated-sign-in")]
+    /// The engine keeps no second store: it refuses such a view.
+    one_store: AtomicBool,
     apart_cookies: Mutex<Vec<crate::school_session::WebCookieRead>>,
 }
 
@@ -116,18 +116,19 @@ impl SchoolBrowser for FakeBrowser {
         Ok(())
     }
 
-    #[cfg(feature = "isolated-sign-in")]
     fn ensure_apart(
         &self,
         browser: BrowserId,
         initial: Url,
         over: Vec<SchoolSite>,
     ) -> Result<(), BrowserError> {
+        if self.one_store.load(Ordering::Relaxed) {
+            return Err(BrowserError::Unavailable("No second store.".into()));
+        }
         self.apart.lock().unwrap().push((browser, initial, over));
         Ok(())
     }
 
-    #[cfg(feature = "isolated-sign-in")]
     fn apart_cookies(
         &self,
         _browser: BrowserId,
@@ -1028,8 +1029,7 @@ async fn recovered(
 // person's own sign-out, Back and unsigned entry stay on the page, with the
 // manual button still there. A recovery the page did not take leaves its panel
 // over the view until the person signs in manually. The sign-in by hand is the
-// one on the page itself, where a shell has no view apart for it.
-#[cfg(not(feature = "isolated-sign-in"))]
+// one on the page itself, as the engine has no second store for it.
 #[tokio::test]
 async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they_left() {
     use crate::school_session::{Hold, SchoolSignInProblem, SchoolSignInProblemKind};
@@ -1042,6 +1042,7 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     let configured = || sessions.assume_configured(SchoolAuthProfile::Science);
     configured();
     let browser = Arc::new(FakeBrowser::default());
+    browser.one_store.store(true, Ordering::Relaxed);
     let engine = SchoolBrowserEngine::new(
         sessions.clone(),
         Arc::new(Events::default()),
@@ -1188,7 +1189,6 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
 }
 
 /// A school browser with a sign-in page in front, for signing in by hand.
-#[cfg(feature = "isolated-sign-in")]
 struct ByHand {
     sessions: SchoolSessions,
     store: Arc<GatedWebStore>,
@@ -1197,7 +1197,6 @@ struct ByHand {
     sequence: AtomicU64,
 }
 
-#[cfg(feature = "isolated-sign-in")]
 impl ByHand {
     const COURSE: &'static str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=7";
     const SIGN_IN: &'static str = "https://isct.ex-tic.com/auth/session";
@@ -1277,7 +1276,6 @@ impl ByHand {
 // taken; one it did becomes the account's identity, is written for the LMS
 // view, and the page they went to last opens under the panel before the
 // sign-in and its store go.
-#[cfg(feature = "isolated-sign-in")]
 #[tokio::test]
 async fn a_sign_in_by_hand_runs_apart_and_opens_the_page_asked_for_last() {
     const OTHER: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=8";
@@ -1364,8 +1362,8 @@ async fn a_sign_in_by_hand_runs_apart_and_opens_the_page_asked_for_last() {
 
 // The person leaves the sign-in by Back, by Cancel or because its view went
 // away: the panel says the page needs one, and "Sign in manually" opens a new
-// one, never the old. Resetting the school websites ends it.
-#[cfg(feature = "isolated-sign-in")]
+// one, never the old. So it does over another site of the account they went
+// to meanwhile, which has no page yet. Resetting the school websites ends it.
 #[tokio::test]
 async fn leaving_a_sign_in_by_hand_brings_its_panel_back() {
     let lms = SchoolSite::ScienceLms;
@@ -1402,16 +1400,24 @@ async fn leaving_a_sign_in_by_hand_brings_its_panel_back() {
     }
     web.opened(4).await;
 
+    let portal = SchoolSite::SciencePortal;
+    web.go(portal, ByHand::PORTAL);
+    drain().await;
+    assert!(web.engine.close_popup(portal).unwrap());
+    assert!(web.engine.page(portal).access.is_some());
+    assert!(web.engine.cancel_sign_in(portal).unwrap());
+    web.opened(5).await;
+    assert!(web.engine.page(portal).by_hand);
+
     web.sessions.reset(true, false).await.unwrap();
-    assert!(!web.engine.page(lms).by_hand);
-    assert_eq!(web.browser.disposed.lock().unwrap().len(), 4);
+    assert!(!web.engine.page(portal).by_hand);
+    assert_eq!(web.browser.disposed.lock().unwrap().len(), 6);
     web.engine.shutdown().await;
 }
 
 // With a saved account, "Sign in manually" over a stopped recovery opens the
 // sign-in apart with the saved account still on offer, and Reload takes that
 // offer: the view goes and the resident page recovers by itself again.
-#[cfg(feature = "isolated-sign-in")]
 #[tokio::test]
 async fn the_saved_account_can_take_over_a_sign_in_by_hand() {
     let lms = SchoolSite::ScienceLms;
