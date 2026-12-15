@@ -43,9 +43,13 @@ pub(super) struct Visit {
     /// produced is reopened by its address and the form is never sent
     /// again. Memory only: the restore record on disk is narrower.
     last: Option<Url>,
-    /// The page the person's link asked for, until a page arrives: when the
-    /// link ended on the sign-in page, this is where they were going.
+    /// Where the view is going, until a page arrives: the page an App link,
+    /// the person or the page itself asked for. With `last` this is the
+    /// view's own page, which a sign-in on the way comes back to (`landed`).
     asked: Option<Url>,
+    /// The view follows a link through the identity provider, whose end Core
+    /// does not know: the page it ends on is the one asked for.
+    through: bool,
     /// The automatic recovery was used; only the person's own navigation or
     /// an App action allows another.
     spent: bool,
@@ -60,15 +64,12 @@ pub(super) struct Visit {
     pub(super) offer: bool,
     /// The LMS activity whose work the page on screen hands in.
     handing_in: Option<u64>,
-    /// The person's own last link or gesture went to the identity
-    /// provider's portal: a portal page arriving is where they went.
-    to_portal: bool,
-    /// A portal page misdirected the view once (`misdirected`) and its own
-    /// target was reopened: a portal page arriving again is accepted.
-    rerouted: bool,
     /// A page of the identity provider's trip arrived since the last site
     /// page: the next school page is a sign-in's landing.
     hopped: bool,
+    /// The person is asked to sign in here: a sign-in page arrived since the
+    /// last site page or the last navigation Core sent.
+    signing_in: bool,
 }
 
 /// A page of the trip through the identity provider or a sign-in route:
@@ -92,18 +93,6 @@ fn on_provider(url: &Url) -> bool {
         .is_some()
 }
 
-/// Whether `url`, arriving in a view of `site` right after a trip through the
-/// identity provider, is a misdirected landing: the provider's portal page,
-/// when the view is another site's. All views of an account share Extic's
-/// one session cookie, which also holds where a sign-in returns to, so a
-/// view that opened the portal meanwhile sends another view's finished
-/// sign-in there (`p4jdj5`).
-pub(super) fn misdirected(site: SchoolSite, url: &Url) -> bool {
-    is_portal_page(url)
-        && SchoolSite::for_url(url.as_str()) != Some(site)
-        && Landing::of(site, url) == Some(Landing::Arrived)
-}
-
 /// The identity provider also hosts these two ordinary portal pages, where a
 /// trip ends in any site's view.
 fn is_portal_page(url: &Url) -> bool {
@@ -122,26 +111,40 @@ impl Visit {
         let url = &request.url;
         let submits_sign_in =
             matches!(request.kind, NavigationKind::FormSubmit) && is_sign_in_page(url);
-        if submits_sign_in
-            || matches!(request.kind, NavigationKind::BackForward)
-            || is_logout_url(url)
-        {
+        if submits_sign_in {
             self.hold();
             return;
         }
+        if matches!(request.kind, NavigationKind::BackForward) || is_logout_url(url) {
+            self.leave();
+            return;
+        }
         let link = matches!(request.kind, NavigationKind::Link);
-        if (request.user_gesture || link) && !is_sign_in_page(url) {
-            self.allow();
-            self.asked = link.then(|| reopen_url(url.as_str())).flatten();
-            self.to_portal = is_portal_page(url);
+        // A sign-in page's script goes on with the gesture that sent the
+        // form: only a link there is the person's.
+        if link || !self.signing_in {
+            if (request.user_gesture || link) && !is_sign_in_page(url) {
+                self.allow();
+            }
+            self.goes(url, matches!(request.kind, NavigationKind::FormSubmit));
         }
     }
 
-    /// Whether a misdirected portal landing should send the view back to
-    /// its own target: it ends a sign-in, the person did not go to the portal
-    /// themselves, and it was not sent back once already.
-    pub(super) fn reroutes(&self) -> bool {
-        self.hopped && !self.to_portal && !self.rerouted
+    /// The view sets out for `url`. A redirect to the sign-in on the way
+    /// changes nothing. A site's own login route and a form's answer are no
+    /// page to come back to: the page on screen is.
+    fn goes(&mut self, url: &Url, form: bool) {
+        let hop = is_hop(url);
+        if hop && self.asked.is_some() {
+            return;
+        }
+        if hop && on_provider(url) && !is_sign_in_page(url) {
+            self.through = true;
+        } else if hop || form {
+            self.asked = self.last.clone();
+        } else {
+            self.ask(url);
+        }
     }
 
     /// Whether `url`, about to arrive in a view of `site`, ends a sign-in the
@@ -152,25 +155,41 @@ impl Visit {
         self.hopped && signed_in_page(site, url)
     }
 
-    /// A misdirected portal landing: the visit keeps where it was going and
-    /// answers the view's own target, opened once with a GET: the page
-    /// asked for, else the last page within `site`, else its start page.
-    pub(super) fn reroute(&mut self, site: SchoolSite) -> Option<Url> {
+    /// The page to open instead of `url`, which ends a sign-in in a view of
+    /// `site`: the view's own (`reopen`), wherever the school sent it. All
+    /// views of an account share the identity provider's one session, which
+    /// also holds where a sign-in returns to, so a view that loads meanwhile
+    /// takes that over (`p4jdj5`). Core's own navigation is never sent back,
+    /// so nothing loops.
+    pub(super) fn landed(&mut self, site: SchoolSite, url: &Url) -> Option<Url> {
+        if !self.signing_in || self.through || !self.signs_in(site, url) {
+            return None;
+        }
+        let own = self
+            .reopen(site)
+            .filter(|own| reopen_url(url.as_str()).as_ref() != Some(own))?;
         self.offer = false;
-        self.rerouted = true;
-        self.asked
-            .clone()
-            .or_else(|| {
-                self.last
-                    .clone()
-                    .filter(|last| SchoolSite::for_url(last.as_str()) == Some(site))
-            })
-            .or_else(|| Url::parse(site.start_url()).ok())
+        Some(own)
     }
 
-    /// An App link's target: where a sign-in on the way should come back to.
+    /// Core sends the view somewhere itself: no sign-in of the person's ends
+    /// there.
+    pub(super) fn sent(&mut self) {
+        self.signing_in = false;
+    }
+
+    /// What the view was going to turned out to be a file: it stays on its
+    /// page.
+    pub(super) fn stayed(&mut self) {
+        self.asked = None;
+        self.through = false;
+    }
+
+    /// Where the view is going: what a sign-in on the way comes back to. One
+    /// Core cannot open again ends wherever it ends.
     pub(super) fn ask(&mut self, url: &Url) {
         self.asked = reopen_url(url.as_str());
+        self.through = self.asked.is_none();
     }
 
     /// The person's action: another automatic recovery may run.
@@ -182,7 +201,12 @@ impl Visit {
 
     pub(super) fn hold(&mut self) {
         self.hold = true;
-        self.asked = None;
+    }
+
+    /// The person left where the view was going (Back, a sign-out).
+    pub(super) fn leave(&mut self) {
+        self.hold();
+        self.stayed();
     }
 
     pub(super) fn spend(&mut self) {
@@ -208,14 +232,14 @@ impl Visit {
     pub(super) fn arrived(&mut self, url: &Url) -> Option<u64> {
         self.offer = false;
         self.hopped = is_hop(url);
+        self.signing_in |= is_sign_in_page(url);
         if self.hopped {
             return None;
         }
+        self.signing_in = false;
         self.hold = false;
         self.by_hand = false;
-        self.asked = None;
-        self.to_portal = false;
-        self.rerouted = false;
+        self.stayed();
         if let Some(last) = reopen_url(url.as_str()) {
             self.last = Some(last);
         }
@@ -223,8 +247,8 @@ impl Visit {
         std::mem::replace(&mut self.handing_in, now).filter(|left| Some(*left) != now)
     }
 
-    /// Where the App's Reload opens: the page the person's link asked for,
-    /// or else the last page recorded. While none is
+    /// The view's own page, which the App's Reload and a finished sign-in
+    /// open: the one it is going to, or else the last recorded. While none is
     /// (the view opened on the sign-in page, or only on pages that are no
     /// school site's), it is `site`'s start page: the one address
     /// known to open with a GET, where the engine's own reload might send a

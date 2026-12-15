@@ -491,7 +491,10 @@ impl SchoolBrowserEngine {
             if unsigned {
                 self.0.state.with(|state| {
                     if let Some(visit) = state.visit_mut(browser) {
-                        visit.hold();
+                        visit.leave();
+                        if enrollment.is_none() {
+                            visit.ask(&url);
+                        }
                     }
                 });
             } else if navigates {
@@ -1071,11 +1074,19 @@ impl Inner {
             popup.last_page = event.page.sequence;
             popup.url = Some(url);
             popup.failure = None;
+            if let Some(own) = popup.visit.landed(browser.site, &event.url) {
+                return Some((None, false, Some(own)));
+            }
             let signed_in = popup.visit.signs_in(browser.site, &event.url);
-            Some((popup.visit.arrived(&event.url), signed_in))
+            Some((popup.visit.arrived(&event.url), signed_in, None))
         });
-        if let Some((left, signed_in)) = moved {
+        if let Some((left, signed_in, own)) = moved {
             self.page_moved();
+            if let Some(own) = own {
+                self.publish_page(browser.site);
+                self.return_to(browser, own);
+                return;
+            }
             self.left_hand_in(left);
             if signed_in {
                 self.signed_in(browser);
@@ -1099,7 +1110,7 @@ impl Inner {
         let Some(safe_loaded) = browsing_url(event.url.as_str()) else {
             return;
         };
-        let (guide, restore, foreground, left, signed_in, reroute) = {
+        let (guide, restore, foreground, left, signed_in, own) = {
             let mut state = self.state.guard();
             let foreground = state.browsing() == Some(event.page.browser.site);
             let Some(view) = state.views.get_mut(&event.page.browser.site) else {
@@ -1126,13 +1137,11 @@ impl Inner {
             view.navigation = None;
             view.url = safe_loaded.clone();
             view.failure = None;
-            // A finished sign-in sent to another site's portal page: the
-            // view's own target opens again, once, and that page is the
-            // landing.
+            // A finished sign-in opens the view's own page, and that page is
+            // the landing.
             let site = event.page.browser.site;
-            if operation::misdirected(site, &event.url) && view.visit.reroutes() {
-                let target = view.visit.reroute(site);
-                (None, None, foreground, None, false, target)
+            if let Some(own) = view.visit.landed(site, &event.url) {
+                (None, None, foreground, None, false, Some(own))
             } else {
                 let signed_in = view.visit.signs_in(site, &event.url);
                 let left = view.visit.arrived(&event.url);
@@ -1152,12 +1161,12 @@ impl Inner {
                 )
             }
         };
-        if let Some(target) = reroute {
+        if let Some(own) = own {
             self.page_moved();
             if foreground {
                 self.publish_page(event.page.browser.site);
             }
-            self.reroute(event.page.browser, target);
+            self.return_to(event.page.browser, own);
             return;
         }
         self.left_hand_in(left);
@@ -1416,6 +1425,9 @@ impl Inner {
     fn became_download(&self, event: BecameDownload) {
         let popup = event.page.browser;
         let is_popup = self.state.with(|state| {
+            if let Some(visit) = state.visit_mut(popup) {
+                visit.stayed();
+            }
             state
                 .views
                 .get(&popup.site)
@@ -1599,9 +1611,11 @@ impl Inner {
                         view.actions.clear();
                     }
                     view.actions.insert(action, true);
+                    view.visit.sent();
                     &mut view.failure
                 } else if let Some(popup) = view.popups.iter_mut().find(|popup| popup.id == browser)
                 {
+                    popup.visit.sent();
                     &mut popup.failure
                 } else {
                     return false;

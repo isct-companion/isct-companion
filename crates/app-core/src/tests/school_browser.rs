@@ -1262,7 +1262,7 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     assert_eq!(opened(8).await, entry);
 
     // Signing out is the person's: the page it ends on stays.
-    land(TOP);
+    land(GROUP);
     drain().await;
     assert_eq!(
         listener.decide_navigation(request(
@@ -1866,82 +1866,128 @@ async fn a_form_the_engine_would_send_again_is_never_resubmitted() {
 }
 
 // Extic keeps one session per account, holding where a finished sign-in
-// returns to. The LMS view reaches the code step, the portal view opens
-// meanwhile and takes that return target over, and the LMS view's sign-in
-// ends on the portal page. The LMS view opens its own page again, once, with
-// a GET, and its Reload still opens that page; a portal page arriving again
-// is accepted, so nothing loops. The person's own link to the portal from the
-// LMS view is an ordinary arrival.
+// returns to, and whatever view loads last takes it over. So each view and
+// popup opens its own page when the person has signed in, wherever the school
+// sent it: the page it was going to, the one it was on, or its site's start
+// page. Core's own navigation is accepted wherever it ends, so nothing loops.
 #[tokio::test]
-async fn a_sign_in_sent_to_another_views_portal_reopens_its_own_page_once() {
+async fn a_finished_sign_in_opens_each_views_own_page() {
     const COURSE: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=7";
+    const OTHER: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=8";
+    const LMS_LOGIN: &str = "https://lms.s.isct.ac.jp/2025/login/index.php";
+    const FILE: &str = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/a.pdf";
+    const HAND_OFF: &str = "https://isct.ex-tic.com/auth/saml2/lms/assertions";
+    const PASSWORD: &str = "https://isct.ex-tic.com/auth/session";
     const CODE: &str = "https://isct.ex-tic.com/auth/session/second_factor";
     const PORTAL: &str = "https://isct.ex-tic.com/idm/user/portal/";
     let (engine, browser, _, _) = engine();
-    let lms = SchoolSite::ScienceLms;
-    engine
-        .open(lms, "web", SchoolWebEntry::Go { url: COURSE.into() })
-        .unwrap();
-    let id = *browser
-        .current
-        .lock()
-        .unwrap()
-        .keys()
-        .find(|id| id.site == lms)
-        .unwrap();
     let sequence = AtomicU64::new(1);
-    let land = |raw: &str| {
-        browser.listener().page_loaded(PageLoaded {
-            page: PageId {
-                browser: id,
-                sequence: sequence.fetch_add(1, Ordering::Relaxed) + 1,
-            },
-            cause: None,
-            url: Url::parse(raw).unwrap(),
-        });
-    };
-    let course = Url::parse(COURSE).unwrap();
-
-    land(CODE);
-    drain().await;
-    land(PORTAL);
-    assert_eq!(
-        browser.navigation(0).await.command,
-        BrowserAction::Navigate(course.clone())
-    );
-    engine.reload(lms).unwrap();
-    assert_eq!(
-        browser.navigation(1).await.command,
-        BrowserAction::Navigate(course.clone())
-    );
-    // Extic still sends the reopened page to the portal: accepted.
-    land(PORTAL);
-    drain().await;
-    assert_eq!(navigations(&browser).len(), 2);
-
-    // The person's own link to the portal, through a sign-in.
-    land(COURSE);
-    drain().await;
-    let page = PageId {
+    let page = |id: BrowserId| PageId {
         browser: id,
         sequence: sequence.load(Ordering::Relaxed),
     };
-    assert_eq!(
-        browser.listener().decide_navigation(request(
-            page,
-            PORTAL,
-            true,
-            NavigationKind::Link,
-            true
-        )),
-        NavigationDecision::Allow
-    );
-    land(CODE);
+    let land = async |id: BrowserId, raw: &str| {
+        sequence.fetch_add(1, Ordering::Relaxed);
+        browser.listener().page_loaded(PageLoaded {
+            page: page(id),
+            cause: None,
+            url: Url::parse(raw).unwrap(),
+        });
+        drain().await;
+    };
+    let asks = |id: BrowserId, raw: &str, kind: NavigationKind| {
+        assert_eq!(
+            browser
+                .listener()
+                .decide_navigation(request(page(id), raw, true, kind, true)),
+            NavigationDecision::Allow
+        );
+    };
+    let open = |site: SchoolSite, raw: &str| {
+        engine
+            .open(site, "web", SchoolWebEntry::Go { url: raw.into() })
+            .unwrap();
+        let current = browser.current.lock().unwrap();
+        *current.keys().find(|id| id.site == site).unwrap()
+    };
+    // The forms, then the script that carries the finished sign-in on.
+    let sign_in = async |id: BrowserId, landing: &str| {
+        for form in [PASSWORD, CODE] {
+            land(id, form).await;
+            asks(id, form, NavigationKind::FormSubmit);
+        }
+        asks(id, landing, NavigationKind::Other);
+        land(id, landing).await;
+    };
+    let sent = || -> Vec<String> { navigations(&browser).iter().map(Url::to_string).collect() };
+
+    // An App link, sent to the portal view's page or to another LMS page.
+    let lms = open(SchoolSite::ScienceLms, COURSE);
+    sign_in(lms, PORTAL).await;
+    assert_eq!(sent(), [COURSE]);
+    // Where Core's own navigation ends is accepted.
+    land(lms, PORTAL).await;
+    assert_eq!(sent().len(), 1);
+    let lms = open(SchoolSite::ScienceLms, COURSE);
+    let mut count = sent().len();
+    let mut opened = || {
+        let urls = sent()[count..].to_vec();
+        count += urls.len();
+        urls
+    };
+    sign_in(lms, OTHER).await;
+    assert_eq!(opened(), [COURSE]);
+    land(lms, COURSE).await;
+
+    // A page the person went to, through the redirects WebKit reports as the
+    // same link; one the school returns to needs no second load.
+    for url in [OTHER, HAND_OFF, PASSWORD] {
+        asks(lms, url, NavigationKind::Link);
+    }
+    sign_in(lms, OTHER).await;
+    assert_eq!(opened(), [""; 0]);
+
+    // A site's own login link and a form come back to the page they were on,
+    // and so does a page left for a file.
+    for (url, kind) in [
+        (LMS_LOGIN, NavigationKind::Link),
+        (COURSE, NavigationKind::FormSubmit),
+    ] {
+        asks(lms, url, kind);
+        sign_in(lms, PORTAL).await;
+        assert_eq!(opened(), [OTHER]);
+        land(lms, OTHER).await;
+    }
+    asks(lms, FILE, NavigationKind::Link);
+    browser.listener().became_download(BecameDownload {
+        page: page(lms),
+        had_page: true,
+        disposition: DownloadDisposition::Saved,
+    });
     drain().await;
-    land(PORTAL);
-    drain().await;
-    assert_eq!(navigations(&browser).len(), 2);
-    assert_eq!(engine.page(lms).url.as_deref(), Some(PORTAL));
+    engine.reload(SchoolSite::ScienceLms).unwrap();
+    assert_eq!(opened(), [OTHER]);
+    land(lms, OTHER).await;
+
+    // A popup is a view like any other.
+    let NewWindowDecision::Popup(popup) = browser.listener().new_window(window(page(lms), COURSE))
+    else {
+        panic!("the popup did not open");
+    };
+    asks(popup, COURSE, NavigationKind::Unknown);
+    sign_in(popup, PORTAL).await;
+    assert_eq!(opened(), [COURSE]);
+
+    // The portal view comes back too, but a link through the identity
+    // provider, whose end Core does not know, ends where it ends.
+    let portal = open(SchoolSite::SciencePortal, PORTAL);
+    opened();
+    sign_in(portal, COURSE).await;
+    assert_eq!(opened(), [PORTAL]);
+    land(portal, PORTAL).await;
+    asks(portal, HAND_OFF, NavigationKind::Link);
+    sign_in(portal, COURSE).await;
+    assert_eq!(opened(), [""; 0]);
     engine.shutdown().await;
 }
 
