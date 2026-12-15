@@ -14,8 +14,9 @@ use windows_future::IAsyncOperation;
 
 pub(crate) async fn verify(app: &AppHandle) -> Result<(), OwnerCheckError> {
     let reason = crate::native_text::current(app).verify_owner;
+    // Not `get_webview_window`, which finds none once a school page is open.
     let window = app
-        .get_webview_window("main")
+        .get_window("main")
         .and_then(|window| window.hwnd().ok())
         .map(|window| window.0 as isize)
         .ok_or_else(|| OwnerCheckError::Failed("the main window is gone".into()))?;

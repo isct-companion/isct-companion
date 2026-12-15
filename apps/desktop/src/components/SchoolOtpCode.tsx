@@ -1,10 +1,9 @@
-import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { SchoolOtpCode as OtpCode } from "../generated/persistence";
 import { t } from "../i18n";
 import { desktopBridge } from "../platform/native";
-import { useSecretCopy } from "./saved-secret";
-import { Button, Text, Tooltip } from "./ui";
+import { SecretCopyButton, useSecretCopy } from "./saved-secret";
+import { Text } from "./ui";
 
 /** The current code in the settings row, always in view: the digits and the
  * button both copy it, and the ring counts down to the next one. */
@@ -67,9 +66,6 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
   // Grouped as authenticators show it: 123 456.
   const half = current ? Math.floor(current.otp.length / 2) : 3;
   const otp = current?.otp ?? "······";
-  const copyLabel = t(
-    copied ? "settings.credentialImport.copied" : "settings.otp.copyCode",
-  );
   return (
     <div className="schoolOtpCode" aria-busy={!current || undefined}>
       <button
@@ -98,23 +94,13 @@ export function SchoolOtpCode({ disabled }: { disabled: boolean }) {
       ) : (
         <div className="schoolOtpCountdown" />
       )}
-      <Tooltip label={copyLabel}>
-        <Button
-          size="xs"
-          variant="subtle"
-          color="gray"
-          className="uiInputAction"
-          aria-label={copyLabel}
-          disabled={disabled || !current}
-          onClick={copyCode}
-        >
-          {copied ? (
-            <Check size={16} strokeWidth={1.75} aria-hidden />
-          ) : (
-            <Copy size={16} strokeWidth={1.75} aria-hidden />
-          )}
-        </Button>
-      </Tooltip>
+      <SecretCopyButton
+        size="xs"
+        label={t("settings.otp.copyCode")}
+        copied={copied}
+        disabled={disabled || !current}
+        onCopy={copyCode}
+      />
     </div>
   );
 }

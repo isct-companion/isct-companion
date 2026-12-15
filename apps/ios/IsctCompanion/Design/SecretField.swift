@@ -15,9 +15,7 @@ func copySecret(_ text: String, expiresAt: Date = Date().addingTimeInterval(Time
 @MainActor @Observable
 final class SavedSecretAccess {
     let secret: SavedSecret
-    /// The plain text while it is shown.
     private(set) var value: String?
-    /// The system's prompt is open.
     private(set) var busy = false
     private(set) var copied = false
 
@@ -147,7 +145,7 @@ struct SecretField: View {
         } set: { next in
             // SwiftUI also writes back what the field already holds.
             guard next != held else { return }
-            if standing?.value != nil { typedShown = true }
+            if let standing { typedShown = standing.value != nil }
             saved?.hide()
             text = next
         }

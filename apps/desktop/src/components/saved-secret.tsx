@@ -30,7 +30,7 @@ export function useSecretCopy() {
 /**
  * A saved secret the person can show or copy. Core reads it only after the
  * system confirmed the device's owner; once shown, copying it asks nothing
- * more. It is hidden again when the window is, and gone with the page.
+ * more. It is hidden again when the window is hidden or the page is left.
  */
 export function useSavedSecret(secret: SavedSecret) {
   const [value, setValue] = useState<string | null>(null);
@@ -51,6 +51,8 @@ export function useSavedSecret(secret: SavedSecret) {
     return () => {
       document.removeEventListener("visibilitychange", hidden);
       stop?.();
+      // A page left keeps its state (KeptPage) but hears of no hiding.
+      hide();
     };
   }, []);
   const asking = async (run: () => Promise<void>) => {
@@ -62,9 +64,7 @@ export function useSavedSecret(secret: SavedSecret) {
     }
   };
   return {
-    /** The plain text while it is shown. */
     value,
-    /** The system's prompt is open. */
     busy,
     copied,
     hide,
@@ -93,24 +93,25 @@ export function SecretCopyButton({
   copied,
   disabled,
   onCopy,
+  label = t("settings.schoolAccounts.copy"),
+  size,
 }: {
   copied: boolean;
   disabled: boolean;
   onCopy: () => void;
+  label?: string;
+  size?: ComponentProps<typeof Button>["size"];
 }) {
-  const label = t(
-    copied
-      ? "settings.credentialImport.copied"
-      : "settings.schoolAccounts.copy",
-  );
+  const shown = copied ? t("settings.credentialImport.copied") : label;
   const Glyph = copied ? Check : Copy;
   return (
-    <Tooltip label={label}>
+    <Tooltip label={shown}>
       <Button
+        size={size}
         variant="subtle"
         color="gray"
         className="uiInputAction"
-        aria-label={label}
+        aria-label={shown}
         disabled={disabled}
         onClick={onCopy}
       >

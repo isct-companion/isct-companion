@@ -62,11 +62,9 @@ class SavedSecretAccess internal constructor(
     private val context: Context,
     private val scope: CoroutineScope,
 ) {
-    /** The plain text while it is shown. */
     var value by mutableStateOf<String?>(null)
         private set
 
-    /** The system's prompt is open. */
     var busy by mutableStateOf(false)
         private set
     var copied by mutableStateOf(false)

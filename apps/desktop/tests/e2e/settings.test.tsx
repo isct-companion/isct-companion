@@ -788,6 +788,12 @@ describe("Matrix input", () => {
       expect(password().value).toBe("");
       await click(labelled(science, "Show password"));
       await wait(() => expect(password().value).toBe("hunter2 saved"));
+      // Leaving the page hides it too, though the page itself is kept.
+      await mounted.go(paths.home());
+      await mounted.go(paths.settings("accounts"));
+      expect(password().value).toBe("");
+      await click(labelled(science, "Show password"));
+      await wait(() => expect(password().value).toBe("hunter2 saved"));
       await click(labelled(science, "Hide password"));
       expect(password().value).toBe("");
       // Hidden, the copy goes past the page.

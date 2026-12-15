@@ -334,6 +334,9 @@ fun OtpImportField(
                 SourceHint(t("settings.credentialImport.exportFromGoogleAuthenticator"), OtpGuide.Google)
             } else {
                 val reveal = rememberSecretReveal()
+                fun readTyped() {
+                    if (setup.isNotBlank() && label == null && error == null) read(setup, pasted = true, fold = false)
+                }
                 OutlinedTextField(
                     setup, { onSetup(it); label = null; error = null }, singleLine = true,
                     label = { Text(t("settings.credentialImport.otpauthOrSecretKey")) },
@@ -349,10 +352,10 @@ fun OtpImportField(
                     // for whether the school accepts it.
                     keyboardActions = KeyboardActions(onDone = {
                         defaultKeyboardAction(ImeAction.Done)
-                        if (setup.isNotBlank() && label == null && error == null) read(setup, pasted = true, fold = false)
+                        readTyped()
                     }),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
-                        if (editing && !focus.isFocused && setup.isNotBlank() && label == null && error == null) read(setup, pasted = true, fold = false)
+                        if (editing && !focus.isFocused) readTyped()
                         editing = focus.isFocused
                     },
                 )

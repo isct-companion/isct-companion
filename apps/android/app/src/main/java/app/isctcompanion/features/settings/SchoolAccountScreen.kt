@@ -398,8 +398,8 @@ private fun LoginPassword(typed: String, onChange: (String) -> Unit, label: Stri
     OutlinedTextField(
         shown ?: typed,
         {
-            // Editing a password on screen keeps it there.
-            if (shown != null) reveal.shown = true
+            // Editing a password on screen keeps it there; a new one starts hidden.
+            if (standing != null) reveal.shown = shown != null
             saved?.hide()
             onChange(it)
         },

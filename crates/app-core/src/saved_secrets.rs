@@ -54,7 +54,6 @@ pub enum SavedSecret {
 }
 
 impl SavedSecret {
-    /// The school account it belongs to.
     fn profile(self) -> Option<SchoolAuthProfile> {
         match self {
             Self::SciencePassword | Self::OtpSetup | Self::OtpLink | Self::OtpQr => {
