@@ -98,7 +98,7 @@ export function ExamCards({
             {exam.edited ? ` · ${t("exam.edited")}` : ""}
           </small>
           <time dateTime={exam.date}>{examWhen(exam)}</time>
-          {exam.room && <small>{exam.room}</small>}
+          {exam.roomLabel && <small>{exam.roomLabel}</small>}
           {exam.notes && <small>{exam.notes}</small>}
         </article>
       ))}

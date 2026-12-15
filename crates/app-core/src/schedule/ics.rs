@@ -97,8 +97,8 @@ pub(crate) fn export_calendar_ics(
                 end_date.replace('-', ""),
                 block.end_time.replace(':', "")
             ));
-            if !block.room.is_empty() {
-                lines.push(format!("LOCATION:{}", escape(&block.room)));
+            if !block.room_label.is_empty() {
+                lines.push(format!("LOCATION:{}", escape(&block.room_label)));
             }
             lines.push("END:VEVENT".into());
         }

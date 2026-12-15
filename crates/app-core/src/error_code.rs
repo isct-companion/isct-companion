@@ -299,7 +299,6 @@ coded!(crate::exam_share::ExamError, |e| {
 coded!(crate::campus_map::CampusMapError, |e| {
     use crate::campus_map::CampusMapError as E;
     match e {
-        E::Format(_) => C::Compatibility,
         E::Invalid(_) | E::Storage(_) => C::Storage,
         E::Unavailable | E::PhotoUnavailable => C::Unavailable,
         E::PhotoInvalid(_) => C::InvalidInput,

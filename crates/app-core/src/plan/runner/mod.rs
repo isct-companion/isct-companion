@@ -1831,16 +1831,6 @@ fn settle(
                     },
                 );
             }
-            KeyEnd::Refused { kind } => {
-                batch.failed.insert(
-                    key.clone(),
-                    FailedKey {
-                        kind: kind.clone(),
-                        retry: retry_at,
-                        reason: None,
-                    },
-                );
-            }
             // Still due: the next plan holds or reads it again.
             KeyEnd::Blocked { .. }
             | KeyEnd::Offline { .. }
@@ -1865,7 +1855,7 @@ fn answer(state: &mut State, lease: &Lease, key: &Key, end: &KeyEnd) {
     // missing course leaves the key wanted.
     if matches!(
         end,
-        KeyEnd::Done { .. } | KeyEnd::Failed { .. } | KeyEnd::Refused { .. } | KeyEnd::Stale
+        KeyEnd::Done { .. } | KeyEnd::Failed { .. } | KeyEnd::Stale
     ) && state
         .manual
         .get(key)
@@ -1877,9 +1867,7 @@ fn answer(state: &mut State, lease: &Lease, key: &Key, end: &KeyEnd) {
     if let Some(waiters) = state.waiters.remove(key) {
         let answer = match end {
             KeyEnd::Done { .. } => Some(Ok(())),
-            KeyEnd::Failed { kind, .. } | KeyEnd::Refused { kind } => {
-                Some(Err(ReadRefused::Failed(kind.clone())))
-            }
+            KeyEnd::Failed { kind, .. } => Some(Err(ReadRefused::Failed(kind.clone()))),
             _ => None,
         };
         let mut left = Vec::new();

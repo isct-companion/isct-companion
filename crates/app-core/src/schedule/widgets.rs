@@ -161,7 +161,7 @@ impl From<&TodayClass> for CourseRow {
         let block = &item.occurrence;
         Self {
             title: block.title.clone(),
-            room: block.room.clone(),
+            room: block.room_label.clone(),
             color: block.color.clone(),
             starts_at: item.starts_at.to_utc(),
             ends_at: item.ends_at.to_utc(),

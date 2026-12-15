@@ -21,6 +21,7 @@ use crate::locale::{pick, ContentLanguage};
 
 #[cfg(any(test, feature = "mobile-reminders"))]
 mod mobile;
+mod room_changes;
 #[cfg(any(test, feature = "mobile-reminders"))]
 pub use {
     mobile::ReminderDeliveryPlan, mobile::ReminderPort, mobile::ReminderPortFacts,
@@ -659,7 +660,12 @@ fn notification_plan_with_tracked(
             terms.extend(super::exams::exam_terms(workspace, school));
         }
         for source_term in terms {
-            let sessions = super::occurrence::CourseSessions::new(workspace, &source_term, None)?;
+            let sessions = super::occurrence::CourseSessions::new(
+                workspace,
+                &school.rooms,
+                &source_term,
+                None,
+            )?;
             let published =
                 super::exams::published_sessions_by_date(workspace, school, &source_term);
             let published_dates = published.iter().filter_map(|(date, exams)| {
@@ -723,10 +729,10 @@ fn notification_plan_with_tracked(
                             format!("Starts in {lead} min")
                         },
                         block.start_time,
-                        if block.room.is_empty() {
+                        if block.room_label.is_empty() {
                             String::new()
                         } else {
-                            format!(" · {}", block.room)
+                            format!(" · {}", block.room_label)
                         }
                     );
                     items.push(NotificationItem {
@@ -744,6 +750,11 @@ fn notification_plan_with_tracked(
                 }
             }
         }
+    }
+    if classes {
+        items.extend(room_changes::notices(
+            workspace, school, language, now, horizon,
+        ));
     }
     if preferences.assignments {
         for assignment in array(workspace, "assignments")

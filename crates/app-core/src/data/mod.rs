@@ -7,6 +7,7 @@ mod changes;
 mod connection;
 pub(crate) mod course_keys;
 mod course_merge;
+pub(crate) mod course_rooms;
 pub(crate) use course_merge::lms_terms;
 mod defaults;
 mod edit_history;
@@ -17,6 +18,7 @@ mod record_fields;
 mod records;
 mod reset_store;
 mod restore_preview;
+mod room_table_store;
 mod schedule_overrides;
 mod school_projection;
 mod settings;
@@ -31,6 +33,7 @@ pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
 pub(crate) use records::{lms_course_code, offering_course_id, resolve_course_id};
+pub(crate) use room_table_store::{put_room_table, room_table_rooms};
 use settings::*;
 pub(crate) use settings::{apply_form_edit, apply_preferences};
 
@@ -67,7 +70,6 @@ use uuid::Uuid;
 use versioned::{content_hash, VersionedValue};
 
 const COLLECTIONS: &[(&str, &str)] = &[
-    ("memberships", "memberships"),
     ("assignments", "assignments"),
     ("materials", "lms_items"),
     ("events", "personal_events"),
@@ -88,8 +90,6 @@ const COLLECTIONS: &[(&str, &str)] = &[
 /// School record tables: rows a sync no longer finds keep
 /// `missing_since` and are hidden from reads.
 const SCHOOL_CACHE_TABLES: &[&str] = &[
-    "timetable_courses",
-    "memberships",
     "assignments",
     "offerings",
     "lms_courses",
@@ -677,6 +677,8 @@ pub struct DataStore {
     /// Moves after every commit that changed `offerings`; catalog read
     /// caches key on it (see [`DataStore::catalog_version`]).
     catalog_version: Arc<AtomicU64>,
+    /// The parsed room table (`shared_rooms`).
+    rooms: Arc<room_table_store::SharedRooms>,
     commit_seq: CommitSeq,
     table_versions: TableVersions,
 }
@@ -756,6 +758,7 @@ impl DataStore {
             root,
             observer: changes::Observer::default(),
             catalog_version: Arc::default(),
+            rooms: Arc::default(),
             commit_seq: CommitSeq::default(),
             table_versions: TableVersions::default(),
         };
@@ -835,7 +838,8 @@ impl DataStore {
 
     /// One commit to `year`'s catalog, which shells query on demand rather
     /// than through the workspace. Once it changed the year's offerings, the
-    /// observer hears `catalog_changed`.
+    /// observer hears `catalog_changed`; what it changed in the person's
+    /// courses, merged in the same commit, it hears as any other write.
     pub(crate) fn catalog_write<T, E: From<DataError>>(
         &self,
         year: u16,
@@ -844,10 +848,14 @@ impl DataStore {
         let mut writer = self.connections.writer();
         let (value, tables) = commit_on(&mut writer, operation)?;
         self.committed_tables(&tables);
+        let seq = self.commit_seq();
         drop(writer);
         if tables.contains("offerings") {
             self.observer.catalog_changed(year, self.catalog_version());
         }
+        let beside = crate::workspace_changes::beside_catalog(tables);
+        self.observer
+            .committed(WorkspaceChangeSource::ReferencePull, seq, &beside);
         Ok(value)
     }
 

@@ -95,6 +95,7 @@ pub(super) fn catalog_entries(
                 crate::schedule::CatalogEntry {
                     code: text(offering, "code").to_owned(),
                     format: serde_json::from_value(offering["format"].clone())?,
+                    untimed_rooms: super::course_rooms::untimed_rooms(offering),
                 },
             );
         }

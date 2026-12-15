@@ -1,9 +1,10 @@
 use super::IndexedCourse;
 use crate::locale::{ContentLanguage, Localized};
+use crate::rooms::Rooms;
 #[cfg(not(feature = "demo"))]
 use crate::schedule::text_or_empty as text;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -158,14 +159,10 @@ pub(crate) struct FinderCatalog {
     pub(super) language: ContentLanguage,
 }
 impl FinderCatalog {
-    pub(crate) fn new(
-        offerings: Vec<Value>,
-        subjects: SubjectIndex,
-        language: ContentLanguage,
-    ) -> Self {
+    pub(crate) fn new(offerings: Vec<Value>, subjects: SubjectIndex, rooms: &Rooms) -> Self {
+        let language = rooms.language();
         let courses = offerings
             .into_iter()
-            .filter_map(normalize_offering)
             .map(|course| {
                 // The demo scene's offerings have no syllabus page.
                 #[cfg(not(feature = "demo"))]
@@ -175,7 +172,7 @@ impl FinderCatalog {
                     course["syllabusUrl"] = url.into();
                     course
                 };
-                IndexedCourse::new(course, language)
+                IndexedCourse::new(course, rooms)
             })
             .collect();
         Self {
@@ -184,31 +181,4 @@ impl FinderCatalog {
             language,
         }
     }
-}
-
-pub(crate) fn normalize_offering(mut row: Value) -> Option<Value> {
-    if !row.is_object()
-        || !row.get("id").is_some_and(Value::is_string)
-        || !row.get("code").is_some_and(Value::is_string)
-        || !row.get("quarters").is_some_and(Value::is_array)
-        || !row.get("title").is_some_and(Value::is_object)
-    {
-        return None;
-    }
-    if !row.get("schedule").is_some_and(Value::is_array) {
-        row["schedule"] = json!([]);
-    }
-    if !row.get("credits").is_some_and(Value::is_object) {
-        row["credits"] = json!({"lecture":0,"exercise":0,"lab":0});
-    }
-    if !row.get("instructors").is_some_and(Value::is_array) {
-        row["instructors"] = json!([]);
-    }
-    if !row.pointer("/format/kinds").is_some_and(Value::is_array) {
-        row["format"] = json!({"kinds":[]});
-    }
-    if !row.get("instructionLanguage").is_some_and(Value::is_string) {
-        row["instructionLanguage"] = json!("other");
-    }
-    Some(row)
 }

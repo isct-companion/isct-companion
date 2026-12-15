@@ -19,6 +19,19 @@ impl Term {
         raw.parse()
     }
 
+    pub(crate) fn next(self) -> Self {
+        match self.quarter {
+            4 => Self {
+                year: self.year + 1,
+                quarter: 1,
+            },
+            quarter => Self {
+                quarter: quarter + 1,
+                ..self
+            },
+        }
+    }
+
     /// The quarter `date` falls in by month: April–May 1Q, June–September
     /// 2Q, October–November 3Q, December–March 4Q of the academic year that
     /// started in April. Approximate; the academic calendar sets the real
