@@ -68,7 +68,7 @@ internal fun SearchBar(
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Search,
             ),
-            // Results follow the typing; Search has no default action of its own.
+            // Compose gives Search no default action.
             onKeyboardAction = { focus.clearFocus() },
             interactionSource = interaction,
             modifier = Modifier.weight(1f),

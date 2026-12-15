@@ -8,13 +8,9 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 
-/** A tap on an empty part of a page, sheet or dialog leaves the field being
- * edited, which puts the keyboard away. Fields and buttons take their own
- * taps, so they act at once and the keyboard stays for them.
- *
- * Not `detectTapGestures`, which consumes the tap: an `AndroidView` inside (a
- * page drawn as HTML) would then lose it. `composed` reads the focus manager
- * where the modifier lands: a dialog's window has its own, not the caller's. */
+/** Not `detectTapGestures`, which consumes the tap: an `AndroidView` inside
+ * would lose it. `composed`, because a dialog's window has its own focus
+ * manager, not the caller's. */
 fun Modifier.tapClearsFocus(): Modifier = composed {
     val focus = LocalFocusManager.current
     pointerInput(focus) {

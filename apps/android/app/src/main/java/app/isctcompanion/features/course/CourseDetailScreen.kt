@@ -265,7 +265,7 @@ private fun SearchField(query: String, change: (String) -> Unit) {
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        // Results follow the typing; Search has no default action of its own.
+        // Compose gives Search no default action.
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         modifier = Modifier.fillMaxWidth(),
     )

@@ -761,7 +761,7 @@ private struct MatrixLetterField: UIViewRepresentable {
         func textFieldDidBeginEditing(_ field: UITextField) { parent.began() }
         func textFieldDidEndEditing(_ field: UITextField) { parent.ended() }
 
-        /// As a SwiftUI field does on Return; a UIKit one keeps the keyboard.
+        /// Unlike SwiftUI's field, a UIKit one keeps the keyboard on Return.
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
             field.resignFirstResponder()
             return false

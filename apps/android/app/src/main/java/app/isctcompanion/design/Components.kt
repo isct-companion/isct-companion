@@ -428,9 +428,8 @@ fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier, a
 }
 
 /** A tab's page (or a pushed one, with `navigationIcon`): a one-line title bar over scrolling content, pull to
- * refresh when `onRefresh` is given. The content scrolls itself; a tap on an empty part of it leaves a field. The
- * bar never grows: Material's large title folded away on scrolling down and opened again at the top, taking the
- * height from the content each time. */
+ * refresh when `onRefresh` is given. The content scrolls itself. The bar never grows: Material's large title
+ * folded away on scrolling down and opened again at the top, taking the height from the content each time. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabPage(
