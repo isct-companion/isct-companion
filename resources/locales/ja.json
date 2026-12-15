@@ -1517,7 +1517,6 @@
   "syncStatus.failure.paused": "学校のサイトが混雑中",
   "syncStatus.failure.cancelled": "キャンセル済み",
   "syncStatus.held.person": "設定での操作を待っています",
-  "syncStatus.held.web": "学校のサイトでログイン中です。終わると更新を続けます",
   "syncStatus.held.retriesAt": "{{time}}に再試行",
   "syncStatus.hostIsPausedUntilTime": "{{host}}は{{time}}まで一時停止中",
   "syncStatus.justNow": "たった今",

@@ -130,7 +130,6 @@ fun heldText(held: Held): String = when (held) {
     // No credential on the key's path can serve it now; not a failure.
     is Held.Account -> when (val wait = held.wait) {
         is AccountWait.Person -> t("syncStatus.held.person")
-        is AccountWait.Web -> t("syncStatus.held.web")
         // A pause after a sign-in without a verdict, said as the account row says it.
         is AccountWait.Paused -> Format.waits("schoolSession.state.unavailableRetry", wait.until)
     }

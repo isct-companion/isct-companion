@@ -122,9 +122,6 @@ struct State {
     /// last empty: the others' next view is cold (`Inner::write_cold`).
     #[cfg(feature = "web-cookie-records")]
     warm: std::collections::HashSet<SchoolAuthProfile>,
-    /// The accounts the sessions were last told the person signs in by hand
-    /// for (`Inner::tell_by_hand`).
-    by_hand: std::collections::HashSet<SchoolAuthProfile>,
     page_revision: u64,
 }
 
@@ -1505,7 +1502,6 @@ impl Inner {
     /// site on screen is told; `open` and `page` stamp the others.
     fn publish_page(&self, site: SchoolSite) {
         self.sync_cover(site);
-        self.tell_by_hand();
         let hold = self.held_firm(site);
         let page = self.state.with(|state| {
             if state.browsing() != Some(site) {

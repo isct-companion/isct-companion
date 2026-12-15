@@ -668,7 +668,6 @@ impl Inner {
     fn blocked(&self, profile: SchoolAuthProfile, ended: Ended) -> Stop {
         match ended {
             Ended::NotConfigured | Ended::Refused(_) => self.stop(AccountWait::Person),
-            Ended::ByHand => self.stop(AccountWait::Web),
             Ended::Offline => Stop::Offline,
             Ended::Unavailable(_) => self.stop(self.paused(profile)),
             // Only a Connect ends so; a read joins it as the identity it made.

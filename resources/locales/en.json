@@ -1517,7 +1517,6 @@
   "syncStatus.failure.paused": "School site busy",
   "syncStatus.failure.cancelled": "Cancelled",
   "syncStatus.held.person": "Waiting for you in Settings",
-  "syncStatus.held.web": "You're signing in on the school site. Updates continue once you're done",
   "syncStatus.held.retriesAt": "Retries at {{time}}",
   "syncStatus.hostIsPausedUntilTime": "{{host}} is paused until {{time}}",
   "syncStatus.justNow": "just now",

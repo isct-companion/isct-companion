@@ -66,7 +66,6 @@ impl SchoolBrowserEngine {
             state.app_away = !active;
             state.sight_changed(before, (self.0.clock)())
         });
-        self.0.tell_by_hand();
         if let Some(site) = back {
             let engine = self.clone();
             self.0.tasks.spawn_on(&self.0.runtime, async move {

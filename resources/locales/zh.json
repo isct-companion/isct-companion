@@ -1517,7 +1517,6 @@
   "syncStatus.failure.paused": "学校网页暂时繁忙",
   "syncStatus.failure.cancelled": "已取消",
   "syncStatus.held.person": "等待你在设置中处理",
-  "syncStatus.held.web": "你正在学校网页里登录，登录完成后继续更新",
   "syncStatus.held.retriesAt": "{{time}} 重试",
   "syncStatus.hostIsPausedUntilTime": "{{host}} 暂停至 {{time}}",
   "syncStatus.justNow": "刚刚",

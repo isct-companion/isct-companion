@@ -80,9 +80,8 @@ impl SchoolBrowserEngine {
                 hook();
             }
         }
-        match site {
-            Some(site) => self.0.publish_page(site),
-            None => self.0.tell_by_hand(),
+        if let Some(site) = site {
+            self.0.publish_page(site);
         }
         Ok(back)
     }

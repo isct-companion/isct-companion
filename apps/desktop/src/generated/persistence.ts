@@ -414,7 +414,7 @@ export type SyncHeld = { "kind": "offline" } | { "kind": "cellular" } | { "kind"
 
 export type RetryPlan = { scopes: Array<SyncScope>, };
 
-export type AccountWait = { "kind": "person" } | { "kind": "paused", until: string, } | { "kind": "web" };
+export type AccountWait = { "kind": "person" } | { "kind": "paused", until: string, };
 
 export type SyncFailure = { 
 /**

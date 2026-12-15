@@ -765,13 +765,6 @@ fn a_key_waits_only_when_no_credential_on_its_path_can_serve_it() {
         ..credentials()
     };
     assert_eq!(held(&over, &enrolment), Some(None));
-    // The person signing in by hand on a school page: until it is over.
-    let by_hand = Credentials {
-        science: gone(SignInAdmission::ByHand),
-        ..credentials()
-    };
-    assert_eq!(held(&by_hand, &deadlines), Some(None));
-    assert_eq!(held(&by_hand, &enrolment), science(AccountWait::Web));
 
     // Admission first: without saved credentials, or with a sign-out
     // pending, even a held token is not used.

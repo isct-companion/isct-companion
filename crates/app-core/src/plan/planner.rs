@@ -289,7 +289,6 @@ fn account_hold(
     match account.sign_in {
         SignInAdmission::Allowed => None,
         SignInAdmission::Person => Some(wait(AccountWait::Person)),
-        SignInAdmission::ByHand => Some(wait(AccountWait::Web)),
         SignInAdmission::Paused { until } if until > now => {
             Some(wait(AccountWait::Paused { until }))
         }

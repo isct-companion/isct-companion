@@ -124,9 +124,6 @@ pub(crate) enum Ended {
     /// vault did not save its credentials. Only the Connect hears it: a
     /// caller that joined it gets the identity.
     NotSaved { generation: u64 },
-    /// The person signs in by hand on a school page of the account: a
-    /// background sign-in waits for that page to land or be left.
-    ByHand,
 }
 
 /// Whether a sign-in on Core's own may start now, as sync reads it: the
@@ -141,9 +138,6 @@ pub(crate) enum SignInAdmission {
     Paused {
         until: DateTime<Utc>,
     },
-    /// The person signs in by hand on a school page: until that page lands
-    /// signed in or is left.
-    ByHand,
 }
 
 /// How a verification ended.
@@ -210,10 +204,6 @@ struct State {
     connect_intent: u64,
     /// The one running verification.
     check: Option<watch::Receiver<Option<Checked>>>,
-    /// The person signs in by hand on a school page of the account, as the
-    /// browser engine says (`d/p4jdj5` ⑤): Core takes no new site session by
-    /// SSO and starts no sign-in on its own meanwhile.
-    by_hand: bool,
 }
 
 impl State {
@@ -262,7 +252,6 @@ impl State {
     /// (a site's refusal says nothing about the identity) and serves after.
     fn silent_sso(&self) -> bool {
         self.snapshot.is_some()
-            && !self.by_hand
             && self.trust != Trust::Invalid
             && !self
                 .held()
@@ -296,7 +285,6 @@ impl Identity {
                 flights: 0,
                 connect_intent: 0,
                 check: None,
-                by_hand: false,
             }),
         }
     }
@@ -375,13 +363,6 @@ impl Identity {
             }
             _ => None,
         }
-    }
-
-    /// The person began or ended signing in by hand on a school page of the
-    /// account: whether that changed anything.
-    pub(super) fn set_by_hand(&self, by_hand: bool) -> bool {
-        let mut state = guard(&self.state);
-        std::mem::replace(&mut state.by_hand, by_hand) != by_hand
     }
 
     pub(super) fn held_firm(&self) -> Option<Hold> {
@@ -824,11 +805,6 @@ impl Inner {
         if let Some(hold) = state.held_firm() {
             return Err(Ended::Unavailable(hold.problem.clone()));
         }
-        // Core's own sign-in would send a one-time password of the same
-        // window the person may be typing (`d/p4jdj5` ⑤).
-        if state.by_hand && matches!(how, How::Background) {
-            return Err(Ended::ByHand);
-        }
         if !how.lifts_refusal() {
             if let Some(problem) = self.auth.refusal(profile) {
                 return Err(Ended::Refused(problem));
@@ -848,7 +824,6 @@ impl Inner {
         let identity = state.silent_sso();
         let admission = match self.admission(profile, &state, &How::Background) {
             Ok(()) => SignInAdmission::Allowed,
-            Err(Ended::ByHand) => SignInAdmission::ByHand,
             Err(Ended::Unavailable(_)) => SignInAdmission::Paused {
                 until: state
                     .held()

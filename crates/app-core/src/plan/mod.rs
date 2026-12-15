@@ -222,9 +222,6 @@ pub enum AccountWait {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         until: DateTime<Utc>,
     },
-    /// The person signs in by hand on a school page of the account. Until
-    /// that page lands signed in or is left.
-    Web,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
