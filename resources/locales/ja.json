@@ -1626,6 +1626,7 @@
   "web.schoolServices": "学内サービス",
   "web.showInFinder": "Finderで表示",
   "web.showInFolder": "フォルダで表示",
+  "web.signIn.byHand": "手動でログイン中：{{account}}",
   "web.signIn.manual": "手動でログイン",
   "web.signIn.oneTap": "ワンタップでログイン",
   "web.signIn.updatePassword": "パスワードを更新",

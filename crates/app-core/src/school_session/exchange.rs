@@ -20,6 +20,8 @@
 //! process) gets the identity, unless the school found it invalid, before
 //! its first page and without a verification (`seed_cold`).
 
+#[cfg(feature = "isolated-sign-in")]
+use super::site::Walked;
 use super::{
     cookies::{self, same_identity, WebCookieRead},
     Inner, Snapshot, WebCookie, WebStop, WebWrite, WEB_STORE_LIMIT,
@@ -82,6 +84,37 @@ impl Inner {
         if changed {
             self.persist(profile, generation).await;
         }
+    }
+
+    /// The person signed in by hand in a store of its own, which holds
+    /// `reads` now: one SSO from them decides, and only the school sending it
+    /// back to the sign-in turns them down. Answers whether they are the
+    /// account's identity from now on.
+    #[cfg(feature = "isolated-sign-in")]
+    pub(super) async fn accept_web_sign_in(
+        &self,
+        profile: SchoolAuthProfile,
+        reads: &[WebCookieRead],
+    ) -> bool {
+        let generation = self.account(profile).owner.generation();
+        let cookies: Vec<WebCookie> = reads.iter().map(WebCookieRead::cookie).collect();
+        let cookies = cookies::identity(profile, &cookies);
+        if cookies.is_empty() {
+            return false;
+        }
+        let read = Snapshot { cookies };
+        let walked =
+            tokio::time::timeout(super::VERIFY_DEADLINE, self.check_sso(profile, &read)).await;
+        let cookies = match walked {
+            Ok(Walked::SignIn) => return false,
+            Ok(Walked::Ready(fresh)) => fresh.cookies,
+            Ok(Walked::Failed) | Err(_) => read.cookies,
+        };
+        self.take_web(profile, generation, &cookies).await;
+        self.account(profile)
+            .identity
+            .usable()
+            .is_some_and(|(held, _)| same_identity(&held.cookies, &cookies))
     }
 
     /// The write of the saved identity into a cold view, and its generation;

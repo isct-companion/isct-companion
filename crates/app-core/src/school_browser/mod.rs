@@ -117,6 +117,10 @@ pub struct SchoolWebPage {
     /// sign-in (Reload) shows, whether the person signs in by hand there or
     /// the automatic one got stuck (`hhdakh`).
     pub sign_in: bool,
+    /// The person signs the account in by hand in a view of its own, which
+    /// stands in for all the account's sites: the surface says so, with a
+    /// Cancel (`close_popup`).
+    pub by_hand: bool,
     /// The school account the site signs in with, where "Open Settings"
     /// leads; `None` for a public site.
     pub account: Option<SchoolAuthProfile>,

@@ -74,6 +74,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                     action: Some(SchoolWebAction::UpdatePassword),
                 }),
                 sign_in: true,
+                by_hand: false,
                 account: None,
                 otp: None,
                 styles: Some(true),

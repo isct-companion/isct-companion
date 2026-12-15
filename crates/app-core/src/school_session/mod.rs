@@ -523,7 +523,7 @@ impl SchoolSessions {
     }
 
     /// Lets a test act as if nobody may sign the account in for now.
-    #[cfg(test)]
+    #[cfg(all(test, not(feature = "isolated-sign-in")))]
     pub(crate) fn assume_hold(&self, profile: SchoolAuthProfile, hold: Hold) {
         self.0.account(profile).identity.assume_hold(hold);
     }
@@ -1136,6 +1136,15 @@ impl SchoolSessions {
     #[cfg(feature = "web-cookie-records")]
     pub(crate) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
         self.0.cold_refused(profile, generation).await;
+    }
+
+    #[cfg(feature = "isolated-sign-in")]
+    pub(crate) async fn accept_web_sign_in(
+        &self,
+        profile: SchoolAuthProfile,
+        reads: &[WebCookieRead],
+    ) -> bool {
+        self.0.accept_web_sign_in(profile, reads).await
     }
 
     #[cfg(feature = "web-cookie-records")]

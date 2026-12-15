@@ -92,6 +92,10 @@ impl SchoolBrowserEngine {
             let Some(view) = state.views.get(&site) else {
                 return false;
             };
+            #[cfg(feature = "isolated-sign-in")]
+            if state.hand(site).is_some() {
+                return false;
+            }
             let enrolling = site == SchoolSite::SciencePortal
                 && state.otp.as_ref().is_some_and(otp::Enrollment::active);
             state.seen() == Some(site)

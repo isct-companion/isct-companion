@@ -1626,6 +1626,7 @@
   "web.schoolServices": "School services",
   "web.showInFinder": "Show in Finder",
   "web.showInFolder": "Show in folder",
+  "web.signIn.byHand": "Signing in manually: {{account}}",
   "web.signIn.manual": "Sign in manually",
   "web.signIn.oneTap": "Quick sign-in",
   "web.signIn.updatePassword": "Update password",

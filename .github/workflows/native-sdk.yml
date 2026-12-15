@@ -51,6 +51,8 @@ jobs:
           # cookies, is linted and compiled.
           cargo test -p app-core -p app-ffi --features app-ffi/web-cookie-records --locked -j 2 "${test_args[@]}"
           cargo test -p app-ffi --features ocr --locked -j 2 "${test_args[@]}"
+          # Signing in by hand apart from the resident views (macOS so far).
+          cargo test -p app-core --features isolated-sign-in --lib --locked -j 2 "${test_args[@]}" school_browser
           # The map's geometry tests; its rules over the published export run
           # in campus-map.yml.
           cargo test -p app-core --features campus-map --locked -j 2 "${test_args[@]}" campus_map

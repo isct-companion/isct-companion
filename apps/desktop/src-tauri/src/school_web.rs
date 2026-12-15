@@ -1,13 +1,13 @@
 //! Desktop resident school views: the pages the person opens. Signing in is
 //! Core's, over its own HTTP sessions; the views only receive the identity
 //! cookies Core writes (`school_cookies`).
-use crate::lifecycle::SchoolSite;
 use crate::school_browser_native::ViewCallbacks;
 #[cfg(target_os = "macos")]
 use crate::school_browser_native::SCHOOL_DATA_STORE;
 pub(crate) use crate::school_browser_native::{
     SchoolWebController, SchoolWebPolicy, SchoolWebResult, WebBounds,
 };
+use app_core::school_browser::BrowserId;
 #[cfg(target_os = "macos")]
 use tauri::webview::PageLoadEvent;
 use tauri::webview::WebviewBuilder;
@@ -110,22 +110,32 @@ pub(crate) fn go(webview: &NativeWebview, back: bool) -> Result<(), String> {
 /// looks Core sent (`set_look`). The platform host decides navigation and
 /// windows (`school_webkit/mod.rs`, `school_webview2/mod.rs`). A macOS view
 /// loads `start` as it is built, so it is built with the looks of now, from
-/// its first document.
+/// its first document. One `apart` keeps a store of its own in memory
+/// (`SchoolBrowser::ensure_apart`), which goes with it.
 pub(crate) fn create_webview(
     app: &AppHandle,
-    site: SchoolSite,
+    id: BrowserId,
     start: Url,
     callbacks: ViewCallbacks,
+    #[cfg(target_os = "macos")] apart: bool,
     #[cfg(target_os = "macos")] look: &[String],
 ) -> Result<NativeWebview, String> {
     let main = app
         .get_window("main")
         .ok_or("Main window is unavailable.")?;
-    let builder = school_profile(
-        app,
-        WebviewBuilder::new(site.webview_label(), WebviewUrl::External(start)),
-    )?
-    .on_download(move |_, event| (callbacks.download)(event));
+    let label = id.site.webview_label();
+    #[cfg(target_os = "macos")]
+    let builder = if apart {
+        let label = format!("{label}-sign-in-{}", id.generation);
+        WebviewBuilder::new(label, WebviewUrl::External(start))
+            .disable_drag_drop_handler()
+            .incognito(true)
+    } else {
+        school_profile(app, WebviewBuilder::new(label, WebviewUrl::External(start)))?
+    };
+    #[cfg(windows)]
+    let builder = school_profile(app, WebviewBuilder::new(label, WebviewUrl::External(start)))?;
+    let builder = builder.on_download(move |_, event| (callbacks.download)(event));
     #[cfg(target_os = "macos")]
     let builder = look.iter().fold(builder, |builder, script| {
         builder.initialization_script(script)
@@ -137,7 +147,7 @@ pub(crate) fn create_webview(
         }
     });
     #[cfg(windows)]
-    let builder = crate::school_webview2::decided_by_host(builder, site.webview_label());
+    let builder = crate::school_webview2::decided_by_host(builder, label);
     let bounds = WebBounds {
         x: 0.,
         y: 0.,

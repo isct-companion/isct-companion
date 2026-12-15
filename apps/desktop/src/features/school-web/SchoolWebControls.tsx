@@ -57,8 +57,8 @@ const failureText: Record<SchoolLoadFailure, MessageKey> = {
 };
 
 /**
- * The lines between a surface's toolbar and the school page: the popup in
- * front with its close button, a failed load with Retry and Open in browser
+ * The lines between a surface's toolbar and the school page: the account being
+ * signed in by hand with its Cancel, the popup in front with its close button, a failed load with Retry and Open in browser
  * (all from Core's page, so every surface shows the same), Core's one-time
  * note that a reload was sent without the form, and a file being saved to
  * Downloads, then saved with its Reveal button. They sit outside the element
@@ -118,6 +118,21 @@ export function SchoolWebNotices({
           onError={onError}
           openAccounts={openAccounts}
         />
+      )}
+      {page?.byHand && !page.access && page.account && (
+        <WebNotice>
+          <span>
+            {t("web.signIn.byHand", { account: t(accountName[page.account]) })}
+          </span>
+          <UiButton
+            type="button"
+            onClick={() =>
+              void desktopBridge?.closeSchoolWebPopup?.(site).catch(onError)
+            }
+          >
+            {t("common.cancel")}
+          </UiButton>
+        </WebNotice>
       )}
       {page && page.popups > 0 && (
         <WebNotice>

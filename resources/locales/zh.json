@@ -1626,6 +1626,7 @@
   "web.schoolServices": "校内服务",
   "web.showInFinder": "在 Finder 中显示",
   "web.showInFolder": "在文件夹中显示",
+  "web.signIn.byHand": "正在手动登录：{{account}}",
   "web.signIn.manual": "手动登录",
   "web.signIn.oneTap": "一键登录",
   "web.signIn.updatePassword": "更新密码",

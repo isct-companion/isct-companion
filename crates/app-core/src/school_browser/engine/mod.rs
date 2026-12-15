@@ -37,6 +37,8 @@ mod otp;
 mod presentation;
 mod restore;
 mod shared;
+#[cfg(feature = "isolated-sign-in")]
+mod sign_in;
 
 use away::Clock;
 #[cfg(test)]
@@ -123,6 +125,9 @@ struct State {
     #[cfg(feature = "web-cookie-records")]
     warm: std::collections::HashSet<SchoolAuthProfile>,
     page_revision: u64,
+    /// The accounts the person is signing in by hand.
+    #[cfg(feature = "isolated-sign-in")]
+    hand_sign_ins: HashMap<SchoolAuthProfile, sign_in::HandSignIn>,
 }
 
 struct ViewState {
@@ -163,6 +168,10 @@ struct Popup {
 impl State {
     /// Whether the view or popup `browser` still exists.
     fn alive(&self, browser: BrowserId) -> bool {
+        #[cfg(feature = "isolated-sign-in")]
+        if self.is_hand(browser) {
+            return true;
+        }
         self.views.get(&browser.site).is_some_and(|view| {
             view.id == browser || view.popups.iter().any(|popup| popup.id == browser)
         })
@@ -225,7 +234,21 @@ impl State {
     }
 
     fn shown(&self, browser: BrowserId) -> bool {
+        #[cfg(feature = "isolated-sign-in")]
+        if self.hand(browser.site).is_some() {
+            return self.hand_shown(browser);
+        }
         self.browsing() == Some(browser.site) && self.front(browser.site) == Some(browser)
+    }
+
+    /// Whether `browser` belongs to what is on screen: the site in front, or
+    /// the sign-in by hand in its place.
+    fn in_front(&self, browser: BrowserId) -> bool {
+        #[cfg(feature = "isolated-sign-in")]
+        if self.is_hand(browser) {
+            return self.hand_shown(browser);
+        }
+        self.browsing() == Some(browser.site)
     }
 
     /// The page the person sees of `site`, with the revision left for the
@@ -242,6 +265,7 @@ impl State {
             notice: None,
             access: None,
             sign_in: false,
+            by_hand: false,
             account: site_profile(site),
             otp: (site == SchoolSite::SciencePortal)
                 .then(|| self.otp.as_ref().map(|otp| otp.view.clone()))
@@ -251,6 +275,11 @@ impl State {
                 .get(&self.styled_site(site))
                 .and_then(|customization| customization.styles),
         };
+        #[cfg(feature = "isolated-sign-in")]
+        if let Some(hand) = self.hand(site) {
+            hand.show(&mut page);
+            return page;
+        }
         let Some(view) = self.views.get(&site) else {
             return page;
         };
@@ -451,12 +480,19 @@ impl SchoolBrowserEngine {
         };
         let unsigned = entry == SchoolWebEntry::Unsigned;
         let unsigned = unsigned || enrollment.is_some();
+        #[cfg(feature = "isolated-sign-in")]
+        if enrollment.is_some() {
+            // App OTP setup has the person sign in on the portal itself.
+            self.close_by_hand(site);
+        } else if let Some(opened) = self.open_by_hand(site, surface, &entry)? {
+            return Ok(opened);
+        }
         let target = entry_target(entry, presenter.as_deref(), surface, site);
         if enrollment.is_none() && site == SchoolSite::SciencePortal && target.is_some() {
             self.0.leave_otp();
         }
         if unsigned {
-            self.cancel_sign_in(site)?;
+            self.stop_sign_in(site, false);
         }
         let explicit_target = target.is_some();
         let target = target
@@ -592,7 +628,7 @@ impl SchoolBrowserEngine {
         for (view, loaded) in showing {
             self.0.publish_page(view);
             if changed && loaded {
-                self.reload(view)?;
+                self.reload_view(view)?;
             }
         }
         Ok(())
@@ -616,6 +652,10 @@ impl SchoolBrowserEngine {
         if site == SchoolSite::SciencePortal {
             self.0.leave_otp();
         }
+        #[cfg(feature = "isolated-sign-in")]
+        if self.navigate_by_hand(site, &url)? {
+            return Ok(true);
+        }
         self.ensure_browser(site, url.clone())?;
         let browser = self.front(site)?;
         self.dispatch(browser, BrowserAction::Navigate(url))?;
@@ -631,6 +671,15 @@ impl SchoolBrowserEngine {
     /// page's `sign_in` button calls this too: the way out when the automatic
     /// recovery got stuck.
     pub fn reload(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
+        #[cfg(feature = "isolated-sign-in")]
+        if self.reload_by_hand(site)? {
+            return Ok(true);
+        }
+        self.reload_view(site)
+    }
+
+    /// Reload of the resident view or its popup in front.
+    fn reload_view(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
         if site == SchoolSite::SciencePortal {
             self.0.leave_otp();
         }
@@ -680,6 +729,10 @@ impl SchoolBrowserEngine {
         if site == SchoolSite::SciencePortal {
             self.0.leave_otp();
         }
+        #[cfg(feature = "isolated-sign-in")]
+        if let Some(stepped) = self.step_by_hand(site, true)? {
+            return Ok(stepped);
+        }
         let Some((browser, popup, history)) = self.front_history(site) else {
             return Ok(false);
         };
@@ -697,6 +750,10 @@ impl SchoolBrowserEngine {
     pub fn forward(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
         if site == SchoolSite::SciencePortal {
             self.0.leave_otp();
+        }
+        #[cfg(feature = "isolated-sign-in")]
+        if let Some(stepped) = self.step_by_hand(site, false)? {
+            return Ok(stepped);
         }
         let Some((browser, _, history)) = self.front_history(site) else {
             return Ok(false);
@@ -720,8 +777,13 @@ impl SchoolBrowserEngine {
         })
     }
 
-    /// Closes the frontmost popup over `site`'s view, and any it opened.
+    /// Closes the frontmost popup over `site`'s view, and any it opened, or
+    /// leaves the sign-in by hand in its place.
     pub fn close_popup(&self, site: SchoolSite) -> Result<bool, SchoolBrowserError> {
+        #[cfg(feature = "isolated-sign-in")]
+        if self.close_by_hand(site) {
+            return Ok(true);
+        }
         let popup = self.0.state.with(|state| {
             state
                 .views
@@ -941,6 +1003,10 @@ impl SchoolBrowserListener for Listener {
         self.0.upgrade().is_some_and(|inner| {
             !inner.tasks.is_closed()
                 && inner.state.with(|state| {
+                    #[cfg(feature = "isolated-sign-in")]
+                    if state.is_hand(browser) {
+                        return state.hand_shown(browser);
+                    }
                     state.shown(browser)
                         && state
                             .views
@@ -1000,6 +1066,11 @@ impl SchoolBrowserListener for Listener {
     }
     fn closed(&self, browser: BrowserId) {
         if let Some(inner) = self.0.upgrade() {
+            #[cfg(feature = "isolated-sign-in")]
+            if inner.state.with(|state| state.is_hand(browser)) {
+                SchoolBrowserEngine(inner).cancel_hand(browser, false);
+                return;
+            }
             inner.closed(browser);
         }
     }
@@ -1021,6 +1092,11 @@ impl Inner {
     }
 
     fn page_loaded(self: &Arc<Self>, event: PageLoaded) {
+        #[cfg(feature = "isolated-sign-in")]
+        if self.state.with(|state| state.is_hand(event.page.browser)) {
+            self.hand_loaded(event);
+            return;
+        }
         if !self.current(event.page.browser) {
             self.popup_loaded(event);
             return;
@@ -1232,6 +1308,11 @@ impl Inner {
                 .and_then(|url| browsing_url(url.as_str())),
             reason: event.reason,
         };
+        #[cfg(feature = "isolated-sign-in")]
+        if self.state.with(|state| state.is_hand(browser)) {
+            self.hand_failed(event.page, failure);
+            return;
+        }
         self.state.with(|state| {
             let Some(view) = state.views.get_mut(&browser.site) else {
                 return;
@@ -1304,7 +1385,7 @@ impl Inner {
             return NavigationDecision::Deny(DenyReason::Closed);
         }
         match navigation_rule(&request) {
-            Verdict::External if self.state.guard().browsing() != Some(browser.site) => {
+            Verdict::External if !self.state.guard().in_front(browser) => {
                 denied(browser.site, DenyReason::Background, &request.url);
                 NavigationDecision::Deny(DenyReason::Background)
             }
@@ -1371,11 +1452,17 @@ impl Inner {
             denied(opener.site, DenyReason::Closed, &request.url);
             return NewWindowDecision::Deny(DenyReason::Closed);
         }
-        if self.state.guard().browsing() != Some(opener.site) {
+        if !self.state.guard().in_front(opener) {
             denied(opener.site, DenyReason::Background, &request.url);
             return NewWindowDecision::Deny(DenyReason::Background);
         }
         match new_window_rule(&request) {
+            // A window of the sign-in's page opens in its place.
+            #[cfg(feature = "isolated-sign-in")]
+            Verdict::Popup if self.state.guard().is_hand(opener) => {
+                let _ = self.dispatch(opener, BrowserAction::Navigate(request.url));
+                NewWindowDecision::Deny(DenyReason::TooManyPopups)
+            }
             Verdict::Popup => {
                 let id = BrowserId {
                     site: opener.site,
@@ -1487,6 +1574,11 @@ impl Inner {
     }
 
     fn history_changed(&self, browser: BrowserId, history: History) {
+        #[cfg(feature = "isolated-sign-in")]
+        if self.state.with(|state| state.is_hand(browser)) {
+            self.hand_history(browser, history);
+            return;
+        }
         let known = self.state.with(|state| {
             let view = state.views.get_mut(&browser.site)?;
             if view.id == browser {
@@ -1590,6 +1682,15 @@ impl Inner {
         op: Option<u64>,
     ) -> Result<ActionId, SchoolBrowserError> {
         let action = ActionId(self.next_action.fetch_add(1, Ordering::Relaxed));
+        #[cfg(feature = "isolated-sign-in")]
+        if self.state.with(|state| state.is_hand(browser)) {
+            self.browser.dispatch(BrowserCommand {
+                browser,
+                action,
+                command,
+            })?;
+            return Ok(action);
+        }
         let navigation = matches!(
             command,
             BrowserAction::Navigate(_) | BrowserAction::GoBack | BrowserAction::GoForward

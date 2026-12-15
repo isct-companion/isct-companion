@@ -180,6 +180,26 @@ impl WebCookieSeed for DesktopWebCookies {
     }
 }
 
+/// The school cookies in the store of one view (`SchoolBrowser::ensure_apart`).
+///
+/// # Safety
+/// `web_view` must be a live `WKWebView` (tauri's `PlatformWebview::inner()`),
+/// and this must run on the main thread (inside `Webview::with_webview`).
+#[cfg(target_os = "macos")]
+pub(crate) unsafe fn read_view(
+    web_view: *mut std::ffi::c_void,
+    done: tokio::sync::oneshot::Sender<Result<Vec<WebCookieRead>, String>>,
+) {
+    let store = unsafe { (web_view as *const objc2_web_kit::WKWebView).as_ref() }
+        .map(|view| unsafe { view.configuration().websiteDataStore() });
+    match store {
+        Some(store) => native::read_store(&store, done),
+        None => {
+            let _ = done.send(Err("the sign-in view went away".into()));
+        }
+    }
+}
+
 #[cfg(windows)]
 fn store_view(app: &AppHandle) -> Result<Webview, String> {
     let main = app.get_window("main").ok_or("Main window is unavailable")?;
@@ -280,12 +300,20 @@ mod native {
         }
     }
 
-    /// Answers once WebKit has called back. Runs on the main thread.
+    /// Reads the school views' store.
     pub(super) fn read(done: Sender<Result<Vec<WebCookieRead>, String>>) {
         let Some(mtm) = MainThreadMarker::new() else {
             let _ = done.send(Err("the school store is reached on the main thread".into()));
             return;
         };
+        read_store(&store(mtm), done);
+    }
+
+    /// Answers once WebKit has called back. Runs on the main thread.
+    pub(super) fn read_store(
+        store: &WKWebsiteDataStore,
+        done: Sender<Result<Vec<WebCookieRead>, String>>,
+    ) {
         let done: Done<Vec<WebCookieRead>> = Rc::new(RefCell::new(Some(done)));
         let handler = RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
             // SAFETY: WebKit hands a valid array for the call's duration.
@@ -313,8 +341,8 @@ mod native {
                 .collect();
             answer(&done, Ok(read));
         });
-        // SAFETY: on the main thread, with the school store's own cookies.
-        unsafe { store(mtm).httpCookieStore().getAllCookies(&handler) };
+        // SAFETY: on the main thread, with the store's own cookies.
+        unsafe { store.httpCookieStore().getAllCookies(&handler) };
     }
 
     /// Removes the website data records (cookies, storage, caches) of every
