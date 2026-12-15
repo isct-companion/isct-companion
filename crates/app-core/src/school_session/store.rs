@@ -1,6 +1,6 @@
 //! An account's session as the device keeps it: the identity, Core's site
-//! instances, the web view's site session (`web-cookie-records`) and the hold
-//! on its sign-ins, in one device-only vault item per account
+//! instances and the hold on its sign-ins, in one device-only vault item per
+//! account
 //! (`school-session-science`, `school-session-tokyo-tech`), spread over
 //! several items where one is too small for it (`secret_parts`). Never
 //! synchronized; the account barrier deletes it. Cookies read back are only
@@ -26,9 +26,6 @@ struct Saved {
     identity: Option<SavedIdentity>,
     /// Core's site instances, each jar as `jar::Jar::save` wrote it.
     sites: BTreeMap<String, String>,
-    /// The web view's site session: the account's other school cookies.
-    #[cfg(feature = "web-cookie-records")]
-    web_site: Vec<WebCookie>,
     /// Kept so a relaunch does not reset it (`d/wkdrtx`).
     hold: Option<Hold>,
     failures: Failures,
@@ -84,10 +81,6 @@ impl Inner {
                 .flatten();
                 let Some(saved) = loaded else { return };
                 account.identity.restore_limits(saved.hold, saved.failures);
-                #[cfg(feature = "web-cookie-records")]
-                {
-                    *super::guard(&account.web_site) = saved.web_site;
-                }
                 if let Some(identity) = saved.identity {
                     let snapshot = Snapshot {
                         cookies: identity.cookies,
@@ -130,8 +123,6 @@ impl Inner {
                 .iter()
                 .filter_map(|site| Some((site.site.key().to_owned(), site.saved_jar()?)))
                 .collect(),
-            #[cfg(feature = "web-cookie-records")]
-            web_site: super::guard(&account.web_site).clone(),
             hold,
             failures,
         };

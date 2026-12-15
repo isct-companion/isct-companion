@@ -529,9 +529,8 @@ macro_rules! native_web_cookies {
         /// before it opens a school page for the person, and clears every
         /// school website when an account goes. Where the engine keeps
         /// session cookies in memory only (`web-cookie-records`), Core also
-        /// writes the web's site session and reads the school cookies back
-        /// when a page lands signed in and when the app goes to the
-        /// background. Core runs the calls one at a time, in order, and
+        /// reads the school cookies back when a page lands signed in. Core
+        /// runs the calls one at a time, in order, and
         /// decides which writes are stale: a shell answers each call once the
         /// platform's completion callback ran, however long that takes, and
         /// never gives up on one itself.

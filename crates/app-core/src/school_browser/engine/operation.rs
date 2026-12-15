@@ -52,6 +52,9 @@ pub(super) struct Visit {
     /// The person brought this sign-in page about, or wants it: no automatic
     /// recovery until a school page arrives or they act again.
     hold: bool,
+    /// The person chose "Sign in manually" here: until `hold` ends, no panel
+    /// covers the sign-in pages they go through.
+    by_hand: bool,
     /// The page is a sign-in page and the account's saved credentials may
     /// sign it in: the manual way out when the automatic one got stuck.
     pub(super) offer: bool,
@@ -65,12 +68,12 @@ pub(super) struct Visit {
     rerouted: bool,
     /// A page of the identity provider's trip arrived since the last site
     /// page: the next school page is a sign-in's landing.
-    pub(super) hopped: bool,
+    hopped: bool,
 }
 
 /// A page of the trip through the identity provider or a sign-in route:
 /// the next site page that arrives after one is a sign-in's landing, whose
-/// cookies the cookie manager reads back.
+/// identity Core reads back.
 pub(super) fn is_hop(url: &Url) -> bool {
     (on_provider(url) && !is_portal_page(url)) || is_login_url(url)
 }
@@ -174,6 +177,7 @@ impl Visit {
     pub(super) fn allow(&mut self) {
         self.spent = false;
         self.hold = false;
+        self.by_hand = false;
     }
 
     pub(super) fn hold(&mut self) {
@@ -208,6 +212,7 @@ impl Visit {
             return None;
         }
         self.hold = false;
+        self.by_hand = false;
         self.asked = None;
         self.to_portal = false;
         self.rerouted = false;
@@ -334,6 +339,35 @@ fn problem(stop: WebStop) -> Option<SchoolWebProblem> {
     }
 }
 
+impl SchoolWebProblem {
+    /// The panel that says it; a `hold` nobody goes through says why and
+    /// until when instead, and offers no action.
+    pub(super) fn panel(self, hold: Option<&Hold>) -> SchoolWebAccess {
+        let (problem, title, action) = match (hold, self) {
+            (Some(hold), _) if hold.problem.kind == SchoolSignInProblemKind::RateLimited => {
+                (Self::Unreachable, "web.signIn.rateLimited", None)
+            }
+            (Some(_), _) => (Self::Unreachable, "web.signIn.failurePause", None),
+            (_, Self::Unreachable) => {
+                (self, "web.signIn.unreachable", Some(SchoolWebAction::Retry))
+            }
+            (_, Self::Rejected) => (
+                self,
+                "web.signIn.rejected",
+                Some(SchoolWebAction::UpdatePassword),
+            ),
+            (_, Self::Storage) => (self, "web.signIn.storage", None),
+            (_, Self::StillSignIn) => (self, "web.signIn.stillSignIn", None),
+        };
+        SchoolWebAccess::Problem {
+            problem,
+            title: title.into(),
+            time: hold.map(|hold| hold.until),
+            action,
+        }
+    }
+}
+
 impl ViewState {
     pub(super) fn signing_in(&self) -> bool {
         self.op.as_ref().is_some_and(|op| op.covering)
@@ -457,6 +491,7 @@ impl Inner {
         // ① An App link: its page, with what Core can write without asking the
         // school first (`write_first`). Most pages end here.
         if plan.open_first {
+            #[cfg_attr(not(feature = "web-cookie-records"), allow(unused_variables))]
             let unverified = self.write_first(plan).await;
             if !self.still(plan) {
                 return None;
@@ -628,13 +663,14 @@ impl Inner {
     }
 
     /// What an App link's page is given before it opens: a cold view the
-    /// saved web session, any other a freshly verified identity. The answer
+    /// saved identity, any other a freshly verified one. The answer
     /// is the generation it wrote unverified, which the provider's sign-in
     /// page then proves invalid; a fresh one sent there is written again
     /// before a password goes out.
     async fn write_first(self: &Arc<Self>, plan: &Plan) -> Result<Option<u64>, WebStop> {
-        // Claimed before the write: another view opening meanwhile must not
-        // put the saved site session over the one this view is getting.
+        // Claimed before the write: in a view opening meanwhile the store
+        // is no longer empty, and an unverified identity could replace a
+        // sign-in of this one.
         #[cfg(feature = "web-cookie-records")]
         if self.state.with(|state| state.warm.insert(plan.profile)) {
             let fresh = self.sessions.fresh(plan.profile);
@@ -659,14 +695,12 @@ impl Inner {
             .sessions
             .seed_cold(plan.profile, plan.cancel.clone())
             .await?;
-        let Some(crate::school_session::ColdWrite { write, identity }) = queued else {
+        let Some((write, identity)) = queued else {
             return Ok(None);
         };
         write.landed().await?;
-        if identity.is_some() {
-            self.reopen_stuck(plan.profile, Some(plan.browser));
-        }
-        Ok(identity)
+        self.reopen_stuck(plan.profile, Some(plan.browser));
+        Ok(Some(identity))
     }
 
     /// Whether the operation still stands: its view kept it, and neither
@@ -796,7 +830,7 @@ impl Inner {
             let visit = state.visit_mut(browser)?;
             visit.offer = offer;
             let recover = idle && shown && signs_in && visit.recovers();
-            if idle {
+            if idle && !visit.by_hand {
                 state.views.get_mut(&site)?.problem = problem;
             }
             Some(recover)
@@ -848,6 +882,7 @@ impl SchoolBrowserEngine {
             };
             if let Some(visit) = state.visit_mut(browser) {
                 visit.hold();
+                visit.by_hand = true;
             }
             Some(cancel)
         });

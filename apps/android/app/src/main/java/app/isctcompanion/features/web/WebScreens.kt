@@ -103,6 +103,7 @@ import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SharedInbox
 import app.isctcompanion.core.SchoolWebEntry
 import app.isctcompanion.core.SchoolWebAccess
+import app.isctcompanion.core.SchoolWebAction
 import app.isctcompanion.core.SchoolWebFailure
 import app.isctcompanion.core.SchoolWebProblem
 import app.isctcompanion.core.WebRouter
@@ -323,20 +324,20 @@ private fun coverLook(access: SchoolWebAccess): CoverLook {
         is SchoolWebAccess.SigningIn ->
             CoverLook(colors.accent, colors.accentSoft, Icons.Rounded.Person, t("web.signIn.signingIn"), busy = true)
         is SchoolWebAccess.Problem -> {
-            val notice = access.notice
-            // Core's hold on the account's sign-ins: its key is the title.
-            if (notice != null) {
-                CoverLook(colors.warn, colors.warnSoft, Icons.Rounded.Schedule, t(notice), time = Format.waits("schoolSession.retryWhen", access.time))
-            } else when (access.problem) {
-                SchoolWebProblem.UNREACHABLE ->
-                    CoverLook(colors.warn, colors.warnSoft, Icons.Rounded.Schedule, t("web.signIn.unreachable"))
-                SchoolWebProblem.REJECTED ->
-                    CoverLook(colors.danger, colors.dangerSoft, Icons.Rounded.Key, t("web.signIn.rejected"))
-                SchoolWebProblem.STORAGE ->
-                    CoverLook(colors.danger, colors.dangerSoft, Icons.Rounded.ErrorOutline, t("web.signIn.storage"))
-                SchoolWebProblem.STILL_SIGN_IN ->
-                    CoverLook(colors.danger, colors.dangerSoft, Icons.Rounded.Person, t("web.signIn.stillSignIn"))
+            val waits = access.problem == SchoolWebProblem.UNREACHABLE
+            val icon = when (access.problem) {
+                SchoolWebProblem.UNREACHABLE -> Icons.Rounded.Schedule
+                SchoolWebProblem.REJECTED -> Icons.Rounded.Key
+                SchoolWebProblem.STORAGE -> Icons.Rounded.ErrorOutline
+                SchoolWebProblem.STILL_SIGN_IN -> Icons.Rounded.Person
             }
+            CoverLook(
+                if (waits) colors.warn else colors.danger,
+                if (waits) colors.warnSoft else colors.dangerSoft,
+                icon,
+                t(access.title),
+                time = access.time?.let { Format.waits("schoolSession.retryWhen", it) },
+            )
         }
     }
 }
@@ -380,10 +381,10 @@ private fun SignInCover(site: SchoolSite) {
                             .padding(horizontal = Theme.space5, vertical = Theme.space1),
                     )
                 }
-                if (access is SchoolWebAccess.Problem && access.notice == null) {
-                    if (access.problem == SchoolWebProblem.REJECTED && account != null) {
+                if (access is SchoolWebAccess.Problem) {
+                    if (access.action == SchoolWebAction.UPDATE_PASSWORD && account != null) {
                         Button(onClick = { navigator.openSettings(account) }) { Text(t("web.signIn.updatePassword")) }
-                    } else if (access.problem == SchoolWebProblem.UNREACHABLE) {
+                    } else if (access.action == SchoolWebAction.RETRY) {
                         FilledTonalButton(onClick = { web.reload(site) }) { Text(t("common.retry")) }
                     }
                 }

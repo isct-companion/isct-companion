@@ -1,8 +1,7 @@
-//! The rules for the cookies the web view holds, where Core keeps them
-//! across a restart (the `web-cookie-records` feature: WebKit and WebView2
-//! keep session cookies in memory only). Which of them are an account's
-//! identity and which its site sessions, when two identities are one, and
-//! what a read replaces in the saved site session.
+//! The rules for the cookies the web view holds, where Core keeps the
+//! identity among them across a restart (the `web-cookie-records` feature:
+//! WebKit and WebView2 keep session cookies in memory only). Which of them
+//! are an account's identity, and when two identities are one.
 
 use super::WebCookie;
 use crate::school_auth::SchoolAuthProfile;
@@ -98,35 +97,6 @@ pub(crate) fn same_identity(current: &[WebCookie], offered: &[WebCookie]) -> boo
             .all(|(key, value)| offered.get(key) == Some(value))
 }
 
-/// The web's site session after a read: `old` with every cookie one of
-/// `pages` gets replaced by what `fresh` holds for them (so one the site
-/// deleted goes), and the cookies of other pages kept as they were. Pages
-/// in the middle of a sign-in are not among `pages`, so nothing of theirs is
-/// taken or dropped.
-pub(crate) fn merge_site(old: &[WebCookie], fresh: &[WebCookie], pages: &[Url]) -> Vec<WebCookie> {
-    let seen = |cookie: &WebCookie| {
-        let Ok(url) = Url::parse(&cookie.url) else {
-            return false;
-        };
-        cookie_store::Cookie::parse(cookie.set_cookie.as_str(), &url)
-            .is_ok_and(|parsed| pages.iter().any(|page| parsed.matches(page)))
-    };
-    let mut merged: Vec<WebCookie> = old.iter().filter(|cookie| !seen(cookie)).cloned().collect();
-    merged.extend(fresh.iter().filter(|cookie| seen(cookie)).cloned());
-    // One order whatever order the platform listed them in, so two reads of
-    // the same store compare equal.
-    merged.sort_by(|a, b| (&a.url, &a.set_cookie).cmp(&(&b.url, &b.set_cookie)));
-    merged
-}
-
-#[derive(Debug, Default, Eq, PartialEq)]
-pub(crate) struct Split {
-    /// What the identity provider's pages would get: the identity.
-    pub(crate) identity: Vec<WebCookie>,
-    /// Every other cookie of the account's domains: the web's site sessions.
-    pub(crate) site: Vec<WebCookie>,
-}
-
 fn identity_pages(profile: SchoolAuthProfile) -> &'static [&'static str] {
     match profile {
         SchoolAuthProfile::Science => &["https://isct.ex-tic.com/auth/session"],
@@ -137,38 +107,21 @@ fn identity_pages(profile: SchoolAuthProfile) -> &'static [&'static str] {
     }
 }
 
-fn domains(profile: SchoolAuthProfile) -> &'static [&'static str] {
-    match profile {
-        SchoolAuthProfile::Science => adpt_isct::urls::SCIENCE_DOMAINS,
-        SchoolAuthProfile::TokyoTech => adpt_isct::urls::TOKYO_TECH_DOMAINS,
-    }
-}
-
-pub(crate) fn split(profile: SchoolAuthProfile, cookies: &[WebCookie]) -> Split {
+/// The identity among `cookies`: what the identity provider's pages would get.
+pub(crate) fn identity(profile: SchoolAuthProfile, cookies: &[WebCookie]) -> Vec<WebCookie> {
     let pages: Vec<Url> = identity_pages(profile)
         .iter()
         .filter_map(|page| Url::parse(page).ok())
         .collect();
-    let mut split = Split::default();
-    for cookie in cookies {
-        let Ok(url) = Url::parse(&cookie.url) else {
-            continue;
-        };
-        let Some(host) = url.host_str() else { continue };
-        if !domains(profile)
-            .iter()
-            .any(|domain| crate::school_browser::domain_under(host, domain))
-        {
-            continue;
-        }
-        let Ok(parsed) = cookie_store::Cookie::parse(cookie.set_cookie.as_str(), &url) else {
-            continue;
-        };
-        if pages.iter().any(|page| parsed.matches(page)) {
-            split.identity.push(cookie.clone());
-        } else {
-            split.site.push(cookie.clone());
-        }
-    }
-    split
+    cookies
+        .iter()
+        .filter(|cookie| {
+            let Ok(url) = Url::parse(&cookie.url) else {
+                return false;
+            };
+            cookie_store::Cookie::parse(cookie.set_cookie.as_str(), &url)
+                .is_ok_and(|parsed| pages.iter().any(|page| parsed.matches(page)))
+        })
+        .cloned()
+        .collect()
 }

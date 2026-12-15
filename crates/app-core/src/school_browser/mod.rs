@@ -60,6 +60,16 @@ pub enum SchoolWebProblem {
     StillSignIn,
 }
 
+/// What the panel over a stopped sign-in offers beside "Sign in manually".
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SchoolWebAction {
+    /// The App's Reload.
+    Retry,
+    /// Settings, at the page's account.
+    UpdatePassword,
+}
+
 /// The sign-in state of the visit in front of a site.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -71,11 +81,13 @@ pub enum SchoolWebAccess {
     /// to say. Its panel covers the view until the person signs in manually
     /// (`cancel_sign_in`) or the view shows another page.
     Problem {
+        /// What the panel's colour and icon stand for.
         problem: SchoolWebProblem,
-        /// The locale key to show instead of the problem's own words, with
-        /// `time` as its `{{time}}`: nobody signs the account in before then.
-        notice: Option<String>,
+        /// The locale key of the panel's title.
+        title: String,
+        /// Nobody signs the account in before then.
         time: Option<chrono::DateTime<chrono::Utc>>,
+        action: Option<SchoolWebAction>,
     },
 }
 

@@ -31,18 +31,14 @@ const noticeText: Record<SchoolWebNotice["kind"], MessageKey> = {
   reopened: "web.reopenedThisPageWithoutSending",
 };
 
-const problemPanel: Record<
+const problemLook: Record<
   SchoolWebProblem,
-  { tone: "warn" | "danger"; icon: LucideIcon; title: MessageKey }
+  { tone: "warn" | "danger"; icon: LucideIcon }
 > = {
-  unreachable: { tone: "warn", icon: Clock, title: "web.signIn.unreachable" },
-  rejected: { tone: "danger", icon: KeyRound, title: "web.signIn.rejected" },
-  storage: { tone: "danger", icon: CircleAlert, title: "web.signIn.storage" },
-  "still-sign-in": {
-    tone: "danger",
-    icon: UserRound,
-    title: "web.signIn.stillSignIn",
-  },
+  unreachable: { tone: "warn", icon: Clock },
+  rejected: { tone: "danger", icon: KeyRound },
+  storage: { tone: "danger", icon: CircleAlert },
+  "still-sign-in": { tone: "danger", icon: UserRound },
 };
 
 const accountName: Record<SchoolAuthProfile, MessageKey> = {
@@ -212,25 +208,20 @@ export function SchoolWebPanel({
         {manual}
       </CoverPanel>
     );
-  // Core's hold on the account's sign-ins: its key is the title, and the
-  // time is when it ends.
-  const hold = access.notice;
-  const panel = problemPanel[access.problem];
   return (
     <CoverPanel
-      tone={hold ? "warn" : panel.tone}
-      icon={hold ? Clock : panel.icon}
-      title={t((hold ?? panel.title) as MessageKey)}
+      {...problemLook[access.problem]}
+      title={t(access.title as MessageKey)}
       time={
-        hold
+        access.time
           ? timedText("schoolSession.retryWhen", access.time, i18n.language)
           : undefined
       }
     >
-      {access.problem === "rejected" && !hold && openAccounts && (
+      {access.action === "update-password" && openAccounts && (
         <Button onClick={openAccounts}>{t("web.signIn.updatePassword")}</Button>
       )}
-      {access.problem === "unreachable" && !hold && (
+      {access.action === "retry" && (
         <Button
           variant="light"
           onClick={() =>

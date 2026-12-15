@@ -1,66 +1,38 @@
-//! What Core and the web view give each other where Core keeps the web's
-//! cookies (`web-cookie-records`: macOS, Windows and iOS, whose engines keep
-//! session cookies in memory only; Android's `CookieManager` keeps them
+//! The identity Core and the web view give each other where Core keeps it
+//! for the web (`web-cookie-records`: macOS, Windows and iOS, whose engines
+//! keep session cookies in memory only; Android's `CookieManager` keeps them
 //! itself, so there Core only writes the identity).
 //!
 //! The app has one user: the saved account and the one signed in by hand on
 //! a school page are the same person's, so an account has one identity, the
-//! one the school accepted last, whoever brought it.
+//! one the school accepted last, whoever brought it. The web's site sessions
+//! are the engine's alone: a site makes its own from the identity by SSO.
 //!
 //! Web → Core: when a school page lands signed in after a hop through the
-//! identity provider, and when the app goes to the background, the shell's
-//! school cookies are read back (`WebCookieSeed::read`), stamped with the
-//! account generation they were asked in: one a barrier moved past is
-//! dropped. All views of an account share the identity provider's one
-//! session cookie (Extic's `_exgen_idp_session` keeps its name before the
-//! password, after it and once signed in), so what a view in the middle of a
-//! sign-in holds is no session (`p4jdj5`): an identity is taken only when a
-//! page just landed signed in, and site cookies only from the views on a
-//! signed-in school page, merged by cookie. Core's own site instances never
-//! take the web's site cookies.
+//! identity provider, the identity is read back (`WebCookieSeed::read`),
+//! stamped with the account generation it was asked in: one a barrier moved
+//! past is dropped. All views of an account share the identity provider's
+//! one session cookie (Extic's `_exgen_idp_session` keeps its name before the
+//! password, after it and once signed in), so what the store holds at any
+//! other moment may be half a sign-in and is not read (`p4jdj5`).
 //!
 //! Core → web: a cold web view (no view of the account opened a page in this
-//! process) gets the web's site session and the identity, unless the school
-//! found it invalid, before its first page and without a verification
-//! (`seed_cold`). Site cookies go into a cold view only: in one already in
-//! use they would replace the session a half-filled form belongs to.
+//! process) gets the identity, unless the school found it invalid, before
+//! its first page and without a verification (`seed_cold`).
 
 use super::{
     cookies::{self, same_identity, WebCookieRead},
-    guard, Inner, Snapshot, WebCookie, WebStop, WebWrite, WEB_STORE_LIMIT,
+    Inner, Snapshot, WebCookie, WebStop, WebWrite, WEB_STORE_LIMIT,
 };
 use crate::school_auth::SchoolAuthProfile;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-/// Why an account's web cookies are read back, and from which pages.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Harvest {
-    /// A page of the account just landed signed in after the identity
-    /// provider: the school accepted the identity the store holds now. When
-    /// false (the app went to the background), no identity is taken.
-    pub(crate) landed: bool,
-    /// The pages of the account's views that are on a signed-in school page
-    /// now: only the site cookies one of them gets are taken.
-    pub(crate) pages: Vec<url::Url>,
-}
-
-/// A cold view's write, and the generation of the identity in it; `None`
-/// for the site session alone.
-pub(crate) struct ColdWrite {
-    pub(crate) write: WebWrite,
-    pub(crate) identity: Option<u64>,
-}
-
 impl Inner {
-    pub(super) async fn harvest(self: &Arc<Self>, asked: Vec<(SchoolAuthProfile, Harvest)>) {
-        if !self.web.attached() || asked.is_empty() {
-            return;
-        }
-        let asked: Vec<(SchoolAuthProfile, u64, Harvest)> = asked
-            .into_iter()
-            .map(|(profile, why)| (profile, self.account(profile).owner.generation(), why))
-            .collect();
+    /// A page of `profile` just landed signed in after the identity provider:
+    /// the school accepted the identity the web's store holds now.
+    pub(super) async fn read_web_identity(&self, profile: SchoolAuthProfile) {
+        let generation = self.account(profile).owner.generation();
         let wait = self.web.read(&self.tasks);
         let reads = match tokio::time::timeout(WEB_STORE_LIMIT, wait).await {
             Ok(Ok(Ok(reads))) => reads,
@@ -74,9 +46,7 @@ impl Inner {
             }
         };
         let cookies: Vec<WebCookie> = reads.iter().map(WebCookieRead::cookie).collect();
-        for (profile, generation, why) in asked {
-            self.take_web(profile, generation, &cookies, &why).await;
-        }
+        self.take_web(profile, generation, &cookies).await;
     }
 
     pub(super) async fn take_web(
@@ -84,7 +54,6 @@ impl Inner {
         profile: SchoolAuthProfile,
         generation: u64,
         cookies: &[WebCookie],
-        why: &Harvest,
     ) {
         let account = self.account(profile);
         let Some(permit) = account.owner.permit_of(generation) else {
@@ -92,83 +61,46 @@ impl Inner {
             return;
         };
         self.restore(profile).await;
-        let split = cookies::split(profile, cookies);
-        let mut changed = {
-            let mut site = guard(&account.web_site);
-            let merged = cookies::merge_site(&site, &split.site, &why.pages);
-            let changed = merged != *site;
-            *site = merged;
-            changed
-        };
-        if why.landed && !split.identity.is_empty() {
-            let held = account.identity.current();
-            match held {
-                // The web holds Core's identity: the landing confirms it.
-                Some((shared, held)) if same_identity(&shared.cookies, &split.identity) => {
-                    changed |= account.identity.confirm(held);
-                }
-                _ => {
-                    let adopted = account.identity.adopt(Snapshot {
-                        cookies: split.identity,
-                    });
-                    log::info!(target: "app_core::school_session", "the web signed in; its identity is the account's profile={profile:?} generation={adopted}");
-                    changed = true;
-                }
-            }
-            self.changed();
-            self.publish();
+        let cookies = cookies::identity(profile, cookies);
+        if cookies.is_empty() {
+            return;
         }
+        let changed = match account.identity.current() {
+            // The web holds Core's identity: the landing confirms it.
+            Some((shared, held)) if same_identity(&shared.cookies, &cookies) => {
+                account.identity.confirm(held)
+            }
+            _ => {
+                let adopted = account.identity.adopt(Snapshot { cookies });
+                log::info!(target: "app_core::school_session", "the web signed in; its identity is the account's profile={profile:?} generation={adopted}");
+                true
+            }
+        };
+        self.changed();
+        self.publish();
         drop(permit);
         if changed {
             self.persist(profile, generation).await;
         }
     }
 
+    /// The write of the saved identity into a cold view, and its generation;
     /// `None` when there is nothing to write.
     pub(super) async fn seed_cold(
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
         cancel: CancellationToken,
-    ) -> Result<Option<ColdWrite>, WebStop> {
-        if !self.web.attached() {
-            return Err(WebStop::Unsupported);
-        }
+    ) -> Result<Option<(WebWrite, u64)>, WebStop> {
         self.restore(profile).await;
-        let account = self.account(profile);
-        let Some(permit) = account.owner.permit() else {
-            return Err(WebStop::Stale);
-        };
-        let mut cookies = guard(&account.web_site).clone();
-        let identity = account.identity.usable().map(|(snapshot, generation)| {
-            cookies.extend(snapshot.cookies.iter().cloned());
-            generation
-        });
-        if cookies.is_empty() {
+        let Some((_, identity)) = self.account(profile).identity.usable() else {
             return Ok(None);
-        }
-        if !self.web.usable() {
-            return Err(WebStop::Storage);
-        }
-        log::info!(target: "app_core::school_session", "writing the saved web session into a cold view profile={profile:?} identity={identity:?} cookies={}", cookies.len());
-        let sessions: Weak<Self> = Arc::downgrade(self);
-        let account_generation = permit.generation();
-        let valid = Box::new(move || {
-            !cancel.is_cancelled()
-                && sessions.upgrade().is_some_and(|sessions| {
-                    let account = sessions.account(profile);
-                    account.owner.generation() == account_generation
-                        && identity.is_none_or(|identity| {
-                            account
-                                .identity
-                                .usable()
-                                .is_some_and(|(_, current)| current == identity)
-                        })
-                })
-        });
-        Ok(Some(ColdWrite {
-            write: WebWrite(self.web.write(&self.tasks, profile, cookies, valid)),
-            identity,
-        }))
+        };
+        log::info!(target: "app_core::school_session", "writing the saved identity into a cold view profile={profile:?} identity={identity}");
+        let write = self.seed(profile, identity, cancel, |sessions, profile, identity| {
+            let (snapshot, current) = sessions.account(profile).identity.usable()?;
+            (current == identity).then_some(snapshot)
+        })?;
+        Ok(Some((write, identity)))
     }
 
     /// A cold view landed on the identity provider's sign-in page with

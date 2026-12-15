@@ -1,8 +1,7 @@
 //! The one way Core touches the web view's cookies: writing an account's
-//! identity (and where Core keeps the web's cookies, its site session) before
-//! a web operation opens a school page, reading the school websites' cookies
-//! back there (`exchange`), and clearing every school website when an account
-//! goes. A clear always
+//! identity before a web operation opens a school page, reading the school
+//! websites' cookies back where Core keeps the web's identity (`exchange`),
+//! and clearing every school website when an account goes. A clear always
 //! covers every school site, on every platform: the account still signed in
 //! gets its identity written again by its next web operation.
 //!

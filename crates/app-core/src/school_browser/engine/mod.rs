@@ -8,8 +8,8 @@ use super::{
     DownloadDisposition, History, LoadFailed, LoadFailure, NavigationDecision, NavigationKind,
     NavigationRequest, NewWindowDecision, NewWindowRequest, PageId, PageLoaded, SchoolBrowser,
     SchoolBrowserError, SchoolBrowserListener, SchoolPageCustomization, SchoolWebAccess,
-    SchoolWebEntry, SchoolWebFailure, SchoolWebNotice, SchoolWebPage, SchoolWebProblem,
-    SchoolWebResult,
+    SchoolWebAction, SchoolWebEntry, SchoolWebFailure, SchoolWebNotice, SchoolWebPage,
+    SchoolWebProblem, SchoolWebResult,
 };
 use super::{OtpScript, SchoolOtpEnrollment, SchoolOtpIntent, SchoolOtpStage};
 use crate::{
@@ -260,17 +260,7 @@ impl State {
         page.access = if view.signing_in() {
             Some(SchoolWebAccess::SigningIn)
         } else {
-            view.problem.map(|problem| SchoolWebAccess::Problem {
-                problem,
-                notice: hold.map(|hold| {
-                    match hold.problem.kind {
-                        SchoolSignInProblemKind::RateLimited => "web.signIn.rateLimited",
-                        _ => "web.signIn.failurePause",
-                    }
-                    .to_owned()
-                }),
-                time: hold.map(|hold| hold.until),
-            })
+            view.problem.map(|problem| problem.panel(hold))
         };
         match view.popups.last() {
             Some(popup) => {

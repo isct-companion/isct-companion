@@ -59,11 +59,14 @@ type SchoolWebAccess =
   | { kind: "signing-in" }
   | {
       kind: "problem";
+      /** What the panel's colour and icon stand for. */
       problem: SchoolWebProblem;
-      /** A locale key instead of the problem's own words, with `time` (RFC
-       * 3339) as its `{{time}}`: nobody signs the account in before then. */
-      notice: string | null;
+      /** The locale key of the panel's title. */
+      title: string;
+      /** RFC 3339: nobody signs the account in before then. */
       time: string | null;
+      /** The button beside "Sign in manually". */
+      action: "retry" | "update-password" | null;
     };
 
 /** A load of the page in front that failed; Core clears it. */
@@ -170,8 +173,9 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
         (access.kind === "signing-in" ||
           (access.kind === "problem" &&
             typeof access.problem === "string" &&
-            (access.notice === null || typeof access.notice === "string") &&
-            (access.time === null || typeof access.time === "string")))))
+            typeof access.title === "string" &&
+            (access.time === null || typeof access.time === "string") &&
+            (access.action === null || typeof access.action === "string")))))
   );
 };
 

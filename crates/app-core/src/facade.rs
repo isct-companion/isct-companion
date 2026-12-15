@@ -732,7 +732,7 @@ impl Core {
 
     /// The shell's port into the web view's cookie store, where Core writes
     /// an account's identity before a web operation opens a school page,
-    /// reads the web's session back on the engines that drop it
+    /// reads the web's identity back on the engines that drop it
     /// (`web-cookie-records`), and clears the school websites on a sign-out.
     pub fn attach_web_cookies(&self, seed: Arc<dyn WebCookieSeed>) {
         self.sessions.attach_web(seed);

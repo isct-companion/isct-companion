@@ -521,14 +521,14 @@ private struct SignInCover: View {
                     .background(look.soft, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
             }
             VStack(spacing: Theme.space2) {
-                if case .problem(let problem, let notice, _) = access, notice == nil {
-                    if problem == .rejected, let account {
+                if case .problem(_, _, _, let action) = access {
+                    if action == .updatePassword, let account {
                         Button(t("web.signIn.updatePassword")) {
                             navigator.tab = .settings
                             navigator.push(SettingsRoute.account(account))
                         }
                         .buttonStyle(.borderedProminent)
-                    } else if problem == .unreachable {
+                    } else if action == .retry {
                         Button(t("common.retry")) { web.reload(site) }
                             .buttonStyle(.bordered)
                     }
@@ -607,26 +607,18 @@ private struct SignInCover: View {
         case .signingIn:
             return Look(tone: Theme.accent, soft: Theme.accentSoft, busy: true,
                         title: t("web.signIn.signingIn"))
-        case let .problem(problem, notice, time):
-            // Core's hold on the account's sign-ins: its key is the title.
-            if let notice {
-                return Look(tone: Theme.warn, soft: Theme.warnSoft, icon: "clock",
-                            title: t(notice), time: SyncText.waits("schoolSession.retryWhen", until: time))
+        case let .problem(problem, title, time, _):
+            let waits = problem == .unreachable
+            let icon = switch problem {
+            case .unreachable: "clock"
+            case .rejected: "key"
+            case .storage: "exclamationmark.circle"
+            case .stillSignIn: "person.crop.circle"
             }
-            switch problem {
-            case .unreachable:
-                return Look(tone: Theme.warn, soft: Theme.warnSoft, icon: "clock",
-                            title: t("web.signIn.unreachable"))
-            case .rejected:
-                return Look(tone: Theme.danger, soft: Theme.dangerSoft, icon: "key",
-                            title: t("web.signIn.rejected"))
-            case .storage:
-                return Look(tone: Theme.danger, soft: Theme.dangerSoft,
-                            icon: "exclamationmark.circle", title: t("web.signIn.storage"))
-            case .stillSignIn:
-                return Look(tone: Theme.danger, soft: Theme.dangerSoft,
-                            title: t("web.signIn.stillSignIn"))
-            }
+            return Look(tone: waits ? Theme.warn : Theme.danger,
+                        soft: waits ? Theme.warnSoft : Theme.dangerSoft,
+                        icon: icon, title: t(title),
+                        time: time.map { SyncText.waits("schoolSession.retryWhen", until: $0) })
         }
     }
 }

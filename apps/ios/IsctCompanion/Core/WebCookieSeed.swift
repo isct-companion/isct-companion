@@ -3,11 +3,10 @@ import IsctCore
 import WebKit
 
 /// `NativeWebCookies` over the store the school web views share. Core writes
-/// an account's sign-in cookies and the web's site session into it before it
-/// opens a school page for the person, reads the school cookies back (a page
-/// landed signed in, the app went to the background: iOS ends background apps
-/// often, and WebKit keeps session cookies in memory only), and clears every
-/// school website, both accounts', on sign-out and reset.
+/// an account's sign-in cookies into it before it opens a school page for the
+/// person, reads the school cookies back when a page landed signed in (iOS ends
+/// background apps often, and WebKit keeps session cookies in memory only), and
+/// clears every school website, both accounts', on sign-out and reset.
 ///
 /// Core runs the calls one at a time and drops stale writes; each call here
 /// answers once WebKit has called back, however long that takes.

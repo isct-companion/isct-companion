@@ -1,8 +1,7 @@
 //! The school views' cookie store as Core's `WebCookieSeed`: Core writes an
-//! account's identity and the web's site session before a web operation
-//! opens a school page, reads the school cookies back (a page landed signed
-//! in, the app went to the background), and clears every school website, both
-//! accounts', when an account goes.
+//! account's identity before a web operation opens a school page, reads the
+//! school cookies back when a page landed signed in, and clears every school
+//! website, both accounts', when an account goes.
 //! Nothing here decides: Core's queue runs the calls one at a time, drops
 //! stale writes and bounds the wait. A call answers once the platform
 //! confirmed it, however long that takes.

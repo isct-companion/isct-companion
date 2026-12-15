@@ -18,9 +18,9 @@
 //! The web view gets cookies from a web operation only, through one exit and
 //! one queue (`seed`, `web`): a verified generation of the identity, while
 //! the account is usable. Where the engine keeps session cookies in memory
-//! only (`web-cookie-records`: macOS, Windows, iOS), Core also keeps the web's
-//! site session, writes it with the identity into a cold view, and takes the
-//! identity a page landed signed in with (`exchange`). Signing either account
+//! only (`web-cookie-records`: macOS, Windows, iOS), Core also writes the saved
+//! identity into a cold view and takes the one a page landed signed in with
+//! (`exchange`). Signing either account
 //! out clears every school website of the web view, both accounts' alike, in
 //! a fixed order (`clear_web`): the account still signed in has its identity
 //! written again by its next web operation, which opens a new view.
@@ -54,8 +54,6 @@ mod web;
 
 #[cfg(feature = "web-cookie-records")]
 pub use cookies::WebCookieRead;
-#[cfg(feature = "web-cookie-records")]
-pub(crate) use exchange::{ColdWrite, Harvest};
 pub(crate) use hold::Hold;
 pub(crate) use identity::{Ended, SignInAdmission};
 pub(crate) use login::fresh_otp;
@@ -337,10 +335,6 @@ struct Account {
     sites: Vec<SiteSession>,
     /// The vault item, read once, at the account's first use.
     restored: tokio::sync::OnceCell<()>,
-    /// The web view's site session: the account's school cookies that are not
-    /// its identity, as they were last read back or restored.
-    #[cfg(feature = "web-cookie-records")]
-    web_site: Mutex<Vec<WebCookie>>,
     /// The start (Unix seconds) of the last one-time password window whose
     /// code a sign-in of the account submitted: a code goes out once, across
     /// sign-ins (Extic answers the same code twice with 401).
@@ -476,8 +470,6 @@ impl SchoolSessions {
             identity: Identity::new(configured[slot(profile)]),
             sites,
             restored: tokio::sync::OnceCell::new(),
-            #[cfg(feature = "web-cookie-records")]
-            web_site: Mutex::default(),
             otp_used: AtomicU64::new(0),
         };
         Self(Arc::new(Inner {
@@ -531,6 +523,12 @@ impl SchoolSessions {
     #[cfg(test)]
     pub(crate) fn assume_configured(&self, profile: SchoolAuthProfile) {
         self.0.account(profile).identity.set_configured(true);
+    }
+
+    /// Lets a test act as if nobody may sign the account in for now.
+    #[cfg(test)]
+    pub(crate) fn assume_hold(&self, profile: SchoolAuthProfile, hold: Hold) {
+        self.0.account(profile).identity.assume_hold(hold);
     }
 
     /// Lets a test act as if the school just verified an identity.
@@ -1140,7 +1138,7 @@ impl SchoolSessions {
         identity: u64,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<WebWrite, WebStop> {
-        self.0.seed(profile, identity, cancel)
+        self.0.seed(profile, identity, cancel, Inner::writable)
     }
 
     #[cfg(feature = "web-cookie-records")]
@@ -1148,7 +1146,7 @@ impl SchoolSessions {
         &self,
         profile: SchoolAuthProfile,
         cancel: tokio_util::sync::CancellationToken,
-    ) -> Result<Option<ColdWrite>, WebStop> {
+    ) -> Result<Option<(WebWrite, u64)>, WebStop> {
         self.0.seed_cold(profile, cancel).await
     }
 
@@ -1158,8 +1156,8 @@ impl SchoolSessions {
     }
 
     #[cfg(feature = "web-cookie-records")]
-    pub(crate) async fn harvest(&self, asked: Vec<(SchoolAuthProfile, Harvest)>) {
-        self.0.harvest(asked).await;
+    pub(crate) async fn read_web_identity(&self, profile: SchoolAuthProfile) {
+        self.0.read_web_identity(profile).await;
     }
 
     pub(crate) fn sign_out_pending(&self, profile: SchoolAuthProfile) -> bool {
@@ -1269,8 +1267,6 @@ impl Inner {
         for site in &account.sites {
             site.forget();
         }
-        #[cfg(feature = "web-cookie-records")]
-        guard(&account.web_site).clear();
         self.changed();
         let auth = self.auth.clone();
         let deleted = tokio::task::spawn_blocking(move || {
@@ -1435,19 +1431,23 @@ impl Inner {
         })
     }
 
+    /// `snapshot` answers the cookies of generation `identity` while they may
+    /// be written: asked now, and again when the write's turn comes.
     fn seed(
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
         identity: u64,
         cancel: tokio_util::sync::CancellationToken,
+        snapshot: fn(&Self, SchoolAuthProfile, u64) -> Option<Arc<Snapshot>>,
     ) -> Result<WebWrite, WebStop> {
         if !self.web.attached() {
             return Err(WebStop::Unsupported);
         }
-        let Some(_permit) = self.account(profile).owner.permit() else {
+        let Some(permit) = self.account(profile).owner.permit() else {
             return Err(WebStop::Stale);
         };
-        let Some(snapshot) = self.writable(profile, identity) else {
+        let account = permit.generation();
+        let Some(cookies) = snapshot(self, profile, identity) else {
             return Err(WebStop::Stale);
         };
         if !self.web.usable() {
@@ -1456,14 +1456,15 @@ impl Inner {
         let sessions = Arc::downgrade(self);
         let valid = Box::new(move || {
             !cancel.is_cancelled()
-                && sessions
-                    .upgrade()
-                    .is_some_and(|sessions| sessions.writable(profile, identity).is_some())
+                && sessions.upgrade().is_some_and(|sessions| {
+                    sessions.account(profile).owner.generation() == account
+                        && snapshot(&sessions, profile, identity).is_some()
+                })
         });
         Ok(WebWrite(self.web.write(
             &self.tasks,
             profile,
-            snapshot.cookies.clone(),
+            cookies.cookies.clone(),
             valid,
         )))
     }

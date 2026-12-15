@@ -7,7 +7,10 @@ use crate::{
     ports::{EventError, EventSink, SecretError, SecretVault},
     school_auth::SchoolAuthProfile,
     school_auth::SchoolAuthService,
-    school_session::{SchoolSessions, WebCookie, WebCookieSeed},
+    school_session::{
+        Hold, SchoolSessions, SchoolSignInProblem, SchoolSignInProblemKind, WebCookie,
+        WebCookieSeed,
+    },
 };
 use std::{
     collections::HashMap,
@@ -1125,6 +1128,37 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     recovered(&browser, &engine, SITE, 3).await;
     land(SIGN_IN);
     recovered(&browser, &engine, SITE, 4).await;
+
+    // While sign-ins are paused, a Back onto a sign-in page says so. Once the
+    // person signs in manually, the next page of their sign-in stays theirs.
+    sessions.assume_hold(
+        SchoolAuthProfile::Science,
+        Hold {
+            until: crate::clock::now() + chrono::Duration::minutes(5),
+            problem: SchoolSignInProblem {
+                kind: SchoolSignInProblemKind::Network,
+                message: String::new(),
+            },
+        },
+    );
+    configured();
+    land(HOME);
+    drain().await;
+    ask(HOME, NavigationKind::BackForward, false);
+    land(SIGN_IN);
+    drain().await;
+    assert!(matches!(
+        engine.page(SITE).access,
+        Some(SchoolWebAccess::Problem {
+            problem: SchoolWebProblem::Unreachable,
+            ..
+        })
+    ));
+    assert!(engine.cancel_sign_in(SITE).unwrap());
+    land("https://isct.ex-tic.com/auth/session/second_factor");
+    drain().await;
+    assert_eq!(engine.page(SITE).access, None);
+    assert_eq!(browser.covers.lock().unwrap().last(), Some(&(id, false)));
 }
 
 // TSUBAME's ended session lands on its own sign-in page, not the identity
@@ -1216,14 +1250,14 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     assert_eq!(opened(8).await, entry);
     land(SIGNED_OUT);
     recovered(&browser, &engine, SITE, 3).await;
-    assert_eq!(
+    assert!(matches!(
         engine.page(SITE).access,
         Some(SchoolWebAccess::Problem {
             problem: SchoolWebProblem::StillSignIn,
-            notice: None,
             time: None,
+            ..
         })
-    );
+    ));
     land(SIGNED_OUT);
     assert_eq!(opened(8).await, entry);
 
@@ -1358,14 +1392,14 @@ async fn kyomu_sent_to_the_portal_menu_enters_through_its_entry_and_returns() {
     assert_eq!(opened(kyomu, 6).await, kyomu.start_url());
     land(kyomu, MENU);
     recovered(&browser, &engine, kyomu, 3).await;
-    assert_eq!(
+    assert!(matches!(
         engine.page(kyomu).access,
         Some(SchoolWebAccess::Problem {
             problem: SchoolWebProblem::StillSignIn,
-            notice: None,
             time: None,
+            ..
         })
-    );
+    ));
 
     // The menu by itself is a page like any other, in any view: the person's
     // own visit to it starts nothing.

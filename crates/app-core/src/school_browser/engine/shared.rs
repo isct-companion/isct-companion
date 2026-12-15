@@ -6,9 +6,8 @@
 //! view that loads later takes over the return target.
 //!
 //! So the engine:
-//! - reads cookies back, where Core keeps them, only from views on a
-//!   signed-in school page, and lets an identity in only when one just landed
-//!   (`harvest`);
+//! - reads the identity back, where Core keeps the web's, only when a view
+//!   just landed signed in (`signed_in`);
 //! - once the shared identity changed (Core wrote one, or a view landed
 //!   signed in), reopens, one at a time and with a GET to each one's own
 //!   target, the account's other views left on the provider's sign-in page,
@@ -17,8 +16,6 @@
 //!   one of its views, except for their own Reload (`by_hand`).
 
 use super::*;
-#[cfg(feature = "web-cookie-records")]
-use crate::school_session::Harvest;
 use operation::signed_in_page;
 use std::time::Duration;
 
@@ -37,9 +34,6 @@ pub(super) struct Seat {
     pub(super) offer: bool,
     pub(super) shown: bool,
     pub(super) busy: bool,
-    /// It went through the identity provider since its last site page.
-    #[cfg(feature = "web-cookie-records")]
-    pub(super) hopped: bool,
 }
 
 impl Seat {
@@ -58,11 +52,6 @@ impl Seat {
     pub(super) fn stuck(&self) -> bool {
         is_identity_login(&self.url) && !self.busy && !self.by_hand()
     }
-
-    #[cfg(feature = "web-cookie-records")]
-    pub(super) fn signed_in(&self) -> bool {
-        !self.hopped && signed_in_page(self.browser.site, &self.url)
-    }
 }
 
 /// The views of `seats` a new shared identity reopens, in order, `except`
@@ -79,15 +68,6 @@ pub(super) fn by_hand(seats: &[Seat], except: Option<BrowserId>) -> bool {
     seats
         .iter()
         .any(|seat| Some(seat.browser) != except && seat.by_hand())
-}
-
-#[cfg(feature = "web-cookie-records")]
-pub(super) fn signed_in_pages(seats: &[Seat]) -> Vec<Url> {
-    seats
-        .iter()
-        .filter(|seat| seat.signed_in())
-        .map(|seat| seat.url.clone())
-        .collect()
 }
 
 impl State {
@@ -114,8 +94,6 @@ impl State {
                     offer: visit.offer,
                     shown: self.shown(browser),
                     busy: view.op.as_ref().is_some_and(|op| op.browser == browser),
-                    #[cfg(feature = "web-cookie-records")]
-                    hopped: visit.hopped,
                 });
             }
         }
@@ -170,34 +148,6 @@ impl Inner {
         for (profile, by_hand) in told {
             self.sessions.signing_in_by_hand(profile, by_hand);
         }
-    }
-
-    /// Reads the web's cookies back for each of `profiles`, from its views
-    /// on a signed-in page; `landed` lets the identity in (a page of that
-    /// account just landed signed in). An account with no such view and no
-    /// landing is left out.
-    #[cfg(feature = "web-cookie-records")]
-    pub(super) fn harvest(&self, profiles: Vec<SchoolAuthProfile>, landed: bool) {
-        if !self.sessions.seeds_web() {
-            return;
-        }
-        let asked: Vec<(SchoolAuthProfile, Harvest)> = self.state.with(|state| {
-            profiles
-                .into_iter()
-                .map(|profile| {
-                    let pages = signed_in_pages(&state.seats(profile));
-                    (profile, Harvest { landed, pages })
-                })
-                .filter(|(_, why)| why.landed || !why.pages.is_empty())
-                .collect()
-        });
-        if asked.is_empty() {
-            return;
-        }
-        let sessions = self.sessions.clone();
-        self.tasks.spawn_on(&self.runtime, async move {
-            sessions.harvest(asked).await;
-        });
     }
 
     /// One pass runs at a time; a later one looks again.
@@ -267,7 +217,12 @@ impl Inner {
             return;
         };
         #[cfg(feature = "web-cookie-records")]
-        self.harvest(vec![profile], true);
+        {
+            let sessions = self.sessions.clone();
+            self.tasks.spawn_on(&self.runtime, async move {
+                sessions.read_web_identity(profile).await;
+            });
+        }
         self.reopen_stuck(profile, Some(browser));
     }
 

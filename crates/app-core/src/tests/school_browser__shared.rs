@@ -14,8 +14,6 @@ fn seat(site: SchoolSite, generation: u64, url: &str) -> Seat {
         offer: false,
         shown: false,
         busy: false,
-        #[cfg(feature = "web-cookie-records")]
-        hopped: false,
     }
 }
 

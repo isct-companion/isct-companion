@@ -761,9 +761,9 @@ never at a cookie's value.
 
 1. Open the LMS in the Web page and wait until the dashboard shows. If
    it went through the sign-in, wait for "web operation ... ended".
-   - *Why:* The web's session is kept only after a page landed signed in past
-     the identity provider, or after the app went to the background; a
-     run that never reached the dashboard saved nothing.
+   - *Why:* The web's sign-in is kept only after a page landed signed in past
+     the identity provider; a run that never reached the dashboard saved
+     nothing.
 2. Send the app to the background (another window in front, the home
    screen on a phone), then quit it fully: Quit from the menu or tray,
    or swipe it away on a phone.
@@ -787,7 +787,7 @@ platform's log stream).
 After the relaunch the log has no "signing in profile=Science" or
 "identity checked" for that open, and the dashboard shows without the
 "正在登录此页面…" cover. On macOS, Windows and iPhone the log also has
-"writing the saved web session into a cold view profile=Science",
+"writing the saved identity into a cold view profile=Science",
 followed by "web cookies written" and no "web cookies not written"
 (on Windows the first view did not exist yet when its cookies came).
 
