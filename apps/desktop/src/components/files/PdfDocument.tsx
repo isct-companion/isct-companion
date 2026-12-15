@@ -1,5 +1,5 @@
 import { Minus, Plus, Search } from "lucide-react";
-import { UiButton, UiInput, UiSelect } from "../ui";
+import { PasswordInput, UiButton, UiSelect } from "../ui";
 import { ReaderTools } from "./ReaderPane";
 import {
   useEffect,
@@ -683,8 +683,7 @@ export function PdfDocument({
                     : "lms.pdfNeedsPassword",
                 )}
               </p>
-              <UiInput
-                type="password"
+              <PasswordInput
                 value={password}
                 autoComplete="off"
                 autoFocus

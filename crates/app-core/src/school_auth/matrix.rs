@@ -2,7 +2,8 @@ use super::{SchoolAuthError, SchoolAuthProfile, SchoolAuthService};
 use serde::{Deserialize, Serialize};
 
 impl SchoolAuthService {
-    pub fn matrix_text(&self) -> Result<String, SchoolAuthError> {
+    /// Shells reach it through `saved_secrets`, behind the device check.
+    pub(crate) fn matrix_text(&self) -> Result<String, SchoolAuthError> {
         let credentials = self.load(SchoolAuthProfile::TokyoTech)?.ok_or_else(|| {
             SchoolAuthError::invalid("Save the Tokyo Tech Matrix before copying it.")
         })?;

@@ -1,33 +1,17 @@
 package app.isctcompanion.features.settings
 
 import app.isctcompanion.core.schoolOtpCode
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.os.PersistableBundle
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,9 +34,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.SchoolOtpCode
-import app.isctcompanion.design.ActionButton
-import app.isctcompanion.design.ButtonLevel
+import app.isctcompanion.design.SecretCopyButton
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.copySecret
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import kotlinx.coroutines.currentCoroutineContext
@@ -60,16 +44,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 
+/** The current code in the settings form, always in view: the digits and the
+ * button both copy it, and the ring counts down to the next one. */
 @Composable
-internal fun SchoolOtpCodeButton() {
-    var opened by remember { mutableStateOf(false) }
-    ActionButton(t("settings.otp.showCode"), { opened = true }, level = ButtonLevel.Secondary, icon = Icons.Rounded.Pin)
-    if (opened) SchoolOtpCodeSheet { opened = false }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SchoolOtpCodeSheet(close: () -> Unit) {
+internal fun SchoolOtpCodeRow() {
     val model = LocalModel.current
     val context = LocalContext.current
     var resumed by remember { mutableStateOf(false) }
@@ -109,46 +87,30 @@ private fun SchoolOtpCodeSheet(close: () -> Unit) {
         }
     }
 
-    val visible = current?.takeIf { resumed && seconds > 0 }
-    val colors = Theme.colors
-    fun copy(code: SchoolOtpCode) {
-        val remaining = code.remainingMillis()
-        if (remaining > 0) copied = copySensitiveOtp(context, t("settings.otp.currentCode"), code.otp, remaining)
+    if (unavailable) {
+        Text(t("settings.otp.codeUnavailable"), color = Theme.colors.muted)
+        return
     }
-    ModalBottomSheet(onDismissRequest = close, containerColor = colors.bg) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(Theme.space9),
-            modifier = Modifier.fillMaxWidth().padding(start = Theme.space9, end = Theme.space9, bottom = Theme.space10),
-        ) {
-            Text(t("settings.otp.currentCode"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            if (visible != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Theme.radiusColumn))
-                        .background(colors.surface)
-                        // The code is the copy target too, as in an authenticator.
-                        .clickable(onClickLabel = t("settings.otp.copyCode")) { copy(visible) }
-                        .padding(horizontal = Theme.space9, vertical = Theme.cardPadding),
-                ) {
-                    OtpDigits(visible.otp, Modifier.weight(1f))
-                    OtpCountdown(visible, seconds)
-                }
-                ActionButton(
-                    t(if (copied) "settings.credentialImport.copied" else "settings.otp.copyCode"),
-                    { copy(visible) },
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                )
-            } else if (unavailable) {
-                Text(t("settings.otp.codeUnavailable"), color = colors.muted)
-            } else {
-                Box(Modifier.fillMaxWidth().height(88.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                }
-            }
-        }
+    val visible = current?.takeIf { resumed && seconds > 0 }
+    fun copy() {
+        val code = visible ?: return
+        if (code.remainingMillis() > 0) copied = copySecret(context, code.otp)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Theme.space6),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OtpDigits(
+            visible?.otp ?: "······",
+            // The code is the copy target too, as in an authenticator.
+            Modifier
+                .clip(RoundedCornerShape(Theme.radiusControl))
+                .clickable(enabled = visible != null, onClickLabel = t("settings.otp.copyCode"), onClick = ::copy),
+        )
+        if (visible != null) OtpCountdown(visible, seconds)
+        Spacer(Modifier.weight(1f))
+        SecretCopyButton(copied, enabled = visible != null, onClick = ::copy)
     }
 }
 
@@ -158,7 +120,7 @@ private fun OtpDigits(otp: String, modifier: Modifier = Modifier) {
     val half = otp.length / 2
     Text(
         otp.substring(0, half) + "\u2009" + otp.substring(half),
-        style = MaterialTheme.typography.displaySmall.tabular(),
+        style = MaterialTheme.typography.headlineSmall.tabular(),
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 2.sp,
         color = Theme.colors.ink,
@@ -180,7 +142,7 @@ private fun OtpCountdown(code: SchoolOtpCode, seconds: Long) {
     val label = t("settings.otp.expiresIn", "seconds" to seconds)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(44.dp).semantics(mergeDescendants = true) { contentDescription = label },
+        modifier = Modifier.size(32.dp).semantics(mergeDescendants = true) { contentDescription = label },
     ) {
         CircularProgressIndicator(
             progress = { left },
@@ -193,7 +155,7 @@ private fun OtpCountdown(code: SchoolOtpCode, seconds: Long) {
         )
         Text(
             seconds.toString(),
-            style = MaterialTheme.typography.labelLarge.tabular(),
+            style = MaterialTheme.typography.labelSmall.tabular(),
             fontWeight = FontWeight.SemiBold,
             color = if (ending) colors.danger else colors.muted,
         )
@@ -201,20 +163,3 @@ private fun OtpCountdown(code: SchoolOtpCode, seconds: Long) {
 }
 
 private fun SchoolOtpCode.remainingMillis() = expiresAt.toLong() * 1000 - System.currentTimeMillis()
-
-/** Hide OTP values in clipboard previews and keep later copies intact. */
-internal fun copySensitiveOtp(context: Context, label: String, text: String, lifetimeMs: Long): Boolean {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
-    val clip = ClipData.newPlainText(label, text)
-    clip.description.extras = PersistableBundle().apply {
-        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-    }
-    clipboard.setPrimaryClip(clip)
-    val copied = clipboard.primaryClipDescription?.timestamp
-    Handler(Looper.getMainLooper()).postDelayed({
-        if (copied != null && clipboard.primaryClipDescription?.timestamp == copied) {
-            clipboard.clearPrimaryClip()
-        }
-    }, lifetimeMs)
-    return true
-}

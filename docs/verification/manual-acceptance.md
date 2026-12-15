@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 174 checks must be re-run before the next release.**
+**5 of 175 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,7 +25,7 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**169 checks have never been run or could not be run:**
+**170 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
@@ -39,6 +39,7 @@ an unverified area becomes an assumed-good one.
 - `SCHOOL-KYOMU-GRADUATE-TABLES` — unreached: No graduate account available; a borrowed account is pending.
 - `SCHOOL-KYOMU-REGISTRATION-REQUIREMENTS` — never verified
 - `CLOUD-DRIVE-WRITE` — never verified
+- `SAVED-SECRETS-DEVICE-CHECK` — never verified
 - `CLOUD-CREDENTIAL-BACKUP` — never verified
 - `CLOUD-RESILIENCE` — never verified
 - `ANDROID-CAMPUS-MAP-SYSTEM` — never verified
@@ -215,6 +216,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-KYOMU-GRADUATE-TABLES` | school | 修士課程 1年・前期課程 | **unreached**<br>2026-10-16 · human · `b598ae6` | crates/app-core/src/kyomu_ingest.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/study_profile.rs |
 | `SCHOOL-KYOMU-REGISTRATION-REQUIREMENTS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/kyomu.rs<br>crates/adpt-isct/src/kyomu/pages.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/kyomu_ingest.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/school_browser/engine/mod.rs |
 | `CLOUD-DRIVE-WRITE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/**<br>apps/desktop/src-tauri/src/cloud.rs |
+| `SAVED-SECRETS-DEVICE-CHECK` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src-tauri/src/owner_check*.rs<br>apps/desktop/src-tauri/src/secret_clipboard*.rs<br>apps/ios/IsctCompanion/Core/OwnerCheck.swift<br>apps/ios/IsctCompanion/Design/SecretField.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/OwnerCheck.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/SavedSecret.kt |
 | `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-core/src/cloud_credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt<br>apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift<br>apps/ios/IsctCompanion/Core/AppModelCloud.swift |
 | `CLOUD-RESILIENCE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/** |
 | `OCR-CAMPUS-CARD` | ocr | 理工学系 1年生・初学期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-ffi/src/matrix.rs<br>crates/app-ffi/src/services.rs<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>apps/desktop/src-tauri/src/commands/platform.rs<br>crates/app-ocr/**<br>crates/app-ocr-adapter/**<br>apps/desktop/src/lib/matrix-ocr.ts<br>crates/app-core/src/matrix_scan/mod.rs<br>crates/app-core/src/matrix_scan/**<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src/components/matrix-camera.css<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs<br>apps/desktop/src-tauri/Info.plist<br>apps/desktop/src-tauri/Entitlements.plist |
@@ -1431,6 +1433,80 @@ that cannot be automated without live credentials.
 
 - `crates/app-core/src/cloud_sync/**`
 - `apps/desktop/src-tauri/src/cloud.rs`
+
+**Last recorded** never run
+
+### A saved password shows or copies only after the device's own check, and leaves the clipboard (`SAVED-SECRETS-DEVICE-CHECK`)
+
+**Area** school · **Persona** Two devices, interrupted work · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A saved Science Tokyo account on a Mac with Touch ID, a Windows PC with
+Windows Hello, an iPhone with Face ID and an Android phone with a
+fingerprint. Clipboard history (Win+V) is on, and the Mac and the iPhone
+share an Apple Account with Handoff on.
+
+**Steps**
+
+1. On each device, open the account in Settings, press the password's eye
+   and close the system's prompt. Press it again and pass the prompt with
+   the device's PIN or password instead of the finger or face.
+   - *Why:* The closed prompt must show nothing; a port that answered "confirmed"
+     for it would open every saved secret. Someone whose finger or face is
+     not read must still get in with the passcode.
+2. Leave the password on screen, send the app to the background (minimize
+   the desktop window) and look at the app switcher, then come back. On
+   the desktops, show it again, close the window so that it stays in the
+   Dock or the tray, bring it back and press the eye.
+   - *Why:* The password must be hidden again, and the switcher's picture must not
+     hold it. A closed window reads as a finished session, so it must also
+     ask again, however recent the last prompt was.
+3. Within five minutes of passing the prompt, copy the hidden password:
+   no prompt may show. Paste it once, open
+   Win+V on the PC, try to paste on the other Apple device, and, except
+   on Android, paste again after two minutes. Repeat with something else
+   copied meanwhile.
+   - *Why:* The copy must stay out of the clipboard history and off the other
+     device, and go after two minutes, without taking away what was copied
+     after it. Android empties the clipboard on its own schedule.
+4. Right after passing a prompt on the Mac and the PC, let the computer
+   sleep for over five minutes, wake it and press the eye.
+   - *Why:* One passed prompt counts for five minutes, sleep included; only a real
+     sleep stops the clock the app runs on.
+5. On a phone without a screen lock, press the eye.
+   - *Why:* With nothing to check the owner by, the password must stay closed and
+     the message must say to set a screen lock first.
+
+**Where to look**
+
+The password field, the system's prompt, the app switcher, Win+V and what
+pastes.
+
+**Expected**
+
+Nothing shows or copies without a prompt passed in the last five minutes;
+the passcode works in
+place of biometrics; a shown password hides with the app; a copied one
+pastes on that device only, for two minutes except on Android.
+
+**Why this is manual**
+
+The prompts need biometric hardware and a person, and the clipboard
+history and Universal Clipboard exist only in the real systems. That Core
+reads nothing before the check is covered by
+`every_saved_secret_waits_for_the_device_check`.
+
+**Covers**
+
+- `apps/desktop/src-tauri/src/owner_check*.rs`
+- `apps/desktop/src-tauri/src/secret_clipboard*.rs`
+- `apps/ios/IsctCompanion/Core/OwnerCheck.swift`
+- `apps/ios/IsctCompanion/Design/SecretField.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/core/OwnerCheck.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/design/SavedSecret.kt`
 
 **Last recorded** never run
 
@@ -5946,11 +6022,10 @@ failure path.
      nothing registered for the scheme.
 3. Tap 設定をコピー, paste into a notes field, then check the keyboard
    clipboard suggestion (Android) or another Apple device's Universal
-   Clipboard (iOS), and paste again after two minutes on both.
+   Clipboard (iOS), and on iOS paste again after two minutes.
    - *Why:* The button reads コピーしました for two seconds on both phones. The
-     copy is marked sensitive on Android and local-only on iOS, and both
-     clear it after two minutes (Android only if nothing else was copied
-     since); these are system clipboard behaviours.
+     copy is marked sensitive on Android, and local-only on iOS with an
+     expiry of two minutes; these are system clipboard behaviours.
 
 **Where to look**
 
@@ -5961,7 +6036,7 @@ The authenticator app, the error line under the buttons, and the pasted text.
 The authenticator adds a working Science Tokyo entry; without one, a red
 line says to copy instead. The copied link pastes once on the phone, is
 hidden from Android's clipboard preview, never reaches another Apple
-device, and is gone from both clipboards after two minutes. The
+device, and is gone from the iPhone's clipboard after two minutes. The
 warning about the old entry after a school reset shows under the
 buttons.
 

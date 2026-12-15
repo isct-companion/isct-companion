@@ -185,6 +185,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "catalog.rs",
         "course_query/contracts.rs",
         "school_auth/mod.rs",
+        "saved_secrets.rs",
         "school_service.rs",
         "school_session/mod.rs",
         "school_browser/mod.rs",

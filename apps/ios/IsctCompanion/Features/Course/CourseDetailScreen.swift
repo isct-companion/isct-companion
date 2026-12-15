@@ -71,6 +71,7 @@ struct CourseDetailScreen: View {
             .padding(.bottom, Theme.space10)
         }
         .background(Theme.bg)
+        .tapDismissesKeyboard()
         .refreshable {
             if let id = lmsCourseId { model.syncHint(.refresh(scope: .course(lmsCourseId: id))) }
         }

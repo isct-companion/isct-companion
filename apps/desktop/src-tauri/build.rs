@@ -136,6 +136,15 @@ fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
             writeln!(source, "        {field}: {value:?},")?;
         }
         writeln!(source, "    }},")?;
+        let verify = if os == "macos" {
+            "settings.secrets.promptAction"
+        } else {
+            "settings.secrets.promptTitle"
+        };
+        let reason = catalog
+            .get(verify)
+            .ok_or_else(|| format!("{language}: missing {verify}"))?;
+        writeln!(source, "    verify_owner: {reason:?},")?;
         if os == "macos" {
             writeln!(source, "    sign_in: SignInText {{")?;
             for (field, key) in [

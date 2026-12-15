@@ -1,6 +1,6 @@
 ---
 name: slotledger
-description: When the project has the slotledger MCP (record/handover/ask/respond/brief/split/archive tools), use it for lasting decisions other work rests on and for handovers the user asks for, instead of PLAN/TODO/HANDOFF documents. Use it when making or changing such a decision, noticing a premise has changed, writing, updating or closing a handover, retiring decisions, or when the user answers numbered items of the end-of-turn report. Demos, smoke tests, exploratory runs and one-off checks need no records.
+description: When the project has the slotledger MCP (record/compile/handover/ask/respond/brief/split/archive tools), use it for lasting decisions other work rests on and for handovers the user asks for, instead of PLAN/TODO/HANDOFF documents. Use it when making or changing such a decision, noticing a premise has changed, writing, updating or closing a handover, retiring decisions, compiling or recompiling them into tables (编译、重编译), or when the user answers numbered items of the end-of-turn report. Demos, smoke tests, exploratory runs and one-off checks need no records.
 ---
 
 # Recording project state with slotledger
@@ -25,7 +25,7 @@ Call `brief` before editing when hooks are unavailable; this establishes the ses
 
 ## When to record
 
-Record only lasting decisions that later work must follow and that can be stated in engineering terms. The test: if this changed later, would some other decision or session go wrong without being told? If not, don't record it. Record a decision as soon as you make or change it, not at the end. Keep recording light: say what was decided and why, in plain words. You don't classify decisions: slotledger's compile step sorts them into tables for people later.
+Record only lasting decisions that later work must follow and that can be stated in engineering terms. The test: if this changed later, would some other decision or session go wrong without being told? If not, don't record it. Record a decision as soon as you make or change it, not at the end. Keep recording light: say what was decided and why, in plain words. You don't classify decisions: compiling sorts them into tables for people at the end of the turn.
 
 What counts: a behavior rule (in this situation, do or don't do this), structure or ownership, configuration and parameters (including an experiment's setup), a definition of a term or metric, an acceptance threshold, an outside limit. In research projects too, only what can be defined this way goes in: when a result changes the plan, record the engineering decision it leads to ("main method is now A2, configured as …"), not the result.
 
@@ -80,13 +80,25 @@ A handover carries unfinished work to a later session or someone else. Write one
 
 ## Compiling into tables
 
-`compile` organizes the recorded decisions into tables people check, and rewrites each decision as a short dev-doc entry. **Call it only when the user asks** to compile or organize the decisions (often in a session opened for just that); never on your own, and not as part of other work. brief only notes how many decisions aren't in the tables yet.
+`compile` puts recorded decisions into the tables people check, each rewritten as a short dev-doc entry.
 
-1. `compile()` hands out a batch of up to 20 decisions, the current tables, the tables most likely to take them with their declared names, and the answer format.
-2. Answer with `compile({ batch, answer })`: file each decision in a table (creating or renaming tables when needed), give it a status, a title and a dev-doc body, and its statements, each citing the sentences it comes from. Use only declared names for objects and conditions; declare a new one with a one-line meaning only for something new.
-3. Each answer is checked before anything is written. On errors, fix them and answer the same batch again in full. A good answer is applied and the next batch comes back; keep going until nothing is left. Do the batches yourself rather than through subagents.
+**At the end of a turn** the reminder says "to compile: N decisions" when this session recorded something. Call `compile()` then (not after every `record`):
 
-Afterwards `export` gives the tables as a document, and the web view shows them.
+1. `compile()` hands out a batch: this session's decisions, the tables most likely to take them with their declared names, and the answer format.
+2. Answer with `compile({ batch, answer })`. On errors, fix them and answer the same batch again in full. A good answer brings the next batch, until nothing is left.
+3. Then end the turn. Don't describe the compiling: the user sees the result in the report. Mention only a possible conflict it reports, if it's real.
+
+**A recompile** runs only when the user asks for one, usually in a session of its own: `compile({ recompile: true, userQuote })` with their words. It goes over every decision, then compiles what's left over, then arranges the tables, then has you explain what went; each step's text says what to answer. Work through it alone, without subagents and without asking about single decisions. Be decisive: retire what later work wouldn't miss, the user's decisions included, and merge what overlaps. Retired decisions stay in the history and can be restored. If your context was compacted on the way, `compile()` shows the current step again. At the end it returns the whole account: what was dropped, grouped by why, what to check first, what was merged. Give the user all of it in their language; a count alone doesn't tell them why their decisions went.
+
+Leave older decisions that aren't in tables alone unless the user asks (`compile({ all: true })` or a recompile).
+
+## Not doing something
+
+"Not doing X" usually means not now, as things stand, but reads as a ban to whoever comes later. So:
+
+- **When recording**: unless the user rules it out for good, write it as not now (暂不…) with what would bring it back. If nobody would do X anyway, leave it out.
+- **When compiling**: each such sentence is marked `[not doing]` and needs a `NOT` line: `later` with what would bring it back, or `rule` with why later work must keep to it. Choose `later` unless something shows it's a standing rule.
+- **When reading**: brief marks the settled ones "not now, not a ban". If the user now asks for X, do it and update the decision; don't argue from the old one.
 
 ## Questions and replies
 

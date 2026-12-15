@@ -3,6 +3,22 @@ use super::{
     SchoolAuthError, SchoolAuthProfile, SchoolAuthService,
 };
 
+/// The OTP setup being typed, checked and without its spaces, to copy. It is
+/// the person's own entry, not a saved secret.
+pub fn otp_draft_text(draft: &str) -> Result<String, SchoolAuthError> {
+    let text = draft.trim().replace(' ', "");
+    if text.is_empty() {
+        return Err(SchoolAuthError::invalid(
+            "Set up school verification codes before copying.",
+        ));
+    }
+    if text.len() > 1_024 {
+        return Err(SchoolAuthError::invalid("OTP setup is too long."));
+    }
+    otp_config(&text)?;
+    Ok(text)
+}
+
 impl SchoolAuthService {
     pub(super) fn saved_otp(&self) -> Result<Option<(String, String)>, SchoolAuthError> {
         let saved = self
@@ -14,29 +30,17 @@ impl SchoolAuthService {
         Ok(saved)
     }
 
-    /// Explicit export only. Native shells write the result directly to the
-    /// clipboard instead of returning a saved secret to their WebView.
-    pub fn otp_setup_text(&self, draft: Option<&str>) -> Result<String, SchoolAuthError> {
-        let text = if let Some(value) = draft.filter(|value| !value.trim().is_empty()) {
-            value.trim().replace(' ', "")
-        } else {
-            self.saved_otp()?.map(|(_, otp)| otp).unwrap_or_default()
-        };
-        if text.is_empty() {
-            return Err(SchoolAuthError::invalid(
-                "Set up school verification codes before copying.",
-            ));
-        }
-        if text.len() > 1_024 {
-            return Err(SchoolAuthError::invalid("OTP setup is too long."));
-        }
-        otp_config(&text)?;
-        Ok(text)
+    /// The saved setup as it was entered, an enrollment's before Connect
+    /// too. Shells reach this and the exports below through `saved_secrets`,
+    /// behind the device check.
+    pub(crate) fn otp_setup_text(&self) -> Result<String, SchoolAuthError> {
+        let saved = self.saved_otp()?.map(|(_, otp)| otp).unwrap_or_default();
+        otp_draft_text(&saved)
     }
 
     /// Add an OTP to another authenticator only after the school accepted
     /// the full account. Enrollment-only seeds are kept for Connect, not export.
-    pub fn otp_setup_link(&self) -> Result<String, SchoolAuthError> {
+    pub(crate) fn otp_setup_link(&self) -> Result<String, SchoolAuthError> {
         if self.sign_out_pending(SchoolAuthProfile::Science) {
             return Err(SchoolAuthError::SignOutIncomplete(
                 "OTP export is unavailable while signing out.".into(),
@@ -54,7 +58,7 @@ impl SchoolAuthService {
     }
 
     /// `otp_setup_link` as an SVG QR code, for a phone to scan from the desktop.
-    pub fn otp_setup_qr(&self) -> Result<String, SchoolAuthError> {
+    pub(crate) fn otp_setup_qr(&self) -> Result<String, SchoolAuthError> {
         let code = qrcode::QrCode::new(self.otp_setup_link()?)
             .map_err(|_| SchoolAuthError::invalid("OTP setup is too long."))?;
         Ok(code
