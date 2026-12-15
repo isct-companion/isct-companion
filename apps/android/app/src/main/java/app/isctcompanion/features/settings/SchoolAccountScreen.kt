@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +48,7 @@ import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CredentialAvailability
 import app.isctcompanion.core.CredentialBackupState
 import app.isctcompanion.core.CredentialSummary
+import app.isctcompanion.core.SavedSecret
 import app.isctcompanion.core.SchoolAuthProfile
 import app.isctcompanion.core.SchoolConnectOutcome
 import app.isctcompanion.core.SignInPresentation
@@ -58,8 +60,12 @@ import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.design.NoticeFlow
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
+import app.isctcompanion.design.RevealButton
+import app.isctcompanion.design.SavedSecretAccess
+import app.isctcompanion.design.SecretCopyButton
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.rememberSavedSecret
 import app.isctcompanion.design.rememberSecretReveal
 import kotlinx.coroutines.launch
 import app.isctcompanion.core.connect
@@ -176,6 +182,10 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
     // Bumped when a Connect saved the entries, which clears the OTP and
     // Matrix sections' own state along with the fields.
     var entries by remember { mutableIntStateOf(0) }
+    val savedPassword = rememberSavedSecret(
+        if (profile == SchoolAuthProfile.SCIENCE) SavedSecret.SCIENCE_PASSWORD else SavedSecret.TOKYO_TECH_PASSWORD,
+    )
+    val savedMatrix = rememberSavedSecret(SavedSecret.MATRIX)
     val busy = saving || retrying || removing
     val saved = summary?.saved == true
     // Signed in, Connect only has something to do once an entry changed.
@@ -223,7 +233,11 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
             // Compose fields join system Autofill only when they say what they hold.
             modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
         )
-        Secret(password, { password = it }, if (saved) t("settings.main.passwordEnterOnlyToChange") else t("settings.main.password"), login = true)
+        LoginPassword(
+            password, { password = it },
+            if (saved) t("settings.main.passwordEnterOnlyToChange") else t("settings.main.password"),
+            savedPassword.takeIf { saved },
+        )
         Footer(t("settings.main.thePasswordIsEncryptedIn"))
         key(entries) {
             if (profile == SchoolAuthProfile.SCIENCE) {
@@ -240,7 +254,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                 ) { otpSecret = it }
             } else {
                 SectionLabel(t("settings.main.matrixCard"))
-                MatrixImportSection(summary?.hasMatrix == true) { matrix = it }
+                MatrixImportSection(savedMatrix.takeIf { summary?.hasMatrix == true }) { matrix = it }
             }
         }
         outcome?.let { ConnectOutcome(it, openPortal, openSchoolPage) }
@@ -365,27 +379,35 @@ private fun SchoolPageRecovery(presentation: SignInPresentation, openPortal: () 
     }
 }
 
+/** The login password. While a saved one exists, the empty field stands for
+ * it: the eye and the copy button then reach that one, and the first edit
+ * replaces it. */
 @Composable
-private fun Secret(
-    value: String,
-    onChange: (String) -> Unit,
-    label: String,
-    capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
-    login: Boolean = false,
-) {
-    // Only the login password is offered to password managers; the TOTP secret
-    // and matrix are pasted keys and stay out of Autofill.
+private fun LoginPassword(typed: String, onChange: (String) -> Unit, label: String, saved: SavedSecretAccess?) {
     val reveal = rememberSecretReveal()
+    val standing = saved?.takeIf { typed.isEmpty() }
+    val shown = standing?.value
     OutlinedTextField(
-        value, onChange, label = { Text(label) }, singleLine = true,
-        visualTransformation = reveal.transformation,
-        trailingIcon = { reveal.Toggle() },
+        shown ?: typed,
+        {
+            // Editing a password on screen keeps it there.
+            if (shown != null) reveal.shown = true
+            saved?.hide()
+            onChange(it)
+        },
+        label = { Text(label) }, singleLine = true,
+        visualTransformation = if (shown != null) VisualTransformation.None else reveal.transformation,
+        trailingIcon = {
+            if (standing == null) reveal.Toggle() else Row {
+                RevealButton(shown != null, enabled = !standing.busy, onClick = standing::toggle)
+                SecretCopyButton(standing.copied, enabled = !standing.busy, onClick = standing::copy)
+            }
+        },
         keyboardOptions = KeyboardOptions(
-            capitalization = capitalization, autoCorrectEnabled = false,
-            keyboardType = if (login) KeyboardType.Password else KeyboardType.Ascii,
+            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password,
         ),
-        modifier = Modifier.fillMaxWidth().then(
-            if (login) Modifier.semantics { contentType = ContentType.Password } else Modifier,
-        ),
+        // Only the login password is offered to password managers; the TOTP
+        // secret and the Matrix are pasted keys and stay out of Autofill.
+        modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
     )
 }

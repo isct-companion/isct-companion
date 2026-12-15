@@ -30,6 +30,9 @@ pub(crate) struct SignInText {
 
 pub(crate) struct NativeText {
     pub window: WindowText,
+    /// Why the system asks for the device's owner (owner_check.rs): on
+    /// macOS the end of its own sentence, on Windows the prompt's text.
+    pub verify_owner: &'static str,
     #[cfg(target_os = "macos")]
     pub sign_in: SignInText,
     #[cfg(target_os = "windows")]

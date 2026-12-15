@@ -156,7 +156,7 @@ struct OtpImportField: View {
                 Button(t("settings.credentialImport.change")) { changing = true }
             }
             if canShowCode {
-                SchoolOtpCodeButton()
+                SchoolOtpCodeRow()
             }
             // A QR on this screen cannot be scanned by this phone, so the
             // `otpauth://` link goes straight to the installed authenticator.
@@ -332,26 +332,29 @@ struct OtpImportField: View {
     private func addToAuthenticator() async {
         error = nil
         do {
-            let link = try await model.otpSetupLink()
+            let link = try await model.readSavedSecret(.otpLink)
             guard let url = URL(string: link) else { return }
             openURL(url) { accepted in
                 if !accepted { error = t("settings.credentialImport.noAuthenticatorAppOnThis") }
             }
+        } catch SdkError.Cancelled {
+            // The person closed the system's prompt.
         } catch {
             self.error = AppModel.describe(error)
         }
     }
 
-    /// Kept off Universal Clipboard and cleared after two minutes: the link
-    /// is the second factor itself.
+    /// The link is the second factor itself, so it is read and copied like a
+    /// password.
     private func copySetup() async {
         error = nil
         do {
-            let link = try await model.otpSetupLink()
-            copySensitiveOtp(link, expiresAt: Date().addingTimeInterval(120))
+            copySecret(try await model.readSavedSecret(.otpLink))
             copied = true
             try? await Task.sleep(for: .seconds(2))
             copied = false
+        } catch SdkError.Cancelled {
+            // The person closed the system's prompt.
         } catch {
             self.error = AppModel.describe(error)
         }
@@ -431,9 +434,11 @@ private struct QRScanner: UIViewControllerRepresentable {
 /// saving. Pasting all 70 letters (copied from the desktop app) fills the grid
 /// too.
 struct MatrixImportSection: View {
-    let saved: Bool
+    /// The saved card, when there is one.
+    let saved: SavedSecretAccess?
     @Binding var matrix: String
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @State private var cells = Array(repeating: "", count: 70)
     @State private var confidence: [MatrixConfidence?] = Array(repeating: nil, count: 70)
     @State private var editing = false
@@ -449,8 +454,18 @@ struct MatrixImportSection: View {
     var body: some View {
         Section {
             if !editing {
-                Text(saved ? t("settings.credentialImport.saved") : t("settings.studyProfile.notSet"))
-                    .foregroundStyle(saved ? Theme.ok : Theme.muted)
+                HStack(spacing: Theme.space6) {
+                    Text(saved != nil ? t("settings.credentialImport.saved") : t("settings.studyProfile.notSet"))
+                        .foregroundStyle(saved != nil ? Theme.ok : Theme.muted)
+                    if let saved {
+                        Spacer(minLength: 0)
+                        RevealButton(shown: saved.value != nil) {
+                            if saved.value == nil { saved.show(model) } else { saved.hide() }
+                        }
+                        SecretCopyButton(copied: saved.copied) { saved.copy(model) }
+                    }
+                }
+                .disabled(saved?.busy == true)
             }
             SourceTiles {
                 if model.canScanMatrix {
@@ -509,9 +524,9 @@ struct MatrixImportSection: View {
                     Text(t("settings.credentialImport.readingDone70", ["done": model.ocrProgress])).font(.footnote)
                 }
             }
-            if editing {
-                MatrixGrid(cells: $cells, confidence: $confidence)
-                legend
+            if editing || savedCells != nil {
+                MatrixGrid(cells: grid, confidence: $confidence)
+                if editing { legend }
             }
             if let note { Text(note).font(.footnote).foregroundStyle(Theme.muted) }
             if let error { Text(error).font(.footnote).foregroundStyle(Theme.danger) }
@@ -521,6 +536,24 @@ struct MatrixImportSection: View {
             Text(model.canScanMatrix
                 ? t("settings.credentialImport.layTheCardFlatAnd")
                 : t("settings.credentialImport.readingIsNotAvailableOn"))
+        }
+    }
+
+    /// The saved card's letters while they are shown.
+    private var savedCells: [String]? {
+        guard !editing, scenePhase == .active, let text = saved?.value else { return nil }
+        return text.filter { !$0.isWhitespace }.map(String.init)
+    }
+
+    /// The card being entered, or the saved one on show: its first changed
+    /// letter makes it a new card to save.
+    private var grid: Binding<[String]> {
+        Binding {
+            savedCells ?? cells
+        } set: { next in
+            cells = next
+            editing = true
+            saved?.hide()
         }
     }
 

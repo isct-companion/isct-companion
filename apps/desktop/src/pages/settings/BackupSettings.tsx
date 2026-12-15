@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { FileButton, UiButton, UiInput } from "../../components/ui";
+import { FileButton, PasswordInput, UiButton } from "../../components/ui";
+import {
+  SAVED_SECRET,
+  SecretCopyButton,
+  useSavedSecret,
+} from "../../components/saved-secret";
 import { t, type MessageKey } from "../../i18n";
 import type { Workspace } from "../../lib/model";
 import { errorText } from "../../lib/error-text";
@@ -306,6 +311,7 @@ function DriveCredentialSync({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const saved = useSavedSecret("backup-password");
   const length = Array.from(password).length;
   const matches = password === confirmPassword;
   const restoring = state === "locked";
@@ -328,6 +334,7 @@ function DriveCredentialSync({
   }, []);
 
   const reset = () => {
+    saved.hide();
     setCurrent("");
     setPassword("");
     setConfirmPassword("");
@@ -453,8 +460,7 @@ function DriveCredentialSync({
           {showFields && (
             <>
               {changing && (
-                <UiInput
-                  type="password"
+                <PasswordInput
                   value={current}
                   autoComplete="current-password"
                   placeholder={t("settings.backup.currentPassword")}
@@ -463,8 +469,7 @@ function DriveCredentialSync({
                   onChange={(event) => setCurrent(event.currentTarget.value)}
                 />
               )}
-              <UiInput
-                type="password"
+              <PasswordInput
                 value={password}
                 minLength={
                   restoring ? undefined : CREDENTIAL_PASSWORD_LENGTH.min
@@ -480,8 +485,7 @@ function DriveCredentialSync({
                 onChange={(event) => setPassword(event.currentTarget.value)}
               />
               {!restoring && (
-                <UiInput
-                  type="password"
+                <PasswordInput
                   value={confirmPassword}
                   minLength={CREDENTIAL_PASSWORD_LENGTH.min}
                   autoComplete="new-password"
@@ -553,6 +557,33 @@ function DriveCredentialSync({
           )}
         </form>
       </Row>
+      {!showFields && state === "on" && (
+        <Row
+          id="credential-sync-password"
+          group
+          title="settings.backup.encryptionPassword"
+        >
+          <PasswordInput
+            readOnly
+            value={saved.value ?? ""}
+            placeholder={SAVED_SECRET}
+            autoComplete="off"
+            aria-label={t("settings.backup.encryptionPassword")}
+            shown={saved.value !== null}
+            onShownChange={(shown) =>
+              shown ? void saved.show() : saved.hide()
+            }
+            revealing={saved.busy}
+            trailing={
+              <SecretCopyButton
+                copied={saved.copied}
+                disabled={saved.busy}
+                onCopy={() => void saved.copy()}
+              />
+            }
+          />
+        </Row>
+      )}
       {showFields && !restoring && confirmPassword && !matches && (
         <div className="alert" role="alert">
           {t("settings.backup.theTwoPasswordsDoNot")}

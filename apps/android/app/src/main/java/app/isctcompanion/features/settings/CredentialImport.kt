@@ -2,7 +2,7 @@ package app.isctcompanion.features.settings
 
 import app.isctcompanion.core.beginMatrixCamera
 import app.isctcompanion.core.canScanMatrix
-import app.isctcompanion.core.otpSetupLink
+import app.isctcompanion.core.readSavedSecret
 import app.isctcompanion.shared.StillCameraResult
 import app.isctcompanion.shared.rememberStillCamera
 import android.content.ActivityNotFoundException
@@ -74,7 +74,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,9 +84,16 @@ import app.isctcompanion.core.MatrixConfidence
 import app.isctcompanion.core.MatrixOrder
 import app.isctcompanion.core.OtpImportAccount
 import app.isctcompanion.core.OtpImportException
+import app.isctcompanion.core.SavedSecret
+import app.isctcompanion.core.SdkException
 import app.isctcompanion.core.importOtp
 import app.isctcompanion.core.parseMatrixText
+import app.isctcompanion.design.RevealButton
+import app.isctcompanion.design.SavedSecretAccess
+import app.isctcompanion.design.SecretCopyButton
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.copySecret
+import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.t
 import com.google.android.gms.common.moduleinstall.ModuleInstall
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
@@ -194,6 +200,11 @@ fun OtpImportField(
         changing = !fold
     }
 
+    // Closing the system's prompt is the person's own answer.
+    fun refused(failure: Throwable) {
+        if (failure !is SdkException.Cancelled) error = AppModel.describe(failure)
+    }
+
     // `pasted` text is a setup link or secret, not a QR code, so a payload
     // Core cannot read is worded for what the person gave.
     fun read(payload: String, pasted: Boolean = false, fold: Boolean = true) {
@@ -225,7 +236,7 @@ fun OtpImportField(
             Text(t(if (verifiedAccount) "settings.credentialImport.codesAreFilledInFor" else "otpEnrollment.savedOnDevice"), color = Theme.colors.ink, modifier = Modifier.weight(1f))
             TextButton(onClick = { changing = true }) { Text(t("settings.credentialImport.change")) }
         }
-        if (canShowCode) SchoolOtpCodeButton()
+        if (canShowCode) SchoolOtpCodeRow()
         // A QR on this screen cannot be scanned by this phone, so the
         // `otpauth://` link goes straight to the installed authenticator.
         if (verifiedAccount && canShowCode) {
@@ -233,7 +244,7 @@ fun OtpImportField(
                 SourceChip(t("settings.credentialImport.addToAuthenticator"), Icons.Rounded.Key) {
                     scope.launch {
                         error = null
-                        runCatching { model.otpSetupLink() }
+                        runCatching { model.readSavedSecret(SavedSecret.OTP_LINK) }
                             .onSuccess { link ->
                                 try {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
@@ -241,20 +252,19 @@ fun OtpImportField(
                                     error = t("settings.credentialImport.noAuthenticatorAppOnThis")
                                 }
                             }
-                            .onFailure { error = AppModel.describe(it) }
+                            .onFailure(::refused)
                     }
                 }
                 SourceChip(if (copied) t("settings.credentialImport.copied") else t("settings.credentialImport.copySetup"), Icons.Rounded.ContentCopy) {
                     scope.launch {
                         error = null
-                        runCatching { model.otpSetupLink() }
+                        runCatching { model.readSavedSecret(SavedSecret.OTP_LINK) }
                             .onSuccess { link ->
-                                copySensitiveOtp(context, t("settings.credentialImport.otpSetup"), link, 120_000)
-                                copied = true
+                                copied = copySecret(context, link)
                                 delay(2_000)
                                 copied = false
                             }
-                            .onFailure { error = AppModel.describe(it) }
+                            .onFailure(::refused)
                     }
                 }
             }
@@ -336,12 +346,14 @@ fun OtpImportField(
                 }
                 SourceHint(t("settings.credentialImport.exportFromGoogleAuthenticator"), OtpGuide.Google)
             } else {
+                val reveal = rememberSecretReveal()
                 OutlinedTextField(
                     setup, { onSetup(it); label = null; error = null }, singleLine = true,
                     label = { Text(t("settings.credentialImport.otpauthOrSecretKey")) },
                     // Masked like a password, but not typed as one: Autofill must not offer
                     // the school login here.
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = reveal.transformation,
+                    trailingIcon = { reveal.Toggle() },
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii,
                         imeAction = ImeAction.Done,
@@ -478,9 +490,10 @@ private suspend fun qrPayload(context: Context, uri: Uri): String? = suspendCanc
 
 /** The Matrix card: photograph it (or pick a photo), Core reads the 70 cells,
  * and the person checks the grid against the card before saving. Pasting all
- * 70 letters (copied from the desktop app) fills the grid too. */
+ * 70 letters (copied from the desktop app) fills the grid too. [saved] is the
+ * saved card, when there is one. */
 @Composable
-fun MatrixImportSection(saved: Boolean, onMatrix: (String) -> Unit) {
+fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
     val model = LocalModel.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -566,8 +579,23 @@ fun MatrixImportSection(saved: Boolean, onMatrix: (String) -> Unit) {
         }
     }
 
+    // The saved card's letters while they are shown.
+    val shown = saved?.value?.takeIf { !editing }
+    val shownCells = remember(shown) {
+        mutableStateListOf(*shown.orEmpty().filterNot { it.isWhitespace() }.map { it.toString() }.toTypedArray())
+    }
     if (!editing) {
-        Text(if (saved) t("settings.credentialImport.saved") else t("settings.studyProfile.notSet"), color = if (saved) Theme.colors.ok else Theme.colors.muted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (saved != null) t("settings.credentialImport.saved") else t("settings.studyProfile.notSet"),
+                color = if (saved != null) Theme.colors.ok else Theme.colors.muted,
+                modifier = Modifier.weight(1f),
+            )
+            if (saved != null) {
+                RevealButton(shown != null, enabled = !saved.busy, onClick = saved::toggle)
+                SecretCopyButton(saved.copied, enabled = !saved.busy, onClick = saved::copy)
+            }
+        }
     }
     ChipRow {
         if (canScan) {
@@ -617,8 +645,18 @@ fun MatrixImportSection(saved: Boolean, onMatrix: (String) -> Unit) {
         Text(t("settings.credentialImport.readingDone70", "done" to model.ocrProgress), style = MaterialTheme.typography.bodySmall)
         LinearProgressIndicator(progress = { model.ocrProgress / 70f }, modifier = Modifier.fillMaxWidth())
     }
+    if (editing || shownCells.size == 70) {
+        MatrixGrid(if (editing) cells else shownCells, confidence) {
+            // The first changed letter makes the card on show a new one to save.
+            if (!editing) {
+                shownCells.forEachIndexed { index, letter -> cells[index] = letter }
+                editing = true
+                saved?.hide()
+            }
+            publish()
+        }
+    }
     if (editing) {
-        MatrixGrid(cells, confidence) { publish() }
         Row(horizontalArrangement = Arrangement.spacedBy(Theme.space6)) {
             Swatch(Theme.colors.okSoft, t("settings.credentialImport.certain"))
             Swatch(Theme.colors.warnSoft, t("settings.credentialImport.check"))

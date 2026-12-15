@@ -70,6 +70,7 @@ pub mod reference_refresh;
 pub mod reset;
 pub mod runtime;
 pub mod runtime_tasks;
+pub mod saved_secrets;
 pub mod schedule;
 pub mod scheduler;
 pub mod school_auth;

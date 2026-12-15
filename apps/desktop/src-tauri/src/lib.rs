@@ -55,6 +55,11 @@ mod plugins;
 use app_ocr as matrix_ocr;
 mod core_ports;
 pub(crate) use app_core::school_auth;
+mod owner_check;
+#[cfg(target_os = "macos")]
+mod owner_check_macos;
+#[cfg(target_os = "windows")]
+mod owner_check_windows;
 mod school_browser_native;
 mod school_cookies;
 mod school_downloads;
@@ -63,6 +68,11 @@ mod school_web;
 mod school_webkit;
 #[cfg(windows)]
 mod school_webview2;
+mod secret_clipboard;
+#[cfg(target_os = "macos")]
+mod secret_clipboard_macos;
+#[cfg(target_os = "windows")]
+mod secret_clipboard_windows;
 mod secrets;
 mod system_events;
 #[cfg(target_os = "macos")]
@@ -327,6 +337,12 @@ pub fn run() {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             window_close::close_requested(window, api);
         }
+        if matches!(event, tauri::WindowEvent::Resized(_))
+            && window.label() == "main"
+            && window.is_minimized().unwrap_or(false)
+        {
+            commands::saved_secrets::hide(window.app_handle());
+        }
         // AppKit lays the title bar out again on these.
         #[cfg(target_os = "macos")]
         if matches!(
@@ -405,11 +421,11 @@ pub fn run() {
             commands::school_auth::connect_school,
             commands::school_auth::retry_school,
             commands::school_auth::delete_school_credentials,
-            commands::school_auth::copy_school_matrix,
-            commands::school_auth::copy_school_otp,
-            commands::school_auth::school_otp_qr,
             commands::school_auth::school_otp_code,
-            commands::school_auth::copy_school_otp_code,
+            commands::saved_secrets::read_saved_secret,
+            commands::saved_secrets::copy_saved_secret,
+            commands::saved_secrets::copy_shown_secret,
+            commands::saved_secrets::copy_otp_draft,
             commands::school_auth::import_school_otp,
             commands::school_auth::parse_school_matrix,
             commands::school_auth::school_session_snapshot,
@@ -483,6 +499,9 @@ pub fn run() {
                     .clone(),
                 std::sync::Arc::new(core_ports::DesktopEvents(app.handle().clone())),
             )));
+            core_ports::core(app.handle()).attach_owner_check(std::sync::Arc::new(
+                owner_check::DeviceOwner(app.handle().clone()),
+            ));
             #[cfg(not(feature = "demo"))]
             exam_share::open(app.handle(), vault);
             core_ports::core(app.handle()).attach_web_cookies(std::sync::Arc::new(

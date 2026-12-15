@@ -277,6 +277,11 @@ impl<A: DriveAuthorization> CredentialFiles for GoogleDrive<A> {
     }
 }
 
+/// The encryption password this device keeps, if it keeps one.
+pub(crate) fn saved_password(vault: &dyn SecretVault) -> Result<Option<String>, SecretError> {
+    vault.load(PASSWORD_ACCOUNT)
+}
+
 /// The credential backup of one device. Its password lives in the device
 /// vault and is saved only after the backup it opened or wrote succeeded, so
 /// a failed attempt never leaves the two disagreeing.
@@ -294,7 +299,7 @@ impl<'a, V: SecretVault, F: CredentialFiles> CredentialBackup<'a, V, F> {
     /// kept here counts only if it opens what the cloud holds now. Without a
     /// connection it is taken to be what it last was.
     pub async fn state(&self) -> Result<CredentialBackupState, CredentialBackupError> {
-        let password = self.vault.load(PASSWORD_ACCOUNT)?;
+        let password = saved_password(self.vault)?;
         let copy = match self.files.read(FILE_NAME).await {
             Err(_) if password.is_some() => return Ok(CredentialBackupState::On),
             copy => copy?,

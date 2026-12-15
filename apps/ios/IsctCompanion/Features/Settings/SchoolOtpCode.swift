@@ -1,23 +1,10 @@
 import IsctCore
 import SwiftUI
-import UniformTypeIdentifiers
 
-struct SchoolOtpCodeButton: View {
-    @State private var opened = false
-
-    var body: some View {
-        Button(t("settings.otp.showCode"), systemImage: "123.rectangle") { opened = true }
-            .sheet(isPresented: $opened) {
-                SchoolOtpCodeSheet()
-                    .presentationDetents([.medium])
-                    .presentationBackground(Theme.bg)
-            }
-    }
-}
-
-private struct SchoolOtpCodeSheet: View {
+/// The current code in the settings form, always in view: the digits and the
+/// button both copy it, and the ring counts down to the next one.
+struct SchoolOtpCodeRow: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var current: SchoolOtpCode?
     @State private var seconds = 0
@@ -25,51 +12,29 @@ private struct SchoolOtpCodeSheet: View {
     @State private var unavailable = false
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: Theme.space9) {
-                if scenePhase == .active, let current, seconds > 0 {
-                    HStack(spacing: Theme.space8) {
-                        // The code is the copy target too, as in an authenticator.
-                        Button { copy(current) } label: { OtpDigits(otp: current.otp) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(current.otp), \(t("settings.otp.copyCode"))")
-                        Spacer(minLength: 0)
+        Group {
+            if unavailable {
+                Text(t("settings.otp.codeUnavailable")).foregroundStyle(Theme.muted)
+            } else {
+                HStack(spacing: Theme.space6) {
+                    // Dots while a code loads and in the app switcher's picture.
+                    let visible = scenePhase == .active && seconds > 0 ? current : nil
+                    Button { if let visible { copy(visible) } } label: { OtpDigits(otp: visible?.otp ?? "······") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(visible.map { "\(t("settings.otp.currentCode")) \($0.otp), \(t("settings.otp.copyCode"))" } ?? t("common.loading"))
+                    if let visible {
                         OtpCountdown(
-                            expiresAt: Date(timeIntervalSince1970: TimeInterval(current.expiresAt)),
-                            period: TimeInterval(current.period),
+                            expiresAt: Date(timeIntervalSince1970: TimeInterval(visible.expiresAt)),
+                            period: TimeInterval(visible.period),
                             seconds: seconds)
                     }
-                    .padding(.horizontal, Theme.space9)
-                    .padding(.vertical, Theme.cardPadding)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusColumn, style: .continuous))
-                    Button {
-                        copy(current)
-                    } label: {
-                        Label(t(copied ? "settings.credentialImport.copied" : "settings.otp.copyCode"),
-                              systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(CapsuleButtonStyle())
-                } else if unavailable {
-                    Text(t("settings.otp.codeUnavailable"))
-                        .foregroundStyle(.secondary)
-                } else {
-                    ProgressView()
-                }
-            }
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(t("settings.otp.currentCode"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(t("common.done")) { dismiss() }
+                    Spacer(minLength: 0)
+                    SecretCopyButton(copied: copied) { if let visible { copy(visible) } }
+                        .disabled(visible == nil)
                 }
             }
         }
         .task(id: scenePhase) { await update() }
-        .appNoticeFlow()
     }
 
     private func update() async {
@@ -106,7 +71,7 @@ private struct SchoolOtpCodeSheet: View {
     private func copy(_ code: SchoolOtpCode) {
         let expiry = Date(timeIntervalSince1970: TimeInterval(code.expiresAt))
         guard expiry > .now else { return }
-        copySensitiveOtp(code.otp, expiresAt: expiry)
+        copySecret(code.otp, expiresAt: expiry)
         copied = true
     }
 }
@@ -114,8 +79,6 @@ private struct SchoolOtpCodeSheet: View {
 /// Grouped as authenticators show it: 123 456.
 private struct OtpDigits: View {
     let otp: String
-    /// Authenticator-sized digits that still follow Dynamic Type.
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 42
 
     var body: some View {
         let half = otp.index(otp.startIndex, offsetBy: otp.count / 2)
@@ -123,7 +86,7 @@ private struct OtpDigits: View {
             Text(otp[..<half])
             Text(otp[half...])
         }
-        .font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
+        .font(.system(.title2, design: .rounded, weight: .semibold).monospacedDigit())
         .foregroundStyle(Theme.ink)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
@@ -149,18 +112,12 @@ private struct OtpCountdown: View {
                     .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text("\(seconds)")
-                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(seconds <= 5 ? Theme.danger : Theme.muted)
             }
         }
-        .frame(width: 40, height: 40)
+        .frame(width: 28, height: 28)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(t("settings.otp.expiresIn", ["seconds": seconds]))
     }
-}
-
-func copySensitiveOtp(_ text: String, expiresAt: Date) {
-    UIPasteboard.general.setItems(
-        [[UTType.utf8PlainText.identifier: text]],
-        options: [.localOnly: true, .expirationDate: expiresAt])
 }

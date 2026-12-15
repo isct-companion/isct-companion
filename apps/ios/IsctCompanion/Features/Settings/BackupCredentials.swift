@@ -16,6 +16,8 @@ struct BackupCredentials: View {
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var busy = false
+    @State private var saved = SavedSecretAccess(.backupPassword)
+    @Environment(\.scenePhase) private var scenePhase
 
     private var restoring: Bool { state == .locked }
     private var changing: Bool { editing && state == .on }
@@ -37,13 +39,14 @@ struct BackupCredentials: View {
                 Text(hint).font(.subheadline).foregroundStyle(Theme.muted)
             }
             if showsFields {
-                if changing { SecureField(t("settings.backup.currentPassword"), text: $current) }
-                SecureField(
+                if changing { SecretField(t("settings.backup.currentPassword"), text: $current) }
+                SecretField(
                     t(restoring ? "settings.backup.encryptionPassword" : "settings.backup.newPassword"), text: $password)
                 if !restoring {
-                    SecureField(t("settings.backup.confirmPassword"), text: $confirmPassword)
+                    SecretField(t("settings.backup.confirmPassword"), text: $confirmPassword)
                 }
             }
+            if state == .on, !editing { savedPassword }
             if state != nil { actions }
         } header: {
             Text(t("settings.backup.loginCredentials"))
@@ -57,6 +60,7 @@ struct BackupCredentials: View {
             }
         }
         .disabled(busy)
+        .hidesSecrets(saved)
         .task { state = await model.backup.credentialBackupState() }
     }
 
@@ -68,6 +72,25 @@ struct BackupCredentials: View {
         case .on: return editing ? t("settings.backup.chooseANewPassword", range) : t("settings.extensions.on")
         case .off: return editing ? t("settings.backup.chooseAPassword", range) : t("settings.main.off")
         }
+    }
+
+    /// What another device asks for before it opens the copy.
+    private var savedPassword: some View {
+        HStack(spacing: Theme.space6) {
+            VStack(alignment: .leading, spacing: Theme.space1) {
+                Text(t("settings.backup.encryptionPassword"))
+                Text(scenePhase == .active ? saved.value ?? "••••••••" : "••••••••")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .privacySensitive()
+            }
+            Spacer(minLength: 0)
+            RevealButton(shown: saved.value != nil) {
+                if saved.value == nil { saved.show(model) } else { saved.hide() }
+            }
+            SecretCopyButton(copied: saved.copied) { saved.copy(model) }
+        }
+        .disabled(saved.busy)
     }
 
     private var actions: some View {
@@ -101,6 +124,7 @@ struct BackupCredentials: View {
     }
 
     private func reset() {
+        saved.hide()
         current = ""
         password = ""
         confirmPassword = ""

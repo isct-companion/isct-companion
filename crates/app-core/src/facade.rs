@@ -48,6 +48,8 @@ pub struct Core {
     #[cfg(not(feature = "demo"))]
     exam_share: crate::deadlines::ExamShareSlot,
     school_browser: Mutex<Option<Arc<SchoolBrowserEngine>>>,
+    /// The shell's device check in front of saved secrets.
+    pub(crate) owner_gate: crate::saved_secrets::OwnerGate,
     events: Option<Arc<CoreEvents>>,
     pub(crate) reset_lease: crate::reset::ResetLease,
     finder: crate::course_query::FinderCache,
@@ -395,6 +397,7 @@ impl Core {
             #[cfg(not(feature = "demo"))]
             exam_share,
             school_browser: Mutex::new(None),
+            owner_gate: Default::default(),
             store,
             auth,
             runtime,
@@ -839,6 +842,7 @@ impl Core {
         &self,
         profile: SchoolAuthProfile,
     ) -> Result<bool, CredentialMutationError> {
+        self.owner_gate.close();
         Ok(self.sessions.sign_out(profile).await?)
     }
 

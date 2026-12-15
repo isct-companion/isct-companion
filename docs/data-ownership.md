@@ -17,7 +17,8 @@ merge behavior are deliberately out of scope.
 | Appearance, locale, school content language, active view, download path and refresh preferences | Device                | Device settings                                                 | Local to one device                                             |
 | Import runs, refresh timestamps, logs and connection state                                      | Runtime               | SQLite runtime tables                                           | Local diagnostic/refresh state                                  |
 | School credentials and OTP material                                                             | Secret                | OS credential vault; optional AES-256-GCM cloud file            | Cloud sync is opt-in and never uploads plaintext                |
-| OAuth tokens and cloud credential-encryption password                                           | Secret                | OS credential vault                                             | Device-local; never exported or returned to the WebView         |
+| OAuth tokens                                                                                    | Secret                | OS credential vault                                             | Device-local; never exported or returned to the WebView         |
+| Cloud credential-encryption password                                                            | Secret                | OS credential vault                                             | Device-local; shown or copied only after the device check       |
 | School WebView cookies and restore location                                                     | Session/device        | WebView store / app data                                        | Session or explicit restore preference                          |
 | Latest copy of the user tables                                                                  | Local user            | `local/user-snapshot/workspace-latest.json`                     | Replaced by daily maintenance                                   |
 
@@ -110,7 +111,8 @@ The backend contract is the single source of policy values.
 Rust owns cloud authorization, provider requests, conflict detection, export
 and restore. The WebView can start an operation and display its result, but it
 cannot read tokens, workspace export bytes, school credentials or encryption
-keys.
+keys. The one exception is a secret the person asks to see in Settings: Core
+hands it over once the system confirmed the device's owner (`saved_secrets`).
 
 - `IsctCompanion.json` is the readable versioned workspace export in the
   provider's private app folder.
