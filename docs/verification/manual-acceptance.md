@@ -1466,11 +1466,12 @@ share an Apple Account with Handoff on.
      ask again, however recent the last prompt was.
 3. Within five minutes of passing the prompt, copy the hidden password:
    no prompt may show. Paste it once, open
-   Win+V on the PC, try to paste on the other Apple device, and paste
-   again after two minutes. Repeat with something else copied meanwhile.
+   Win+V on the PC, try to paste on the other Apple device, and, except
+   on Android, paste again after two minutes. Repeat with something else
+   copied meanwhile.
    - *Why:* The copy must stay out of the clipboard history and off the other
      device, and go after two minutes, without taking away what was copied
-     after it.
+     after it. Android empties the clipboard on its own schedule.
 4. Right after passing a prompt on the Mac and the PC, let the computer
    sleep for over five minutes, wake it and press the eye.
    - *Why:* One passed prompt counts for five minutes, sleep included; only a real
@@ -1489,7 +1490,7 @@ pastes.
 Nothing shows or copies without a prompt passed in the last five minutes;
 the passcode works in
 place of biometrics; a shown password hides with the app; a copied one
-pastes for two minutes on that device only.
+pastes on that device only, for two minutes except on Android.
 
 **Why this is manual**
 
@@ -6021,11 +6022,10 @@ failure path.
      nothing registered for the scheme.
 3. Tap 設定をコピー, paste into a notes field, then check the keyboard
    clipboard suggestion (Android) or another Apple device's Universal
-   Clipboard (iOS), and paste again after two minutes on both.
+   Clipboard (iOS), and on iOS paste again after two minutes.
    - *Why:* The button reads コピーしました for two seconds on both phones. The
-     copy is marked sensitive on Android and local-only on iOS, and both
-     clear it after two minutes (Android only if nothing else was copied
-     since); these are system clipboard behaviours.
+     copy is marked sensitive on Android, and local-only on iOS with an
+     expiry of two minutes; these are system clipboard behaviours.
 
 **Where to look**
 
@@ -6036,7 +6036,7 @@ The authenticator app, the error line under the buttons, and the pasted text.
 The authenticator adds a working Science Tokyo entry; without one, a red
 line says to copy instead. The copied link pastes once on the phone, is
 hidden from Android's clipboard preview, never reaches another Apple
-device, and is gone from both clipboards after two minutes. The
+device, and is gone from the iPhone's clipboard after two minutes. The
 warning about the old entry after a school reset shows under the
 buttons.
 

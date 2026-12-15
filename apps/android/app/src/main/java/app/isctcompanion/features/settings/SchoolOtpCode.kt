@@ -94,8 +94,7 @@ internal fun SchoolOtpCodeRow() {
     val visible = current?.takeIf { resumed && seconds > 0 }
     fun copy() {
         val code = visible ?: return
-        val remaining = code.remainingMillis()
-        if (remaining > 0) copied = copySecret(context, code.otp, remaining)
+        if (code.remainingMillis() > 0) copied = copySecret(context, code.otp)
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,

@@ -4,8 +4,6 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.os.PersistableBundle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -25,7 +23,6 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.SavedSecret
 import app.isctcompanion.core.SdkException
-import app.isctcompanion.core.copiedSecretSeconds
 import app.isctcompanion.core.readSavedSecret
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,22 +31,17 @@ import kotlinx.coroutines.launch
 
 internal const val HIDDEN_SECRET = "••••••••"
 
-/** Copies a secret: hidden in clipboard previews, and gone after
- * [lifetimeMs], by default the time Core gives a copied secret. Whatever the
- * person copies after it stays. */
-internal fun copySecret(context: Context, text: String, lifetimeMs: Long = copiedSecretSeconds().toLong() * 1000): Boolean {
+/** Copies a secret, hidden in clipboard previews. Taking it off again is left
+ * to Android, which empties the clipboard itself after a while: it has no
+ * expiry to set, and an app in the background cannot see whether the copy is
+ * still the one there. */
+internal fun copySecret(context: Context, text: String): Boolean {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
     val clip = ClipData.newPlainText(null, text)
     clip.description.extras = PersistableBundle().apply {
         putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
     }
     clipboard.setPrimaryClip(clip)
-    val copied = clipboard.primaryClipDescription?.timestamp
-    Handler(Looper.getMainLooper()).postDelayed({
-        if (copied != null && clipboard.primaryClipDescription?.timestamp == copied) {
-            clipboard.clearPrimaryClip()
-        }
-    }, lifetimeMs)
     return true
 }
 
