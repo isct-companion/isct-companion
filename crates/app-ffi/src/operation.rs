@@ -183,8 +183,8 @@ impl Operation {
             }
             tokio::select! {
                 biased;
-                result=rx.changed()=>{result.map_err(|_|SdkError::Internal{detail:"Operation owner stopped without a result".into()})?;}
-                _=self.detached.cancelled()=>return Err(SdkError::Cancelled),
+                result=rx.changed()=>{result.map_err(|_|SdkError::new(crate::types::ErrorCode::Internal, "Operation owner stopped without a result"))?;}
+                _=self.detached.cancelled()=>return Err(SdkError::new(crate::types::ErrorCode::Cancelled, "The operation was cancelled.")),
             }
         }
     }

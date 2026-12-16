@@ -1,4 +1,5 @@
-use crate::{coded, require_local_main, shell, CommandError};
+use crate::{failed, require_local_main, CommandError};
+use app_core::error_code::ErrorCode;
 
 struct LogSubscription {
     _stop: tokio_util::sync::DropGuard,
@@ -14,9 +15,9 @@ pub(crate) fn watch_application_logs(
     use tauri::Manager;
     require_local_main(&webview)?;
     let mut changes = log_changes();
-    let first = snapshot(None).map_err(coded)?;
+    let first = snapshot(None)?;
     let mut cursor = first.cursor;
-    updates.send(first).map_err(shell)?;
+    updates.send(first).map_err(failed(ErrorCode::Internal))?;
     let stop = tokio_util::sync::CancellationToken::new();
     let id = webview.resources_table().add(LogSubscription {
         _stop: stop.clone().drop_guard(),
@@ -67,7 +68,7 @@ fn application_logs_text(app: &tauri::AppHandle) -> Result<String, CommandError>
         app.package_info().version,
         device()
     );
-    app_core::diagnostics::export_text(&about).map_err(coded)
+    app_core::diagnostics::export_text(&about).map_err(CommandError::from)
 }
 
 /// Opens the feedback form for `topic` in the system browser, this build filled
@@ -87,10 +88,9 @@ pub(crate) fn open_feedback_form(
         &device(),
         &language,
     );
-    Ok(app
-        .opener()
+    app.opener()
         .open_url(url, None::<&str>)
-        .map_err(|_| "The feedback form could not be opened.".to_string())?)
+        .map_err(failed(ErrorCode::OpenFailed))
 }
 
 /// Opens one of the project's pages (Core's list) in the system browser.
@@ -102,10 +102,9 @@ pub(crate) fn open_project_link(
 ) -> Result<(), CommandError> {
     use tauri_plugin_opener::OpenerExt;
     require_local_main(&webview)?;
-    Ok(app
-        .opener()
+    app.opener()
         .open_url(link.url(), None::<&str>)
-        .map_err(|_| "The page could not be opened.".to_string())?)
+        .map_err(failed(ErrorCode::OpenFailed))
 }
 
 /// The system this build runs on, for the About page's technical details.
@@ -137,7 +136,7 @@ pub(crate) fn copy_application_logs(
     require_local_main(&webview)?;
     app.clipboard()
         .write_text(application_logs_text(&app)?)
-        .map_err(|_| "settings.diagnostics.copyLogsFailed".to_string())?;
+        .map_err(failed(ErrorCode::CopyFailed))?;
     Ok(true)
 }
 

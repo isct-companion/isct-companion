@@ -151,7 +151,7 @@ function ProfileEditor({
       setError("");
       setDirty(false);
     } catch (e) {
-      setError(errorText(e, { nativeMessage: false }) ?? String(e));
+      setError(errorText(e));
     } finally {
       setSaving(false);
     }
@@ -349,7 +349,7 @@ function ProfileEditor({
               setDraft(await validated());
               setRaw(null);
             } catch (e) {
-              setError(errorText(e, { nativeMessage: false }) ?? String(e));
+              setError(errorText(e));
             }
           }}
         >

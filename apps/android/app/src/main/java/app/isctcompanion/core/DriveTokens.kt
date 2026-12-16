@@ -43,18 +43,18 @@ class DriveTokens(private val context: Context) : NativeDriveTokens {
         var result: AuthorizationResult = try {
             client.authorize(request).await()
         } catch (error: Exception) {
-            throw SdkException.Network("Google authorization failed: ${error.message}")
+            throw sdkFailure(ErrorCode.NETWORK, "Google authorization failed: ${error.message}")
         }
         if (result.hasResolution()) {
-            if (!interactive) throw SdkException.Authentication("Google Drive needs you to sign in again.")
+            if (!interactive) throw sdkFailure(ErrorCode.DRIVE_SIGN_IN_REQUIRED, "Google Drive needs you to sign in again.")
             val pending = result.pendingIntent
-                ?: throw SdkException.Authentication("Google sign-in is unavailable.")
+                ?: throw sdkFailure(ErrorCode.DRIVE_SIGN_IN_REQUIRED, "Google sign-in is unavailable.")
             val data = withContext(Dispatchers.Main) {
-                val launcher = consent ?: throw SdkException.Unavailable("No screen can show Google sign-in.")
+                val launcher = consent ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "No screen can show Google sign-in.")
                 val waiting = CompletableDeferred<Intent?>().also { answer = it }
                 launcher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
                 waiting.await()
-            } ?: throw SdkException.Cancelled()
+            } ?: throw sdkFailure(ErrorCode.CANCELLED, "The person closed the Google sign-in.")
             result = try {
                 client.getAuthorizationResultFromIntent(data)
             } catch (error: ApiException) {
@@ -62,7 +62,7 @@ class DriveTokens(private val context: Context) : NativeDriveTokens {
             }
         }
         return result.accessToken?.also { lastToken = it }
-            ?: throw SdkException.Authentication("Google returned no Drive authorization.")
+            ?: throw sdkFailure(ErrorCode.DRIVE_SIGN_IN_REQUIRED, "Google returned no Drive authorization.")
     }
 
     /** What Google's answer means. A closed prompt is a cancel, not a
@@ -74,12 +74,13 @@ class DriveTokens(private val context: Context) : NativeDriveTokens {
         val unregistered = error.statusCode == CommonStatusCodes.DEVELOPER_ERROR ||
             "UNREGISTERED_ON_API_CONSOLE" in error.message.orEmpty()
         return when {
-            error.statusCode == CommonStatusCodes.CANCELED -> SdkException.Cancelled()
-            unregistered -> SdkException.Unavailable(
+            error.statusCode == CommonStatusCodes.CANCELED -> sdkFailure(ErrorCode.CANCELLED, "The person closed the Google sign-in.")
+            unregistered -> sdkFailure(
+                ErrorCode.UNAVAILABLE,
                 "Google does not recognise this build. Register package ${context.packageName} with " +
                     "signing certificate SHA-1 ${signingSha1()} on the app's Android OAuth client.",
             )
-            else -> SdkException.Authentication("Google sign-in failed (${error.statusCode}).")
+            else -> sdkFailure(ErrorCode.DRIVE_SIGN_IN_REQUIRED, "Google sign-in failed (${error.statusCode}).")
         }
     }
 

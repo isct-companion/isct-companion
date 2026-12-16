@@ -8,6 +8,7 @@ import type { Localized } from "../lib/model";
 import { Channel, Resource, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
+  CoreFailure,
   FinderPage,
   SchoolPageAvailability,
   SyncHint,
@@ -205,12 +206,13 @@ export type NativeCapabilitySnapshot = {
 export type AgentConnection =
   | { state: "off" }
   | { state: "listening"; url: string; token: string }
-  | { state: "failed"; error: string };
+  | { state: "failed"; failure: CoreFailure };
 
 export interface AppUpdateStatus {
   phase: "idle" | "current" | "available" | "downloading" | "ready" | "error";
   version?: string | null;
-  message?: string | null;
+  /** Why `phase` is `error`. */
+  failure?: CoreFailure | null;
   releaseUrl: string;
   signedUpdates: boolean;
   progress?: { downloaded: number; total?: number | null } | null;
@@ -224,7 +226,7 @@ export interface AppUpdateStatus {
 export type AppLastInstall =
   | { outcome: "installed"; version: string }
   | { outcome: "incomplete"; version: string }
-  | { outcome: "failed"; version: string; message: string };
+  | { outcome: "failed"; version: string };
 export type ApplicationLog = {
   id: number;
   at: string;

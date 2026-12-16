@@ -31,7 +31,7 @@ extension AppModel {
     }
 
     /// A saved secret in plain text, once the phone confirmed its owner
-    /// (`OwnerCheck`); throws `SdkError.Cancelled` when the prompt was closed.
+    /// (`OwnerCheck`); throws `.cancelled` when the prompt was closed.
     func readSavedSecret(_ secret: SavedSecret) async throws -> String {
         guard let session, case let .text(value) = try await session.readSavedSecret(secret: secret).value() else {
             throw CancellationError()
@@ -41,7 +41,7 @@ extension AppModel {
 
     /// Starts a live Matrix scan; its ten-second budget starts now.
     func beginMatrixCamera() throws -> MatrixCameraSession {
-        guard let session else { throw SdkError.Closed }
+        guard let session else { throw SdkError.closed }
         return try session.beginMatrixCamera()
     }
 

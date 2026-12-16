@@ -12,6 +12,9 @@ pub enum DataError {
     Compatibility(String),
     #[error("{0}")]
     Storage(String),
+    /// The study stages a person entered do not fit together.
+    #[error(transparent)]
+    StudyProfile(#[from] crate::study_profile::StudyProfileError),
     /// The data folder could not be taken or its stores read.
     #[error(transparent)]
     Open(#[from] super::StoreOpenError),

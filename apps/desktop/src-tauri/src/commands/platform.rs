@@ -1,7 +1,7 @@
 use crate::matrix_ocr;
 use crate::require_local_main;
-use crate::shell;
-use crate::{coded, CommandError};
+use crate::{failed, CommandError};
+use app_core::error_code::ErrorCode;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 
@@ -28,21 +28,19 @@ pub(crate) async fn recognize_matrix_image(
     let driver = scan.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Tauri's JSON transport carries base64; OCR owns the size limit.
-        matrix_ocr::check_base64_image_len(image.len()).map_err(shell)?;
+        matrix_ocr::check_base64_image_len(image.len()).map_err(failed(ErrorCode::InvalidInput))?;
         let image = STANDARD
             .decode(image)
-            .map_err(|_| "Invalid image encoding".to_string())?;
-        let scan = driver
-            .scan_photo(&image, |completed, total| {
-                on_progress
-                    .send(matrix_ocr::OcrProgress { completed, total })
-                    .is_ok()
-            })
-            .map_err(coded)?;
+            .map_err(failed(ErrorCode::InvalidInput))?;
+        let scan = driver.scan_photo(&image, |completed, total| {
+            on_progress
+                .send(matrix_ocr::OcrProgress { completed, total })
+                .is_ok()
+        })?;
         Ok(scan.cells)
     })
     .await
-    .map_err(|e| format!("Matrix recognition task failed: {e}"))?
+    .map_err(CommandError::join)?
 }
 
 #[tauri::command]
@@ -69,8 +67,7 @@ pub(crate) async fn check_app_update(
     crate::require_local_main(&webview)?;
     Ok(crate::core_ports::runtime(&app)
         .run(crate::desktop_updates::check(app.clone()))
-        .await
-        .map_err(coded)??)
+        .await??)
 }
 #[tauri::command]
 pub(crate) fn set_app_update_aside(
@@ -90,8 +87,7 @@ pub(crate) async fn download_app_update(
     crate::require_local_main(&webview)?;
     Ok(crate::core_ports::runtime(&app)
         .run(crate::desktop_updates::download(app.clone(), version))
-        .await
-        .map_err(coded)??)
+        .await??)
 }
 #[tauri::command]
 pub(crate) fn app_update_state(

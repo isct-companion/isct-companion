@@ -33,7 +33,6 @@ export type VpnStatus = {
   publishers?: string[];
   publishersDefault?: boolean;
   error?: string | null;
-  detail?: string | null;
 };
 /** Sign-in stages in order; "joining" is skipped when already on ScienceTokyo. */
 export const CAMPUS_WIFI_STEPS = [

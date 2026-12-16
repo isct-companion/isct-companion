@@ -78,7 +78,7 @@ export function createBridgeCommands(invoke: InvokeNative) {
     try {
       return (await invoke(command, payload)) as T;
     } catch (error) {
-      throw nativeError(error, `${command} failed`);
+      throw nativeError(error);
     }
   };
   const result = async <T>(

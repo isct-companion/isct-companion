@@ -89,13 +89,7 @@ impl DesktopRuntime {
             notifications: Some(Arc::new(
                 crate::commands::notifications::DesktopNotifications(app.clone()),
             )),
-            cloud: match crate::cloud_sync::services(app) {
-                Ok(services) => Some(services),
-                Err(error) => {
-                    log::error!("[cloud] automatic sync is unavailable: {error}");
-                    None
-                }
-            },
+            cloud: Some(crate::cloud_sync::services(app)),
         });
         // The MCP listener exists only while Allow local agents is on; Core
         // starts, stops and retries it.

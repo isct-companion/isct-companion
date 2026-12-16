@@ -71,7 +71,7 @@ impl Session {
     pub async fn reset(&self, request: ResetRequest) -> Result<ResetSummary, SdkError> {
         let inner = self.inner.clone();
         if inner.tasks.is_closed() {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         let scope = ResetScope::from(request);
         inner
@@ -98,7 +98,7 @@ impl Session {
     pub async fn reset_preview(&self, request: ResetRequest) -> Result<ResetSummary, SdkError> {
         let inner = self.inner.clone();
         if inner.tasks.is_closed() {
-            return Err(SdkError::Closed);
+            return Err(SdkError::closed());
         }
         let scope = ResetScope::from(request);
         inner

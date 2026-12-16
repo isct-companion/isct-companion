@@ -1,6 +1,7 @@
 //! Desktop download, signature verification and installation of releases selected by Core.
-use crate::core_ports;
+use crate::{core_ports, failed, CommandError};
 use app_core::app_updates::{AppUpdate, InstallPhase, InstallRecord, LastInstall};
+use app_core::error_code::{CoreFailure, ErrorCode};
 use serde::Serialize;
 use std::sync::Mutex;
 #[cfg(not(feature = "demo"))]
@@ -29,12 +30,12 @@ struct UpdateSource {
 }
 #[cfg(not(feature = "demo"))]
 impl UpdateSource {
-    fn current(app: &AppHandle) -> Result<Self, String> {
+    fn current(app: &AppHandle) -> Result<Self, CommandError> {
         Ok(match fixture_origin(app)? {
             Some(url) => Self {
                 manifest: url
                     .join("latest.json")
-                    .map_err(|e| e.to_string())?
+                    .map_err(failed(ErrorCode::UpdateFailed))?
                     .to_string(),
                 fixture_origin: Some(url),
             },
@@ -57,7 +58,7 @@ impl UpdateSource {
 /// Manual native verification uses signed fixtures on loopback. This override
 /// is absent from release builds; the signature check is shared.
 #[cfg(not(feature = "demo"))]
-fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, String> {
+fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, CommandError> {
     #[cfg(debug_assertions)]
     if let Some(origin) = _app
         .config()
@@ -67,7 +68,7 @@ fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, String> {
         .and_then(|config| config.get("origin"))
         .and_then(serde_json::Value::as_str)
     {
-        let url = reqwest::Url::parse(origin).map_err(|e| e.to_string())?;
+        let url = reqwest::Url::parse(origin).map_err(failed(ErrorCode::UpdateFailed))?;
         if url.scheme() != "http"
             || url.host_str() != Some("127.0.0.1")
             || url.port().is_none()
@@ -77,7 +78,9 @@ fn fixture_origin(_app: &AppHandle) -> Result<Option<reqwest::Url>, String> {
             || !url.username().is_empty()
             || url.password().is_some()
         {
-            return Err("The updater fixture must use a loopback HTTP origin.".into());
+            return Err(refused(
+                "the updater fixture must use a loopback HTTP origin",
+            ));
         }
         return Ok(Some(url));
     }
@@ -90,8 +93,8 @@ pub(crate) fn start(app: &AppHandle, core: &app_core::Core) {
         Ok(source) if source.fixture_origin.is_some() => {
             core.use_app_update_fixture(source.manifest);
         }
-        Ok(_) => {}
-        Err(error) => log::error!("[updater] {error}"),
+        // A bad fixture origin is already in the log.
+        Ok(_) | Err(_) => {}
     }
     core.start_app_updates(app.package_info().version.to_string());
 }
@@ -118,7 +121,8 @@ fn public_key(app: &AppHandle) -> Option<String> {
 pub(crate) struct UpdateStatus {
     phase: &'static str,
     version: Option<String>,
-    message: Option<String>,
+    /// Why `phase` is `error`.
+    failure: Option<CoreFailure>,
     release_url: &'static str,
     signed_updates: bool,
     progress: Option<DownloadProgress>,
@@ -141,7 +145,7 @@ impl Default for UpdateStatus {
         Self {
             phase: "idle",
             version: None,
-            message: None,
+            failure: None,
             release_url: RELEASES,
             signed_updates: false,
             progress: None,
@@ -163,7 +167,7 @@ pub(crate) struct DesktopUpdates {
     #[cfg(not(feature = "demo"))]
     download: tokio::sync::Mutex<()>,
 }
-pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, String> {
+pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, CommandError> {
     app.state::<DesktopUpdates>()
         .state
         .lock()
@@ -172,16 +176,21 @@ pub(crate) fn snapshot(app: &AppHandle) -> Result<UpdateStatus, String> {
             status.signed_updates = public_key(app).is_some();
             status
         })
-        .map_err(|_| "Update state is unavailable.".into())
+        .map_err(failed(ErrorCode::Internal))
 }
 impl UpdateStatus {
-    fn set_phase(&mut self, phase: &'static str, version: Option<String>, message: Option<String>) {
+    fn set_phase(
+        &mut self,
+        phase: &'static str,
+        version: Option<String>,
+        failure: Option<CoreFailure>,
+    ) {
         self.phase = phase;
         if self.version != version {
             self.notes = Vec::new();
         }
         self.version = version;
-        self.message = message;
+        self.failure = failure;
         self.progress = None;
         if phase == "error" {
             self.prompt = false;
@@ -190,12 +199,12 @@ impl UpdateStatus {
 }
 
 /// Publish the completed transition in the same order as the native state changes.
-fn change(app: &AppHandle, apply: impl FnOnce(&mut UpdateStatus) -> bool) -> Result<bool, String> {
+fn change(
+    app: &AppHandle,
+    apply: impl FnOnce(&mut UpdateStatus) -> bool,
+) -> Result<bool, CommandError> {
     let updates = app.state::<DesktopUpdates>();
-    let mut state = updates
-        .state
-        .lock()
-        .map_err(|_| "Update state is unavailable.")?;
+    let mut state = updates.state.lock().map_err(failed(ErrorCode::Internal))?;
     if !apply(&mut state.status) {
         return Ok(false);
     }
@@ -210,8 +219,23 @@ fn publish(app: &AppHandle, status: &UpdateStatus) {
     }
 }
 
+fn refused(why: &str) -> CommandError {
+    CommandError::new(ErrorCode::UpdateFailed, why)
+}
+
+/// The updater's own failure: out of reach, or an update it refused.
 #[cfg(not(feature = "demo"))]
-async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u8>, String> {
+fn updater(error: tauri_plugin_updater::Error) -> CommandError {
+    use tauri_plugin_updater::Error;
+    let code = match &error {
+        Error::Reqwest(_) | Error::Network(_) => ErrorCode::Network,
+        _ => ErrorCode::UpdateFailed,
+    };
+    CommandError::new(code, error)
+}
+
+#[cfg(not(feature = "demo"))]
+async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u8>, CommandError> {
     update.timeout = None;
     let mut downloaded = 0;
     let mut told: Option<Instant> = None;
@@ -232,7 +256,7 @@ async fn download_verified(app: &AppHandle, update: &mut Update) -> Result<Vec<u
             || {},
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(updater)
 }
 
 pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
@@ -246,19 +270,19 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
             status.notes = release.notes.clone();
         } else {
             // A failed check the person started keeps the reason `check` gave.
-            let (phase, message) = if update.check_failed {
-                ("error", status.message.clone())
+            let (phase, failure) = if update.check_failed {
+                ("error", status.failure.clone())
             } else if update.up_to_date {
                 ("current", None)
             } else {
                 ("idle", None)
             };
-            status.set_phase(phase, None, message);
+            status.set_phase(phase, None, failure);
         }
         status.prompt = update.prompt;
         true
     });
-    if changed != Ok(true) {
+    if !matches!(changed, Ok(true)) {
         return;
     }
     #[cfg(not(feature = "demo"))]
@@ -274,30 +298,28 @@ pub(crate) fn found(app: &AppHandle, update: AppUpdate) {
     {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = download(app, release.version).await {
-                log::error!("[updater] automatic download failed: {error}");
-            }
+            // A failure is logged and shown by the status.
+            let _ = download(app, release.version).await;
         });
     }
 }
 
 /// The person closed the prompt without choosing.
-pub(crate) fn set_aside(app: &AppHandle, version: String) -> Result<(), String> {
-    core_ports::core(app)
-        .set_app_update_aside(version)
-        .map_err(|error| error.to_string())?;
+pub(crate) fn set_aside(app: &AppHandle, version: String) -> Result<(), CommandError> {
+    core_ports::core(app).set_app_update_aside(version)?;
     // Core's event does not reach a download in progress or waiting to install.
     change(app, |status| std::mem::take(&mut status.prompt))?;
     Ok(())
 }
 
-pub(crate) async fn check(app: AppHandle) -> Result<(), String> {
+pub(crate) async fn check(app: AppHandle) -> Result<(), CommandError> {
     if let Err(error) = core_ports::core(&app).check_app_update().await {
+        let failure = CoreFailure::report(&error);
         change(&app, |status| {
             if matches!(status.phase, "downloading" | "ready") {
                 return false;
             }
-            status.set_phase("error", None, Some(error.to_string()));
+            status.set_phase("error", None, Some(failure));
             true
         })?;
     }
@@ -305,14 +327,14 @@ pub(crate) async fn check(app: AppHandle) -> Result<(), String> {
 }
 
 #[cfg(feature = "demo")]
-pub(crate) async fn download(_app: AppHandle, _version: String) -> Result<bool, String> {
+pub(crate) async fn download(_app: AppHandle, _version: String) -> Result<bool, CommandError> {
     Ok(false)
 }
 
 /// Fetches the signed manifest for `version`, the release Core found, and
 /// downloads and verifies its bundle, ready to install on exit.
 #[cfg(not(feature = "demo"))]
-pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, String> {
+pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, CommandError> {
     let updates = app.state::<DesktopUpdates>();
     let claim = updates.download.try_lock();
     let current = snapshot(&app)?;
@@ -324,15 +346,16 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, St
     };
     let result = async {
         let source = UpdateSource::current(&app)?;
-        let public_key = public_key(&app).ok_or("This build installs no signed updates.")?;
+        let public_key =
+            public_key(&app).ok_or_else(|| refused("this build installs no signed updates"))?;
         let mut update = app
             .updater_builder()
             .pubkey(public_key)
             .endpoints(vec![source
                 .manifest
                 .parse()
-                .map_err(|_| "Invalid update endpoint.")?])
-            .map_err(|e| e.to_string())?
+                .map_err(failed(ErrorCode::UpdateFailed))?])
+            .map_err(updater)?
             .timeout(Duration::from_secs(30))
             .configure_client(|client| {
                 client
@@ -340,16 +363,16 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, St
                     .read_timeout(DOWNLOAD_STALL)
             })
             .build()
-            .map_err(|e| e.to_string())?
+            .map_err(updater)?
             .check()
             .await
-            .map_err(|e| e.to_string())?
-            .ok_or("The signed update manifest is not available.")?;
+            .map_err(updater)?
+            .ok_or_else(|| refused("the signed manifest offers no update"))?;
         if update.version != version.trim_start_matches('v') {
-            return Err("The signed manifest is for a different version.".into());
+            return Err(refused("the signed manifest is for a different version"));
         }
         if !source.approves(&update.download_url) {
-            return Err("The update download source is not approved.".into());
+            return Err(refused("the update download source is not approved"));
         }
         change(&app, |status| {
             status.set_phase("downloading", Some(version.clone()), None);
@@ -359,7 +382,7 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, St
         updates
             .state
             .lock()
-            .map_err(|_| "Update state is unavailable.")?
+            .map_err(failed(ErrorCode::Internal))?
             .pending = Some((update, bytes));
         change(&app, |status| {
             status.set_phase("ready", Some(version.clone()), None);
@@ -371,7 +394,7 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, St
         Ok(status) => Ok(status),
         Err(error) => {
             change(&app, |status| {
-                status.set_phase("error", Some(version), Some(error.clone()));
+                status.set_phase("error", Some(version), Some(error.failure().clone()));
                 true
             })?;
             Err(error)
@@ -379,16 +402,13 @@ pub(crate) async fn download(app: AppHandle, version: String) -> Result<bool, St
     }
 }
 
-pub(crate) fn request_install(app: &AppHandle, version: Option<&str>) -> Result<(), String> {
+pub(crate) fn request_install(app: &AppHandle, version: Option<&str>) -> Result<(), CommandError> {
     let updates = app.state::<DesktopUpdates>();
-    let mut state = updates
-        .state
-        .lock()
-        .map_err(|_| "Update state is unavailable.")?;
+    let mut state = updates.state.lock().map_err(failed(ErrorCode::Internal))?;
     if state.pending.is_none()
         || version.is_some_and(|version| state.status.version.as_deref() != Some(version))
     {
-        return Err("No verified update is ready.".into());
+        return Err(refused("no verified update is ready"));
     }
     state.install_requested = true;
     drop(state);
@@ -412,27 +432,21 @@ pub(crate) fn install_on_exit(app: &AppHandle) {
         }
     });
     if let Some((update, bytes)) = pending {
-        record_install(app, InstallPhase::Installing, &update.version, None);
+        record_install(app, InstallPhase::Installing, &update.version);
         match update.install(bytes) {
-            Ok(()) => record_install(app, InstallPhase::Installed, &update.version, None),
+            Ok(()) => record_install(app, InstallPhase::Installed, &update.version),
             Err(error) => {
-                record_install(
-                    app,
-                    InstallPhase::Error,
-                    &update.version,
-                    Some(error.to_string()),
-                );
+                record_install(app, InstallPhase::Error, &update.version);
                 log::error!("[updater] installation failed: {error}");
             }
         }
     }
 }
 
-fn record_install(app: &AppHandle, phase: InstallPhase, version: &str, message: Option<String>) {
+fn record_install(app: &AppHandle, phase: InstallPhase, version: &str) {
     let record = InstallRecord {
         phase,
         version: version.into(),
-        message,
         at: app_core::clock::now().to_rfc3339(),
     };
     let written = app

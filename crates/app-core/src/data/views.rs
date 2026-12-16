@@ -717,7 +717,7 @@ impl DataStore {
                             "message": state.message,
                             "failures": state.failures,
                             "nextEligible": time(state.next_eligible),
-                            "lastError": state.last_error,
+                            "lastError": state.last_error.as_ref().map(ToString::to_string),
                             "source": crate::reference_refresh::source_of(state),
                         }),
                     )

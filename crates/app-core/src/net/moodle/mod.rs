@@ -39,6 +39,7 @@ pub(crate) use submission::LmsSubmissions;
 
 use crate::{
     net::{Body, Host, Limits, NetError, NetRequest, Response},
+    read_failure::ReadFailure,
     school_auth::{MoodleToken, SchoolAuthProfile, SchoolAuthService},
     school_session::{Attempt, CredentialSignal, OpError},
     sync_state::Dataset,
@@ -189,24 +190,22 @@ impl KeyError {
         }
     }
 
-    /// The short code for `sync_runs.error_kind` and outcome messages.
-    pub(crate) fn kind(&self) -> String {
+    /// The kind kept for `sync_runs.error_kind`.
+    pub(crate) fn kind(&self) -> ReadFailure {
         match &self.error {
-            MoodleError::Net(error) => error.kind(),
-            MoodleError::SignInRequired => "sign-in".into(),
-            MoodleError::InvalidSesskey => "sesskey".into(),
-            MoodleError::InvalidToken => "token".into(),
-            MoodleError::ServiceUnavailable(_) => "unavailable".into(),
-            MoodleError::Api(code) => {
-                let code: String = code
-                    .chars()
+            MoodleError::Net(error) => error.into(),
+            MoodleError::SignInRequired => ReadFailure::SignIn,
+            MoodleError::InvalidSesskey => ReadFailure::Sesskey,
+            MoodleError::InvalidToken => ReadFailure::Token,
+            MoodleError::ServiceUnavailable(_) => ReadFailure::Unavailable,
+            MoodleError::Api(code) => ReadFailure::Moodle(
+                code.chars()
                     .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
                     .take(40)
-                    .collect();
-                format!("moodle-{code}")
-            }
-            MoodleError::Malformed(_) => "parse".into(),
-            MoodleError::Partial => "partial".into(),
+                    .collect(),
+            ),
+            MoodleError::Malformed(_) => ReadFailure::Parse,
+            MoodleError::Partial => ReadFailure::Partial,
         }
     }
 }

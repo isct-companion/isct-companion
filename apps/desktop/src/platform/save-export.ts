@@ -18,7 +18,7 @@ export async function saveExportFile(
   } catch (error) {
     notify(
       t("settings.main.exportFailedReason", {
-        reason: errorText(error) ?? t("common.unknownError"),
+        reason: errorText(error),
       }),
     );
   }

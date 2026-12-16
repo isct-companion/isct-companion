@@ -12,13 +12,13 @@ final class BrowserAuthentication: NSObject, NativeWebAuthSession,
 
     func authenticate(url: String, callbackScheme: String) async throws -> String {
         guard let start = URL(string: url) else {
-            throw SdkError.InvalidInput(detail: "Sign-in address is invalid.")
+            throw SdkError(.invalidInput, "Sign-in address is invalid.")
         }
         return try await present(start, scheme: callbackScheme)
     }
 
     @MainActor private func present(_ url: URL, scheme: String) async throws -> String {
-        guard session == nil else { throw SdkError.Busy(detail: "A browser session is open.") }
+        guard session == nil else { throw SdkError(.busy, "A browser session is open.") }
         return try await withCheckedThrowingContinuation { continuation in
             generation += 1
             let generation = self.generation
@@ -30,16 +30,16 @@ final class BrowserAuthentication: NSObject, NativeWebAuthSession,
                     if let callback {
                         self.finish(.success(callback.absoluteString))
                     } else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
-                        self.finish(.failure(SdkError.Cancelled))
+                        self.finish(.failure(SdkError(.cancelled, "The person closed the sign-in.")))
                     } else {
-                        self.finish(.failure(SdkError.Callback(detail: "Browser authentication failed.")))
+                        self.finish(.failure(SdkError(.callback, "Browser authentication failed.")))
                     }
                 }
             }
             session.presentationContextProvider = self
             self.session = session
             if !session.start() {
-                finish(.failure(SdkError.Unavailable(detail: "Browser authentication could not start.")))
+                finish(.failure(SdkError(.unavailable, "Browser authentication could not start.")))
             }
         }
     }
@@ -47,7 +47,7 @@ final class BrowserAuthentication: NSObject, NativeWebAuthSession,
     func cancel() async {
         await MainActor.run {
             let running = session
-            finish(.failure(SdkError.Cancelled))
+            finish(.failure(SdkError(.cancelled, "The person closed the sign-in.")))
             running?.cancel()
         }
     }

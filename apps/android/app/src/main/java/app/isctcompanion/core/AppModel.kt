@@ -593,7 +593,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         (answer(WorkspaceQuery.LectureList(term, Format.timestamp(screenNow())), "lectureList/$term") as? WorkspaceQueryResult.LectureList)?.v1
 
     suspend fun examShare(action: ExamAction): ExamAnswer {
-        val session = session ?: throw SdkException.Closed()
+        val session = session ?: throw sessionClosed()
         val answer = try {
             (session.examShare(action).value() as OperationResult.ExamShare).answer
         } finally {
@@ -612,10 +612,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     /** A quarter as an iCalendar file, written by Core as the desktop's export. */
     suspend fun quarterIcs(term: String, scope: CalendarExportScope): String {
-        val session = session ?: throw SdkException.Unavailable("quarter calendar")
+        val session = session ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "quarter calendar")
         val query = WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(screenNow()))
         val value = (session.scheduleQuery(listOf(query)).value() as? OperationResult.Schedule)?.snapshot?.values?.firstOrNull()
-        return (value as? WorkspaceQueryResult.QuarterIcs)?.v1 ?: throw SdkException.Unavailable("quarter calendar")
+        return (value as? WorkspaceQueryResult.QuarterIcs)?.v1 ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "quarter calendar")
     }
 
     /** Downloads (or reuses) a course file through the signed-in LMS session. */
@@ -702,7 +702,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     /** Closes a closable alert on this device; Core keeps it closed. */
     suspend fun dismissAnnouncement(id: String) {
-        commit(WorkspaceIntent.DismissAnnouncement(id))
+        editWorkspace(WorkspaceIntent.DismissAnnouncement(id))
     }
 
     // Intents
@@ -736,7 +736,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun applyUndo(operation: UndoAction) {
         if (undo != operation) return
         undo = null
-        commit(operation.intent)
+        editWorkspace(operation.intent)
     }
 
     fun dismissUndo(operation: UndoAction) {
@@ -748,17 +748,17 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     private suspend fun mark(id: String, hidden: Boolean?, pinned: Boolean?) =
-        commit(WorkspaceIntent.SetAssignmentMark(id, hidden, pinned, null))
+        editWorkspace(WorkspaceIntent.SetAssignmentMark(id, hidden, pinned, null))
 
     /** Opening an item of 今日's 新着: Core stops listing it until it changes. */
     suspend fun markRecentSeen(list: RecentKind, id: String) {
-        commit(WorkspaceIntent.MarkRecentSeen(list, id))
+        editWorkspace(WorkspaceIntent.MarkRecentSeen(list, id))
     }
 
     /** 新着's read all: Core stops listing everything new now, past the few it
      * shows too. */
     suspend fun markAllRecentSeen() {
-        commit(WorkspaceIntent.MarkAllRecentSeen)
+        editWorkspace(WorkspaceIntent.MarkAllRecentSeen)
     }
 
     /** Marks one session (`Occurrence.key`) as `exam`, `quiz`, `cancelled` or
@@ -768,7 +768,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         // Marks commit one at a time, in the order they were tapped. Undo
         // puts back the record exactly as Core found it.
         sessionMarks.withLock {
-            if (commit(WorkspaceIntent.MarkSession(key, mark))) {
+            if (editWorkspace(WorkspaceIntent.MarkSession(key, mark))) {
                 undo = UndoAction(t(sessionMarkedText(mark)), WorkspaceIntent.UndoMarkSession(key))
             }
         }
@@ -786,7 +786,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * with `text`, which commits `undoIntent`. `false` when Core did not
      * take it. */
     suspend fun editLessons(intent: WorkspaceIntent, text: String, undoIntent: WorkspaceIntent): Boolean {
-        if (!commit(intent)) return false
+        if (!editWorkspace(intent)) return false
         undo = UndoAction(text, undoIntent)
         return true
     }
@@ -824,23 +824,34 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             .put("days", JSONArray(days))
             .put("startTime", startTime)
             .put("endTime", endTime)
-        return commit(WorkspaceIntent.SaveEvent(draft.toString(), termId, null))
+        return editWorkspace(WorkspaceIntent.SaveEvent(draft.toString(), termId, null))
     }
 
-    /** Commits one intent, then re-reads. A conflict (another device changed
-     * the row the form showed) only re-reads, so the person can retry. */
-    private suspend fun commit(intent: WorkspaceIntent): Boolean {
-        val session = session ?: return false
-        var committed = false
+    /** Commits one intent, then re-reads. */
+    private suspend fun commit(intent: WorkspaceIntent) {
+        val session = session ?: throw sessionClosed()
         try {
-            committed = session.mutateCommit(intent).value() is OperationResult.Committed
-        } catch (error: SdkException.Conflict) {
-            // Re-read below.
+            if (session.mutateCommit(intent).value() !is OperationResult.Committed) {
+                throw sdkFailure(ErrorCode.UNAVAILABLE, "workspace commit")
+            }
         } catch (error: Exception) {
-            problem = describe(error)
+            refresh()
+            throw error
         }
-        if (committed) scheduleRefresh()?.join() else refresh()
-        return committed
+        scheduleRefresh()?.join()
+    }
+
+    /** [commit] for a control with no error line of its own: a failure shows
+     * as the app's problem. A conflict (another device changed the row the
+     * form showed) only re-reads, so the person can retry. */
+    private suspend fun editWorkspace(intent: WorkspaceIntent): Boolean = try {
+        commit(intent)
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        if (error.sdkCode != ErrorCode.CONFLICT) problem = describe(error)
+        false
     }
 
     /** The study profile as the workspace stores it (`academicProfile`). */
@@ -852,7 +863,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return StudyProfile(view.admissionYear, view.studyEnrollments)
     }
 
-    /** Saves the cohort and degree history through the desktop's intent. */
+    /** Saves the cohort and degree history through the desktop's intent;
+     * throws when Core did not take it. */
     suspend fun setStudyProfile(profile: StudyProfile) {
         commit(WorkspaceIntent.SetStudyProfile(profile.admissionYear, profile.enrollments))
     }
@@ -867,7 +879,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** Changes settings the screens show (`WorkspaceIntent.SetPreferences`);
      * each names only its own field, so writes need no ordering. */
     suspend fun setPreferences(changes: List<Preference>) {
-        commit(WorkspaceIntent.SetPreferences(changes))
+        editWorkspace(WorkspaceIntent.SetPreferences(changes))
     }
 
     suspend fun setPreference(change: Preference) = setPreferences(listOf(change))
@@ -928,41 +940,14 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             return listOfNotNull(line, maintenance.notice?.ifBlank { null }).joinToString("\n")
         }
 
+        /** The copy to show for an error: an SDK failure's is its code's. */
         fun describe(error: Throwable): String {
             Log.w("isct", "core error", error)
-            // A failure Core raised carries its stable code as `detail`; its
-            // copy is the shared catalog's `error.<code>`. Other details are
-            // never shown.
-            coreCode(error)?.let { code ->
-                lookup("error.$code")?.let { return it }
-            }
-            return when (error) {
-                is SdkException.Network -> t("failure.youreOfflineShowingSavedData")
-                is SdkException.Authentication -> t("failure.signInToYourSchool")
-                is SdkException.Maintenance -> t("failure.theSchoolSiteIsUnder")
-                is SdkException.Timeout -> t("failure.theSchoolSiteIsNot")
-                is SdkException.Busy -> t("failure.thePreviousTaskHasNot")
-                is SdkException.Unavailable -> t("failure.thisIsNotAvailableRight")
-                is SdkException -> t("error.internal")
-                else -> error.message ?: error.toString()
-            }
+            return error.sdkFailure?.let(::describe) ?: error.message ?: error.toString()
         }
 
-        private fun coreCode(error: Throwable): String? = when (error) {
-            is SdkException.InvalidInput -> error.detail
-            is SdkException.Conflict -> error.detail
-            is SdkException.Storage -> error.detail
-            is SdkException.Compatibility -> error.detail
-            is SdkException.Authentication -> error.detail
-            is SdkException.Maintenance -> error.detail
-            is SdkException.Network -> error.detail
-            is SdkException.Timeout -> error.detail
-            is SdkException.Unavailable -> error.detail
-            is SdkException.Busy -> error.detail
-            is SdkException.Callback -> error.detail
-            is SdkException.Internal -> error.detail
-            else -> null
-        }
+        fun describe(failure: CoreFailure): String =
+            t(errorCopyKey(failure.code), *failure.params.toList().toTypedArray())
     }
 }
 

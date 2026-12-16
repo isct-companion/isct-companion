@@ -5,7 +5,7 @@ use crate::SdkError;
 /// Core's redacted log as text; `about` names the app build and platform.
 #[uniffi::export]
 pub fn export_application_logs(about: String) -> Result<String, SdkError> {
-    app_core::diagnostics::export_text(&about).map_err(|e| crate::error::coded(&e))
+    Ok(app_core::diagnostics::export_text(&about)?)
 }
 
 /// The feedback form, with this build's `version` and `device` filled in, in the

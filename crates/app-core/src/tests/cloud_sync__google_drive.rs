@@ -72,7 +72,7 @@ async fn providers_route_each_provider_to_its_own_store() {
     struct Named(&'static str);
     impl WorkspaceTransport for Named {
         fn read<'a>(&'a self, _: CloudProvider) -> BoxFuture<'a, Option<CloudWorkspaceFile>> {
-            Box::pin(async move { Err(DocumentError::Transport(self.0.into())) })
+            Box::pin(async move { Err(DocumentError::failed(ErrorCode::Network, self.0)) })
         }
         fn write<'a>(
             &'a self,
@@ -95,7 +95,7 @@ async fn providers_route_each_provider_to_its_own_store() {
     ] {
         assert_eq!(
             routed.read(provider).await.unwrap_err(),
-            DocumentError::Transport(name.into())
+            DocumentError::failed(ErrorCode::Network, name)
         );
     }
     // A provider with no transport routed refuses rather than doing nothing.

@@ -28,6 +28,7 @@ use crate::{
         BoxFuture, Host, NetError,
     },
     ports::EventSink,
+    read_failure::ReadFailure,
     school_auth::SchoolAuthProfile,
     school_service::{IngestOutcome, IngestState},
     school_session::{Attempt, Operation, RunError, SchoolSessions, Site},
@@ -123,7 +124,11 @@ pub(crate) fn session_end<E>(
         RunError::Offline => KeyEnd::Offline { source },
         RunError::Net(error) => net_end(error, source),
         RunError::Cancelled => KeyEnd::Cancelled { source },
-        RunError::Deadline => KeyEnd::failed("timeout", source),
+        RunError::Deadline => KeyEnd::failed(
+            ReadFailure::Timeout,
+            source,
+            "the read ran past its deadline",
+        ),
     }
 }
 
@@ -136,16 +141,7 @@ pub(crate) fn net_end(error: NetError, source: String) -> KeyEnd {
             source,
         },
         NetError::Cancelled => KeyEnd::Cancelled { source },
-        error => KeyEnd::failed(error.kind(), source),
-    }
-}
-
-/// A 教務Web read's network ending, keeping what the page's reader said: the
-/// kind alone cannot tell which part of a page it did not recognize.
-pub(crate) fn kyomu_read_end(error: NetError, source: String) -> KeyEnd {
-    match &error {
-        NetError::Invalid(reason) => KeyEnd::failed_because(error.kind(), source, reason),
-        _ => net_end(error, source),
+        error => KeyEnd::failed((&error).into(), source, &error),
     }
 }
 
@@ -220,14 +216,11 @@ pub(crate) async fn read_lms_key(
     };
     let stored = if key.dataset == Dataset::LmsCourse {
         let Some(id) = lms_course_key(key) else {
-            return KeyEnd::failed("invalid-key", source);
+            return KeyEnd::failed(ReadFailure::InvalidKey, source, "not a course id");
         };
         match lms_stored_modules(lease, id).await {
             Ok(stored) => stored,
-            Err(error) => {
-                log::warn!(target: "app_core::sync", "LMS modules of {key} not read: {error}");
-                return KeyEnd::failed("storage", source);
-            }
+            Err(error) => return KeyEnd::failed(ReadFailure::Storage, source, error),
         }
     } else {
         HashMap::new()
@@ -302,7 +295,7 @@ pub(crate) async fn read_kyomu_page(
         .map(|page| page.kind)
         .find(|kind| *kind == lease.key.key)
     else {
-        return KeyEnd::failed("unsupported", source);
+        return KeyEnd::failed(ReadFailure::Unsupported, source, "not a 教務Web page");
     };
     let Some(permit) = readers.sessions.permit(SchoolAuthProfile::TokyoTech) else {
         return denied_read(&readers.sessions, SchoolAuthProfile::TokyoTech, source);
@@ -350,7 +343,7 @@ pub(crate) async fn read_kyomu_page(
                     if !matches!(error, NetError::HostPaused { .. } | NetError::Cancelled) {
                         emit(IngestState::Error, 0, error.to_string());
                     }
-                    kyomu_read_end(error, source.clone())
+                    net_end(error, source.clone())
                 },
             )),
         }
@@ -472,11 +465,10 @@ pub(crate) async fn read_kyomu_page(
         // A page projection refused rolled back whole; it backs off like
         // any other failed read.
         Ok(Err(Gated::Failed(error))) => {
-            let reason = error.to_string();
-            emit(IngestState::Error, 0, reason.clone());
-            KeyEnd::failed_because("parse", source, &reason)
+            emit(IngestState::Error, 0, error.to_string());
+            ingest_end(error, source)
         }
-        Err(_) => KeyEnd::failed("stopped", source),
+        Err(error) => KeyEnd::failed(ReadFailure::Stopped, source, error),
     }
 }
 
@@ -518,22 +510,20 @@ async fn lms_commit(lease: &Lease, read: LmsRead) -> KeyEnd {
     match applied {
         Ok(Ok(changed)) => KeyEnd::Done { changed },
         Ok(Err(Gated::Stale)) => KeyEnd::Stale,
-        Ok(Err(Gated::Failed(error))) => {
-            // The transaction rolled back: nothing of this key landed.
-            log::warn!(target: "app_core::sync", "LMS key {} not stored: {error}", lease.key);
-            let kind = match error {
-                IngestError::InvalidPayload(_) => "parse",
-                IngestError::Storage(_) => "storage",
-                IngestError::NotEnrolled(_) => {
-                    return KeyEnd::NotEnrolled {
-                        source: source.into(),
-                    }
-                }
-            };
-            KeyEnd::failed(kind, source)
-        }
-        Err(_) => KeyEnd::failed("stopped", source),
+        // The transaction rolled back: nothing of this key landed.
+        Ok(Err(Gated::Failed(error))) => ingest_end(error, source.into()),
+        Err(error) => KeyEnd::failed(ReadFailure::Stopped, source, error),
     }
+}
+
+/// The ending of a complete read the store did not take.
+fn ingest_end(error: IngestError, source: String) -> KeyEnd {
+    let kind = match error {
+        IngestError::InvalidPayload(_) => ReadFailure::Parse,
+        IngestError::Storage(_) => ReadFailure::Storage,
+        IngestError::NotEnrolled(_) => return KeyEnd::NotEnrolled { source },
+    };
+    KeyEnd::failed(kind, source, error)
 }
 
 /// The ending of an LMS key that could not be read in full.
@@ -542,7 +532,6 @@ fn lms_end(key: &Key, error: &KeyError) -> KeyEnd {
     if error.is_cancelled() {
         return KeyEnd::Cancelled { source };
     }
-    log::warn!(target: "app_core::sync", "LMS key {key} failed: {error}");
     if let Some(until) = error.paused_until() {
         return KeyEnd::HostPaused {
             host: Host::Moodle,
@@ -550,7 +539,7 @@ fn lms_end(key: &Key, error: &KeyError) -> KeyEnd {
             source,
         };
     }
-    KeyEnd::failed(error.kind(), source)
+    KeyEnd::failed(error.kind(), source, error)
 }
 
 /// A complete key read, ready to commit.

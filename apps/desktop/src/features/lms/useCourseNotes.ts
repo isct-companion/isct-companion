@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/error-text";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
 import {
@@ -32,7 +33,7 @@ export function useCourseNotes(
       sections.map((s) => `section-${s.id}`),
     )
       .then((value) => setNotes(value.sort((a, b) => a.id.localeCompare(b.id))))
-      .catch((error) => setNoteError(String(error)));
+      .catch((error) => setNoteError(errorText(error)));
   useEffect(() => {
     if (!active) return;
     refreshNotes();
@@ -72,7 +73,7 @@ export function useCourseNotes(
         section: context.section,
       });
     } catch (error) {
-      setNoteError(String(error));
+      setNoteError(errorText(error));
     } finally {
       noteCreation.current = false;
       setCreatingNote(false);

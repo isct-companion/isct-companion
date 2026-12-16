@@ -98,7 +98,14 @@ impl CloudTransport for NoopCloud {
         _provider: CloudProvider,
         _revision: u64,
     ) -> CloudFuture<'a, (serde_json::Value, serde_json::Value)> {
-        Box::pin(async { Err(CloudSyncError::Transport("version missing".into())) })
+        Box::pin(async {
+            Err(CloudSyncError::Document(
+                crate::cloud_sync::document::DocumentError::failed(
+                    crate::error_code::ErrorCode::Network,
+                    "version missing",
+                ),
+            ))
+        })
     }
 }
 

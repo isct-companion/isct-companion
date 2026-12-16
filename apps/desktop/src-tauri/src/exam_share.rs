@@ -1,6 +1,6 @@
-use crate::{coded, require_local_main, CommandError};
 #[cfg(not(feature = "demo"))]
 use crate::{commands::cloud::SystemBrowser, secrets::OsSecretVault};
+use crate::{require_local_main, CommandError};
 use app_core::exam_share::{ExamAction, ExamAnswer, ExamError, ExamUploadFile};
 #[cfg(not(feature = "demo"))]
 use app_core::{exam_share::ExamSignIn, oauth::code_exchange};
@@ -35,21 +35,21 @@ pub(crate) async fn exam_share(
     require_local_main(&webview)?;
     let _selected_files = match &mut action {
         ExamAction::Upload { files, .. } | ExamAction::UploadReadiness { files, .. } => {
-            Some(selection.resolve(files).map_err(coded)?)
+            Some(selection.resolve(files)?)
         }
         _ => None,
     };
     let cancel = CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
     let core = crate::core_ports::core(webview.app_handle());
-    let answer = core.exam_share(action, cancel).await.map_err(coded)?;
+    let answer = core.exam_share(action, cancel).await?;
     // The reader loads the document through the asset protocol; the native
     // actions (default app, offline copy, export) check `ExamFiles`.
     if let ExamAnswer::Document(file) = &answer {
         let app = webview.app_handle();
         app.asset_protocol_scope()
             .allow_file(&file.path)
-            .map_err(|_| coded(ExamError::Storage))?;
+            .map_err(|_| ExamError::Storage)?;
         app.state::<crate::exam_files::ExamFiles>()
             .allow(&file.path)?;
     }
@@ -109,8 +109,7 @@ pub(crate) async fn exam_upload_pick_files(
             .collect::<Result<Vec<_>, _>>()
     })
     .await
-    .map_err(|_| coded(ExamError::Storage))?
-    .map_err(coded)?;
+    .map_err(|_| ExamError::Storage)??;
     let grants = files
         .iter()
         .map(|selected| ExamUploadFile {
@@ -118,7 +117,7 @@ pub(crate) async fn exam_upload_pick_files(
             name: selected.file.name.clone(),
         })
         .collect();
-    *selection.0.lock().map_err(|_| coded(ExamError::Storage))? = files;
+    *selection.0.lock().map_err(|_| ExamError::Storage)? = files;
     Ok(Some(grants))
 }
 
@@ -128,11 +127,7 @@ pub(crate) fn exam_upload_clear_files(
     selection: tauri::State<'_, UploadSelection>,
 ) -> Result<(), CommandError> {
     require_local_main(&webview)?;
-    selection
-        .0
-        .lock()
-        .map_err(|_| coded(ExamError::Storage))?
-        .clear();
+    selection.0.lock().map_err(|_| ExamError::Storage)?.clear();
     Ok(())
 }
 

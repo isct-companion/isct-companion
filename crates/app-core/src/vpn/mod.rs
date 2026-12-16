@@ -704,6 +704,11 @@ impl VpnService {
     fn store(&self, next: VpnState) -> VpnState {
         {
             let mut state = self.lock();
+            if let VpnState::Error(error) = &next {
+                if *state != next {
+                    log::warn!("[vpn] {error}");
+                }
+            }
             #[cfg(target_os = "macos")]
             {
                 *lock(&self.status_due) = matches!(next, VpnState::Connected { .. })

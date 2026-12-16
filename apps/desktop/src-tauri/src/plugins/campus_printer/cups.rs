@@ -10,8 +10,9 @@
 //! the deprecated `AuthorizationExecuteWithPrivileges` and does not report
 //! the child's exit status reliably.
 use super::{CampusPrinterSetup, Setup};
-use crate::{core_ports, shell, CommandError};
+use crate::{core_ports, failed, CommandError};
 use app_core::campus_printer::{CupsInstall, CupsRefusal};
+use app_core::error_code::ErrorCode;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -37,18 +38,21 @@ pub(super) async fn install(
     prompt: String,
 ) -> Result<CampusPrinterSetup, CommandError> {
     crate::require_local_main(&webview)?;
-    let _busy = state
-        .0
-        .try_lock()
-        .map_err(|_| "The printer is already being added.".to_string())?;
-    let login = login_name().map_err(shell)?;
-    let cache = app.path().app_cache_dir().map_err(shell)?;
+    let _busy = state.0.try_lock().map_err(failed(ErrorCode::Busy))?;
+    let login = login_name().map_err(failed(ErrorCode::Internal))?;
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(failed(ErrorCode::Storage))?;
     // A folder only this user can enter, made new for this run.
     let dir = cache.join(format!("campus-printer-{}", uuid::Uuid::new_v4()));
     let ppd = dir.join("InstitutePrinter.ppd");
-    let ppd_path = ppd
-        .to_str()
-        .ok_or_else(|| format!("{} is not UTF-8", ppd.display()))?;
+    let ppd_path = ppd.to_str().ok_or_else(|| {
+        CommandError::new(
+            ErrorCode::Storage,
+            format!("{} is not UTF-8", ppd.display()),
+        )
+    })?;
     let install = match core_ports::core(&app)
         .campus_printer_install(&login, ppd_path)
         .await
@@ -63,7 +67,7 @@ pub(super) async fn install(
     let outcome =
         tauri::async_runtime::spawn_blocking(move || run(&cache, &dir, &ppd, &install, &prompt))
             .await
-            .map_err(shell)?;
+            .map_err(CommandError::join)?;
     log::info!("[campus-printer] install {outcome:?}");
     Ok(outcome)
 }

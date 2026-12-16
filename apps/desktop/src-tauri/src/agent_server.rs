@@ -2,7 +2,7 @@
 
 use app_core::{
     agent::{AgentError, ToolSpec},
-    error_code::{Coded, ErrorCode},
+    error_code::{Coded, CoreFailure, ErrorCode},
     runtime_tasks::RuntimeTasks,
     Core,
 };
@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 use std::{
     fs::OpenOptions,
     io::{ErrorKind, Read, Write},
-    net::{Ipv4Addr, SocketAddrV4, TcpListener},
+    net::{Ipv4Addr, SocketAddrV4},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -71,14 +71,14 @@ pub(crate) enum AgentConnection {
     },
     /// Enabled, but the listener could not start; Core tries again.
     Failed {
-        error: String,
+        failure: CoreFailure,
     },
 }
 
 enum AccessState {
     Off,
     Listening(AgentServer),
-    Failed(String),
+    Failed(CoreFailure),
 }
 
 /// Owns the MCP listener for the lifetime of the "Allow local agents"
@@ -97,26 +97,22 @@ pub(crate) struct AgentAccess {
 pub(crate) struct AgentListenerPort(pub(crate) tauri::AppHandle);
 
 impl app_core::deadlines::AgentListener for AgentListenerPort {
-    fn reconcile(&self, enabled: bool) -> app_core::net::BoxFuture<'_, Result<(), String>> {
+    fn reconcile(&self, enabled: bool) -> app_core::net::BoxFuture<'_, bool> {
         Box::pin(async move {
             let Some(access) = self.0.try_state::<AgentAccess>() else {
-                return Ok(());
+                return true;
             };
-            match access.apply(Ok(enabled)).await {
-                AgentConnection::Failed { error } => Err(error),
-                _ => Ok(()),
-            }
+            !matches!(
+                access.apply(Ok(enabled)).await,
+                AgentConnection::Failed { .. }
+            )
         })
     }
 }
 
 impl AgentAccess {
-    pub(crate) fn new(app: tauri::AppHandle) -> Result<Self, String> {
-        let token_path = app
-            .path()
-            .app_data_dir()
-            .map_err(|error| error.to_string())?
-            .join("agent-token");
+    pub(crate) fn new(app: tauri::AppHandle) -> tauri::Result<Self> {
+        let token_path = app.path().app_data_dir()?.join("agent-token");
         let core = crate::core_ports::core(&app);
         Ok(Self::with(core, token_path, PORT))
     }
@@ -137,13 +133,13 @@ impl AgentAccess {
         let core = self.core.clone();
         let enabled = tokio::task::spawn_blocking(move || core.store.agent_access_enabled())
             .await
-            .map_err(|error| error.to_string())
-            .and_then(|result| result.map_err(|error| error.to_string()));
+            .map_err(|error| CoreFailure::new(ErrorCode::Internal, error.to_string()))
+            .and_then(|result| result.map_err(|error| CoreFailure::of(&error)));
         self.apply(enabled).await
     }
 
     /// Start or stop the listener to match `enabled`, the setting as read.
-    async fn apply(&self, enabled: Result<bool, String>) -> AgentConnection {
+    async fn apply(&self, enabled: Result<bool, CoreFailure>) -> AgentConnection {
         let mut state = self.state.lock().await;
         let closed = self.closed.load(std::sync::atomic::Ordering::Acquire);
         match (enabled, closed) {
@@ -157,13 +153,11 @@ impl AgentAccess {
                     .await
                     {
                         Ok(server) => AccessState::Listening(server),
-                        Err(error) => {
-                            if !matches!(&*state, AccessState::Failed(previous) if *previous == error)
-                            {
-                                log::error!("[mcp] server unavailable: {error}");
-                            }
-                            AccessState::Failed(error)
+                        // Core retries; the same reason is logged once.
+                        Err(failure) if matches!(&*state, AccessState::Failed(last) if *last == failure) => {
+                            AccessState::Failed(failure)
                         }
+                        Err(failure) => AccessState::Failed(failure.logged()),
                     };
                     *state = next;
                 }
@@ -174,10 +168,8 @@ impl AgentAccess {
                 {
                     server.shutdown().await;
                 }
-                if let Err(error) = enabled {
-                    log::error!("[mcp] agent access setting unavailable: {error}");
-                    *state =
-                        AccessState::Failed("The agent access setting could not be read.".into());
+                if let Err(failure) = enabled {
+                    *state = AccessState::Failed(failure.logged());
                 }
             }
         }
@@ -187,8 +179,8 @@ impl AgentAccess {
                 url: server.connection.url.clone(),
                 token: server.connection.token.clone(),
             },
-            AccessState::Failed(error) => AgentConnection::Failed {
-                error: error.clone(),
+            AccessState::Failed(failure) => AgentConnection::Failed {
+                failure: failure.clone(),
             },
         }
     }
@@ -205,22 +197,21 @@ impl AgentAccess {
 }
 
 impl AgentServer {
-    async fn bind(core: Arc<Core>, token_path: PathBuf, port: u16) -> Result<Self, String> {
-        let token = load_or_create_token(&token_path)?;
-        let listener =
-            TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)).map_err(|error| {
-                if error.kind() == ErrorKind::AddrInUse {
-                    format!("The MCP port {port} is already in use.")
-                } else {
-                    format!("Could not bind the MCP server: {error}")
-                }
+    async fn bind(core: Arc<Core>, token_path: PathBuf, port: u16) -> Result<Self, CoreFailure> {
+        let token = load_or_create_token(&token_path)
+            .map_err(|error| CoreFailure::new(ErrorCode::Storage, error.to_string()))?;
+        let listener = tokio::net::TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
+            .await
+            .map_err(|error| {
+                let code = match error.kind() {
+                    ErrorKind::AddrInUse => ErrorCode::AgentPortInUse,
+                    _ => ErrorCode::Unavailable,
+                };
+                CoreFailure::new(code, format!("MCP port {port}: {error}"))
             })?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|error| format!("Could not configure the MCP listener: {error}"))?;
-        let address = listener.local_addr().map_err(|error| error.to_string())?;
-        let listener = tokio::net::TcpListener::from_std(listener)
-            .map_err(|error| format!("Could not initialize the MCP listener: {error}"))?;
+        let address = listener
+            .local_addr()
+            .map_err(|error| CoreFailure::new(ErrorCode::Internal, error.to_string()))?;
         let connection = ConnectionInfo {
             url: format!("http://{address}/mcp"),
             token,
@@ -266,13 +257,13 @@ impl AgentServer {
     }
 }
 
-fn load_or_create_token(path: &Path) -> Result<String, String> {
+fn load_or_create_token(path: &Path) -> std::io::Result<String> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(parent)?;
     }
     match read_token(path) {
         Ok(token) => return Ok(token),
-        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.to_string()),
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
         Err(_) => {}
     }
     let token = format!(
@@ -296,7 +287,7 @@ fn load_or_create_token(path: &Path) -> Result<String, String> {
             {
                 drop(file);
                 let _ = std::fs::remove_file(&temporary);
-                return Err(error.to_string());
+                return Err(error);
             }
             drop(file);
             match std::fs::hard_link(&temporary, path) {
@@ -306,15 +297,15 @@ fn load_or_create_token(path: &Path) -> Result<String, String> {
                 }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                     let _ = std::fs::remove_file(&temporary);
-                    read_token(path).map_err(|error| error.to_string())
+                    read_token(path)
                 }
                 Err(error) => {
                     let _ = std::fs::remove_file(&temporary);
-                    Err(error.to_string())
+                    Err(error)
                 }
             }
         }
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(error),
     }
 }
 

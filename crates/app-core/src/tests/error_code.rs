@@ -41,9 +41,12 @@ fn failures_serialize_their_stable_code_and_params() {
     for code in ErrorCode::ALL {
         assert_eq!(serde_json::to_value(code).unwrap(), code.name());
     }
-    let failure = CoreFailure::of(&StudyProfileError::DuplicateAdmissionTerm {
-        term: "2026-1Q".into(),
-    });
+    // A wrapped error keeps the code and the values of the failure inside it.
+    let failure = CoreFailure::of(&DataError::from(
+        StudyProfileError::DuplicateAdmissionTerm {
+            term: "2026-1Q".into(),
+        },
+    ));
     assert_eq!(
         serde_json::to_value(&failure).unwrap(),
         serde_json::json!({
@@ -60,7 +63,8 @@ fn failures_serialize_their_stable_code_and_params() {
             "detail": "Too many courses for the registration guide.",
         })
     );
-    // A wrapped error reports the code of the failure inside it.
-    let nested = ReadModelError::Schedule(ScheduleError::InvalidInput("bad".into()));
-    assert_eq!(nested.code(), ErrorCode::InvalidInput);
+    // So does a shell's own failure on its way through the sync.
+    let store = CoreFailure::new(ErrorCode::IcloudSignedOut, "no account");
+    let synced = CloudSyncError::from(DocumentError::Failed(store.clone()));
+    assert_eq!(CoreFailure::of(&synced), store);
 }

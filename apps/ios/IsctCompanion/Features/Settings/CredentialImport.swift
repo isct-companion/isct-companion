@@ -339,7 +339,7 @@ struct OtpImportField: View {
             openURL(url) { accepted in
                 if !accepted { error = t("settings.credentialImport.noAuthenticatorAppOnThis") }
             }
-        } catch SdkError.Cancelled {
+        } catch let error as SdkError where error.code == .cancelled {
             // The person closed the system's prompt.
         } catch {
             self.error = AppModel.describe(error)

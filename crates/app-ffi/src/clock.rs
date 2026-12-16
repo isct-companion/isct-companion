@@ -15,11 +15,9 @@ use crate::SdkError;
 /// a directive before its deadline; Core accounts for the demo clock too.
 #[uniffi::export]
 pub fn wake_delay_ms(at: String) -> Result<i64, SdkError> {
-    let deadline =
-        at.parse::<chrono::DateTime<chrono::Utc>>()
-            .map_err(|e| SdkError::InvalidInput {
-                detail: e.to_string(),
-            })?;
+    let deadline = at
+        .parse::<chrono::DateTime<chrono::Utc>>()
+        .map_err(|e| SdkError::new(crate::types::ErrorCode::InvalidInput, e))?;
     Ok(app_core::clock::until(deadline)
         .as_nanos()
         .div_ceil(1_000_000) as i64)

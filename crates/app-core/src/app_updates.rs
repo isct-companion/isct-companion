@@ -513,7 +513,6 @@ pub fn automatic_updates(workspace: &Value) -> bool {
 pub struct InstallRecord {
     pub phase: InstallPhase,
     pub version: String,
-    pub message: Option<String>,
     pub at: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -538,7 +537,6 @@ pub enum LastInstall {
     },
     Failed {
         version: String,
-        message: String,
     },
 }
 
@@ -547,11 +545,8 @@ pub fn last_install(record: &InstallRecord, running: &str) -> Result<LastInstall
     if !newer_release(running, &record.version)? {
         return Ok(LastInstall::Installed { version });
     }
-    Ok(match (record.phase, &record.message) {
-        (InstallPhase::Error, Some(message)) => LastInstall::Failed {
-            version,
-            message: message.clone(),
-        },
+    Ok(match record.phase {
+        InstallPhase::Error => LastInstall::Failed { version },
         _ => LastInstall::Incomplete { version },
     })
 }

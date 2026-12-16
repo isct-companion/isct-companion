@@ -75,7 +75,7 @@ export function useFinderSelection(
       });
     } catch (reason) {
       mark(courses, undefined);
-      setError(errorText(reason, { nativeMessage: false }) ?? String(reason));
+      setError(errorText(reason));
     } finally {
       setMutating(false);
     }
@@ -96,7 +96,7 @@ export function useFinderSelection(
       setLastAdded(null);
     } catch (reason) {
       mark(courses, { placed: true, saving: false, after: finder.issued() });
-      setError(errorText(reason, { nativeMessage: false }) ?? String(reason));
+      setError(errorText(reason));
     } finally {
       setMutating(false);
     }
