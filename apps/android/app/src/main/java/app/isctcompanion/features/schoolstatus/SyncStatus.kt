@@ -127,7 +127,7 @@ fun heldText(held: Held): String = when (held) {
     is Held.PowerSaver -> t("syncStatus.pausedPowerSaver")
     is Held.Background -> t("syncStatus.resumesWhenTheAppIs")
     is Held.Backoff -> Format.waits("syncStatus.retryAtTime", held.until)
-    is Held.HostPaused -> t("syncStatus.hostIsPausedUntilTime", "host" to held.host, "time" to Format.due(held.until))
+    is Held.HostPaused -> Format.waits("app.hostIsNotAnsweringRetries", held.until)
     // No credential on the key's path can serve it now; not a failure.
     is Held.Account -> when (val wait = held.wait) {
         is AccountWait.Person -> t("syncStatus.held.person")

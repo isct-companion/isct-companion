@@ -105,7 +105,8 @@ impl Cookies for Instance {
 pub(super) struct SiteState {
     instance: Option<Arc<Instance>>,
     next: u64,
-    /// The school's maintenance notice, until a read succeeds again.
+    /// The school's maintenance notice, until the site lets a request through
+    /// again (`Inner::recovered`).
     pub(super) notice: Option<String>,
 }
 
@@ -568,14 +569,15 @@ impl Inner {
         }
     }
 
-    /// A read succeeded: a maintenance notice the site showed is over.
+    /// The site did its own work again, in a read or an SSO: the maintenance
+    /// notice its host showed is over.
     fn recovered(&self, site: Site) {
-        let cleared = self
-            .account(site.profile())
-            .sites
-            .iter()
-            .filter(|session| session.site == site)
-            .any(|session| guard(&session.state).notice.take().is_some());
+        let mut cleared = false;
+        for session in &self.account(site.profile()).sites {
+            if session.site.host() == site.host() {
+                cleared |= guard(&session.state).notice.take().is_some();
+            }
+        }
         if cleared {
             self.publish();
         }
@@ -738,6 +740,9 @@ impl Inner {
             Site::Kyomu => kyomu_sso(&walk, false).await,
             Site::KyomuEnglish => kyomu_sso(&walk, true).await,
         };
+        if matches!(ended, Ok(None) | Err(SsoError::SignIn)) {
+            self.recovered(site);
+        }
         match ended {
             Ok(Some(notice)) => Sso::Failed(self.under_maintenance(site, notice)),
             Ok(None) => Sso::Ready,

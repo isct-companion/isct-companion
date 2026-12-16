@@ -50,9 +50,10 @@ pub(super) struct Visit {
     /// The view follows a link through the identity provider, whose end Core
     /// does not know: the page it ends on is the one asked for.
     through: bool,
-    /// The automatic recovery was used; only the person's own navigation or
-    /// an App action allows another.
-    spent: bool,
+    /// The automatic recovery was used, up to this generation of the
+    /// account's identity: the person's own navigation, an App action or a
+    /// newer identity (they signed in again in Settings) allows another.
+    spent: Option<u64>,
     /// The person brought this sign-in page about, or wants it: no automatic
     /// recovery until a school page arrives or they act again.
     hold: bool,
@@ -194,7 +195,7 @@ impl Visit {
 
     /// The person's action: another automatic recovery may run.
     pub(super) fn allow(&mut self) {
-        self.spent = false;
+        self.spent = None;
         self.hold = false;
         self.by_hand = false;
     }
@@ -209,8 +210,9 @@ impl Visit {
         self.stayed();
     }
 
-    pub(super) fn spend(&mut self) {
-        self.spent = true;
+    /// The recovery runs, or ended, with the identity of `generation`.
+    pub(super) fn spend(&mut self, generation: u64) {
+        self.spent = Some(generation);
     }
 
     pub(super) fn held(&self) -> bool {
@@ -218,12 +220,15 @@ impl Visit {
     }
 
     pub(super) fn spent(&self) -> bool {
-        self.spent
+        self.spent.is_some()
     }
 
-    /// Whether the automatic recovery may run, with a page to return to.
-    pub(super) fn recovers(&self) -> bool {
-        !self.spent && !self.hold && (self.last.is_some() || self.asked.is_some())
+    /// Whether the automatic recovery may run while the account's identity is
+    /// `generation`, with a page to return to.
+    pub(super) fn recovers(&self, generation: u64) -> bool {
+        self.spent != Some(generation)
+            && !self.hold
+            && (self.last.is_some() || self.asked.is_some())
     }
 
     /// A main-frame page arrived. The identity provider's pages and sign-in
@@ -423,13 +428,14 @@ impl Inner {
         // A recovery stays covered until its page arrives; an App link shows
         // its page unless that page asks for a sign-in.
         let covering = !open_first;
+        let generation = self.sessions.identity_generation(profile);
         let planned = self.state.with(|state| {
             let visit = state.visit_mut(browser)?;
             if !matches!(start, Start::Landed) {
                 visit.allow();
             }
             if covering {
-                visit.spend();
+                visit.spend(generation);
             }
             let target = match start {
                 Start::Go(url) => url,
@@ -603,9 +609,10 @@ impl Inner {
     /// An App link's page asked for a sign-in: from here the operation is
     /// the visit's one automatic recovery, out of the person's sight.
     fn take_over(&self, plan: &Plan) {
+        let generation = self.sessions.identity_generation(plan.profile);
         self.state.with(|state| {
             if let Some(visit) = state.visit_mut(plan.browser) {
-                visit.spend();
+                visit.spend(generation);
             }
         });
         self.cover(plan, true);
@@ -785,13 +792,20 @@ impl Inner {
 
     /// Ends operation `id` of `site`'s view, leaving `problem` on the view.
     fn finish(&self, site: SchoolSite, id: u64, problem: Option<SchoolWebProblem>) {
+        let generation =
+            site_profile(site).map(|profile| self.sessions.identity_generation(profile));
         let ended = self.state.with(|state| {
             let view = state.views.get_mut(&site)?;
             if view.op.as_ref()?.id != id {
                 return None;
             }
-            view.op = None;
+            let op = view.op.take()?;
             view.problem = problem;
+            // The identity it got itself is no newer one.
+            let visit = state.visit_mut(op.browser).filter(|visit| visit.spent());
+            if let (Some(visit), Some(generation)) = (visit, generation) {
+                visit.spend(generation);
+            }
             Some(())
         });
         if ended.is_some() {
@@ -848,12 +862,13 @@ impl Inner {
             SchoolSessionState::Unavailable => Some(SchoolWebProblem::Unreachable),
             _ => None,
         };
+        let generation = self.sessions.identity_generation(profile);
         let recover = self.state.with(|state| {
             let shown = state.shown(browser);
             let idle = state.views.get(&site).is_some_and(|view| view.op.is_none());
             let visit = state.visit_mut(browser)?;
             visit.offer = offer;
-            let recover = idle && shown && signs_in && visit.recovers();
+            let recover = idle && shown && signs_in && visit.recovers(generation);
             if idle && !visit.by_hand {
                 state.views.get_mut(&site)?.problem = problem;
             }

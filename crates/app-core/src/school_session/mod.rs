@@ -1157,6 +1157,12 @@ impl SchoolSessions {
         self.0.account(profile).owner.generation()
     }
 
+    /// Grows with every identity `profile` gets: another one than before means
+    /// the school signed the account in since.
+    pub(crate) fn identity_generation(&self, profile: SchoolAuthProfile) -> u64 {
+        self.0.account(profile).identity.generation()
+    }
+
     /// Grows with every clear of the web view's store the platform
     /// confirmed, which a web operation checks did not move.
     pub(crate) fn web_storage(&self) -> u64 {
