@@ -7,136 +7,60 @@ use serde_json::{json, Value};
 use crate::data::DataError;
 use crate::rooms::RoomTable;
 
-fn numbers(value: &Value, key: &str) -> Vec<u64> {
-    let mut out: Vec<u64> = super::array(value, key)
+/// The school gives a course one meeting per quarter, weekday and periods.
+fn same_slot(a: &Value, b: &Value) -> bool {
+    ["termIds", "days", "periods"]
         .iter()
-        .filter_map(Value::as_u64)
-        .collect();
-    out.sort_unstable();
-    out.dedup();
-    out
-}
-
-fn terms(value: &Value) -> Vec<&str> {
-    super::array(value, "termIds")
-        .iter()
-        .filter_map(Value::as_str)
-        .collect()
-}
-
-/// The room the school gives a read-model meeting, overridden or not.
-fn school_room(meeting: &Value) -> &str {
-    super::text(meeting, "schoolRoom").unwrap_or_else(|| super::text_or_empty(meeting, "room"))
-}
-
-/// Whether `entry` (an override or a form row) is for `meeting`'s slot: the
-/// same weekdays, the same periods (or, with no periods, the same clocks), and
-/// a shared quarter when the entry names quarters. A quarter in common, not the
-/// whole set, so a slot the LMS later splits or joins across quarters keeps
-/// its room.
-fn same_slot(meeting: &Value, entry: &Value) -> bool {
-    let days = numbers(entry, "days");
-    if days.is_empty() || days != numbers(meeting, "days") {
-        return false;
-    }
-    let quarters = terms(entry);
-    if !quarters.is_empty() {
-        let held = terms(meeting);
-        if !held.is_empty() && !held.iter().any(|term| quarters.contains(term)) {
-            return false;
-        }
-    }
-    let (periods, meeting_periods) = (numbers(entry, "periods"), numbers(meeting, "periods"));
-    if !periods.is_empty() || !meeting_periods.is_empty() {
-        return periods == meeting_periods;
-    }
-    ["startTime", "endTime"]
-        .iter()
-        .all(|key| super::text(entry, key) == super::text(meeting, key))
+        .all(|key| a[key] == b[key])
 }
 
 /// Shows the person's room on each overridden meeting of a read-model course
 /// and keeps the school's room beside it as `schoolRoom`.
 pub(crate) fn apply(course: &mut Value) {
-    let Some(entries) = course
-        .pointer("/overrides/rooms")
-        .and_then(Value::as_array)
-        .cloned()
-    else {
-        return;
-    };
+    let entries = super::array(&course["overrides"], "rooms").to_vec();
     for meeting in course["meetings"].as_array_mut().into_iter().flatten() {
-        let Some(entry) = entries.iter().find(|entry| same_slot(meeting, entry)) else {
-            continue;
-        };
-        let school = school_room(meeting).to_owned();
-        meeting["room"] = entry["room"].clone();
-        meeting["schoolRoom"] = school.into();
+        if let Some(entry) = entries.iter().find(|entry| same_slot(meeting, entry)) {
+            meeting["schoolRoom"] = meeting["room"].take();
+            meeting["room"] = entry["room"].clone();
+        }
     }
 }
 
-/// The course's overrides after its form is saved. `course` is the read-model
-/// course being edited and `rows` the form's meetings, which must be the
-/// school's: only their rooms are the person's to set. A room set back to the
-/// school's, or cleared, drops the override; so does a slot the school no
-/// longer lists in a quarter the course still has. `Value::Null` when nothing
-/// is left.
+/// The course's overrides after its form is saved. `rows` are the form's
+/// meetings, which must be those of the read-model `course`: only their rooms
+/// are the person's to set. A room cleared or set back to the school's drops
+/// its override. One for a slot the school no longer lists stays, unseen, until
+/// the school lists it again. `Value::Null` when none is left.
 pub(crate) fn edited(
     course: &Value,
     rows: &[Value],
     table: &RoomTable,
 ) -> Result<Value, DataError> {
+    let refused = || {
+        DataError::conflict(
+            "the school sets this course's class times; only their rooms can be edited",
+        )
+    };
     let meetings = super::array(course, "meetings");
-    let mut entries = course
-        .pointer("/overrides/rooms")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut left: Vec<&Value> = meetings
-        .iter()
-        .filter(|meeting| !numbers(meeting, "days").is_empty())
-        .collect();
-    let mut added = Vec::new();
-    for row in rows {
-        let at = left
+    if rows.len() != meetings.len() {
+        return Err(refused());
+    }
+    let mut entries = super::array(&course["overrides"], "rooms").to_vec();
+    for meeting in meetings {
+        let row = rows
             .iter()
-            .position(|meeting| same_slot(meeting, row))
-            .ok_or_else(not_the_schools)?;
-        let meeting = left.remove(at);
+            .find(|row| same_slot(meeting, row))
+            .ok_or_else(refused)?;
         entries.retain(|entry| !same_slot(meeting, entry));
-        let school = school_room(meeting);
+        let school = super::text(meeting, "schoolRoom")
+            .unwrap_or_else(|| super::text_or_empty(meeting, "room"));
         let room = super::text_or_empty(row, "room").trim();
-        if room.is_empty() || table.same(room, school) {
-            continue;
+        if !room.is_empty() && !table.same(room, school) {
+            entries.push(json!({
+                "termIds": meeting["termIds"], "days": meeting["days"],
+                "periods": meeting["periods"], "room": room,
+            }));
         }
-        let mut entry = json!({"days": meeting["days"], "room": room});
-        if numbers(meeting, "periods").is_empty() {
-            entry["startTime"] = meeting["startTime"].clone();
-            entry["endTime"] = meeting["endTime"].clone();
-        } else {
-            entry["periods"] = meeting["periods"].clone();
-        }
-        if !terms(meeting).is_empty() {
-            entry["termIds"] = meeting["termIds"].clone();
-        }
-        added.push(entry);
     }
-    if !left.is_empty() {
-        return Err(not_the_schools());
-    }
-    let held: Vec<&str> = meetings.iter().flat_map(terms).collect();
-    entries.retain(|entry| {
-        let quarters = terms(entry);
-        !quarters.is_empty() && quarters.iter().any(|term| !held.contains(term))
-    });
-    entries.extend(added);
-    Ok(if entries.is_empty() {
-        Value::Null
-    } else {
-        Value::Array(entries)
-    })
-}
-
-fn not_the_schools() -> DataError {
-    DataError::conflict("the school sets this course's class times; only their rooms can be edited")
+    Ok((!entries.is_empty()).then_some(entries).into())
 }

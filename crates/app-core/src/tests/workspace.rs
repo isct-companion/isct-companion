@@ -2417,14 +2417,14 @@ fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
         &service,
         WorkspaceIntent::AddCatalogCourses {
             term_id: "2026-3Q".into(),
-            offerings: vec![offering("202600091", "CSC.T391", &["3Q"])],
+            offerings: vec![crate::subscriptions::tests::science("202602375")],
         },
     );
     let id = added.workspace["courses"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|course| course["offeringId"] == "202600091")
+        .find(|course| course["offeringId"] == "202602375")
         .unwrap()["id"]
         .as_str()
         .unwrap()
@@ -2441,9 +2441,11 @@ fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
     };
 
     let changed = mutate(&service, save(&added, in_room(&added, "M-178")));
-    let meeting = &course(&changed, &id)["meetings"][0];
-    assert_eq!(meeting["room"], "M-178");
-    assert_eq!(meeting["schoolRoom"], "W1");
+    let meetings = &course(&changed, &id)["meetings"];
+    assert_eq!(meetings[0]["room"], "M-178");
+    assert_eq!(meetings[0]["schoolRoom"], "W8E-307");
+    // Its other class of the week stays in the school's room.
+    assert_eq!(meetings[1]["room"], "W8E-307");
     // An edit that says nothing of the meetings leaves the room.
     let renamed = mutate(
         &service,
@@ -2455,11 +2457,11 @@ fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
     assert_eq!(course(&renamed, &id)["meetings"][0]["room"], "M-178");
 
     let mut moved = in_room(&renamed, "M-178");
-    moved["meetings"][0]["days"] = json!([2]);
+    moved["meetings"][0]["days"] = json!([3]);
     for refused in [
         json!({"title":"Sys","credits":4}),
         json!({"title":"Sys","code":"X.1"}),
-        json!({"title":"Sys","instructionLanguage":"ja"}),
+        json!({"title":"Sys","instructionLanguage":"en"}),
         moved,
     ] {
         assert!(service.apply(save(&renamed, refused)).is_err());
@@ -2467,5 +2469,5 @@ fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
     assert_eq!(service.read_back().unwrap().seq, renamed.seq);
 
     let cleared = mutate(&service, save(&renamed, in_room(&renamed, "")));
-    assert_eq!(course(&cleared, &id)["meetings"][0]["room"], "W1");
+    assert_eq!(course(&cleared, &id)["meetings"][0]["room"], "W8E-307");
 }

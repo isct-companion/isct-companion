@@ -88,11 +88,7 @@ contract!(CourseNames { pub title: Localized, pub instructor: Localized, });
 contract!(LessonMark { pub occurrence: String, #[cfg_attr(feature = "ts", ts(type = "number"))] pub section_id: u64 });
 // The person's room for one meeting slot of a school course (`schedule::room_overrides`).
 contract!(MeetingRoomOverride {
-    pub days: Vec<u8>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub periods: Option<Vec<u8>>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub start_time: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub end_time: Option<String>,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
+    pub days: Vec<u8>, pub periods: Vec<u8>, pub term_ids: Vec<String>,
     pub room: String,
 });
 contract!(CourseOverrides {

@@ -28,7 +28,7 @@ export type CourseNames = { title: Localized, instructor: Localized, };
 
 export type LessonMark = { occurrence: string, sectionId: number, };
 
-export type MeetingRoomOverride = { days: Array<number>, periods?: Array<number>, startTime?: string, endTime?: string, termIds?: Array<string>, room: string, };
+export type MeetingRoomOverride = { days: Array<number>, periods: Array<number>, termIds: Array<string>, room: string, };
 
 export type CourseOverrides = { title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, 
 /**
