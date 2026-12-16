@@ -4547,7 +4547,8 @@
     "goal/product-promise",
     "approach/course-editing-desktop-only",
     "goal/school-owner-only",
-    "goal/product-targets"
+    "goal/product-targets",
+    "d/jbjmwg"
    ],
    "names": [
     {
@@ -4629,6 +4630,21 @@
      "kind": "object",
      "name": "产品平台",
      "def": "App 支持的系统与架构"
+    },
+    {
+     "kind": "object",
+     "name": "医歯学系课程与系统",
+     "def": "医歯学系的课程、シラバス、Dream Campus 与 Web Class"
+    },
+    {
+     "kind": "object",
+     "name": "医歯科目 ID",
+     "def": "给医歯学系科目分配的 ID"
+    },
+    {
+     "kind": "object",
+     "name": "医歯网站",
+     "def": "医歯学系的网站"
     }
    ],
    "title": "产品范围",
@@ -5104,12 +5120,13 @@
   {
    "id": "t39",
    "members": [
-    "approach/course-internal-id",
     "approach/synced-records-use-course-keys",
     "approach/derived-rows-in-write-transaction",
     "approach/course-id-merge",
     "d/86vp5q",
-    "d/merae1"
+    "d/merae1",
+    "approach/course-internal-id",
+    "d/ty6xqz"
    ],
    "names": [
     {
@@ -5216,6 +5233,106 @@
      "kind": "cond",
      "name": "新记录",
      "def": "新写入记录对外部键的连接情况"
+    },
+    {
+     "kind": "object",
+     "name": "科目",
+     "def": "Isct-Data 科目登记表中的一个科目"
+    },
+    {
+     "kind": "object",
+     "name": "开讲",
+     "def": "某科目在某年度的一次开讲"
+    },
+    {
+     "kind": "object",
+     "name": "学校外部键映射",
+     "def": "LMS、教務、シラバス、成绩的精确外部键到内部 ID 的映射"
+    },
+    {
+     "kind": "object",
+     "name": "本机临时 ID",
+     "def": "登记表未收录时分配的课程 ID"
+    },
+    {
+     "kind": "object",
+     "name": "课程颜色",
+     "def": "用户给课程设的颜色"
+    },
+    {
+     "kind": "object",
+     "name": "具体排课计划",
+     "def": "用户对某学季某次开讲的排课"
+    },
+    {
+     "kind": "object",
+     "name": "课程笔记",
+     "def": "存在开讲文件夹内的笔记"
+    },
+    {
+     "kind": "cond",
+     "name": "登记",
+     "def": "科目登记表是否收录该课程"
+    },
+    {
+     "kind": "cond",
+     "name": "学年",
+     "def": "相对原开讲的学年"
+    },
+    {
+     "kind": "object",
+     "name": "科目登记表",
+     "def": "Isct-Data 的 subjects/v1/subjects.json"
+    },
+    {
+     "kind": "object",
+     "name": "科目 ID",
+     "def": "登记表为科目分配的自建 ID"
+    },
+    {
+     "kind": "object",
+     "name": "codes",
+     "def": "科目用过的全部代码数组"
+    },
+    {
+     "kind": "object",
+     "name": "科目合并",
+     "def": "把一个科目并入另一个科目"
+    },
+    {
+     "kind": "object",
+     "name": "departments-v2",
+     "def": "格式 2 的学系推荐数据"
+    },
+    {
+     "kind": "object",
+     "name": "codeAlias",
+     "def": "推荐行的其他代码数组"
+    },
+    {
+     "kind": "object",
+     "name": "departments v1",
+     "def": "供旧 App 的格式 1 学系数据"
+    },
+    {
+     "kind": "object",
+     "name": "搜索索引",
+     "def": "App Core 建的课程搜索索引"
+    },
+    {
+     "kind": "object",
+     "name": "科目属性",
+     "def": "科目的附加属性"
+    },
+    {
+     "kind": "cond",
+     "name": "科目来源",
+     "def": "科目出现在哪些来源"
+    },
+    {
+     "kind": "cond",
+     "name": "格式 2",
+     "def": "该年度格式 2 是否已发布"
     }
    ],
    "title": "课程身份与派生数据",
@@ -7594,7 +7711,6 @@
     "d/0mzmh8",
     "d/wdhsvf",
     "d/33a15k",
-    "d/8j3ytx",
     "d/h8nbng",
     "d/jdedyx",
     "d/cy7j2w",
@@ -7604,7 +7720,8 @@
     "d/wdhvm1",
     "d/azfvr2",
     "d/aevz1j",
-    "d/wtgqyz"
+    "d/wtgqyz",
+    "d/8j3ytx"
    ],
    "names": [
     {
@@ -7831,6 +7948,36 @@
      "kind": "object",
      "name": "冲突提示",
      "def": "用户改过的教室或时间与学校新值不一致时的提示"
+    },
+    {
+     "kind": "object",
+     "name": "全校目录",
+     "def": "选课规划用的全校开讲目录"
+    },
+    {
+     "kind": "object",
+     "name": "课程检索",
+     "def": "在全校目录中的检索"
+    },
+    {
+     "kind": "object",
+     "name": "必修与推荐标记",
+     "def": "必修/推荐标记与要件组"
+    },
+    {
+     "kind": "object",
+     "name": "目录文件",
+     "def": "Isct-Data courses/{year} 下的文件"
+    },
+    {
+     "kind": "cond",
+     "name": "登录",
+     "def": "是否已登录学校账号"
+    },
+    {
+     "kind": "cond",
+     "name": "文件 hash",
+     "def": "目录文件的 hash 是否变化"
     }
    ],
    "title": "学校数据来源与刷新",
