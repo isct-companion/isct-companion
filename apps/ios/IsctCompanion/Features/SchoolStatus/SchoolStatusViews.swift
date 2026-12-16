@@ -53,7 +53,7 @@ enum SyncText {
         case .powerSaver: return t("syncStatus.pausedLowPowerMode")
         case .background: return t("syncStatus.resumesWhenTheAppIs")
         case let .backoff(until): return waits("syncStatus.retryAtTime", until: until)
-        case let .hostPaused(host, until): return t("syncStatus.hostIsPausedUntilTime", ["host": host, "time": Format.due(until)])
+        case let .hostPaused(_, until): return waits("app.hostIsNotAnsweringRetries", until: until)
         case let .account(_, wait): return account(wait)
         case .resetting: return t("syncStatus.resetting")
         case .prerequisite: return t("syncStatus.waitingForTheDataIt")
@@ -136,12 +136,11 @@ enum SchoolSessionText {
         presentation.retryWaits ? SyncText.waits("schoolSession.retryWhen", until: presentation.time) : nil
     }
 
-    /// The paused site of an account (LMS for Science Tokyo, 教務Web for Tokyo
-    /// Tech), until when, and the school's own notice.
+    /// An account's site under maintenance (LMS for Science Tokyo, 教務Web for
+    /// Tokyo Tech), with the school's own notice.
     static func maintenance(_ maintenance: SchoolMaintenance, profile: SchoolAuthProfile) -> String {
         let source = SyncText.source(profile == .science ? "lms" : "kyomu")
-        let until = t("schoolSession.maintenance.until", ["site": source, "time": Format.clock(maintenance.until) ?? ""])
-        return ([until] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
+        return ([t("schoolSession.maintenance", ["site": source])] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
     }
 }
 

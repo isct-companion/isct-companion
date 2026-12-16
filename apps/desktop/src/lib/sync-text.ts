@@ -283,7 +283,7 @@ export function sessionText(session: SchoolProfileSession, locale: string) {
 }
 
 /** The sentences under the label: the reason by kind, what the person can
- * do about it, and a maintenance pause with its end. */
+ * do about it, and the site's maintenance in the school's words. */
 export function sessionDetails(
   profile: SchoolAuthProfile,
   session: SchoolProfileSession,
@@ -295,10 +295,7 @@ export function sessionDetails(
   if (session.refusalUnsaved) lines.push(t("schoolSession.refusalUnsaved"));
   if (session.maintenance)
     lines.push(
-      t("schoolSession.maintenance.until", {
-        site: t(MAINTENANCE_SOURCES[profile]),
-        time: clock(session.maintenance.until, locale),
-      }),
+      t("schoolSession.maintenance", { site: t(MAINTENANCE_SOURCES[profile]) }),
       ...(session.maintenance.notice ? [session.maintenance.notice] : []),
     );
   return lines;

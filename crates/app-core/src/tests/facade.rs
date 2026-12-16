@@ -431,7 +431,6 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
                     SchoolSessionState::Normal,
                     Some(SchoolMaintenance {
                         notice: Some("閉局中".into()),
-                        until: "2026-10-19T06:00:00Z".parse().unwrap(),
                     }),
                 ),
             },
@@ -471,9 +470,10 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         })
         .unwrap();
     assert_eq!(session["profiles"]["science"]["state"], "normal");
-    let maintenance = &session["profiles"]["tokyoTech"]["maintenance"];
-    assert_eq!(maintenance["notice"], "閉局中");
-    assert_eq!(maintenance["until"], "2026-10-19T06:00:00Z");
+    assert_eq!(
+        session["profiles"]["tokyoTech"]["maintenance"],
+        json!({"notice": "閉局中"})
+    );
     assert_eq!(sent["sources"][0]["source"], "lms");
     assert_eq!(sent["sources"][0]["session"], "normal");
     assert_eq!(sent["sources"][0]["lastUpdated"], "2026-10-19T02:46:13Z");
