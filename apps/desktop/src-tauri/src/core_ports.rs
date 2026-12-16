@@ -133,6 +133,11 @@ impl DesktopRuntime {
         self.woke.notify_one();
     }
 
+    /// The app's own tasks; quitting waits for them.
+    pub(crate) fn tasks(&self) -> RuntimeTasks {
+        self.tasks.clone()
+    }
+
     #[cfg(any(tool = "campus-wifi", tool = "campus-vpn"))]
     pub(crate) async fn closed(&self) {
         self.tasks.closed().await;

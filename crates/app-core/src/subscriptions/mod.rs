@@ -10,11 +10,10 @@ pub(crate) use apply::{
 pub(crate) use client::{KnownCourseFiles, ReferenceFetch, SubscriptionClient};
 #[cfg(test)]
 pub(crate) use courses::CourseFile;
-pub(crate) use courses::{printed_codes, validate_course_file, CourseManifest, CourseManifestFile};
+pub(crate) use courses::{printed_codes, CourseManifest, CourseManifestFile};
 pub(crate) use feeds::{
-    validate_academic_calendar, validate_class_schedules, validate_departments, validate_exam_feed,
-    validate_important_dates, validate_subjects, AcademicCalendar, ClassSchedules, Departments,
-    ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry,
+    AcademicCalendar, ClassSchedules, Departments, ExamFeedKind, ImportantDates, PublishedExamFeed,
+    SubjectRegistry,
 };
 
 use crate::data::DataError;

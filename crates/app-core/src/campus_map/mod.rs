@@ -1,5 +1,6 @@
-//! The campus map: Isct-Data's export (format 3, `campus-map/v3`), which room
-//! or building a course's room string points at, and the map page itself.
+//! The campus map: Isct-Data's export (format 3, `campus-map/v3`), where the
+//! rooms and buildings the room table names are (`crate::rooms`), and the map
+//! page itself.
 //! Core downloads and stores the file (`reference_refresh`, the `campus_map`
 //! cache table). Browse offers the reference download before the first file arrives.
 //!
@@ -14,7 +15,6 @@
 mod export;
 mod geometry;
 mod map;
-mod matching;
 mod page;
 pub(crate) mod photos;
 mod search;
@@ -307,6 +307,9 @@ pub enum CampusMapCardKind {
     Building,
     /// A room or a named unit.
     Room,
+    /// Nothing yet: the card has only its title, the room string the page
+    /// opened on, and the candidates to choose from.
+    Question,
 }
 
 /// One entrance on a building's card. Picking it selects the entrance in
@@ -365,7 +368,8 @@ pub struct CampusMapCard {
     /// The building to send floor photos of when this build supports uploads: the card offers "Upload
     /// floor photos" beside "Open in Maps".
     pub photo_building_id: Option<String>,
-    /// Every room an ambiguous spelling names; empty for one.
+    /// Every place the room string the page opened on names; empty for one.
+    /// None is chosen while only the person knows which is meant.
     pub candidates: Vec<CampusMapCandidate>,
 }
 
@@ -425,7 +429,7 @@ pub struct CampusMapScene {
 pub struct CampusMapSearchResult {
     /// What selecting it sends.
     pub place: CampusMapPlace,
-    /// The room's code, or the building's name.
+    /// What the room is called (`crate::rooms`), or the building's name.
     pub title: String,
     pub building_name: String,
     /// Campus name in the selected content language.
@@ -450,9 +454,6 @@ pub struct CampusMapSearch {
 
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum CampusMapError {
-    /// Another format than the one this app reads; it is never stored.
-    #[error("The campus map file has format {0}; this app reads format {FORMAT_VERSION}.")]
-    Format(String),
     #[error("The campus map file is invalid: {0}")]
     Invalid(String),
     #[error("No campus map file is stored yet.")]
@@ -481,8 +482,7 @@ impl From<DataError> for CampusMapError {
     }
 }
 
-/// A downloaded export, checked before it is stored: the `.gz` bytes the
-/// index hash covers, and its units, the rows a suspicious shrink counts.
+/// Downloaded gzip bytes, their index hash and the number of map units.
 #[derive(Clone)]
 pub(crate) struct CampusMapFile {
     pub(crate) gz: Vec<u8>,
@@ -505,9 +505,8 @@ impl CampusMapFile {
     /// Unpacks and checks the file as a read would use it; a file this app
     /// cannot read is never stored.
     pub(crate) fn read(gz: Vec<u8>, hash: String) -> Result<Self, CampusMapError> {
-        let map = Map::new(export::read(&gz)?, hash.clone())?;
         Ok(Self {
-            units: map.unit_count(),
+            units: export::read(&gz)?.units.len(),
             gz,
             hash,
         })

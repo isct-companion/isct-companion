@@ -108,6 +108,7 @@ import app.isctcompanion.core.SchoolWebFailure
 import app.isctcompanion.core.SchoolWebProblem
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.tapClearsFocus
 import java.util.UUID
 import app.isctcompanion.core.schoolSiteName
 
@@ -471,6 +472,7 @@ private fun SignInDialog(host: SchoolBrowserHost) {
         DisposableEffect(Unit) { onDispose { request.answer(null, null) } }
         AlertDialog(
             onDismissRequest = { request.answer(null, null) },
+            modifier = Modifier.tapClearsFocus(),
             title = { Text(t("schoolWeb.signIn.title", "site" to (schoolSiteName("https://${request.host}/")?.let { t(it) } ?: request.host))) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {

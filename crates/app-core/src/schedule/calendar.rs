@@ -283,17 +283,7 @@ pub(crate) fn quarter_range(
 ) -> Result<Option<QuarterRange>, ScheduleError> {
     let term = Term::parse(term)?;
     let quarter = format!("{}Q", term.quarter);
-    let next = if term.quarter == 4 {
-        Term {
-            year: term.year + 1,
-            quarter: 1,
-        }
-    } else {
-        Term {
-            year: term.year,
-            quarter: term.quarter + 1,
-        }
-    };
+    let next = term.next();
     let configured_year = profile_year(workspace, term.year);
     let next_profile = profile_year(workspace, next.year);
     let configured_start = configured_year

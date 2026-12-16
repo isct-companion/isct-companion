@@ -1,17 +1,18 @@
-//! One parsed export with its indexes, and the rules over it: which room or
-//! building a room string names, which building and floor the camera shows,
+//! One parsed export with its indexes, and the rules over it: where the room
+//! or building a room string names (`crate::rooms`) is, which building and floor the camera shows,
 //! and what a tap hits. Buildings, levels and units are export indexes here;
 //! a level is the index into its building's `levels`.
 use super::{
     export::{Building, Export, Position, Rings},
     geometry::{self, Viewport},
-    matching::{alias_key, Mention, Patterns},
     search::{Found, Index},
-    CampusMapBounds, CampusMapCardKind, CampusMapError, CampusMapLevel, CampusMapPlace,
-    CampusMapPoint, CampusMapPolygon,
+    CampusMapBounds, CampusMapCardKind, CampusMapLevel, CampusMapPlace, CampusMapPoint,
+    CampusMapPolygon,
 };
 use crate::locale::ContentLanguage;
+use crate::rooms::{key, positions, Meaning, RoomTable};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// A building comes into focus once it spans this share of the viewport
 /// (`Viewport::share`) with the viewport's centre inside its footprint.
@@ -50,10 +51,21 @@ impl MapsApp {
     }
 }
 
+/// Where a room string leads.
+pub(super) struct Located {
+    pub(super) targets: Vec<Target>,
+    /// Only one of the targets is meant, and the person has to say which.
+    pub(super) undecided: bool,
+}
+
 pub(super) struct Map {
     pub(super) hash: String,
     pub(super) export: Export,
-    patterns: Patterns,
+    /// What rooms are called. Its ids are the export's; the map gives them
+    /// places.
+    pub(super) table: Arc<RoomTable>,
+    /// Each room's entry in the table, which a newer map may lack.
+    entries: Vec<Option<usize>>,
     pub(super) buildings: HashMap<String, usize>,
     /// Level id → (building, level).
     pub(super) levels: HashMap<String, (usize, usize)>,
@@ -74,8 +86,8 @@ pub(super) struct Map {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Target {
     pub(super) place: CampusMapPlace,
-    /// The room's code, or the words of the string when only the building
-    /// is known.
+    /// What the room is called, or the string's own words when only the
+    /// building is known.
     pub(super) label: String,
     pub(super) kind: CampusMapCardKind,
     pub(super) building: usize,
@@ -97,14 +109,17 @@ enum Place {
     },
     Building {
         building: usize,
-        label: String,
-        kind: CampusMapCardKind,
-        level: Option<String>,
+        /// The text of a room only its building is known of.
+        room: Option<String>,
     },
 }
 
-fn invalid(what: impl std::fmt::Display) -> CampusMapError {
-    CampusMapError::Invalid(what.to_string())
+fn by_level<'a>(levels: impl Iterator<Item = &'a String>) -> HashMap<String, Vec<usize>> {
+    let mut groups = HashMap::<String, Vec<usize>>::new();
+    for (index, level) in levels.enumerate() {
+        groups.entry(level.clone()).or_default().push(index);
+    }
+    groups
 }
 
 pub(super) fn point(position: Position) -> CampusMapPoint {
@@ -151,167 +166,32 @@ pub(super) fn maps_url(app: MapsApp, position: Position, label: &str) -> String 
 }
 
 impl Map {
-    /// Indexes the export and checks that every reference resolves, so no
-    /// read below meets a dangling id.
-    pub(super) fn new(export: Export, hash: String) -> Result<Self, CampusMapError> {
-        let mut buildings = HashMap::new();
+    /// The map owns geometry. Names and aliases come from the shared room table.
+    pub(super) fn new(export: Export, table: Arc<RoomTable>, hash: String) -> Self {
+        let buildings = positions(export.buildings.iter().map(|b| &b.id));
+        let rooms = positions(export.rooms.iter().map(|r| &r.id));
+        let units = positions(export.units.iter().map(|u| &u.id));
         let mut levels = HashMap::new();
         let mut entrances = HashMap::new();
-        for (key, campus) in &export.campuses {
-            let [west, south, east, north] = campus.bounds;
-            if west >= east
-                || south >= north
-                || campus
-                    .name
-                    .ja
-                    .as_deref()
-                    .is_none_or(|s| s.trim().is_empty())
-            {
-                return Err(invalid(format!(
-                    "campus {key} lacks bounds or a Japanese name"
-                )));
-            }
+        for (i, building) in export.buildings.iter().enumerate() {
+            levels.extend(
+                building
+                    .levels
+                    .iter()
+                    .enumerate()
+                    .map(|(j, l)| (l.id.clone(), (i, j))),
+            );
+            entrances.extend(
+                building
+                    .entrances
+                    .iter()
+                    .enumerate()
+                    .map(|(j, e)| (e.id.clone(), (i, j))),
+            );
         }
-        for (index, building) in export.buildings.iter().enumerate() {
-            if !export.campuses.contains_key(&building.campus) {
-                return Err(invalid(format!(
-                    "building {} has campus {}",
-                    building.id, building.campus
-                )));
-            }
-            if buildings.insert(building.id.clone(), index).is_some() {
-                return Err(invalid(format!("building {} is listed twice", building.id)));
-            }
-            if building
-                .name
-                .ja
-                .as_deref()
-                .is_none_or(|ja| ja.trim().is_empty())
-            {
-                return Err(invalid(format!(
-                    "building {} has no Japanese name",
-                    building.id
-                )));
-            }
-            // Every building with floors names its street floor, one of its own.
-            let street_known = match &building.street_level_id {
-                None => building.levels.is_empty(),
-                Some(street) => building.levels.iter().any(|level| &level.id == street),
-            };
-            if !street_known {
-                return Err(invalid(format!(
-                    "building {} names no street floor of its own",
-                    building.id
-                )));
-            }
-            for (level_index, level) in building.levels.iter().enumerate() {
-                if levels
-                    .insert(level.id.clone(), (index, level_index))
-                    .is_some()
-                {
-                    return Err(invalid(format!("level {} is listed twice", level.id)));
-                }
-            }
-        }
-        for (index, building) in export.buildings.iter().enumerate() {
-            for (number, entrance) in building.entrances.iter().enumerate() {
-                if entrances
-                    .insert(entrance.id.clone(), (index, number))
-                    .is_some()
-                {
-                    return Err(invalid(format!("entrance {} is listed twice", entrance.id)));
-                }
-                if entrance
-                    .level_id
-                    .as_ref()
-                    .is_some_and(|level| !levels.contains_key(level))
-                {
-                    return Err(invalid(format!("entrance {} has no level", entrance.id)));
-                }
-            }
-        }
-        let mut rooms = HashMap::new();
-        for (index, room) in export.rooms.iter().enumerate() {
-            let Some(building) = buildings.get(&room.building_id) else {
-                return Err(invalid(format!("room {} has no building", room.id)));
-            };
-            if room.level_id.as_ref().is_some_and(|level| {
-                !room.unit_ids.is_empty()
-                    || levels.get(level).map(|(owner, _)| owner) != Some(building)
-            }) {
-                return Err(invalid(format!(
-                    "room {} has an invalid directory floor",
-                    room.id
-                )));
-            }
-            if rooms.insert(room.id.clone(), index).is_some() {
-                return Err(invalid(format!("room {} is listed twice", room.id)));
-            }
-        }
-        let mut units = HashMap::new();
-        let mut units_by_level: HashMap<String, Vec<usize>> = HashMap::new();
-        for (index, unit) in export.units.iter().enumerate() {
-            if units.insert(unit.id.clone(), index).is_some() {
-                return Err(invalid(format!("unit {} is listed twice", unit.id)));
-            }
-            if !levels.contains_key(&unit.level_id)
-                || unit
-                    .room_id
-                    .as_ref()
-                    .is_some_and(|room| !rooms.contains_key(room))
-            {
-                return Err(invalid(format!(
-                    "unit {} has a dangling reference",
-                    unit.id
-                )));
-            }
-            units_by_level
-                .entry(unit.level_id.clone())
-                .or_default()
-                .push(index);
-        }
-        for room in &export.rooms {
-            let building = buildings[&room.building_id];
-            for id in &room.unit_ids {
-                let Some(&unit) = units.get(id) else {
-                    return Err(invalid(format!("room {} names a missing unit", room.id)));
-                };
-                if levels[&export.units[unit].level_id].0 != building {
-                    return Err(invalid(format!(
-                        "room {} names a unit outside its building",
-                        room.id
-                    )));
-                }
-            }
-        }
-        let mut amenities_by_level: HashMap<String, Vec<usize>> = HashMap::new();
-        for (index, amenity) in export.amenities.iter().enumerate() {
-            if !levels.contains_key(&amenity.level_id) {
-                return Err(invalid(format!("amenity {} has no level", amenity.id)));
-            }
-            amenities_by_level
-                .entry(amenity.level_id.clone())
-                .or_default()
-                .push(index);
-        }
-        let mut linework_by_level: HashMap<String, Vec<usize>> = HashMap::new();
-        for (index, lines) in export.linework.iter().enumerate() {
-            if !levels.contains_key(&lines.level_id) {
-                return Err(invalid(format!(
-                    "linework of level {} is invalid",
-                    lines.level_id
-                )));
-            }
-            linework_by_level
-                .entry(lines.level_id.clone())
-                .or_default()
-                .push(index);
-        }
-        for (spelling, targets) in &export.aliases {
-            if targets.is_empty() || targets.iter().any(|room| !rooms.contains_key(room)) {
-                return Err(invalid(format!("alias {spelling} names a missing room")));
-            }
-        }
+        let units_by_level = by_level(export.units.iter().map(|u| &u.level_id));
+        let amenities_by_level = by_level(export.amenities.iter().map(|a| &a.level_id));
+        let linework_by_level = by_level(export.linework.iter().map(|l| &l.level_id));
         let areas = export
             .buildings
             .iter()
@@ -329,28 +209,44 @@ impl Map {
                 search.add_alias(en, Found::Building(index));
             }
         }
-        for (index, room) in export.rooms.iter().enumerate() {
-            search.add_code(&room.code, Found::Room(index));
-        }
-        for (spelling, targets) in &export.aliases {
-            for room in targets {
-                if let Some(index) = rooms.get(room) {
-                    search.add_alias(spelling, Found::Room(*index));
+        for (spelling, meaning) in table.spellings() {
+            match meaning {
+                Meaning::Room(named) | Meaning::List(named) => {
+                    for room in named {
+                        if let Some(index) = rooms.get(&table.rooms()[*room].id) {
+                            search.add_alias(spelling, Found::Room(*index));
+                        }
+                    }
                 }
+                Meaning::Building(named) => {
+                    for building in named {
+                        if let Some(index) = buildings.get(&table.buildings()[*building].id) {
+                            search.add_alias(spelling, Found::Building(*index));
+                        }
+                    }
+                }
+                Meaning::NotRoom => {}
             }
         }
-        let patterns = Patterns::new(
-            export
-                .buildings
-                .iter()
-                .flat_map(|building| building.codes.iter().map(String::as_str)),
-        )
-        .map_err(invalid)?;
+        let mut entries = vec![None; rooms.len()];
+        for (entry, room) in table.rooms().iter().enumerate() {
+            let Some(index) = rooms.get(&room.id) else {
+                continue;
+            };
+            entries[*index] = Some(entry);
+            if let Some(code) = &room.code {
+                search.add_code(code, Found::Room(*index));
+            }
+            for name in room.names() {
+                search.add_alias(name, Found::Room(*index));
+            }
+        }
         let floors = export.buildings.iter().map(Self::floor_catalogue).collect();
-        Ok(Self {
+        Self {
             floors,
             hash,
-            patterns,
+            table,
+            entries,
             entrances,
             search,
             export,
@@ -362,12 +258,7 @@ impl Map {
             linework_by_level,
             rooms,
             areas,
-        })
-    }
-
-    /// Units the file publishes: the rows a suspicious shrink counts.
-    pub(super) fn unit_count(&self) -> usize {
-        self.export.units.len()
+        }
     }
 
     /// A building's complete catalogue, including the gaps between published plans.
@@ -588,7 +479,8 @@ impl Map {
         self.target(Place::Room { room, level }, language)
     }
 
-    /// A course can name a room before the directory assigns it a room ID.
+    /// A target of `previous` on this map. One only its building was known
+    /// of is read again: a newer table may list the room.
     pub(super) fn rebind_room(
         &self,
         previous: &Map,
@@ -596,29 +488,18 @@ impl Map {
         language: ContentLanguage,
     ) -> Option<Target> {
         let old_building = &previous.export.buildings[target.building];
-        let level = target.level.map(|l| old_building.levels[l].name.clone());
         if let CampusMapPlace::Room { id } = &target.place {
+            let level = target.level.map(|l| old_building.levels[l].name.clone());
             return self
                 .rooms
                 .get(id)
                 .map(|&room| self.room_target(room, level, language));
         }
         let building = *self.buildings.get(&old_building.id)?;
-        let room = self
-            .alias(&target.label)
+        self.locate(&target.label, language)
+            .targets
             .into_iter()
-            .flatten()
-            .find(|&room| self.room_building(room) == building);
-        let place = match room {
-            Some(room) => Place::Room { room, level },
-            None => Place::Building {
-                building,
-                label: target.label.clone(),
-                kind: CampusMapCardKind::Room,
-                level,
-            },
-        };
-        Some(self.target(place, language))
+            .find(|target| target.building == building)
     }
 
     /// A building's footprint box, else its centre.
@@ -636,89 +517,83 @@ impl Map {
         self.export.campuses.get(campus).map(|record| record.bounds)
     }
 
-    /// The rooms an alias spelling names, in the export's order.
-    fn alias(&self, spelling: &str) -> Option<Vec<usize>> {
-        let rooms: Vec<usize> = self
-            .export
-            .aliases
-            .get(&alias_key(spelling))?
-            .iter()
-            .filter_map(|id| self.rooms.get(id).copied())
-            .collect();
-        (!rooms.is_empty()).then_some(rooms)
-    }
-
     pub(super) fn room_building(&self, room: usize) -> usize {
         self.buildings[&self.export.rooms[room].building_id]
     }
 
-    /// One mention: a room by its alias (the parsed code first, then the
-    /// mention's words), else its building by code, else by name.
-    fn resolve(&self, mention: &Mention, places: &mut Vec<Place>) {
-        let rooms = mention
-            .room
-            .as_deref()
-            .and_then(|room| self.alias(room))
-            .or_else(|| self.alias(&mention.text));
-        if let Some(rooms) = rooms {
-            places.extend(rooms.into_iter().map(|room| Place::Room {
-                room,
-                level: mention.level.clone(),
-            }));
-            return;
+    /// What the room is called (`crate::rooms`), without the building the map
+    /// shows beside it; before a table is
+    /// stored, as its floor plan prints it.
+    pub(super) fn room_label(&self, room: usize, language: ContentLanguage) -> String {
+        if let Some(entry) = self.entries[room] {
+            return self.table.rooms()[entry].plain_label(language).to_owned();
         }
-        let label = mention.room.clone().unwrap_or_else(|| mention.text.clone());
-        let building = |building: usize| Place::Building {
-            building,
-            label: label.clone(),
-            kind: if mention.room.is_some() {
-                CampusMapCardKind::Room
-            } else {
-                CampusMapCardKind::Building
-            },
-            level: mention.level.clone(),
-        };
-        if let Some(code) = &mention.building {
-            let coded: Vec<usize> = (0..self.export.buildings.len())
-                .filter(|index| self.export.buildings[*index].codes.contains(code))
-                .collect();
-            if !coded.is_empty() {
-                places.extend(coded.into_iter().map(building));
-                return;
-            }
-        }
-        let words = alias_key(&mention.text);
-        for (index, candidate) in self.export.buildings.iter().enumerate() {
-            let named = candidate
-                .name
-                .ja
-                .as_deref()
-                .into_iter()
-                .chain(candidate.name.en.as_deref())
-                .map(alias_key)
-                .any(|name| name.chars().count() >= 2 && words.contains(&name));
-            if named {
-                places.push(building(index));
-            }
-        }
+        self.export.rooms[room]
+            .unit_ids
+            .iter()
+            .find_map(|id| self.export.units[self.units[id]].label.clone())
+            .unwrap_or_default()
     }
 
-    /// What a room string points at, in the string's order. A spelling the
-    /// alias table knows whole wins; otherwise each mention the parser finds.
-    /// A building already shown for a room gets no building-only row.
-    fn places(&self, raw: &str) -> Vec<Place> {
+    /// Where the rooms and buildings a room string names are, in its order:
+    /// every room of an ambiguous spelling, and of a string read in part,
+    /// the parts that are read. A building already shown for a room gets no
+    /// row of its own.
+    ///
+    /// A part the table cannot read still gives its building by the code it
+    /// starts with (`W3`, `S6-305A`). The table lists rooms and buildings,
+    /// not how a number that is in neither is built.
+    ///
+    /// Also whether one is meant and the text does not say which: a spelling
+    /// several places share, unlike a list, which names all of its rooms.
+    fn places(&self, raw: &str) -> (Vec<Place>, bool) {
         let mut places = Vec::new();
-        match self.alias(raw) {
-            Some(rooms) => places.extend(
-                rooms
-                    .into_iter()
-                    .map(|room| Place::Room { room, level: None }),
-            ),
-            None => {
-                for mention in self.patterns.mentions(raw) {
-                    self.resolve(&mention, &mut places);
+        let mut undecided = false;
+        let parts = self.table.read(raw);
+        let whole = parts.len() == 1;
+        for part in parts {
+            let known = places.len();
+            match part.meaning {
+                Some(Meaning::Room(rooms) | Meaning::List(rooms)) => places.extend(
+                    rooms
+                        .iter()
+                        .filter_map(|room| self.rooms.get(&self.table.rooms()[*room].id))
+                        .map(|room| Place::Room {
+                            room: *room,
+                            level: None,
+                        }),
+                ),
+                Some(Meaning::Building(buildings)) => places.extend(
+                    buildings
+                        .iter()
+                        .filter_map(|index| self.buildings.get(&self.table.buildings()[*index].id))
+                        .map(|building| Place::Building {
+                            building: *building,
+                            room: None,
+                        }),
+                ),
+                Some(Meaning::NotRoom) => {}
+                None => {
+                    let text = if whole { raw.trim() } else { &part.key };
+                    let (code, room) = match part.key.split_once('-') {
+                        Some((code, _)) => (code, Some(text.to_owned())),
+                        None => (part.key.as_str(), None),
+                    };
+                    places.extend(
+                        self.export
+                            .buildings
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, record)| record.codes.iter().any(|own| key(own) == code))
+                            .map(|(building, _)| Place::Building {
+                                building,
+                                room: room.clone(),
+                            }),
+                    );
                 }
             }
+            undecided |=
+                places.len() > known + 1 && !matches!(part.meaning, Some(Meaning::List(_)));
         }
         let with_room: HashSet<usize> = places
             .iter()
@@ -727,28 +602,29 @@ impl Map {
                 Place::Building { .. } => None,
             })
             .collect();
-        let mut rooms = HashSet::new();
-        let mut buildings = HashSet::new();
+        let mut seen = HashSet::new();
         places.retain(|place| match place {
-            Place::Room { room, level } => rooms.insert((*room, level.clone())),
-            Place::Building {
-                building, level, ..
-            } => !with_room.contains(building) && buildings.insert((*building, level.clone())),
+            Place::Room { room, .. } => seen.insert((true, *room)),
+            Place::Building { building, .. } => {
+                !with_room.contains(building) && seen.insert((false, *building))
+            }
         });
-        places
+        (places, undecided)
     }
 
     pub(super) fn has(&self, raw: &str) -> bool {
-        !self.places(raw).is_empty()
+        !self.places(raw).0.is_empty()
     }
 
-    pub(super) fn locate(&self, raw: &str, language: ContentLanguage) -> Vec<Target> {
-        let mut seen = HashSet::new();
-        self.places(raw)
-            .into_iter()
-            .map(|place| self.target(place, language))
-            .filter(|t| seen.insert((t.place.clone(), t.level)))
-            .collect()
+    pub(super) fn locate(&self, raw: &str, language: ContentLanguage) -> Located {
+        let (places, undecided) = self.places(raw);
+        Located {
+            undecided: undecided && places.len() > 1,
+            targets: places
+                .into_iter()
+                .map(|place| self.target(place, language))
+                .collect(),
+        }
     }
 
     /// The level named `name` in `building`, if any.
@@ -764,17 +640,22 @@ impl Map {
         let (building, label, room, hint, kind) = match place {
             Place::Room { room, level } => (
                 self.room_building(room),
-                self.export.rooms[room].code.clone(),
+                self.room_label(room, language),
                 Some(room),
                 level,
                 CampusMapCardKind::Room,
             ),
             Place::Building {
                 building,
-                label,
-                kind,
-                level,
-            } => (building, label, None, level, kind),
+                room: Some(text),
+            } => (building, text, None, None, CampusMapCardKind::Room),
+            Place::Building {
+                building,
+                room: None,
+            } => {
+                let name = self.name(building, language);
+                (building, name, None, None, CampusMapCardKind::Building)
+            }
         };
         let record = &self.export.buildings[building];
         let hinted = self.named_level(building, hint.as_deref());

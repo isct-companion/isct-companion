@@ -20,20 +20,23 @@ import androidx.compose.ui.text.input.VisualTransformation
 @Stable
 class SecretReveal internal constructor() {
     var shown by mutableStateOf(false)
-        private set
+        internal set
 
     val transformation: VisualTransformation
         get() = if (shown) VisualTransformation.None else PasswordVisualTransformation()
 
     @Composable
-    fun Toggle() {
-        IconButton(onClick = { shown = !shown }) {
-            Icon(
-                if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                t(if (shown) "common.hidePassword" else "common.showPassword"),
-                tint = Theme.colors.muted,
-            )
-        }
+    fun Toggle() = RevealButton(shown) { shown = !shown }
+}
+
+@Composable
+fun RevealButton(shown: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(
+            if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+            t(if (shown) "common.hidePassword" else "common.showPassword"),
+            tint = Theme.colors.muted,
+        )
     }
 }
 
