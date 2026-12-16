@@ -1436,6 +1436,59 @@ async fn the_saved_account_can_take_over_a_sign_in_by_hand() {
     web.engine.shutdown().await;
 }
 
+// The school refused the recovery of a page, and the person then signed the
+// account in again in Settings. Back on the page, the new identity opens it:
+// the person is not asked to sign in by hand. That identity gets one recovery
+// too, however often the page asks again.
+#[cfg(feature = "isolated-sign-in")]
+#[tokio::test]
+async fn a_newer_identity_recovers_a_page_whose_recovery_was_used() {
+    let lms = SchoolSite::ScienceLms;
+    let web = ByHand::new();
+    web.sessions.assume_configured(SchoolAuthProfile::Science);
+    web.go(lms, ByHand::COURSE);
+    web.browser.navigation(0).await;
+    let view = web.resident(lms).unwrap();
+    web.land(view, ByHand::SIGN_IN).await;
+    recovered(&web.browser, &web.engine, lms, 1).await;
+    web.engine.leave("web").unwrap();
+
+    web.sessions.assume_verified(
+        SchoolAuthProfile::Science,
+        crate::school_session::Snapshot {
+            cookies: vec![WebCookie {
+                url: ByHand::SIGN_IN.into(),
+                set_cookie: "_idp=b; Path=/; Secure".into(),
+            }],
+        },
+    );
+    let sent = navigations(&web.browser).len();
+    web.engine.open(lms, "web", SchoolWebEntry::Resume).unwrap();
+    web.until("the page did not open again", |web| {
+        navigations(&web.browser).len() > sent
+    })
+    .await;
+    assert_eq!(
+        navigations(&web.browser).last().unwrap().as_str(),
+        ByHand::COURSE
+    );
+    assert!(!web.engine.page(lms).by_hand);
+
+    web.land(view, ByHand::SIGN_IN).await;
+    web.until("the recovery did not end", |web| {
+        !matches!(
+            web.engine.page(lms).access,
+            Some(SchoolWebAccess::SigningIn)
+        )
+    })
+    .await;
+    web.sessions.assume_configured(SchoolAuthProfile::Science);
+    let sent = navigations(&web.browser).len();
+    web.land(view, ByHand::SIGN_IN).await;
+    assert_eq!(navigations(&web.browser).len(), sent);
+    web.engine.shutdown().await;
+}
+
 // TSUBAME's ended session lands on its own sign-in page, not the identity
 // provider's: the app goes through TSUBAME's entry page, which signs in with
 // the account, and comes back to the page the person wanted. It does so once,

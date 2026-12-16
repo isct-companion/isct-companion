@@ -6710,10 +6710,10 @@
     "approach/school-web-status-split",
     "approach/school-web-write-owned-by-view",
     "approach/school-web-identity-write-gate",
-    "approach/school-web-recovery-outage",
     "approach/school-web-manual-sign-in-web-only",
     "approach/school-passkey-windows",
-    "assum/web-cookie-seed-cross-platform"
+    "assum/web-cookie-seed-cross-platform",
+    "approach/school-web-recovery-outage"
    ],
    "names": [
     {

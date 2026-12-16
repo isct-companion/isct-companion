@@ -297,12 +297,13 @@ app shows it for a few seconds; a surface that misses it loses nothing.
 
 ## Signing a view in (web operations)
 
-Core signs a school view in only when the person acts: an App link that opens
-a new target (`Go`, a `Return` taken as one, a view's first page), or the
-App's Reload while the page in front is a known identity-provider sign-in
-page. Resuming a view, a surface mounting again and a page moving to the
-sign-in page by itself start nothing, and nothing watches a page afterwards
-(`engine/operation.rs`).
+Core signs a school view in when an App link opens a new target (`Go`, a
+`Return` taken as one, a view's first page), on the App's Reload while the
+page in front is a known identity-provider sign-in page, and by itself when
+the page in front reaches that sign-in page or comes back on it. By itself it
+does so once; the person's own navigation, an App action or a newer identity
+(they signed in again in Settings) allows another (`Visit::recovers` in
+`engine/operation.rs`).
 
 An operation has an id, its view (or the popup in front, for Reload), the
 account and web-store generations it began in, and one deadline; a new
