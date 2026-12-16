@@ -798,7 +798,17 @@ fn popup_webview(opener: &Ctx, id: BrowserId) -> Result<NativeWebview, String> {
     .map_err(|error| error.to_string())
 }
 
+/// Runs inside `Webview::with_webview`, which on the main thread holds the
+/// popup's lock in tauri until this returns: whatever moves, shows or closes
+/// the popup through tauri waits for the main loop's next turn, or it would
+/// wait for that lock forever.
 fn finish_popup(key: u64, platform: &PlatformWebview, webview: NativeWebview) {
+    let app = webview.app_handle().clone();
+    let close = |webview: NativeWebview| {
+        post(&app, move || {
+            let _ = webview.close();
+        });
+    };
     let Some(Pending::NewWindow {
         args,
         deferral,
@@ -806,11 +816,10 @@ fn finish_popup(key: u64, platform: &PlatformWebview, webview: NativeWebview) {
         id,
     }) = take(key)
     else {
-        let _ = webview.close();
-        return;
+        return close(webview);
     };
     let Some(opener) = opener.upgrade() else {
-        let _ = webview.close();
+        close(webview);
         return complete_popup(&args, &deferral, None);
     };
     let ctx = match attach(
@@ -823,7 +832,7 @@ fn finish_popup(key: u64, platform: &PlatformWebview, webview: NativeWebview) {
         Ok(ctx) => ctx,
         Err(error) => {
             log::error!("[school-web] popup host unavailable: {}", error.message());
-            let _ = webview.close();
+            close(webview);
             complete_popup(&args, &deferral, None);
             opener.host.popup_closed(id);
             return;
@@ -838,9 +847,12 @@ fn finish_popup(key: u64, platform: &PlatformWebview, webview: NativeWebview) {
     }
     complete_popup(&args, &deferral, Some(&ctx.core));
     ctx.host.history(id, false, false);
-    if let Some(native) = ctx.host.native().upgrade() {
-        arrange_popups(native.placement(true));
-    }
+    let native = ctx.host.native();
+    post(&app, move || {
+        if let Some(native) = native.upgrade() {
+            arrange_popups(native.placement(true));
+        }
+    });
 }
 
 fn complete_popup(
