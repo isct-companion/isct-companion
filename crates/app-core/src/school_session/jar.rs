@@ -2,6 +2,7 @@
 //! `cookie_store`. A sign-in attempt, each site instance and nothing else
 //! has one; they never share.
 
+use super::WebCookie;
 use crate::net::cookies::storable;
 use cookie_store::CookieStore;
 use std::sync::{Mutex, PoisonError};
@@ -33,6 +34,15 @@ impl Jar {
             // A value the store refuses (a foreign domain, a bad path) is
             // what a browser would drop as well.
             let _ = self.0.parse(&line, url);
+        }
+    }
+
+    /// Puts a cookie of an identity back. It was filtered where it came from
+    /// (`Walk`, or the browser a person signed in with), and a domain
+    /// cookie's URL may name its domain, which is no school host.
+    pub(crate) fn restore(&mut self, cookie: &WebCookie) {
+        if let Ok(url) = Url::parse(&cookie.url) {
+            let _ = self.0.parse(&cookie.set_cookie, &url);
         }
     }
 

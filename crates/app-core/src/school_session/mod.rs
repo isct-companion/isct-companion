@@ -172,9 +172,7 @@ impl Snapshot {
     pub(crate) fn jar(&self) -> Jar {
         let mut jar = Jar::default();
         for cookie in &self.cookies {
-            if let Ok(url) = Url::parse(&cookie.url) {
-                jar.store(&url, std::slice::from_ref(&cookie.set_cookie));
-            }
+            jar.restore(cookie);
         }
         jar
     }
