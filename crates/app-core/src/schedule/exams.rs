@@ -7,8 +7,8 @@
 use super::occurrence::{key_date, names_session, CourseSessions};
 use super::SchoolReads;
 use super::{
-    array, clock_for_periods, display_color, teaching_periods, term_courses, text, visible,
-    OccurrenceKind, ScheduleError, TeachingPeriod,
+    array, clock_for_periods, display_color, memberships_in, period_pair, teaching_periods,
+    term_courses, text, visible, OccurrenceKind, ScheduleError, TeachingPeriod,
 };
 use crate::locale::{pick, ContentLanguage};
 use chrono::{DateTime, FixedOffset};
@@ -1066,10 +1066,8 @@ fn matched_course<'a>(
                 text(course, "offeringId") == Some(offering)
             } else {
                 !code.is_empty() && **course_code == code
-            }) && array(workspace, "memberships").iter().any(|row| {
-                visible(row)
-                    && text(row, "termId") == Some(term)
-                    && text(row, "courseId") == text(course, "id")
+            }) && memberships_in(workspace, term).any(|row| {
+                text(row, "courseId") == text(course, "id")
                     && text(row, "status") != Some("withdrawn")
                     && row.pointer("/evidence/provider").and_then(Value::as_str) != Some("manual")
             })
@@ -1169,14 +1167,7 @@ pub(super) fn exam_term(exam: &Value) -> Option<String> {
 }
 
 fn period_range(row: &Value, teaching: &[TeachingPeriod]) -> Option<[u8; 2]> {
-    let values = row.get("periods")?.as_array()?;
-    if values.len() != 2 {
-        return None;
-    }
-    let range = [
-        u8::try_from(values[0].as_u64()?).ok()?,
-        u8::try_from(values[1].as_u64()?).ok()?,
-    ];
+    let range = period_pair(row)?;
     clock_for_periods(teaching, range).ok()?;
     Some(range)
 }

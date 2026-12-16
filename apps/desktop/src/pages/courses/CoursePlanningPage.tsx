@@ -18,7 +18,7 @@ import type { workspaceActions } from "../../store/workspace";
 import { CourseFinder } from "./CourseFinder";
 import { AcademicSummary } from "./AcademicSummary";
 import { CoursePanel, OfferingPanel } from "./CoursePanel";
-import { DAYS as FINDER_DAYS, type FinderCourse } from "../../lib/course-query";
+import { weeklySlot, type FinderCourse } from "../../lib/course-query";
 import type { Course, TermId } from "../../lib/model";
 import { courseEditors } from "../../store/course-editors";
 import { useOpenHint } from "../../app/useOpenHint";
@@ -127,9 +127,7 @@ export function CoursePlanningPage({
   ) => {
     // With a course open on the right, an empty cell just closes it.
     if (panelCourseId) return setPanelCourseId(null);
-    const name = FINDER_DAYS[day - 1];
-    if (name)
-      pickFinderTime(`${name}${from}-${to}`, append, `${day}:${from}-${to}`);
+    pickFinderTime(weeklySlot(day, from, to), append, `${day}:${from}-${to}`);
   };
   // Start from the quarter being planned ("curr" when it is the current one)
   // and your own department; remove the department pill to search everywhere.
@@ -231,7 +229,7 @@ export function CoursePlanningPage({
           day,
           slot:
             meeting && day
-              ? `${quarter} ${FINDER_DAYS[day - 1]}${Math.min(...meeting.periods)}-${Math.max(...meeting.periods)}`
+              ? `${quarter} ${weeklySlot(day, Math.min(...meeting.periods), Math.max(...meeting.periods))}`
               : `${quarter} ${t("timetable.intensiveUnscheduled")}`,
         };
       })

@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 import type { ClassGroupChoice, Course, Workspace } from "../../lib/model";
 import { tokyoDate } from "../../lib/civil-date";
 import { creditText } from "../../lib/academic";
-import { DAYS, type FinderCourse } from "../../lib/course-query";
+import { DAYS, scheduleLabel, type FinderCourse } from "../../lib/course-query";
 import type {
   CourseConflict,
   CourseTimetableControl,
@@ -337,9 +337,7 @@ export function OfferingPanel({
 }) {
   const times = course.schedule
     .map((entry) =>
-      entry.kind === "weekly" && entry.day && entry.periods
-        ? `${DAYS[entry.day - 1]}${entry.periods[0]}-${entry.periods[1]}${entry.room ? ` · ${entry.room}` : ""}`
-        : t("timetable.intensiveUnscheduled"),
+      [scheduleLabel(entry), entry.room].filter(Boolean).join(" · "),
     )
     .join(" / ");
   return (

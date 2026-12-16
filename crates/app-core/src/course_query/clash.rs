@@ -2,8 +2,9 @@
 //! the write both ask `Timetable`, so they cannot disagree.
 use super::Addition;
 use crate::schedule::{
-    alternation, array, canonical_clock, clock_for_periods, meeting_clock, scheduled_courses,
-    teaching_periods, text_or_empty as text, visible, ScheduleError, TeachingPeriod,
+    alternation, array, canonical_clock, clock_for_periods, meeting_clock, memberships_in,
+    period_pair, scheduled_courses, teaching_periods, text_or_empty as text, visible,
+    ScheduleError, TeachingPeriod,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -44,14 +45,9 @@ pub(super) fn offering_slots(offering: &Value) -> Vec<WeeklySlot> {
         .iter()
         .filter(|entry| text(entry, "kind") == "weekly")
         .filter_map(|entry| {
-            let [from, to] = array(entry, "periods") else {
-                return None;
-            };
-            Some(WeeklySlot {
-                day: small(&entry["day"]).filter(|day| *day > 0)?,
-                from: small(from)?,
-                to: small(to)?,
-            })
+            let [from, to] = period_pair(entry)?;
+            let day = small(&entry["day"]).filter(|day| *day > 0)?;
+            Some(WeeklySlot { day, from, to })
         })
         .collect()
 }
@@ -318,15 +314,14 @@ fn placed_courses(workspace: &Value, term: &str, teaching: &[TeachingPeriod]) ->
 }
 
 fn mark_replaceable(placed: &mut [PlacedCourse], workspace: &Value, term: &str) {
-    let named = |table: &str, key: &str| -> HashSet<&str> {
-        array(workspace, table)
-            .iter()
-            .filter(|row| visible(row) && row["termId"] == term)
-            .filter_map(|row| row[key].as_str())
-            .collect()
-    };
-    let planned = named("planItems", "offeringId");
-    let members = named("memberships", "courseId");
+    let planned: HashSet<_> = array(workspace, "planItems")
+        .iter()
+        .filter(|row| visible(row) && row["termId"] == term)
+        .filter_map(|row| row["offeringId"].as_str())
+        .collect();
+    let members: HashSet<_> = memberships_in(workspace, term)
+        .filter_map(|row| row["courseId"].as_str())
+        .collect();
     for course in placed {
         course.replaceable = course
             .offering_id

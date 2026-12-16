@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::{text, ScheduleError, Term};
+use super::{text, visible, ScheduleError, Term};
 
 pub(crate) fn declared_term_credits(
     rows: &[Value],
@@ -11,8 +11,7 @@ pub(crate) fn declared_term_credits(
     let declared: Vec<_> = rows
         .iter()
         .filter(|row| {
-            row.get("deletedAt").is_none_or(Value::is_null)
-                && row.get("missingSince").is_none_or(Value::is_null)
+            visible(row)
                 && row["quarters"].as_array().is_some_and(|q| {
                     q.iter()
                         .any(|v| v.as_u64() == Some(u64::from(term.quarter)))
@@ -51,10 +50,7 @@ pub(crate) fn declared_term_credits(
 /// the effective total, as they do on the current declaration page.
 pub(crate) fn earned_credits_by_term(rows: &[Value]) -> std::collections::BTreeMap<String, f64> {
     let mut totals = std::collections::BTreeMap::new();
-    for row in rows.iter().filter(|r| {
-        r.get("deletedAt").is_none_or(Value::is_null)
-            && r.get("missingSince").is_none_or(Value::is_null)
-    }) {
+    for row in rows.iter().filter(|row| visible(row)) {
         let completed = text(row, "completed").unwrap_or("");
         let Some(year) = completed
             .get(..4)

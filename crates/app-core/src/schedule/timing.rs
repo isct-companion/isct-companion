@@ -363,3 +363,13 @@ pub(crate) fn course_check(meetings: &[crate::contracts::Meeting]) -> CourseChec
 pub(crate) fn validate_period_range(periods: [u8; 2]) -> Result<(), ScheduleError> {
     clock_for_periods(&default_teaching_periods(), periods).map(|_| ())
 }
+
+/// A row's `[first, last]` period pair; values outside `u8` are rejected, not
+/// wrapped.
+pub(crate) fn period_pair(row: &Value) -> Option<[u8; 2]> {
+    let [first, last] = row.get("periods")?.as_array()?.as_slice() else {
+        return None;
+    };
+    let period = |value: &Value| u8::try_from(value.as_u64()?).ok();
+    Some([period(first)?, period(last)?])
+}

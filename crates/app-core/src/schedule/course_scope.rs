@@ -11,6 +11,16 @@ pub(super) fn placements(workspace: &Value) -> impl Iterator<Item = &Value> {
         .filter(|row| visible(row))
 }
 
+/// Live memberships of one quarter.
+pub(crate) fn memberships_in<'a>(
+    workspace: &'a Value,
+    term: &'a str,
+) -> impl Iterator<Item = &'a Value> {
+    array(workspace, "memberships")
+        .iter()
+        .filter(move |row| visible(row) && text(row, "termId") == Some(term))
+}
+
 fn visible_courses(workspace: &Value) -> impl Iterator<Item = &Value> {
     array(workspace, "courses")
         .iter()

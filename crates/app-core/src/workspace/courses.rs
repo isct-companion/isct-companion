@@ -190,15 +190,11 @@ fn remove_manual_memberships(
     course_id: &str,
 ) -> Result<(), DataError> {
     for row in rows(current, "memberships")?.filter(|row| {
-        is_live(row) && row["courseId"] == course_id && row["evidence"]["provider"] == "manual"
+        not_deleted(row) && row["courseId"] == course_id && row["evidence"]["provider"] == "manual"
     }) {
         write.delete("manual_memberships", string(row, "id")?, revision(row))?;
     }
     Ok(())
-}
-
-pub(super) fn is_live(row: &Value) -> bool {
-    row.get("deletedAt").is_none_or(Value::is_null)
 }
 
 pub(super) fn edit_course_batch(
@@ -231,7 +227,7 @@ pub(super) fn edit_course_batch(
     for course in rows(current, "courses")?.filter(|row| {
         row.get("id")
             .and_then(Value::as_str)
-            .is_some_and(|id| ids.contains(id) && row.get("deletedAt").is_none_or(Value::is_null))
+            .is_some_and(|id| ids.contains(id) && not_deleted(row))
     }) {
         let id = string(course, "id")?;
         let manual = course.pointer("/source/provider").and_then(Value::as_str) == Some("manual");
@@ -244,10 +240,10 @@ pub(super) fn edit_course_batch(
             continue;
         }
         let original = saved.iter().find(|row| {
-            is_live(row) && row["id"] == id && !crate::data::catalog_drafts::is_description(row)
+            not_deleted(row) && row["id"] == id && !crate::data::catalog_drafts::is_description(row)
         });
         let editing_draft =
-            rows(current, "planItems")?.any(|plan| is_live(plan) && plan["courseId"] == id);
+            rows(current, "planItems")?.any(|plan| not_deleted(plan) && plan["courseId"] == id);
         let original = original.or_else(|| {
             let offering = course["offeringId"].as_str()?;
             (editing_draft && course["source"]["provider"] == "kyomu")
@@ -321,7 +317,9 @@ pub(super) fn set_course_on_timetable(
             return remove_manual_memberships(write, current, course_id);
         }
         let placed = rows(current, "memberships")?.any(|row| {
-            is_live(row) && row["courseId"] == course_id && row["evidence"]["provider"] == "manual"
+            not_deleted(row)
+                && row["courseId"] == course_id
+                && row["evidence"]["provider"] == "manual"
         });
         if !placed {
             let term = string(course, "termId")?;
@@ -341,7 +339,7 @@ pub(super) fn set_course_on_timetable(
     let lms_placements = current_lms_placements(current);
     for row in rows(current, "memberships")?.filter(|row| {
         row["courseId"] == course_id
-            && is_live(row) != on
+            && not_deleted(row) != on
             && row["id"]
                 .as_str()
                 .is_some_and(|id| lms_placements.contains(id))

@@ -1,7 +1,9 @@
 //! The courses 過去問 › 探す lists: this quarter's enrolled courses, read
 //! from the device, each marked with whether it has an exam this quarter. Each opens its subject on ScienceTokyoExam only when
 //! tapped, so listing them asks the site nothing.
-use super::{array, search::subject_codes, text, visible, ScheduleError, SchoolReads, Term};
+use super::{
+    array, memberships_in, search::subject_codes, text, visible, ScheduleError, SchoolReads, Term,
+};
 use crate::locale::{self, ContentLanguage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,13 +43,8 @@ pub(super) fn current(
     let term = text(workspace, "currentTerm")
         .ok_or_else(|| ScheduleError::InvalidInput("Current term is unavailable.".into()))?;
     let term = Term::parse(term)?.to_string();
-    let enrolled: HashSet<&str> = array(workspace, "memberships")
-        .iter()
-        .filter(|row| {
-            visible(row)
-                && text(row, "termId") == Some(term.as_str())
-                && text(row, "status") != Some("withdrawn")
-        })
+    let enrolled: HashSet<&str> = memberships_in(workspace, &term)
+        .filter(|row| text(row, "status") != Some("withdrawn"))
         .filter_map(|row| text(row, "courseId"))
         .collect();
     let quizzes = super::exams::quizzes_count(workspace);

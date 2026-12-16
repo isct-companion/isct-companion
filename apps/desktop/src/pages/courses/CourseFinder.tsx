@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { UiButton } from "../../components/ui";
 import {
-  DAYS,
   LOCAL_TYPES,
+  scheduleLabel,
   type Condition,
   type FinderCourse,
   type Suggestion,
@@ -52,29 +52,8 @@ const TAG: Partial<Record<Condition["type"], MessageKey>> = {
 };
 
 /** How a schedule that is not a weekly slot reads in the result row. */
-const SCHEDULE_KIND: Record<string, MessageKey> = {
-  intensive: "courses.finder.scheduleIntensive",
-  seminar: "courses.finder.scheduleSeminar",
-  internship: "courses.finder.scheduleInternship",
-  tba: "courses.finder.scheduleTba",
-  "on-demand": "courses.finder.scheduleOnDemand",
-};
-
-// `DAYS` is the syllabus's own day notation (月火水…), a data format the
-// finder query also parses, so weekly slots keep it in every language.
-function schedule(course: FinderCourse) {
-  return (
-    course.schedule
-      .map((s) =>
-        s.kind === "weekly" && s.day && s.periods
-          ? `${DAYS[s.day - 1] ?? s.day}${s.periods[0]}-${s.periods[1]}`
-          : SCHEDULE_KIND[s.kind]
-            ? t(SCHEDULE_KIND[s.kind])
-            : s.kind,
-      )
-      .join(" ") || "—"
-  );
-}
+const schedule = (course: FinderCourse) =>
+  course.schedule.map(scheduleLabel).join(" ") || "—";
 
 function Highlight({ text, query }: { text: string; query: string }) {
   const index = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;

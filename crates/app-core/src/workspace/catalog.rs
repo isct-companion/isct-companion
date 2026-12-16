@@ -1,6 +1,7 @@
 use super::*;
 use crate::course_query::{planned_terms, Timetable};
 use crate::locale::{pick, ContentLanguage};
+use crate::schedule::period_pair;
 
 #[derive(Clone)]
 pub(crate) struct CatalogAddReceipt {
@@ -100,7 +101,7 @@ pub(crate) fn plan_catalog_courses(
     let mut plans = write.rows("plan_items")?;
     let previously_planned: HashSet<_> = plans
         .iter()
-        .filter(|row| is_live(row))
+        .filter(|row| not_deleted(row))
         .filter_map(|row| row["id"].as_str().map(str::to_owned))
         .collect();
     if let Some(timetable) = &timetable {
@@ -133,7 +134,7 @@ pub(crate) fn plan_catalog_courses(
         .into_iter()
         .filter_map(|after| {
             let was_live = previously_planned.contains(after["id"].as_str()?);
-            (was_live != is_live(&after)).then_some(PlanChange { after, was_live })
+            (was_live != not_deleted(&after)).then_some(PlanChange { after, was_live })
         })
         .collect();
     Ok(CatalogAddReceipt {
@@ -183,7 +184,7 @@ fn remove_replaced_drafts(
         .flat_map(|offering| timetable.replaced_offerings(offering))
         .collect();
     for plan in plans.iter_mut().filter(|row| {
-        is_live(row)
+        not_deleted(row)
             && row["termId"] == term_id
             && row["offeringId"]
                 .as_str()
@@ -250,10 +251,9 @@ fn place_plan(
     plan_term: &str,
 ) -> Result<String, DataError> {
     let offering_id = string(offering, "id")?;
-    if let Some(row) = plans
-        .iter()
-        .find(|row| is_live(row) && row["termId"] == plan_term && row["offeringId"] == offering_id)
-    {
+    if let Some(row) = plans.iter().find(|row| {
+        not_deleted(row) && row["termId"] == plan_term && row["offeringId"] == offering_id
+    }) {
         return Ok(string(row, "id")?.to_owned());
     }
     let plan_id = format!("catalog-plan:{plan_term}:{offering_id}");
@@ -281,7 +281,7 @@ pub(crate) fn remove_catalog_plans<'a>(
 ) -> Result<usize, DataError> {
     let mut removed = 0;
     for plan in plans {
-        if is_live(plan) {
+        if not_deleted(plan) {
             tombstone_plan(write, plan)?;
             removed += 1;
         }
@@ -295,6 +295,25 @@ fn tombstone_plan(write: &WorkspaceWrite<'_, '_>, plan: &Value) -> Result<Value,
         .ok_or_else(|| DataError::storage("the catalog plan was not found"))
 }
 
+/// The stored meeting of a published weekly class, without its room.
+fn weekly_meeting(
+    class: &Value,
+    periods: Option<[u8; 2]>,
+    teaching_periods: &[crate::schedule::TeachingPeriod],
+) -> Result<Value, DataError> {
+    let day = class["day"]
+        .as_u64()
+        .ok_or_else(|| "weekly class is missing its day".to_string())?;
+    let periods = periods.ok_or_else(|| "weekly class is missing its periods".to_string())?;
+    let (start, end) = crate::schedule::clock_for_periods(teaching_periods, periods)
+        .map_err(|error| DataError::from(error.to_string()))?;
+    let [from, to] = periods;
+    Ok(json!({
+        "days":[day], "periods":(from..=to).collect::<Vec<_>>(),
+        "startTime":start, "endTime":end
+    }))
+}
+
 /// Meetings from the LMS timetable grid, with the syllabus room for the same
 /// weekday when known.
 pub(crate) fn meetings_from_grid(
@@ -304,43 +323,24 @@ pub(crate) fn meetings_from_grid(
 ) -> Result<Value, DataError> {
     let mut meetings = Vec::new();
     for row in grid.as_array().into_iter().flatten() {
-        let day = row
-            .get("day")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "LMS timetable slot is missing its day".to_string())?;
-        let bounds = row.get("periods").and_then(Value::as_array);
-        let start = bounds
-            .and_then(|bounds| bounds.first())
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "LMS timetable slot is missing its periods".to_string())?;
-        let end = bounds
-            .and_then(|bounds| bounds.get(1))
-            .and_then(Value::as_u64)
-            .unwrap_or(start);
-        let period = |value: u64| {
-            u8::try_from(value)
-                .ok()
-                .filter(|value| (1..=12).contains(value))
-                .ok_or_else(|| DataError::from("LMS timetable periods must be within 1..12"))
+        let periods = match crate::schedule::array(row, "periods") {
+            [only] => only
+                .as_u64()
+                .and_then(|period| u8::try_from(period).ok())
+                .map(|period| [period; 2]),
+            _ => period_pair(row),
         };
-        let (from, to) = (period(start)?, period(end)?);
-        if from > to {
-            return Err("LMS timetable periods are out of order".into());
-        }
-        let (start_time, end_time) =
-            crate::schedule::clock_for_periods(teaching_periods, [from, to])
-                .map_err(|error| DataError::from(error.to_string()))?;
+        let mut meeting = weekly_meeting(row, periods, teaching_periods)?;
         let twin = syllabus.as_array().into_iter().flatten().find(|meeting| {
             meeting
                 .get("days")
                 .and_then(Value::as_array)
-                .is_some_and(|days| days.iter().any(|value| value.as_u64() == Some(day)))
+                .is_some_and(|days| days.contains(&row["day"]))
         });
-        let mut meeting = json!({
-            "days":[day], "periods":(from..=to).collect::<Vec<_>>(),
-            "startTime":start_time, "endTime":end_time,
-            "room":twin.and_then(|twin| twin.get("room")).cloned().unwrap_or_else(|| json!(""))
-        });
+        meeting["room"] = twin
+            .and_then(|twin| twin.get("room"))
+            .cloned()
+            .unwrap_or_else(|| json!(""));
         if let Some(names) = twin
             .and_then(|twin| twin.get("roomNames"))
             .filter(|names| !names.is_null())
@@ -452,35 +452,11 @@ pub(crate) fn catalog_meetings(
         if entry.get("kind").and_then(Value::as_str) != Some("weekly") {
             continue;
         }
-        let day = entry
-            .get("day")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "weekly schedule is missing day".to_string())?;
-        let bounds = entry
-            .get("periods")
-            .and_then(Value::as_array)
-            .ok_or_else(|| "weekly schedule is missing periods".to_string())?;
-        let start = bounds
-            .first()
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "weekly schedule start is invalid".to_string())?;
-        let end = bounds
-            .get(1)
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "weekly schedule end is invalid".to_string())?;
-        if start == 0 || end > 12 || start > end {
-            return Err("weekly periods must be within 1..12".into());
-        }
-        let periods: Vec<_> = (start..=end).map(Value::from).collect();
-        let bounds = [
-            u8::try_from(start).map_err(|_| DataError::from("period is outside 1..12"))?,
-            u8::try_from(end).map_err(|_| DataError::from("period is outside 1..12"))?,
-        ];
-        let (start_time, end_time) = crate::schedule::clock_for_periods(teaching_periods, bounds)
-            .map_err(|error| DataError::from(error.to_string()))?;
+        let mut meeting = weekly_meeting(entry, period_pair(entry), teaching_periods)?;
         let room_names = entry.get("room").cloned();
-        let room = pick(room_names.as_ref(), language).unwrap_or_default();
-        meetings.push(json!({"days":[day],"periods":periods,"startTime":start_time,"endTime":end_time,"room":room,"roomNames":room_names}));
+        meeting["room"] = json!(pick(room_names.as_ref(), language).unwrap_or_default());
+        meeting["roomNames"] = json!(room_names);
+        meetings.push(meeting);
     }
     Ok(Value::Array(meetings))
 }

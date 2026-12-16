@@ -1324,7 +1324,7 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
     );
     assert!(!rows(&removed.workspace, "planItems")
         .unwrap()
-        .any(|row| row["courseId"] == manual_id && is_live(row)));
+        .any(|row| row["courseId"] == manual_id && not_deleted(row)));
     assert!(
         crate::schedule::scheduled_courses(&removed.workspace, "2026-3Q")
             .iter()
@@ -2008,7 +2008,7 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     assert_eq!(rejected.seq, before.seq);
     assert!(rows(&rejected.workspace, "courses")
         .unwrap()
-        .any(|course| is_live(course) && course["code"] == "CSC.T301"));
+        .any(|course| not_deleted(course) && course["code"] == "CSC.T301"));
     assert!(!rows(&rejected.workspace, "courses")
         .unwrap()
         .any(|course| course["code"] == "CSC.T101"));
@@ -2024,14 +2024,14 @@ fn catalog_add_judges_stored_content_in_every_placed_quarter_and_rejects_the_who
     .unwrap();
     assert!(rows(&accepted, "courses")
         .unwrap()
-        .any(|course| is_live(course) && course["code"] == "CSC.T101"));
+        .any(|course| not_deleted(course) && course["code"] == "CSC.T101"));
 }
 
 /// Live plan items as `(id, courseId, termId)`.
 fn live_plans(workspace: &Value) -> Vec<(String, String, String)> {
     let mut plans: Vec<_> = rows(workspace, "planItems")
         .unwrap()
-        .filter(|row| is_live(row))
+        .filter(|row| not_deleted(row))
         .map(|row| {
             (
                 row["id"].as_str().unwrap().to_string(),
@@ -2048,7 +2048,7 @@ fn placed_terms(workspace: &Value, course_id: &str) -> Vec<String> {
     let mut terms: Vec<_> = rows(workspace, "memberships")
         .unwrap()
         .chain(rows(workspace, "planItems").unwrap())
-        .filter(|row| is_live(row) && row["courseId"] == course_id)
+        .filter(|row| not_deleted(row) && row["courseId"] == course_id)
         .map(|row| row["termId"].as_str().unwrap().to_string())
         .collect();
     terms.sort();

@@ -33,7 +33,7 @@ pub(crate) fn current_term_for(workspace: &Value, date: chrono::NaiveDate) -> Op
     }
     if let Some(days) = workspace.get("academicCalendar").and_then(Value::as_array) {
         for day in days {
-            if day.get("deletedAt").is_some() || day.get("missingSince").is_some() {
+            if !crate::schedule::visible(day) {
                 continue;
             }
             if day.get("type").and_then(Value::as_str) != Some("quarter-start") {

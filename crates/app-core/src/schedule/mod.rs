@@ -9,7 +9,7 @@ mod colors;
 mod course_content;
 mod course_detail;
 mod course_scope;
-pub(crate) use course_scope::planned_courses;
+pub(crate) use course_scope::{memberships_in, planned_courses};
 mod credits;
 mod event_draft;
 mod exam_courses;
@@ -110,7 +110,9 @@ pub(crate) use tasks::assignment_submitted;
 pub use tasks::TaskView;
 #[cfg(test)]
 use timing::timetable_axis;
-pub(crate) use timing::{canonical_clock, clock_for_periods, course_check, validate_period_range};
+pub(crate) use timing::{
+    canonical_clock, clock_for_periods, course_check, period_pair, validate_period_range,
+};
 pub use timing::{CourseCheck, MeetingProblem};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;
@@ -1094,9 +1096,7 @@ fn workspace_overview(
         .into_iter()
         .filter_map(|course| text(course, "id").map(str::to_owned))
         .collect();
-    let enrolled_course_ids: Vec<String> = array(workspace, "memberships")
-        .iter()
-        .filter(|row| visible(row) && text(row, "termId") == Some(term.as_str()))
+    let enrolled_course_ids: Vec<String> = course_scope::memberships_in(workspace, &term)
         .filter_map(|row| text(row, "courseId").map(str::to_owned))
         .collect();
     let declared_credits = declared_term_credits(array(workspace, "registrations"), &term)?;

@@ -560,7 +560,7 @@ impl Tool for Recommended {
             .store
             .table_rows("recommended_courses")?
             .into_iter()
-            .filter(|row| row.get("deletedAt").is_none())
+            .filter(crate::schedule::not_deleted)
             .filter(|row| {
                 text(row, "departmentId")
                     .is_some_and(|id| crate::course_query::chosen_department(id, department))

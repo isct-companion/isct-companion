@@ -19,11 +19,11 @@ use super::alternation::{self, Alternation, Resolution};
 use super::calendar::{calendar_state, quarter_range};
 use super::civil::weekday;
 use super::colors::display_color;
-use super::course_scope::placements;
+use super::course_scope::{memberships_in, placements};
 use super::{
     add_days, array, parse_civil_date, text, visible, ScheduleError, ScheduleIntensiveDay,
 };
-use super::{clock_for_periods, teaching_periods, TeachingPeriod};
+use super::{clock_for_periods, period_pair, teaching_periods, TeachingPeriod};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -298,9 +298,7 @@ impl<'a> CourseSessions<'a> {
             periods: teaching_periods(workspace)?,
             changes,
             moved,
-            enrolled: array(workspace, "memberships")
-                .iter()
-                .filter(|row| visible(row) && text(row, "termId") == Some(term))
+            enrolled: memberships_in(workspace, term)
                 .filter_map(|row| text(row, "courseId"))
                 .collect(),
         })
@@ -465,7 +463,7 @@ impl<'a> CourseSessions<'a> {
                 let Some(periods) = intensive["days"]
                     .as_array()
                     .and_then(|days| days.iter().find(|row| text(row, "date") == Some(date)))
-                    .and_then(|row| periods(row.get("periods")))
+                    .and_then(period_pair)
                 else {
                     continue;
                 };
@@ -729,8 +727,8 @@ pub(crate) fn schedule_problems(workspace: &Value) -> Vec<ScheduleProblem> {
         .iter()
         .filter(|row| visible(row))
     {
-        if let Some(value) = row.get("periods").filter(|value| !value.is_null()) {
-            let validation = periods(Some(value))
+        if row.get("periods").is_some_and(|value| !value.is_null()) {
+            let validation = period_pair(row)
                 .ok_or_else(|| {
                     ScheduleError::InvalidInput(
                         "Choose periods from 1 to 12 in ascending order.".into(),
@@ -983,9 +981,9 @@ fn override_clock<'a>(
 ) -> Result<Option<(&'a str, &'a str)>, ScheduleError> {
     match row.get("periods").filter(|value| !value.is_null()) {
         None => Ok(None),
-        Some(value) => clock_for_periods(
+        Some(_) => clock_for_periods(
             teaching_periods,
-            periods(Some(value)).ok_or_else(|| {
+            period_pair(row).ok_or_else(|| {
                 ScheduleError::InvalidInput(
                     "Choose periods from 1 to 12 in ascending order.".into(),
                 )
@@ -993,13 +991,6 @@ fn override_clock<'a>(
         )
         .map(Some),
     }
-}
-
-/// A `[first, last]` period pair; values outside `u8` are rejected, not wrapped.
-fn periods(value: Option<&Value>) -> Option<[u8; 2]> {
-    let values = value?.as_array()?;
-    let period = |index: usize| u8::try_from(values.get(index)?.as_u64()?).ok();
-    (values.len() == 2).then_some([period(0)?, period(1)?])
 }
 
 /// Period-backed meetings follow the currently selected teaching table.

@@ -46,7 +46,7 @@ pub(crate) fn offerings(
         .into_iter()
         .filter(|row| {
             row.get("year").and_then(serde_json::Value::as_u64) == Some(u64::from(year))
-                && row.get("deletedAt").is_none_or(serde_json::Value::is_null)
+                && crate::schedule::not_deleted(row)
         })
         .collect())
 }

@@ -3,7 +3,7 @@ use super::{
     Addition, FinderCatalog, FinderError, FinderRowView, IndexedCourse, Recommendation,
 };
 use crate::{
-    schedule::{array, text_or_empty as text},
+    schedule::{array, text_or_empty as text, visible},
     study_profile::{CourseEligibility, CourseEligibilityStatus},
 };
 use serde_json::Value;
@@ -42,8 +42,7 @@ pub(super) fn study_guide_marks(
         .pointer("/academicProfile/admissionYear")
         .and_then(Value::as_i64);
     for row in array(workspace, "recommendedCourses") {
-        if row.get("deletedAt").is_some_and(|at| !at.is_null())
-            || row.get("missingSince").is_some_and(|at| !at.is_null())
+        if !visible(row)
             || !chosen_department(text(row, "departmentId"), department)
             || admission.is_some_and(|year| row["admissionYear"].as_i64() != Some(year))
         {
