@@ -12,6 +12,24 @@ const groupedGuides = "7bae277807634cf9eec9554bfad5a44a4a77d3ab";
 const publishedCatalog = "3b1d91234f7e86a91675fbc1acaa8b1e378e1842";
 const files = [
   [
+    "e04cdc140331ad21b9909d0a0d48a573562337f6",
+    "courses/2026/undergraduate-3.json",
+    "subscriptions/data/2026/before.json",
+    "952f34a89ef47159847bda5a65a3b898cc05be54a31d97b46a90afc72c3610ba",
+  ],
+  [
+    "cbe3704bfc6970a883c13bf63c8e7356935f86c4",
+    "courses/2026/undergraduate-3.json",
+    "subscriptions/data/2026/after.json",
+    "0cd8503db84c44c8148e30ca9f098e0c54a7c493e20d554cc6867ddc54fbbd23",
+  ],
+  [
+    "3d3603fa68435a1f8e076a4851d0dada3de03700",
+    "exam/undergraduate/2026-3q.json",
+    "schedule/earlier-exams.json",
+    "d02ebc2e3fa9d8c1e3191b8e7101afccd58927c4902129ed7212bdcad8f4046c",
+  ],
+  [
     publishedCatalog,
     "departments-v2/2026.json",
     "subscriptions/data/2026/departments-v2.json",

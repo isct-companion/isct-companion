@@ -212,6 +212,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,
         )
         session.attachWidgets(WidgetStorage(context))
+        session.attachOwnerCheck(OwnerCheck(context))
         val model = java.lang.ref.WeakReference(this)
         session.attachReminderPort(NotificationScheduler(context) { needed ->
             model.get()?.notificationsBlocked = needed

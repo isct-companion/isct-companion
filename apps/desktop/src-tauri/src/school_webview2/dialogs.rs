@@ -239,7 +239,9 @@ fn prompt_template(title: &str, message: &str) -> Vec<u32> {
         words.push(0);
     }
     words
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u32::from(pair[0]) | (u32::from(pair[1]) << 16))
         .collect()
 }

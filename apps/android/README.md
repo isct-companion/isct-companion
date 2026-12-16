@@ -89,6 +89,9 @@ UniFFI checks signatures when the library loads.
   the new building's street level.
 - Logins stay on the device (Keystore); there is no iCloud Keychain to share
   them with the desktop app.
+- A copied password, Matrix or code stays on the clipboard until Android empties
+  it. iOS gives the copy an expiry and the desktop app clears it; Android has no
+  expiry to set, and an app in the background cannot read the clipboard.
 - The quarter export is a share button in the 時間割 header rather than a long
   press on the tab, and opened files go to a viewer app instead of Quick Look.
 - 授業 is a tab only on windows at least 600 dp wide; there is no two-pane

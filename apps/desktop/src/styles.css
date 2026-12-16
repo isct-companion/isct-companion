@@ -1138,16 +1138,36 @@ summary,
   color: var(--muted);
   opacity: 0.65;
 }
+/* The way out left, the primary action right, as in a dialog. */
 .schoolAccountActions {
-  justify-content: flex-end;
   margin-top: var(--space-6);
 }
 .matrixEditor {
   margin-top: var(--space-7);
 }
+/* As wide as the grid under it: what the saved card offers beside its name,
+   the ways to enter it again at the end. */
 .matrixTools {
   justify-content: flex-start;
+  flex-wrap: wrap;
+  max-width: 520px;
   min-height: 30px;
+}
+.matrixSaved,
+.matrixSources {
+  display: flex;
+  align-items: center;
+}
+.matrixSources {
+  gap: var(--space-2);
+  margin-left: auto;
+}
+/* A text button's label lines up with the fields above it. */
+.schoolAccountActions > [data-variant="subtle"] {
+  margin-left: calc(-1 * var(--space-6));
+}
+.schoolAccountActions > [type="submit"] {
+  margin-left: auto;
 }
 .matrixTools > b {
   font-size: calc(var(--type-note-size) * var(--text));
@@ -1159,10 +1179,6 @@ summary,
     SFMono-Regular,
     Menlo,
     monospace;
-}
-.matrixTools .button {
-  margin-left: auto;
-  cursor: default;
 }
 .matrixGrid {
   display: grid;
@@ -2353,6 +2369,11 @@ summary,
 }
 .coursePanelBody > dl > dd {
   margin: 0;
+}
+/* Where each of the course's rooms is, under its times. */
+.coursePanelBody > dl > dd small {
+  display: block;
+  color: var(--muted);
 }
 /* Where the course goes next: Lectures for studying, the LMS page. */
 .coursePanelLinks {

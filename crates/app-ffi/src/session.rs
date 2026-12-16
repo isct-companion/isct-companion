@@ -421,15 +421,6 @@ impl Session {
             })
         })
     }
-    /// The verified saved school's OTP setup for another authenticator.
-    /// Enrollment-only seeds and unsaved drafts cannot be exported here.
-    pub fn school_otp_link(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            Ok(OperationResult::Text {
-                value: i.core.auth.otp_setup_link()?,
-            })
-        })
-    }
     /// Forgets the account's credentials and signs it out of this device.
     /// Waits for Core's account barrier: in-flight reads stop, then the
     /// credentials, Core's session and the LMS token go, both accounts'

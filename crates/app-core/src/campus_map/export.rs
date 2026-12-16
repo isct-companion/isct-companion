@@ -1,7 +1,5 @@
-//! The Isct-Data campus map export, format 3, as published: gzip of one JSON
-//! object. Only this format is read; any other `formatVersion` is refused
-//! before its fields are looked at.
-use super::{CampusMapError, FORMAT_VERSION, MAX_JSON_BYTES};
+//! The index selects campus-map/v3. The room table supplies names and aliases.
+use super::{CampusMapError, MAX_JSON_BYTES};
 use crate::locale::Localized;
 use serde::Deserialize;
 use std::{collections::BTreeMap, io::Read};
@@ -108,10 +106,8 @@ pub(super) type Position = [f64; 2];
 pub(super) type Rings = Vec<Vec<Position>>;
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Export {
-    #[allow(dead_code)]
-    pub(crate) format_version: u32,
     pub(crate) attribution: Vec<String>,
     pub(crate) campuses: BTreeMap<String, Campus>,
     pub(crate) buildings: Vec<Building>,
@@ -119,18 +115,17 @@ pub(super) struct Export {
     pub(crate) amenities: Vec<Amenity>,
     pub(crate) linework: Vec<Linework>,
     pub(crate) rooms: Vec<Room>,
-    pub(crate) aliases: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Campus {
     pub name: Localized,
     pub bounds: super::geometry::Rect,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Building {
     pub id: String,
     pub campus: String,
@@ -147,7 +142,7 @@ pub(super) struct Building {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Level {
     pub id: String,
     pub(crate) ordinal: i32,
@@ -156,7 +151,7 @@ pub(super) struct Level {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Entrance {
     pub id: String,
     pub point: Position,
@@ -167,7 +162,7 @@ pub(super) struct Entrance {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Unit {
     pub id: String,
     pub(crate) level_id: String,
@@ -181,7 +176,7 @@ pub(super) struct Unit {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Amenity {
     pub id: String,
     pub(crate) level_id: String,
@@ -190,7 +185,7 @@ pub(super) struct Amenity {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Linework {
     pub(crate) level_id: String,
     pub(crate) tone: LineTone,
@@ -201,21 +196,12 @@ pub(super) struct Linework {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Room {
     pub id: String,
-    pub code: String,
     pub building_id: String,
     pub(crate) level_id: Option<String>,
     pub(crate) unit_ids: Vec<String>,
-}
-
-/// Only the version, read before the strict parse so a later format is
-/// refused as a format, not as malformed v3.
-#[derive(Deserialize)]
-struct Version {
-    #[serde(rename = "formatVersion")]
-    format_version: Option<serde_json::Value>,
 }
 
 /// Unpacks the file (at most [`MAX_JSON_BYTES`]) and parses format 3.
@@ -230,18 +216,5 @@ pub(super) fn read(gz: &[u8]) -> Result<Export, CampusMapError> {
             "the unpacked file exceeds the size limit".into(),
         ));
     }
-    parse(&json)
-}
-
-/// Parses the unpacked JSON of format 3.
-fn parse(json: &[u8]) -> Result<Export, CampusMapError> {
-    let version: Version =
-        serde_json::from_slice(json).map_err(|error| CampusMapError::Invalid(error.to_string()))?;
-    match version.format_version {
-        Some(serde_json::Value::Number(number))
-            if number.as_u64() == Some(u64::from(FORMAT_VERSION)) => {}
-        Some(other) => return Err(CampusMapError::Format(other.to_string())),
-        None => return Err(CampusMapError::Format("none".into())),
-    }
-    serde_json::from_slice(json).map_err(|error| CampusMapError::Invalid(error.to_string()))
+    serde_json::from_slice(&json).map_err(|error| CampusMapError::Invalid(error.to_string()))
 }

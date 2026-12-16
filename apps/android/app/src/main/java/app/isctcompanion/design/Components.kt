@@ -453,7 +453,7 @@ fun TabPage(
             )
         },
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        Box(Modifier.padding(padding).tapClearsFocus()) {
             if (onRefresh == null) content() else RefreshBox(onRefresh) { content() }
         }
     }

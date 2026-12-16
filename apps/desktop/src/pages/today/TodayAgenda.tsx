@@ -90,7 +90,7 @@ export function TodayAgenda({
   ) => {
     const exam = block.kind === "exam";
     const detail = [
-      block.room || block.subtitle,
+      block.roomLabel || block.subtitle,
       exam ? periodsLabel(block.periods) : undefined,
       block.conflictWith?.length
         ? t("today.overlapsCourses", {

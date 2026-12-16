@@ -114,7 +114,7 @@ fn enrollment_keeps_unconfirmed_otp_out_of_export_and_saves_confirmed_otp_withou
     service
         .stage_enrollment("registration", USER, base, SECRET)
         .unwrap();
-    assert!(service.otp_setup_text(None).is_err());
+    assert!(service.otp_setup_text().is_err());
     assert!(service.confirm_enrollment("stale").is_err());
 
     assert!(!service.confirm_enrollment("registration").unwrap());
@@ -122,7 +122,7 @@ fn enrollment_keeps_unconfirmed_otp_out_of_export_and_saves_confirmed_otp_withou
     let status = restarted.status().unwrap().science;
     assert!(status.has_otp);
     assert!(!status.saved);
-    assert_eq!(restarted.otp_setup_text(None).unwrap(), SECRET);
+    assert_eq!(restarted.otp_setup_text().unwrap(), SECRET);
     assert!(restarted.otp_setup_link().is_err());
     assert!(!restarted.export_sync_payload().unwrap().contains(SECRET));
 
@@ -146,7 +146,7 @@ fn enrollment_keeps_unconfirmed_otp_out_of_export_and_saves_confirmed_otp_withou
         .unwrap();
     assert!(restarted.otp_setup_link().is_err());
     restarted.delete(SchoolAuthProfile::Science).unwrap();
-    assert!(restarted.otp_setup_text(None).is_err());
+    assert!(restarted.otp_setup_text().is_err());
 }
 
 fn synced_accounts(vault: &MemoryVault) -> HashMap<SchoolAuthProfile, SchoolCredentials> {

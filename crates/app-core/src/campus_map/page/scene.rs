@@ -326,8 +326,43 @@ impl Page {
         })
     }
 
+    /// Where only the person knows which place is meant, the card asks.
+    fn question(&self) -> Option<CampusMapCard> {
+        Some(CampusMapCard {
+            title: self.course.clone()?,
+            kind: CampusMapCardKind::Question,
+            building_name: String::new(),
+            campus_name: String::new(),
+            level_name: None,
+            room_unplaced: false,
+            no_floor_plans: false,
+            maps_url: String::new(),
+            building: None,
+            entrances: Vec::new(),
+            photo_building_id: None,
+            candidates: self.candidates(),
+        })
+    }
+
+    /// Every place the string the page opened on names, when several.
+    fn candidates(&self) -> Vec<CampusMapCandidate> {
+        if self.targets.len() < 2 {
+            return Vec::new();
+        }
+        self.targets
+            .iter()
+            .map(|candidate| CampusMapCandidate {
+                label: candidate.label.clone(),
+                building_name: candidate.building_name.clone(),
+                chosen: self.selected_place().as_ref() == Some(&candidate.place),
+            })
+            .collect()
+    }
+
     fn card(&self) -> Option<CampusMapCard> {
-        let building = self.selected_building()?;
+        let Some(building) = self.selected_building() else {
+            return self.question();
+        };
         let map = &self.map;
         let language = self.preferences.language;
         let record = &map.export.buildings[building];
@@ -401,18 +436,6 @@ impl Page {
             Vec::new()
         };
         let photos = kind == CampusMapCardKind::Building && crate::campus_map::photos::available();
-        let candidates = if self.targets.len() > 1 {
-            self.targets
-                .iter()
-                .map(|candidate| CampusMapCandidate {
-                    label: candidate.label.clone(),
-                    building_name: candidate.building_name.clone(),
-                    chosen: self.selected_place().as_ref() == Some(&candidate.place),
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
         Some(CampusMapCard {
             title,
             building_name: place,
@@ -425,7 +448,7 @@ impl Page {
             building: parent,
             entrances,
             photo_building_id: photos.then(|| record.id.clone()),
-            candidates,
+            candidates: self.candidates(),
         })
     }
 }
@@ -462,7 +485,7 @@ pub(in crate::campus_map) fn search(
                     place: CampusMapPlace::Room {
                         id: record.id.clone(),
                     },
-                    title: record.code.clone(),
+                    title: map.room_label(room, language),
                     building_name: map.name(building, language),
                     campus_name: map.campus_name(building, language),
                     level_name: floor.map(|(building, level)| {

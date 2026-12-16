@@ -99,6 +99,9 @@ impl Core {
         device: Option<Arc<dyn ResetDevice>>,
     ) -> Result<ResetReport, ResetError> {
         let flight = self.reset_flight(scope, device)?;
+        if matches!(scope, ResetScope::Everything) {
+            self.owner_gate.close();
+        }
         let result = flight.clone().await;
         if let Ok(mut slot) = self.reset_lease.0.lock() {
             if slot

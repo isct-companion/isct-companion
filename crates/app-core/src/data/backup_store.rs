@@ -81,12 +81,12 @@ impl DataStore {
             }
         }
         // What a part reads without a record can come from any field.
-        let (workspace, _) = self.load_reads()?;
+        let (workspace, school) = self.load_reads()?;
         let mut writer = self.connections.writer();
         let ran = commit_on(&mut writer, |transaction| {
-            let before = restore_preview::shown(transaction, &workspace)?;
+            let before = restore_preview::shown(transaction, &workspace, &school.rooms)?;
             restore_rows(transaction, old, head)?;
-            let after = restore_preview::shown(transaction, &workspace)?;
+            let after = restore_preview::shown(transaction, &workspace, &school.rooms)?;
             // An error is what rolls a write back.
             Err::<(), _>(DryRun::Done(restore_preview::changes(&before, &after)))
         });
