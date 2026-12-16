@@ -893,8 +893,15 @@ summary,
   flex: 1;
   min-width: 0;
 }
+/* A setup under way changes the school account: it reads as more than a hint. */
 .otpEnrollmentNotice {
   flex-wrap: wrap;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: calc(var(--type-row-size) * var(--text));
+}
+.otpEnrollmentNotice.warning {
+  background: var(--danger-soft);
 }
 .otpEnrollmentNotice > span {
   flex: 1 0 min(28ch, 100%);

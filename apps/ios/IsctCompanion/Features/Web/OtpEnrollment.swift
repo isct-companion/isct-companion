@@ -4,6 +4,7 @@ import SwiftUI
 /// Credential-free Core progress and intents, above the visible school page.
 struct OtpEnrollmentNotice: View {
     let otp: SchoolOtpEnrollment
+    @Environment(AppModel.self) private var model
     @Environment(WebRouter.self) private var web
     @Environment(Navigator.self) private var navigator
 
@@ -21,14 +22,18 @@ struct OtpEnrollmentNotice: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.rowX)
         .padding(.vertical, Theme.rowY)
+        // Nothing is left to do on the school's page, and the next step,
+        // adding the code to another app, is in 設定. The old code no longer
+        // works, so the person is told in a dialog that stays.
+        .onChange(of: otp.stage, initial: true) { _, stage in
+            guard stage == .complete else { return }
+            model.notices.inform(title: t("otpEnrollment.completeTitle"), message: t(message), closeLabel: t("common.done"))
+            web.otpIntent(otp, .stop)
+            navigator.push(SettingsRoute.account(.science))
+        }
     }
 
     @ViewBuilder private var actions: some View {
-        if otp.stage == .complete {
-            Button(t("otpEnrollment.settings")) {
-                navigator.push(SettingsRoute.account(.science))
-            }
-        }
         if otp.stage == .saveFailed {
             Button(t("otpEnrollment.retrySave")) { web.otpIntent(otp, .retrySave) }
         }

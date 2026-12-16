@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
@@ -25,16 +26,21 @@ import app.isctcompanion.design.t
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OtpEnrollmentNotice(otp: SchoolOtpEnrollment) {
-    val web = LocalModel.current.web
+    val model = LocalModel.current
+    val web = model.web
     val navigator = LocalNavigator.current
+    // Nothing is left to do on the school's page, and the next step, adding
+    // the code to another app, is in 設定. The old code no longer works, so the
+    // person is told in a dialog that stays.
+    LaunchedEffect(otp.id, otp.stage) {
+        if (otp.stage != SchoolOtpStage.COMPLETE) return@LaunchedEffect
+        model.notices.inform(t("otpEnrollment.completeTitle"), t(message(otp.stage)), t("common.done"))
+        web.otpIntent(otp, SchoolOtpIntent.STOP)
+        navigator.openSettings(SchoolAuthProfile.SCIENCE)
+    }
     Column(Modifier.fillMaxWidth().background(Theme.colors.surface).padding(horizontal = Theme.rowX, vertical = Theme.rowY)) {
         Text(t(message(otp.stage), "account" to otp.owner.orEmpty()), style = MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Theme.rowGap)) {
-            if (otp.stage == SchoolOtpStage.COMPLETE) {
-                TextButton(onClick = { navigator.openSettings(SchoolAuthProfile.SCIENCE) }) {
-                    Text(t("otpEnrollment.settings"))
-                }
-            }
             if (otp.stage == SchoolOtpStage.SAVE_FAILED) {
                 TextButton(onClick = { web.otpIntent(otp, SchoolOtpIntent.RETRY_SAVE) }) { Text(t("otpEnrollment.retrySave")) }
             }
