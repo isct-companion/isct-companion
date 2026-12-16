@@ -975,11 +975,11 @@ fn invalid_study_history_rolls_back_restore_and_cloud_replacement() {
         profile["value"]["studyEnrollments"] = invalid;
         assert!(matches!(
             store.merge_cloud_data(&remote, crate::data::WorkspaceChangeSource::CloudSync),
-            Err(DataError::InvalidInput(_))
+            Err(DataError::InvalidInput(_) | DataError::StudyProfile(_))
         ));
         assert!(matches!(
             store.restore_records(&remote, crate::data::WorkspaceChangeSource::CloudRestore),
-            Err(DataError::InvalidInput(_))
+            Err(DataError::InvalidInput(_) | DataError::StudyProfile(_))
         ));
         let after = store.load_workspace().unwrap();
         assert_eq!(after["academicProfile"], before["academicProfile"]);

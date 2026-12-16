@@ -65,9 +65,9 @@ pub(crate) async fn check_app_update(
     app: tauri::AppHandle,
 ) -> Result<(), CommandError> {
     crate::require_local_main(&webview)?;
-    Ok(crate::core_ports::runtime(&app)
+    crate::core_ports::runtime(&app)
         .run(crate::desktop_updates::check(app.clone()))
-        .await??)
+        .await?
 }
 #[tauri::command]
 pub(crate) fn set_app_update_aside(
@@ -76,7 +76,7 @@ pub(crate) fn set_app_update_aside(
     version: String,
 ) -> Result<(), CommandError> {
     crate::require_local_main(&webview)?;
-    Ok(crate::desktop_updates::set_aside(&app, version)?)
+    crate::desktop_updates::set_aside(&app, version)
 }
 #[tauri::command]
 pub(crate) async fn download_app_update(
@@ -85,9 +85,9 @@ pub(crate) async fn download_app_update(
     version: String,
 ) -> Result<bool, CommandError> {
     crate::require_local_main(&webview)?;
-    Ok(crate::core_ports::runtime(&app)
+    crate::core_ports::runtime(&app)
         .run(crate::desktop_updates::download(app.clone(), version))
-        .await??)
+        .await?
 }
 #[tauri::command]
 pub(crate) fn app_update_state(
@@ -95,7 +95,7 @@ pub(crate) fn app_update_state(
     app: tauri::AppHandle,
 ) -> Result<crate::desktop_updates::UpdateStatus, CommandError> {
     crate::require_local_main(&webview)?;
-    Ok(crate::desktop_updates::snapshot(&app)?)
+    crate::desktop_updates::snapshot(&app)
 }
 #[tauri::command]
 pub(crate) fn install_app_update(
@@ -104,8 +104,5 @@ pub(crate) fn install_app_update(
     version: Option<String>,
 ) -> Result<(), CommandError> {
     crate::require_local_main(&webview)?;
-    Ok(crate::desktop_updates::request_install(
-        &app,
-        version.as_deref(),
-    )?)
+    crate::desktop_updates::request_install(&app, version.as_deref())
 }
