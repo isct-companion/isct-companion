@@ -3337,11 +3337,11 @@
     "d/mesqfz",
     "approach/school-browsing-vs-automation",
     "constraint/school-write-boundary",
-    "approach/school-web-resident",
     "approach/school-web-windows-host-later",
     "approach/school-web-front-page",
     "approach/school-web-input-layer",
-    "d/y9tctm"
+    "d/y9tctm",
+    "approach/school-web-resident"
    ],
    "names": [
     {
@@ -3628,6 +3628,11 @@
      "kind": "object",
      "name": "App OTP 注册",
      "def": "桌面端在可见学校网页上辅助注册 App OTP 的操作"
+    },
+    {
+     "kind": "object",
+     "name": "常驻视图登录",
+     "def": "用户在常驻学校视图里进行的登录"
     }
    ],
    "title": "学校网页与写入边界",
@@ -4953,11 +4958,11 @@
     "approach/getaccess-cert-page-redirect",
     "approach/school-session-jar-persist",
     "approach/school-second-factor-user-managed",
-    "approach/school-session-core-owned",
     "approach/school-unsent-stop-pauses",
     "d/wkdrtx",
     "approach/school-session-recovery",
-    "assum/school-identity-only-sso"
+    "assum/school-identity-only-sso",
+    "approach/school-session-core-owned"
    ],
    "names": [
     {
@@ -6702,18 +6707,18 @@
   {
    "id": "t62",
    "members": [
-    "d/p4jdj5",
     "d/hhdakh",
     "d/0x5zh1",
-    "d/hegyd9",
     "approach/school-web-auth-verdict",
     "approach/school-web-status-split",
     "approach/school-web-write-owned-by-view",
     "approach/school-web-identity-write-gate",
-    "approach/school-web-manual-sign-in-web-only",
     "approach/school-passkey-windows",
     "assum/web-cookie-seed-cross-platform",
-    "approach/school-web-recovery-outage"
+    "approach/school-web-recovery-outage",
+    "approach/school-web-manual-sign-in-web-only",
+    "d/p4jdj5",
+    "d/8y63kb"
    ],
    "names": [
     {
@@ -6910,6 +6915,21 @@
      "kind": "object",
      "name": "身份 cookie",
      "def": "写入网页的学校身份 cookie"
+    },
+    {
+     "kind": "object",
+     "name": "独立登录页",
+     "def": "手动登录用的、有独立 cookie 存储的视图"
+    },
+    {
+     "kind": "object",
+     "name": "独立登录页存储",
+     "def": "独立登录页自己的 cookie 存储"
+    },
+    {
+     "kind": "cond",
+     "name": "引擎",
+     "def": "网页引擎是否支持第二份 cookie 存储"
     }
    ],
    "title": "学校网页登录",
