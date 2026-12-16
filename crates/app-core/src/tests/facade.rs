@@ -1,13 +1,14 @@
 use super::*;
 use crate::workspace::{tests::ReadBack, WorkspaceIntent};
 use crate::{
+    backup::BackupError,
     cloud_sync::{
         CloudFuture, CloudProvider, CloudSync, CloudSyncError, CloudTransport, CloudVersion,
     },
     events::CoreEvent,
     ports::{EventError, SecretError, SecretVault},
     schedule::{NotificationItem, NotificationSink, NotificationSinkError},
-    scheduler::{ExportError, ScheduledExporter},
+    scheduler::ScheduledExporter,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -54,7 +55,7 @@ impl EventSink for NoopEvents {
 
 struct NoopExporter;
 impl ScheduledExporter for NoopExporter {
-    fn export(&self) -> Result<(), ExportError> {
+    fn export(&self) -> Result<(), BackupError> {
         Ok(())
     }
 }

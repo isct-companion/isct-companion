@@ -83,7 +83,7 @@ import app.isctcompanion.core.MatrixCameraSession
 import app.isctcompanion.core.MatrixConfidence
 import app.isctcompanion.core.MatrixOrder
 import app.isctcompanion.core.OtpImportAccount
-import app.isctcompanion.core.OtpImportException
+import app.isctcompanion.core.SdkException
 import app.isctcompanion.core.SavedSecret
 import app.isctcompanion.core.ErrorCode
 import app.isctcompanion.core.sdkCode
@@ -207,12 +207,11 @@ fun OtpImportField(
         try {
             val accounts = importOtp(payload)
             if (accounts.size == 1) choose(accounts.first(), fold) else choices = accounts
-        } catch (failure: OtpImportException) {
-            error = when (failure) {
-                is OtpImportException.MultiplePages -> t("error.otp-import-multiple")
-                is OtpImportException.Unsupported -> t("error.otp-import-unsupported")
-                is OtpImportException.Invalid ->
-                    t(if (pasted) "settings.credentialImport.notASetupLinkOrSecret" else "error.otp-import-invalid")
+        } catch (failure: SdkException) {
+            error = if (pasted && failure.sdkCode == ErrorCode.OTP_IMPORT_INVALID) {
+                t("settings.credentialImport.notASetupLinkOrSecret")
+            } else {
+                AppModel.describe(failure)
             }
         }
     }

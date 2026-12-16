@@ -517,8 +517,8 @@ impl CloudSync {
         // shutdown has nothing to wait for in a half-finished sign-in.
         if enabled && provider == CloudProvider::GoogleDrive && !sign_in.signed_in(provider)? {
             if let Err(error) = sign_in.sign_in(provider).await {
-                let reason =
-                    (!matches!(error, CloudSyncError::Cancelled)).then(|| CoreFailure::of(&error));
+                let reason = (!matches!(error, CloudSyncError::Cancelled))
+                    .then(|| CoreFailure::report(&error));
                 return self
                     .provider_result(services, provider, false, reason)
                     .await;

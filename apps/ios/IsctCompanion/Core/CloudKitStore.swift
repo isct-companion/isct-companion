@@ -49,7 +49,7 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
             guard let asset = record[location.assetKey] as? CKAsset, let url = asset.fileURL else {
                 throw SdkError(.cloudFormat, "iCloud backup record has no payload.")
             }
-            return CloudObject(bytes: try Data(contentsOf: url), tag: record.recordChangeTag ?? "")
+            return CloudObject(bytes: try onDisk { try Data(contentsOf: url) }, tag: record.recordChangeTag ?? "")
         }
     }
 
@@ -64,7 +64,9 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
             let record = current ?? CKRecord(recordType: location.recordType, recordID: recordID)
             let file = FileManager.default.temporaryDirectory
                 .appendingPathComponent("isct-companion-\(UUID().uuidString).json")
-            try bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try onDisk {
+                try bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
             defer { try? FileManager.default.removeItem(at: file) }
             record[location.assetKey] = CKAsset(fileURL: file)
             // `save` keeps CloudKit's if-unchanged policy: a writer that slipped
@@ -112,5 +114,10 @@ final class CloudKitStore: NativeCloud, @unchecked Sendable {
             }
             throw SdkError(code, error.localizedDescription)
         }
+    }
+
+    /// The asset's file on this device, which CloudKit reads and writes.
+    private func onDisk<T>(_ work: () throws -> T) throws -> T {
+        do { return try work() } catch { throw SdkError(.storage, error.localizedDescription) }
     }
 }

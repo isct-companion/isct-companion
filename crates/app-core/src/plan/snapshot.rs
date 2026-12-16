@@ -152,14 +152,19 @@ fn failure<'a>(
 }
 
 /// `grades: <reason>`, one line a failed page. Only 教務Web: its keys name
-/// pages a person can recognize and quote, the others are ids.
+/// pages a person can recognize and quote, the others are ids. The reason is
+/// what the page's reader said, or the kind of any other failure, whose own
+/// words (an address, a store path) are for the log.
 fn failed_pages(dataset: Dataset, failed: &BTreeMap<Key, FailedKey>) -> Option<String> {
     if dataset != Dataset::KyomuPage || failed.is_empty() {
         return None;
     }
     let lines: Vec<String> = failed
         .iter()
-        .map(|(key, failed)| format!("{}: {}", key.key, failed.reason))
+        .map(|(key, failed)| match failed.kind {
+            ReadFailure::Parse => format!("{}: {}", key.key, failed.reason),
+            ref kind => format!("{}: {kind}", key.key),
+        })
         .collect();
     Some(lines.join("\n"))
 }

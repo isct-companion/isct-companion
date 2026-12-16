@@ -698,11 +698,8 @@ pub(crate) fn unavailable(name: &str) -> SdkError {
 }
 struct Exporter(BackupService, PathBuf);
 impl app_core::scheduler::ScheduledExporter for Exporter {
-    fn export(&self) -> Result<(), app_core::scheduler::ExportError> {
-        self.0
-            .write_scheduled(&self.1)
-            .map(|_| ())
-            .map_err(|e| app_core::scheduler::ExportError::Failed(e.to_string()))
+    fn export(&self) -> Result<(), app_core::backup::BackupError> {
+        self.0.write_scheduled(&self.1).map(|_| ())
     }
 }
 fn ocr_available() -> bool {

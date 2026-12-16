@@ -126,10 +126,7 @@ pub(crate) fn hide_school_web(
     webview: tauri::Webview,
     controller: tauri::State<'_, SchoolWebController>,
 ) -> Result<bool, CommandError> {
-    if let Err(error) = require_local_main(&webview) {
-        log::error!("hide_school_web rejected for {}: {error}", webview.label());
-        return Err(error);
-    }
+    require_local_main(&webview)?;
     controller.hide_all()
 }
 

@@ -3,7 +3,6 @@ package app.isctcompanion.core
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -42,13 +41,13 @@ class DriveTokens(private val context: Context) : NativeDriveTokens {
         val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(scope))).build()
         var result: AuthorizationResult = try {
             client.authorize(request).await()
-        } catch (error: Exception) {
-            throw sdkFailure(ErrorCode.NETWORK, "Google authorization failed: ${error.message}")
+        } catch (error: ApiException) {
+            throw refusal(error, interactive)
         }
         if (result.hasResolution()) {
             if (!interactive) throw sdkFailure(ErrorCode.DRIVE_SIGN_IN_REQUIRED, "Google Drive needs you to sign in again.")
             val pending = result.pendingIntent
-                ?: throw sdkFailure(ErrorCode.DRIVE_SIGN_IN_REQUIRED, "Google sign-in is unavailable.")
+                ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "Google sign-in is unavailable.")
             val data = withContext(Dispatchers.Main) {
                 val launcher = consent ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "No screen can show Google sign-in.")
                 val waiting = CompletableDeferred<Intent?>().also { answer = it }
@@ -58,29 +57,35 @@ class DriveTokens(private val context: Context) : NativeDriveTokens {
             result = try {
                 client.getAuthorizationResultFromIntent(data)
             } catch (error: ApiException) {
-                throw refusal(error)
+                throw refusal(error, interactive)
             }
         }
         return result.accessToken?.also { lastToken = it }
-            ?: throw sdkFailure(ErrorCode.DRIVE_SIGN_IN_REQUIRED, "Google returned no Drive authorization.")
+            ?: throw sdkFailure(refused(interactive), "Google returned no Drive authorization.")
     }
+
+    /** A background read lost its grant: turn Drive off and on to sign in
+     * again. A first sign-in has no grant to renew. */
+    private fun refused(interactive: Boolean) =
+        if (interactive) ErrorCode.UNAVAILABLE else ErrorCode.DRIVE_SIGN_IN_REQUIRED
 
     /** What Google's answer means. A closed prompt is a cancel, not a
      * refusal. A build Google does not know (its package and signing
      * certificate are not on the app's Android OAuth client, which needs an
      * entry per signing key) names the certificate to register. */
-    private fun refusal(error: ApiException): SdkException {
-        Log.w("isct", "Drive authorization", error)
+    private fun refusal(error: ApiException, interactive: Boolean): SdkException {
         val unregistered = error.statusCode == CommonStatusCodes.DEVELOPER_ERROR ||
             "UNREGISTERED_ON_API_CONSOLE" in error.message.orEmpty()
         return when {
             error.statusCode == CommonStatusCodes.CANCELED -> sdkFailure(ErrorCode.CANCELLED, "The person closed the Google sign-in.")
+            error.statusCode == CommonStatusCodes.NETWORK_ERROR ->
+                sdkFailure(ErrorCode.NETWORK, "Google authorization failed: ${error.message}")
             unregistered -> sdkFailure(
                 ErrorCode.UNAVAILABLE,
                 "Google does not recognise this build. Register package ${context.packageName} with " +
                     "signing certificate SHA-1 ${signingSha1()} on the app's Android OAuth client.",
             )
-            else -> sdkFailure(ErrorCode.DRIVE_SIGN_IN_REQUIRED, "Google sign-in failed (${error.statusCode}).")
+            else -> sdkFailure(refused(interactive), "Google sign-in failed (${error.statusCode}).")
         }
     }
 

@@ -50,7 +50,7 @@ fun main(args:Array<String>) = runBlocking {
     if(session.capabilities().ocr) {
         session.prepareScanner().value()
         try {session.scanMatrix(byteArrayOf(1,2,3)).value();error("Expected invalid image")}
-        catch(e:SdkException) { check(e.sdkCode==ErrorCode.INVALID_INPUT) { "Unexpected failure $e" } }
+        catch(e:SdkException) { check(e.sdkCode==ErrorCode.MATRIX_UNREADABLE) { "Unexpected failure $e" } }
     } else {
         try {session.scanMatrix(byteArrayOf()).value();error("Expected unavailable")}
         catch(e:SdkException) { check(e.sdkCode==ErrorCode.UNAVAILABLE) { "Unexpected failure $e" } }

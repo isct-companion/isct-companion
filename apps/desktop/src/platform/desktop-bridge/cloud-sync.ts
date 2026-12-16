@@ -120,7 +120,7 @@ export function cloudSyncCommands(
   listen: ListenNative,
 ): CloudSyncBridge {
   return {
-    cloudLifecycle: (kind) => result<void>("cloud_lifecycle", { kind }),
+    cloudLifecycle: (kind) => invokeCommand("cloud_lifecycle", { kind }),
     cloudSyncState: () => result<CloudSyncState>("cloud_sync_state"),
     setCloudSyncProvider: (provider, enabled) =>
       result<CloudSyncState>("set_cloud_sync_provider", { provider, enabled }),

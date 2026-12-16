@@ -12,7 +12,7 @@
 //! system DNS, so requests are bound to the Wi-Fi interface and names are
 //! resolved by hickory against the lease's DNS server, from the Wi-Fi address.
 use crate::{failed, CommandError};
-use app_core::error_code::ErrorCode;
+use app_core::error_code::{CoreFailure, ErrorCode};
 
 use app_core::school_auth::{SchoolAuthProfile, SchoolAuthService, SchoolCredentials};
 use hickory_resolver::{
@@ -247,13 +247,14 @@ async fn wait_for_address(interface: &str) -> Result<Ipv4Addr, CommandError> {
 }
 
 /// `None` when online, otherwise the splash page the network redirects to,
-/// with its HTML.
-async fn probe(client: &Client) -> Result<Option<(Url, String)>, CommandError> {
+/// with its HTML. Not logged here: while a grant is being applied a failed
+/// probe is expected.
+async fn probe(client: &Client) -> Result<Option<(Url, String)>, CoreFailure> {
     let response = client
         .get(PROBE_URL)
         .send()
         .await
-        .map_err(failed(ErrorCode::Network))?;
+        .map_err(|error| CoreFailure::new(ErrorCode::Network, error.to_string()))?;
     let url = response.url().clone();
     let body = response.text().await.unwrap_or_default();
     if is_splash(&url) {
@@ -261,7 +262,7 @@ async fn probe(client: &Client) -> Result<Option<(Url, String)>, CommandError> {
     } else if body.contains("<TITLE>Success</TITLE>") {
         Ok(None)
     } else {
-        Err(CommandError::new(
+        Err(CoreFailure::new(
             ErrorCode::SchoolSiteChanged,
             "redirected to an unknown sign-in page",
         ))

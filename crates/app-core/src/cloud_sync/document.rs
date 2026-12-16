@@ -33,9 +33,6 @@ pub enum DocumentError {
     InvalidJson,
     #[error("Cloud workspace format is invalid or unsupported.")]
     InvalidFormat,
-    /// The copy is `outdated`: there is nothing to read from it.
-    #[error("The cloud copy was written by an older version of the app.")]
-    OlderFormat,
     /// A copy a newer build wrote, in a backup format this build neither
     /// reads nor overwrites.
     #[error("The cloud copy uses backup format {found}.")]
@@ -236,7 +233,6 @@ impl<T: WorkspaceTransport> DocumentCloud<T> {
 impl From<DocumentError> for CloudSyncError {
     fn from(error: DocumentError) -> Self {
         match error {
-            DocumentError::OlderFormat => Self::OlderFormat,
             DocumentError::NewerFormat { found } => Self::NewerFormat(FormatMismatch {
                 found,
                 supported: BACKUP_SCHEMA_VERSION,

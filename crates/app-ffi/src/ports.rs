@@ -1012,39 +1012,19 @@ pub struct OtpImportAccount {
     pub setup: String,
 }
 
-#[derive(Clone, Debug, thiserror::Error, uniffi::Error)]
-pub enum OtpImportError {
-    #[error("This is not a supported authenticator QR code.")]
-    Invalid,
-    /// A multi-page Google Authenticator export; export the school account alone.
-    #[error("Export only your school account, then scan its QR code again.")]
-    MultiplePages,
-    #[error("This account uses an unsupported verification code format.")]
-    Unsupported,
-}
-
 /// Reads a decoded QR payload or pasted text: an `otpauth://totp` link or a
 /// Google Authenticator transfer (`otpauth-migration://`). QR pixels and the
 /// camera stay in the shell.
 #[uniffi::export]
-pub fn import_otp(payload: String) -> Result<Vec<OtpImportAccount>, OtpImportError> {
-    use app_core::school_auth::OtpImportError as E;
-    app_core::school_auth::import_otp(&payload)
-        .map(|accounts| {
-            accounts
-                .into_iter()
-                .map(|a| OtpImportAccount {
-                    label: a.label,
-                    issuer: a.issuer,
-                    setup: a.setup,
-                })
-                .collect()
+pub fn import_otp(payload: String) -> Result<Vec<OtpImportAccount>, SdkError> {
+    Ok(app_core::school_auth::import_otp(&payload)?
+        .into_iter()
+        .map(|a| OtpImportAccount {
+            label: a.label,
+            issuer: a.issuer,
+            setup: a.setup,
         })
-        .map_err(|e| match e {
-            E::Invalid => OtpImportError::Invalid,
-            E::MultiplePages => OtpImportError::MultiplePages,
-            E::Unsupported => OtpImportError::Unsupported,
-        })
+        .collect())
 }
 
 /// Reads pasted Matrix text into the 70 cells in row order: letters along

@@ -303,12 +303,10 @@ struct OtpImportField: View {
         do {
             let accounts = try importOtp(payload: payload)
             if accounts.count == 1 { choose(accounts[0], fold: fold) } else { choices = accounts }
-        } catch OtpImportError.MultiplePages {
-            error = t("error.otp-import-multiple")
-        } catch OtpImportError.Unsupported {
-            error = t("error.otp-import-unsupported")
-        } catch {
-            self.error = t(pasted ? "settings.credentialImport.notASetupLinkOrSecret" : "error.otp-import-invalid")
+        } catch let failure {
+            error = pasted && failure.sdkCode == .otpImportInvalid
+                ? t("settings.credentialImport.notASetupLinkOrSecret")
+                : AppModel.describe(failure)
         }
     }
 

@@ -564,7 +564,7 @@ describe("matrix image recognition", () => {
     });
     await expect(
       recognizeMatrixImage(new File(["raw"], "photo.jpg")),
-    ).rejects.toMatchObject({ code: "internal", detail: "shell exploded" });
+    ).rejects.toMatchObject({ code: "internal" });
   });
 });
 

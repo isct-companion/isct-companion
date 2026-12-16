@@ -176,7 +176,7 @@ func require(_ condition: Bool, _ detail: String) throws {
         if try session.capabilities().ocr {
             _ = try await session.prepareScanner().value()
             do { _ = try await session.scanMatrix(image:Data([1,2,3])).value(); throw NSError(domain:"expected-image-error",code:1) }
-            catch let error as SdkError where error.code == .invalidInput { }
+            catch let error as SdkError where error.code == .matrixUnreadable { }
         } else {
             do { _ = try await session.scanMatrix(image:Data()).value(); throw NSError(domain:"expected-unavailable",code:1) }
             catch let error as SdkError where error.code == .unavailable { }

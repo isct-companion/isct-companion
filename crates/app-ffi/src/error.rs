@@ -81,6 +81,7 @@ from_coded!(
     app_core::runtime_tasks::RuntimeTaskError,
     app_core::facade::ReadModelError,
     app_core::school_auth::SchoolAuthError,
+    app_core::school_auth::OtpImportError,
     app_core::school_browser::SchoolBrowserError,
     app_core::school_browser::SubmissionError,
     app_core::saved_secrets::SavedSecretError,

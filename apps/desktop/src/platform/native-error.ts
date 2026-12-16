@@ -14,13 +14,11 @@ export const failureText = ({ code, params }: CoreFailure) =>
 /** What a native command rejected with. */
 export class NativeError extends Error {
   readonly code: ErrorCode;
-  readonly detail: string;
 
   constructor(failure: CoreFailure) {
     super(failureText(failure));
     this.name = "NativeError";
     this.code = failure.code;
-    this.detail = failure.detail;
   }
 }
 

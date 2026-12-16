@@ -53,18 +53,6 @@ pub(crate) async fn save_file(
     Ok(true)
 }
 
-pub(crate) fn write_scheduled_export_inner(app: &tauri::AppHandle) -> Result<String, CommandError> {
-    service(app)
-        .write_scheduled(
-            &app.path()
-                .app_data_dir()
-                .map_err(failed(ErrorCode::Storage))?
-                .join("scheduled-exports"),
-        )
-        .map(|path| path.display().to_string())
-        .map_err(CommandError::from)
-}
-
 #[tauri::command]
 pub(crate) async fn import_data(
     webview: tauri::Webview,

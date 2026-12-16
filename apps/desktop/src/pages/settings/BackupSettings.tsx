@@ -147,7 +147,7 @@ export function BackupSettings({
             id={item.provider === "google-drive" ? "cloud" : "icloud"}
             titleText={providerName[item.provider]}
             hint={
-              !item.enabled ? undefined : item.failure ? (
+              item.failure ? (
                 <span>
                   <span className="danger">
                     {t("settings.backup.couldNotUpdateThisCloud")}
@@ -165,7 +165,7 @@ export function BackupSettings({
                     </>
                   )}
                 </span>
-              ) : item.lastSyncedAt ? (
+              ) : !item.enabled ? undefined : item.lastSyncedAt ? (
                 t("settings.backup.syncedDate", {
                   date: when(item.lastSyncedAt),
                 })

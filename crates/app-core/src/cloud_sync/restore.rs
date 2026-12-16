@@ -2,7 +2,7 @@ use super::{
     backup_compatibility, backup_storage, blocking, document::DocumentError, snapshot,
     BackupService, CloudServices, CloudSync, CloudSyncError, Direction, RestorePreview, SyncState,
 };
-use crate::data::WorkspaceChangeSource;
+use crate::{data::WorkspaceChangeSource, error_code::ErrorCode};
 use serde_json::Value;
 
 impl CloudSync {
@@ -90,7 +90,8 @@ impl CloudSync {
             services
                 .transport
                 .restore_documents(cloud_version.provider, revision),
-            CloudSyncError::Interrupted,
+            // Nothing is queued yet, so nothing retries this by itself.
+            DocumentError::failed(ErrorCode::Timeout, "reading the cloud version timed out").into(),
         )
         .await
     }

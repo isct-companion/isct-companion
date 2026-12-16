@@ -1851,9 +1851,11 @@ fn a_failed_kyomu_run_names_each_page_and_its_reason() {
     };
     let run = snapshot::run_view(&batch(Dataset::KyomuPage));
     let detail = run.failure.unwrap().detail.unwrap();
-    for quoted in ["gpa", gpa.as_str(), "grades", grades.as_str()] {
+    for quoted in ["gpa: http-500", "grades", grades.as_str()] {
         assert!(detail.contains(quoted), "{quoted} missing from {detail:?}");
     }
+    // The network's own words stay in the log.
+    assert!(!detail.contains(&gpa), "{detail:?}");
     // A 教務Web page has no title; it is named by its page, never its key.
     assert_eq!(run.current.unwrap().key, "syncStatus.kyomuPage.profile");
     // Other datasets' keys are ids a person cannot read: no detail, and no

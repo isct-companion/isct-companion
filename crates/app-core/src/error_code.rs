@@ -77,7 +77,6 @@ codes! {
     CloudPasswordWrong => "cloud-password-wrong",
     CloudCredentialFile => "cloud-credential-file",
     CloudCredentialMissing => "cloud-credential-missing",
-    CloudConflict => "cloud-conflict",
     CloudConflictExhausted => "cloud-conflict-exhausted",
     CloudFormat => "cloud-format",
     CloudVersionMissing => "cloud-version-missing",
@@ -270,7 +269,7 @@ use crate::{
     runtime_tasks::RuntimeTaskError,
     saved_secrets::{OwnerCheckError, SavedSecretError},
     schedule::{NotificationSinkError, ReminderError, ScheduleError},
-    scheduler::{ExportError, SchedulerError},
+    scheduler::SchedulerError,
     school_auth::{OtpImportError, SchoolAuthError},
     school_browser::{BrowserError, SchoolBrowserError, SubmissionError},
     storage::StorageError,
@@ -462,9 +461,8 @@ impl Coded for DocumentError {
             Self::InvalidJson
             | Self::InvalidFormat
             | Self::NewerFormat { .. }
-            | Self::OlderFormat
             | Self::RevisionExhausted => C::CloudFormat,
-            Self::Conflict => C::CloudConflict,
+            Self::Conflict => C::Conflict,
             Self::ConflictExhausted => C::CloudConflictExhausted,
             Self::VersionMissing => C::CloudVersionMissing,
             Self::TooLarge => C::CloudTooLarge,
@@ -630,6 +628,7 @@ coded!(NoteError, |e| match e {
 coded!(BackupError, |e| match e {
     BackupError::Data(e) => e.code(),
     BackupError::Invalid(_) | BackupError::Json(_) => C::Compatibility,
+    BackupError::TooLarge => C::TooLarge,
     BackupError::Storage(_) => C::Storage,
 });
 coded!(IngestError, |e| match e {
@@ -661,11 +660,11 @@ coded!(AppUpdateError, |e| match e {
     AppUpdateError::Storage(error) => error.code(),
     AppUpdateError::NotStarted => C::Unavailable,
 });
-coded!(ExportError, |_e| C::Callback);
 coded!(SchedulerError, |e| match e {
     SchedulerError::InvalidTask(_) => C::InvalidInput,
     SchedulerError::Storage(e) => e.code(),
     SchedulerError::Export(e) => e.code(),
+    SchedulerError::Stopped(_) => C::Internal,
 });
 coded!(ReferenceError, |e| match e {
     ReferenceError::InvalidInput(_) => C::InvalidInput,
@@ -737,22 +736,6 @@ impl Coded for crate::submissions::SubmissionError {
             E::WritesDisabled => C::LmsWritesDisabled,
             E::IdentityChanged => C::SubmissionIdentityChanged,
             E::UnsupportedLedger { .. } => C::Compatibility,
-        }
-    }
-
-    fn params(&self) -> HashMap<String, String> {
-        use crate::submissions::SubmissionError as E;
-        match self {
-            E::Unsupported(reason) => named([("reason", reason.name().to_owned())]),
-            E::Limit(limit) => named([("limit", limit.name().to_owned())]),
-            E::RemoteNotEmpty {
-                replaced, removed, ..
-            } => named([
-                ("replaced", replaced.len().to_string()),
-                ("removed", removed.len().to_string()),
-            ]),
-            E::ConfirmationMismatch(field) => named([("field", (*field).to_owned())]),
-            _ => HashMap::new(),
         }
     }
 }

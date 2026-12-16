@@ -952,7 +952,7 @@ async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usab
     let operation = f.session.scan_matrix(vec![1, 2, 3]).unwrap();
     assert!(refused(
         &operation.await_result().await,
-        ErrorCode::InvalidInput
+        ErrorCode::MatrixUnreadable
     ));
     // Core's own events, such as a sync snapshot, may arrive first.
     let event = tokio::time::timeout(std::time::Duration::from_secs(5), async {
