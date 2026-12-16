@@ -842,13 +842,20 @@ describe("Tauri bridge contract", () => {
       revision: 7,
       url: "https://lms.s.isct.ac.jp/2025/my/",
       popups: 1,
-      back: "yes",
-      forward: "unknown",
+      back: true,
+      forward: false,
       notice: { url: null, reason: "offline" },
-      access: { kind: "problem", problem: "storage" },
+      access: {
+        kind: "problem",
+        problem: "storage",
+        title: "web.signIn.storage",
+        time: null,
+        action: null,
+      },
       signIn: false,
-      outside: false,
+      account: null,
       otp: null,
+      styles: null,
     };
     const seam = listenerSeam();
     const bridge = createTauriDesktopBridge(

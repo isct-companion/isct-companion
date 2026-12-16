@@ -282,6 +282,16 @@ impl Journal {
         let mut state = self.state.clone();
         state.tasks = self.jobs.iter().map(|job| job.task.clone()).collect();
         state.history = super::history(&state.versions, crate::clock::now());
+        let pending = state.tasks.iter().any(|task| {
+            task.deliveries
+                .iter()
+                .any(|delivery| delivery.status != super::DeliveryStatus::Completed)
+        });
+        let mut on = state.providers.iter().filter(|row| row.enabled).peekable();
+        state.uploaded = on.peek().is_some()
+            && !pending
+            && !state.local_version.is_empty()
+            && on.all(|row| row.synced_version.as_ref() == Some(&state.local_version));
         state
     }
 }

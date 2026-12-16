@@ -16,7 +16,7 @@ use std::sync::{
     Arc, Mutex, MutexGuard,
 };
 use thiserror::Error;
-use vpn_protocol::{Ending, HelperState, SessionCookie, HELPER_REVISION};
+use vpn_protocol::{HelperState, SessionCookie, HELPER_REVISION};
 
 /// Failures the person can act on. `code` is the stable name the UI keys its
 /// guidance on, e.g. "helper_not_installed" leads to the install step.
@@ -114,26 +114,19 @@ pub struct HelperReport {
     pub expires_at: Option<DateTime<Utc>>,
     /// The answering helper's revision.
     pub revision: u32,
-    /// Why the helper ended the last tunnel itself.
-    pub ended: Option<Ending>,
     /// The file the helper runs from, when it says.
     pub program: Option<PathBuf>,
 }
 
 /// What the person is told without asking: once before the session's end,
-/// once when the tunnel ends without a disconnect, when the helper ended one
-/// left unused with connections still open, and when on-demand connecting
-/// gives up.
+/// once when the tunnel ends without a disconnect, and when on-demand
+/// connecting gives up.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VpnNotice {
     EndingSoon {
         minutes: i64,
     },
     Ended,
-    /// Half an hour without use, ended though connections (a forgotten SSH)
-    /// were still open through it. Told even with on-demand on: those
-    /// connections are cut.
-    Unused,
     /// Signing in again cannot help; `code` is `VpnError::code`.
     DemandStopped {
         code: &'static str,
@@ -149,8 +142,8 @@ pub struct VpnCheck {
 }
 
 /// A tunnel up this long proves the sign-in works; the counts restart. It
-/// must stay shorter than the helper's idle disconnect (5 minutes), or every
-/// tunnel ended for being unused would count as one that did not last.
+/// must stay shorter than the helper's idle disconnect (15 minutes), or every
+/// tunnel ended for being idle would count as one that did not last.
 const STABLE_MINUTES: i64 = 3;
 /// Logins the school accepted whose tunnel did not last, in a row, before
 /// on-demand connecting gives up rather than keep posting the password.
@@ -642,7 +635,6 @@ impl VpnService {
             }
         }
         let report = self.port.status();
-        let ended = report.as_ref().ok().and_then(|report| report.ended);
         let state = self.store(self.settle(report));
         if matches!(state, VpnState::Connected { .. }) {
             if let Some(attempts) = lock(&self.on_demand).as_mut() {
@@ -650,13 +642,9 @@ impl VpnService {
             }
         }
         // With on-demand on, an ending is not news: the next use brings the
-        // tunnel back, and an unused one is ended on purpose.
+        // tunnel back.
         let notice = self
             .notice(&before, &state, now)
-            .map(|notice| match (notice, ended) {
-                (VpnNotice::Ended, Some(Ending::Unused)) => VpnNotice::Unused,
-                (notice, _) => notice,
-            })
             .filter(|notice| *notice != VpnNotice::Ended || !self.on_demand());
         VpnCheck { state, notice }
     }

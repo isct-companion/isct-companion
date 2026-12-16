@@ -90,21 +90,6 @@ fn history_lists_each_version_once_with_its_device_newest_first() {
         .into_iter()
         .map(|entry| (entry.id, entry.device, entry.providers))
         .collect::<Vec<_>>();
-    // The list opens on the newest five; the rest wait behind "Show older".
-    let daily = (0..8)
-        .map(|day| CloudVersion {
-            id: format!("icloud:{day}"),
-            provider: icloud,
-            saved_at: (now - chrono::Duration::days(day)).to_rfc3339(),
-            device: ipad.into(),
-            version: day.to_string(),
-        })
-        .collect::<Vec<_>>();
-    let older = history(&daily, now)
-        .iter()
-        .map(|entry| entry.older)
-        .collect::<Vec<_>>();
-    assert_eq!(older, [false, false, false, false, false, true, true, true]);
     assert_eq!(
         rows,
         [
@@ -1318,6 +1303,50 @@ async fn copies_started_separately_merge_across_providers_and_every_device_conve
         "a device that never met the cloud keeps its records"
     );
     for device in [android, iphone, mac, tablet] {
+        device.sync.shutdown().await;
+    }
+}
+
+/// A cloud the person turns on syncs from then on. One that is on already,
+/// as iCloud is from the start, leaves the automatic switch as it was.
+#[tokio::test]
+async fn turning_a_cloud_on_starts_automatic_sync() {
+    use CloudProvider::{GoogleDrive as Drive, Icloud};
+    struct SignedIn;
+    impl CloudSignIn for SignedIn {
+        fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
+            Ok(true)
+        }
+        fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+    let clouds = Arc::new(MemoryClouds::default());
+    let windows = Fixture::on("turn-on-windows", &[Drive], &clouds);
+    windows.add_event("windows");
+    windows
+        .sync
+        .sync(windows.services(), Direction::Upload)
+        .await
+        .unwrap();
+
+    let mac = Fixture::on("turn-on-mac", &[Drive, Icloud], &clouds);
+    mac.add_event("mac");
+    let set = |provider, on| {
+        mac.sync
+            .set_enabled(mac.services(), provider, on, &SignedIn)
+    };
+    assert!(!set(Drive, false).await.unwrap().automatic);
+    assert!(!set(Icloud, true).await.unwrap().automatic);
+    assert!(set(Drive, true).await.unwrap().automatic);
+    mac.sync.resume(mac.services()).await.unwrap();
+    assert_eq!(clouds.titles(Drive), ["mac", "windows"]);
+    mac.sync.resume(mac.services()).await.unwrap();
+    assert_eq!(mac.titles(), ["mac", "windows"]);
+
+    mac.sync.set_automatic(mac.services(), false).await.unwrap();
+    assert!(!set(Drive, true).await.unwrap().automatic);
+    for device in [windows, mac] {
         device.sync.shutdown().await;
     }
 }

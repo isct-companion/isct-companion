@@ -1,0 +1,320 @@
+/* Science Tokyo account portal (isct.ex-tic.com, Bootstrap 5).
+ * Scoped to `data-isct-site="science-portal"` and to the signed-in pages
+ * (`#wrapper.user-wrap`): the same host serves the sign-in screens, which
+ * stay as they are. Built into Core
+ * (`school_browser::presets`). The site's blues
+ * stay; shape, spacing and depth change. No text, logo or control goes. */
+
+:root[data-isct-site="science-portal"] #wrapper.user-wrap {
+  --p-blue: #0081cc;
+  --p-navy: #0d5094;
+  --p-sky: #cde6f5;
+  --p-ink: #1f2a37;
+  --p-muted: #5b6b7c;
+  --p-bg: #f3f7fb;
+  --p-line: color-mix(in oklab, var(--p-blue) 16%, #e5eaf0);
+  /* Shape and depth from the app's tokens. */
+  --p-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  background: var(--p-bg);
+  color: var(--p-ink);
+  --ui-accent: var(--p-blue);
+  --ui-ink: var(--p-ink);
+  --ui-muted: var(--p-muted);
+  font-feature-settings: "palt" 1;
+  -webkit-font-smoothing: antialiased;
+
+  /* ---------- Top bar, title, section tabs ---------- */
+  & > nav.navbar {
+    height: auto !important;
+    min-height: 48px !important;
+    padding-block: 0 !important;
+    box-shadow: none;
+    & * {
+      min-height: 0 !important;
+    }
+    & :is(.container, .container-fluid, .navbar-brand, .navbar-nav, .nav-item) {
+      height: auto !important;
+      margin-block: 0 !important;
+      padding-block: 0 !important;
+    }
+    & .navbar-brand img {
+      display: block;
+      width: auto !important;
+      height: 26px !important;
+    }
+    & :is(.nav-link, .navbar-text) {
+      color: #fff !important;
+      font-size: 13px;
+    }
+  }
+  & > nav.navbar .nav-link {
+    border-radius: 999px;
+    transition: background-color 0.2s var(--p-ease);
+    &:hover {
+      background: rgb(255 255 255 / 0.14);
+    }
+  }
+  & > .page-title {
+    padding-block: 0;
+    background: color-mix(in oklab, var(--p-sky) 45%, #fff);
+    & h2 {
+      margin: 0;
+      padding: 4px 0;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.5;
+    }
+  }
+  /* Section tabs: pills on the navy bar; they wrap instead of overflowing. */
+  & > .sub-nav {
+    padding: 4px 8px;
+    & .sub-nav-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 4px;
+      max-width: 100%;
+    }
+    & a {
+      background: transparent !important;
+      border-radius: 6px;
+      padding: 4px 12px !important;
+      font-size: 13px;
+      line-height: 1.5;
+      text-align: center;
+      transition:
+        background-color 0.2s var(--p-ease),
+        color 0.2s var(--p-ease);
+      &:hover {
+        background: rgb(255 255 255 / 0.12) !important;
+        text-decoration: none;
+      }
+      &.active {
+        background: var(--p-blue) !important;
+        box-shadow: none;
+      }
+      /* The open section's pointer triangle is redundant with its fill; an
+       * item marked .error keeps its ::after, the warning icon. */
+      &.active:not(.error)::after {
+        display: none;
+      }
+    }
+  }
+
+  /* ---------- Notice and search ---------- */
+  & .applist {
+    padding-bottom: 32px;
+  }
+  & .card {
+    border: 1px solid var(--p-line);
+    border-radius: 8px;
+    box-shadow: none;
+    overflow: clip;
+    & .card-header {
+      padding: 6px 12px;
+      & * {
+        font-size: 14px !important;
+      }
+      background: color-mix(in oklab, var(--p-sky) 55%, #fff);
+      border-bottom-color: var(--p-line);
+    }
+    & .card-body {
+      padding: 10px 12px;
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+  }
+  & .input-group {
+    & .form-control {
+      border-radius: 6px 0 0 6px !important;
+    }
+    & .btn {
+      border-color: var(--p-line);
+      border-radius: 0 6px 6px 0 !important;
+      padding: 3px 14px;
+      font-size: 13px;
+      color: var(--p-blue);
+      font-weight: 600;
+      &:hover {
+        background: color-mix(in oklab, var(--p-sky) 50%, #fff);
+      }
+    }
+  }
+
+  /* ---------- Application tiles ----------
+   * The frame image is decoration and goes; logo and name stay. A grid
+   * keeps two tiles a row on a phone instead of one tall tile. */
+  & .applist > .row:has(.service-thumb-wrap) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(150px, 42vw), 1fr));
+    gap: 10px;
+    margin: 14px 0 0;
+    & > [class*="col-"] {
+      width: auto;
+      max-width: none;
+      padding: 0;
+      margin: 0 !important;
+    }
+  }
+  & .service-thumb-wrap {
+    background: var(--p-surface, #fff) !important;
+    height: auto !important;
+    border: 1px solid var(--p-line);
+    border-radius: 8px;
+    box-shadow: none;
+    transition: background-color 0.15s var(--p-ease), border-color 0.15s var(--p-ease);
+    &:hover {
+      background: color-mix(in oklab, var(--p-blue) 4%, #fff) !important;
+      border-color: color-mix(in oklab, var(--p-blue) 30%, #fff);
+    }
+  }
+  & :is(.service-thumb-wrap, .service-thumb, .service-thumb *) {
+    opacity: 1 !important;
+  }
+  & .service-thumb {
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: auto !important;
+    min-height: 0;
+    padding: 12px 10px 8px !important;
+    text-decoration: none !important;
+  }
+  & .service-thumb-img {
+    display: grid;
+    place-items: center;
+    width: 100% !important;
+    height: 48px !important;
+    padding: 0 !important;
+    /* Logos keep their own width/height attributes: SVGs without them
+     * would collapse to nothing. */
+    & img {
+      max-width: 100%;
+      max-height: 40px;
+      object-fit: contain;
+    }
+  }
+  & .service-thumb span {
+    margin: 0 !important;
+    padding: 6px 0 0 !important;
+    width: 100%;
+    border-top: 1px solid var(--p-line);
+    color: var(--p-navy);
+    text-align: center;
+    font-weight: 600;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- The account pages' components (style.css / Bootstrap) ----------
+   * Buttons in the app's kinds: .btn-primary stays the fill; .btn-info
+   * (the site's light-blue fill) and .btn-default/.btn-light become the
+   * accent and neutral tints; .btn-danger (remove a device, a key) the
+   * danger tint. Alerts, dialogs, the log table and form fields take the
+   * app's shapes; their colours keep their meaning. */
+  & .btn {
+    border-radius: 6px;
+    font-weight: 600;
+    box-shadow: none !important;
+    transition: background-color 0.15s var(--p-ease);
+  }
+  & .btn-primary {
+    background: var(--p-blue) !important;
+    border-color: var(--p-blue) !important;
+    color: #fff !important;
+    &:hover {
+      background: var(--p-navy) !important;
+      border-color: var(--p-navy) !important;
+    }
+  }
+  & :is(.btn-info, .btn-outline-primary) {
+    background: color-mix(in oklab, var(--p-blue) 10%, #fff) !important;
+    border-color: transparent !important;
+    color: var(--p-navy) !important;
+    &:hover {
+      background: color-mix(in oklab, var(--p-blue) 18%, #fff) !important;
+    }
+  }
+  & :is(.btn-default, .btn-light) {
+    background: #f2f4f7 !important;
+    border-color: transparent !important;
+    color: var(--p-ink) !important;
+    &:hover {
+      background: #e7eaef !important;
+    }
+  }
+  & .btn-danger {
+    background: color-mix(in oklab, #d9534f 12%, #fff) !important;
+    border-color: transparent !important;
+    color: #a3302c !important;
+    &:hover {
+      background: color-mix(in oklab, #d9534f 20%, #fff) !important;
+    }
+  }
+  /* The language picker sits on the blue bar: a light pill there. */
+  & > nav.navbar .selectps .dropdown-toggle {
+    background: rgb(255 255 255 / 0.16) !important;
+    border: 0 !important;
+    color: #fff !important;
+  }
+  & .alert {
+    border: 0;
+    border-radius: 8px;
+  }
+  & .modal-content {
+    border: 0;
+    border-radius: 8px;
+    box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.4);
+  }
+  & .table {
+    border: 1px solid var(--p-line);
+    border-collapse: separate;
+    border-spacing: 0;
+    border-radius: 8px;
+    overflow: clip;
+    background: #fff;
+    & > :is(thead, tbody) > tr > :is(th, td) {
+      padding: 5px 10px;
+      border-top: 0;
+      border-bottom: 1px solid var(--p-line);
+    }
+    & > tbody > tr:last-child > :is(th, td) {
+      border-bottom: 0;
+    }
+    & > thead > tr > th {
+      background: color-mix(in oklab, var(--p-sky) 45%, #fff);
+      font-weight: 700;
+    }
+  }
+  & .page-item.active .page-link {
+    background: var(--p-blue);
+    border-color: var(--p-blue);
+  }
+
+  & :focus-visible {
+    outline: 2px solid var(--p-blue);
+    outline-offset: 2px;
+  }
+
+  /* ---------- Motion ---------- */
+  & .applist {
+    animation: p-rise 0.4s var(--p-ease) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & *,
+    & *::before,
+    & *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+@keyframes p-rise {
+  from {
+    opacity: 0;
+  }
+}

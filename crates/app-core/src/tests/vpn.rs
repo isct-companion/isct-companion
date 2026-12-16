@@ -54,7 +54,6 @@ fn report(state: HelperState) -> HelperReport {
         detail: None,
         expires_at: None,
         revision: HELPER_REVISION,
-        ended: None,
         program: None,
     }
 }
@@ -249,19 +248,6 @@ fn an_ending_is_announced_only_when_the_tunnel_ends_by_itself() {
     ]));
     silent.refresh();
     assert_eq!(silent.watch(now).notice, None);
-
-    // A forgotten SSH the helper cut is told even with on-demand on, where a
-    // plain ending is not news.
-    let unused = VpnService::new(FakePort::answering(vec![
-        Ok(report(HelperState::Connected)),
-        Ok(HelperReport {
-            ended: Some(vpn_protocol::Ending::Unused),
-            ..report(HelperState::Disconnected)
-        }),
-    ]));
-    unused.refresh();
-    unused.set_on_demand(true);
-    assert_eq!(unused.watch(now).notice, Some(VpnNotice::Unused));
 }
 
 fn minutes_after(start: DateTime<Utc>, minutes: i64) -> DateTime<Utc> {

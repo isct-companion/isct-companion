@@ -21,11 +21,12 @@ mod preferences;
 mod profile_validation;
 mod range;
 mod reminders;
-mod rooms;
 #[cfg(test)]
 pub(crate) use preferences::preferences as phone_preferences;
+#[cfg(test)]
+pub(crate) use preferences::site_style_source;
 pub use preferences::{
-    NotificationChoices, Preference, Preferences, SiteStyle, StudyProfileView, StyledSite,
+    NotificationChoices, Preference, Preferences, SiteStyle, SiteStyleSource, StudyProfileView,
 };
 pub(crate) use reminders::{assignment_lead_minutes, notification_preferences};
 pub use reminders::{reminder_lead_options, ReminderLeadOptions};
@@ -78,8 +79,8 @@ pub use event_draft::{EventCheck, EventProblem, NewEventDraft};
 pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
-    exam_views, linked_exam_override, marked_session_override, removed_exam_override,
-    ExamCorrection,
+    exam_views, linked_exam_override, marked_session_override, recorded_exam,
+    removed_exam_override, ExamCorrection,
 };
 pub(crate) use exams::{ExamAssociation, ExamView};
 pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
@@ -88,6 +89,7 @@ pub(crate) use occurrence::extra_class_dates;
 #[cfg(test)]
 pub(crate) use occurrence::occurrences_on_date;
 pub use occurrence::PlanningWeek;
+pub(crate) use occurrence::{key_date, session_with};
 pub(crate) use range::{calendar_between, TimetablePage};
 // Named by callers building a `WorkspaceQuery::TimetableWeeks`.
 pub(crate) use assignment_board::assignment_board;
@@ -382,11 +384,17 @@ pub enum WorkspaceQuery {
     },
     /// The settings a phone shows, typed.
     Preferences,
+    /// The CSS and script a school site's pages take, for the desktop's
+    /// editor; the phones only switch and reset them.
+    SiteStyleSource {
+        site: SchoolSite,
+    },
     /// The study history the phones' study-profile screen edits.
     StudyProfile,
 }
 
 use crate::announcements::AnnouncementsView;
+use crate::lifecycle::SchoolSite;
 use crate::workspace_changes::WorkspaceChange::{self, *};
 
 /// Dated agendas: courses and everything else placed on a day.
@@ -442,7 +450,10 @@ impl WorkspaceQuery {
 
     fn fixed_reads(&self) -> &'static [WorkspaceChange] {
         match self {
-            Self::Records { .. } | Self::Preferences | Self::StudyProfile => &[Settings],
+            Self::Records { .. }
+            | Self::Preferences
+            | Self::SiteStyleSource { .. }
+            | Self::StudyProfile => &[Settings],
             Self::DisplayColor { .. }
             | Self::EventCheck { .. }
             | Self::CourseCheck { .. }
@@ -508,17 +519,7 @@ impl WorkspaceQuery {
                 Assignments,
                 Settings,
             ],
-            Self::LectureSearch { .. } => &[
-                Courses,
-                Registrations,
-                Finder,
-                Calendar,
-                Materials,
-                Assignments,
-                Plans,
-                Settings,
-            ],
-            Self::CourseDetail { .. } => &[
+            Self::LectureSearch { .. } | Self::CourseDetail { .. } => &[
                 Courses,
                 Registrations,
                 Finder,
@@ -706,6 +707,7 @@ pub enum WorkspaceQueryResult {
     ClassGroups(Vec<ClassGroupChoice>),
     Records(#[cfg_attr(feature = "ts", ts(type = "Record<string, unknown>"))] Value),
     Preferences(Preferences),
+    SiteStyleSource(SiteStyleSource),
     StudyProfile(StudyProfileView),
 }
 
@@ -775,7 +777,7 @@ pub fn query(
             crate::reference_refresh::subscription_views(workspace),
         )),
         WorkspaceQuery::PlanningWeek { term } => Ok(WorkspaceQueryResult::PlanningWeek(
-            planning_week(workspace, &term)?,
+            planning_week(workspace, &school.rooms, &term)?,
         )),
         WorkspaceQuery::AcademicYears {
             date,
@@ -1004,6 +1006,9 @@ pub fn query(
         WorkspaceQuery::Preferences => Ok(WorkspaceQueryResult::Preferences(
             preferences::preferences(workspace)?,
         )),
+        WorkspaceQuery::SiteStyleSource { site } => Ok(WorkspaceQueryResult::SiteStyleSource(
+            preferences::site_style_source(workspace, site)?,
+        )),
         WorkspaceQuery::StudyProfile => Ok(WorkspaceQueryResult::StudyProfile(
             preferences::study_profile(workspace)?,
         )),
@@ -1204,6 +1209,11 @@ pub(crate) fn visible(value: &Value) -> bool {
         && value.get("missingSince").is_none_or(Value::is_null)
 }
 
+/// A membership of a course the person takes: one they did not withdraw from.
+pub(crate) fn enrolled(membership: &Value) -> bool {
+    visible(membership) && text(membership, "status") != Some("withdrawn")
+}
+
 pub(crate) fn visible_by_id<'a>(workspace: &'a Value, table: &str, id: &str) -> Option<&'a Value> {
     array(workspace, table)
         .iter()
@@ -1246,8 +1256,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Preferences::decl(cfg),
         NotificationChoices::decl(cfg),
         Preference::decl(cfg),
-        preferences::StyledSite::decl(cfg),
         preferences::SiteStyle::decl(cfg),
+        preferences::SiteStyleSource::decl(cfg),
         StudyProfileView::decl(cfg),
         reminders::AssignmentLeadOptions::decl(cfg),
         GlanceSnapshot::decl(cfg),
@@ -1279,6 +1289,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         lms_html::LmsTextVariants::decl(cfg),
         course_detail::AssignmentAttachment::decl(cfg),
         course_detail::CourseMeeting::decl(cfg),
+        course_detail::CourseRoom::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),
         ExamView::decl(cfg),
         exams::ExamSchedule::decl(cfg),

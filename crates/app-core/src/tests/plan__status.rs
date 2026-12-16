@@ -26,6 +26,7 @@ fn timeout() -> SyncFailure {
         },
         keys_failed: 1,
         retry_at: Some(now() + Duration::minutes(5)),
+        explanation: None,
         detail: None,
     }
 }
@@ -281,17 +282,13 @@ fn the_snapshot_decides_each_dataset_and_source() {
         ..Inputs::default()
     };
     let leased: HashSet<Key> = [Key::new(Dataset::Reference, "exams/2026")].into();
+    let presentation = |state| SignInPresentation::for_profile(state, None, None, false);
     let sessions: HashMap<_, _> = [
         (
             SchoolAuthProfile::TokyoTech,
             Shown {
                 state: SchoolSessionState::Normal,
-                presentation: SignInPresentation {
-                    state_key: String::new(),
-                    reason_key: None,
-                    recovery: Vec::new(),
-                },
-                retry_at: None,
+                presentation: presentation(SchoolSessionState::Normal),
                 maintenance: Some("Until 18:00".into()),
             },
         ),
@@ -299,12 +296,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
             SchoolAuthProfile::Science,
             Shown {
                 state: SchoolSessionState::NotConfigured,
-                presentation: SignInPresentation {
-                    state_key: String::new(),
-                    reason_key: None,
-                    recovery: Vec::new(),
-                },
-                retry_at: None,
+                presentation: presentation(SchoolSessionState::NotConfigured),
                 maintenance: None,
             },
         ),
@@ -328,9 +320,13 @@ fn the_snapshot_decides_each_dataset_and_source() {
     let failed = DataState::Failed {
         failure: SyncFailure {
             kind: "timeout".into(),
-            reason: crate::plan::snapshot::failure_reason("timeout"),
+            reason: Label {
+                key: "syncStatus.failure.timedOut".into(),
+                args: serde_json::json!({}),
+            },
             keys_failed: 1,
             retry_at: Some(retry_at),
+            explanation: Some("schoolSession.problem.unanswered".into()),
             detail: None,
         },
     };

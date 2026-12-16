@@ -2,6 +2,7 @@ use super::{
     course_occurrence, mark_conflicts, meeting_clock, occurs_on_weekday, overlap,
     personal_occurrence, scheduled_courses, Occurrence, OccurrenceKind,
 };
+use crate::rooms::Rooms;
 use crate::schedule::{
     add_days, alternation, array, teaching_periods, text, visible, ScheduleError, Term,
     TimetableAxis,
@@ -63,7 +64,11 @@ pub struct CourseConflict {
     pub with_title: String,
 }
 
-pub(crate) fn planning_week(workspace: &Value, term: &str) -> Result<PlanningWeek, ScheduleError> {
+pub(crate) fn planning_week(
+    workspace: &Value,
+    rooms: &Rooms,
+    term: &str,
+) -> Result<PlanningWeek, ScheduleError> {
     Term::parse(term)?;
     let teaching_periods = teaching_periods(workspace)?;
     let courses = scheduled_courses(workspace, term);
@@ -104,7 +109,7 @@ pub(crate) fn planning_week(workspace: &Value, term: &str) -> Result<PlanningWee
                     course,
                     format!("{id}-{index}-{day}"),
                     &date,
-                    text(meeting, "room").unwrap_or_default(),
+                    rooms.of_course(course, text(meeting, "room").unwrap_or_default()),
                     &start,
                     &end,
                     None,

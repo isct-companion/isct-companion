@@ -415,11 +415,10 @@ async fn the_relay_folds_school_sessions_into_the_sync_snapshot() {
         sign_out_pending: false,
         refusal_unsaved: false,
         presentation: crate::school_session::SignInPresentation::for_profile(
-            state, None, false, false,
+            state, None, None, false,
         ),
         state,
         problem: None,
-        retry_at: None,
         maintenance,
     };
     let revision = 42;
@@ -824,6 +823,69 @@ async fn local_changes_bring_the_next_cloud_capture_forward() {
     admission_year(&core, 2026).unwrap();
     let due = cloud.next_due().unwrap();
     assert!(due > crate::clock::now() && due <= crate::clock::now() + chrono::Duration::seconds(5));
+
+    core.shutdown().await;
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Turning a cloud on uploads at once. Nothing else wakes an idle engine, so
+/// the queued first upload would wait for the next local change.
+#[tokio::test]
+async fn a_cloud_turned_on_uploads_without_waiting_for_another_event() {
+    struct SignedIn;
+    impl crate::cloud_sync::CloudSignIn for SignedIn {
+        fn signed_in(&self, _: CloudProvider) -> Result<bool, CloudSyncError> {
+            Ok(true)
+        }
+        fn sign_in<'a>(&'a self, _: CloudProvider) -> CloudFuture<'a, ()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+    let root = std::env::temp_dir().join(format!("app-core-turn-on-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let store = store("turn-on");
+    let core = Core::new(
+        store.clone(),
+        Arc::new(SchoolAuthService::new(MemoryVault::default())),
+    );
+    let cloud = CloudSync::new(
+        root.join("cloud.sqlite"),
+        &[CloudProvider::GoogleDrive],
+        &[],
+    )
+    .unwrap();
+    let services = crate::cloud_sync::CloudServices {
+        backup: crate::backup::BackupService::new(store),
+        transport: Arc::new(NoopCloud),
+        events: Arc::new(NoopEvents),
+    };
+    core.runtime.attach_cloud(cloud.clone()).unwrap();
+    cloud.attach(services.clone());
+    // Offline: no school or reference read wakes the engine. The cloud duty
+    // tries regardless.
+    core.sync_hint(Hint::Network {
+        network: Network::Offline,
+    });
+    core.start(&tokio::runtime::Handle::current()).unwrap();
+    // The launch capture ran and the engine went idle.
+    let mut directives = core.wake_directives();
+    while tokio::time::timeout(Duration::from_millis(500), directives.changed())
+        .await
+        .is_ok()
+    {}
+    assert_eq!(cloud.next_due(), None);
+
+    cloud
+        .set_enabled(services, CloudProvider::GoogleDrive, true, &SignedIn)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while cloud.state().unwrap().providers[0].last_synced_at.is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the first upload ran");
 
     core.shutdown().await;
     let _ = std::fs::remove_dir_all(root);

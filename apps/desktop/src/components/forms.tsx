@@ -1,21 +1,27 @@
 import { t, type MessageKey } from "../i18n";
-import { SegmentedControl, Switch } from "./ui";
+import { InfoTip, SegmentedControl, Switch } from "./ui";
 import { useId } from "react";
 
 /** Page title and one plain-language sentence about what the page is for. */
 export function SettingsHeader({
   title,
   description,
+  help,
   actions,
 }: {
   title: MessageKey;
   description?: MessageKey;
+  /** Explained behind a "?" beside the title. */
+  help?: MessageKey;
   actions?: React.ReactNode;
 }) {
   return (
     <header className="settingsHeader">
       <div>
-        <h2>{t(title)}</h2>
+        <h2>
+          {t(title)}
+          {help && <InfoTip label={t(title)}>{t(help)}</InfoTip>}
+        </h2>
         {description && <p>{t(description)}</p>}
       </div>
       {actions && <div className="actions">{actions}</div>}

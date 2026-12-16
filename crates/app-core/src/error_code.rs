@@ -56,6 +56,8 @@ codes! {
     WriteDenied => "write-denied",
     TooLarge => "too-large",
     VaultUnavailable => "vault-unavailable",
+    DeviceLockMissing => "device-lock-missing",
+    DeviceCheckFailed => "device-check-failed",
     SignOutIncomplete => "sign-out-incomplete",
     WebSignOutIncomplete => "web-sign-out-incomplete",
     SignInRequired => "sign-in-required",
@@ -76,6 +78,7 @@ codes! {
     CloudPasswordLength => "cloud-password-length",
     CloudPasswordWrong => "cloud-password-wrong",
     CloudCredentialFile => "cloud-credential-file",
+    CloudCredentialMissing => "cloud-credential-missing",
     CloudConflict => "cloud-conflict",
     CloudConflictExhausted => "cloud-conflict-exhausted",
     CloudFormat => "cloud-format",
@@ -227,6 +230,7 @@ use crate::{
     reset::ResetError,
     runtime::RuntimeError,
     runtime_tasks::RuntimeTaskError,
+    saved_secrets::{OwnerCheckError, SavedSecretError},
     schedule::{NotificationSinkError, ReminderError, ScheduleError},
     scheduler::{ExportError, SchedulerError},
     school_auth::{OtpImportError, SchoolAuthError},
@@ -296,7 +300,6 @@ coded!(crate::exam_share::ExamError, |e| {
 coded!(crate::campus_map::CampusMapError, |e| {
     use crate::campus_map::CampusMapError as E;
     match e {
-        E::Format(_) => C::Compatibility,
         E::Invalid(_) | E::Storage(_) => C::Storage,
         E::Unavailable | E::PhotoUnavailable => C::Unavailable,
         E::PhotoInvalid(_) => C::InvalidInput,
@@ -433,22 +436,24 @@ coded!(CredentialDecryptionError, |e| match e {
 });
 impl Coded for CredentialBackupError {
     fn code(&self) -> ErrorCode {
-        self.inner().code()
+        self.inner()
+            .map_or(C::CloudCredentialMissing, |inner| inner.code())
     }
 
     fn params(&self) -> BTreeMap<&'static str, String> {
-        self.inner().params()
+        self.inner().map(|inner| inner.params()).unwrap_or_default()
     }
 }
 impl CredentialBackupError {
-    fn inner(&self) -> &dyn Coded {
-        match self {
+    fn inner(&self) -> Option<&dyn Coded> {
+        Some(match self {
             Self::Encryption(e) => e,
             Self::Decryption(e) => e,
             Self::Cloud(e) => e,
             Self::Vault(e) => e,
             Self::School(e) => e,
-        }
+            Self::Missing => return None,
+        })
     }
 }
 coded!(SecretError, |e| match e {
@@ -464,6 +469,18 @@ coded!(SchoolAuthError, |e| match e {
     SchoolAuthError::Compatibility(_) => C::Compatibility,
     SchoolAuthError::Storage(_) => C::Storage,
     SchoolAuthError::SignOutIncomplete(_) => C::SignOutIncomplete,
+});
+coded!(OwnerCheckError, |e| match e {
+    OwnerCheckError::Cancelled => C::Cancelled,
+    OwnerCheckError::NoDeviceLock => C::DeviceLockMissing,
+    OwnerCheckError::Failed(_) => C::DeviceCheckFailed,
+});
+coded!(SavedSecretError, |e| match e {
+    SavedSecretError::Check(e) => e.code(),
+    SavedSecretError::School(e) => e.code(),
+    SavedSecretError::Vault(e) => e.code(),
+    SavedSecretError::Task(e) => e.code(),
+    SavedSecretError::Missing => C::InvalidInput,
 });
 coded!(OtpImportError, |e| match e {
     OtpImportError::Invalid => C::OtpImportInvalid,

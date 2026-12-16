@@ -72,6 +72,13 @@ enum Format {
         return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
+    /// When something waited for comes: `14:05`, with its day once that is
+    /// more than half a day away.
+    static func clock(_ raw: String?, now: Date = AppClock.now) -> String? {
+        guard let at = date(raw) else { return nil }
+        return abs(at.timeIntervalSince(now)) > 12 * 3_600 ? "\(dayTitle(at)) \(time(at))" : time(at)
+    }
+
     /// `今日 23:59`, `Tomorrow 23:59`, `2026/10/18 (Sun) 23:59`
     static func due(_ raw: String?, now: Date = AppClock.now) -> String {
         guard let due = date(raw) else { return t("common.noDeadline") }

@@ -2,10 +2,12 @@ import { errorText } from "../../lib/error-text";
 import { notify as appNotify } from "../../components/notifications/notify";
 import {
   sessionDetails,
+  retryWaitText,
   sessionText,
   signInReason,
   signInText,
 } from "../../lib/sync-text";
+import { Camera, ImageUp, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   Badge,
@@ -13,9 +15,16 @@ import {
   FileButton,
   Group,
   Paper,
+  RevealButton,
   Text,
   TextInput,
+  Tooltip,
 } from "../../components/ui";
+import {
+  SavedPasswordInput,
+  SecretCopyButton,
+  useSavedSecret,
+} from "../../components/saved-secret";
 import { OtpSetupInput } from "../../components/OtpSetupInput";
 import { MatrixCamera } from "../../components/MatrixCamera";
 import { UiInput } from "../../components/ui";
@@ -23,6 +32,8 @@ import { useHoldAutomaticDialogs } from "../../components/ui/modal-state";
 import { confirmAction } from "../../components/confirm";
 import i18n, { t, type MessageKey } from "../../i18n";
 
+import { SyncPrompt } from "../../components/guide";
+import { nativeOs } from "../../platform/desktop-bridge";
 import { desktopBridge } from "../../platform/native";
 import { NativeError } from "../../platform/native-error";
 import {
@@ -40,6 +51,7 @@ import type {
   SchoolCredentialStatus,
   SchoolCredentials,
   SchoolSessionState,
+  SchoolSite,
 } from "../../generated/persistence";
 
 import {
@@ -86,6 +98,11 @@ const SESSION_BADGE: Record<SchoolSessionState, string> = {
   unavailable: "orange",
 };
 
+const portal: Record<SchoolAuthProfile, SchoolSite> = {
+  science: "science-portal",
+  "tokyo-tech": "tokyo-portal",
+};
+
 const OUTCOME_COLOR: Record<SchoolConnectOutcome["kind"], string> = {
   connected: "green",
   refused: "red",
@@ -98,8 +115,8 @@ const OUTCOME_COLOR: Record<SchoolConnectOutcome["kind"], string> = {
 /** What the form says about its last Connect. Only `connected` saved the
  * entered credentials; every other outcome says they were not saved. */
 function connectOutcomeText(outcome: SchoolConnectOutcome) {
-  const reason = signInReason(outcome.presentation);
-  const state = signInText(outcome.presentation, null, i18n.language);
+  const reason = signInReason(outcome.presentation, i18n.language);
+  const state = signInText(outcome.presentation, i18n.language);
   return outcome.kind === "refused" || outcome.kind === "needs-web"
     ? [reason ?? state, t("schoolSession.connect.notSaved")].join(" ")
     : [state, reason].filter(Boolean).join(" · ");
@@ -115,12 +132,12 @@ const emptyDraft = (): Draft => ({
 function MatrixEditor({
   value,
   masked,
+  saved,
   onBeginEdit,
   onChange,
   notify,
   disabled,
   onScanState,
-  onCopy,
   onKeepSaved,
 }: {
   disabled: boolean;
@@ -130,10 +147,11 @@ function MatrixEditor({
   onScanState: (scanning: boolean) => void;
   value: string[];
   masked: boolean;
+  /** The saved Matrix, while the grid stands for it rather than a new one. */
+  saved?: ReturnType<typeof useSavedSecret>;
   onBeginEdit: () => void;
   onChange: (value: string[]) => void;
   notify: (message: string) => void;
-  onCopy: () => void;
 }) {
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
   const [recognizing, setRecognizing] = useState(false);
@@ -215,17 +233,79 @@ function MatrixEditor({
       <div className="matrixTools">
         <b>{t("settings.schoolAccounts.matrix")}</b>
         <span>{masked ? 70 : value.filter(Boolean).length}/70</span>
-        <Button
-          variant="default"
-          size="compact-xs"
-          disabled={recognizing || disabled || cameraOpen}
-          onClick={() => {
-            setCameraOpen(true);
-            onScanState(true);
-          }}
-        >
-          {t("settings.schoolAccounts.scanWithCamera")}
-        </Button>
+        {saved && (
+          <div className="matrixSaved">
+            <RevealButton
+              shown={saved.value !== null}
+              label={t(saved.value === null ? "common.show" : "common.hide")}
+              disabled={saved.busy || recognizing || disabled || cameraOpen}
+              onToggle={() =>
+                saved.value === null ? void saved.show() : saved.hide()
+              }
+            />
+            <SecretCopyButton
+              copied={saved.copied}
+              disabled={saved.busy || recognizing || disabled || cameraOpen}
+              onCopy={() => void saved.copy()}
+            />
+          </div>
+        )}
+        {/* Where the saved card's eye was, so starting a new one moves nothing. */}
+        {onKeepSaved && (
+          <Tooltip label={t("settings.schoolAccounts.keepSavedMatrix")}>
+            <Button
+              variant="subtle"
+              color="gray"
+              className="uiInputAction"
+              aria-label={t("settings.schoolAccounts.keepSavedMatrix")}
+              disabled={recognizing || disabled || cameraOpen}
+              onClick={onKeepSaved}
+            >
+              <Undo2 size={16} strokeWidth={1.75} aria-hidden />
+            </Button>
+          </Tooltip>
+        )}
+        <div className="matrixSources">
+          <Button
+            variant="default"
+            size="xs"
+            leftSection={<Camera size={14} strokeWidth={1.75} aria-hidden />}
+            disabled={recognizing || disabled || cameraOpen}
+            onClick={() => {
+              setCameraOpen(true);
+              onScanState(true);
+            }}
+          >
+            {t("settings.schoolAccounts.scanWithCamera")}
+          </Button>
+          <FileButton
+            resetRef={resetScanInput}
+            disabled={recognizing || disabled || cameraOpen}
+            onChange={(file) => void recognize(file ?? undefined)}
+            accept="image/png,image/jpeg,image/webp,.heic,.heif"
+          >
+            {(props) => (
+              // The label itself shows the progress, so it stays readable
+              // instead of giving way to the Button's pending spinner.
+              <Button
+                {...props}
+                variant="default"
+                size="xs"
+                leftSection={
+                  <ImageUp size={14} strokeWidth={1.75} aria-hidden />
+                }
+                aria-busy={recognizing || undefined}
+                disabled={disabled || recognizing}
+              >
+                {recognizing
+                  ? t("settings.schoolAccounts.readingCount70", {
+                      count: scanProgress,
+                    })
+                  : t("settings.schoolAccounts.scanImage")}
+              </Button>
+            )}
+          </FileButton>
+        </div>
         {cameraOpen && (
           <MatrixCamera
             onClose={() => {
@@ -241,50 +321,6 @@ function MatrixEditor({
               notify(t("settings.schoolAccounts.scanCompleteVerifyAllLetters"));
             }}
           />
-        )}
-        <FileButton
-          resetRef={resetScanInput}
-          disabled={recognizing || disabled || cameraOpen}
-          onChange={(file) => void recognize(file ?? undefined)}
-          accept="image/png,image/jpeg,image/webp,.heic,.heif"
-        >
-          {(props) => (
-            // The label itself shows the progress, so it stays readable
-            // instead of giving way to the Button's pending spinner.
-            <Button
-              {...props}
-              variant="default"
-              size="compact-xs"
-              aria-busy={recognizing || undefined}
-              disabled={disabled || recognizing}
-            >
-              {recognizing
-                ? t("settings.schoolAccounts.readingCount70", {
-                    count: scanProgress,
-                  })
-                : t("settings.schoolAccounts.scanImage")}
-            </Button>
-          )}
-        </FileButton>
-        {masked && (
-          <Button
-            variant="default"
-            size="compact-xs"
-            disabled={recognizing || disabled || cameraOpen}
-            onClick={onCopy}
-          >
-            {t("settings.schoolAccounts.copy")}
-          </Button>
-        )}
-        {onKeepSaved && (
-          <Button
-            variant="subtle"
-            size="compact-xs"
-            disabled={recognizing || disabled || cameraOpen}
-            onClick={onKeepSaved}
-          >
-            {t("settings.schoolAccounts.keepSavedMatrix")}
-          </Button>
         )}
       </div>
       {/* The colours explain a scan; typed or pasted letters have none. */}
@@ -327,6 +363,7 @@ function MatrixEditor({
                   }}
                   disabled={recognizing || disabled || cameraOpen}
                   aria-label={`${String.fromCharCode(65 + column)}${row + 1}`}
+                  data-trace-sensitive
                   data-confidence={masked ? undefined : confidence[index]}
                   title={
                     masked
@@ -425,7 +462,7 @@ function Account({
   refresh: () => Promise<void>;
   notify: (message: string) => void;
   showLoginPage: (
-    profile: SchoolAuthProfile,
+    site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
 }) {
@@ -444,6 +481,14 @@ function Account({
     setDraft(next);
   };
   const [matrixReplacing, setMatrixReplacing] = useState(false);
+  const password = useSavedSecret(
+    profile === "science" ? "science-password" : "tokyo-tech-password",
+  );
+  const matrix = useSavedSecret("matrix");
+  const hideSaved = () => {
+    password.hide();
+    matrix.hide();
+  };
   // Signed in, Connect only has something to do once an entry changed.
   const changed =
     Boolean(draft.password || draft.otpSecret) ||
@@ -452,6 +497,9 @@ function Account({
   const [scanning, setScanning] = useState(false);
   // Core's session read model; nothing while the first snapshot is out.
   const session = useSchoolSession(desktopBridge, profile);
+  const retryWait = session
+    ? retryWaitText(session.presentation, i18n.language)
+    : undefined;
   const details = session
     ? sessionDetails(profile, session, i18n.language)
     : [];
@@ -463,7 +511,7 @@ function Account({
         <Button
           variant="subtle"
           size="compact-xs"
-          onClick={() => showLoginPage(profile, { unsigned: true })}
+          onClick={() => showLoginPage("science-portal", { unsigned: true })}
         >
           {t("schoolSession.openPortal")}
         </Button>
@@ -472,13 +520,23 @@ function Account({
         <Button
           variant="subtle"
           size="compact-xs"
-          onClick={() => showLoginPage(profile)}
+          onClick={() => showLoginPage(portal[profile])}
+        >
+          {t("settings.schoolAccounts.showPage")}
+        </Button>
+      )}
+      {actions.includes("open-lms") && (
+        <Button
+          variant="subtle"
+          size="compact-xs"
+          onClick={() => showLoginPage("science-lms")}
         >
           {t("settings.schoolAccounts.showPage")}
         </Button>
       )}
     </>
   );
+  const savedCells = matrix.value ? [...matrix.value.replace(/\s/g, "")] : null;
   const credentials = (): SchoolCredentials => ({
     username: draft.username,
     password: draft.password,
@@ -508,6 +566,7 @@ function Account({
       if (next.kind === "connected") {
         setDraft({ ...emptyDraft(), username: draft.username.trim() });
         setMatrixReplacing(false);
+        hideSaved();
       }
       // The card follows Core's session; the form says what this click did.
       setOutcome(next);
@@ -532,24 +591,6 @@ function Account({
       setRetrying(false);
     }
   };
-  const copyMatrix = async () => {
-    if (
-      !desktopBridge ||
-      !(await confirmAction(
-        t("settings.schoolAccounts.copyTheSavedMatrixAs"),
-        t("settings.schoolAccounts.copy"),
-        { danger: false },
-      ))
-    )
-      return;
-    try {
-      if (await desktopBridge.copySchoolMatrix())
-        notify(t("settings.schoolAccounts.matrixCopiedPasteItSoon"));
-    } catch (error) {
-      // Native commands reject with their error string.
-      appNotify.error(error);
-    }
-  };
   // Finishing an unfinished sign-out asks nothing: the person already
   // chose to sign out.
   const forget = async (confirm = true) => {
@@ -569,6 +610,7 @@ function Account({
       setOutcome(null);
       setDraft(emptyDraft());
       setMatrixReplacing(false);
+      hideSaved();
       await refresh();
       notify(t("settings.schoolAccounts.accountForgotten", { account: title }));
     } catch (reason) {
@@ -619,11 +661,11 @@ function Account({
               <Button
                 variant="subtle"
                 size="compact-xs"
-                disabled={busy || retrying}
+                disabled={busy || retrying || Boolean(retryWait)}
                 loading={retrying}
                 onClick={() => void retry()}
               >
-                {t("common.retry")}
+                {retryWait ?? t("common.retry")}
               </Button>
             )}
           </div>
@@ -681,15 +723,13 @@ function Account({
             }
           />
           {/* A saved secret shows as fixed dots; typing replaces it, blank keeps it. */}
-          <TextInput
-            type="password"
+          <SavedPasswordInput
             label={t("settings.main.password")}
+            saved={password}
+            kept={summary.saved}
             value={draft.password}
-            placeholder={summary.saved ? SAVED_SECRET : ""}
             autoComplete="current-password"
-            onChange={(event) =>
-              edit({ ...draft, password: event.target.value })
-            }
+            onEdit={(next) => edit({ ...draft, password: next })}
           />
           {profile === "science" && (
             <OtpSetupInput
@@ -701,7 +741,9 @@ function Account({
               onScanState={setScanning}
               openSetup={() => {
                 edit({ ...draft, otpSecret: "" });
-                showLoginPage(profile, { otpUsername: draft.username });
+                showLoginPage("science-portal", {
+                  otpUsername: draft.username,
+                });
               }}
               onChange={(otpSecret) => edit({ ...draft, otpSecret })}
             />
@@ -711,12 +753,15 @@ function Account({
           <MatrixEditor
             disabled={busy}
             onScanState={setScanning}
-            value={draft.matrix}
-            masked={summary.hasMatrix && !matrixReplacing}
-            onBeginEdit={() => setMatrixReplacing(true)}
+            value={matrixReplacing || !savedCells ? draft.matrix : savedCells}
+            masked={summary.hasMatrix && !matrixReplacing && !savedCells}
+            saved={summary.hasMatrix && !matrixReplacing ? matrix : undefined}
+            onBeginEdit={() => {
+              setMatrixReplacing(true);
+              matrix.hide();
+            }}
             onChange={(matrix) => edit({ ...draft, matrix })}
             notify={notify}
-            onCopy={() => void copyMatrix()}
             onKeepSaved={
               summary.hasMatrix && matrixReplacing
                 ? () => {
@@ -728,6 +773,16 @@ function Account({
           />
         )}
         <div className="actions schoolAccountActions">
+          {(summary.saved || summary.hasOtp) && !session?.signOutPending && (
+            <Button
+              variant="subtle"
+              color="red"
+              disabled={busy || scanning}
+              onClick={() => void forget()}
+            >
+              {t("settings.schoolAccounts.forget")}
+            </Button>
+          )}
           <Button
             type="submit"
             disabled={
@@ -740,16 +795,6 @@ function Account({
           >
             {t("tools.campusWifi.connect")}
           </Button>
-          {(summary.saved || summary.hasOtp) && !session?.signOutPending && (
-            <Button
-              variant="subtle"
-              color="red"
-              disabled={busy || scanning}
-              onClick={() => void forget()}
-            >
-              {t("settings.schoolAccounts.forget")}
-            </Button>
-          )}
         </div>
       </form>
       {outcome && (
@@ -766,20 +811,36 @@ function Account({
   );
 }
 
-/** What a saved password or OTP setup shows in its empty field. */
-const SAVED_SECRET = "••••••••";
-
 export function SchoolAccounts({
   notify,
   showLoginPage,
+  openSync,
 }: {
   notify: (message: string) => void;
   showLoginPage: (
-    profile: SchoolAuthProfile,
+    site: SchoolSite,
     options?: { unsigned: true } | { otpUsername: string },
   ) => void;
+  openSync: () => void;
 }) {
-  const [status, setStatus] = useState(emptyStatus);
+  const [status, setStatus] = useState<typeof emptyStatus>();
+  // Whether saved logins still have no way to another device. iCloud
+  // Keychain takes them from a Mac on its own.
+  const [unsynced, setUnsynced] = useState(false);
+  useEffect(() => {
+    if (nativeOs() !== "windows") return;
+    let disposed = false;
+    // Without Drive there is no state to read, and no way either.
+    void desktopBridge
+      ?.cloudCredentialSyncState()
+      .catch(() => null)
+      .then((state) => {
+        if (!disposed) setUnsynced(state !== "on");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
   const [science, setScience] = useState(emptyDraft);
   const [tokyoTech, setTokyoTech] = useState(emptyDraft);
   const refresh = async () => {
@@ -801,6 +862,7 @@ export function SchoolAccounts({
     return schoolSessions.subscribe(read);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const saved = Boolean(status?.science.saved || status?.tokyoTech.saved);
   if (!desktopBridge)
     return (
       <p className="settingsNote">
@@ -809,10 +871,12 @@ export function SchoolAccounts({
     );
   return (
     <div className="schoolAccounts">
+      {/* Before the fields, so nobody types what sync would have brought. */}
+      {status && !saved && <SyncPrompt onClick={openSync} />}
       <Account
         profile="science"
         title={t("web.site.sciencePortal")}
-        summary={status.science}
+        summary={(status ?? emptyStatus).science}
         draft={science}
         setDraft={setScience}
         refresh={refresh}
@@ -822,13 +886,14 @@ export function SchoolAccounts({
       <Account
         profile="tokyo-tech"
         title={t("webRouter.tokyoTechPortal")}
-        summary={status.tokyoTech}
+        summary={(status ?? emptyStatus).tokyoTech}
         draft={tokyoTech}
         setDraft={setTokyoTech}
         refresh={refresh}
         notify={notify}
         showLoginPage={showLoginPage}
       />
+      {saved && unsynced && <SyncPrompt saved onClick={openSync} />}
     </div>
   );
 }

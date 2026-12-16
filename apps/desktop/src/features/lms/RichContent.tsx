@@ -1,218 +1,135 @@
-import {
-  memo,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
+import { createContext, memo, use, useMemo, type ReactNode } from "react";
+import parse, {
+  attributesToProps,
+  domToReact,
+  Element,
+  Text,
+  type DOMNode,
+} from "html-react-parser";
 import { t } from "../../i18n";
-import { safeContent, safeUrl } from "./content";
-import { LmsIcon } from "./LmsIcon";
-import { onSignedIn, thumbnailUrl } from "./thumbnails";
-
-/** The course whose files a page's pictures come from. */
-export type FileAccess = { courseId: string };
+import { extension, fileFamily } from "../../lib/file-types";
+import { safeUrl } from "./content";
+import { FileTile } from "./LmsIcon";
 
 /**
  * Links that are folders in the outline (a ZIP): `of` names the folder a
- * link's address is, `render` draws it. Such a link's card is replaced in
- * place by that folder.
+ * link's address is (`lmsFile`: Core marked it as an LMS file), `render`
+ * draws it. Such a link's card is replaced in place by that folder.
  */
 export type LinkedFolders = {
-  of: (url: string) => string | undefined;
+  of: (url: string, lmsFile: boolean) => string | undefined;
   render: (url: string, title: string) => ReactNode;
 };
 
-export const ImageThumbnail = memo(function ImageThumbnail({
-  url,
-  files,
-}: {
-  url: string;
-  files: FileAccess;
-}) {
-  const element = useRef<HTMLSpanElement>(null);
-  const [src, setSrc] = useState<string | undefined>(() =>
-    thumbnailUrl(files.courseId, url),
-  );
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(
-    () =>
-      onSignedIn(() => {
-        setFailed(false);
-        setAttempt((value) => value + 1);
-      }),
-    [],
-  );
-  useEffect(() => {
-    if (src || failed) return;
-    let disposed = false;
-    const load = () => {
-      if (!disposed) setSrc(thumbnailUrl(files.courseId, url));
-    };
-    const observer =
-      typeof IntersectionObserver === "undefined"
-        ? undefined
-        : new IntersectionObserver(
-            (entries) => {
-              if (entries.some((entry) => entry.isIntersecting)) {
-                observer!.disconnect();
-                load();
-              }
-            },
-            { rootMargin: "200px" },
-          );
-    if (observer && element.current) observer.observe(element.current);
-    else load();
-    return () => {
-      disposed = true;
-      observer?.disconnect();
-    };
-  }, [url, src, failed, attempt, files]);
+const Reading = createContext<{
+  openLink: (url: string, title: string, anchor?: globalThis.Element) => void;
+  folders?: LinkedFolders;
+} | null>(null);
+
+const children = (node: Element) => node.children as DOMNode[];
+const textOf = (node: DOMNode): string =>
+  node instanceof Text
+    ? node.data
+    : node instanceof Element
+      ? children(node).map(textOf).join("")
+      : "";
+const linksIn = (node: DOMNode): Element[] =>
+  !(node instanceof Element)
+    ? []
+    : node.name === "a"
+      ? [node]
+      : children(node).flatMap(linksIn);
+
+/** The address of a link Core marked as an LMS file (`lms_html`). */
+const fileOf = (link: Element) =>
+  link.attribs.class === "lmsFile" ? safeUrl(link.attribs.href) : undefined;
+
+/** A link in teacher HTML: an LMS file as a card or a ZIP's folder row, or
+ * the link as written. */
+function ContentLink({ node }: { node: Element }) {
+  const { openLink, folders } = use(Reading)!;
+  const url = safeUrl(node.attribs.href);
+  const text = textOf(node);
+  const file = fileOf(node);
+  const title = file
+    ? text.trim() || file.split("/").pop() || t("lms.file")
+    : text;
+  const folder = url && folders?.of(url, !!file);
+  if (folder)
+    return (
+      // Keyed so another ZIP in the same place starts closed, not downloading.
+      <div key={folder} className="lmsLinkedFolder">
+        {folders!.render(folder, title || folder)}
+      </div>
+    );
   return (
-    <span
-      ref={element}
-      className={`lmsFileTile lmsThumbnail${loaded ? " loaded" : ""}`}
-      data-family="image"
-      aria-hidden="true"
+    <a
+      {...attributesToProps(node.attribs)}
+      {...(file && { className: "lmsAttachmentCard" })}
+      onClick={(event) => {
+        event.preventDefault();
+        if (url) openLink(url, title || t("lms.link"), event.currentTarget);
+      }}
     >
-      <LmsIcon name="image" size={18} />
-      {src && (
-        <img
-          src={src}
-          alt=""
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-          onError={() => {
-            setSrc(undefined);
-            setLoaded(false);
-            setFailed(true);
-          }}
-        />
+      {file ? (
+        <>
+          <FileTile family={fileFamily(file)} />
+          <span className="lmsAttachmentName">{title}</span>
+          <small>{extension(file).toUpperCase() || "FILE"}</small>
+        </>
+      ) : (
+        domToReact(children(node), { replace })
       )}
-    </span>
+    </a>
   );
-});
+}
+
+/**
+ * The links of a list of nothing but files, which becomes a card grid. Any
+ * other word in it is the teacher's, so that list stays as written with its
+ * links as cards.
+ */
+function fileLinks(list: Element) {
+  const links = [];
+  for (const item of children(list)) {
+    if (!(item instanceof Element)) continue;
+    const [link, ...others] = linksIn(item);
+    if (item.name !== "li" || !link || others.length) return;
+    if (!fileOf(link)) return;
+    if (textOf(item).trim() !== textOf(link).trim()) return;
+    links.push(link);
+  }
+  return links.length ? links : undefined;
+}
+
+/** Teacher HTML as the desktop lays it out. Core has already made it safe
+ * (`schedule::lms_html`); links are checked again when one is opened. */
+function replace(node: DOMNode) {
+  if (!(node instanceof Element)) return;
+  if (node.name === "a") return <ContentLink node={node} />;
+  const links = /^[uo]l$/.test(node.name) && fileLinks(node);
+  if (links)
+    return (
+      <div className="lmsFileList">
+        {links.map((link, index) => (
+          <ContentLink key={index} node={link} />
+        ))}
+      </div>
+    );
+}
 
 export const RichContent = memo(function RichContent({
   html,
-  openLink,
-  files,
-  folders,
+  ...reading
 }: {
-  files: FileAccess;
   html: string;
-  openLink: (url: string, title: string, anchor?: Element) => void;
+  openLink: (url: string, title: string, anchor?: globalThis.Element) => void;
   folders?: LinkedFolders;
 }) {
-  const content = useMemo(() => safeContent(html), [html]);
-  const renderedHtml = useMemo(() => ({ __html: content }), [content]);
-  const element = useRef<HTMLDivElement>(null);
-  const foldersNow = useRef(folders);
-  foldersNow.current = folders;
-  /** Where each folder link's row renders. The text is set as HTML, so the
-   * rows render there through portals. */
-  const [hosts, setHosts] = useState<
-    { host: HTMLElement; url: string; title: string }[]
-  >([]);
-  useEffect(() => {
-    const root = element.current;
-    const of = foldersNow.current?.of;
-    if (!root || !of) return;
-    for (const link of root.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-      const folder = of(safeUrl(link.getAttribute("href")) ?? "");
-      if (!folder) continue;
-      const host = document.createElement("div");
-      host.className = "lmsLinkedFolder";
-      host.dataset.url = folder;
-      host.dataset.title =
-        link.querySelector(".lmsAttachmentName")?.textContent ||
-        link.textContent ||
-        folder;
-      link.replaceWith(host);
-    }
-    // Hosts placed before (a remount keeps the DOM) are taken as they are.
-    setHosts(
-      [...root.querySelectorAll<HTMLElement>(".lmsLinkedFolder")].map(
-        (host) => ({
-          host,
-          url: host.dataset.url!,
-          title: host.dataset.title!,
-        }),
-      ),
-    );
-  }, [content]);
-  useEffect(() => {
-    const load = (placeholder: HTMLElement) => {
-      placeholder.dataset.state = "loading";
-      const image = document.createElement("img");
-      image.alt = placeholder.dataset.imageAlt || "";
-      image.decoding = "async";
-      image.className = "lmsInlineThumbnail";
-      image.onload = () => {
-        placeholder.dataset.state = "ready";
-      };
-      image.onerror = () => {
-        image.remove();
-        placeholder.dataset.state = "unavailable";
-      };
-      image.src = thumbnailUrl(files.courseId, placeholder.dataset.imageSrc!);
-      placeholder.replaceChildren(image);
-    };
-    const placeholders =
-      element.current?.querySelectorAll<HTMLElement>("[data-image-src]") || [];
-    const observer =
-      typeof IntersectionObserver === "undefined"
-        ? null
-        : new IntersectionObserver(
-            (entries) => {
-              for (const entry of entries)
-                if (entry.isIntersecting) {
-                  observer!.unobserve(entry.target);
-                  load(entry.target as HTMLElement);
-                }
-            },
-            { rootMargin: "80px" },
-          );
-    for (const placeholder of placeholders) {
-      if (observer) observer.observe(placeholder);
-      else load(placeholder);
-    }
-    const stop = onSignedIn(() => {
-      for (const placeholder of placeholders)
-        if (placeholder.dataset.state === "unavailable") load(placeholder);
-    });
-    return () => {
-      observer?.disconnect();
-      stop();
-    };
-  }, [content, files]);
+  const content = useMemo(() => parse(html, { replace }), [html]);
   return (
-    <>
-      {folders &&
-        hosts.map(({ host, url, title }, index) =>
-          createPortal(folders.render(url, title), host, `${index}:${url}`),
-        )}
-      <div
-        ref={element}
-        className="lmsRichContent"
-        dangerouslySetInnerHTML={renderedHtml}
-        onClick={(event) => {
-          const link = (event.target as Element).closest("a");
-          if (!link) return;
-          event.preventDefault();
-          const url = safeUrl(link.getAttribute("href"));
-          const name =
-            link.querySelector<HTMLElement>("[data-image-alt]")?.dataset
-              .imageAlt ||
-            link.querySelector(".lmsAttachmentName")?.textContent;
-          if (url)
-            openLink(url, name || link.textContent || t("lms.link"), link);
-        }}
-      />
-    </>
+    <Reading value={reading}>
+      <div className="lmsRichContent">{content}</div>
+    </Reading>
   );
 });

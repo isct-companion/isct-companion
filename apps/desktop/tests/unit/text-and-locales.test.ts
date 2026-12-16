@@ -59,6 +59,8 @@ const isNotAKey = (value: string) =>
 const SOURCE_ROOTS = [
   "apps/desktop/src",
   "apps/desktop/src-tauri/src",
+  // Generates the Windows host's native text from catalog keys.
+  "apps/desktop/src-tauri/build.rs",
   "apps/ios",
   "apps/android",
   // The OTP guide's step list names its captions.

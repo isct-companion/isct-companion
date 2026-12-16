@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -44,7 +46,9 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CredentialAvailability
+import app.isctcompanion.core.CredentialBackupState
 import app.isctcompanion.core.CredentialSummary
+import app.isctcompanion.core.SavedSecret
 import app.isctcompanion.core.SchoolAuthProfile
 import app.isctcompanion.core.SchoolConnectOutcome
 import app.isctcompanion.core.SignInPresentation
@@ -56,8 +60,11 @@ import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.design.NoticeFlow
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
+import app.isctcompanion.design.SavedSecretAccess
+import app.isctcompanion.design.SavedSecretButtons
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.rememberSavedSecret
 import app.isctcompanion.design.rememberSecretReveal
 import kotlinx.coroutines.launch
 import app.isctcompanion.core.connect
@@ -124,8 +131,6 @@ private fun SessionStatus(
     session: SchoolProfileSession,
     retrying: Boolean,
     enabled: Boolean,
-    openPortal: () -> Unit,
-    openSchoolPage: () -> Unit,
     retry: () -> Unit,
 ) {
     val state = session.state
@@ -136,10 +141,11 @@ private fun SessionStatus(
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
             if (presentation.recovery.isNotEmpty()) {
                 Text(AppModel.sessionText(session), color = stateColor(state))
-                SchoolPageRecovery(presentation, openPortal, openSchoolPage)
+                SchoolPageRecovery(profile, presentation, Modifier.fillMaxWidth())
                 if (SignInRecovery.RETRY in presentation.recovery) {
-                    OutlinedButton(onClick = retry, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                        if (retrying) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(t("common.retry"))
+                    val wait = AppModel.retryWaitText(presentation)
+                    OutlinedButton(onClick = retry, enabled = enabled && wait == null, modifier = Modifier.fillMaxWidth()) {
+                        if (retrying) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(wait ?: t("common.retry"))
                     }
                 }
                 if (state == SchoolSessionState.REFUSED) {
@@ -174,22 +180,16 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
     // Bumped when a Connect saved the entries, which clears the OTP and
     // Matrix sections' own state along with the fields.
     var entries by remember { mutableIntStateOf(0) }
+    val savedPassword = rememberSavedSecret(
+        if (profile == SchoolAuthProfile.SCIENCE) SavedSecret.SCIENCE_PASSWORD else SavedSecret.TOKYO_TECH_PASSWORD,
+    )
+    val savedMatrix = rememberSavedSecret(SavedSecret.MATRIX)
     val busy = saving || retrying || removing
     val saved = summary?.saved == true
     // Signed in, Connect only has something to do once an entry changed.
     val changed = password.isNotEmpty() || otpSecret.isNotEmpty() || matrix.isNotEmpty() ||
         username != summary?.username.orEmpty()
     val session = if (profile == SchoolAuthProfile.SCIENCE) model.sessions?.science else model.sessions?.tokyoTech
-    // The portal's start page as it is, where the person signs in and sets up
-    // school OTP by hand.
-    val openPortal: () -> Unit = {
-        model.web.openUnsigned(SchoolSite.SCIENCE_PORTAL)
-        navigator.openTab("tab/web")
-    }
-    val openSchoolPage: () -> Unit = {
-        model.web.showTab(if (profile == SchoolAuthProfile.SCIENCE) SchoolSite.SCIENCE_PORTAL else SchoolSite.TOKYO_PORTAL)
-        navigator.openTab("tab/web")
-    }
     val finishingSignOut = session?.presentation?.recovery?.contains(SignInRecovery.FINISH_SIGN_OUT) == true
     // The update prompt and other automatic messages never cover the form
     // while the person signs in.
@@ -198,7 +198,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         if (session != null && finishingSignOut) {
             Footer(AppModel.sessionText(session), Theme.colors.danger)
         } else if (session != null) {
-            SessionStatus(profile, session, retrying, enabled = !busy, openPortal = openPortal, openSchoolPage = openSchoolPage) {
+            SessionStatus(profile, session, retrying, enabled = !busy) {
                 scope.launch {
                     retrying = true
                     error = null
@@ -211,6 +211,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                 }
             }
         }
+        // Before the fields, so nobody types what sync would have brought.
+        if (summary != null && !saved) SyncPrompt(saved = false) { navigator.openSettingsPage(SettingsPage.Backup) }
         OutlinedTextField(
             username, { username = it }, label = { Text(t("settings.schoolAccounts.id")) }, singleLine = true,
             keyboardOptions = KeyboardOptions(
@@ -219,7 +221,11 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
             // Compose fields join system Autofill only when they say what they hold.
             modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
         )
-        Secret(password, { password = it }, if (saved) t("settings.main.passwordEnterOnlyToChange") else t("settings.main.password"), login = true)
+        LoginPassword(
+            password, { password = it },
+            if (saved) t("settings.main.passwordEnterOnlyToChange") else t("settings.main.password"),
+            savedPassword.takeIf { saved },
+        )
         Footer(t("settings.main.thePasswordIsEncryptedIn"))
         key(entries) {
             if (profile == SchoolAuthProfile.SCIENCE) {
@@ -236,10 +242,10 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                 ) { otpSecret = it }
             } else {
                 SectionLabel(t("settings.main.matrixCard"))
-                MatrixImportSection(summary?.hasMatrix == true) { matrix = it }
+                MatrixImportSection(savedMatrix.takeIf { summary?.hasMatrix == true }) { matrix = it }
             }
         }
-        outcome?.let { ConnectOutcome(it, openPortal, openSchoolPage) }
+        outcome?.let { ConnectOutcome(profile, it) }
         error?.let { Footer(it, Theme.colors.danger) }
         Button(
             onClick = {
@@ -272,6 +278,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         ) {
             if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(t("settings.main.saveAndConnect"))
         }
+        if (saved) SyncPrompt(saved = true) { navigator.openSettingsPage(SettingsPage.Backup) }
         if (saved || finishingSignOut) {
             // Core stops the account's reads and clears the web sign-in
             // before this returns, which can take a moment.
@@ -311,9 +318,25 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
     }
 }
 
+/** Where saved logins travel between devices: to someone about to type them,
+ * that another device may have them already; once they are saved here, that
+ * they can follow to the next one, until that is set up. */
+@Composable
+private fun SyncPrompt(saved: Boolean, open: () -> Unit) {
+    val model = LocalModel.current
+    var unsynced by remember { mutableStateOf(false) }
+    // Without Drive there is no state to read, and no way to the next device either.
+    LaunchedEffect(Unit) { unsynced = model.backup.credentialBackupState() != CredentialBackupState.ON }
+    if (saved && !unsynced) return
+    Card(Modifier.padding(top = Theme.space4)) {
+        if (saved) NavRow(t("syncPrompt.useElsewhere"), t("syncPrompt.noRetyping"), onClick = open)
+        else NavRow(t("syncPrompt.used"), t("syncPrompt.bringOver"), onClick = open)
+    }
+}
+
 /** What a Connect ended with, under the form. */
 @Composable
-private fun ConnectOutcome(outcome: SchoolConnectOutcome, openPortal: () -> Unit, openSchoolPage: () -> Unit) {
+private fun ConnectOutcome(profile: SchoolAuthProfile, outcome: SchoolConnectOutcome) {
     val (presentation, color) = when (outcome) {
         is SchoolConnectOutcome.Connected -> outcome.presentation to Theme.colors.ok
         is SchoolConnectOutcome.Refused -> outcome.presentation to Theme.colors.danger
@@ -323,48 +346,75 @@ private fun ConnectOutcome(outcome: SchoolConnectOutcome, openPortal: () -> Unit
         is SchoolConnectOutcome.Stopped -> outcome.presentation to Theme.colors.muted
     }
     val text = if (outcome is SchoolConnectOutcome.Refused || outcome is SchoolConnectOutcome.NeedsWeb) {
-        val reason = presentation.reasonKey?.let { t(it) } ?: t(presentation.stateKey)
+        val reason = AppModel.reasonText(presentation) ?: AppModel.stateText(presentation)
         "$reason\n${t("schoolSession.connect.notSaved")}"
     } else AppModel.signInText(presentation)
     Footer(text, color)
-    SchoolPageRecovery(presentation, openPortal, openSchoolPage)
+    SchoolPageRecovery(profile, presentation, Modifier.fillMaxWidth())
 }
 
+/** The school page Core's recovery names for an account, on the Web tab: the
+ * portal's start page as it is, where the person signs in and sets up school
+ * OTP by hand; the account's portal; or the LMS. The account page and 今日's
+ * banner show the same buttons. */
 @Composable
-private fun SchoolPageRecovery(presentation: SignInPresentation, openPortal: () -> Unit, openSchoolPage: () -> Unit) {
+internal fun SchoolPageRecovery(profile: SchoolAuthProfile, presentation: SignInPresentation, modifier: Modifier = Modifier) {
+    val web = LocalModel.current.web
+    val navigator = LocalNavigator.current
+    val show: (SchoolSite) -> Unit = { site ->
+        web.showTab(site)
+        navigator.openTab("tab/web")
+    }
     if (SignInRecovery.SET_UP_OTP_ON_PORTAL in presentation.recovery) {
-        OutlinedButton(onClick = openPortal, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = {
+            web.openUnsigned(SchoolSite.SCIENCE_PORTAL)
+            navigator.openTab("tab/web")
+        }, modifier = modifier) {
             Text(t("schoolSession.openPortal"))
         }
     }
     if (SignInRecovery.OPEN_SCHOOL_PAGE in presentation.recovery) {
-        OutlinedButton(onClick = openSchoolPage, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = {
+            show(if (profile == SchoolAuthProfile.SCIENCE) SchoolSite.SCIENCE_PORTAL else SchoolSite.TOKYO_PORTAL)
+        }, modifier = modifier) {
+            Text(t("settings.schoolAccounts.showPage"))
+        }
+    }
+    if (SignInRecovery.OPEN_LMS in presentation.recovery) {
+        OutlinedButton(onClick = { show(SchoolSite.SCIENCE_LMS) }, modifier = modifier) {
             Text(t("settings.schoolAccounts.showPage"))
         }
     }
 }
 
+/** The login password. While a saved one exists, the empty field stands for
+ * it: the eye and the copy button then reach that one, and the first edit
+ * replaces it. */
 @Composable
-private fun Secret(
-    value: String,
-    onChange: (String) -> Unit,
-    label: String,
-    capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
-    login: Boolean = false,
-) {
-    // Only the login password is offered to password managers; the TOTP secret
-    // and matrix are pasted keys and stay out of Autofill.
+private fun LoginPassword(typed: String, onChange: (String) -> Unit, label: String, saved: SavedSecretAccess?) {
     val reveal = rememberSecretReveal()
+    val standing = saved?.takeIf { typed.isEmpty() }
+    val shown = standing?.value
     OutlinedTextField(
-        value, onChange, label = { Text(label) }, singleLine = true,
-        visualTransformation = reveal.transformation,
-        trailingIcon = { reveal.Toggle() },
+        shown ?: typed,
+        {
+            // Editing a password on screen keeps it there; a new one starts hidden.
+            if (standing != null) reveal.shown = shown != null
+            saved?.hide()
+            onChange(it)
+        },
+        label = { Text(label) }, singleLine = true,
+        visualTransformation = if (shown != null) VisualTransformation.None else reveal.transformation,
+        trailingIcon = {
+            if (standing == null) reveal.Toggle() else Row {
+                SavedSecretButtons(standing)
+            }
+        },
         keyboardOptions = KeyboardOptions(
-            capitalization = capitalization, autoCorrectEnabled = false,
-            keyboardType = if (login) KeyboardType.Password else KeyboardType.Ascii,
+            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password,
         ),
-        modifier = Modifier.fillMaxWidth().then(
-            if (login) Modifier.semantics { contentType = ContentType.Password } else Modifier,
-        ),
+        // Only the login password is offered to password managers; the TOTP
+        // secret and the Matrix are pasted keys and stay out of Autofill.
+        modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
     )
 }

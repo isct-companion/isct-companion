@@ -4,6 +4,7 @@ import app.isctcompanion.core.Preference
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.TabPage
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.FormatSize
@@ -14,7 +15,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Widgets
 import app.isctcompanion.design.t
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -75,6 +75,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.SchoolAuthProfile
 import app.isctcompanion.core.SchoolBrowserHost
+import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SyncState
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.widgets.AssignmentsWidgetReceiver
@@ -98,7 +99,10 @@ internal sealed interface SettingsPage {
     data object StudyProfile : SettingsPage
     data object DataUpdates : SettingsPage
     data object Backup : SettingsPage
-    data object Experimental : SettingsPage
+    data object CloudBackups : SettingsPage
+    data object SiteStyles : SettingsPage
+    /** One school site of [SiteStyles]. */
+    data class SiteStyle(val site: SchoolSite) : SettingsPage
     /** このアプリについて, or one of its pages ([AboutSubPage]). */
     data class About(val page: AboutSubPage? = null) : SettingsPage
     data class Reset(val kind: ResetKind) : SettingsPage
@@ -111,7 +115,9 @@ internal sealed interface SettingsPage {
             StudyProfile -> "study-profile"
             DataUpdates -> "data-updates"
             Backup -> "backup"
-            Experimental -> "experimental"
+            CloudBackups -> "cloud-backups"
+            SiteStyles -> "site-styles"
+            is SiteStyle -> "site-style:${site.name}"
             is About -> page?.let { "about:${it.name}" } ?: "about"
             is Reset -> "reset:${kind.name}"
             is Account -> "account:${profile.name}"
@@ -126,7 +132,9 @@ internal sealed interface SettingsPage {
                 "study-profile" -> StudyProfile
                 "data-updates" -> DataUpdates
                 "backup" -> Backup
-                "experimental" -> Experimental
+                "cloud-backups" -> CloudBackups
+                "site-styles" -> SiteStyles
+                "site-style" -> runCatching { SiteStyle(SchoolSite.valueOf(parts[1])) }.getOrNull()
                 "about" -> if (parts.size < 2) About() else runCatching { About(AboutSubPage.valueOf(parts[1])) }.getOrNull()
                 "reset" -> runCatching { Reset(ResetKind.valueOf(parts[1])) }.getOrNull()
                 "account" -> runCatching { Account(SchoolAuthProfile.valueOf(parts[1])) }.getOrNull()
@@ -167,8 +175,14 @@ internal fun SettingsPageScreen(key: String) {
             SettingsFrame(t("settings.notification.assignmentReminderTimes"), back) { AssignmentLeadsPage() }
         SettingsPage.StudyProfile -> SettingsFrame(t("settings.main.studyProfile"), back) { StudyProfilePage() }
         SettingsPage.DataUpdates -> SettingsFrame(t("settings.main.dataUpdates"), back) { DataUpdatesPage() }
-        SettingsPage.Backup -> SettingsFrame(t("settings.main.backup"), back) { BackupPage() }
-        SettingsPage.Experimental -> SettingsFrame(t("settings.experimental.title"), back) { ExperimentalPage() }
+        SettingsPage.Backup -> SettingsFrame(t("settings.main.backup"), back) {
+            BackupPage { navigator.openSettingsPage(SettingsPage.CloudBackups) }
+        }
+        SettingsPage.CloudBackups -> SettingsFrame(t("settings.backup.cloudBackups"), back) { CloudBackupsPage() }
+        SettingsPage.SiteStyles -> SettingsFrame(t("settings.siteStyles.title"), back) {
+            SiteStylesPage { navigator.openSettingsPage(SettingsPage.SiteStyle(it)) }
+        }
+        is SettingsPage.SiteStyle -> SettingsFrame(WebRouter.name(page.site), back) { SiteStylePage(page.site) }
         is SettingsPage.About -> when (val sub = page.page) {
             null -> SettingsFrame(t("settings.main.about"), back) { AboutPage { navigator.openSettingsPage(it) } }
             else -> SettingsFrame(t(sub.titleKey), back) { AboutSubPageContent(sub) }
@@ -245,8 +259,8 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         WebCard()
         WidgetCard()
         Card(Modifier.padding(top = Theme.space8)) {
-            NavRow(t("settings.experimental.title"), null, Icons.Rounded.Science, Theme.colors.muted) {
-                open(SettingsPage.Experimental)
+            NavRow(t("settings.siteStyles.title"), null, Icons.Rounded.AutoFixHigh, Theme.colors.muted) {
+                open(SettingsPage.SiteStyles)
             }
         }
         // As the system Settings: one row for the app, whose page holds the
@@ -329,11 +343,13 @@ internal fun Footer(text: String, color: Color = Theme.colors.muted) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(horizontal = Theme.space8))
 }
 
-/** Off, or when the cloud copy last synced; every connected provider counts,
- * so a Drive-only phone reads the same as an iCloud one. */
+/** Off, not syncing on its own, or when the cloud copy last synced; every
+ * connected provider counts, so a Drive-only phone reads the same as an
+ * iCloud one. */
 private fun backupSummary(cloud: SyncState?): String {
     val enabled = cloud?.providers.orEmpty().filter { it.enabled }
     if (enabled.isEmpty()) return t("settings.main.off")
+    if (cloud?.automatic != true) return t("settings.backup.notAutomatic")
     val synced = enabled.mapNotNull { it.lastSyncedAt }.maxByOrNull { Format.date(it) ?: Instant.EPOCH }
     return synced?.let { t("settings.backup.syncedDate", "date" to Format.due(it)) } ?: enabled.joinToString(" · ") { providerName(it.provider) }
 }

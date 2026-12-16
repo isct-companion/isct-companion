@@ -1,4 +1,7 @@
+use super::room_table_store::ROOM_TABLE;
 use super::*;
+use crate::locale::ContentLanguage;
+use crate::rooms::{RoomTable, Rooms};
 use crate::schedule::{CatalogEntry, ExamTimetable, SchoolReads};
 use crate::workspace_changes::WorkspaceChange;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -11,6 +14,12 @@ const SYNC_RECORDS: [&str; 2] = ["freshness", "pageAvailability"];
 /// The table the exam timetable is read from. A view that reuses the
 /// timetable does not read it, yet carries it (`SchoolReads`).
 const EXAMS: &str = "exams";
+
+/// Whether the view of `fields` names rooms, and so carries the room table
+/// (`DataStore::shared_rooms`).
+fn names_rooms(fields: &BTreeSet<&'static str>) -> bool {
+    fields.contains("courses") || fields.contains(EXAMS)
+}
 
 /// The exam timetable as of a commit. No user intent changes it
 /// (`WorkspaceWrite` writes user tables only), so it is read, normalized and
@@ -179,9 +188,10 @@ impl DataStore {
     }
 
     /// Every workspace field and the school records read models evaluate
-    /// with it, from one read, shared with the view cache: for tests and the
-    /// read-model probe (`examples/trace_read_models.rs`), which check each
-    /// query's own fields against it.
+    /// with it, from one read, shared with the view cache: for a restore
+    /// preview, which names anything, and for tests and the read-model probe
+    /// (`examples/trace_read_models.rs`), which check each query's own fields
+    /// against it.
     pub fn load_reads(&self) -> Result<(Arc<Value>, Arc<SchoolReads>), DataError> {
         self.view(&every_field())
             .map(|(workspace, school, _)| (workspace, school))
@@ -260,13 +270,21 @@ impl DataStore {
             .contains(EXAMS)
             .then(|| SharedExams::read(&transaction, cached_exams.as_ref(), versions, as_of))
             .transpose()?;
+        let rooms = names_rooms(fields)
+            .then(|| self.shared_rooms(&transaction, as_of))
+            .transpose()?;
+        let named = rooms.is_some();
         let (workspace, school) = Self::view_with(
             &transaction,
             fields,
             shared.as_deref().unwrap_or(&SharedExams::none()),
+            rooms.unwrap_or_default(),
         )?;
         transaction.commit()?;
         let mut tables = reader.tracked();
+        if named {
+            tables.insert(ROOM_TABLE.to_string());
+        }
         if let Some(shared) = shared {
             tables.insert(EXAMS.to_string());
             reader.exams = Some(shared);
@@ -290,19 +308,28 @@ impl DataStore {
     }
 
     /// The view of `fields` as `connection` sees it, with the school records
-    /// queries evaluate it with and the exam timetable `exams` read on it.
+    /// queries evaluate it with; the exam timetable `exams` and the room table
+    /// `rooms` were read on it.
     fn view_with(
         connection: &Connection,
         fields: &BTreeSet<&'static str>,
         exams: &SharedExams,
+        rooms: Arc<RoomTable>,
     ) -> Result<(Value, SchoolReads), DataError> {
         let (mut workspace, catalog) = Self::view_from(connection, Some(fields))?;
         Self::school_fields_into(connection, fields, &mut workspace)?;
+        let rooms = Rooms::new(rooms, ContentLanguage::of(&workspace));
         Ok((
             workspace,
             SchoolReads {
                 catalog,
+                rooms,
                 exams: exams.timetable.clone(),
+                room_changes: if fields.contains("courses") {
+                    course_rooms::changes(connection)?
+                } else {
+                    Vec::new()
+                },
                 dismissed_announcements: if fields.contains("announcements") {
                     read_setting(connection, crate::announcements::DISMISSED)?
                         .map(serde_json::from_value)
@@ -390,10 +417,14 @@ impl DataStore {
                         )
                     })
                     .transpose()?;
+                let rooms = names_rooms(&fields)
+                    .then(|| self.shared_rooms(transaction, self.commit_seq.get()))
+                    .transpose()?;
                 let (mut current, school) = Self::view_with(
                     transaction,
                     &fields,
                     shared.as_deref().unwrap_or(&SharedExams::none()),
+                    rooms.unwrap_or_default(),
                 )?;
                 if let Some(object) = current.as_object_mut() {
                     object.retain(|field, _| {
@@ -572,8 +603,8 @@ impl DataStore {
                 }
             }
         }
-        // Courses read in the content language; `names` and `roomNames`
-        // keep both for the next switch.
+        // Courses read in the content language; `names` keeps both for the
+        // next switch.
         let language = crate::locale::ContentLanguage::of(&workspace);
         let shown = |names: Option<&Value>, stored: &Value| {
             crate::locale::pick(names, language)
@@ -595,9 +626,6 @@ impl DataStore {
                 }
             }
             course["color"] = crate::schedule::display_color(course).into();
-            for meeting in course["meetings"].as_array_mut().into_iter().flatten() {
-                meeting["room"] = shown(meeting.get("roomNames"), &meeting["room"]).into();
-            }
         }
         let today_jst = crate::schedule::japan_today(crate::clock::now());
         workspace["currentTerm"] = Value::String(
@@ -633,9 +661,12 @@ impl DataStore {
         if let Some(value) = read_setting(connection, "devicePreferences")? {
             apply_preferences(&mut workspace["settings"], value);
         }
-        // A preference without a record, or cleared, keeps its default.
+        // A preference without a record, or cleared, or of another shape keeps
+        // its default.
         for (key, pointer) in super::settings::SYNCED_PREFERENCES {
-            if let Some(value) = read_setting(connection, key)?.filter(|value| !value.is_null()) {
+            if let Some(value) = read_setting(connection, key)?
+                .filter(|value| !value.is_null() && super::settings::fits_preference(key, value))
+            {
                 super::settings::set_at(&mut workspace["settings"], pointer, value);
             }
         }

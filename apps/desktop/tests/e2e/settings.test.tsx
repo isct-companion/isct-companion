@@ -23,6 +23,7 @@ import {
   settingsAfter,
 } from "@tests/harness";
 import type {
+  CredentialBackupState,
   SchoolCredentialStatus,
   SchoolProfileSession,
 } from "@app/generated/persistence";
@@ -187,6 +188,8 @@ const connected = {
     stateKey: "schoolSession.connect.connected",
     reasonKey: null,
     recovery: [],
+    time: null,
+    retryWaits: false,
   },
 };
 
@@ -263,7 +266,8 @@ describe("School accounts", () => {
               tokyoTech: notConfigured(),
             };
           if (command === "school_session_snapshot") return noSession;
-          if (command === "copy_school_otp") return true;
+          if (command === "copy_otp_draft" || command === "copy_saved_secret")
+            return null;
           if (command === "import_school_otp")
             return [
               {
@@ -282,8 +286,8 @@ describe("School accounts", () => {
         science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
-        expect(mounted.core.commands("copy_school_otp")[0]?.args).toEqual({
-          setup: undefined,
+        expect(mounted.core.commands("copy_saved_secret")[0]?.args).toEqual({
+          secret: "otp-setup",
         }),
       );
       await clickButton(science, "Change");
@@ -297,8 +301,8 @@ describe("School accounts", () => {
         science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
-        expect(mounted.core.commands("copy_school_otp").at(-1)?.args).toEqual({
-          setup,
+        expect(mounted.core.commands("copy_otp_draft").at(-1)?.args).toEqual({
+          otpSetup: setup,
         }),
       );
       expect(mounted.core.commands("connect_school")).toHaveLength(0);
@@ -355,8 +359,10 @@ describe("School accounts", () => {
           refusalUnsaved: false,
           presentation: {
             stateKey: "schoolSession.state.refused",
-            reasonKey: "failure.theOneTimePasswordWas",
+            reasonKey: "schoolSession.problem.invalidOtp",
             recovery: [],
+            time: null,
+            retryWaits: false,
           },
         },
         {
@@ -365,6 +371,8 @@ describe("School accounts", () => {
             stateKey: "schoolSession.connect.saveFailed",
             reasonKey: null,
             recovery: [],
+            time: null,
+            retryWaits: false,
           },
         },
         connected,
@@ -462,6 +470,8 @@ describe("School accounts", () => {
               stateKey: "schoolSession.state.refused",
               reasonKey: "failure.theIDOrPasswordWas",
               recovery: ["retry"],
+              time: null,
+              retryWaits: false,
             },
             problem: { kind: "invalid-credentials", message: "HTTP 401" },
           }),
@@ -488,20 +498,45 @@ describe("School accounts", () => {
               stateKey: "schoolSession.state.otpNotSetUp",
               reasonKey: "schoolSession.problem.emailOtp",
               recovery: ["set-up-otp-on-portal"],
+              time: null,
+              retryWaits: false,
             },
             problem: { kind: "email-otp", message: "email" },
           }),
         ),
       );
-      await click(
-        await wait(() => buttonIn(science, "Open Science Tokyo Portal")),
-      );
+      await click(await wait(() => buttonIn(science, "Open school site")));
       expect(sessionStorage.getItem("isct-companion-active-school-site")).toBe(
         "science-portal",
       );
       expect(
         JSON.parse(sessionStorage.getItem("isct-companion-school-entry")!),
       ).toEqual({ kind: "unsigned" });
+
+      // The LMS stopped at its site policies: the way on is the LMS itself,
+      // signed in as usual, where the person agrees.
+      await act(async () =>
+        emitNative(
+          mounted.core,
+          "school-session",
+          snapshot(6, {
+            state: "needs-web",
+            presentation: {
+              stateKey: "schoolSession.state.needsWeb",
+              reasonKey: "schoolSession.problem.lmsPolicy",
+              recovery: ["open-lms", "retry"],
+              time: null,
+              retryWaits: false,
+            },
+            problem: { kind: "lms-policy", message: "policies" },
+          }),
+        ),
+      );
+      await click(await wait(() => buttonIn(science, "Open school site")));
+      expect(sessionStorage.getItem("isct-companion-active-school-site")).toBe(
+        "science-lms",
+      );
+      expect(sessionStorage.getItem("isct-companion-school-entry")).toBeNull();
     },
     TIMEOUT,
   );
@@ -653,49 +688,143 @@ describe("Matrix input", () => {
   );
 
   it(
-    "asks before copying the saved plaintext Matrix",
+    "shows and copies saved secrets only through the system's check",
     async () => {
-      const status = matrixStatus();
+      const cells = "ABCDEFGHIJ".repeat(7);
+      let confirmed = false;
+      let prompt = Promise.resolve();
+      const status = {
+        science: saved({ username: "student", hasOtp: true }),
+        tokyoTech: saved({ hasMatrix: true }),
+      };
       const mounted = await mountAccounts({
-        handle: (command) => {
+        handle: (command, args) => {
           if (command === "school_credential_status") return status;
           if (command === "school_session_snapshot") return noSession;
-          if (command === "copy_school_matrix") return true;
+          if (command === "school_otp_code")
+            return {
+              otp: "012345",
+              expiresAt: Math.floor(Date.now() / 1000) + 30,
+              period: 30,
+            };
+          if (command === "read_saved_secret") {
+            if (!confirmed) throw { code: "cancelled", detail: "" };
+            const secret =
+              args.secret === "matrix"
+                ? cells.match(/.{10}/g)!.join("\n")
+                : "hunter2 saved";
+            return prompt.then(() => ({ secret }));
+          }
+          if (command === "connect_school") return connected;
+          if (command.startsWith("copy_")) return null;
           return undefined;
         },
       });
-      const card = matrixCard(mounted);
-      await wait(() => buttonIn(card, "Copy"));
+      const science = account(mounted, "science");
+      const password = () =>
+        science.querySelector<HTMLInputElement>(
+          'input[autocomplete="current-password"]',
+        )!;
+      const labelled = (scope: HTMLElement, label: string) =>
+        scope.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
 
-      await clickButton(card, "Copy");
-      const confirm = await wait(() => openDialog());
-      await clickButton(confirm, "Cancel");
+      // The current code is in the row itself and needs no check.
+      const code = await wait(() => {
+        const digits = science.querySelector<HTMLButtonElement>(
+          ".schoolOtpCodeDigits",
+        )!;
+        expect(digits.textContent).toBe("012345");
+        return digits;
+      });
+      await click(code);
       await wait(() =>
-        expect(document.querySelector('[role="dialog"]')).toBeNull(),
+        expect(mounted.core.commands("copy_shown_secret")[0]?.args).toEqual({
+          secret: "012345",
+          expiresAt: expect.any(Number),
+        }),
       );
-      expect(mounted.core.commands("copy_school_matrix")).toHaveLength(0);
 
-      // Escape must settle the pending confirmation as false, just like Cancel.
-      const copyButton = buttonIn(card, "Copy");
-      copyButton.focus();
-      await clickButton(card, "Copy");
-      const keyboardDismissal = await wait(() => openDialog());
-      await act(async () =>
-        keyboardDismissal.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      // A closed system prompt shows nothing, and says nothing.
+      await click(labelled(science, "Show password"));
+      await wait(() =>
+        expect(mounted.core.commands("read_saved_secret")).toHaveLength(1),
+      );
+      expect(password().value).toBe("");
+      expect(document.body.textContent).not.toContain("Canceled.");
+
+      confirmed = true;
+      await wait(() =>
+        expect(labelled(science, "Show password").disabled).toBe(false),
+      );
+      await click(labelled(science, "Show password"));
+      await wait(() => expect(password().value).toBe("hunter2 saved"));
+      expect(password().type).toBe("text");
+      // Showing it is no edit: there is still nothing to connect with.
+      expect(buttonIn(science, "Connect").disabled).toBe(true);
+      // What is on screen is copied without asking again.
+      await click(labelled(science, "Copy"));
+      await wait(() =>
+        expect(mounted.core.commands("copy_shown_secret").at(-1)?.args).toEqual(
+          { secret: "hunter2 saved", expiresAt: undefined },
         ),
       );
-      await wait(() =>
-        expect(document.querySelector('[role="dialog"]')).toBeNull(),
+      // Closing the window to the Dock or the tray hides it.
+      await act(async () =>
+        emitNative(mounted.core, "saved-secrets-hidden", null),
       );
-      expect(mounted.core.commands("copy_school_matrix")).toHaveLength(0);
-      await wait(() => expect(document.activeElement).toBe(copyButton));
+      await wait(() => expect(password().value).toBe(""));
+      // So does a prompt still open when the window goes: passed afterwards,
+      // it shows nothing.
+      let pass = () => {};
+      prompt = new Promise((resolve) => (pass = resolve));
+      await click(labelled(science, "Show password"));
+      await act(async () =>
+        emitNative(mounted.core, "saved-secrets-hidden", null),
+      );
+      await act(async () => pass());
+      await wait(() =>
+        expect(labelled(science, "Show password").disabled).toBe(false),
+      );
+      expect(password().value).toBe("");
+      await click(labelled(science, "Show password"));
+      await wait(() => expect(password().value).toBe("hunter2 saved"));
+      // Leaving the page hides it too, though the page itself is kept.
+      await mounted.go(paths.home());
+      await mounted.go(paths.settings("accounts"));
+      expect(password().value).toBe("");
+      await click(labelled(science, "Show password"));
+      await wait(() => expect(password().value).toBe("hunter2 saved"));
+      await click(labelled(science, "Hide password"));
+      expect(password().value).toBe("");
+      // Hidden, the copy goes past the page.
+      await click(labelled(science, "Copy") ?? labelled(science, "Copied"));
+      await wait(() =>
+        expect(mounted.core.commands("copy_saved_secret").at(-1)?.args).toEqual(
+          { secret: "science-password" },
+        ),
+      );
 
-      await clickButton(card, "Copy");
-      await answerDialog("Copy");
-      await wait(() =>
-        expect(mounted.core.commands("copy_school_matrix")).toHaveLength(1),
+      // Shown, the saved card fills the grid; one changed letter makes the
+      // whole card a new one to connect with.
+      const card = matrixCard(mounted);
+      const grid = () =>
+        [...card.querySelectorAll<HTMLInputElement>(".matrixRow input")].map(
+          (input) => input.value,
+        );
+      await click(labelled(card, "Show"));
+      await wait(() => expect(grid().join("")).toBe(cells));
+      await typeInto(
+        card.querySelector<HTMLInputElement>(".matrixRow input")!,
+        "Z",
       );
+      expect(grid().join("")).toBe(`Z${cells.slice(1)}`);
+      await clickButton(card, "Connect");
+      await wait(() =>
+        expect(mounted.core.commands("connect_school")[0].args).toMatchObject({
+          credentials: { matrix: `Z${cells.slice(1)}` },
+        }),
+      );
+      await wait(() => expect(grid().join("")).toBe(""));
     },
     TIMEOUT,
   );
@@ -796,7 +925,6 @@ function cloudState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
         savedAt: "2026-10-12T02:00:00Z",
         device: "MacBook",
         providers: ["icloud"],
-        older: false,
       },
     ],
     ...overrides,
@@ -820,7 +948,7 @@ async function mountBackup(
   await wait(() => {
     const pane = settingsPane(mounted);
     if (!driveToggle(pane)) throw new Error("The providers are not ready.");
-    buttonIn(pane, "Restore");
+    buttonIn(pane, "View ›");
   });
   return mounted;
 }
@@ -832,8 +960,9 @@ const autoToggle = (pane: HTMLElement) =>
 
 describe("Backup", () => {
   it(
-    "offers the encrypted credential flow only once Google Drive is on",
+    "sets up, changes and deletes the encrypted credentials once Google Drive is on",
     async () => {
+      let credentials: CredentialBackupState = "off";
       const mounted = await mountBackup({
         handle: (command, args) => {
           if (command === "cloud_sync_state") return cloudState();
@@ -850,8 +979,16 @@ describe("Backup", () => {
               ],
             });
           }
-          if (command === "cloud_credential_sync_status") return false;
-          if (command === "cloud_credential_backup_status") return false;
+          if (command === "cloud_credential_sync_state") return credentials;
+          if (command === "enable_cloud_credential_sync") {
+            credentials = "on";
+            return true;
+          }
+          if (command === "change_cloud_credential_sync_password") return true;
+          if (command === "delete_cloud_credential_sync") {
+            credentials = "off";
+            return true;
+          }
           return undefined;
         },
       });
@@ -875,9 +1012,45 @@ describe("Backup", () => {
       });
 
       await click(await wait(() => buttonIn(credentialSync()!, "Set up")));
+      const fields = () => [
+        ...credentialSync()!.querySelectorAll<HTMLInputElement>(
+          'input[type="password"]',
+        ),
+      ];
+      const first = "correct horse battery";
+      const next = "another long passphrase";
+      for (const field of fields()) await typeInto(field, first);
+      await clickButton(credentialSync()!, "Turn on");
+
+      // A new password needs the current one beside it.
+      await click(
+        await wait(() => buttonIn(credentialSync()!, "Change password")),
+      );
+      const [current, ...renewed] = fields();
+      for (const field of renewed) await typeInto(field, next);
+      expect(buttonIn(credentialSync()!, "Save").disabled).toBe(true);
+      await typeInto(current, first);
+      await clickButton(credentialSync()!, "Save");
+      await wait(() =>
+        expect(
+          mounted.core
+            .commands("change_cloud_credential_sync_password")
+            .map((call) => call.args),
+        ).toEqual([{ current: first, password: next }]),
+      );
+
+      const remove = await wait(() => {
+        const button = buttonIn(credentialSync()!, "Delete");
+        expect(button.disabled).toBe(false);
+        return button;
+      });
+      await click(remove);
+      const confirm = await wait(() => openDialog());
       expect(
-        pane.querySelectorAll('input[type="password"]').length,
-      ).toBeGreaterThan(0);
+        mounted.core.commands("delete_cloud_credential_sync"),
+      ).toHaveLength(0);
+      await clickButton(confirm, "Delete");
+      await wait(() => buttonIn(credentialSync()!, "Set up"));
     },
     TIMEOUT,
   );
@@ -889,6 +1062,54 @@ describe("Backup", () => {
         handle: (command) => {
           if (command === "cloud_sync_state") return cloudState();
           if (command === "sync_cloud_now") return cloudState();
+          if (command === "preview_cloud_restore")
+            return {
+              changes: {
+                sections: [
+                  {
+                    effect: "returned",
+                    title: { kind: "label", key: "restorePreview.returned" },
+                    items: [
+                      {
+                        category: {
+                          kind: "label",
+                          key: "restorePreview.kind.events",
+                        },
+                        name: { kind: "text", text: "Gym" },
+                        detail: null,
+                        fields: [],
+                      },
+                    ],
+                  },
+                  {
+                    effect: "changed",
+                    title: { kind: "label", key: "restorePreview.changed" },
+                    items: [
+                      {
+                        category: {
+                          kind: "label",
+                          key: "restorePreview.kind.settings",
+                        },
+                        name: { kind: "label", key: "settings.main.theme" },
+                        detail: null,
+                        fields: [
+                          {
+                            name: null,
+                            before: [
+                              { kind: "label", key: "settings.main.mist" },
+                            ],
+                            after: [
+                              { kind: "label", key: "settings.main.warm" },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+              unsaved: false,
+            };
           if (command === "restore_cloud_version") return cloudState();
           return undefined;
         },
@@ -912,9 +1133,12 @@ describe("Backup", () => {
         direction: "pull",
       });
 
-      await wait(() => expect(buttonIn(pane, "Restore").disabled).toBe(false));
-      await clickButton(pane, "Restore");
+      await clickButton(pane, "View ›");
+      await click(await wait(() => buttonIn(settingsPane(mounted), "Restore")));
       const confirm = await wait(() => openDialog());
+      expect(confirm.textContent).toContain("Gym");
+      expect(confirm.querySelector("del")?.textContent).toBe("Mist");
+      expect(confirm.querySelector("ins")?.textContent).toBe("Warm");
       expect(mounted.core.commands("restore_cloud_version")).toHaveLength(0);
 
       await clickButton(confirm, "Restore");
@@ -953,6 +1177,9 @@ describe("Backup", () => {
         },
       );
 
+      await clickButton(pane, "View ›");
+      const restore = () => buttonIn(settingsPane(mounted), "Restore");
+      await wait(() => expect(restore().disabled).toBe(false));
       // A transfer Core reports as running holds Restore.
       await act(async () =>
         emitNative(
@@ -961,7 +1188,7 @@ describe("Backup", () => {
           cloudState({ automatic: true, syncing: true }),
         ),
       );
-      await wait(() => expect(buttonIn(pane, "Restore").disabled).toBe(true));
+      await wait(() => expect(restore().disabled).toBe(true));
 
       // A restore is an ordinary newest edit: a provider still retrying an
       // upload does not block it.
@@ -997,7 +1224,7 @@ describe("Backup", () => {
           }),
         ),
       );
-      await wait(() => expect(buttonIn(pane, "Restore").disabled).toBe(false));
+      await wait(() => expect(restore().disabled).toBe(false));
     },
     TIMEOUT,
   );
@@ -1447,6 +1674,80 @@ describe("Academic calendar profile", () => {
   );
 });
 
+describe("Page redesign", () => {
+  it(
+    "edits the app's own source, keeps a refused edit, and resets to it",
+    async () => {
+      const builtIn = { css: ".card {}\n", js: "boxWideTables();\n" };
+      let own = { css: "", js: "" };
+      let rejectSave = true;
+      const mounted = await mountSettings(paths.settings("extensions"), {
+        capabilities: { schoolWeb: true },
+        queries: {
+          preferences: () => ({
+            siteStyles: [
+              { site: "kyomu", on: false, edited: Boolean(own.css || own.js) },
+            ],
+          }),
+          siteStyleSource: () => ({
+            css: own.css || builtIn.css,
+            js: own.js || builtIn.js,
+          }),
+        },
+        handle: (command) => {
+          if (command === "mutate_workspace" && rejectSave)
+            throw new Error("Cannot save styles");
+          return undefined;
+        },
+        apply: (intent) => {
+          if (intent.kind !== "setPreferences") return;
+          for (const change of intent.changes)
+            if (change.name === "siteStyles")
+              own = {
+                css: change.css === builtIn.css ? "" : change.css,
+                js: change.js === builtIn.js ? "" : change.js,
+              };
+        },
+      });
+      app = mounted;
+      const pane = await wait(() => settingsPane(mounted));
+      const fold = await wait(() => {
+        const trigger = pane.querySelector(".siteEditorTrigger");
+        expect(trigger).not.toBeNull();
+        return trigger;
+      });
+      await click(fold);
+      const css = () => pane.querySelector("textarea")!;
+      await wait(() => expect(css()?.value).toBe(builtIn.css));
+      expect(buttonIn(pane, "Reset").disabled).toBe(true);
+
+      await typeInto(css(), ".card { margin: 0 }");
+      await clickButton(pane, "Save");
+      await flush();
+      expect(css().value).toBe(".card { margin: 0 }");
+      expect(buttonIn(pane, "Save").disabled).toBe(false);
+      // Folding the editors loses no edit either.
+      await click(fold);
+      await click(fold);
+      await wait(() => expect(css()?.value).toBe(".card { margin: 0 }"));
+
+      rejectSave = false;
+      await clickButton(pane, "Save");
+      await wait(() =>
+        expect(own).toEqual({ css: ".card { margin: 0 }", js: "" }),
+      );
+      await wait(() => expect(buttonIn(pane, "Save").disabled).toBe(true));
+      await clickButton(pane, "Reset");
+      await answerDialog("Reset");
+      await wait(() => expect(css().value).toBe(builtIn.css));
+      expect(own).toEqual({ css: "", js: "" });
+      // Whether it is edited comes from another query than the source.
+      await wait(() => expect(buttonIn(pane, "Reset").disabled).toBe(true));
+    },
+    TIMEOUT,
+  );
+});
+
 describe("Course files", () => {
   it(
     "removes month-old workspaces only after the in-app confirmation",
@@ -1722,7 +2023,7 @@ describe("Campus VPN", () => {
       // Left to the default OS: the page has no platform branch for this,
       // and a macOS binary also starts its widget links, which the scripted
       // host does not serve.
-      const status = { address: null, expiresAt: null, keepUntil: null };
+      const status = { address: null, expiresAt: null };
       const waiting = {
         ...status,
         state: "error",

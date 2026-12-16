@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -48,6 +49,7 @@ internal fun SearchBar(
     enabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val focus = LocalFocusManager.current
     Row(
         modifier
             .defaultMinSize(minHeight = Control)
@@ -66,6 +68,8 @@ internal fun SearchBar(
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Search,
             ),
+            // Compose gives Search no default action.
+            onKeyboardAction = { focus.clearFocus() },
             interactionSource = interaction,
             modifier = Modifier.weight(1f),
             decorator = { field ->

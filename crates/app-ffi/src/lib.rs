@@ -48,6 +48,8 @@ pub mod ports;
 mod reminders;
 pub use reminders::NativeReminderPort;
 mod reset;
+mod saved_secrets;
+pub use saved_secrets::{copied_secret_seconds, NativeOwnerCheck, OwnerCheckAnswer};
 mod session;
 pub use events::{Event, StreamUpdate, Subscription};
 pub use matrix::{

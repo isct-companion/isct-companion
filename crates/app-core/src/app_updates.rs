@@ -27,11 +27,11 @@ pub enum AppUpdateError {
 #[cfg(any(test, all(not(feature = "demo"), target_os = "android")))]
 const DOWNLOADS: &str = "https://github.com/isct-companion/isct-companion/releases/download/";
 
-/// The signed manifest the desktop release publishes with its bundles; the
-/// native updater reads the same file to install.
+/// The API Worker serves the signed manifest the desktop release workflow
+/// writes once its bundles are attached; the native updater reads the same
+/// manifest to install, and the bundles themselves stay on GitHub.
 #[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
-pub const DESKTOP_LISTING: &str =
-    "https://github.com/isct-companion/isct-companion/releases/latest/download/latest.json";
+pub const DESKTOP_LISTING: &str = "https://api.isctcomp.app/version/desktop";
 
 /// The API Worker serves the version the Android release workflow writes
 /// once its signed APK is attached; the APK itself stays on GitHub.
@@ -55,11 +55,11 @@ const APP_STORE: &str = "https://apps.apple.com/";
 ))]
 const RELEASES_PAGE: &str = "https://github.com/isct-companion/isct-companion/releases/";
 
-/// The release notes every platform's update prompt shows: the file
-/// `docs/releases/<version>.md` at the release's tag, which the release
+/// The release notes every platform's update prompt shows: the API Worker
+/// serves `docs/releases/<version>.md` at the release's tag, which the release
 /// checks require and the GitHub release body is written from.
 #[cfg(any(test, not(feature = "demo")))]
-const RELEASE_NOTES: &str = "https://raw.githubusercontent.com/isct-companion/isct-companion";
+const RELEASE_NOTES: &str = "https://api.isctcomp.app/release-notes";
 /// The longest notes file Core reads.
 #[cfg(not(feature = "demo"))]
 const NOTES_LIMIT: usize = 64 * 1024;
@@ -412,7 +412,7 @@ pub fn release_notes(markdown: &str) -> Vec<String> {
 fn notes_url(version: &str) -> Option<String> {
     let version = semver::Version::parse(version.trim_start_matches('v')).ok()?;
     (version.pre.is_empty() && version.build.is_empty())
-        .then(|| format!("{RELEASE_NOTES}/v{version}/docs/releases/{version}.md"))
+        .then(|| format!("{RELEASE_NOTES}/{version}.md"))
 }
 
 /// What changed in `version`, for the update prompt. Notes that cannot be

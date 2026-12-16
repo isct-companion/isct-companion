@@ -7,13 +7,18 @@ mod changes;
 mod connection;
 pub(crate) mod course_keys;
 mod course_merge;
+pub(crate) mod course_rooms;
 pub(crate) use course_merge::lms_terms;
 mod defaults;
+mod edit_history;
 mod lms_store;
 pub(crate) mod lms_visibility;
 mod overlays;
+mod record_fields;
 mod records;
 mod reset_store;
+mod restore_preview;
+mod room_table_store;
 mod schedule_overrides;
 mod school_projection;
 mod settings;
@@ -28,6 +33,7 @@ pub use defaults::initial_workspace;
 use defaults::*;
 use records::*;
 pub(crate) use records::{lms_course_code, offering_course_id, resolve_course_id};
+pub(crate) use room_table_store::{put_room_table, room_table_rooms};
 use settings::*;
 pub(crate) use settings::{apply_form_edit, apply_preferences};
 
@@ -45,6 +51,9 @@ pub(crate) use changes::CommitObserver;
 pub use changes::WorkspaceChangeSource;
 pub(crate) use connection::{commit_on, commit_then};
 pub use error::DataError;
+pub use restore_preview::{
+    RestoreChanges, RestoreEffect, RestoreField, RestoreItem, RestoreSection, RestoreText,
+};
 
 use crate::contracts::{SchoolPageAvailability, SchoolPageAvailabilityState};
 use chrono::{DateTime, Datelike, Utc};
@@ -61,7 +70,6 @@ use uuid::Uuid;
 use versioned::{content_hash, VersionedValue};
 
 const COLLECTIONS: &[(&str, &str)] = &[
-    ("memberships", "memberships"),
     ("assignments", "assignments"),
     ("materials", "lms_items"),
     ("events", "personal_events"),
@@ -82,8 +90,6 @@ const COLLECTIONS: &[(&str, &str)] = &[
 /// School record tables: rows a sync no longer finds keep
 /// `missing_since` and are hidden from reads.
 const SCHOOL_CACHE_TABLES: &[&str] = &[
-    "timetable_courses",
-    "memberships",
     "assignments",
     "offerings",
     "lms_courses",
@@ -266,6 +272,7 @@ fn put_user_record_in_transaction(
         .ok_or_else(|| "record must be an object".to_string())?;
     object.remove("editVersion");
     object.remove("overlayId");
+    object.remove(edit_history::HISTORY);
     if let Some(key) = offering_key {
         let own = object
             .get("id")
@@ -336,14 +343,25 @@ fn put_user_record_in_transaction(
     });
     object.remove("deletedAt");
     normalize_optional_nulls(&mut value);
-    let value = current_shape(table, value)?;
+    let mut value = current_shape(table, value)?;
     validate_user_record(table, &value)?;
     validate_local_record(table, &value)?;
-    if let Some(old) = previous.filter(|old| cloud_merge::same_content(old, &value)) {
-        return Ok(old);
+    if let Some(old) = previous
+        .as_ref()
+        .filter(|old| cloud_merge::same_content(old, &value))
+    {
+        return Ok(old.clone());
     }
+    record_edit(table, previous.as_ref(), &mut value);
     upsert_row(transaction, table, &value, true)?;
     Ok(value)
+}
+
+/// Records which fields an edit changed, for the tables that sync.
+fn record_edit(table: &str, previous: Option<&Value>, next: &mut Value) {
+    if USER_BACKUP_TABLES.contains(&table) {
+        edit_history::record(table, previous, next);
+    }
 }
 
 fn delete_user_record_in_transaction(
@@ -377,8 +395,9 @@ fn delete_user_record_in_transaction(
             "revision conflict: {table}/{id} expected {expected}, actual {revision}"
         )));
     }
-    let mut value: Value = serde_json::from_str(&raw)
+    let previous: Value = serde_json::from_str(&raw)
         .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))?;
+    let mut value = previous.clone();
     let timestamp = now();
     let object = value
         .as_object_mut()
@@ -390,6 +409,7 @@ fn delete_user_record_in_transaction(
         read_setting(transaction, "deviceId")?.unwrap_or_else(|| Value::String(actor.to_string())),
     );
     object.insert("deletedAt".into(), Value::String(timestamp));
+    record_edit(table, Some(&previous), &mut value);
     upsert_row(transaction, table, &value, true)?;
     Ok(Some(value))
 }
@@ -599,7 +619,7 @@ fn ensure_defaults_in(transaction: &Transaction<'_>) -> Result<(), DataError> {
             "logs",
         ] {
             if let Some(value) = workspace.get(key) {
-                save_setting(transaction, key, value, device_id)?;
+                seed_setting(transaction, key, value, device_id)?;
             }
         }
         // Synced preferences start as the defaults, with no record.
@@ -657,6 +677,8 @@ pub struct DataStore {
     /// Moves after every commit that changed `offerings`; catalog read
     /// caches key on it (see [`DataStore::catalog_version`]).
     catalog_version: Arc<AtomicU64>,
+    /// The parsed room table (`shared_rooms`).
+    rooms: Arc<room_table_store::SharedRooms>,
     commit_seq: CommitSeq,
     table_versions: TableVersions,
 }
@@ -736,6 +758,7 @@ impl DataStore {
             root,
             observer: changes::Observer::default(),
             catalog_version: Arc::default(),
+            rooms: Arc::default(),
             commit_seq: CommitSeq::default(),
             table_versions: TableVersions::default(),
         };
@@ -815,7 +838,8 @@ impl DataStore {
 
     /// One commit to `year`'s catalog, which shells query on demand rather
     /// than through the workspace. Once it changed the year's offerings, the
-    /// observer hears `catalog_changed`.
+    /// observer hears `catalog_changed`; what it changed in the person's
+    /// courses, merged in the same commit, it hears as any other write.
     pub(crate) fn catalog_write<T, E: From<DataError>>(
         &self,
         year: u16,
@@ -824,10 +848,14 @@ impl DataStore {
         let mut writer = self.connections.writer();
         let (value, tables) = commit_on(&mut writer, operation)?;
         self.committed_tables(&tables);
+        let seq = self.commit_seq();
         drop(writer);
         if tables.contains("offerings") {
             self.observer.catalog_changed(year, self.catalog_version());
         }
+        let beside = crate::workspace_changes::beside_catalog(tables);
+        self.observer
+            .committed(WorkspaceChangeSource::ReferencePull, seq, &beside);
         Ok(value)
     }
 
@@ -961,27 +989,49 @@ impl DataStore {
             .and_then(|value| value.pointer(pointer).cloned()))
     }
 
-    /// The CSS and script the person wrote for one kind of school page
-    /// (`portal`, `lms` or `syllabus`): empty unless this device's switch for
-    /// it is on (slotledger `hwaekz`, an experimental setting, off by default).
-    pub fn school_page_customization(&self, kind: &str) -> Result<(String, String), DataError> {
-        let connection = self.open()?;
-        let allowed = read_setting(&connection, "devicePreferences")?
-            .and_then(|value| value.pointer(&format!("/siteConsents/{kind}")).cloned())
-            .and_then(|value| value.as_bool())
-            == Some(true);
-        if !allowed {
-            return Ok((String::new(), String::new()));
-        }
-        let text = |field: &str| -> Result<String, DataError> {
-            Ok(read_setting(
-                &connection,
-                &format!("preference.customization.sites.{kind}.{field}"),
-            )?
-            .and_then(|value| value.as_str().map(str::to_owned))
-            .unwrap_or_default())
+    /// What `site`'s pages take: this device's styles switch for the site,
+    /// off by default, and the CSS and script the person saved in the place
+    /// of the app's, empty while it is off or they kept the app's. A site
+    /// the app has no look for (`school_browser::presets`) has no switch.
+    pub fn school_page_customization(
+        &self,
+        site: crate::lifecycle::SchoolSite,
+    ) -> Result<crate::school_browser::SchoolPageCustomization, DataError> {
+        let Some(key) = crate::school_browser::presets::settings_key(site) else {
+            return Ok(Default::default());
         };
-        Ok((text("css")?, text("js")?))
+        let connection = self.open()?;
+        let on = read_setting(&connection, "devicePreferences")?
+            .and_then(|value| value.pointer(&format!("/siteConsents/{key}"))?.as_bool())
+            == Some(true);
+        let preset = crate::school_browser::presets::of_site(site);
+        let text = |field: &str, preset: &str| -> Result<String, DataError> {
+            if !on {
+                return Ok(String::new());
+            }
+            let row = format!("preference.siteStyle.{key}.{field}");
+            Ok(read_setting(&connection, &row)?
+                .map(|own| crate::school_browser::presets::updated(&own, preset).text)
+                .unwrap_or_default())
+        };
+        Ok(crate::school_browser::SchoolPageCustomization {
+            css: text("css", preset.map_or("", |preset| preset.css))?,
+            javascript: text("js", preset.map_or("", |preset| preset.js))?,
+            styles: Some(on),
+        })
+    }
+
+    /// The LMS course of the assignment or quiz `cmid`, when one is stored.
+    pub(crate) fn lms_course_of(&self, cmid: u64) -> Result<Option<u64>, DataError> {
+        let course: Option<Option<u64>> = self
+            .open()?
+            .query_row(
+                "SELECT lms_course_id FROM assignments WHERE lms_cmid=?1 AND missing_since IS NULL",
+                [cmid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(course.flatten())
     }
 
     pub fn agent_access_enabled(&self) -> Result<bool, DataError> {

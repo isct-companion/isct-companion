@@ -15,13 +15,15 @@
 //! `run` rebuilds the requests on each attempt, recovers the session at most
 //! once and runs the operation again at most once. Writes never run again.
 //!
-//! The web view gets an account's identity cookies, one way, from a web
-//! operation (`seed`, the one exit): only a verified generation, only while
-//! the account is usable. Core never reads them back, and a session someone
-//! signs in to by hand on a web page stays the web page's. Signing either account out clears every school website of the
-//! web view, both accounts' alike, in a fixed order (`clear_web`): the
-//! account still signed in has its identity written again by its next web
-//! operation, which opens a new view.
+//! The web view gets cookies from a web operation only, through one exit and
+//! one queue (`seed`, `web`): a verified generation of the identity, while
+//! the account is usable. Where the engine keeps session cookies in memory
+//! only (`web-cookie-records`: macOS, Windows, iOS), Core also writes the saved
+//! identity into a cold view and takes the one a page landed signed in with
+//! (`exchange`). Signing either account
+//! out clears every school website of the web view, both accounts' alike, in
+//! a fixed order (`clear_web`): the account still signed in has its identity
+//! written again by its next web operation, which opens a new view.
 //!
 //! Every change of an account goes through its owner (`owner`): permits
 //! stamped with the account generation, and the barrier that signing out
@@ -32,6 +34,11 @@
 //! token's `MoodleClient::token_fact`) and is told when any of it changes
 //! (`CredentialSignal`); it keeps none of it itself.
 
+#[cfg(feature = "web-cookie-records")]
+mod cookies;
+#[cfg(feature = "web-cookie-records")]
+mod exchange;
+mod hold;
 mod identity;
 mod jar;
 mod login;
@@ -45,6 +52,9 @@ mod vpn;
 mod walk;
 mod web;
 
+#[cfg(feature = "web-cookie-records")]
+pub use cookies::WebCookieRead;
+pub(crate) use hold::Hold;
 pub(crate) use identity::{Ended, SignInAdmission};
 pub(crate) use login::fresh_otp;
 pub(crate) use owner::Permit;
@@ -75,7 +85,6 @@ use crate::{
     school_auth::{SchoolAuthError, SchoolAuthProfile, SchoolAuthService, SchoolCredentials},
 };
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 #[cfg(not(feature = "demo"))]
 use std::sync::atomic::AtomicBool;
 use std::{
@@ -93,14 +102,11 @@ use url::Url;
 /// so it needs its own bound.
 pub(crate) const SIGN_IN_DEADLINE: Duration = Duration::from_secs(60);
 /// A one-time password window with less left than this is skipped for the
-/// next one (Extic's clock runs a little ahead).
+/// next one: the time the code takes to reach the school, whose clock runs a
+/// little ahead.
 pub(crate) const OTP_MARGIN: Duration = Duration::from_secs(8);
 /// After a network failure, the earliest the next sign-in may start.
 pub(crate) const RETRY_NOT_BEFORE: Duration = Duration::from_secs(60);
-/// The longest a web operation waits for the shell to write the identity
-/// cookies into the web view. Only the caller stops waiting: the write stays
-/// queued, and nothing behind it overtakes it.
-pub(crate) const SEED_WAIT: Duration = Duration::from_secs(10);
 /// A web cookie call the platform has not answered after this makes the
 /// store unusable until it does: no write is admitted meanwhile. Within it,
 /// shutdown waits for the answer.
@@ -113,9 +119,8 @@ pub(crate) const VERIFIED_FRESH: Duration = Duration::from_secs(5 * 60);
 /// verification, a sign-in), its writes and its page loads.
 pub(crate) const WEB_OPERATION_DEADLINE: Duration = Duration::from_secs(150);
 
-const _: () = assert!(SEED_WAIT.as_secs() <= WEB_STORE_LIMIT.as_secs());
 const _: () = assert!(
-    VERIFY_DEADLINE.as_secs() + SIGN_IN_DEADLINE.as_secs() + 2 * SEED_WAIT.as_secs() + 30
+    VERIFY_DEADLINE.as_secs() + SIGN_IN_DEADLINE.as_secs() + 2 * WEB_STORE_LIMIT.as_secs() + 30
         <= WEB_OPERATION_DEADLINE.as_secs()
 );
 
@@ -127,7 +132,7 @@ const _: () = assert!(
 );
 
 /// The identity cookies of one sign-in, as the providers sent them.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Snapshot {
     pub(crate) cookies: Vec<WebCookie>,
 }
@@ -210,7 +215,7 @@ fn absolute_expiry(line: &str, now: DateTime<Utc>) -> String {
 
 /// Moves whenever a credential fact a school read rests on changes: a site
 /// instance installed or retired, the identity snapshot made, restored or
-/// found invalid, a refusal recorded or cleared, a pause set or over, the
+/// found invalid, a refusal recorded or cleared, a hold set or over, the
 /// account admitted or not, the LMS token got, refused or found unable to
 /// serve a function. Sync compares its `version` and is called on every
 /// move; unlike `publish`, it never depends on what shells render.
@@ -250,7 +255,7 @@ pub(crate) struct AccountFacts {
     /// (`Attempt::authorize`, `Owner::permit`).
     pub(crate) admitted: bool,
     /// An identity snapshot the school has not found invalid, and no
-    /// anomaly pause running: a site's SSO can take a new instance from it
+    /// anomaly hold running: a site's SSO can take a new instance from it
     /// without a password.
     pub(crate) identity: bool,
     /// Whether a sign-in on Core's own may start (`Inner::admission`).
@@ -324,10 +329,16 @@ struct Account {
     owner: Owner,
     /// Order the identity verdict and all its vault writes as one commit.
     commit: tokio::sync::Mutex<()>,
+    /// Orders the writes of the account's saved session (`store`).
+    saving: Arc<tokio::sync::Mutex<()>>,
     identity: Identity,
     sites: Vec<SiteSession>,
     /// The vault item, read once, at the account's first use.
     restored: tokio::sync::OnceCell<()>,
+    /// The start (Unix seconds) of the last one-time password window whose
+    /// code a sign-in of the account submitted: a code goes out once, across
+    /// sign-ins (Extic answers the same code twice with 401).
+    otp_used: AtomicU64,
 }
 
 struct Inner {
@@ -360,13 +371,16 @@ pub struct SchoolSessions(Arc<Inner>);
 pub(crate) trait AccountViews: Send + Sync {
     /// All school views share the store, including public sites and popups.
     fn stop(&self);
+    /// The published sessions changed, and with them maybe the hold nobody
+    /// goes through that a stopped view names (`SchoolSessions::held_firm`).
+    fn holds_changed(&self);
 }
 
 /// Why a web operation could not get an account's identity into the web
 /// view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WebStop {
-    /// No verdict: offline, the network, maintenance, a pause after a
+    /// No verdict: offline, the network, maintenance, a hold after a
     /// failure, out of time. No password was sent for it.
     Unreachable,
     /// The school refused the saved credentials.
@@ -406,43 +420,21 @@ pub(crate) struct Prepared {
 }
 
 /// A write of an identity into the web view, queued.
-pub(crate) struct WebWrite {
-    wait: tokio::sync::oneshot::Receiver<Result<(), WebError>>,
-    answer: Option<Result<(), WebStop>>,
-}
+pub(crate) struct WebWrite(tokio::sync::oneshot::Receiver<Result<(), WebError>>);
 
 impl WebWrite {
-    /// The platform's answer, waited for at most `within`; `None` while it
-    /// has not come.
-    pub(crate) async fn wait(&mut self, within: Duration) -> Option<Result<(), WebStop>> {
-        tokio::time::timeout(within, self.ended()).await.ok()
-    }
-
-    /// The write's end, however long it takes: the queue answers every
-    /// write it was given, a stale one at once, and all of them once the
-    /// sessions shut down. Whatever shuts down before them must not wait for
-    /// this alone.
-    pub(crate) async fn ended(&mut self) -> Result<(), WebStop> {
-        if let Some(answer) = self.answer {
-            return answer;
-        }
-        let answer = match (&mut self.wait).await {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(WebError::Stale)) => Err(WebStop::Stale),
-            Ok(Err(WebError::Unsupported)) => Err(WebStop::Unsupported),
-            Ok(Err(error)) => {
-                log::warn!(target: "app_core::school_session", "web cookies not written: {error}");
+    /// The platform's answer. It comes well within `WEB_STORE_LIMIT` (macOS:
+    /// 25 cookies in 254 ms at worst); past it the store failed.
+    pub(crate) async fn landed(self) -> Result<(), WebStop> {
+        match tokio::time::timeout(WEB_STORE_LIMIT, self.0).await {
+            Ok(Ok(Ok(()))) => Ok(()),
+            Ok(Ok(Err(WebError::Stale))) => Err(WebStop::Stale),
+            Ok(Ok(Err(WebError::Unsupported))) => Err(WebStop::Unsupported),
+            answer => {
+                log::warn!(target: "app_core::school_session", "web cookies not written: {answer:?}");
                 Err(WebStop::Storage)
             }
-            Err(_) => Err(WebStop::Storage),
-        };
-        self.answer = Some(answer);
-        answer
-    }
-
-    /// Whether its answer has not come yet: the platform may still write.
-    pub(crate) fn pending(&self) -> bool {
-        self.answer.is_none()
+        }
     }
 }
 
@@ -471,9 +463,11 @@ impl SchoolSessions {
                 owner
             },
             commit: tokio::sync::Mutex::new(()),
+            saving: Arc::default(),
             identity: Identity::new(configured[slot(profile)]),
             sites,
             restored: tokio::sync::OnceCell::new(),
+            otp_used: AtomicU64::new(0),
         };
         Self(Arc::new(Inner {
             transport,
@@ -528,13 +522,19 @@ impl SchoolSessions {
         self.0.account(profile).identity.set_configured(true);
     }
 
+    /// Lets a test act as if nobody may sign the account in for now.
+    #[cfg(test)]
+    pub(crate) fn assume_hold(&self, profile: SchoolAuthProfile, hold: Hold) {
+        self.0.account(profile).identity.assume_hold(hold);
+    }
+
     /// Lets a test act as if the school just verified an identity.
     #[cfg(test)]
     pub(crate) fn assume_verified(&self, profile: SchoolAuthProfile, snapshot: Snapshot) {
         self.0.account(profile).identity.assume_verified(snapshot);
     }
 
-    /// The shell's write-only web cookie port. Set once.
+    /// The shell's web cookie port. Set once.
     pub(crate) fn attach_web(&self, seed: Arc<dyn WebCookieSeed>) -> bool {
         self.0.web.attach(seed)
     }
@@ -549,6 +549,35 @@ impl SchoolSessions {
         *guard(&self.0.views) = Some(views);
     }
 
+    /// A school page of `profile` showed signed in at `url` (the browser
+    /// engine). A refusal kept because the school stopped at a page of its
+    /// own after accepting the credentials goes once `url` is past that page
+    /// (the LMS past its site policies), so Core signs in by itself again. A
+    /// refusal of the credentials themselves stays.
+    pub(crate) async fn passed_on_web(&self, profile: SchoolAuthProfile, url: &Url) {
+        let inner = &self.0;
+        let passed = Host::of(url) == Some(Host::Moodle)
+            && !walk::is_lms_policy(url)
+            && (inner.auth.refusal(profile))
+                .is_some_and(|problem| problem.kind.accepted_credentials());
+        let Some(permit) = passed.then(|| self.permit(profile)).flatten() else {
+            return;
+        };
+        let auth = inner.auth.clone();
+        let lifted = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            auth.lift_refusal(profile)
+        })
+        .await;
+        log::info!(target: "app_core::school_session", "the person got past the school's page on the web profile={profile:?} {lifted:?}");
+        inner.changed();
+        inner.publish();
+    }
+
+    pub(crate) fn held_firm(&self, profile: SchoolAuthProfile) -> Option<Hold> {
+        self.0.account(profile).identity.held_firm()
+    }
+
     /// Both accounts as shells render them: the published snapshot,
     /// brought up to date first (`Inner::publish`).
     pub fn snapshot(&self) -> SchoolSessionSnapshot {
@@ -558,12 +587,25 @@ impl SchoolSessions {
     /// Signs in with `typed`, the person's authoritative input, its blank
     /// fields filled from the saved credentials as the vault holds them
     /// now: it replaces a sign-in that is running, goes through a refusal or
-    /// a pause, and only an acceptance saves anything
+    /// an ordinary hold, and only an acceptance saves anything
     /// (`identity::Inner::finish_sign_in`). The Connect takes the account's
     /// permit before it reads the vault and holds it until its save landed,
     /// so a sign-out or reset that begins meanwhile waits for it and stops
     /// it (`Stopped`), and nothing it read is saved after one.
     pub async fn connect(
+        &self,
+        profile: SchoolAuthProfile,
+        typed: SchoolCredentials,
+    ) -> Result<SchoolConnectOutcome, SchoolAuthError> {
+        let ended = self.connect_once(profile, typed).await;
+        // However it ended, its turn (`identity::PersonTurn`) is over now:
+        // the account no longer says it is signing in.
+        self.0.changed();
+        self.0.publish();
+        ended
+    }
+
+    async fn connect_once(
         &self,
         profile: SchoolAuthProfile,
         typed: SchoolCredentials,
@@ -601,7 +643,6 @@ impl SchoolSessions {
             account: permit.generation(),
         };
         let ended = inner.sign_in(profile, seen, how).await;
-        inner.changed();
         Ok(match ended {
             Ok(_) => SchoolConnectOutcome::Connected {
                 presentation: SignInPresentation::new("schoolSession.connect.connected", None, []),
@@ -632,9 +673,10 @@ impl SchoolSessions {
                 presentation: SignInPresentation::new("schoolSession.connect.saveFailed", None, []),
             },
             Err(Ended::Stopped) => SchoolConnectOutcome::stopped(),
-            Err(Ended::Unavailable(problem)) => {
-                SchoolConnectOutcome::unreachable(Some(problem.kind))
-            }
+            Err(Ended::Unavailable(problem)) => match inner.account(profile).identity.held_firm() {
+                Some(hold) => SchoolConnectOutcome::held(&hold),
+                None => SchoolConnectOutcome::unreachable(Some(problem.kind)),
+            },
             Err(Ended::Offline) => {
                 SchoolConnectOutcome::unreachable(Some(SchoolSignInProblemKind::Network))
             }
@@ -643,21 +685,27 @@ impl SchoolSessions {
     }
 
     /// One foreground attempt with the credentials saved now, through a
-    /// refusal or a pause. Saved credentials are read again first, so a
+    /// refusal or an ordinary hold. Saved credentials are read again first, so a
     /// password changed on another device is found here. Like a Connect it
     /// holds the account's permit from that read to its end: a sign-out or
     /// reset running or begun meanwhile stops it.
     pub async fn retry(&self, profile: SchoolAuthProfile) -> SchoolSessionSnapshot {
+        self.retry_once(profile).await;
+        self.0.changed();
+        self.snapshot()
+    }
+
+    async fn retry_once(&self, profile: SchoolAuthProfile) {
         let inner = &self.0;
         let account = inner.account(profile);
         let Some(permit) = account.owner.permit() else {
-            return self.snapshot();
+            return;
         };
         let turn = account.identity.begin_connect();
         let intent = turn.intent;
         inner.publish();
         let Some(blocking) = account.owner.permit_of(permit.generation()) else {
-            return self.snapshot();
+            return;
         };
         let auth = inner.auth.clone();
         let read = tokio::task::spawn_blocking(move || {
@@ -667,7 +715,7 @@ impl SchoolSessions {
         })
         .await;
         if permit.is_cancelled() {
-            return self.snapshot();
+            return;
         }
         // A read that failed says nothing about whether credentials are
         // saved; the sign-in ends on it, and the snapshot says why.
@@ -679,7 +727,7 @@ impl SchoolSessions {
         inner.restore(profile).await;
         if let Ok(saved) = &credentials {
             if !account.identity.set_configured_for(intent, saved.is_some()) {
-                return self.snapshot();
+                return;
             }
         }
         let generation = account.identity.generation();
@@ -689,9 +737,6 @@ impl SchoolSessions {
             credentials,
         };
         let _ = inner.sign_in(profile, generation, how).await;
-        drop(permit);
-        inner.changed();
-        self.snapshot()
     }
 
     /// Run enrollment vault I/O for the same account generation as the
@@ -816,6 +861,11 @@ impl SchoolSessions {
         self.0.auth.export_sync_payload()
     }
 
+    /// A credential backup's payload with this device's logins put over it.
+    pub(crate) fn export_credentials_over(&self, payload: &str) -> Result<String, SchoolAuthError> {
+        self.0.auth.export_sync_payload_over(payload)
+    }
+
     /// Forgets the account's credentials and signs it out of this device,
     /// behind the account barrier: admission closes, its sign-in and reads
     /// are stopped and waited for (a Connect the school already accepted
@@ -894,27 +944,20 @@ impl SchoolSessions {
         forgotten
     }
 
-    /// When the earliest pause after a sign-in without a verdict ends; the
-    /// `PlanEngine` calls [`Self::lift_pauses`] then.
-    pub(crate) fn next_pause_end(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        let now = tokio::time::Instant::now();
+    /// When the earliest hold on an account's sign-ins ends; the
+    /// `PlanEngine` calls [`Self::lift_holds`] then.
+    pub(crate) fn next_hold_end(&self) -> Option<DateTime<Utc>> {
         self.0
             .accounts
             .iter()
-            .filter_map(|account| account.identity.pause_end())
+            .filter_map(|account| account.identity.hold_end())
             .min()
-            .map(|until| {
-                crate::clock::now()
-                    + chrono::Duration::from_std(until.saturating_duration_since(now))
-                        .unwrap_or_default()
-            })
     }
 
-    /// A pause that has run out goes, and shells see it.
-    pub(crate) fn lift_pauses(&self) {
+    pub(crate) fn lift_holds(&self) {
         let mut changed = false;
         for account in &self.0.accounts {
-            changed |= account.identity.expire_pause(tokio::time::Instant::now());
+            changed |= account.identity.lift_hold();
         }
         if changed {
             self.0.changed();
@@ -1007,7 +1050,7 @@ impl SchoolSessions {
     /// Gets `profile`'s identity ready for a web operation: a fresh one as
     /// it is, an unverified or aging one verified, and only when there is
     /// none (or the school found it invalid) a sign-in with the saved
-    /// credentials. A refusal on record always stops it; a pause after a
+    /// credentials. A refusal on record always stops it; a hold after a
     /// failure stops it unless `past_pause` (the person's Reload on the
     /// sign-in page).
     pub(crate) async fn prepare_web(
@@ -1019,7 +1062,7 @@ impl SchoolSessions {
     }
 
     /// The account name of `profile`'s verified identity, got ready as for
-    /// a web operation (`prepare_web`, never past a pause). It is read with
+    /// a web operation (`prepare_web`, never past a hold). It is read with
     /// the account's commit held, so it is the name of the credentials that
     /// made that identity: a sign-in applies its identity and saves its
     /// credentials under that lock as one commit.
@@ -1068,17 +1111,36 @@ impl SchoolSessions {
 
     /// The one exit of an identity into the web view: queues the cookies of
     /// `profile`'s verified generation `identity`, while the account is
-    /// usable. The queue drops them if, by their turn, the account was signed
-    /// out or reset, that generation is no longer the one to write, or
-    /// `cancel` (the web operation's) was cancelled: only a write the
-    /// platform was already handed still lands.
+    /// usable. The queue drops them if, by their turn, the account was signed out or
+    /// reset, that generation is no longer the one to write, or `cancel`
+    /// (the web operation's) was cancelled: only a write the platform was
+    /// already handed still lands.
     pub(crate) fn seed(
         &self,
         profile: SchoolAuthProfile,
         identity: u64,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<WebWrite, WebStop> {
-        self.0.seed(profile, identity, cancel)
+        self.0.seed(profile, identity, cancel, Inner::writable)
+    }
+
+    #[cfg(feature = "web-cookie-records")]
+    pub(crate) async fn seed_cold(
+        &self,
+        profile: SchoolAuthProfile,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Option<(WebWrite, u64)>, WebStop> {
+        self.0.seed_cold(profile, cancel).await
+    }
+
+    #[cfg(feature = "web-cookie-records")]
+    pub(crate) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
+        self.0.cold_refused(profile, generation).await;
+    }
+
+    #[cfg(feature = "web-cookie-records")]
+    pub(crate) async fn read_web_identity(&self, profile: SchoolAuthProfile) {
+        self.0.read_web_identity(profile).await;
     }
 
     pub(crate) fn sign_out_pending(&self, profile: SchoolAuthProfile) -> bool {
@@ -1157,6 +1219,7 @@ impl Inner {
     fn changed(&self) {
         self.credentials.changed();
     }
+
     /// The barrier. It closes admission first, then cancels the account's
     /// sign-in and reads and waits for every operation of it (writes run on
     /// to their end), and only then, still closed, deletes Core's identity
@@ -1351,20 +1414,23 @@ impl Inner {
         })
     }
 
+    /// `snapshot` answers the cookies of generation `identity` while they may
+    /// be written: asked now, and again when the write's turn comes.
     fn seed(
         self: &Arc<Self>,
         profile: SchoolAuthProfile,
         identity: u64,
         cancel: tokio_util::sync::CancellationToken,
+        snapshot: fn(&Self, SchoolAuthProfile, u64) -> Option<Arc<Snapshot>>,
     ) -> Result<WebWrite, WebStop> {
         if !self.web.attached() {
             return Err(WebStop::Unsupported);
         }
-        let account = self.account(profile);
-        let Some(_permit) = account.owner.permit() else {
+        let Some(permit) = self.account(profile).owner.permit() else {
             return Err(WebStop::Stale);
         };
-        let Some(snapshot) = self.writable(profile, identity) else {
+        let account = permit.generation();
+        let Some(cookies) = snapshot(self, profile, identity) else {
             return Err(WebStop::Stale);
         };
         if !self.web.usable() {
@@ -1373,16 +1439,17 @@ impl Inner {
         let sessions = Arc::downgrade(self);
         let valid = Box::new(move || {
             !cancel.is_cancelled()
-                && sessions
-                    .upgrade()
-                    .is_some_and(|sessions| sessions.writable(profile, identity).is_some())
+                && sessions.upgrade().is_some_and(|sessions| {
+                    sessions.account(profile).owner.generation() == account
+                        && snapshot(&sessions, profile, identity).is_some()
+                })
         });
-        Ok(WebWrite {
-            wait: self
-                .web
-                .write(&self.tasks, profile, snapshot.cookies.clone(), valid),
-            answer: None,
-        })
+        Ok(WebWrite(self.web.write(
+            &self.tasks,
+            profile,
+            cookies.cookies.clone(),
+            valid,
+        )))
     }
 }
 

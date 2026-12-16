@@ -296,13 +296,12 @@ function LectureDeskBody({
               setListFocused(false);
           }}
         >
-          <TitleRow
-            nav
-            sidebar={!collapsed || floating ? sidebarToggle : undefined}
-            className="lectureListHeader"
-          >
-            <h1>{t("common.lectures")}</h1>
-          </TitleRow>
+          {/* Folded, the content's title row carries these buttons. */}
+          {!collapsed && (
+            <TitleRow nav sidebar={sidebarToggle} className="lectureListHeader">
+              <h1>{t("common.lectures")}</h1>
+            </TitleRow>
+          )}
           <UiSelect
             className="lectureTerm"
             aria-label={t("common.quarter")}

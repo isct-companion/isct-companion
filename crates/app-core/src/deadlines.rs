@@ -34,10 +34,10 @@ impl Duty for SessionPauses {
         BackgroundWork::Network
     }
     fn next_due(&self) -> Option<DateTime<Utc>> {
-        self.0.next_pause_end()
+        self.0.next_hold_end()
     }
     fn run(self: Arc<Self>) -> BoxFuture<'static, ()> {
-        Box::pin(async move { self.0.lift_pauses() })
+        Box::pin(async move { self.0.lift_holds() })
     }
 }
 

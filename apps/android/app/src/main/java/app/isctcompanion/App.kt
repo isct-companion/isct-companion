@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as IsctApplication
         val model = app.model
-        model.browser.attachParking(this)
+        model.browser.attachActivity(this)
         model.drive.attach(this)
         if (savedInstanceState == null) receiveShared(intent)
         widgetLink = savedInstanceState?.getString("widgetLink")
@@ -592,7 +592,14 @@ private fun Tabs(widgetLink: String?, consumed: () -> Unit) {
             }
             }
         }
-        AppNoticeLayer(snackbar, userFlow = SharedInbox.selection != null) { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
+        AppNoticeLayer(
+            snackbar,
+            userFlow = SharedInbox.selection != null,
+            openSync = {
+                navigator.openSettings()
+                navigator.openSettingsPage(SettingsPage.Backup)
+            },
+        ) { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
     }
 }
 

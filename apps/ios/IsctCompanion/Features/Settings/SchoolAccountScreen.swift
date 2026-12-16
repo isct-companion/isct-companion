@@ -23,6 +23,14 @@ struct AccountScreen: View {
     @State private var error: String?
     /// What the last Connect did, shown until the next one.
     @State private var outcome: SchoolConnectOutcome?
+    @State private var savedPassword: SavedSecretAccess
+    @State private var savedMatrix = SavedSecretAccess(.matrix)
+
+    init(profile: SchoolAuthProfile, name: String) {
+        self.profile = profile
+        self.name = name
+        _savedPassword = State(initialValue: SavedSecretAccess(profile == .science ? .sciencePassword : .tokyoTechPassword))
+    }
 
     private var summary: CredentialSummary? {
         profile == .science ? model.credentials?.science : model.credentials?.tokyoTech
@@ -36,13 +44,20 @@ struct AccountScreen: View {
     var body: some View {
         Form {
             Group {
+                // Saved logins reach other Apple devices by iCloud Keychain on
+                // their own, so only someone about to type them is told.
+                if model.credentials != nil, summary?.saved != true {
+                    Section { SyncPrompt { navigator.push(SettingsRoute.backup) } }
+                }
                 Section {
                     TextField(t("settings.schoolAccounts.id"), text: $username)
                         .textContentType(.username)
                         .keyboardType(.asciiCapable)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField(summary?.saved == true ? t("settings.main.passwordEnterOnlyToChange") : t("settings.main.password"), text: $password)
+                    SecretField(
+                        summary?.saved == true ? t("settings.main.passwordEnterOnlyToChange") : t("settings.main.password"),
+                        text: $password, saved: summary?.saved == true ? savedPassword : nil)
                         .textContentType(.password)
                 } footer: {
                     Text(t("settings.main.thePasswordIsSavedIn"))
@@ -64,7 +79,7 @@ struct AccountScreen: View {
                         }
                     )
                 } else {
-                    MatrixImportSection(saved: summary?.hasMatrix == true, matrix: $matrix)
+                    MatrixImportSection(saved: summary?.hasMatrix == true ? savedMatrix : nil, matrix: $matrix)
                 }
                 if let error {
                     Section { Text(error).foregroundStyle(Theme.danger) }
@@ -106,6 +121,7 @@ struct AccountScreen: View {
         // The update prompt and other automatic messages never cover the form
         // while the person signs in.
         .appNoticeFlow()
+        .hidesSecrets(savedPassword, savedMatrix)
         .onAppear { if username.isEmpty { username = summary?.username ?? "" } }
         .onChange(of: summary?.username) { _, owner in
             if username.isEmpty { username = owner ?? "" }
@@ -140,7 +156,7 @@ struct AccountScreen: View {
             case let .connected(presentation):
                 Text(SchoolSessionText.line(presentation)).foregroundStyle(Theme.ok)
             case let .refused(_, _, presentation), let .needsWeb(_, _, presentation):
-                Text(presentation.reasonKey.map { t($0) } ?? t(presentation.stateKey))
+                Text(SchoolSessionText.reason(presentation) ?? SchoolSessionText.state(presentation))
                     .foregroundStyle(outcomeIsRefusal(outcome) ? Theme.danger : Theme.warn)
                 Text(t("schoolSession.connect.notSaved")).font(.footnote).foregroundStyle(Theme.muted)
                 recoveryButtons(presentation)
@@ -169,30 +185,16 @@ struct AccountScreen: View {
 
     @ViewBuilder
     private func recoveryButtons(_ presentation: SignInPresentation) -> some View {
-        if presentation.recovery.contains(.setUpOtpOnPortal) {
-            Button(t("schoolSession.openPortal"), action: openPortal)
-        }
-        if presentation.recovery.contains(.openSchoolPage) {
-            Button(t("settings.schoolAccounts.showPage")) {
-                web.showTab(profile == .science ? .sciencePortal : .tokyoPortal)
-                navigator.tab = .web
-            }
-        }
+        SchoolPageRecovery(presentation: presentation, profile: profile)
         if presentation.recovery.contains(.retry) {
+            let wait = SchoolSessionText.retryWait(presentation)
             Button {
                 Task { await retry() }
             } label: {
-                if retrying { ProgressView() } else { Text(t("common.retry")) }
+                if retrying { ProgressView() } else { Text(wait ?? t("common.retry")) }
             }
-            .disabled(retrying)
+            .disabled(retrying || wait != nil)
         }
-    }
-
-    /// The portal's start page as it is, where the person signs in and sets
-    /// up school OTP by hand.
-    private func openPortal() {
-        web.showUnsigned(.sciencePortal)
-        navigator.tab = .web
     }
 
     private func retry() async {
@@ -230,5 +232,38 @@ struct AccountScreen: View {
         } catch {
             self.error = AppModel.describe(error)
         }
+    }
+}
+
+/// The school page Core's recovery names for an account, on the Web tab: the
+/// portal's start page as it is, where the person signs in and sets up school
+/// OTP by hand; the account's portal; or the LMS. The account page and
+/// Today's banner show the same buttons.
+struct SchoolPageRecovery: View {
+    let presentation: SignInPresentation
+    let profile: SchoolAuthProfile
+    @Environment(WebRouter.self) private var web
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        if presentation.recovery.contains(.setUpOtpOnPortal) {
+            Button(t("schoolSession.openPortal")) {
+                web.showUnsigned(.sciencePortal)
+                navigator.tab = .web
+            }
+        }
+        if presentation.recovery.contains(.openSchoolPage) {
+            Button(t("settings.schoolAccounts.showPage")) {
+                show(profile == .science ? .sciencePortal : .tokyoPortal)
+            }
+        }
+        if presentation.recovery.contains(.openLms) {
+            Button(t("settings.schoolAccounts.showPage")) { show(.scienceLms) }
+        }
+    }
+
+    private func show(_ site: SchoolSite) {
+        web.showTab(site)
+        navigator.tab = .web
     }
 }

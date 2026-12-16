@@ -13,41 +13,32 @@ struct BackupScreen: View {
     @State private var busy = false
     @State private var exporting: ExportFile?
     @State private var importing = false
-    @State private var failure: String?
-    @State private var showOlder = false
 
     private var state: SyncState? { model.backup.state }
     private var providers: [ProviderState] { state?.providers ?? [] }
+    private var driveOn: Bool { providers.contains { $0.provider == .googleDrive && $0.enabled } }
     private var locked: Bool { busy || state?.syncing == true }
 
     var body: some View {
         Form {
             Group {
-                if let message = failure ?? model.backup.failure {
-                    ProblemBanner(text: message)
-                }
                 syncSection
-                // Core merges the clouds' copies and thins them (cloud_sync::history).
-                if let history = state?.history, !history.isEmpty {
-                    let older = history.filter(\.older).count
+                // As on the desktop: with Drive on, school logins can follow in an
+                // encrypted file, for devices without iCloud Keychain.
+                if driveOn { BackupCredentials() }
+                if let latest = state?.history.first {
                     Section {
-                        ForEach(showOlder ? history : history.filter { !$0.older }, id: \.id) { version in
-                            restoreRow(
-                                Format.due(version.savedAt),
-                                detail: ([version.device] + version.providers.map(Self.name)).joined(separator: " · "),
-                                id: version.id, savedAt: version.savedAt)
+                        NavigationLink(value: SettingsRoute.cloudBackups) {
+                            VStack(alignment: .leading, spacing: Theme.space1) {
+                                Text(t("settings.backup.cloudBackups"))
+                                Text(t("settings.backup.latestDate", ["date": Format.due(latest.savedAt)]))
+                                    .font(.subheadline).foregroundStyle(Theme.muted)
+                            }
                         }
-                        if older > 0 && !showOlder {
-                            Button(t("settings.backup.showOlderVersions", ["count": older])) { showOlder = true }
-                        }
-                    } header: {
-                        Text(t("settings.backup.earlierVersions"))
-                    } footer: {
-                        Text(t("settings.backup.historyKeepsRecentDailyWeekly"))
                     }
                 }
                 Section {
-                    Button(t("settings.backup.export")) { Task { await export() } }
+                    Button(t("settings.backup.export")) { run { try await export() } }
                     Button(t("settings.backup.import")) { importing = true }
                 } header: {
                     Text(t("settings.backup.backupFile"))
@@ -68,7 +59,7 @@ struct BackupScreen: View {
             guard case let .success(url) = result else { return }
             model.notices.confirm(title: t("settings.backup.restoreThisFileOnAll"),
                                   action: t("common.restore"), destructive: true) {
-                Task { await importFile(url) }
+                run { await importFile(url) }
             }
         }
         .appNoticeFlow(busy || importing || exporting != nil)
@@ -79,7 +70,7 @@ struct BackupScreen: View {
             ForEach(providers, id: \.provider) { provider in
                 Toggle(isOn: Binding(
                     get: { provider.enabled },
-                    set: { on in run { await model.backup.setEnabled(provider.provider, on) } })
+                    set: { on in run { try await model.backup.setEnabled(provider.provider, on) } })
                 ) {
                     VStack(alignment: .leading, spacing: Theme.space1) {
                         Text(Self.name(provider.provider))
@@ -94,20 +85,19 @@ struct BackupScreen: View {
             if providers.contains(where: \.enabled) {
                 Toggle(isOn: Binding(
                     get: { state?.automatic ?? false },
-                    set: { on in run { await model.backup.setAutomatic(on) } })
+                    set: { on in run { try await model.backup.setAutomatic(on) } })
                 ) {
-                    // Off needs no words: the Upload and Pull buttons sit right below.
+                    // iCloud is on from the start, so off has to say that nothing syncs.
                     VStack(alignment: .leading, spacing: Theme.space1) {
                         Text(t("settings.backup.syncAutomatically"))
-                        if state?.automatic == true {
-                            Text(t("settings.backup.pullsOtherDevicesChangesWhen"))
-                                .font(.subheadline).foregroundStyle(Theme.muted)
-                        }
+                        Text(t(state?.automatic == true
+                            ? "settings.backup.pullsOtherDevicesChangesWhen" : "settings.backup.uploadAndPullByHand"))
+                            .font(.subheadline).foregroundStyle(Theme.muted)
                     }
                 }
                 .disabled(locked)
                 HStack {
-                    Button(t("settings.backup.upload")) { run { await model.backup.sync(.upload) } }
+                    Button(t("settings.backup.upload")) { run { try await model.backup.sync(.upload) } }
                         .buttonStyle(.borderless)
                     Spacer()
                     if state?.syncing == true {
@@ -115,17 +105,21 @@ struct BackupScreen: View {
                         Text(t("settings.backup.syncing")).foregroundStyle(Theme.muted)
                         Spacer()
                     }
-                    Button(t("settings.backup.pull")) { run { await model.backup.sync(.pull) } }
+                    Button(t("settings.backup.pull")) { run { try await model.backup.sync(.pull) } }
                         .buttonStyle(.borderless)
                 }
                 .disabled(locked)
             }
         } header: {
             Text(t("settings.backup.sync"))
+        } footer: {
+            // iCloud Keychain works whatever is on above.
+            Text([t("settings.backup.schoolLoginsSyncWithICloud"), driveOn ? nil : t("settings.backup.loginsWithDrive")]
+                .compactMap { $0 }.joined(separator: "\n"))
         }
     }
 
-    private static func name(_ provider: CloudProvider) -> String {
+    static func name(_ provider: CloudProvider) -> String {
         switch provider {
         case .icloud: "iCloud"
         case .googleDrive: "Google Drive"
@@ -141,60 +135,32 @@ struct BackupScreen: View {
         }
         guard provider.enabled else { return nil }
         return provider.lastSyncedAt.map { t("settings.backup.syncedDate", ["date": Format.due($0)]) }
-            ?? t("settings.backup.waitingForTheFirstSync")
+            ?? t(state?.automatic == true ? "settings.backup.waitingForTheFirstSync" : "settings.backup.notAutomatic")
     }
 
-    private func restoreRow(_ title: String, detail: String?, id: String, savedAt: String) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: Theme.space1) {
-                Text(title)
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(Theme.muted) }
-            }
-            Spacer()
-            Button(t("common.restore")) {
-                model.notices.confirm(
-                    title: t("settings.backup.restoreTheVersionFromDate", ["date": Format.due(savedAt)]),
-                    action: t("common.restore"), destructive: true
-                ) {
-                    run {
-                        do {
-                            try await model.backup.restore(id)
-                            model.notices.show(t("settings.backup.restoredTheEarlierVersion"))
-                        } catch { failure = AppModel.describe(error) }
-                    }
-                }
-            }
-            .buttonStyle(.borderless)
-            // Core refuses a restore while a transfer is unfinished.
-            .disabled(locked)
-        }
-    }
-
-    private func run(_ work: @escaping () async -> Void) {
+    /// A failed action shows as a toast: the button may be a scroll away from
+    /// the top of the page. What stays wrong shows in the provider's row.
+    private func run(_ work: @escaping () async throws -> Void) {
         Task {
-            failure = nil
             busy = true
-            await work()
+            await model.notices.attempt(work)
             busy = false
         }
     }
 
-    private func export() async {
-        guard let text = await model.backup.export() else { return }
+    private func export() async throws {
+        guard let text = try await model.backup.export() else { return }
         exporting = ExportFile(data: Data(text.utf8))
     }
 
     private func importFile(_ url: URL) async {
-        failure = nil
-        busy = true
-        defer { busy = false }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             try await model.backup.importBackup(try Data(contentsOf: url))
             model.notices.show(t("settings.backup.backupRestored"))
         } catch {
-            failure = t("settings.backup.importFailedReason", ["reason": AppModel.describe(error)])
+            model.notices.show(t("settings.backup.importFailedReason", ["reason": AppModel.describe(error)]))
         }
     }
 }

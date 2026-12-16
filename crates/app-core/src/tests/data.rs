@@ -105,7 +105,6 @@ fn a_retired_cloud_provider_reads_and_saves_as_none() {
     let store = store("retired-provider");
     let mut cloud = store.load_workspace().unwrap()["settings"]["cloud"].clone();
     cloud["provider"] = json!("onedrive");
-    cloud["conflict"] = json!("keep-current");
     store
         .write(None, |transaction| {
             records::save_setting(transaction, "cloud", &cloud, "old-device").map(|_| ())
@@ -113,7 +112,6 @@ fn a_retired_cloud_provider_reads_and_saves_as_none() {
         .unwrap();
     let workspace = store.load_workspace().unwrap();
     assert_eq!(workspace["settings"]["cloud"]["provider"], "none");
-    assert_eq!(workspace["settings"]["cloud"]["conflict"], "keep-current");
     store.put_workspace_setting("cloud", cloud).unwrap();
     assert_eq!(
         store.load_workspace().unwrap()["settings"]["cloud"]["provider"],
@@ -1213,20 +1211,31 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     let _ = fs::remove_dir_all(store.directory());
 }
 
-/// Publishes Isct-Data's subject registry and the 2026 course file of
-/// undergraduate-1 (`ISCT_DATA_DIR`) into `store`.
+/// Publishes Isct-Data's subject registry and the 2026 catalog (`ISCT_DATA_DIR`) into `store`.
 fn publish_registry_and_catalog(store: &DataStore) {
     use crate::subscriptions::{
-        apply_courses, apply_subjects, tests::isct_data, validate_course_file, validate_subjects,
-        CourseManifest, CourseManifestFile, SubscriptionError,
+        apply_courses, apply_subjects, tests::isct_data, CourseManifest, CourseManifestFile,
+        SubscriptionError,
     };
-    let registry = validate_subjects(&isct_data("subjects/v1/subjects.json")).unwrap();
-    let file = validate_course_file(
-        &isct_data("courses/2026/undergraduate-1.json"),
-        2026,
-        "undergraduate-1",
-    )
+    let registry = serde_json::from_str::<crate::subscriptions::SubjectRegistry>(&isct_data(
+        "subjects/v1/subjects.json",
+    ))
     .unwrap();
+    let index: Value = serde_json::from_str(&isct_data("index.json")).unwrap();
+    let files = index["academicYears"]["2026"]["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let source = entry["source"].as_str().unwrap();
+            CourseManifestFile {
+                source: source.into(),
+                hash: entry["hash"].as_str().unwrap().into(),
+                file: Some(serde_json::from_str(&isct_data(source)).unwrap()),
+                stored_rows: 0,
+            }
+        })
+        .collect();
     store
         .write(None, |transaction| -> Result<(), SubscriptionError> {
             apply_subjects(transaction, &registry)?;
@@ -1234,12 +1243,7 @@ fn publish_registry_and_catalog(store: &DataStore) {
                 transaction,
                 &CourseManifest {
                     academic_year: 2026,
-                    files: vec![CourseManifestFile {
-                        source: "courses/2026/undergraduate-1.json".into(),
-                        hash: "undergraduate-1".into(),
-                        file: Some(file),
-                        stored_rows: 0,
-                    }],
+                    files,
                 },
             )?;
             Ok(())
@@ -1332,10 +1336,8 @@ fn isct_data_a_temporary_course_takes_its_formal_id_when_the_registry_names_its_
     assert!(resolve("lms", "9", 2025, None, Some("PHY.M204-01")).starts_with('u'));
     // An LMS course already on PHY.M204 that now names another subject's
     // offering stays where it is: two subjects never merge.
-    let file = crate::subscriptions::validate_course_file(
+    let file = serde_json::from_str::<crate::subscriptions::CourseFile>(
         &crate::subscriptions::tests::isct_data("courses/2026/undergraduate-1.json"),
-        2026,
-        "undergraduate-1",
     )
     .unwrap();
     let other = file

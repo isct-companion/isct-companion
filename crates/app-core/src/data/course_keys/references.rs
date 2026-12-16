@@ -8,7 +8,7 @@ const SYNCED_TABLES: &[&str] = &[
     "schedule_overrides",
     "course_overrides",
 ];
-const CACHE_TABLES: &[&str] = &["memberships", "assignments", "lms_items", "exams"];
+const CACHE_TABLES: &[&str] = &["assignments", "lms_items", "exams"];
 
 pub(super) fn map_synced(
     table: &str,

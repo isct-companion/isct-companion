@@ -29,7 +29,7 @@
   font-size: calc(var(--type-block-size) * var(--text));
 }
 .settingsNoResults {
-  padding: var(--space-4) 11px;
+  padding: var(--space-4) var(--space-6);
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
@@ -43,6 +43,9 @@
   margin-bottom: var(--space-7);
 }
 .settingsHeader h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0 0 var(--space-2);
 }
 .settingsHeader p {
@@ -56,7 +59,7 @@
   flex: 0 0 auto;
 }
 .settingsGroup {
-  margin-bottom: 18px;
+  margin-bottom: var(--space-card);
 }
 .settingsGroup > h3 {
   margin: 0 0 var(--space-1);
@@ -90,7 +93,7 @@
   max-width: 100%;
 }
 .moreOptions {
-  margin: var(--space-2) 0 18px;
+  margin: var(--space-2) 0 var(--space-card);
 }
 .moreOptions > summary {
   cursor: default;
@@ -103,20 +106,19 @@
 .moreOptions > summary::-webkit-details-marker {
   display: none;
 }
-.moreOptions > summary::before,
-.siteEditor > summary::before {
+.moreOptions > summary::before {
   content: "›";
   display: inline-block;
   width: 14px;
-  transition: transform var(--motion-duration-fast) var(--motion-easing-standard);
+  transition: transform var(--motion-duration-fast)
+    var(--motion-easing-standard);
 }
-.moreOptions[open] > summary::before,
-.siteEditor[open] > summary::before {
+.moreOptions[open] > summary::before {
   transform: rotate(90deg);
 }
 .settingFlash {
   animation: settingFlash 1.6s ease-out;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 @keyframes settingFlash {
   0%,
@@ -148,7 +150,7 @@
   min-height: 40px;
   margin: 0 0 var(--space-6);
   padding: var(--space-4) var(--space-5);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--surface-2);
   font-size: calc(var(--type-note-size) * var(--text));
 }
@@ -196,11 +198,11 @@
 }
 .quarterGrid > div {
   display: grid;
-  gap: 3px;
+  gap: var(--space-1);
   justify-items: start;
-  padding: 9px var(--space-5);
+  padding: var(--space-5);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .quarterGrid b {
   font-size: calc(var(--type-note-size) * var(--text));
@@ -272,7 +274,7 @@ button.calendarDay.open {
   margin: var(--space-3) 0 var(--space-5);
   padding: var(--space-6);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-surface);
   background: var(--surface-2);
 }
 .calendarEditor label {
@@ -298,7 +300,7 @@ button.calendarDay.open {
   }
   .calendarDay > .actions {
     grid-column: 2 / -1;
-    margin-top: -4px;
+    margin-top: calc(-1 * var(--space-2));
   }
   .settingsHeader {
     flex-direction: column;
@@ -353,16 +355,30 @@ button.calendarDay.open {
 }
 
 /* Subordinate reminder controls keep their own accessible label and grouping. */
-.settingsSuboptions { margin: 0 0 var(--space-6) var(--space-4); padding-inline-start: var(--space-9); border-inline-start: 1px solid var(--line); }
-.settingsSuboptions .row { border-bottom: 0; padding-block: var(--space-4); }
-.settingsSuboptions .row b { color: var(--muted); font-weight: 400; }
-.settingsPane .row > .assignmentTimes { width: clamp(180px, 40cqi, 280px); }
+.settingsSuboptions {
+  margin: 0 0 var(--space-6) var(--space-4);
+  padding-inline-start: var(--space-9);
+  border-inline-start: 1px solid var(--line);
+}
+.settingsSuboptions .row {
+  border-bottom: 0;
+  padding-block: var(--space-4);
+}
+.settingsSuboptions .row b {
+  color: var(--muted);
+  font-weight: 400;
+}
+.settingsPane .row > .assignmentTimes {
+  width: clamp(180px, 40cqi, 280px);
+}
 .settings .settingsPane {
   scrollbar-gutter: stable;
   padding-inline-end: var(--space-6);
 }
 @container (max-width: 420px) {
-  .settingsPane .row > .assignmentTimes { width: 100%; }
+  .settingsPane .row > .assignmentTimes {
+    width: 100%;
+  }
 }
 
 .diagnosticToolbar {
@@ -386,17 +402,27 @@ button.calendarDay.open {
   border: 1px solid var(--line);
   border-radius: var(--radius-surface);
   background: var(--surface);
-  font: calc(var(--type-note-size) * var(--text))/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font:
+    calc(var(--type-note-size) * var(--text))/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
 }
 .diagnosticLogRow {
-  padding: 7px var(--space-6);
+  padding: var(--space-3) var(--space-6);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   border-bottom: 1px solid var(--line);
   user-select: text;
 }
-.diagnosticLogMeta { display: block; color: var(--muted); font-size: calc(var(--type-block-size) * var(--text)); }
-.diagnosticLogRow[data-level="ERROR"] > :last-child { color: var(--danger); }
+.diagnosticLogMeta {
+  display: block;
+  color: var(--muted);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.diagnosticLogRow[data-level="ERROR"] > :last-child {
+  color: var(--danger);
+}
 .agentSetup {
   display: grid;
   /* A grid track defaults to min-content, so one long line widened the pane. */
@@ -471,4 +497,66 @@ button.calendarDay.open {
   box-shadow:
     0 0 0 2px var(--surface),
     0 0 0 4px var(--accent);
+}
+
+/* ---------- settings: what a restore changes ---------- */
+.restoreDiff {
+  display: grid;
+  gap: var(--space-4);
+  font-size: calc(var(--type-block-size) * var(--text));
+}
+.restoreDiffItems {
+  display: grid;
+  gap: var(--space-4);
+  max-height: 50vh;
+  overflow: auto;
+}
+.restoreDiff h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: inherit;
+  font-weight: 600;
+}
+.restoreDiff ul {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.restoreDiff li {
+  position: relative;
+  padding-left: var(--space-5);
+}
+.restoreDiff li::before {
+  content: attr(data-sign);
+  position: absolute;
+  left: 0;
+  color: var(--accent);
+  font-weight: 600;
+}
+.restoreDiff .returned li::before {
+  color: var(--ok);
+}
+.restoreDiff .removed li::before {
+  color: var(--danger);
+}
+.restoreDiff b {
+  font-weight: 600;
+}
+.restoreDiff small {
+  margin-left: var(--space-3);
+  color: var(--muted);
+}
+.restoreDiff del {
+  color: var(--muted);
+}
+.restoreDiff ins {
+  text-decoration: none;
+}
+.restoreDiff p {
+  margin: 0;
+}
+.restoreDiff .danger {
+  color: var(--danger);
 }

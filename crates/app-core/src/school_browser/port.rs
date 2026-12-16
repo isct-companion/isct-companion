@@ -71,8 +71,7 @@ pub struct PageLoaded {
 }
 
 /// Whether a view's or popup's own history can step back or forward from
-/// the page it shows. A host that never reports it leaves both unknown, and
-/// Core treats unknown as possible.
+/// the page it shows. Neither until the host reports otherwise.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct History {
     pub back: bool,
@@ -211,15 +210,6 @@ pub enum NewWindowDecision {
     Deny(DenyReason),
 }
 
-/// What a host can report, so Core can stand in for what it cannot.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HostCapabilities {
-    /// Popups appear inside the web pane over their opener, so the app's
-    /// toolbar acts on the frontmost popup. Without it they are separate
-    /// windows with their own controls.
-    pub inline_popups: bool,
-}
-
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub enum BrowserError {
     #[error("{0}")]
@@ -235,8 +225,9 @@ pub type BrowserFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, BrowserErr
 /// Native views dispatch commands on their required UI thread. Successful
 /// return means accepted for dispatch; completion arrives through the listener.
 pub trait SchoolBrowser: Send + Sync {
-    fn capabilities(&self) -> HostCapabilities;
     fn attach(&self, listener: Weak<dyn SchoolBrowserListener>) -> Result<(), BrowserError>;
+    /// Enqueue a presentation on the UI transport, without calling back into Core.
+    fn present(&self, front: Option<super::SchoolWebSurface>) -> Result<(), BrowserError>;
     fn ensure(&self, browser: BrowserId, initial: Url) -> Result<(), BrowserError>;
     fn dispatch(&self, command: BrowserCommand) -> Result<(), BrowserError>;
     fn dispose(&self, browser: BrowserId) -> Result<(), BrowserError>;
@@ -244,10 +235,19 @@ pub trait SchoolBrowser: Send + Sync {
     /// input layer while Core signs it in (`covered`), or gives it back.
     /// The surface shows Core's sign-in panel in its place.
     fn cover(&self, browser: BrowserId, covered: bool) -> Result<(), BrowserError>;
+    /// The scripts every view and popup runs at the start of each document,
+    /// in the main frame, before the page's own scripts and its first paint
+    /// (the sites' looks). They replace the ones sent before, in the views
+    /// and popups open now and in those created later; an empty list runs
+    /// nothing. A page already open keeps what it ran: Core reloads the ones
+    /// a change reaches.
+    fn set_look(&self, scripts: Vec<String>) -> Result<(), BrowserError>;
     fn shutdown(&self) -> BrowserFuture<'_, ()>;
 }
 
 pub trait SchoolBrowserListener: Send + Sync {
+    /// May this live view or popup ask the person for input right now?
+    fn can_present_ui(&self, browser: BrowserId) -> bool;
     fn page_loaded(&self, event: PageLoaded);
     /// Recheck at native execution time, after any queued visibility or
     /// navigation changes. A result is reported even when evaluation fails.

@@ -5,6 +5,8 @@ import {
   ChevronRight,
   ChevronUp,
   CircleHelp,
+  Eye,
+  EyeOff,
   Search,
   X,
 } from "lucide-react";
@@ -263,6 +265,75 @@ export const TextInput = forwardRef<HTMLInputElement, InputProps & FieldProps>(
     );
   },
 );
+export function RevealButton({
+  shown,
+  label,
+  disabled,
+  onToggle,
+}: {
+  shown: boolean;
+  label: string;
+  disabled?: boolean;
+  onToggle: () => void;
+}) {
+  const Glyph = shown ? EyeOff : Eye;
+  return (
+    <Tooltip label={label}>
+      <Button
+        variant="subtle"
+        color="gray"
+        className="uiInputAction"
+        aria-label={label}
+        aria-pressed={shown}
+        disabled={disabled}
+        onClick={onToggle}
+      >
+        <Glyph size={16} strokeWidth={1.75} aria-hidden />
+      </Button>
+    </Tooltip>
+  );
+}
+/** The one password field: an eye shows or hides what it holds. The field
+ * keeps that state itself unless `shown` and `onShownChange` are given, as
+ * for a saved password, which the system must let out first. `trailing`
+ * goes after the eye. */
+export const PasswordInput = forwardRef<
+  HTMLInputElement,
+  Omit<React.ComponentProps<typeof TextInput>, "type" | "rightSection"> & {
+    shown?: boolean;
+    onShownChange?: (shown: boolean) => void;
+    revealing?: boolean;
+    trailing?: ReactNode;
+  }
+>(function PasswordInput(
+  { shown: controlled, onShownChange, revealing, trailing, ...props },
+  ref,
+) {
+  const [own, setOwn] = useState(false);
+  const shown = controlled ?? own;
+  // Without a label it is the bare control, as rows lay it out.
+  const Control = props.label ? TextInput : Input;
+  return (
+    <Control
+      {...props}
+      ref={ref}
+      type={shown ? "text" : "password"}
+      spellCheck={false}
+      data-trace-sensitive
+      rightSection={
+        <>
+          <RevealButton
+            shown={shown}
+            label={t(shown ? "common.hidePassword" : "common.showPassword")}
+            disabled={props.disabled || revealing}
+            onToggle={() => (onShownChange ?? setOwn)(!shown)}
+          />
+          {trailing}
+        </>
+      }
+    />
+  );
+});
 /** The one search field: a magnifier while empty, a clear button once typed
  * in, and Escape clears it too. */
 export const SearchInput = forwardRef<
@@ -563,6 +634,7 @@ export function SegmentedControl({
   disabled,
   size,
   className,
+  "aria-label": label,
 }: {
   data: (string | Option)[];
   value: string;
@@ -570,10 +642,12 @@ export function SegmentedControl({
   disabled?: boolean;
   size?: ControlSize;
   className?: string;
+  "aria-label"?: string;
 }) {
   return (
     <ToggleGroup.Root
       type="single"
+      aria-label={label}
       value={value}
       onValueChange={(next) => next && onChange(next)}
       disabled={disabled}

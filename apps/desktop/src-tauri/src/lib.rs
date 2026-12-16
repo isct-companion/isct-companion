@@ -1,7 +1,12 @@
 #![recursion_limit = "256"]
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-compile_error!("The IsctCompanion desktop app is built for macOS and Windows only (AGENTS.md).");
+#[cfg(not(any(
+    target_os = "macos",
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+compile_error!(
+    "The IsctCompanion desktop app is built for macOS and 64-bit x64 Windows 10 or later only (AGENTS.md)."
+);
 // The demo scene runs only as the demo app: `build.rs` ties this crate's
 // `demo` feature to the demo identifier, and this ties Core's to this one.
 const _: () = assert!(
@@ -50,6 +55,11 @@ mod plugins;
 use app_ocr as matrix_ocr;
 mod core_ports;
 pub(crate) use app_core::school_auth;
+mod owner_check;
+#[cfg(target_os = "macos")]
+mod owner_check_macos;
+#[cfg(target_os = "windows")]
+mod owner_check_windows;
 mod school_browser_native;
 mod school_cookies;
 mod school_downloads;
@@ -57,7 +67,12 @@ mod school_web;
 #[cfg(target_os = "macos")]
 mod school_webkit;
 #[cfg(windows)]
-mod school_windows;
+mod school_webview2;
+mod secret_clipboard;
+#[cfg(target_os = "macos")]
+mod secret_clipboard_macos;
+#[cfg(target_os = "windows")]
+mod secret_clipboard_windows;
 mod secrets;
 mod system_events;
 #[cfg(target_os = "macos")]
@@ -322,6 +337,12 @@ pub fn run() {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             window_close::close_requested(window, api);
         }
+        if matches!(event, tauri::WindowEvent::Resized(_))
+            && window.label() == "main"
+            && window.is_minimized().unwrap_or(false)
+        {
+            commands::saved_secrets::hide(window.app_handle());
+        }
         // AppKit lays the title bar out again on these.
         #[cfg(target_os = "macos")]
         if matches!(
@@ -380,9 +401,11 @@ pub fn run() {
             commands::school::configure_school_web_policy,
             commands::school::open_school_site,
             commands::school::school_web_page,
+            commands::school::set_school_page_styles,
             commands::school::school_otp_intent,
             commands::school::set_school_web_bounds,
             commands::school::hide_school_web,
+            commands::school::leave_school_web,
             commands::school::reload_school_web,
             commands::school::cancel_school_web_sign_in,
             commands::school::navigate_school_web,
@@ -398,11 +421,11 @@ pub fn run() {
             commands::school_auth::connect_school,
             commands::school_auth::retry_school,
             commands::school_auth::delete_school_credentials,
-            commands::school_auth::copy_school_matrix,
-            commands::school_auth::copy_school_otp,
-            commands::school_auth::school_otp_qr,
             commands::school_auth::school_otp_code,
-            commands::school_auth::copy_school_otp_code,
+            commands::saved_secrets::read_saved_secret,
+            commands::saved_secrets::copy_saved_secret,
+            commands::saved_secrets::copy_shown_secret,
+            commands::saved_secrets::copy_otp_draft,
             commands::school_auth::import_school_otp,
             commands::school_auth::parse_school_matrix,
             commands::school_auth::school_session_snapshot,
@@ -421,11 +444,13 @@ pub fn run() {
             commands::cloud::set_cloud_sync_provider,
             commands::cloud::sync_cloud_now,
             commands::cloud::set_cloud_sync_automatic,
+            commands::cloud::preview_cloud_restore,
             commands::cloud::restore_cloud_version,
-            commands::cloud::cloud_credential_sync_status,
-            commands::cloud::cloud_credential_backup_status,
+            commands::cloud::cloud_credential_sync_state,
             commands::cloud::enable_cloud_credential_sync,
+            commands::cloud::change_cloud_credential_sync_password,
             commands::cloud::clear_cloud_credential_sync_password,
+            commands::cloud::delete_cloud_credential_sync,
             commands::read_models::schedule_query,
             commands::read_models::finder_query,
             commands::read_models::prepare_finder,
@@ -474,13 +499,21 @@ pub fn run() {
                     .clone(),
                 std::sync::Arc::new(core_ports::DesktopEvents(app.handle().clone())),
             )));
+            core_ports::core(app.handle()).attach_owner_check(std::sync::Arc::new(
+                owner_check::DeviceOwner(app.handle().clone()),
+            ));
             #[cfg(not(feature = "demo"))]
             exam_share::open(app.handle(), vault);
-            core_ports::core(app.handle()).attach_web_cookies(std::sync::Arc::new(
-                school_cookies::DesktopWebCookies::new(app.handle().clone()),
-            ));
             let school_controller = tauri::async_runtime::block_on(async {
                 let native = school_browser_native::NativeBrowser::new(app.handle().clone())?;
+                // Windows reaches the cookie store through the school views.
+                core_ports::core(app.handle()).attach_web_cookies(std::sync::Arc::new(
+                    school_cookies::DesktopWebCookies::new(
+                        app.handle().clone(),
+                        #[cfg(windows)]
+                        native.clone(),
+                    ),
+                ));
                 let engine =
                     core_ports::core(app.handle()).attach_school_browser(native.clone())?;
                 Ok::<_, app_core::school_browser::SchoolBrowserError>(SchoolWebController::new(

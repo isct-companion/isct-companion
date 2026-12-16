@@ -16,8 +16,12 @@ use tokio::{
 
 /// No bytes (headers or body) for this long fails the request as stalled.
 const STALL: Duration = Duration::from_secs(20);
+/// The time to reach a host: DNS, TCP and the TLS handshake together. hyper
+/// gives each resolved address an equal share of it for its TCP connect, and
+/// the LMS has two. At 5 s a phone waking its radio or losing one SYN ran out
+/// of it on about one LMS read in twenty.
 #[cfg(any(test, not(feature = "demo")))]
-const CONNECT: Duration = Duration::from_secs(5);
+const CONNECT: Duration = Duration::from_secs(15);
 
 struct Lane {
     client: reqwest::Client,
@@ -275,7 +279,9 @@ async fn exchange(client: &reqwest::Client, request: NetRequest) -> Result<Respo
 /// A typed error without the request URL (it may carry a sesskey or token).
 pub(crate) fn classify(error: reqwest::Error) -> NetError {
     let error = error.without_url();
-    if error.is_timeout() {
+    // A connection that never came up within `CONNECT` is a host out of
+    // reach (`Connect` below), not a response that stopped coming.
+    if error.is_timeout() && !error.is_connect() {
         return NetError::Stalled;
     }
     if error.is_dns() {

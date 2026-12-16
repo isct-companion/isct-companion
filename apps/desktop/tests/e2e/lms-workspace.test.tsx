@@ -459,13 +459,14 @@ describe("the LMS view in the reader", () => {
       revision: 3,
       url: forum,
       popups: 0,
-      back: "no",
-      forward: "unknown",
+      back: false,
+      forward: false,
       notice: null,
       access: null,
       signIn: false,
-      outside: false,
+      account: null,
       otp: null,
+      styles: null,
     };
     let snapshot: Record<string, unknown> = page;
     const core = await installComponentHost({
@@ -480,7 +481,7 @@ describe("the LMS view in the reader", () => {
               url: (args.entry as { url?: string }).url ?? forum,
               phase: "pageLoaded",
             };
-          case "hide_school_web":
+          case "leave_school_web":
           case "set_school_web_bounds":
           case "school_web_back":
           case "close_school_web_popup":
@@ -510,7 +511,7 @@ describe("the LMS view in the reader", () => {
       expect(core.listenerCount("school-web-page")).toBeGreaterThan(0),
     );
     await act(async () => {
-      core.emit("school-web-page", { ...page, revision: 5, back: "yes" });
+      core.emit("school-web-page", { ...page, revision: 5, back: true });
       core.emit("school-web-page", { ...page, revision: 4 });
     });
     await click(first.host.querySelector('button[aria-label="Previous page"]'));
@@ -537,7 +538,7 @@ describe("the LMS view in the reader", () => {
       ...page,
       revision: 9,
       popups: 1,
-      back: "yes",
+      back: true,
       notice: { url: forum, reason: "unreachable" },
     };
     const later = await view(reader(true));
@@ -789,12 +790,48 @@ describe("course links", () => {
     const opened: string[] = [];
     const { host } = await view(
       <RichContent
-        html={'<a href="data:text/plain,x">plain</a><a href="https://example.org/">web</a>'}
-        files={{ courseId: COURSE_ID }}
+        html={
+          '<a href="data:text/plain,x">plain</a><a href="https://example.org/">web</a>'
+        }
         openLink={(url) => opened.push(url)}
       />,
     );
     for (const link of host.querySelectorAll("a")) await click(link);
     expect(opened).toEqual(["https://example.org/"]);
+  });
+
+  // The links are as Core writes them: `lmsFile` marks a file LMS serves
+  // (`lms_html`, checked there).
+  it("keeps every word beside a file, and leaves an outside ZIP a link", async () => {
+    await installComponentHost({ workspace: workspaceFixture() });
+    const { RichContent } = await import("@app/features/lms/RichContent");
+    const lms = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1";
+    const opened: string[] = [];
+    const asked: [string, boolean][] = [];
+    const { host } = await view(
+      <RichContent
+        html={
+          `<ul><li><a href="${lms}/week.zip" class="lmsFile">Week 1</a> Submit by Friday</li>` +
+          `<li><a href="${lms}/notes.pdf" class="lmsFile">Notes</a> <strong>Read first</strong></li></ul>` +
+          '<a href="https://example.org/week.zip">Outside</a>'
+        }
+        openLink={(url) => opened.push(url)}
+        folders={{
+          of: (url, lmsFile) => {
+            asked.push([url, lmsFile]);
+            return lmsFile && url.endsWith(".zip") ? url : undefined;
+          },
+          render: (_url, title) => <b>{title}</b>,
+        }}
+      />,
+    );
+    for (const words of ["Week 1", "Submit by Friday", "Notes", "Read first"])
+      expect(host.textContent).toContain(words);
+    expect(asked).toContainEqual(["https://example.org/week.zip", false]);
+    for (const link of host.querySelectorAll("a")) await click(link);
+    expect(opened).toEqual([
+      `${lms}/notes.pdf`,
+      "https://example.org/week.zip",
+    ]);
   });
 });

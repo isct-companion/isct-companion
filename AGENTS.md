@@ -66,10 +66,13 @@ The same holds for anything else a platform fixes in advance:
   service reports about itself, software the person installed). When the
   answer is missing, fail with a clear error instead of guessing.
 
-The product targets are macOS (Apple silicon and Intel), Windows, iOS/iPadOS
-and Android arm64-v8a only. Linux, HarmonyOS, 32-bit Android (armeabi-v7a) and
-Android x86/x86_64 are not supported: do not add branches, dependencies,
-fallbacks or checks for them. Linux stays only as a build host (CI runners, NDK
+The product targets are macOS (Apple silicon and Intel), Windows 10 and later
+on x64 (`x86_64-pc-windows-msvc`), iOS/iPadOS and Android arm64-v8a only.
+Linux, HarmonyOS, 32-bit Windows, Windows on Arm, Windows before 10, 32-bit
+Android (armeabi-v7a) and Android x86/x86_64 are not supported: do not add
+branches, dependencies, fallbacks or checks for them. A runtime check between
+supported Windows versions is fine only for what really differs among them
+(Windows 11's Mica). Linux stays only as a build host (CI runners, NDK
 host tools, model training), and `--with-emulator` and the x86_64 SDK smoke stay
 as CI infrastructure on x86_64 runners, not a product target. The desktop crate
 refuses to compile for any other system.

@@ -78,7 +78,6 @@ contract!(Meeting {
     pub days: Vec<u8>, pub periods: Vec<u8>, pub start_time: String, pub end_time: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
     pub room: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub room_names: Option<Localized>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub valid_from: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub valid_to: Option<String>,
 });
@@ -475,19 +474,32 @@ contract!(CloudSettings {
     #[cfg_attr(feature = "ts", ts(type = "\"none\" | \"google-drive\" | \"icloud\""))] pub provider: String,
     pub client_id: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub redirect_uri: Option<String>,
-    #[cfg_attr(feature = "ts", ts(type = "\"keep-current\" | \"use-latest\" | \"resolve-manually\""))] pub conflict: String,
 });
 contract!(SubscriptionRefreshSettings {
     #[cfg_attr(feature = "ts", ts(type = "\"daily\""))] pub frequency: String,
     pub(crate) allow_cellular: bool,
 });
-contract!(SiteCustomization { pub css: String, pub js: String, pub enabled: bool, });
-contract!(SiteCustomizations { pub portal: SiteCustomization, pub lms: SiteCustomization, pub syllabus: SiteCustomization, });
+contract!(SiteText {
+    /// What the person saved in the place of the app's look for the site
+    /// (`school_browser::presets`); empty keeps the app's.
+    pub text: String,
+    /// The app's own it was written from, which tells the person's changes
+    /// from a later version of it.
+    pub base: String,
+});
+contract!(SiteCustomization { pub css: SiteText, pub js: SiteText, });
+contract!(SiteCustomizations {
+    pub lms: SiteCustomization, pub kyomu: SiteCustomization, pub science_portal: SiteCustomization,
+    pub tokyo_portal: SiteCustomization, pub tsubame: SiteCustomization, pub syllabus: SiteCustomization,
+});
 contract!(CustomizationHook { pub id: String, pub name: String, pub action: String, pub schedule: String, pub script: String, pub enabled: bool, });
 contract!(Customization {
     pub background: String, pub sites: SiteCustomizations, pub hooks: Vec<CustomizationHook>,
 });
-contract!(SiteConsents { pub portal: bool, pub lms: bool, pub syllabus: bool, });
+contract!(SiteConsents {
+    pub lms: bool, pub kyomu: bool, pub science_portal: bool,
+    pub tokyo_portal: bool, pub tsubame: bool, pub syllabus: bool,
+});
 contract!(Settings {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub department_id: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lms_bilingual_filter: Option<bool>,
@@ -673,6 +685,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Notifications::decl(cfg),
         CloudSettings::decl(cfg),
         SubscriptionRefreshSettings::decl(cfg),
+        SiteText::decl(cfg),
         SiteCustomization::decl(cfg),
         SiteCustomizations::decl(cfg),
         CustomizationHook::decl(cfg),

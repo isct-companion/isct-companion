@@ -16,7 +16,7 @@ use super::lesson_plan::{
     ClassDayDraft, ClassDayEdit, ClassLesson, LessonAnchor, LessonSource, RailLesson,
 };
 use super::lms_html::{
-    image_only, lesson_summary, mark_schedule, preferred_language, project_html, schedule_dates,
+    lesson_summary, mark_schedule, preferred_language, project_html, schedule_dates,
     LmsTextVariants,
 };
 use super::{array, text};
@@ -124,9 +124,6 @@ pub struct LessonItem {
     pub posts: Vec<CoursePost>,
     /// The LMS page or file Core resolves and downloads.
     pub source: Option<String>,
-    /// A label of LMS pictures only, which shells lay side by side with the
-    /// labels like it next to it rather than one block each.
-    pub image_only: bool,
 }
 
 /// A discussion in a course outline. Only its teacher-written body is HTML.
@@ -446,7 +443,6 @@ pub(super) fn course_layout<'a>(
             body_html,
             original_body_html,
             source: item_source(row).map(str::to_owned),
-            image_only: kind == LessonItemKind::Label && body.is_some_and(image_only),
         });
     }
     // Each assignment sits where its LMS activity does.

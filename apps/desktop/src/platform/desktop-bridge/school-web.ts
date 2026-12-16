@@ -1,4 +1,7 @@
-import type { SchoolSite } from "../../generated/persistence";
+import type {
+  SchoolAuthProfile,
+  SchoolSite,
+} from "../../generated/persistence";
 import {
   quietly,
   subscribe,
@@ -53,11 +56,18 @@ export type SchoolWebProblem =
 /** Core is signing the view in (the view is covered; the person may cancel),
  * or what its last sign-in left to say, until the view shows another page. */
 type SchoolWebAccess =
-  { kind: "signing-in" } | { kind: "problem"; problem: SchoolWebProblem };
-
-/** Whether the app's Back or Forward does something for the page in front;
- * "unknown" when the host does not report history. */
-type SchoolWebStep = "yes" | "no" | "unknown";
+  | { kind: "signing-in" }
+  | {
+      kind: "problem";
+      /** What the panel's colour and icon stand for. */
+      problem: SchoolWebProblem;
+      /** The locale key of the panel's title. */
+      title: string;
+      /** RFC 3339: nobody signs the account in before then. */
+      time: string | null;
+      /** The button beside "Sign in manually". */
+      action: "retry" | "update-password" | null;
+    };
 
 /** A load of the page in front that failed; Core clears it. */
 type SchoolWebFailure = {
@@ -73,17 +83,22 @@ export type SchoolWebPage = {
   url: string | null;
   /** Popups open over the view. */
   popups: number;
-  back: SchoolWebStep;
-  forward: SchoolWebStep;
+  /** Whether the app's Back or Forward does something for the page in front. */
+  back: boolean;
+  forward: boolean;
   notice: SchoolWebFailure | null;
   access: SchoolWebAccess | null;
   /** The page in front is a sign-in page Core is not signing in now, and the
-   * saved account could: the manual way out, through Reload. */
+   * saved account could: the account card's one-tap sign-in, through
+   * Reload. */
   signIn: boolean;
-  /** The page in front is outside the school sites: the view has none of
-   * the person's other accounts, so Open in browser is offered plainly. */
-  outside: boolean;
+  /** The school account the site signs in with; null for a public site. */
+  account: SchoolAuthProfile | null;
   otp: SchoolOtpEnrollment | null;
+  /** The site's styles, the app's look and the person's own:
+   * whether this device applies them, or null when there are none, so the
+   * switch shows only where it does something. */
+  styles: boolean | null;
 };
 
 export type SchoolOtpEnrollment = {
@@ -119,7 +134,6 @@ export type SchoolWebBounds = {
   width: number;
   height: number;
 };
-const schoolWebSteps: readonly unknown[] = ["yes", "no", "unknown"];
 const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
   if (!value || typeof value !== "object") return false;
   const page = value as Record<string, unknown>;
@@ -131,10 +145,10 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     Number.isSafeInteger(page.revision) &&
     (page.url === null || typeof page.url === "string") &&
     Number.isSafeInteger(page.popups) &&
-    schoolWebSteps.includes(page.back) &&
-    schoolWebSteps.includes(page.forward) &&
+    typeof page.back === "boolean" &&
+    typeof page.forward === "boolean" &&
     typeof page.signIn === "boolean" &&
-    typeof page.outside === "boolean" &&
+    (page.styles === null || typeof page.styles === "boolean") &&
     (otp === null ||
       (typeof otp === "object" &&
         Number.isSafeInteger(otp.id) &&
@@ -157,7 +171,11 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     (access === null ||
       (typeof access === "object" &&
         (access.kind === "signing-in" ||
-          (access.kind === "problem" && typeof access.problem === "string"))))
+          (access.kind === "problem" &&
+            typeof access.problem === "string" &&
+            typeof access.title === "string" &&
+            (access.time === null || typeof access.time === "string") &&
+            (access.action === null || typeof access.action === "string")))))
   );
 };
 
@@ -184,7 +202,9 @@ export interface SchoolWebBridge {
   }): Promise<boolean>;
   /** Position the embedded school webview over a region of the main window (logical px). */
   setSchoolWebBounds?(bounds: SchoolWebBounds): Promise<boolean>;
-  /** Hide every embedded school webview (when leaving the Web page). */
+  /** Release this surface if it still presents the site. */
+  leaveSchoolWeb?(surface: string): Promise<boolean>;
+  /** Hide every embedded school webview when a native route takes the window. */
   hideSchoolWeb?(): Promise<boolean>;
   reloadSchoolWeb?(site: SchoolSite): Promise<boolean>;
   schoolOtpIntent?(id: number, intent: SchoolOtpIntent): Promise<boolean>;
@@ -200,6 +220,9 @@ export interface SchoolWebBridge {
   setSchoolWebZoom?(site: SchoolSite, scale: number): Promise<boolean>;
   /** The page the person sees of `site` now. */
   schoolWebPage?(site: SchoolSite): Promise<SchoolWebPage>;
+  /** The page's styles switch: Core turns this device's styles for the
+   * page's site on or off and reloads that site's open pages. */
+  setSchoolPageStyles?(site: SchoolSite, on: boolean): Promise<unknown>;
   /** Every change of the page on screen. Resolves once the listener is
    * registered, so a snapshot read afterwards misses nothing. */
   onSchoolWebPage?(
@@ -235,6 +258,8 @@ export function schoolWebCommands(
         throw new Error("school_web_page returned an invalid result.");
       return page;
     },
+    setSchoolPageStyles: (site, on) =>
+      result("set_school_page_styles", { site, on }),
     onSchoolWebPage: async (callback) => {
       let disposed = false;
       const unlisten = await listen<unknown>("school-web-page", (payload) => {
@@ -247,6 +272,8 @@ export function schoolWebCommands(
     },
     setSchoolWebBounds: (bounds) =>
       booleanCommand("set_school_web_bounds", { bounds }),
+    leaveSchoolWeb: (surface) =>
+      booleanCommand("leave_school_web", { surface }),
     hideSchoolWeb: () => booleanCommand("hide_school_web"),
     schoolOtpIntent: (id, intent) =>
       booleanCommand("school_otp_intent", { id, intent }),

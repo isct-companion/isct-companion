@@ -7,7 +7,9 @@ use super::{
     total_credits, Condition, Factor, FinderContext, FinderRowView, Suggestion,
 };
 use crate::{
-    locale::{pick, ContentLanguage},
+    data::course_rooms::{printed_room, slots},
+    locale::pick,
+    rooms::Rooms,
     schedule::{array, text_or_empty as text},
 };
 use serde_json::{json, Value};
@@ -20,25 +22,23 @@ pub(crate) struct IndexedCourse {
     pub course: Arc<Value>,
     haystack: String,
     teachers: Vec<String>,
+    /// Every way to write its rooms (`Rooms::spellings`).
     rooms: Vec<String>,
 }
 impl IndexedCourse {
-    pub(crate) fn new(mut course: Value, language: ContentLanguage) -> Self {
+    pub(crate) fn new(mut course: Value, rooms: &Rooms) -> Self {
+        let language = rooms.language();
         let haystack = searchable(&course);
-        let both = |names: &[&Value]| {
-            names
-                .iter()
-                .flat_map(|name| ["ja", "en"].map(|lang| lower(text(name, lang))))
-                .filter(|name| !name.is_empty())
-                .collect::<Vec<String>>()
-        };
-        let teachers = both(&array(&course, "instructors").iter().collect::<Vec<_>>());
-        let rooms = both(
-            &array(&course, "schedule")
-                .iter()
-                .filter_map(|slot| slot.get("room"))
-                .collect::<Vec<_>>(),
-        );
+        let teachers = array(&course, "instructors")
+            .iter()
+            .flat_map(|name| ["ja", "en"].map(|lang| lower(text(name, lang))))
+            .filter(|name| !name.is_empty())
+            .collect();
+        let spellings = array(&course, "schedule")
+            .iter()
+            .filter_map(printed_room)
+            .flat_map(|room| rooms.spellings(room))
+            .collect();
         let title = pick(course.get("title"), language)
             .unwrap_or_default()
             .to_owned();
@@ -49,20 +49,24 @@ impl IndexedCourse {
             .map(Value::from)
             .collect();
         course["instructors"] = instructors.into();
-        for slot in course["schedule"].as_array_mut().into_iter().flatten() {
-            let room = pick(slot.get("room"), language).map(str::to_owned);
-            if let Some(slot) = slot.as_object_mut() {
-                match room {
-                    Some(room) => slot.insert("room".into(), room.into()),
-                    None => slot.remove("room"),
-                };
-            }
-        }
+        course["schedule"] = Value::Array(
+            slots(&course)
+                .map(|(slot, raw)| {
+                    let mut slot = slot.clone();
+                    if !raw.is_empty() {
+                        slot["room"] = rooms.label(&raw).into();
+                    } else if let Some(row) = slot.as_object_mut() {
+                        row.remove("room");
+                    }
+                    slot
+                })
+                .collect(),
+        );
         Self {
             course: Arc::new(course),
             haystack,
             teachers,
-            rooms,
+            rooms: spellings,
         }
     }
 }
@@ -107,7 +111,8 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .is_some_and(|needle| indexed.teachers.iter().any(|name| name.contains(needle))),
         "room" => v
             .as_str()
-            .is_some_and(|needle| indexed.rooms.iter().any(|room| room.contains(needle))),
+            .map(crate::rooms::key)
+            .is_some_and(|needle| indexed.rooms.iter().any(|room| room.contains(&needle))),
         "quarter" => array(course, "quarters").contains(&json!(format!("{}Q", v))),
         "time" => offering_slots(course).iter().any(|slot| {
             v.get("day").is_none_or(|day| *day == slot.day)

@@ -53,7 +53,7 @@ under any id not ending in `.demo`, and the other way round. Commands are in
 | `IsctCompanion/Core/AppModel.swift` | Owns the `Session`: subscription, read models (`today`, `assignmentBoard`, `timetableWeeks`, `courseDetail`), intents and lifecycle facts |
 | `IsctCompanion/Core/AppModel*.swift` | Campus map, hand-in, cloud backup and school account adapters for the same session |
 | `IsctCompanion/Core/SchoolBrowserHost.swift` | `NativeBrowser`: one resident WKWebView per school site, driven by Core |
-| `IsctCompanion/Core/WebRouter.swift` | Which school page is on screen; `openSchool` and the visibility fact |
+| `IsctCompanion/Core/WebRouter.swift` | The web tab and pushed school pages, each its own surface: `openSchool(site, surface, entry)` claims Core's foreground, `leaveSchool(surface)` releases it |
 | `IsctCompanion/Core/KeychainVault.swift` | `NativeVault`; item names come from Core's `vaultItem`, shared with the Mac app through iCloud Keychain |
 | `IsctCompanion/Core/NotificationScheduler.swift` | Reports system permission and pending requests, then applies Core's reminder plan through `UNUserNotificationCenter` |
 | `IsctCompanion/Features/*` | 今日 (class stack and outstanding assignments) · 時間割 · ウェブ · 設定, course detail |

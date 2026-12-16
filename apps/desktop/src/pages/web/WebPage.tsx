@@ -1,4 +1,7 @@
-import type { SchoolSite } from "../../generated/persistence";
+import {
+  SCHOOL_START_URLS,
+  type SchoolSite,
+} from "../../generated/persistence";
 import { openExternalUrl } from "../../platform/external-url";
 import {
   AppWindow,
@@ -10,6 +13,7 @@ import {
   Minus,
   Plus,
   RotateCw,
+  WandSparkles,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ErrorBanner, Tooltip, UiButton, UiInput } from "../../components/ui";
@@ -20,18 +24,16 @@ import { serviceTiers } from "./services";
 import {
   boundsOf,
   followBounds,
+  SchoolWebAccountCard,
   SchoolWebNavigation,
   SchoolWebNotices,
+  SchoolWebPanel,
   useSchoolWebPage,
 } from "../../features/school-web";
 import type { Workspace } from "../../lib/model";
 import { desktopBridge } from "../../platform/native";
-import { official } from "../../lib/school-sites";
-import {
-  claimSchoolView,
-  releaseSchoolView,
-  schoolWebExit,
-} from "../../platform/school-web-owner";
+import { siteName } from "../../lib/school-sites";
+import { schoolWebExit } from "../../platform/school-web-exit";
 import { type Platform } from "../../platform/capabilities";
 import { errorText } from "../../lib/error-text";
 import { withRecords } from "../../platform/records";
@@ -86,11 +88,11 @@ function WebBody({
   const [site, setSite] = useState<SchoolSite>(() => {
     if (requestedUrl) return "science-lms";
     const saved = localStorage.getItem(ACTIVE_SITE);
-    return saved && saved in official
+    return saved && saved in siteName
       ? (saved as SchoolSite)
       : "science-portal";
   });
-  const initialUrl = requestedUrl ?? official[site].url;
+  const initialUrl = requestedUrl ?? SCHOOL_START_URLS[site];
   /** Progress while the page opens; a failure shows above the page. */
   const [status, setStatus] = useState("");
   const [failure, setFailure] = useState<{ text: string; retry: boolean }>();
@@ -108,8 +110,6 @@ function WebBody({
   };
   const resolvedZoom = clamp(zoom, 0.5, 2);
   const host = useRef<HTMLDivElement>(null);
-  /** The site list folds away to give the page the window's width. */
-  const owner = useRef(Symbol("web-page"));
   const addressInput = useRef<HTMLInputElement>(null);
   const editingAddress = useRef(false);
   const openedRequest = useRef<string | undefined>(undefined);
@@ -119,10 +119,6 @@ function WebBody({
   const embedded =
     Boolean(desktopBridge?.setSchoolWebBounds) && schoolWebAvailable;
   const modalOpen = useAppModalOpen();
-  useEffect(() => {
-    if (modalOpen && embedded && active)
-      void releaseSchoolView(owner.current).catch(failed);
-  }, [modalOpen, embedded, active]);
   const page = useSchoolWebPage(embedded ? site : undefined);
   const shownUrl = page?.url;
   const failed = (error: unknown) =>
@@ -155,7 +151,7 @@ function WebBody({
     const requested = sessionStorage.getItem(
       "isct-companion-active-school-site",
     );
-    if (!target && requested && requested in official && requested !== site) {
+    if (!target && requested && requested in siteName && requested !== site) {
       setSite(requested as SchoolSite);
       return;
     }
@@ -171,7 +167,6 @@ function WebBody({
       .settled()
       .then(() => {
         if (cancelled) return undefined;
-        claimSchoolView(owner.current);
         return (
           target
             ? desktopBridge!.resolveSchoolUrl(target, site)
@@ -217,19 +212,36 @@ function WebBody({
     return () => {
       cancelled = true;
       stop();
+      void desktopBridge?.leaveSchoolWeb?.(surface).catch(failed);
     };
     // Site changes intentionally reuse the resident view and its shared session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [site, embedded, active, requestKey, modalOpen, attempt]);
 
+  /** Re-selecting the site's tab opens its start page, as on the phones: a
+   * sign-out leaves the LMS view on the portal, which Reload would reopen.
+   * Core closes the popups over the view first. */
+  const goHome = () => {
+    if (!desktopBridge || schoolWebExit.pending) return;
+    const start = SCHOOL_START_URLS[site];
+    setAddress(start);
+    setFailure(undefined);
+    void desktopBridge
+      .openSchoolSite(site, boundsOf(host.current), surface, {
+        kind: "go",
+        url: start,
+      })
+      .catch(failed);
+  };
+
   const choose = (next: SchoolSite) => {
     if (schoolWebExit.pending) return;
     if (next === site && embedded) {
-      void desktopBridge?.reloadSchoolWeb?.(site).catch(failed);
+      goHome();
       return;
     }
     localStorage.setItem(ACTIVE_SITE, next);
-    const nextUrl = official[next].url;
+    const nextUrl = SCHOOL_START_URLS[next];
     setCurrentUrl(nextUrl);
     setAddress(nextUrl);
     setSite(next);
@@ -287,7 +299,21 @@ function WebBody({
         .catch(() => setStatus(t("web.zoomCouldNotBeChanged")));
   };
 
-  const targetUrl = shownUrl || currentUrl || official[site].url;
+  // The site's styles, the app's look and the person's own:
+  // Core sends a switch only when there are some, and reloads the page when
+  // it turns.
+  const styles = embedded ? (page?.styles ?? null) : null;
+  const stylesLabel = t(
+    styles ? "web.turnOffSiteStyles" : "web.turnOnSiteStyles",
+  );
+  const toggleStyles = () => {
+    if (styles === null) return;
+    void desktopBridge
+      ?.setSchoolPageStyles?.(site, !styles)
+      .catch(() => setStatus(t("web.siteStylesCouldNotBeChanged")));
+  };
+
+  const targetUrl = shownUrl || currentUrl || SCHOOL_START_URLS[site];
   // Without the embedded view a school page opens in a school window of the
   // app; otherwise "outside" is the system browser. The label says which.
   const opensSchoolWindow = Boolean(
@@ -314,7 +340,7 @@ function WebBody({
   const frameable = site !== "science-lms";
   return (
     <div className="page web servicesPage">
-      <section className="webWorkspace" aria-label={t(official[site].name)}>
+      <section className="webWorkspace" aria-label={t(siteName[site])}>
         {/* The school sites are tabs in the window's top row, as a browser's
             are; the page below takes the whole width. */}
         <TitleRow nav className="webTitleRow">
@@ -328,12 +354,12 @@ function WebBody({
                     className={site === key ? "webTab active" : "webTab"}
                     aria-current={site === key ? "page" : undefined}
                     data-frequency={tier.frequency}
-                    title={t(official[key].name)}
+                    title={t(siteName[key])}
                     onClick={() => choose(key)}
                     key={key}
                   >
                     <i aria-hidden="true" />
-                    <span>{t(official[key].name)}</span>
+                    <span>{t(siteName[key])}</span>
                   </UiButton>
                 ))}
               </div>
@@ -431,6 +457,20 @@ function WebBody({
               </UiButton>
             </Tooltip>
           </div>
+          {styles !== null && (
+            <Tooltip label={stylesLabel}>
+              <UiButton
+                type="button"
+                className="iconButton webPill webStyles"
+                aria-label={stylesLabel}
+                aria-pressed={styles}
+                data-state={styles ? "on" : "off"}
+                onClick={toggleStyles}
+              >
+                <WandSparkles />
+              </UiButton>
+            </Tooltip>
+          )}
           <Tooltip label={outsideLabel}>
             <UiButton
               type="button"
@@ -441,6 +481,9 @@ function WebBody({
               {opensSchoolWindow ? <AppWindow /> : <ExternalLink />}
             </UiButton>
           </Tooltip>
+          {embedded && (
+            <SchoolWebAccountCard site={site} page={page} onError={failed} />
+          )}
         </form>
         {failure && (
           <ErrorBanner
@@ -461,10 +504,17 @@ function WebBody({
           />
         )}
         <div className="webHost" ref={host}>
-          {embedded ? null : platform === "browser-preview" && frameable ? (
+          {embedded ? (
+            <SchoolWebPanel
+              site={site}
+              page={page}
+              onError={failed}
+              openAccounts={openAccounts}
+            />
+          ) : platform === "browser-preview" && frameable ? (
             <iframe
               key={`${site}:${targetUrl}`}
-              title={t(official[site].name)}
+              title={t(siteName[site])}
               src={targetUrl}
               referrerPolicy="no-referrer"
               style={{
@@ -475,7 +525,7 @@ function WebBody({
             />
           ) : (
             <div className="webFallback">
-              <b>{t(official[site].name)}</b>
+              <b>{t(siteName[site])}</b>
               <p>
                 {t(
                   platform === "browser-preview"
@@ -486,7 +536,7 @@ function WebBody({
                 )}
               </p>
               <UiButton className="button primary" onClick={openOutside}>
-                {t("web.openSite", { site: t(official[site].name) })}
+                {t("web.openSite", { site: t(siteName[site]) })}
                 {!opensSchoolWindow && <ExternalCue />}
               </UiButton>
             </div>

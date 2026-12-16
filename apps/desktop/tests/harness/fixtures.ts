@@ -71,9 +71,10 @@ export function schoolProfiles(
       }[state],
       reasonKey: null,
       recovery: [],
+      time: null,
+      retryWaits: false,
     },
     problem: null,
-    retryAt: null,
     maintenance: null,
   });
   return { science: session(science), tokyoTech: session(tokyoTech) };
@@ -234,6 +235,7 @@ export function planningWeekFor(
         title: row.title,
         subtitle: row.code,
         room: meeting.room ?? "",
+        roomLabel: meeting.room ?? "",
         startTime: meeting.startTime ?? "15:25",
         endTime: meeting.endTime ?? "17:05",
         color: row.color,

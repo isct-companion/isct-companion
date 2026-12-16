@@ -14,7 +14,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasCampusVpn } from "./desktop-target.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)/i;
@@ -146,7 +145,7 @@ export function buildNotices({ moduleIds, native }) {
     ...npmComponents(moduleIds),
     ...(native ? crateComponents(native) : []),
     ...modelComponents(),
-    ...(hasCampusVpn(native) ? vpnComponents() : []),
+    ...(native ? vpnComponents() : []),
   ].sort(
     (a, b) =>
       a.group.localeCompare(b.group) ||

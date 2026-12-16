@@ -212,6 +212,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,
         )
         session.attachWidgets(WidgetStorage(context))
+        session.attachOwnerCheck(OwnerCheck(context))
         val model = java.lang.ref.WeakReference(this)
         session.attachReminderPort(NotificationScheduler(context) { needed ->
             model.get()?.notificationsBlocked = needed
@@ -248,6 +249,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             deadlineJob?.cancel()
             deadlineJob = null
             hint(Hint.Background)
+            browser.background()
             runCatching { session.suspend() }
             scope.launch { BackgroundWake.schedule(context, directive) }
         }
@@ -574,7 +576,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * would leave them, numbered, without writing (Core's `ClassDays`). With
      * `edit`, Core makes that change first and the view carries the next draft. */
     suspend fun classDays(courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = null): ClassDaysView? =
-        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(Instant.now()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
+        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(screenNow()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
 
     /** One assignment with its LMS text and files, for the in-app page. */
     suspend fun assignmentDetail(id: String): AssignmentDetail? =
@@ -706,21 +708,27 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     // Intents
 
     // Every status change offers Undo, which commits the opposite change.
-    suspend fun setHidden(item: DeadlineItem, hidden: Boolean) {
-        if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
-            undo = UndoAction(
-                t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
-                WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
-            )
+    // The model runs it, not the row that asked: a pin or hide moves the row
+    // out of its list, which would cancel the row's scope before Undo is set.
+    fun setHidden(item: DeadlineItem, hidden: Boolean) {
+        scope.launch {
+            if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
+                undo = UndoAction(
+                    t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
+                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
+                )
+            }
         }
     }
 
-    suspend fun setPinned(item: DeadlineItem, pinned: Boolean) {
-        if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
-            undo = UndoAction(
-                t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
-                WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
-            )
+    fun setPinned(item: DeadlineItem, pinned: Boolean) {
+        scope.launch {
+            if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
+                undo = UndoAction(
+                    t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
+                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
+                )
+            }
         }
     }
 
@@ -895,24 +903,28 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     companion object {
-        fun sessionText(session: SchoolProfileSession): String =
-            signInText(session.presentation, session.retryAt)
+        fun sessionText(session: SchoolProfileSession): String = signInText(session.presentation)
 
-        fun signInText(presentation: SignInPresentation, retryAt: String? = null): String {
-            val time = Format.date(retryAt)?.let { Format.time(it) }
-            val state = if (time != null) t(presentation.stateKey, "time" to time) else t(presentation.stateKey)
-            return listOfNotNull(state, presentation.reasonKey?.let { t(it) }).joinToString(" · ")
-        }
+        fun signInText(presentation: SignInPresentation): String =
+            listOfNotNull(stateText(presentation), reasonText(presentation)).joinToString(" · ")
+
+        fun stateText(presentation: SignInPresentation): String =
+            Format.waits(presentation.stateKey, presentation.time)
+
+        fun reasonText(presentation: SignInPresentation): String? =
+            presentation.reasonKey?.let { Format.waits(it, presentation.time) }
+
+        /** Retry while nobody may sign in: greyed out, saying when it works. */
+        fun retryWaitText(presentation: SignInPresentation): String? =
+            if (presentation.retryWaits) Format.waits("schoolSession.retryWhen", presentation.time) else null
 
         /** An account's site paused for maintenance (LMS for Science Tokyo,
          * 教務Web for Tokyo Tech), until when, with the school's notice. */
         fun maintenanceText(profile: SchoolAuthProfile, maintenance: SchoolMaintenance): String {
             val source = t(if (profile == SchoolAuthProfile.SCIENCE) "syncStatus.source.lms" else "syncStatus.source.kyomu")
-            val line = if (Format.date(maintenance.until) != null) {
-                t("schoolSession.maintenance.until", "site" to source, "time" to Format.due(maintenance.until))
-            } else {
-                t("syncStatus.sourceIsUnderMaintenance", "source" to source)
-            }
+            val line = Format.clock(maintenance.until)
+                ?.let { t("schoolSession.maintenance.until", "site" to source, "time" to it) }
+                ?: t("syncStatus.sourceIsUnderMaintenance", "source" to source)
             return listOfNotNull(line, maintenance.notice?.ifBlank { null }).joinToString("\n")
         }
 

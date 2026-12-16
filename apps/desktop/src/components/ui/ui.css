@@ -82,14 +82,18 @@ button {
   background: var(--accent-soft);
 }
 /* A trigger whose menu or popover is open keeps its hover tint. */
-.uiButton:is([data-variant="default"], [data-variant="light"])[aria-expanded="true"] {
+.uiButton:is(
+    [data-variant="default"],
+    [data-variant="light"]
+  )[aria-expanded="true"] {
   background: color-mix(in srgb, var(--accent) 10%, var(--accent-soft));
 }
 .uiButton[data-variant="subtle"][aria-expanded="true"] {
   background: var(--accent-soft);
 }
 .uiDisclosureChevron {
-  transition: transform var(--motion-duration-fast) var(--motion-easing-standard);
+  transition: transform var(--motion-duration-fast)
+    var(--motion-easing-standard);
 }
 [aria-expanded="true"] > .uiDisclosureChevron {
   transform: rotate(180deg);
@@ -404,6 +408,17 @@ textarea.uiInput {
   justify-content: center;
   width: 32px;
 }
+.uiInputSection:has(.uiInputAction) {
+  width: auto;
+}
+.uiInputAction {
+  width: 30px;
+  min-width: 0;
+  padding: 0;
+}
+.uiInputWrapper:has(.uiInputAction + .uiInputAction) > .uiInput {
+  padding-right: 64px;
+}
 .uiCheckField {
   display: flex;
   align-items: flex-start;
@@ -486,19 +501,21 @@ textarea.uiInput {
 }
 .uiSegments {
   display: inline-flex;
-  padding: 3px;
-  gap: 3px;
+  padding: var(--space-1);
+  gap: var(--space-1);
   border-radius: var(--radius-control);
   background: var(--surface-3);
 }
 .uiSegment {
-  padding: 5px var(--space-5);
+  padding: var(--space-3) var(--space-5);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--muted);
   font-size: calc(var(--type-row-size) * var(--text));
   white-space: nowrap;
+}
+.uiSegment[data-state="off"] {
+  color: var(--muted);
 }
 .uiSegment[data-state="on"] {
   background: var(--surface);
@@ -514,7 +531,7 @@ textarea.uiInput {
 }
 .uiSegments[data-size="xs"] .uiSegment {
   font-size: calc(var(--type-note-size) * var(--text));
-  padding: 3px 7px;
+  padding: var(--space-2) var(--space-4);
 }
 /* A filter chip is a control, but sized and lettered as a tag. */
 .uiChip {
@@ -593,7 +610,7 @@ textarea.uiInput {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: 7px 28px 7px var(--space-5);
+  padding: var(--space-3) var(--space-11) var(--space-3) var(--space-5);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -624,7 +641,7 @@ textarea.uiInput {
   right: 8px;
 }
 .uiSelectGroupLabel {
-  padding: var(--space-3) var(--space-5) 3px;
+  padding: var(--space-3) var(--space-5) var(--space-1);
   color: var(--muted);
   font-size: calc(var(--type-note-size) * var(--text));
 }
@@ -654,6 +671,34 @@ textarea.uiInput {
 }
 .uiPopoverArrow {
   fill: var(--surface);
+}
+/* An accordion's content (Radix), opening and closing over its height. */
+.uiFoldContent {
+  overflow: hidden;
+}
+.uiFoldContent[data-state="open"] {
+  animation: uiFoldOpen var(--motion-duration-base)
+    var(--motion-easing-standard);
+}
+.uiFoldContent[data-state="closed"] {
+  animation: uiFoldClose var(--motion-duration-base)
+    var(--motion-easing-standard);
+}
+@keyframes uiFoldOpen {
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--radix-accordion-content-height);
+  }
+}
+@keyframes uiFoldClose {
+  from {
+    height: var(--radix-accordion-content-height);
+  }
+  to {
+    height: 0;
+  }
 }
 .uiInfoTip {
   display: inline-grid;
@@ -867,6 +912,75 @@ textarea.uiInput {
 }
 .uiEmpty[data-compact] > p {
   font-size: calc(var(--type-note-size) * var(--text));
+}
+
+/* What takes a blocked view's place (CoverPanel, slotledger hhdakh): a card
+   centred where the view was, tinted by who acts. */
+.uiCover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-8);
+  background: var(--surface-2);
+}
+.uiCoverCard {
+  --cover-tone: var(--accent);
+  --cover-tone-soft: var(--accent-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: min(340px, 100%);
+  padding: var(--space-8) var(--space-8) var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  text-align: center;
+}
+.uiCoverCard[data-tone="warn"] {
+  --cover-tone: var(--warn);
+  --cover-tone-soft: var(--warn-soft);
+}
+.uiCoverCard[data-tone="danger"] {
+  --cover-tone: var(--danger);
+  --cover-tone-soft: var(--danger-soft);
+}
+.uiCoverBadge {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--cover-tone-soft);
+  color: var(--cover-tone);
+}
+.uiCoverBadge > .uiCoverSpinner {
+  width: 20px;
+  height: 20px;
+  border-width: 2px;
+}
+.uiCoverTitle {
+  margin: 0;
+  color: var(--ink);
+  font-size: calc(var(--type-row-size) * var(--text));
+  font-weight: 600;
+}
+.uiCoverTime {
+  padding: var(--space-1) var(--space-5);
+  border-radius: var(--radius-chip);
+  background: var(--cover-tone-soft);
+  color: var(--cover-tone);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 600;
+}
+.uiCoverActions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 /* An error that makes a page or panel unusable (ErrorBanner): danger-soft,

@@ -97,14 +97,18 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
     // Each school page's CSS is a preference of its own too.
     mutate(
         &phone,
-        settings_patch(json!({"customization": {"sites": {"portal": {"css": "a {}"}}}})),
+        settings_patch(
+            json!({"customization": {"sites": {"kyomu": {"css": {"text": "a {}", "base": ""}}}}}),
+        ),
     );
     mutate(
         &mac,
-        settings_patch(json!({"customization": {"sites": {"lms": {"css": "b {}"}}}})),
+        settings_patch(
+            json!({"customization": {"sites": {"lms": {"css": {"text": "b {}", "base": ""}}}}}),
+        ),
     );
     // Both change the same preference from its default: one change wins on
-    // both, retaining its original revision.
+    // both.
     mutate(
         &phone,
         settings_patch(json!({"customization": {"background": "dawn.png"}})),
@@ -125,8 +129,8 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
         assert_eq!(settings["notifications"]["classes"], false);
         assert_eq!(settings["theme"], "moss");
         let sites = &settings["customization"]["sites"];
-        assert_eq!(sites["portal"]["css"], "a {}");
-        assert_eq!(sites["lms"]["css"], "b {}");
+        assert_eq!(sites["kyomu"]["css"]["text"], "a {}");
+        assert_eq!(sites["lms"]["css"]["text"], "b {}");
     }
     let shown = |service: &WorkspaceService| {
         service.read_back().unwrap().workspace["settings"]["customization"]["background"].clone()
@@ -142,7 +146,8 @@ fn two_devices_changing_different_preferences_both_keep_their_change() {
             .as_u64()
             .unwrap()
     };
-    assert_eq!([background(&phone), background(&mac)], [1, 1]);
+    let merged = background(&phone);
+    assert_eq!(background(&mac), merged);
 }
 
 #[test]
@@ -198,54 +203,123 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
     assert_eq!(service.read_back().unwrap().seq, deleted.seq);
 }
 
-/// Experimental site styles (slotledger `hwaekz`): the phones set the CSS,
-/// script and switch per kind of page; a school site gets them only while
-/// this device's switch for its kind is on, which it is not by default.
+/// A school site's pages take its styles only while this device's switch for
+/// the site is on, which it is not by default. What the person saves stands in
+/// the place of the app's, either part on its own, with later versions of the
+/// app's merged in; the app's own text, or none, keeps the app's.
 #[test]
 fn site_styles_reach_a_school_page_only_while_switched_on() {
+    use crate::lifecycle::SchoolSite;
     use crate::schedule::Preference;
-    use crate::schedule::StyledSite;
+    use crate::school_browser::{presets, SchoolPageCustomization};
     let service = service("site-styles");
-    let read = |service: &WorkspaceService| {
-        crate::schedule::phone_preferences(&service.read_back().unwrap().workspace)
+    let workspace = || service.read_back().unwrap().workspace;
+    let listed = |site| {
+        crate::schedule::phone_preferences(&workspace())
             .unwrap()
             .site_styles
+            .into_iter()
+            .find(|style| style.site == site)
+            .map(|style| (style.on, style.edited))
     };
-    assert!(read(&service).iter().all(|style| !style.on));
-    mutate(
-        &service,
-        WorkspaceIntent::SetPreferences {
-            changes: vec![Preference::SiteStyles {
-                site: StyledSite::Lms,
-                css: "body{zoom:1.1}".into(),
-                js: "void 0".into(),
-            }],
-        },
-    );
-    let customization = |site| service.store.school_page_customization(site).unwrap();
-    assert_eq!(customization("lms"), (String::new(), String::new()));
-    mutate(
-        &service,
-        WorkspaceIntent::SetPreferences {
-            changes: vec![Preference::SiteStylesOn {
-                site: StyledSite::Lms,
-                on: true,
-            }],
-        },
-    );
-    let lms = read(&service)
-        .into_iter()
-        .find(|style| style.site == StyledSite::Lms)
-        .unwrap();
-    assert!(lms.on && lms.css == "body{zoom:1.1}" && lms.js == "void 0");
+    let pages = |site| service.store.school_page_customization(site).unwrap();
+    let source = |site| crate::schedule::site_style_source(&workspace(), site).unwrap();
+    let set = |change| {
+        mutate(
+            &service,
+            WorkspaceIntent::SetPreferences {
+                changes: vec![change],
+            },
+        )
+    };
+    let save = |site, css: &str, js: &str| {
+        set(Preference::SiteStyles {
+            site,
+            css: css.into(),
+            js: js.into(),
+        })
+    };
+    let lms = SchoolSite::ScienceLms;
+    let built_in = presets::of_site(lms).unwrap();
+    assert_eq!(listed(lms), Some((false, false)));
+    assert_eq!(source(lms).css, built_in.css);
+    // The app has no look for the library's site, so nothing to switch.
+    assert_eq!(listed(SchoolSite::Library), None);
+    assert_eq!(pages(SchoolSite::Library), Default::default());
+
+    save(lms, "body{zoom:1.1}", built_in.js);
+    assert_eq!(listed(lms), Some((false, true)));
+    assert_eq!(source(lms).css, "body{zoom:1.1}");
+    assert_eq!(source(lms).js, built_in.js);
+    // Saved but switched off: nothing reaches the page.
+    let off = SchoolPageCustomization {
+        styles: Some(false),
+        ..Default::default()
+    };
+    assert_eq!(pages(lms), off);
+    set(Preference::SiteStylesOn {
+        site: lms,
+        on: true,
+    });
+    let on = SchoolPageCustomization {
+        styles: Some(true),
+        ..Default::default()
+    };
     assert_eq!(
-        customization(crate::school_browser::customization_kind(
-            crate::lifecycle::SchoolSite::ScienceLms
-        )),
-        ("body{zoom:1.1}".to_owned(), "void 0".to_owned())
+        pages(lms),
+        SchoolPageCustomization {
+            css: "body{zoom:1.1}".into(),
+            ..on.clone()
+        }
     );
-    // The portals' switch stays off, so they get nothing.
-    assert_eq!(customization("portal"), (String::new(), String::new()));
+    // Reset.
+    save(lms, "", "");
+    assert_eq!(listed(lms), Some((true, false)));
+    assert_eq!(pages(lms), on);
+    assert_eq!(source(lms).css, built_in.css);
+
+    // Written from an earlier version of the app's, it takes what the app
+    // changed since, except where the person had changed the same lines.
+    let (first, rest) = built_in.css.split_once('\n').unwrap();
+    let (rest, last) = rest.trim_end().rsplit_once('\n').unwrap();
+    let written = |first: &str, last: &str| format!("{first}\n{rest}\n{last}\n");
+    let stored = json!({
+        "text": written("/* mine */", "/* earlier */"),
+        "base": written(first, "/* earlier */"),
+    });
+    mutate(
+        &service,
+        settings_patch(json!({"customization": {"sites": {"lms": {"css": stored}}}})),
+    );
+    assert_eq!(source(lms).css, written("/* mine */", last));
+    assert_eq!(pages(lms).css, written("/* mine */", last));
+    assert_eq!(source(lms).kept, 0);
+    let stored = json!({
+        "text": written(first, "/* mine */"),
+        "base": written(first, "/* earlier */"),
+    });
+    mutate(
+        &service,
+        settings_patch(json!({"customization": {"sites": {"lms": {"css": stored}}}})),
+    );
+    assert_eq!(source(lms).css, written(first, "/* mine */"));
+    assert_eq!(source(lms).kept, 1);
+    // Saving it again starts from the app's current version.
+    save(lms, &source(lms).css, built_in.js);
+    assert_eq!(source(lms).kept, 0);
+    save(lms, "", "");
+
+    // Each site has its own.
+    assert_eq!(listed(SchoolSite::Kyomu), Some((false, false)));
+    assert_eq!(pages(SchoolSite::Kyomu), off);
+    // Or all of them at once.
+    for all in [true, false] {
+        set(Preference::AllSiteStylesOn { on: all });
+        for site in presets::SITES {
+            assert_eq!(listed(site), Some((all, false)));
+            assert_eq!(pages(site).styles, Some(all));
+        }
+    }
 }
 
 #[test]
@@ -593,14 +667,15 @@ fn schedule_override_periods_must_name_a_class_slot() {
 #[test]
 fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() {
     use crate::subscriptions::{
-        apply_exam_feed, validate_exam_feed, ExamFeedKind, PublishedExamFeed,
+        apply_exam_feed,
+        tests::{exams, science},
     };
     let service = service("exam-association");
     let added = mutate(
         &service,
         WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-2Q".into(),
-            offerings: vec![offering("202602001", "CSC.T241", &["2Q"])],
+            term_id: "2026-3Q".into(),
+            offerings: vec![science("202602425")],
             keep_clashes: false,
         },
     );
@@ -608,27 +683,20 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         .as_str()
         .unwrap()
         .to_owned();
-    let raw = json!({"schemaVersion":1,"academicYear":2026,"timezone":"Asia/Tokyo",
-    "source":[{"id":"official","title":"Exam notice","url":"https://example.com/exams.pdf"}],
-    "entries":[
-        {"id":"first","kind":"exam","status":"scheduled","quarter":"2Q","courseCode":"CSC.T241","syllabusCourseId":"202602001","date":"2026-07-29","periods":[1,2],"label":{"ja":"試験1","en":"First exam"},"sourceIds":["official"]},
-        {"id":"second","kind":"exam","status":"scheduled","quarter":"2Q","courseCode":"CSC.T241-02","date":"2026-08-04","periods":[3,4],"label":{"ja":"試験2","en":"Second exam"},"room":{"ja":"教室","en":"Source room"},"sourceIds":["official"]}
-    ]});
-    let mut published = PublishedExamFeed {
-        kind: ExamFeedKind::Exams,
-        level: "undergraduate".into(),
-        quarter: "2q".into(),
-        url: "https://example.com/exams.json".into(),
-        feed: validate_exam_feed(&raw.to_string(), 2026, "2q", ExamFeedKind::Exams).unwrap(),
+    let publish = |raw| {
+        let published = exams(raw);
+        service
+            .store
+            .write(None, |tx| apply_exam_feed(tx, &published))
+            .unwrap();
     };
-    service
-        .store
-        .write(None, |tx| apply_exam_feed(tx, &published))
-        .unwrap();
-    let first = "reference:exams:2026:undergraduate:2q:first";
-    let second = "reference:exams:2026:undergraduate:2q:second";
+    publish(include_str!(
+        "../../tests/fixtures/schedule/earlier-exams.json"
+    ));
+    let first = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-CSC.T261-final";
+    let second = "reference:exams:2026:undergraduate:3q:2026-3Q-undergraduate-LAH.T207-final";
     let view = |snapshot: &ReadBack, key: &str| {
-        crate::schedule::exam_views(&snapshot.workspace, &snapshot.school, "2026-2Q")
+        crate::schedule::exam_views(&snapshot.workspace, &snapshot.school, "2026-3Q")
             .into_iter()
             .find(|exam| exam.key == key)
             .unwrap()
@@ -638,12 +706,17 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             .as_array()
             .unwrap()
             .iter()
-            .filter(|row| row["deletedAt"].is_null())
+            .filter(|row| row["deletedAt"].is_null() && row["targetKey"] == second)
             .cloned()
             .collect::<Vec<_>>()
     };
-    let before = service.read_back().unwrap();
-    assert!(view(&before, first).auto_linked);
+    let before = mutate(
+        &service,
+        WorkspaceIntent::LinkExam {
+            exam_key: first.into(),
+            course_id: Some(course_id.clone()),
+        },
+    );
     // Linking reports the course's other exam but no longer blocks.
     let preview = crate::schedule::exam_association(
         &before.workspace,
@@ -675,17 +748,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         2
     );
 
-    published.feed.entries[1].room =
-        Some(serde_json::from_value(json!({"ja":"新教室","en":"Updated source room"})).unwrap());
-    service
-        .store
-        .write(None, |tx| apply_exam_feed(tx, &published))
-        .unwrap();
-    assert_eq!(
-        view(&service.read_back().unwrap(), second).room,
-        "Updated source room"
-    );
-
+    assert_eq!(exam.room, "W8E-101");
     // The form submits every field; only the room differs from the source.
     let exam = view(&service.read_back().unwrap(), second);
     let edited = mutate(
@@ -703,13 +766,11 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     assert_eq!(row["room"], "Personal room");
     assert_eq!(row["courseId"], course_id.as_str());
     assert!(row.get("date").is_none() && row.get("startTime").is_none());
-    assert_eq!(view(&edited, second).periods, Some([3, 4]));
+    assert_eq!(view(&edited, second).periods, Some([1, 2]));
 
-    published.feed.entries[1].date = "2026-08-05".into();
-    service
-        .store
-        .write(None, |tx| apply_exam_feed(tx, &published))
-        .unwrap();
+    publish(include_str!(
+        "../../tests/fixtures/schedule/published-exams.json"
+    ));
     let refreshed = view(&service.read_back().unwrap(), second);
     assert_eq!(
         (
@@ -717,9 +778,10 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             refreshed.room.as_str(),
             refreshed.edited
         ),
-        ("2026-08-05", "Personal room", true)
+        ("2026-11-30", "Personal room", true)
     );
-    assert_eq!(refreshed.source.room, "Updated source room");
+    assert_eq!(refreshed.source.room, "W8E-308");
+    assert!(refreshed.conflict.is_some());
     // The form saved again with what it shows, for another reason (its
     // course link), is no edit: the published change is not settled as the
     // person's own. Changed values still save.
@@ -741,9 +803,9 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     let original = service.read_back().unwrap();
     for (date, start, end) in [
         ("2026-02-30", None, None),
-        ("2026-08-05", Some("13:30"), None),
-        ("2026-08-05", Some("25:00"), Some("26:00")),
-        ("2026-08-05", Some("13:30"), Some("10:30")),
+        ("2026-11-30", Some("13:30"), None),
+        ("2026-11-30", Some("25:00"), Some("26:00")),
+        ("2026-11-30", Some("13:30"), Some("10:30")),
     ] {
         assert!(service
             .apply(WorkspaceIntent::EditExam {
@@ -773,14 +835,6 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     let exam = view(&reset, second);
     assert_eq!(exam.course_id.as_deref(), Some(course_id.as_str()));
     assert!(!exam.edited);
-    let rematched = mutate(
-        &service,
-        WorkspaceIntent::LinkExam {
-            exam_key: first.into(),
-            course_id: Some(course_id.clone()),
-        },
-    );
-    assert_eq!(stored(&rematched).len(), 1);
     // Deleting a published exam from the schedule unlinks it from the course.
     let unlinked = mutate(
         &service,
@@ -797,7 +851,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         },
     );
     // Unlinking an exam nothing matches is its automatic state: the row goes.
-    assert_eq!(stored(&cleared).len(), 1);
+    assert!(stored(&cleared).is_empty());
     assert_eq!(view(&cleared, second).course_id, None);
 
     // A right-click mark is one more field of the same override, so a later
@@ -866,10 +920,10 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
             mark: "exam".into(),
         },
     );
-    assert_eq!(stored(&restored).len(), 1); // only the first exam's unlink
+    assert!(stored(&restored).is_empty());
     assert_eq!(view(&restored, second).status, "scheduled");
 
-    // Both the feed's match and a personal link follow the course's plan.
+    // Both personal links follow the course's plan.
     for key in [first, second] {
         mutate(
             &service,
@@ -883,7 +937,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         &service,
         WorkspaceIntent::RemoveCatalogPlans {
             course_ids: vec![course_id.clone()],
-            term_id: "2026-2Q".into(),
+            term_id: "2026-3Q".into(),
         },
     );
     assert_eq!(view(&removed, first).course_id, None);
@@ -905,8 +959,8 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     let replanned = mutate(
         &service,
         WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-2Q".into(),
-            offerings: vec![offering("202602001", "CSC.T241", &["2Q"])],
+            term_id: "2026-3Q".into(),
+            offerings: vec![science("202602425")],
             keep_clashes: false,
         },
     );
@@ -1346,74 +1400,21 @@ fn course_edits_merge_into_one_overlay_and_batch_credits_reach_every_course() {
 #[test]
 fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_ranges() {
     let service = service("catalog-course");
-    service
+    for (term, id) in [("2026-3Q", "202602375"), ("2026-4Q", "202602377")] {
+        let course = crate::subscriptions::tests::science(id);
+        service
             .store
-            .catalog_upsert_offerings(&[json!({
-                "id":"202600001", "year":2026, "quarters":["3Q"],
-                "code":"CSC.T363", "title":{"ja":"演習","en":"Exercise"},
-                "instructors":[{"ja":"教員一","en":"Teacher One"},{"ja":"教員二","en":"Teacher Two"}],
-                "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202600001",
-                "credits":{"lecture":0,"exercise":1.5,"lab":0.5},
-                "instructionLanguage":"ja", "format":{"kinds":["exercise"]}, "media":{},
-                "academicUnit":{}, "intensive":false, "fetchedAt":{},
-                "content":{"summary":{"ja":"内容"}},
-                "schedule":[{"kind":"weekly","day":2,"periods":[5,8],"room":{"ja":"西講義棟","en":"West Hall"}}]
-            })])
+            .catalog_upsert_offerings(std::slice::from_ref(&course))
             .unwrap();
-    let next = service
-            .apply(WorkspaceIntent::AddCatalogCourses {
-                    term_id: "2026-3Q".into(),
-                    offerings: vec![json!({
-                        "id":"202600001", "year":2026, "quarters":["3Q"],
-                        "code":"CSC.T363", "title":{"ja":"演習","en":"Exercise"},
-                        "instructors":[{"ja":"教員一","en":"Teacher One"},{"ja":"教員二","en":"Teacher Two"}],
-                        "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202600001",
-                        "credits":{"lecture":0,"exercise":1.5,"lab":0.5},
-                        "instructionLanguage":"ja",
-                        "content":{"summary":{"ja":"内容"}},
-                        "schedule":[{"kind":"weekly","day":2,"periods":[5,8],"room":{"ja":"西講義棟","en":"West Hall"}}]
-                    })],
+        mutate(
+            &service,
+            WorkspaceIntent::AddCatalogCourses {
+                term_id: term.into(),
+                offerings: vec![course],
                 keep_clashes: false,
-                })
-            .unwrap();
-    let course = next.workspace["courses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|course| course["offeringId"] == "202600001")
-        .unwrap();
-    assert_eq!(course["title"], "Exercise");
-    assert_eq!(course["instructor"], "Teacher One / Teacher Two");
-    assert_eq!(course["credits"], 2.0);
-    assert_eq!(course["creditSplit"]["exercise"], 1.5);
-    assert_eq!(course["meetings"][0]["startTime"], "13:30");
-    assert_eq!(course["meetings"][0]["endTime"], "17:05");
-    assert_eq!(course["meetings"][0]["room"], "West Hall");
-    assert_eq!(course["meetings"][0]["roomNames"]["ja"], "西講義棟");
-
-    // A language change shows every quarter in it, including a non-current one.
-    let mut offering = service
-        .store
-        .catalog_offering("202600001")
-        .unwrap()
-        .unwrap();
-    offering["id"] = json!("202600002");
-    offering["code"] = json!("CSC.T364");
-    offering["quarters"] = json!(["4Q"]);
-    service
-        .store
-        .catalog_upsert_offerings(&[offering.clone()])
-        .unwrap();
-    mutate(
-        &service,
-        WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-4Q".into(),
-            offerings: vec![offering],
-            keep_clashes: false,
-        },
-    );
-    // The switch merges no course again: views pick each course's names and
-    // rooms in the language they read with.
+            },
+        );
+    }
     let switched = service
         .mutate_commit(settings_patch(json!({"contentLanguage": "ja"})))
         .unwrap();
@@ -1421,15 +1422,26 @@ fn catalog_course_preserves_localized_fields_credits_rooms_and_long_period_range
     let japanese = service.read_back().unwrap();
     let rows = japanese.workspace["courses"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
-    for row in rows {
-        assert_eq!(row["title"], "演習");
-        assert_eq!(row["meetings"][0]["room"], "西講義棟");
+    for title in ["集合と位相第二", "代数系"] {
+        assert!(rows.iter().any(|course| course["title"] == title));
     }
     let english = mutate(&service, settings_patch(json!({"contentLanguage": "en"})));
-    for row in english.workspace["courses"].as_array().unwrap() {
-        assert_eq!(row["title"], "Exercise");
-        assert_eq!(row["instructor"], "Teacher One / Teacher Two");
-    }
+    let algebra = english.workspace["courses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["title"] == "Algebra")
+        .unwrap();
+    assert!(algebra["instructor"]
+        .as_str()
+        .unwrap()
+        .contains("Shunsuke Tsuchioka"));
+    assert_eq!(algebra["credits"], 3.0);
+    assert_eq!(algebra["creditSplit"]["exercise"], 1.0);
+    let monday = &algebra["meetings"][0];
+    assert_eq!(monday["startTime"], "13:30");
+    assert_eq!(monday["endTime"], "17:05");
+    assert_eq!(monday["room"], "W8E-307");
 }
 
 #[test]

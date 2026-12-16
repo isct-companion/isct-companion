@@ -1,0 +1,1915 @@
+/* 教務Webシステム (kyomu0.gakumu.titech.ac.jp, ASP.NET + Bootstrap 3).
+ * Scoped to `data-isct-site="kyomu"`; built into Core
+ * (`school_browser::presets`) with kyomu.js.
+ *
+ * Written against the site's inheritance tree, not its pages. Every page
+ * comes from one of two master pages and one base stylesheet (base.css),
+ * so a rule written for a layer reaches every page that inherits it:
+ *
+ *   Master page    main: sticky app bar (.divHeader, .userStatus_SP),
+ *                  side menu (.tdSide .sideMenu), phone menu (#modal-menu)
+ *                  popup: .headerPopup
+ *                  both: content root .mainContents
+ *   Page frame     .alertMsg, h1 title, print link (#menuPrint),
+ *                  tabs (.contentsMenu*) over a panel (.tabBody, .tabBody1)
+ *   Containers     .tableSet02 (panel), .tableSet01 (table holder),
+ *                  .divFlex and inline flex rows, .pickUp, .description,
+ *                  sections (a heading and what follows), which kyomu.js
+ *                  marks `.isct-card`
+ *   Components     h2 h3 h4, tables and their row states (.trTotal,
+ *                  .seisekiTaishogai, .daigakuinBack …, kept as they are),
+ *                  each outermost table in a sideways-scrolling box that
+ *                  kyomu.js adds (`.isct-scroll`), images and inline-sized
+ *                  blocks held to the column, buttons, form controls, link
+ *                  lists, modals
+ *   Widgets        one-off components wherever they appear: the notice
+ *                  list, the maintenance box, the registration grid
+ *
+ * Measured over the 21 pages reachable from the student menu: tables with
+ * headers on 18, .tableSet01 on 16, h3 sections on 14, tabs on 7. What a
+ * page holds differs per student (courses, groups, notices), so no rule
+ * names a page, a course or a section.
+ *
+ * The site's palette stays (header blue, link blue, pale blue table heads
+ * and tabs, grey page); shape, spacing, depth and hierarchy change. No text
+ * or control may disappear. The app's own registration guide
+ * (#isct-companion-guide) keeps its styles: rules here name the page's
+ * containers, never bare tags. */
+
+:root[data-isct-site="kyomu"] {
+  --k-brand: #2430a8;
+  --k-brand-2: #2558c9;
+  --k-head: #b5cbf5;
+  --k-head-ink: #33496f;
+  --k-edge: #688db9;
+  --k-ink: #1f2638;
+  --k-muted: #5c6880;
+  --k-bg: #f5f7fa;
+  --k-surface: #fff;
+  --k-tint: color-mix(in oklab, var(--k-head) 20%, #fff);
+  --k-tint-strong: color-mix(in oklab, var(--k-head) 42%, #fff);
+  --k-line: #dde3ec;
+  /* Shape and depth: radii 8 / 6, hairlines instead of shadows; hover
+   * tints, nothing moves. */
+  --k-radius: 8px;
+  --k-radius-sm: 6px;
+  --k-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Density: one step for the space between blocks, one for inside them. */
+  --k-gap: 12px;
+  --k-pad: 12px;
+  --k-side-w: 208px;
+  /* The app bar's height, and the sticky header's total height (the bar,
+   * plus the phone layout's second row when it cannot join the bar). */
+  --k-bar-h: 48px;
+  --k-head-h: var(--k-bar-h);
+
+  /* Icons: one line set, drawn in the colour of the text beside them
+   * (`.k-icon` rules below), in place of the site's GIFs and glyph font. */
+  --i-menu: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E");
+  --i-globe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5'/%3E%3C/svg%3E");
+  --i-exit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h4M15.5 8l4 4-4 4M19 12H9.5'/%3E%3C/svg%3E");
+  --i-user: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8.5' r='3.7'/%3E%3Cpath d='M4.8 19.5c.9-3.5 3.7-5.3 7.2-5.3s6.3 1.8 7.2 5.3'/%3E%3C/svg%3E");
+  --i-user-brand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232430a8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8.5' r='3.7'/%3E%3Cpath d='M4.8 19.5c.9-3.5 3.7-5.3 7.2-5.3s6.3 1.8 7.2 5.3'/%3E%3C/svg%3E");
+  --i-print: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9V4h10v5M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-5A1.5 1.5 0 0 1 5.5 9h13a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H17M7 14h10v6H7z'/%3E%3C/svg%3E");
+  --i-file: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 3.5h7l4 4v13h-11zM13.5 3.5v4h4'/%3E%3C/svg%3E");
+  --i-flag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 20.5v-16M6 5h11.5l-2.3 3.7L17.5 12.5H6'/%3E%3C/svg%3E");
+  --i-out: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4'/%3E%3C/svg%3E");
+  --i-next: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E");
+  --i-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 14 6-6 6 6'/%3E%3C/svg%3E");
+  --i-bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9'/%3E%3Cpath d='M10 20a2 2 0 0 0 4 0'/%3E%3C/svg%3E");
+  --i-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E");
+  --i-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m20 20-4.2-4.2'/%3E%3C/svg%3E");
+  --i-save: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h11l3 3v13H5z'/%3E%3Cpath d='M8 4v5h7V4M8 20v-6h8v6'/%3E%3C/svg%3E");
+  --i-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+
+  --ui-accent: var(--k-brand-2);
+  --ui-ink: var(--k-ink);
+  --ui-muted: var(--k-muted);
+  -webkit-text-size-adjust: 100%;
+
+  & body,
+  & form.stage,
+  & #MainContents,
+  & .tdSide {
+    background: var(--k-bg) !important;
+    color: var(--k-ink);
+  }
+  & body {
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "palt" 1;
+  }
+
+  /* ---------- Master page · app bar ----------
+   * One 48px row on the page's surface over a hairline, kept at the top.
+   * Left: the menu button and the logo (the site's own image, white on
+   * transparent, tinted to the brand blue). Right: the site's links
+   * (.topButton: evacuation sites, manuals, FAQ, English, sign-out) as quiet
+   * text, then the account (.topButton2: name, department, number). The "|"
+   * separators were drawing only. On the phone layout the site's second bar
+   * (.userStatus_SP) is moved into this bar (kyomu.js).
+   * The page's sticky offsets follow --k-head-h (top of this file). */
+  & div:has(> .hideAtPrint > #ctl00_divHeader) > .hideAtPrint:has(> #ctl00_divHeader),
+  & .headerPopup {
+    position: sticky;
+    top: 0;
+    z-index: 1030;
+  }
+  & :is(.divHeader, .headerPopup) {
+    display: flex !important;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: var(--k-bar-h);
+    height: auto !important;
+    padding: 0 12px 0 8px !important;
+    background: var(--k-surface) !important;
+    border-bottom: 1px solid var(--k-line);
+    box-shadow: none;
+    color: var(--k-ink);
+    /* The logo block carries its own gradient box; the bar is the colour. */
+    & .header {
+      display: flex;
+      align-items: center;
+      height: auto !important;
+      background: none !important;
+      & > span {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+    }
+    & :is(.imgTop1, .imgTop2, #imgLogoS) {
+      height: 26px !important;
+      width: auto !important;
+      /* White to the brand blue. */
+      filter: brightness(0) invert(15%) sepia(60%) saturate(4200%) hue-rotate(230deg) brightness(88%);
+    }
+    & .imgTop2 {
+      position: static !important;
+      margin: 0 !important;
+    }
+    & #imgLoading {
+      height: 18px;
+      width: auto;
+      filter: brightness(0) opacity(0.45);
+    }
+  }
+  /* The menu button, first in the bar. The site places it absolutely, over
+   * the logo's left edge, and draws three bars. */
+  & .menu-trigger {
+    position: static !important;
+    flex: none;
+    margin: 0 !important;
+    display: grid !important;
+    place-content: center;
+    width: 34px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: var(--k-radius-sm);
+    background: transparent !important;
+    color: var(--k-muted);
+    transition: background-color 0.15s var(--k-ease);
+    &:hover {
+      background: var(--k-tint) !important;
+      color: var(--k-brand);
+    }
+    &::before {
+      content: "";
+      width: 20px;
+      height: 20px;
+      background: currentColor;
+      mask: var(--i-menu) center / contain no-repeat;
+    }
+    & span {
+      display: none !important;
+    }
+  }
+  /* The site's glyph font, redrawn. */
+  & .glyphicon:is(.glyphicon-globe, .glyphicon-log-out, .glyphicon-file, .glyphicon-flag, .glyphicon-new-window) {
+    --icon: var(--i-file);
+    display: inline-block;
+    flex: none;
+    top: 0;
+    width: 15px;
+    height: 15px;
+    vertical-align: -3px;
+    background: currentColor;
+    mask: var(--icon) center / contain no-repeat;
+    &::before {
+      content: none;
+    }
+    &.glyphicon-globe { --icon: var(--i-globe); }
+    &.glyphicon-log-out { --icon: var(--i-exit); }
+    &.glyphicon-flag { --icon: var(--i-flag); }
+    &.glyphicon-new-window { --icon: var(--i-out); width: 13px; height: 13px; vertical-align: -2px; }
+  }
+  /* The links, both layouts. The document links drop their identical page
+   * icons and keep their words. */
+  & :is(.divHeader, .userStatus_SP, .headerPopup) {
+    & .topButton,
+    & .topButton2 {
+      border: 0 !important;
+      padding: 0 !important;
+      background: none !important;
+    }
+    & .topButton {
+      display: flex;
+      align-items: center;
+      & :is(#spanTop1, #spanTop1x, #spanManual0, #spanManual, .spanTop0) {
+        display: contents;
+      }
+      & a {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 7px !important;
+        border-radius: var(--k-radius-sm);
+        color: var(--k-muted) !important;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.5;
+        text-decoration: none !important;
+        white-space: nowrap;
+        transition: background-color 0.15s var(--k-ease), color 0.15s var(--k-ease);
+        &:hover {
+          background: var(--k-tint) !important;
+          color: var(--k-brand) !important;
+        }
+        & .glyphicon {
+          margin: 0 !important;
+        }
+        & .glyphicon:is(.glyphicon-file, .glyphicon-flag) {
+          display: none;
+        }
+      }
+    }
+    & .lblSeparator {
+      display: none !important;
+    }
+  }
+  /* Wide layout (1000px and up, where the site shows these and hides the
+   * phone bar): links and account on one line at the bar's right. Below
+   * 1000px the site hides them itself (.mediaPC/.mediaPC2), so nothing
+   * here may set their display there. */
+  @media (width >= 1000px) {
+    & .divHeader #ctl00_tdUserStatus {
+      background: none !important;
+      display: flex !important;
+      align-items: center;
+      justify-content: flex-end;
+      border: 0 !important;
+      & > div:first-child {
+        display: none;
+      }
+      & > div:last-child {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 10px;
+        min-width: 0 !important;
+      }
+    }
+  }
+  /* The row's tightest fit: a slightly smaller logo and closer links. */
+  @media (1000px <= width < 1120px) {
+    & .divHeader {
+      & :is(.imgTop1, .imgTop2) {
+        height: 22px !important;
+      }
+      & .topButton a {
+        padding-inline: 5px !important;
+      }
+      & #ctl00_tdUserStatus > div:last-child {
+        gap: 6px;
+      }
+    }
+  }
+  /* The account, both layouts: the bar's last item, past a hairline: a
+   * person mark, the name (with さん) first, then the department, where the
+   * site shows one, and the student number, quieter. */
+  & :is(.divHeader, .userStatus_SP) .topButton2 {
+    order: 9;
+    flex: none;
+    & .spanTop0 {
+      display: inline-flex !important;
+      align-items: center;
+      gap: 4px;
+      box-sizing: border-box;
+      padding: 0 0 0 12px;
+      border-left: 1px solid var(--k-line);
+      border-radius: 0;
+      background: none;
+      color: var(--k-ink) !important;
+      font-size: 12.5px;
+      line-height: 24px;
+      white-space: nowrap;
+      &::before {
+        content: "";
+        flex: none;
+        width: 24px;
+        height: 24px;
+        margin-right: 3px;
+        border-radius: 50%;
+        background: var(--i-user-brand) center / 16px no-repeat, var(--k-tint-strong);
+      }
+      & > img {
+        display: none;
+      }
+      & :is(span, em) {
+        margin: 0 !important;
+        color: inherit !important;
+      }
+      & em {
+        font-style: normal;
+        font-weight: 600;
+      }
+      /* Number, then department: after the name, quieter. */
+      & > span:is(:first-child, .mediaPC2:not(.lblName2)) {
+        order: 2;
+        margin-left: 4px !important;
+        color: var(--k-muted) !important;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      & > span:first-child {
+        order: 3;
+      }
+    }
+  }
+  /* Phone layout's bar (.userStatus_SP, under 1000px). The site draws it
+   * as a second band below the header; the kyomu script moves it into the
+   * bar itself as its last item. Under 600px there is no room beside the
+   * logo, so the bar wraps and it is a full-width second row inside the
+   * sticky header. */
+  & .divHeader > .userStatus_SP {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0 0 0 auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    & > div {
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    & .topButton {
+      flex-grow: 0 !important;
+    }
+  }
+  @media (width < 600px) {
+    & .divHeader:has(> .userStatus_SP) {
+      flex-wrap: wrap;
+      row-gap: 0;
+      min-height: calc(var(--k-bar-h) + 36px);
+      align-content: flex-start;
+      & > .header {
+        height: calc(var(--k-bar-h) - 1px) !important;
+      }
+    }
+    & .divHeader > .userStatus_SP {
+      flex: 1 0 calc(100% + 20px);
+      box-sizing: border-box;
+      height: 36px;
+      margin: 0 -12px 0 -8px !important;
+      padding: 0 8px 0 14px !important;
+      border-top: 1px solid var(--k-line) !important;
+      background: var(--k-bg) !important;
+      & > div {
+        height: 100%;
+        justify-content: space-between;
+      }
+      & .topButton2 {
+        order: 0;
+        & .spanTop0 {
+          padding-left: 0;
+          border-left: 0;
+        }
+      }
+    }
+  }
+
+  /* ---------- Master page · side menu ----------
+   * A plain column on the bar's surface: group names as small captions, one
+   * 28px row per link, sub-items along a guide line. The site's rules,
+   * gradients, arrow GIFs and the orange hover bar go. */
+  & .tdSide {
+    background: var(--k-surface) !important;
+    border-right: 1px solid var(--k-line) !important;
+  }
+  /* On wide windows the menu column scrolls with the page under the header
+   * but stays in view. */
+  & .tdSide > .sideMenu {
+    position: sticky;
+    top: var(--k-head-h);
+    width: var(--k-side-w);
+    max-height: calc(100vh - var(--k-head-h));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  /* The menu button folds the column away on a wide window (kyomu.js). */
+  &[data-isct-menu="closed"] .tdSide {
+    display: none !important;
+  }
+  & .sideMenu {
+    box-sizing: border-box;
+    padding: 6px 8px 16px;
+    & .menuSet {
+      border: 0;
+      /* Blank lines the site used as space between groups. */
+      & br {
+        display: none;
+      }
+      & + .menuSet {
+        margin-top: 8px;
+        padding-top: 6px;
+        border-top: 1px solid var(--k-line);
+      }
+    }
+    & ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    & .menuLv1 {
+      display: block;
+      margin: 10px 8px 3px;
+      padding: 0;
+      background: none !important;
+      color: var(--k-muted) !important;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 0 !important;
+    }
+    & :is(.menuLv2, .menuLv3, .menuLv3a, .menuLv3a2, .menuLv4) {
+      background: none !important;
+      border: 0 !important;
+      padding: 0 !important;
+      & > a {
+        display: block;
+        padding: 4px 8px;
+        border: 0 !important;
+        border-radius: var(--k-radius-sm);
+        background: none !important;
+        color: var(--k-ink) !important;
+        line-height: 1.5;
+        text-decoration: none !important;
+        transition:
+          background-color 0.15s var(--k-ease),
+          color 0.15s var(--k-ease);
+        &:hover {
+          background: var(--k-tint) !important;
+          color: var(--k-brand) !important;
+        }
+        & .glyphicon {
+          margin-left: 4px;
+          color: var(--k-muted);
+          opacity: 0.7;
+        }
+      }
+    }
+    & :is(.menuLv3, .menuLv3a, .menuLv4) {
+      margin-left: 12px;
+      padding-left: 5px !important;
+      border-left: 1px solid var(--k-line) !important;
+      & > a {
+        padding-block: 3px;
+        color: var(--k-muted) !important;
+        font-size: 12.5px;
+      }
+    }
+    /* Where you are: the site's menu never marks the open page. kyomu.js
+     * marks its link `aria-current="page"`, and the item it sits under
+     * (申告科目の参照 above 時間割から) as the section. */
+    & li > a[aria-current="page"] {
+      background: var(--k-tint-strong) !important;
+      color: var(--k-brand) !important;
+      font-weight: 600;
+    }
+    & li > a[data-isct-current="section"] {
+      color: var(--k-brand) !important;
+      font-weight: 600;
+    }
+  }
+
+  /* ---------- Page frame · content column, title, headings ---------- */
+  /* The column keeps the site's own padding: its two-up rows (notices and
+   * maintenance) are sized to fit exactly inside it. */
+  & .mainContents {
+    box-sizing: border-box;
+    min-width: 0;
+    /* A word too long for its line (a URL written as link text) breaks
+     * rather than widening the page; ordinary text is unaffected. */
+    overflow-wrap: break-word;
+    animation: k-fade 0.3s var(--k-ease) both;
+  }
+  & .mainContents a {
+    color: var(--k-brand-2);
+    text-underline-offset: 0.2em;
+  }
+
+  /* Hierarchy: h1 the page, h2 a section, h3 a group inside it, h4 a
+   * label. The site's gradient banner, rules and GIF bullets go; size and
+   * weight say it. */
+  & .mainContents {
+    padding: 14px 18px 24px !important;
+  }
+  & .mainContents h1 {
+    margin: 0 0 8px;
+    padding: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    color: var(--k-ink) !important;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 28px;
+  }
+  & .mainContents h2 {
+    margin: 16px 0 8px;
+    padding: 0 !important;
+    background: none !important;
+    border: 0 !important;
+    color: var(--k-ink) !important;
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  & .mainContents h3 {
+    margin: 14px 0 6px;
+    padding: 0 !important;
+    background: none !important;
+    border: 0 !important;
+    color: var(--k-head-ink) !important;
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  /* この画面を印刷: a quiet button at the right, on the title's line where
+   * it follows the title. */
+  & :is(#menuPrint, #menuPrint2) {
+    width: auto;
+    padding: 0;
+    border: 0;
+    & a {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      padding: 4px 8px;
+      border-radius: var(--k-radius-sm);
+      background: none;
+      color: var(--k-muted);
+      font-size: 12px;
+      text-decoration: none;
+      &::before {
+        content: "";
+        flex: none;
+        width: 15px;
+        height: 15px;
+        background: currentColor;
+        mask: var(--i-print) center / contain no-repeat;
+      }
+      &:hover {
+        background: var(--k-tint);
+        color: var(--k-brand);
+      }
+    }
+  }
+  & .mainContents > h1 ~ #menuPrint {
+    margin-top: -35px;
+  }
+  /* ページの先頭へ and other arrow links. */
+  & .toTop a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 0;
+    background: none;
+    &:not(:empty)::before {
+      content: "";
+      width: 14px;
+      height: 14px;
+      background: currentColor;
+      mask: var(--i-up) center / contain no-repeat;
+    }
+  }
+  & .mainContents h4:not(.modal-title) {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--k-head-ink);
+  }
+
+  /* Side-by-side groups wrap instead of running off the right edge: the
+   * site lays them out with inline `display: flex` and no wrap. */
+  & .mainContents :is(.divFlex, [style*="display: flex"], [style*="display:flex"]) {
+    flex-wrap: wrap !important;
+    row-gap: 8px !important;
+    & > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+
+  /* Boxes the site draws as grey panels with a blue rule, one inside
+   * another. The page is the ground and cards and tables carry the
+   * surfaces, so a panel is only a group: no fill, frame or inset. */
+  & .mainContents :is(.tableSet02, .tableSet02Div, .tableSet02noTable, .tableSet02b, .tableSet022, .divTabOuter) {
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: var(--k-radius);
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  & .mainContents .contentsTable01 {
+    padding: 0 !important;
+  }
+  /* A panel whose fill the page writes inline as important (the credit
+   * totals) cannot be unset from a stylesheet; it is painted over and kept
+   * as a framed group. */
+  & .mainContents .tableSet02[style*="!important"] {
+    padding: 4px 14px 14px !important;
+    box-shadow: inset 0 0 0 100vmax var(--k-surface) !important;
+  }
+  /* Pages that frame the panel by its id, in a stylesheet of their own
+   * (申告単位合計): `#isct`, which no element has, lends this an id's weight. */
+  & .mainContents :is(.tableSet02, #isct):not(.isct-card, [style*="!important"]) {
+    border: 0 !important;
+    background: transparent !important;
+  }
+  /* Rows of small cards in one block (credits by category, then the totals):
+   * the first row's cards side by side, and each later row a column of its own
+   * beside them, so the block is as tall as its tallest card. */
+  & .mainContents div:has(> .divFlex ~ .divFlex > .isct-card):not(:has(tr > :nth-child(6))) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--k-gap);
+    & > br {
+      display: none;
+    }
+    & > .divFlex.divFlex {
+      margin: 0;
+      &:first-of-type {
+        display: contents !important;
+      }
+      &:not(:first-of-type) {
+        flex: 1 1 280px;
+        flex-direction: column;
+        flex-wrap: nowrap !important;
+        align-items: stretch;
+      }
+      & > .isct-card.isct-card {
+        flex: 1 1 260px;
+        width: auto;
+        min-width: 0;
+      }
+      &:not(:first-of-type) > .isct-card {
+        flex: none;
+      }
+      /* 年間 / 上限単位: broken where the page breaks it, not mid-word. */
+      & th {
+        word-break: keep-all;
+      }
+    }
+  }
+  & .mainContents :is(.pickUp, .pickUp2) {
+    border: 0 !important;
+    border-radius: var(--k-radius);
+    background: var(--k-tint) !important;
+    padding: 6px 10px;
+  }
+  /* Boxes the page fills with a neutral grey inline (formulas, notes): the
+   * card's surface and hairline, and the site's grey note box a tint. */
+  & .mainContents div:is([style*="#ebebeb"], [style*="#f8f8f8"], [style*="#eee"], [style*="#f0f0f0"]) {
+    border-color: var(--k-line) !important;
+    border-radius: var(--k-radius);
+    background: var(--k-surface) !important;
+  }
+  /* The term and the menu of past terms: one plain row, the term in ink. */
+  & .mainContents .pickUp2:has(.termSelector) {
+    margin: 0;
+    background: var(--k-surface) !important;
+    box-shadow: inset 0 0 0 1px var(--k-line);
+    & .termSelector {
+      width: 100%;
+      margin: 0;
+      border: 0;
+      background: none;
+      color: var(--k-ink);
+      font-size: 14px;
+      & td {
+        padding: 0;
+        border: 0;
+      }
+    }
+  }
+  & .mainContents .tableSet01:has(> .pickUp2 .termSelector) {
+    margin: 0 0 var(--k-gap) !important;
+  }
+  /* Colours a page gives cells, heads and notices mean something, so they
+   * stay; drawn under a veil they stop shouting over the numbers. The veil is
+   * an inset shadow, which paints over the fill and under the text. */
+  & .mainContents :is(.noCount, th[style*="background"]) {
+    box-shadow: inset 0 0 0 100vmax rgb(255 255 255 / 0.5) !important;
+  }
+  & .mainContents div[style*="#FF9DC2" i] {
+    padding: 7px 12px !important;
+    border: 0 !important;
+    border-radius: var(--k-radius);
+    box-shadow: inset 0 0 0 100vmax rgb(255 255 255 / 0.68);
+    font-size: 12.5px !important;
+  }
+  /* The key to the colours of a list or grid: each entry was a bordered,
+   * filled box that read as a button. Now a swatch of the same colour (the
+   * entry's own fill, inherited) and its text. */
+  & .mainContents div:has(> .timetableColorSample) {
+    margin-block: var(--k-gap) 4px;
+  }
+  & .mainContents br:is(:has(+ div > .timetableColorSample), div:has(> .timetableColorSample) + br) {
+    display: none;
+  }
+  & .mainContents .timetableColorSample {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0 14px 4px 0;
+    padding: 0;
+    border: 0;
+    box-shadow: inset 0 0 0 100vmax var(--k-bg);
+    color: var(--k-muted);
+    font-size: 12px;
+    &::before {
+      content: "";
+      flex: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      background: inherit;
+      box-shadow: inset 0 0 0 1px rgb(31 38 56 / 0.22);
+      translate: 0 1.5px;
+    }
+  }
+  & .mainContents .tblGPAFormula {
+    background: none;
+  }
+  /* Its title is loose text in a box with no side padding. */
+  & .mainContents span:has(+ .GPAText) {
+    display: block;
+    margin: 2px 11px 6px;
+    font-size: 13px !important;
+    font-weight: 600;
+  }
+  & .mainContents .gpaSubTxt {
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--k-radius-sm);
+    background: var(--k-tint);
+  }
+  /* Notes boxes (注意 1 …, 【項目】): the site's teal, lighter. */
+  & .mainContents :is(.description3, div[style*="#aad3db"]) {
+    padding: 8px 12px !important;
+    border: 0 !important;
+    border-radius: var(--k-radius);
+    background: color-mix(in oklab, #aad3db 34%, #fff) !important;
+    font-size: 12px !important;
+    & .note-list > li {
+      line-height: 1.55;
+      &:nth-child(n + 2) {
+        margin-top: 4px;
+      }
+    }
+  }
+
+  /* ---------- Components · tables (every data table on every page) ----------
+   * Rounded card, hairline grid, the pale blue head kept. Cells keep any
+   * background the page gives them: those colours mean something (quarter,
+   * subtotal, target, warning). Layout-only tables are left out. */
+  & .mainContents table:not(.noBorder, .termSelector, .tblPager, .tblGPAFormula, #timetable):has(th) {
+    border-collapse: separate !important;
+    border-spacing: 0;
+    border: 1px solid var(--k-line) !important;
+    border-radius: var(--k-radius);
+    overflow: clip;
+    background: var(--k-surface);
+    & > * > tr > :is(th, td) {
+      border: 0 !important;
+      border-right: 1px solid var(--k-line) !important;
+      border-bottom: 1px solid var(--k-line) !important;
+      padding: 4px 8px;
+    }
+    & > * > tr > :is(th, td):last-child {
+      border-right: 0 !important;
+    }
+    & > * > tr:last-child > :is(th, td) {
+      border-bottom: 0 !important;
+    }
+    & > * > tr > th {
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    /* A head the page colours itself keeps its own ink. */
+    & > * > tr > th:not([style*="background"]) {
+      color: var(--k-head-ink) !important;
+    }
+
+    & > * > tr:has(> td):hover > td {
+      box-shadow: inset 0 0 0 999px rgb(34 85 204 / 0.04);
+    }
+  }
+  /* A table wider than its column (卒業要件) scrolls in its own box instead
+   * of widening the page. */
+  /* Fixed sizes the site writes inline (a 1000px chart image, a 780px
+   * form block) never push past the column: blocks narrow to it, images
+   * scale down and keep their proportions inside their box. */
+  & .mainContents img {
+    max-width: 100%;
+    object-fit: contain;
+  }
+  & .mainContents :is(div, p)[style*="width"] {
+    box-sizing: border-box;
+    /* The column minus the block's own margins (some indent 20px). */
+    max-width: 100%;
+    max-width: -webkit-fill-available;
+    max-width: stretch;
+  }
+  /* The box kyomu.js puts around every outermost table: it scrolls
+   * sideways when the table is wider than the column. */
+  & .mainContents .isct-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  & .mainContents div:has(> table:not(.noBorder, .termSelector, .tblPager, .tblGPAFormula, #timetable)) {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  /* A column's two sort links stood under its name, each wrapping in a narrow
+   * column; small, and on one line. */
+  & .mainContents th > div.categorySort {
+    font-size: 9px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  /* Totals read as totals. */
+  & .mainContents :is(td.total, td.tdSum4, .tani.total) {
+    font-weight: 700;
+  }
+  & .mainContents tr.registered > td {
+    background: color-mix(in oklab, #16a34a 9%, #fff) !important;
+  }
+
+  /* ---------- Page frame · tabs (成績閲覧 / 時間割から …) ----------
+   * Written against the site's own tab classes (base.css): the menu
+   * (.contentsMenu/.contentsMenu2/.contentsMenu3, which carry a 1px blue
+   * left rule and a grey fill), its items (.typeBlue/.typeBlue2: a boxed
+   * grey tab; .actStatus/.actStatusb: the open tab, cyan; .typeBlueD: an
+   * unavailable tab) and the link (.linkAllow/.linkAllow2 a, which draws a
+   * "▶" image). Here they are underline tabs: plain text, the open one in
+   * the accent with a 2px bar under it, one hairline under the row. The ▶
+   * image is decoration and goes. */
+  & :is(.contentsMenu, .contentsMenu2, .contentsMenu3, .contentsMenuSub) {
+    display: block !important;
+    margin-top: 0 !important;
+    margin-left: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+  }
+  & :is(.contentsMenu, .contentsMenu2, .contentsMenu3, .contentsMenuSub) ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-bottom: 1px solid var(--k-line);
+  }
+  & :is(.contentsMenu, .contentsMenu2, .contentsMenu3, .contentsMenuSub) li,
+  & :is(.typeBlue, .typeBlue2, .typeBlueD) {
+    float: none !important;
+    margin: 0 0 -1px !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    filter: none !important;
+  }
+  & :is(.linkAllow, .linkAllow2) a,
+  & :is(.contentsMenu, .contentsMenu2, .contentsMenu3, .contentsMenuSub) li > a {
+    display: block !important;
+    padding: 6px 10px 5px !important;
+    background: none !important;
+    border-bottom: 2px solid transparent;
+    color: var(--k-muted) !important;
+    font-weight: 600;
+    text-decoration: none !important;
+    transition: color 0.15s var(--k-ease), border-color 0.15s var(--k-ease);
+    &:hover {
+      color: var(--k-brand-2) !important;
+    }
+  }
+  & :is(.actStatus, .actStatusb) {
+    background: transparent !important;
+    font-weight: 700;
+    & > a {
+      color: var(--k-brand-2) !important;
+      border-bottom-color: var(--k-brand-2) !important;
+    }
+  }
+  & .typeBlueD > a {
+    color: color-mix(in srgb, var(--k-muted) 55%, transparent) !important;
+  }
+  /* The row the tabs sit in has inline margins of its own. */
+  & .mainContents div:has(> .contentsMenu) {
+    margin-block: 6px 0 !important;
+    & > .contentsMenu {
+      flex: 1;
+    }
+  }
+  /* The panel under the tabs: the site boxes it in a blue rule on a grey
+   * fill (.tableSet02, .contentsMenuSubContents); a plain surface here. */
+  & .mainContents :is(.tabBody, .tabBody1, .contentsMenuSubContents) {
+    margin-top: var(--k-gap);
+    border: 0 !important;
+    border-radius: var(--k-radius);
+  }
+
+  /* ---------- Components · controls ---------- */
+  & .mainContents :is(.btn, input[type="submit"], input[type="button"], input[type="reset"], button:not(.close)) {
+    border-radius: var(--k-radius-sm);
+    font-weight: 600;
+    padding-inline: 14px;
+    transition: background-color 0.15s var(--k-ease), filter 0.15s var(--k-ease);
+    &:hover {
+      filter: brightness(0.95);
+    }
+    /* The system's grey buttons, which the site leaves unstyled. */
+    &:not(.btn, [class*="dropdown"], [style*="background"]) {
+      min-height: 30px;
+      border: 0;
+      background: var(--k-tint-strong);
+      color: var(--k-brand-2);
+      font-size: 13px;
+    }
+  }
+  & .mainContents .closeBtn {
+    padding-top: 16px;
+  }
+  /* The app's button kinds: primary filled, secondary tinted (the site's
+   * white "default" buttons), text-only links. */
+  & .mainContents .btn-default {
+    background: var(--k-tint) !important;
+    border: 0 !important;
+    color: var(--k-brand-2) !important;
+    &:hover {
+      background: var(--k-tint-strong) !important;
+    }
+  }
+  /* Image buttons (base.css): .btnSubject, .temporarySave and
+   * .registrationConfirm draw their whole face, label included, from a GIF
+   * sprite, with an _en class for the English page. They become real
+   * buttons in the app's kinds, keeping each label word for word:
+   * 申告登録確認 / Verify is the primary action (filled); 科目検索 /
+   * Search Courses and 一時保存 / Temporary Save (No Error Check) are
+   * secondary (tinted). The icon is a line icon in place of the sprite's. */
+  & :is(.btnSubject, .btnSubject_en, .temporarySave, .temporarySave_en, .registrationConfirm, .registrationConfirm_en) {
+    width: auto !important;
+    height: auto !important;
+    margin: 3px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    & a {
+      --icon: none;
+      display: inline-flex !important;
+      align-items: center;
+      gap: 8px;
+      width: auto !important;
+      height: 30px !important;
+      padding: 0 12px 0 10px;
+      border-radius: var(--k-radius-sm);
+      background: var(--k-tint) !important;
+      color: var(--k-brand-2) !important;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1;
+      text-decoration: none !important;
+      white-space: nowrap;
+      /* The sprite hid any text with text-indent: -9999px. */
+      text-indent: 0 !important;
+      overflow: visible !important;
+      box-shadow: none !important;
+      filter: none !important;
+      transition: background-color 0.15s var(--k-ease);
+      &:hover {
+        background: var(--k-tint-strong) !important;
+      }
+      &::before {
+        content: "";
+        width: 16px;
+        height: 16px;
+        background: currentColor;
+        mask: var(--icon) center / contain no-repeat;
+      }
+    }
+  }
+  & :is(.registrationConfirm, .registrationConfirm_en) a {
+    background: var(--k-brand) !important;
+    color: #fff !important;
+    &:hover {
+      background: color-mix(in srgb, var(--k-brand) 85%, #000) !important;
+    }
+  }
+  & :is(.btnSubject, .btnSubject_en) a {
+    --icon: var(--i-search);
+  }
+  & :is(.temporarySave, .temporarySave_en) a {
+    --icon: var(--i-save);
+  }
+  & :is(.registrationConfirm, .registrationConfirm_en) a {
+    --icon: var(--i-check);
+  }
+  & .btnSubject a::after { content: "科目検索"; }
+  & .btnSubject_en a::after { content: "Search Courses"; }
+  & .temporarySave a::after { content: "一時保存"; }
+  & .temporarySave_en a::after { content: "Temporary Save (No Error Check)"; }
+  & .registrationConfirm a::after { content: "申告登録確認"; }
+  & .registrationConfirm_en a::after { content: "Verify"; }
+  & .mainContents :focus-visible {
+    outline: 2px solid var(--k-brand-2);
+    outline-offset: 2px;
+  }
+  & .modal-content {
+    border: 0;
+    border-radius: var(--k-radius);
+    box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.45);
+  }
+
+  /* ---------- Containers · sections as cards ----------
+   * The site has no section element: a section is a heading (h3) and
+   * what follows it, or a block that opens with its only heading. The
+   * kyomu script marks every such section in .mainContents as
+   * `.isct-card` (see kyomu.js), on every page and for every user, so the
+   * rules here name structure only, never a page or a section. */
+
+  /* A card: the app's surface, its heading as a header over a hairline.
+   * The card holds the side padding, so whatever sits in it, loose text
+   * included, keeps off the edge; the header, tables and link lists reach
+   * edge to edge with negative margins. */
+  & .isct-card {
+    display: flex;
+    flex-direction: column;
+    /* A panel (.tableSet02) that is a section becomes this card. */
+    padding: 0 var(--k-pad) !important;
+    background: var(--k-surface) !important;
+    border: 1px solid var(--k-line) !important;
+    border-radius: var(--k-radius);
+    overflow: clip;
+    & > h3 {
+      --icon: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: auto !important;
+      margin: 0 calc(-1 * var(--k-pad)) !important;
+      padding: 7px var(--k-pad) !important;
+      border-bottom: 1px solid var(--k-line) !important;
+      color: var(--k-ink) !important;
+      font-size: 13.5px;
+      &::before {
+        content: "";
+        display: none;
+        flex: none;
+        width: 16px;
+        height: 16px;
+        border-radius: 0;
+        background: var(--k-brand-2);
+        mask: var(--icon) center / contain no-repeat;
+      }
+    }
+    & > :not(h3, ul, br, script, style, table) {
+      margin: 0 !important;
+      padding-block: 8px;
+      padding-inline: 0;
+    }
+    & div:has(table) {
+      min-height: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
+      background: none !important;
+      box-shadow: none !important;
+    }
+    & > :is(table, div:has(table)) {
+      max-width: none !important;
+      margin: 0 calc(-1 * var(--k-pad)) !important;
+    }
+    & table:has(th) {
+      width: 100%;
+      margin: 0 !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      /* Centred cells hold short values (a status, a period such as
+       * "2026/12/18(金) ～ 12/20(日)"): they break only at spaces. */
+      & td[align="center"] > span {
+        word-break: keep-all;
+      }
+    }
+  }
+  /* Content that is only whitespace, text or line breaks adds no padding
+   * rows; breaks that only spaced the page out go. */
+  & .isct-card > :is(div, span):not(:has(:not(br))) {
+    padding-block: 0;
+    & > br {
+      display: none;
+    }
+  }
+  /* The card draws the frame and depth; the site's table shadow goes. */
+  & .isct-card table {
+    box-shadow: none !important;
+  }
+  /* A heading followed by its total (合計 4.0 単位) shows the total at
+   * the header's right. */
+  & .isct-card:has(> h3 + span) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    & > * {
+      grid-column: 1 / -1;
+    }
+    & > h3 {
+      grid-column: 1;
+      grid-row: 1;
+      margin: 0 0 0 calc(-1 * var(--k-pad)) !important;
+    }
+    & > h3 + span {
+      grid-column: 2;
+      grid-row: 1;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin: 0 calc(-1 * var(--k-pad)) 0 0 !important;
+      padding: 0 var(--k-pad) !important;
+      border-bottom: 1px solid var(--k-line);
+      color: var(--k-muted);
+      font-size: 12px;
+      white-space: nowrap;
+      & > span {
+        color: var(--k-ink);
+        font-size: 13.5px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+    }
+  }
+  /* A list with nothing in it (対象データはありません): a quiet line. */
+  & .isct-card table:not(:has(th)) {
+    border: 0 !important;
+    background: none !important;
+    & td {
+      padding: 8px var(--k-pad) !important;
+      border: 0 !important;
+      background: none !important;
+      color: var(--k-muted);
+    }
+  }
+  /* Rows of cards. Wherever the site lays blocks side by side (.divFlex
+   * or an inline flex row) and those blocks are or hold cards, the row
+   * wraps with even gaps. Each item starts from its content's width, so a
+   * wide table takes a row of its own instead of being squeezed; on a
+   * narrow window an item shrinks and its table scrolls inside it. A
+   * column holding several cards stacks them, its wrappers stepping
+   * aside. Cards outside rows stack with space between. */
+  & .mainContents {
+    & .isct-card {
+      margin: var(--k-gap) 0 0 !important;
+      /* Anchors (a summary's links to its sections) land below the bar. */
+      scroll-margin-top: calc(var(--k-head-h) + 12px);
+    }
+    & :is(.divFlex, [style*="display: flex"], [style*="display:flex"]):has(> .isct-card, > * > .isct-card) {
+      display: flex !important;
+      flex-wrap: wrap !important;
+      /* Packed from the start, whatever spacing the site's row asked for. */
+      justify-content: flex-start !important;
+      align-items: flex-start;
+      gap: var(--k-gap) !important;
+      max-width: none !important;
+      margin-top: var(--k-gap);
+      & > * {
+        flex: 1 1 auto;
+        min-width: 0;
+        width: auto;
+        margin: 0 !important;
+        float: none !important;
+      }
+      & > .isct-card:has(table th):not(:has(tr > :nth-child(4))) {
+        flex-grow: 0;
+      }
+      & > :not(.isct-card):has(.isct-card) {
+        display: flex;
+        flex-direction: column;
+        gap: var(--k-gap);
+        /* A wide table in it (a breakdown of nine short columns) still fits
+         * beside a narrow card, its cells a little closer, instead of
+         * leaving the rest of that card's row empty. */
+        &:has(tr > :nth-child(6)) {
+          flex-basis: 630px;
+          & tr > :is(th, td) {
+            padding-inline: 5px !important;
+          }
+        }
+        & > :not(.isct-card, script, style) {
+          display: contents;
+        }
+        & .isct-card {
+          margin: 0 !important;
+        }
+      }
+      & ul {
+        width: auto !important;
+      }
+    }
+  }
+
+  /* A card around a narrow table (three columns or fewer, such as a
+   * credit summary) is as wide as its table needs, not the whole page. */
+  & .isct-card:has(table th):not(:has(tr > :nth-child(4))) {
+    width: fit-content;
+    min-width: min(100%, 320px);
+    max-width: 100%;
+    box-sizing: border-box;
+    /* Its width follows the header and the table; notes wrap to it. */
+    & > :not(h3, :has(table)) {
+      contain: inline-size;
+    }
+  }
+  /* A heading that is a link target keeps the header's ink. */
+  & .isct-card > h3 a {
+    color: inherit !important;
+    text-decoration: none;
+  }
+  /* Notes under a table read as notes. */
+  & .isct-card .subTxt {
+    color: var(--k-muted);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  & .isct-card > .subTxt {
+    padding: 6px 0 8px;
+  }
+  /* Inside a block that reaches the card's edges, notes keep the inset. */
+  & .isct-card > div > .subTxt {
+    padding: 6px var(--k-pad) 8px;
+  }
+
+  /* Link lists in a card: rows with a chevron, or an outward arrow for
+   * links that leave the system. */
+  & .isct-card {
+    /* Line breaks the site used as spacing between groups. */
+    & > br {
+      display: none;
+    }
+    /* One link per row, as the site lists them. */
+    & > ul {
+      display: grid;
+      margin: 0 -8px !important;
+      padding: 4px 0 !important;
+      border: 0 !important;
+      list-style: none;
+      line-height: 1.5 !important;
+      & > li {
+        min-width: 0;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: none !important;
+        border: 0 !important;
+      }
+      & > li > a {
+        --icon: var(--i-next);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 100%;
+        box-sizing: border-box;
+        padding: 4px 8px;
+        border-radius: var(--k-radius-sm);
+        color: var(--k-ink) !important;
+        font-weight: 500;
+        text-decoration: none !important;
+        transition: background-color 0.15s var(--k-ease), color 0.15s var(--k-ease);
+        &::after {
+          content: "";
+          flex: none;
+          width: 14px;
+          height: 14px;
+          margin-left: auto;
+          background: color-mix(in srgb, var(--k-muted) 70%, transparent);
+          mask: var(--icon) center / contain no-repeat;
+        }
+        &:hover {
+          background: var(--k-tint);
+          color: var(--k-brand) !important;
+          &::after {
+            background: var(--k-brand);
+          }
+        }
+      }
+      /* Links that leave the system say so, as the side menu does. */
+      & > li > a:is([href^="http"], [target="_blank"]:not([onclick])) {
+        --icon: var(--i-out);
+      }
+    }
+  }
+
+  /* ---------- Components · link lists and values ---------- */
+  /* Link groups under a heading elsewhere: cards of rows. */
+  & .mainContents h3 + ul:not(.isct-card > ul) {
+    list-style: none;
+    margin: 0 0 var(--k-gap) !important;
+    padding: 4px;
+    background: var(--k-surface);
+    border: 1px solid var(--k-line) !important;
+    border-radius: var(--k-radius);
+    & > li {
+      background: none !important;
+      border: 0 !important;
+      padding: 0 !important;
+    }
+    & > li > a {
+      display: block;
+      padding: 4px 8px;
+      border-radius: var(--k-radius-sm);
+      text-decoration: none;
+      transition: background-color 0.18s var(--k-ease);
+      &:hover {
+        background: var(--k-tint);
+      }
+    }
+  }
+
+  /* Zeros marked by the kyomu script read quieter. */
+  & .mainContents td[data-isct-zero] {
+    color: color-mix(in srgb, var(--k-muted) 60%, transparent) !important;
+  }
+
+  /* ---------- Widgets · notices, maintenance, questionnaire ----------
+   * Components the site has one of, wherever it places them: the notice
+   * list (#divOsirase), the maintenance box (ul.mainte), the questionnaire
+   * slot, and below, the registration grid and its controls. */
+
+  /* The notices' and maintenance's headers carry an icon. */
+  & .isct-card:has(> #divOsirase) > h3 {
+    --icon: var(--i-bell);
+  }
+  & .isct-card:has(ul.mainte) > h3 {
+    --icon: var(--i-clock);
+  }
+  & .isct-card:is(:has(> #divOsirase), :has(ul.mainte)) > h3::before {
+    display: block;
+  }
+
+  /* In a row, the column holding the notices takes the larger share. */
+  & .mainContents :is(.divFlex, [style*="display: flex"]) > :has(#divOsirase) {
+    flex: 3 1 440px;
+  }
+
+  /* Notices: a list that scrolls inside its card, one row per notice, the
+   * date in its own column and the title beside it. A notice the site
+   * marks bold (要対応) stays bold; (NEW) stays, as a small label. */
+  & #divOsirase {
+    box-sizing: border-box;
+    margin-inline: -8px !important;
+    width: auto !important;
+    max-width: 100%;
+    height: auto !important;
+    max-height: 340px;
+    padding: 4px 0;
+    border: 0 !important;
+    background: transparent !important;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  & .newsItem {
+    border-radius: var(--k-radius-sm);
+    line-height: 1.5;
+    transition: background-color 0.15s var(--k-ease);
+    &:hover {
+      background: var(--k-tint);
+    }
+    & + .newsItem {
+      border-top: 1px solid color-mix(in oklab, var(--k-line) 55%, transparent);
+    }
+    & > a {
+      display: block;
+      padding: 5px 8px;
+      text-decoration: none;
+    }
+    & > a:has(> .isct-news-date) {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 10px;
+      align-items: baseline;
+      & > br {
+        display: none;
+      }
+    }
+  }
+  & .isct-news-date {
+    color: var(--k-muted);
+    font-size: 12.5px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  & .isct-news-title {
+    color: var(--k-brand-2);
+    & > br {
+      display: none;
+    }
+  }
+  & .newsNew {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: color-mix(in oklab, #f59e0b 18%, #fff);
+    color: #92400e !important;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.6;
+    vertical-align: 1px;
+  }
+
+  /* Maintenance: the notice that login stops, the stop times as rows, and
+   * the standing note as plain text. */
+  & div:has(> div > ul.mainte) {
+    box-sizing: border-box;
+    flex: 1;
+    width: auto !important;
+    padding: 8px 0 10px !important;
+    border: 0 !important;
+    background: transparent !important;
+    & .comment {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--k-muted) !important;
+      font-size: 12.5px;
+    }
+    & ul.mainte {
+      margin: 0 0 6px !important;
+      padding: 0 !important;
+      & > li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 0;
+        border: 0 !important;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        &::before {
+          content: "";
+          flex: none;
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #f59e0b;
+        }
+        & + li {
+          border-top: 1px solid color-mix(in oklab, var(--k-line) 55%, transparent) !important;
+        }
+      }
+    }
+    /* The standing note is a read-only box with a fixed width and height;
+     * here it is as tall as its text. */
+    & textarea {
+      box-sizing: border-box;
+      width: 100% !important;
+      max-width: 100%;
+      height: auto !important;
+      field-sizing: content;
+      padding: 6px 8px;
+      border: 0;
+      border-radius: var(--k-radius-sm);
+      background: var(--k-tint);
+      line-height: 1.55;
+      resize: none;
+    }
+    & .mediaPC {
+      margin: 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
+      background: none !important;
+    }
+  }
+
+  /* The questionnaire slot is empty unless the site fills it. */
+  & .mainContents div:has(> #divEnquete:empty) {
+    display: none;
+  }
+
+  /* ---------- Widgets · the registration grid ----------
+   * The site's grid was plain but easy to read: ruled lines between every
+   * day and period, blue heads, grey empty slots, white slots with classes.
+   * That structure stays and gets stronger, not softer: one framed grid with
+   * real rules, heads that stay in view while the grid scrolls, grey empty
+   * slots, and each class a filled block (the app's timetable) inside its
+   * white slot. */
+
+  /* 表示クォーター: three radio buttons that pick one view. A segmented
+   * control, like the app's; the radios stay (focus, keyboard, the site's
+   * postback on click) but draw as the segments. */
+  & .mainContents div:has(> .rdoQ) {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    float: none !important;
+    margin: 0 !important;
+    padding: 2px !important;
+    border: 0 !important;
+    border-radius: var(--k-radius);
+    background: var(--k-tint-strong) !important;
+    color: var(--k-head-ink);
+    & > label {
+      margin: 0 8px 0 9px;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    & .rdoQ {
+      position: relative;
+      display: inline-flex;
+      & input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      & label {
+        margin: 0;
+        padding: 3px 12px;
+        border-radius: var(--k-radius-sm);
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s var(--k-ease), color 0.15s var(--k-ease);
+      }
+      &:hover label {
+        background: rgb(255 255 255 / 0.5);
+      }
+      &:has(input:checked) label {
+        background: var(--k-surface);
+        color: var(--k-brand);
+        box-shadow: 0 1px 2px #00000014;
+      }
+      &:has(input:focus-visible) label {
+        outline: 2px solid var(--k-brand);
+        outline-offset: 1px;
+      }
+    }
+  }
+  /* The grid's controls as one toolbar: course search, the quarter view
+   * (moved here by the kyomu script) and, while registration is open,
+   * the save and confirm buttons at the right. */
+  & .mainContents div:has(> .divSearchKamoku) {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin-bottom: 10px !important;
+    & > :last-child:not(.divSearchKamoku, :has(> .rdoQ)) {
+      margin-left: auto;
+    }
+  }
+  & .mainContents div:has(> .divSearchKamoku) + div:has(> .rdoQ) {
+    margin: 0 !important;
+  }
+
+  /* The timetable's own blue frame and the box around 科目検索 were the
+   * loudest lines on the page; the grid's own frame replaces them. */
+  & .mainContents :is(.tableSet03, .divSearchKamoku) {
+    border: 0 !important;
+    background: transparent !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  & #timetable {
+    --tt-line: color-mix(in oklab, var(--k-edge) 34%, #fff);
+    border: 1px solid var(--tt-line) !important;
+    border-collapse: separate !important;
+    border-spacing: 0;
+    border-radius: var(--k-radius);
+    background: var(--k-surface);
+    /* Rules: every cell draws its left and top edge; the first column and
+     * the first row lean on the frame. A row's first cell is always its
+     * period head, so `:first-child` is the first column even where a class
+     * spans rows. */
+    & :is(th, td) {
+      border: 0 !important;
+      border-left: 1px solid var(--tt-line) !important;
+      border-top: 1px solid var(--tt-line) !important;
+    }
+    & tr > :first-child {
+      border-left: 0 !important;
+    }
+    & tr:first-child > * {
+      border-top: 0 !important;
+    }
+    /* Day heads stay in view under the app bar while the grid scrolls. */
+    & th.th01 {
+      position: sticky;
+      top: var(--k-head-h);
+      z-index: 3;
+      padding: 5px 4px;
+      background: var(--k-tint-strong) !important;
+      color: var(--k-head-ink) !important;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 1px 0 var(--tt-line);
+      & a {
+        color: var(--k-head-ink) !important;
+        text-decoration: none;
+      }
+    }
+    & tr:first-child > th.th01:first-child {
+      border-top-left-radius: calc(var(--k-radius) - 1px);
+    }
+    & tr:first-child > th.th01:last-child {
+      border-top-right-radius: calc(var(--k-radius) - 1px);
+    }
+    /* Period heads: the number large, its times below it. */
+    & th.th02 {
+      padding: 5px 4px;
+      background: var(--k-tint) !important;
+      color: var(--k-head-ink) !important;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.3;
+      font-variant-numeric: tabular-nums;
+      &::first-line {
+        font-size: 15px;
+        font-weight: 700;
+      }
+    }
+    & tr:last-child > th.th02 {
+      border-bottom-left-radius: calc(var(--k-radius) - 1px);
+    }
+    & td.tdSinkokuEmpty {
+      background: #f3f5f8 !important;
+    }
+    /* A slot with classes: white, holding one filled block from its first
+     * period to its last. `height: 1px` lets the block fill the slot. */
+    & td.tdSinkokuCell {
+      position: relative;
+      height: 1px;
+      padding: 3px !important;
+      background: var(--k-surface) !important;
+      vertical-align: top;
+    }
+    & .tdSinkoku2 {
+      --q: #6bc0ff;
+      position: relative;
+      box-sizing: border-box;
+      min-height: 100%;
+      margin: 0;
+      padding: 6px 8px !important;
+      border: 0 !important;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--q) 20%, #fff);
+      box-shadow: none;
+      transition: filter 0.15s var(--k-ease);
+      &.tdQuarter1 { --q: rgb(112 216 26); }
+      &.tdQuarter2 { --q: rgb(43 167 1); }
+      &.tdQuarter3 { --q: rgb(107 192 255); }
+      &.tdQuarter4 { --q: rgb(37 111 241); }
+      &:is(.tdQuarter5, .tdQuarter6, .tdQuarter9, .tdQuarter10, .tdQuarter11, .tdQuarter12) { --q: rgb(224 176 13); }
+      &.tdQuarter7 { --q: rgb(31 95 3); }
+      &.tdQuarter8 { --q: rgb(30 82 158); }
+      &:hover {
+        filter: brightness(0.97);
+      }
+      & p {
+        margin: 0 0 2px;
+        line-height: 1.4;
+      }
+      /* Quarter and periods first, as a label in the quarter's colour. */
+      & .ttYoubi {
+        display: inline-block;
+        margin-bottom: 4px;
+        padding: 1px 7px;
+        border-radius: 6px;
+        background: color-mix(in srgb, var(--q) 30%, #fff);
+        color: color-mix(in srgb, var(--q) 35%, var(--k-ink));
+        font-weight: 700;
+      }
+    }
+    /* Two quarters' classes for the same periods (3Q and 4Q) share one
+     * block, divided by a line where the first entry ends: splitting the
+     * height would read as "period 3" and "period 4", which is wrong. The
+     * block behind them (::before) takes the last class's colour, so the
+     * height left over continues it. */
+    & td.tdSinkokuCell:has(> .tdSinkoku2 + .tdSinkoku2) {
+      --tdq: #6bc0ff;
+      &:has(> .tdQuarter1:last-child) { --tdq: rgb(112 216 26); }
+      &:has(> .tdQuarter2:last-child) { --tdq: rgb(43 167 1); }
+      &:has(> .tdQuarter3:last-child) { --tdq: rgb(107 192 255); }
+      &:has(> .tdQuarter4:last-child) { --tdq: rgb(37 111 241); }
+      &:has(> :is(.tdQuarter5, .tdQuarter6, .tdQuarter9, .tdQuarter10, .tdQuarter11, .tdQuarter12):last-child) { --tdq: rgb(224 176 13); }
+      &:has(> .tdQuarter7:last-child) { --tdq: rgb(31 95 3); }
+      &:has(> .tdQuarter8:last-child) { --tdq: rgb(30 82 158); }
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 3px;
+        border-radius: 6px;
+        background: color-mix(in srgb, var(--tdq) 20%, #fff);
+      }
+      & > .tdSinkoku2 {
+        min-height: 0;
+        border-radius: 6px 6px 0 0;
+      }
+      & > .tdSinkoku2 + .tdSinkoku2 {
+        border-top: 1px dashed color-mix(in srgb, var(--k-ink) 30%, transparent) !important;
+        border-radius: 0;
+        background: transparent;
+      }
+    }
+    & .ttYoubi2 {
+      color: var(--k-muted);
+    }
+    & .ttKamokuName {
+      background: none !important;
+      border: 0 !important;
+      padding: 0 !important;
+      font-size: 13px;
+      font-weight: 700;
+      & a {
+        color: color-mix(in srgb, var(--q) 32%, var(--k-ink)) !important;
+        text-decoration: none;
+      }
+    }
+    & .ttSinkokuNo {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--k-muted);
+    }
+  }
+
+  /* On a phone the five days still share the width: slimmer padding, and a
+   * course code may break, so no day column needs more than its share and
+   * the page never scrolls sideways. (A scrolling box around the grid would
+   * also pin the day heads inside that box instead of under the bar.) */
+  @media (width < 600px) {
+    & #timetable {
+      & th.th02 {
+        padding: 6px 2px;
+        font-size: 10.5px;
+      }
+      & td.tdSinkokuCell {
+        padding: 2px !important;
+      }
+      & td.tdSinkokuCell:has(> .tdSinkoku2 + .tdSinkoku2)::before {
+        inset: 2px;
+      }
+      & .tdSinkoku2 {
+        padding: 6px 5px !important;
+        font-size: 11.5px;
+        overflow-wrap: anywhere;
+      }
+      & .ttKamokuName {
+        font-size: 12px;
+      }
+      & .ttSinkokuNo {
+        font-size: 10.5px;
+      }
+    }
+  }
+
+  /* ---------- Master page · phone menu (#modal-menu) ----------
+   * The site opens its menu as a floating box over a dark backdrop. Here it
+   * is the same side column as on a wide window: full height under the
+   * header, the bar's own surface, and the content moves over to make
+   * room instead of being covered. A click on the page (or Esc) still
+   * closes it. On a phone too narrow to share, the column covers the
+   * content instead. */
+  & #modal-menu {
+    /* Under the bar, so the menu button stays in reach and closes it. */
+    top: var(--k-head-h);
+    padding: 0 !important;
+    & .sideMenu {
+      width: auto;
+    }
+    & .modal-dialog {
+      position: fixed;
+      inset: var(--k-head-h) auto 0 0;
+      width: 240px !important;
+      margin: 0 !important;
+      transform: translateX(-100%) !important;
+      transition: transform 0.25s var(--k-ease) !important;
+    }
+    &.in .modal-dialog {
+      transform: none !important;
+    }
+    & .modal-content {
+      position: absolute !important;
+      inset: 0;
+      padding: 0 !important;
+      border: 0 !important;
+      border-right: 1px solid var(--k-line) !important;
+      border-radius: 0 !important;
+      background: var(--k-surface) !important;
+      box-shadow: none !important;
+      & > div {
+        height: 100% !important;
+        overflow-y: auto !important;
+        scrollbar-width: thin;
+      }
+    }
+    & .modal-body {
+      padding: 4px 8px 16px !important;
+      background: transparent !important;
+      border: 0 !important;
+    }
+    /* No browser focus ring (it takes the system accent colour and was cut
+     * off at the column edge); a ring inside the row instead. */
+    & :focus {
+      outline: none !important;
+    }
+    & a:focus-visible {
+      box-shadow: inset 0 0 0 2px var(--k-brand-2);
+    }
+  }
+  /* The dark backdrop flashed while the menu opened and closed (it is
+   * added before the menu shows). It now shows only while a dialog other
+   * than the menu is open. */
+  & body:not(:has(.modal:not(#modal-menu):is(.in, [style*="display: block"]))) .modal-backdrop {
+    display: none !important;
+  }
+  /* The foot of the page: a quiet line, in step with the bar at the top. */
+  & .footer {
+    height: auto;
+    padding: 8px 12px;
+    border-top: 1px solid var(--k-line);
+    background: var(--k-bg);
+    color: var(--k-muted);
+    font-size: 11px;
+    & .copyright {
+      color: inherit;
+    }
+  }
+  & :is(.mainContents, .footer) {
+    transition: padding-left 0.25s var(--k-ease);
+  }
+  @media (width >= 560px) {
+    & body:has(#modal-menu.in) :is(.mainContents, .footer) {
+      padding-left: 258px !important;
+    }
+  }
+
+  /* ---------- Responsive · narrow windows ---------- */
+  @media (width < 768px) {
+    & .mainContents {
+      padding-inline: 10px !important;
+    }
+    & #divOsirase {
+      max-height: 50vh;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & *,
+    & *::before,
+    & *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+/* The plain table head, lighter. At the site's own weight and after it, so
+ * the heads a page colours (inline, .daigakuinBack, .heikinTbl) keep theirs. */
+:where(:root[data-isct-site="kyomu"])
+  :is(.tableSet01, .tableSet02, .tableSet02Tbl)
+  th:where(:not(.daigakuinBack *, .heikinTbl *)) {
+  background-color: color-mix(in oklab, #b5cbf5 42%, #fff);
+}
+
+/* Opacity only: a transform on the content would trap its fixed dialogs. */
+@keyframes k-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (width < 600px) {
+  :root[data-isct-site="kyomu"] {
+    --k-head-h: calc(var(--k-bar-h) + 36px);
+  }
+}

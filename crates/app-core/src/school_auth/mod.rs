@@ -4,6 +4,7 @@ pub(crate) use otp_enrollment::EnrollmentError;
 mod otp_import;
 pub use otp_import::{import_otp, OtpImportAccount, OtpImportError};
 mod otp_setup;
+pub use otp_setup::otp_draft_text;
 mod totp;
 #[cfg(test)]
 use totp::current_otp_at;
@@ -334,6 +335,20 @@ impl Accounts {
             .get(&profile)
             .filter(|refusal| refusal.credentials == digest(verified))
     }
+
+    /// The logins of a backup and of this device. One this device has wins,
+    /// unless the school refused it; neither side lacking one is a sign-out.
+    fn merged_with_backup(
+        &self,
+        mut backup: HashMap<SchoolAuthProfile, SchoolCredentials>,
+    ) -> HashMap<SchoolAuthProfile, SchoolCredentials> {
+        for (profile, credentials) in &self.verified {
+            if self.refusal(*profile).is_none() || !backup.contains_key(profile) {
+                backup.insert(*profile, credentials.clone());
+            }
+        }
+        backup
+    }
 }
 
 fn digest(credentials: &SchoolCredentials) -> String {
@@ -425,6 +440,12 @@ impl SchoolAuthService {
             status_path: Some(path),
         }
     }
+
+    /// The device's vault, for the secrets other parts of Core keep in it.
+    pub(crate) fn vault(&self) -> &dyn SecretVault {
+        self.vault.as_ref()
+    }
+
     // The desktop and mobile shells have a local metadata directory. Pathless
     // embedders keep these non-secret markers in their device-local vault.
     fn marker(&self, key: &str) -> Result<bool, SchoolAuthError> {
@@ -776,19 +797,34 @@ impl SchoolAuthService {
     pub(crate) fn export_sync_payload(&self) -> Result<String, SchoolAuthError> {
         let mut accounts = self.lock()?;
         self.unlock_accounts(&mut accounts)?;
+        Self::sync_payload(accounts.verified.clone())
+    }
+
+    /// A credential backup's `payload` brought up to this device's logins, by
+    /// the rule an import follows (`Accounts::merged_with_backup`).
+    pub(crate) fn export_sync_payload_over(
+        &self,
+        payload: &str,
+    ) -> Result<String, SchoolAuthError> {
+        let backup = Self::parse_sync_payload(payload)?;
+        let mut accounts = self.lock()?;
+        self.unlock_accounts(&mut accounts)?;
+        Self::sync_payload(accounts.merged_with_backup(backup))
+    }
+
+    fn sync_payload(
+        accounts: HashMap<SchoolAuthProfile, SchoolCredentials>,
+    ) -> Result<String, SchoolAuthError> {
         serde_json::to_string(&SchoolCredentialBundle {
             version: 1,
-            accounts: accounts.verified.clone(),
+            accounts,
         })
         .map_err(|_| SchoolAuthError::storage("School credentials could not be encoded."))
     }
 
-    /// Validates and replaces the native credential bundle after Rust has
-    /// authenticated and decrypted it. No plaintext is returned to the UI.
-    pub(crate) fn import_sync_payload(
-        &self,
+    fn parse_sync_payload(
         payload: &str,
-    ) -> Result<Vec<SchoolAuthProfile>, SchoolAuthError> {
+    ) -> Result<HashMap<SchoolAuthProfile, SchoolCredentials>, SchoolAuthError> {
         let mut bundle: SchoolCredentialBundle = serde_json::from_str(payload).map_err(|_| {
             SchoolAuthError::compatibility("Synced school credentials are invalid.")
         })?;
@@ -800,10 +836,25 @@ impl SchoolAuthService {
         for (profile, credentials) in &mut bundle.accounts {
             credentials.validate(*profile)?;
         }
+        Ok(bundle.accounts)
+    }
+
+    /// Adds the logins of a credential backup, once Rust has authenticated and
+    /// decrypted it, and returns every account saved now. A login this device
+    /// already has stays, unless the school refused it: the backup may be
+    /// older, and an account it lacks is no sign-out. The bundle synchronizes
+    /// through iCloud Keychain, so dropping one would drop it on every Apple
+    /// device. No plaintext is returned to the UI.
+    pub(crate) fn import_sync_payload(
+        &self,
+        payload: &str,
+    ) -> Result<Vec<SchoolAuthProfile>, SchoolAuthError> {
+        let backup = Self::parse_sync_payload(payload)?;
         let mut accounts = self.lock()?;
         accounts.stale = true;
         self.unlock_accounts(&mut accounts)?;
-        let payload = self.write_accounts(&bundle.accounts)?;
+        let merged = accounts.merged_with_backup(backup);
+        let payload = self.write_accounts(&merged)?;
         // Drops the refusals of the credentials the import replaced.
         self.adopt(&mut accounts, Some(payload))?;
         self.note(&accounts);
@@ -819,7 +870,7 @@ impl SchoolAuthService {
                 },
             );
         }
-        Ok(bundle.accounts.into_keys().collect())
+        Ok(merged.into_keys().collect())
     }
 
     /// The school accepted `credentials`: they become the verified,
@@ -916,6 +967,12 @@ impl SchoolAuthService {
             return Ok(());
         }
         self.accepted(&mut accounts, profile)
+    }
+
+    /// The person got past the page the school stopped at after accepting
+    /// the credentials: that refusal goes.
+    pub(crate) fn lift_refusal(&self, profile: SchoolAuthProfile) -> Result<(), SchoolAuthError> {
+        self.accepted(&mut *self.lock()?, profile)
     }
 
     /// The refusal of the profile's credentials, as the vault was last read.
@@ -1274,6 +1331,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         CredentialSummary::decl(cfg),
         SchoolCredentialStatus::decl(cfg),
         SchoolOtpCode::decl(cfg),
+        crate::cloud_credentials::CredentialBackupState::decl(cfg),
     ]
 }
 

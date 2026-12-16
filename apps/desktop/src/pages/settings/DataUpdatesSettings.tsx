@@ -37,7 +37,7 @@ const DATASETS: Record<
   },
 };
 
-/** Official reference data from the public Isct-Data repository. */
+/** Official reference data from the public Isct-Data collection. */
 export function DataUpdatesSettings({
   data,
   update,
@@ -101,8 +101,8 @@ export function DataUpdatesSettings({
                 )
               : t("settings.dataUpdates.notCheckedYet")}
             {" · "}
-            <ExternalLink href="https://github.com/isct-companion/Isct-Data">
-              isct-companion/Isct-Data
+            <ExternalLink href="https://isctcomp.app/data/">
+              isctcomp.app/data
               <ExternalCue />
             </ExternalLink>
           </>

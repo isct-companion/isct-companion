@@ -69,7 +69,6 @@ pub(crate) fn converse(
             .expires
             .and_then(|at| chrono::DateTime::from_timestamp(at, 0)),
         revision: reply.revision,
-        ended: reply.ended,
         program: reply.program.map(std::path::PathBuf::from),
     })
 }
@@ -149,7 +148,6 @@ impl From<VpnNotice> for NoticePayload {
                 ..plain("ending")
             },
             VpnNotice::Ended => plain("ended"),
-            VpnNotice::Unused => plain("unused"),
             VpnNotice::DemandStopped { code } => Self {
                 code: Some(code),
                 ..plain("demandStopped")

@@ -2,7 +2,7 @@
 //! `REFRESH_AFTER_AWAY` is opened again, so a session the school ended
 //! meanwhile is found on return and recovers there (`Inner::sign_in_page`),
 //! not when the person sends a form. What the person sees is the site on
-//! screen (`SchoolBrowserEngine::user_browsing`) while the app is in front
+//! screen (`SchoolBrowserEngine::open` and `leave`) while the app is in front
 //! (`SchoolBrowserEngine::app_focus`).
 
 use super::*;
@@ -24,7 +24,7 @@ impl State {
     /// The site whose page the person sees: the one on screen while the app
     /// is in front.
     pub(super) fn seen(&self) -> Option<SchoolSite> {
-        self.browsing.filter(|_| !self.app_away)
+        self.browsing().filter(|_| !self.app_away)
     }
 
     /// What the person sees may have changed from `before` at `now`: a page
@@ -83,7 +83,7 @@ impl SchoolBrowserEngine {
     /// something from the person or has nothing to check: a page that is
     /// no longer the one they see, a site without an account, a view with
     /// no page yet or with popups (their pages work through the page under
-    /// them), a web operation or cookie write running for the view, an OTP
+    /// them), a web operation running for the view, an OTP
     /// enrollment on the portal (they went to their authenticator app), a
     /// failed load (Retry is theirs), the sign-in page itself (its own
     /// recovery and button decide), and a page outside the school sites.
@@ -99,11 +99,10 @@ impl SchoolBrowserEngine {
                 && view.last_page > 0
                 && view.popups.is_empty()
                 && view.op.is_none()
-                && view.write_pending.is_none()
                 && !enrolling
                 && view.failure.is_none()
                 && !crate::school_browser::outside_school(&view.url)
-                && Url::parse(&view.url).is_ok_and(|url| !is_identity_login(&url))
+                && Url::parse(&view.url).is_ok_and(|url| !is_sign_in_page(&url))
         });
         if due {
             log::info!(target: "app_core::school_browser", "reopening after time away site={site:?}");

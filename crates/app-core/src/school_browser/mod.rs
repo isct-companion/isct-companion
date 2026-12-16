@@ -3,10 +3,11 @@ mod otp_types;
 pub use otp_types::*;
 mod policy;
 mod port;
+pub(crate) mod presets;
 mod submission;
 
 pub use engine::SchoolBrowserEngine;
-pub(crate) use policy::{domain_under, outside_school, school_domains};
+pub(crate) use policy::{bare_path, domain_under, outside_school, school_domains};
 pub use port::*;
 pub use submission::SubmissionFile;
 pub use {
@@ -21,7 +22,7 @@ pub(crate) use {submission::MAX_SUBMISSION_BYTES, submission::MAX_SUBMISSION_FIL
 #[cfg(feature = "desktop-workspaces")]
 pub(crate) use submission::{assignment_detail_in, draft_page};
 
-use crate::lifecycle::SchoolSite;
+use crate::{lifecycle::SchoolSite, school_auth::SchoolAuthProfile};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -59,16 +60,35 @@ pub enum SchoolWebProblem {
     StillSignIn,
 }
 
+/// What the panel over a stopped sign-in offers beside "Sign in manually".
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SchoolWebAction {
+    /// The App's Reload.
+    Retry,
+    /// Settings, at the page's account.
+    UpdatePassword,
+}
+
 /// The sign-in state of the visit in front of a site.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum SchoolWebAccess {
-    /// Core is signing the view in: the view is covered, and the person may
-    /// cancel to sign in on the page themselves.
+    /// Core is signing the view in: the view is covered by its panel, and
+    /// the person may sign in manually on the page instead.
     SigningIn,
     /// The last web operation of the view stopped, or ended with something
-    /// to say. It stays until the view shows another page.
-    Problem { problem: SchoolWebProblem },
+    /// to say. Its panel covers the view until the person signs in manually
+    /// (`cancel_sign_in`) or the view shows another page.
+    Problem {
+        /// What the panel's colour and icon stand for.
+        problem: SchoolWebProblem,
+        /// The locale key of the panel's title.
+        title: String,
+        /// Nobody signs the account in before then.
+        time: Option<chrono::DateTime<chrono::Utc>>,
+        action: Option<SchoolWebAction>,
+    },
 }
 
 /// The page the person sees of a site: the frontmost popup's when one is
@@ -82,35 +102,30 @@ pub struct SchoolWebPage {
     pub revision: u64,
     /// `None` until the view has a page.
     pub url: Option<String>,
-    /// Popups open over the view (hosts with inline popups).
+    /// Popups open over the view.
     pub popups: usize,
-    /// What the app's Back does: step back, or close a popup at the start of
-    /// its history.
-    pub back: SchoolWebStep,
-    pub forward: SchoolWebStep,
+    /// Whether the app's Back does something: step back, or close a popup
+    /// at the start of its history. When it does not, Core sends nothing.
+    pub back: bool,
+    pub forward: bool,
     /// The page in front did not load.
     pub notice: Option<SchoolWebFailure>,
     /// A web operation runs for the view, or what its last one left to say.
     pub access: Option<SchoolWebAccess>,
     /// The page in front is a sign-in page Core could sign in with the saved
-    /// credentials and is not signing in now: the manual way out (Reload).
+    /// credentials and is not signing in now: the account card's one-tap
+    /// sign-in (Reload) shows, whether the person signs in by hand there or
+    /// the automatic one got stuck (`hhdakh`).
     pub sign_in: bool,
-    /// The page in front is outside the school sites and their sign-in
-    /// (`outside_school`): the view has none of the person's other accounts,
-    /// so a shell offers Open in browser plainly.
-    pub outside: bool,
+    /// The school account the site signs in with, where "Open Settings"
+    /// leads; `None` for a public site.
+    pub account: Option<SchoolAuthProfile>,
     pub otp: Option<SchoolOtpEnrollment>,
-}
-
-/// Whether the app's Back or Forward does something for the page in front.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum SchoolWebStep {
-    Yes,
-    /// Core sends nothing; the button is disabled.
-    No,
-    /// The host does not report history; the engine is asked anyway.
-    Unknown,
+    /// The site's styles (experimental), the app's own look and the person's
+    /// CSS and script: whether this device applies them, or `None` when
+    /// there are none, so a shell shows the switch only where it does
+    /// something.
+    pub styles: Option<bool>,
 }
 
 /// A load of the page in front that failed. It stays until that view or
@@ -122,6 +137,13 @@ pub struct SchoolWebFailure {
     /// The address it was going to, offered for Retry and Open in browser.
     pub url: Option<String>,
     pub reason: LoadFailure,
+}
+
+/// The app screen currently presenting a resident school view.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SchoolWebSurface {
+    pub site: SchoolSite,
+    pub id: String,
 }
 
 /// How a surface brings a site's view on screen. Every open records the
@@ -155,23 +177,17 @@ pub struct SchoolWebResult {
     pub phase: &'static str,
 }
 
-/// Which of the person's page customizations a school site takes: the LMS
-/// and the syllabus each have their own, every other school site the
-/// portals'.
-pub fn customization_kind(site: crate::lifecycle::SchoolSite) -> &'static str {
-    use crate::lifecycle::SchoolSite::*;
-    match site {
-        ScienceLms => "lms",
-        Syllabus => "syllabus",
-        _ => "portal",
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolPageCustomization {
+    /// The person's own in the place of the app's (`presets`); empty while
+    /// they keep the app's or this device's switch for the site is off.
     pub css: String,
     pub javascript: String,
+    /// The switch the site's pages show (`SchoolWebPage::styles`): `None`
+    /// when the app has no look for the site.
+    #[serde(default)]
+    pub styles: Option<bool>,
 }
 
 #[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]

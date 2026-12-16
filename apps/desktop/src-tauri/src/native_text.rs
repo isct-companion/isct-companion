@@ -19,21 +19,39 @@ pub(crate) struct WindowText {
 /// (school_webkit/mod.rs); WebView2 shows its own.
 #[cfg(target_os = "macos")]
 pub(crate) struct SignInText {
-    /// `{{host}}` stands for the server's host.
+    /// `{{site}}` stands for the school site's name (or the server's host).
     pub title: &'static str,
     pub retry: &'static str,
     pub user: &'static str,
     pub password: &'static str,
     pub sign_in: &'static str,
     pub cancel: &'static str,
+    /// Each school site's name by its catalog key.
+    pub sites: &'static [(&'static str, &'static str)],
+}
+
+#[cfg(target_os = "macos")]
+impl SignInText {
+    pub(crate) fn title_for(&self, host: &str) -> String {
+        let site = app_core::lifecycle::school_site_name_key(&format!("https://{host}/"))
+            .and_then(|key| self.sites.iter().find(|(name, _)| *name == key))
+            .map_or(host, |(_, name)| *name);
+        self.title.replace("{{site}}", site)
+    }
 }
 
 pub(crate) struct NativeText {
     pub window: WindowText,
+    /// Why the system asks for the device's owner (owner_check.rs): on
+    /// macOS the end of its own sentence, on Windows the prompt's text.
+    pub verify_owner: &'static str,
     #[cfg(target_os = "macos")]
     pub sign_in: SignInText,
     #[cfg(target_os = "windows")]
     campus_print: &'static [(&'static str, &'static str)],
+    /// What a school page's `beforeunload` asks (school_webview2/dialogs.rs).
+    #[cfg(target_os = "windows")]
+    pub leave_page: &'static str,
 }
 
 include!(concat!(env!("OUT_DIR"), "/native_text.rs"));

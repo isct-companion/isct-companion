@@ -89,6 +89,7 @@ pub(super) fn empty_workspace() -> Value {
 
 fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at: &str) -> Value {
     let term = crate::schedule::Term::by_month(date).to_string();
+    let site_text = json!({"text": "", "base": ""});
     let mut workspace = json!({
         "schemaVersion": 3,
         "deviceId": device_id,
@@ -128,15 +129,17 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
             "cloud": {
                 "provider": "none",
                 "clientId": "",
-                "redirectUri": "http://127.0.0.1:42813/oauth/callback",
-                "conflict": "resolve-manually"
+                "redirectUri": "http://127.0.0.1:42813/oauth/callback"
             },
             "customization": {
                 "background": "",
                 "sites": {
-                    "portal": {"css": "", "js": "", "enabled": false},
-                    "lms": {"css": "", "js": "", "enabled": false},
-                    "syllabus": {"css": "", "js": "", "enabled": false}
+                    "lms": {"css": site_text, "js": site_text},
+                    "kyomu": {"css": site_text, "js": site_text},
+                    "sciencePortal": {"css": site_text, "js": site_text},
+                    "tokyoPortal": {"css": site_text, "js": site_text},
+                    "tsubame": {"css": site_text, "js": site_text},
+                    "syllabus": {"css": site_text, "js": site_text}
                 },
                 "hooks": []
             }
@@ -155,7 +158,14 @@ fn initial_workspace_value(date: chrono::NaiveDate, device_id: &str, updated_at:
         json!({
             "restoreSchoolPage": false,
             "showGrades": false,
-            "siteConsents": {"portal": false, "lms": false, "syllabus": false},
+            "siteConsents": {
+                "lms": false,
+                "kyomu": false,
+                "sciencePortal": false,
+                "tokyoPortal": false,
+                "tsubame": false,
+                "syllabus": false
+            },
             "subscriptionRefresh": {"frequency": "daily", "allowCellular": false}
         }),
     );

@@ -43,9 +43,6 @@ pub enum OperationResult {
     SchoolSession {
         snapshot: SchoolSessionSnapshot,
     },
-    SchoolWeb {
-        result: SchoolWebResult,
-    },
     SchoolWebPage {
         page: SchoolWebPage,
     },
@@ -57,6 +54,12 @@ pub enum OperationResult {
     },
     Cloud {
         state: SyncState,
+    },
+    CredentialBackup {
+        state: CredentialBackupState,
+    },
+    RestorePreview {
+        preview: RestorePreview,
     },
     File {
         file: LocalFile,

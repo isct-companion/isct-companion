@@ -25,7 +25,7 @@ tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 log = "0.4"
-app-core = { path = "../../../crates/app-core", features = ["ts", "desktop-workspaces", "agent", "campus-printer"] }
+app-core = { path = "../../../crates/app-core", features = ["ts", "desktop-workspaces", "agent", "campus-printer", "web-cookie-records"] }
 # Direct dependency carries DEP_LITERT_DLL to build.rs on Windows.
 app-ocr = { path = "../../../crates/app-ocr" }
 app-ocr-adapter = { path = "../../../crates/app-ocr-adapter" }
@@ -64,17 +64,17 @@ if-addrs = "0.15"
 # another copy against the same data. It injects no script into webviews.
 tauri-plugin-single-instance = "2"
 
-[target.'cfg(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "windows", target_arch = "x86_64")))'.dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "windows", target_arch = "x86_64")))'.dependencies]
 app-core = { path = "../../../crates/app-core", features = ["campus-vpn"] }
 vpn-protocol = { path = "../../../crates/vpn-protocol" }
 
-[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
 # The campus VPN helper as a launchd daemon inside the app (campus_vpn/macos.rs).
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "objc2", "objc2-foundation", "block2", "SMAppService", "SMErrors"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
 # The login name the campus printer queue is restricted to (campus_printer_cups.rs).
 libc = "0.2"
+# Touch ID in front of saved secrets (owner_check_macos.rs).
+objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "block2", "LAContext", "LAError", "LAPublicDefines"] }
 security-framework = { version = "3.7", features = ["OSX_10_15"] }
 block2 = "0.6"
 objc2-cloud-kit = { version = "0.3.2", default-features = false, features = ["CKAsset", "CKContainer", "CKDatabase", "CKRecord", "CKRecordID", "block2"] }
@@ -96,8 +96,8 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 # School view WebKit hooks (school_webkit/mod.rs) and the identity cookies Core
 # writes into the school store (school_cookies.rs). Same versions wry uses.
 objc2 = "0.6.4"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSGeometry", "NSHTTPCookie", "NSNotification", "NSOperation", "NSProcessInfo", "NSSet", "NSString", "NSUUID", "NSValue", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLResponse", "NSURLSession"] }
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKDownload", "WKDownloadDelegate", "WKFrameInfo", "WKHTTPCookieStore", "WKNavigation", "WKNavigationDelegate", "WKNavigationResponse", "WKNavigationAction", "WKBackForwardList", "WKBackForwardListItem", "WKOpenPanelParameters", "WKWebViewConfiguration", "WKWebsiteDataRecord", "WKWebsiteDataStore", "WKWindowFeatures", "WKSecurityOrigin", "WKUIDelegate", "WKWebView"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDate", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSGeometry", "NSHTTPCookie", "NSNotification", "NSOperation", "NSProcessInfo", "NSSet", "NSString", "NSUUID", "NSValue", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLProtectionSpace", "NSURLRequest", "NSURLResponse", "NSURLSession"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKDownload", "WKDownloadDelegate", "WKFrameInfo", "WKHTTPCookieStore", "WKNavigation", "WKNavigationDelegate", "WKNavigationResponse", "WKNavigationAction", "WKBackForwardList", "WKBackForwardListItem", "WKOpenPanelParameters", "WKWebViewConfiguration", "WKWebsiteDataRecord", "WKWebsiteDataStore", "WKWindowFeatures", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKUserScript", "WKWebView"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Native Windows toast delivery returns the WinRT result synchronously so test
@@ -113,6 +113,7 @@ windows = { version = "0.62", features = [
     "ApplicationModel_DataTransfer",
     "Foundation_Collections",
     "Networking_Connectivity",
+    "Security_Credentials_UI",
     "Graphics_Imaging",
     "Storage",
     "Storage_Streams",
@@ -133,12 +134,19 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
     "Win32_System_WinRT",
     "Win32_UI_Controls",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-collections = "0.3"
+# The answers Windows Hello gives later (owner_check_windows.rs).
+windows-future = "0.3"
+# Copied secrets stay out of the clipboard history (secret_clipboard_windows.rs);
+# the version tauri-plugin-clipboard-manager already uses.
+arboard = { version = "3.7", default-features = false }
 # WebView2's cookie manager: the identity cookies Core writes into the school
-# store (school_cookies.rs). The version wry already uses.
+# store (school_cookies.rs), and the school-view host's engine events
+# (school_webview2/mod.rs). The version wry already uses.
 webview2-com = "0.39"
 # The tray icon that keeps a closed window's app running (window_close_windows.rs).
 tauri = { version = "2.12", features = ["protocol-asset", "tray-icon"] }

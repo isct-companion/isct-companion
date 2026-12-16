@@ -27,6 +27,19 @@ final class AppNotices {
     private(set) var flows: Set<UUID> = []
 
     func show(_ text: String) { feedback = Feedback(text: text) }
+
+    /// Runs what the person asked for; a failure shows its reason as a toast.
+    /// Whether it succeeded.
+    @discardableResult
+    func attempt(_ work: () async throws -> Void) async -> Bool {
+        do {
+            try await work()
+            return true
+        } catch {
+            show(AppModel.describe(error))
+            return false
+        }
+    }
     func expire(_ id: UUID) { if feedback?.id == id { feedback = nil } }
 
     func confirm(title: String, message: String? = nil, action: String, destructive: Bool = false,
@@ -34,6 +47,13 @@ final class AppNotices {
         requests.append(Dialog(id: UUID().uuidString, title: title, message: message, actions: [
             .init(label: cancelLabel, role: .cancel, run: {}),
             .init(label: action, role: destructive ? .destructive : nil, preferred: !destructive, run: run),
+        ]))
+    }
+
+    /// A dialog with nothing to decide.
+    func inform(title: String, message: String, closeLabel: String) {
+        requests.append(Dialog(id: UUID().uuidString, title: title, message: message, actions: [
+            .init(label: closeLabel, role: .cancel, run: {}),
         ]))
     }
 
@@ -67,7 +87,10 @@ struct AppNoticeLayer: ViewModifier {
     @State private var welcome = false
     @State private var dialog: AppNotices.Dialog?
     let blocked: Bool
+    /// The tab bar's height; a toast outside the TabView has to clear it itself.
+    let tabBar: CGFloat
     let connect: () -> Void
+    let openSync: () -> Void
 
     private var busy: Bool { blocked || !model.notices.flows.isEmpty || welcome }
     private var interactive: Bool { scenePhase == .active }
@@ -98,7 +121,7 @@ struct AppNoticeLayer: ViewModifier {
                     }
                     welcome = shown
                 }
-            )) { WelcomeSheet(connect: connect) }
+            )) { WelcomeSheet(connect: connect, openSync: openSync) }
             .alert(dialog?.title ?? "", isPresented: Binding(
                 get: { dialog != nil },
                 set: { if !$0 { dialog = nil } }
@@ -114,21 +137,24 @@ struct AppNoticeLayer: ViewModifier {
                 if let message = shown.message { Text(message) }
             }
             .onChange(of: eligibility, initial: true) { _, _ in advance() }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let undo = model.undo {
-                    FeedbackCapsule(
-                        interactive: showFeedback,
-                        text: undo.text,
-                        undo: { Task { await model.applyUndo(undo) } },
-                        expire: { model.dismissUndo(undo) }
-                    ).id(undo.id)
-                } else if let feedback = model.notices.feedback {
-                    FeedbackCapsule(
-                        interactive: showFeedback,
-                        text: feedback.text,
-                        expire: { model.notices.expire(feedback.id) }
-                    ).id(feedback.id)
+            .overlay(alignment: .bottom) {
+                Group {
+                    if let undo = model.undo {
+                        FeedbackCapsule(
+                            interactive: showFeedback,
+                            text: undo.text,
+                            undo: { Task { await model.applyUndo(undo) } },
+                            expire: { model.dismissUndo(undo) }
+                        ).id(undo.id)
+                    } else if let feedback = model.notices.feedback {
+                        FeedbackCapsule(
+                            interactive: showFeedback,
+                            text: feedback.text,
+                            expire: { model.notices.expire(feedback.id) }
+                        ).id(feedback.id)
+                    }
                 }
+                .padding(.bottom, tabBar)
             }
     }
 
@@ -180,7 +206,7 @@ private struct FeedbackCapsule: View {
         Group {
             if interactive {
                 HStack {
-                    Text(text).lineLimit(2)
+                    Text(text).lineLimit(4)
                     if let undo {
                         Spacer()
                         Button(t("common.undo"), action: undo).fontWeight(.semibold)

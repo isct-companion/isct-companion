@@ -42,6 +42,10 @@
 //!   views and are saved through the shell in popups. Private API: if WebKit renames a
 //!   selector its feature goes back to doing nothing; nothing crashes.
 //!
+//! - Looks: the sites' looks (`set_look`) are user scripts at document start
+//!   in each main view's content controller, which WebKit gives the view's
+//!   popups too, so they run before the page's own scripts and first paint.
+//!
 //! WebKit caches which delegate methods exist when a delegate is set, so each
 //! shim also answers `respondsToSelector:` for wry's methods and forwards them.
 
@@ -57,6 +61,7 @@ use view_input::log_drag;
 use view_input::{ask_menu_first, key_equivalent, stay_out_while_hidden};
 
 use crate::lifecycle::SchoolSite;
+use crate::school_browser_native::{Request, SiteHost};
 use app_core::school_browser::{
     attachment_shown_in_place, BrowserId, LoadFailure, NavigationDecision, NavigationKind,
     NewWindowDecision, WindowFeatures,
@@ -83,8 +88,8 @@ use objc2_foundation::{
 use objc2_web_kit::{
     WKBackForwardListItem, WKDownload, WKDownloadDelegate, WKFrameInfo, WKNavigation,
     WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKUIDelegate, WKWebView,
-    WKWebViewConfiguration, WKWindowFeatures,
+    WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKUIDelegate,
+    WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -102,47 +107,6 @@ pub(crate) struct SavedData {
     pub origin: Option<String>,
 }
 
-/// A navigation as WebKit describes it, before the shell adds the page.
-pub(crate) struct Request {
-    pub url: Url,
-    pub main_frame: bool,
-    pub kind: NavigationKind,
-    pub user_gesture: bool,
-    /// A link ⌘-clicked or middle-clicked, which a browser opens in a new tab.
-    pub elsewhere: bool,
-}
-
-/// The shell side of one school view and the popups its pages open. Every
-/// call arrives on the main thread.
-pub(crate) trait Host {
-    /// Whether this is the school view the person is looking at.
-    fn foreground(&self) -> bool;
-    fn dialog_opened(&self) -> Box<dyn Fn()>;
-    fn navigation(&self, view: BrowserId, request: Request) -> NavigationDecision;
-    fn new_window(
-        &self,
-        opener: BrowserId,
-        request: Request,
-        features: WindowFeatures,
-    ) -> NewWindowDecision;
-    fn popup_loaded(&self, popup: BrowserId, url: Url);
-    /// Where the view's or popup's own history can go from its page.
-    fn history(&self, view: BrowserId, back: bool, forward: bool);
-    fn failed(&self, view: BrowserId, url: Option<Url>, reason: LoadFailure, message: String);
-    /// The popup's page closed it (`window.close()`).
-    fn popup_closed(&self, popup: BrowserId);
-    fn save(&self, data: SavedData);
-    fn open_external(&self, url: Url);
-    /// The sign-in sheet's words, in the app's language.
-    fn sign_in_text(&self) -> &'static crate::native_text::SignInText;
-    /// Where a file a popup downloads is written; `None` refuses it.
-    fn download_destination(&self, url: Option<Url>, suggested: &str) -> Option<PathBuf>;
-    fn download_finished(&self, path: PathBuf, saved: bool);
-    /// `view`'s navigation became a download, shown in place or saved;
-    /// `had_page` when the view had committed a page before.
-    fn became_download(&self, view: BrowserId, had_page: bool, shown: bool);
-}
-
 // objc2 `define_class!` exposes its ivars type at `pub`.
 #[allow(unreachable_pub)]
 pub struct UiIvars {
@@ -150,7 +114,7 @@ pub struct UiIvars {
     /// delegates weakly, but wry keeps its own reference too; this one keeps
     /// forwarding valid regardless.
     original: Option<Retained<ProtocolObject<dyn WKUIDelegate>>>,
-    host: Rc<dyn Host>,
+    host: Rc<SiteHost>,
     view: BrowserId,
 }
 
@@ -158,7 +122,7 @@ pub struct UiIvars {
 #[allow(unreachable_pub)]
 pub struct NavigationIvars {
     original: Option<Retained<ProtocolObject<dyn WKNavigationDelegate>>>,
-    host: Rc<dyn Host>,
+    host: Rc<SiteHost>,
     view: BrowserId,
     /// The history entry of the last committed page. A form resubmission
     /// whose entry differs travels through history instead of reloading.
@@ -320,16 +284,15 @@ thread_local! {
     static POPUPS: RefCell<Vec<Popup>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Whether `view` is the page in front of its site: the last popup opened
-/// over the view, or the view itself when none is open.
-fn in_front(view: BrowserId) -> bool {
-    POPUPS.with_borrow(|popups| {
-        popups
-            .iter()
-            .rev()
-            .find(|popup| popup.id.site == view.site)
-            .is_none_or(|front| front.id == view)
-    })
+fn dialog_window(
+    host: &SiteHost,
+    id: BrowserId,
+    view: &WKWebView,
+) -> Option<Retained<objc2_app_kit::NSWindow>> {
+    if !host.can_present_ui(id) || view.isHiddenOrHasHiddenAncestor() {
+        return None;
+    }
+    view.window().filter(|window| window.isVisible())
 }
 
 struct PopupIvars {
@@ -554,8 +517,7 @@ define_class!(
             _size: NSSize,
             handler: &DynBlock<dyn Fn()>,
         ) {
-            let window = web_view.window().filter(|window| window.isVisible());
-            if let (true, Some(window)) = (self.ivars().host.foreground(), window) {
+            if let Some(window) = dialog_window(&self.ivars().host, self.ivars().view, web_view) {
                 let operation =
                     unsafe { web_view.printOperationWithPrintInfo(&NSPrintInfo::sharedPrintInfo()) };
                 // WebKit prints blank pages unless the operation's view has
@@ -600,7 +562,7 @@ impl SchoolUiDelegate {
     fn new(
         mtm: MainThreadMarker,
         original: Option<Retained<ProtocolObject<dyn WKUIDelegate>>>,
-        host: Rc<dyn Host>,
+        host: Rc<SiteHost>,
         view: BrowserId,
     ) -> Retained<Self> {
         let shim = mtm.alloc::<Self>().set_ivars(UiIvars {
@@ -626,7 +588,9 @@ impl SchoolUiDelegate {
             width: unsafe { features.width() }.map(|value| value.doubleValue()),
             height: unsafe { features.height() }.map(|value| value.doubleValue()),
         };
-        match ivars.host.new_window(ivars.view, request, features) {
+        // WebKit does not expose the target window's name; it keeps reusing
+        // named windows itself.
+        match ivars.host.new_window(ivars.view, request, None, features) {
             NewWindowDecision::Popup(id) => {
                 log::info!("[school-web] popup opened site={:?} host={host}", id.site);
                 Some(open_popup(
@@ -963,7 +927,7 @@ define_class!(
                         .and_then(|url| url.absoluteString())
                         .and_then(|url| Url::parse(&url.to_string()).ok())
                     {
-                        ivars.host.popup_loaded(ivars.view, url);
+                        ivars.host.loaded(ivars.view, url);
                     }
                 }
                 None => {}
@@ -1043,17 +1007,12 @@ impl SchoolNavigationDelegate {
         reply: Rc<Reply<NSURLCredential>>,
     ) {
         let mtm = self.mtm();
-        if !self.ivars().host.foreground() {
-            return reply.send(None);
-        }
-        let Some(window) = web_view.window().filter(|window| window.isVisible()) else {
+        let Some(window) = dialog_window(&self.ivars().host, self.ivars().view, web_view) else {
             return reply.send(None);
         };
         let text = self.ivars().host.sign_in_text();
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(&NSString::from_str(
-            &text.title.replace("{{host}}", &host.to_string()),
-        ));
+        alert.setMessageText(&NSString::from_str(&text.title_for(&host.to_string())));
         if retry {
             alert.setInformativeText(&NSString::from_str(text.retry));
         }
@@ -1099,7 +1058,7 @@ impl SchoolNavigationDelegate {
     fn new(
         mtm: MainThreadMarker,
         original: Option<Retained<ProtocolObject<dyn WKNavigationDelegate>>>,
-        host: Rc<dyn Host>,
+        host: Rc<SiteHost>,
         view: BrowserId,
         web_view: &WKWebView,
     ) -> Retained<Self> {
@@ -1224,6 +1183,54 @@ thread_local! {
     static MAIN_VIEWS: RefCell<Vec<(BrowserId, Weak<WKWebView>)>> = const { RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// The sites' looks every main view runs (`set_look`).
+    static LOOK: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Puts the sites' looks in place of the earlier ones, in every main view
+/// and in those installed later. A popup runs its view's: WebKit builds it
+/// from the opener's configuration, content controller included.
+pub(crate) fn set_look(scripts: Vec<String>) {
+    let old = LOOK.replace(scripts.clone());
+    let views: Vec<_> =
+        MAIN_VIEWS.with_borrow(|views| views.iter().filter_map(|(_, view)| view.load()).collect());
+    for view in views {
+        replace_look(&view, &old, &scripts);
+    }
+}
+
+/// Swaps the user scripts with `old`'s sources for `new`'s, keeping wry's
+/// own and their order. WebKit can only take all of them out at once.
+fn replace_look(web_view: &WKWebView, old: &[String], new: &[String]) {
+    if old == new {
+        return;
+    }
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let controller = unsafe { web_view.configuration().userContentController() };
+    let kept: Vec<_> = unsafe { controller.userScripts() }
+        .iter()
+        .filter(|script| !old.contains(&unsafe { script.source() }.to_string()))
+        .collect();
+    unsafe { controller.removeAllUserScripts() };
+    for script in kept {
+        unsafe { controller.addUserScript(&script) };
+    }
+    for source in new {
+        let script = unsafe {
+            WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                mtm.alloc(),
+                &NSString::from_str(source),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                true,
+            )
+        };
+        unsafe { controller.addUserScript(&script) };
+    }
+}
+
 /// Builds the popup WebKit asked for from its own configuration, covering
 /// the opener inside the web pane, following its size and its zoom.
 fn open_popup(
@@ -1231,7 +1238,7 @@ fn open_popup(
     opener: &WKWebView,
     configuration: &WKWebViewConfiguration,
     id: BrowserId,
-    host: Rc<dyn Host>,
+    host: Rc<SiteHost>,
 ) -> Retained<WKWebView> {
     let frame = main_view(id.site).map_or_else(|| opener.frame(), |view| view.frame());
     let web_view = mtm.alloc::<PopupWebView>().set_ivars(PopupIvars {
@@ -1308,18 +1315,17 @@ pub(crate) fn zoom_popups(site: SchoolSite, scale: f64) {
     });
 }
 
-/// A command for a popup; false when it is not open.
-pub(crate) fn popup_command(id: BrowserId, command: Command) -> bool {
-    let Some(web_view) = POPUPS.with_borrow(|popups| {
+/// A command for a popup, if it is still open.
+pub(crate) fn popup_command(id: BrowserId, command: Command) {
+    let web_view = POPUPS.with_borrow(|popups| {
         popups
             .iter()
             .find(|popup| popup.id == id)
             .map(|popup| popup.web_view.clone())
-    }) else {
-        return false;
-    };
-    run(&web_view, command);
-    true
+    });
+    if let Some(web_view) = web_view {
+        run(&web_view, command);
+    }
 }
 
 /// What the shell sends a popup, or a main view through its WKWebView.
@@ -1385,7 +1391,8 @@ unsafe impl Send for DelegateHandle {}
 pub(crate) unsafe fn install(
     web_view: *mut c_void,
     view: BrowserId,
-    host: Rc<dyn Host>,
+    host: Rc<SiteHost>,
+    built_with: &[String],
 ) -> Option<DelegateHandle> {
     let mtm = MainThreadMarker::new()?;
     let web_view = unsafe { (web_view as *const WKWebView).as_ref() }?;
@@ -1395,6 +1402,9 @@ pub(crate) unsafe fn install(
         views.retain(|(id, web_view)| id.site != view.site && web_view.load().is_some());
         views.push((view, Weak::new(web_view)));
     });
+    // The view was built with the looks of then (`create_webview`), which a
+    // change since replaces.
+    LOOK.with_borrow(|look| replace_look(web_view, built_with, look));
     let ui = unsafe { web_view.UIDelegate() }.map(|original| {
         let shim = SchoolUiDelegate::new(mtm, Some(original), host.clone(), view);
         unsafe { web_view.setUIDelegate(Some(ProtocolObject::from_ref(&*shim))) };

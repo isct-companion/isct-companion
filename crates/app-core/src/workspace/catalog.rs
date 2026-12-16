@@ -215,7 +215,7 @@ impl DescriptionWriter {
         let offering_id = string(offering, "id")?;
         let saved = match crate::data::catalog_drafts::description(&self.rows, offering_id) {
             Some(previous) => {
-                let meetings = catalog_meetings(offering, self.language, &self.teaching_periods)?;
+                let meetings = catalog_meetings(offering, &self.teaching_periods)?;
                 if meetings == previous["meetings"] {
                     return Ok(());
                 }
@@ -314,8 +314,8 @@ fn weekly_meeting(
     }))
 }
 
-/// Meetings from the LMS timetable grid, with the syllabus room for the same
-/// weekday when known.
+/// Meetings from the LMS timetable grid, with the syllabus room of the slot
+/// they overlap when known.
 pub(crate) fn meetings_from_grid(
     grid: &Value,
     syllabus: &Value,
@@ -336,17 +336,17 @@ pub(crate) fn meetings_from_grid(
                 .get("days")
                 .and_then(Value::as_array)
                 .is_some_and(|days| days.contains(&row["day"]))
+                && periods.is_some_and(|[start, end]| {
+                    crate::schedule::array(meeting, "periods")
+                        .iter()
+                        .filter_map(Value::as_u64)
+                        .any(|period| (u64::from(start)..=u64::from(end)).contains(&period))
+                })
         });
         meeting["room"] = twin
             .and_then(|twin| twin.get("room"))
             .cloned()
             .unwrap_or_else(|| json!(""));
-        if let Some(names) = twin
-            .and_then(|twin| twin.get("roomNames"))
-            .filter(|names| !names.is_null())
-        {
-            meeting["roomNames"] = names.clone();
-        }
         meetings.push(meeting);
     }
     Ok(Value::Array(meetings))
@@ -408,14 +408,7 @@ pub(crate) fn planned_catalog_course(
     teaching_periods: &[crate::schedule::TeachingPeriod],
 ) -> Result<Value, DataError> {
     let offering_id = string(offering, "id")?;
-    let credits = offering
-        .get("credits")
-        .cloned()
-        .unwrap_or_else(|| json!({"lecture":0,"exercise":0,"lab":0}));
-    let total = ["lecture", "exercise", "lab"]
-        .into_iter()
-        .filter_map(|key| credits.get(key).and_then(Value::as_f64))
-        .sum::<f64>();
+    let total = crate::course_query::total_credits(offering);
     let instructor = offering
         .get("instructors")
         .and_then(Value::as_array)
@@ -429,33 +422,27 @@ pub(crate) fn planned_catalog_course(
         "names":{"title":offering.get("title"),"instructor":catalog_instructor_names(offering)},
         "code":offering.get("code").and_then(Value::as_str).unwrap_or_default(),
         "title":pick(offering.get("title"), language).unwrap_or_default(), "instructor":instructor, "credits":total,
-        "creditSplit":credits,
+        "creditSplit":offering["credits"],
         "instructionLanguage":normalize_language(offering.get("instructionLanguage").and_then(Value::as_str)),
-        "color":"#556b8d", "meetings":catalog_meetings(offering, language, teaching_periods)?,
+        "color":"#556b8d", "meetings":catalog_meetings(offering, teaching_periods)?,
         "url":offering.get("syllabusUrl"),
         "source":{"provider":"kyomu","externalId":offering_id}
     }))
 }
 
+/// The offering's weekly slots, each with its rooms as the syllabus prints
+/// them.
 pub(crate) fn catalog_meetings(
     offering: &Value,
-    language: ContentLanguage,
     teaching_periods: &[crate::schedule::TeachingPeriod],
 ) -> Result<Value, DataError> {
     let mut meetings = Vec::new();
-    for entry in offering
-        .get("schedule")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for (entry, room) in crate::data::course_rooms::slots(offering) {
         if entry.get("kind").and_then(Value::as_str) != Some("weekly") {
             continue;
         }
         let mut meeting = weekly_meeting(entry, period_pair(entry), teaching_periods)?;
-        let room_names = entry.get("room").cloned();
-        meeting["room"] = json!(pick(room_names.as_ref(), language).unwrap_or_default());
-        meeting["roomNames"] = json!(room_names);
+        meeting["room"] = json!(room);
         meetings.push(meeting);
     }
     Ok(Value::Array(meetings))

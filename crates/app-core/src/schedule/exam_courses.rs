@@ -2,7 +2,8 @@
 //! from the device, each marked with whether it has an exam this quarter. Each opens its subject on ScienceTokyoExam only when
 //! tapped, so listing them asks the site nothing.
 use super::{
-    array, memberships_in, search::subject_codes, text, visible, ScheduleError, SchoolReads, Term,
+    array, enrolled, memberships_in, search::subject_codes, text, visible, ScheduleError,
+    SchoolReads, Term,
 };
 use crate::locale::{self, ContentLanguage};
 use serde::{Deserialize, Serialize};
@@ -43,8 +44,8 @@ pub(super) fn current(
     let term = text(workspace, "currentTerm")
         .ok_or_else(|| ScheduleError::InvalidInput("Current term is unavailable.".into()))?;
     let term = Term::parse(term)?.to_string();
-    let enrolled: HashSet<&str> = memberships_in(workspace, &term)
-        .filter(|row| text(row, "status") != Some("withdrawn"))
+    let taken: HashSet<&str> = memberships_in(workspace, &term)
+        .filter(|row| enrolled(row))
         .filter_map(|row| text(row, "courseId"))
         .collect();
     let quizzes = super::exams::quizzes_count(workspace);
@@ -60,7 +61,7 @@ pub(super) fn current(
         .iter()
         .filter(|course| visible(course))
         .filter_map(|course| Some((text(course, "id")?, course)))
-        .filter(|(id, _)| enrolled.contains(id))
+        .filter(|(id, _)| taken.contains(id))
         .map(|(id, course)| ExamCourse {
             course_id: id.into(),
             title: course_label(course, "title", "/overrides/title", language),

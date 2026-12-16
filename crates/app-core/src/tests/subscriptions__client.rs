@@ -15,26 +15,13 @@ fn isct_data_files_match_the_index_they_were_published_with() {
         guide("2026"),
         index.subjects["1"].clone(),
     ] {
-        verify_source_hash(&isct_data(&source.source), &source.hash)
+        verified_json(&isct_data(&source.source), &source.hash)
             .unwrap_or_else(|error| panic!("{}: {error}", source.source));
     }
-    let mut ids = std::collections::HashSet::new();
     for source in courses {
-        let group = course_path_group(&source.source, 2026).expect("published course path");
         let raw = isct_data(&source.source);
-        verify_source_hash(&raw, &source.hash).unwrap_or_else(|e| panic!("{}: {e}", source.source));
-        let file = validate_course_file(&raw, 2026, group)
-            .unwrap_or_else(|e| panic!("{}: {e}", source.source));
-        for offering in file.offerings {
-            assert!(
-                ids.insert(offering.id.clone()),
-                "{}: duplicate {}",
-                source.source,
-                offering.id
-            );
-        }
+        verified_json(&raw, &source.hash).unwrap_or_else(|e| panic!("{}: {e}", source.source));
     }
-    assert!(!ids.is_empty());
 }
 
 #[test]

@@ -236,9 +236,11 @@ jobs:
         if: inputs.full
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       # The same lint as the Mac job: each OS compiles code the other never sees.
+      # app-ffi needs the phones' features, which a build with the shell mixes up
+      # and fails: Native Core SDK checks it.
       - name: Desktop lint
         if: inputs.full
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --exclude app-ffi --all-targets --locked -- -D warnings
       # GitHub's Windows Server image cannot start the Tauri GUI test host
       # (STATUS_ENTRYPOINT_NOT_FOUND), so the shell's tests only compile and link.
       - if: inputs.full
@@ -251,7 +253,7 @@ jobs:
         if: inputs.full
         run: >-
           cargo test --workspace --exclude isct-companion --exclude app-ffi --locked --no-fail-fast
-          --features app-core/ts,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn
+          --features app-core/ts,app-core/desktop-workspaces,app-core/agent,app-core/campus-printer,app-core/campus-vpn,app-core/web-cookie-records
 
   apple:
     name: macOS Rust (${{ matrix.target }})
@@ -284,7 +286,7 @@ jobs:
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Desktop Rust contracts
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --exclude app-ffi --locked
       - name: OCR disabled-backend contracts
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
         run: |
@@ -292,7 +294,7 @@ jobs:
           cargo test -p app-ocr-adapter --no-default-features --locked
       - name: Desktop lint
         if: inputs.full && matrix.target == 'aarch64-apple-darwin'
-        run: cargo clippy --workspace --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
+        run: cargo clippy --workspace --exclude app-ffi --all-targets --features isct-companion/dev-school-drag-diagnostics --locked -- -D warnings
 
   rust:
     name: ${{ needs.route.outputs.core-contracts == 'true' && 'Core and FFI contracts' || 'Portable Rust and FFI' }}
@@ -307,13 +309,16 @@ jobs:
           key: portable-core
       - name: Check portable Rust and FFI
         if: inputs.warm || needs.route.outputs.core-contracts != 'true'
-        run: cargo check -p app-ffi --features campus-map --locked
+        # iOS's and Android's feature sets.
+        run: |
+          cargo check -p app-ffi --features campus-map,web-cookie-records --locked
+          cargo check -p app-ffi --features campus-map --locked
       - name: Prepare Isct-Data fixtures
         if: needs.route.outputs.core-contracts == 'true'
         run: node crates/app-core/tests/fixtures/fetch-isct-data.mjs
       - name: Test Core and FFI contracts
         if: needs.route.outputs.core-contracts == 'true'
-        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map --locked ${{ inputs.warm && '--no-run' || '' }}
+        run: cargo test -p app-core -p app-ffi --lib --features app-ffi/campus-map,app-ffi/web-cookie-records,app-core/ts --locked ${{ inputs.warm && '--no-run' || '' }}
 
   ios-syntax:
     name: Swift syntax

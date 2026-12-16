@@ -39,11 +39,6 @@ export const vpnNoticeText = (notice: VpnNotice): [string, string] => {
         t("tools.campusWifi.vpnEndedTitle"),
         t("tools.campusWifi.vpnEndedBody"),
       ];
-    case "unused":
-      return [
-        t("tools.campusWifi.vpnUnusedTitle"),
-        t("tools.campusWifi.vpnUnusedBody"),
-      ];
     case "demandStopped":
       return [
         t("tools.campusWifi.vpnDemandStoppedTitle"),

@@ -249,15 +249,21 @@ function CoursePanelBody({
       <dl>
         <dt>{t("common.schedule")}</dt>
         <dd>
-          {course.meetings.length
-            ? course.meetings.map((meeting, index) => (
-                <div key={index}>
-                  {meeting.days.map((day) => t(dayShort[day - 1])).join(" / ")}{" "}
-                  {meeting.startTime}–{meeting.endTime}
-                  {meeting.room ? ` · ${meeting.room}` : ""}
-                </div>
-              ))
-            : t("timetable.intensiveUnscheduled")}
+          {detail &&
+            (detail.meetings.length
+              ? detail.meetings.map((meeting, index) => (
+                  <div key={index}>
+                    {meeting.days
+                      .map((day) => t(dayShort[day - 1]))
+                      .join(" / ")}{" "}
+                    {meeting.startTime}–{meeting.endTime}
+                    {meeting.roomLabel ? ` · ${meeting.roomLabel}` : ""}
+                  </div>
+                ))
+              : t("timetable.intensiveUnscheduled"))}
+          {detail?.rooms.map(
+            (room) => room.line && <small key={room.label}>{room.line}</small>,
+          )}
         </dd>
         {groupChoices.length > 0 && (
           <>

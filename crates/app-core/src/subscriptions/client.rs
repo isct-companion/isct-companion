@@ -1,11 +1,9 @@
 use super::{
-    courses::course_path_group, validate_academic_calendar, validate_class_schedules,
-    validate_course_file, validate_departments, validate_exam_feed, validate_important_dates,
-    validate_subjects, AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile,
-    Departments, ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry,
-    SubscriptionError,
+    AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile, Departments,
+    ExamFeedKind, ImportantDates, PublishedExamFeed, SubjectRegistry, SubscriptionError,
 };
 use crate::data::versioned::content_hash;
+use crate::rooms::RoomTableFile;
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -13,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const MAX_INDEX_BYTES: usize = 128 * 1024;
-pub(super) const MAX_DATA_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DATA_BYTES: usize = 4 * 1024 * 1024;
 
 // Index entries ignore keys they do not know, so publishing a new dataset
 // kind does not break apps that predate it.
@@ -44,24 +42,25 @@ struct AdmissionYearEntry {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct IndexedSource {
     source: String,
     hash: String,
-    ts: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SubscriptionIndex {
-    #[serde(default)]
+    /// Every index has it; without it the document is not an index, which must
+    /// not read as a year not published yet.
     academic_years: BTreeMap<String, AcademicYearEntry>,
     #[serde(default)]
     admission_years: BTreeMap<String, AdmissionYearEntry>,
     /// The subject registry by format version; this app reads only `"1"`.
     #[serde(default)]
     subjects: BTreeMap<String, IndexedSource>,
-    /// The campus map by format version; this app reads only `"1"`.
+    #[serde(default)]
+    rooms: BTreeMap<String, IndexedSource>,
+    /// The campus map by format version; this app reads only `"3"`.
     #[cfg(feature = "campus-map")]
     #[serde(default)]
     campus_map: BTreeMap<String, IndexedSource>,
@@ -72,7 +71,6 @@ pub(crate) struct ReferenceFetch<T> {
     pub value: Option<T>,
     pub(crate) data_url: String,
     pub(crate) remote_hash: String,
-    pub(crate) source_ts: String,
 }
 
 impl<T> ReferenceFetch<T> {
@@ -81,34 +79,11 @@ impl<T> ReferenceFetch<T> {
             value,
             data_url: url.to_string(),
             remote_hash: source.hash.clone(),
-            source_ts: source.ts.clone(),
         }
     }
-
-    fn validate<U>(
-        self,
-        validate: impl FnOnce(&T) -> Result<U, SubscriptionError>,
-    ) -> Result<ReferenceFetch<U>, SubscriptionError> {
-        Ok(ReferenceFetch {
-            value: self.value.as_ref().map(validate).transpose()?,
-            data_url: self.data_url,
-            remote_hash: self.remote_hash,
-            source_ts: self.source_ts,
-        })
-    }
-}
-
-fn validate_indexed_source(source: &IndexedSource) -> Result<(), SubscriptionError> {
-    if source.hash.len() != 64 || !source.hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("subscription index hash must be a SHA-256 hex digest".into());
-    }
-    chrono::DateTime::parse_from_rfc3339(&source.ts)
-        .map_err(|_| "subscription index ts must be RFC 3339".to_string())?;
-    Ok(())
 }
 
 fn source_url(base: &Url, source: &IndexedSource) -> Result<Url, SubscriptionError> {
-    validate_indexed_source(source)?;
     https_url(
         base.join(&source.source)
             .map_err(|_| "invalid subscription source path")?
@@ -128,17 +103,17 @@ fn manifest_hash(sources: &[IndexedSource]) -> Result<String, SubscriptionError>
     .map_err(SubscriptionError::from)
 }
 
-fn verify_source_hash(raw: &str, expected: &str) -> Result<(), SubscriptionError> {
+fn verified_json(raw: &str, expected: &str) -> Result<Value, SubscriptionError> {
     let value: Value =
         serde_json::from_str(raw).map_err(|error| format!("invalid subscription JSON: {error}"))?;
     let actual = content_hash(&value)?;
     if actual != expected.to_ascii_lowercase() {
         return Err("subscription data does not match the hash declared by index.json".into());
     }
-    Ok(())
+    Ok(value)
 }
 
-pub(super) fn https_url(raw: &str) -> Result<Url, SubscriptionError> {
+fn https_url(raw: &str) -> Result<Url, SubscriptionError> {
     let url = Url::parse(raw).map_err(|_| format!("invalid HTTPS URL: {raw}"))?;
     if url.scheme() != "https"
         || !url.username().is_empty()
@@ -183,7 +158,7 @@ impl SubscriptionClient {
             .map_err(SubscriptionError::from)?;
         Ok(Self { client })
     }
-    /// Reads and validates the single repository entry point. Its raw hash is
+    /// Reads the single repository entry point. Its raw hash is
     /// used to skip dataset requests when no metadata changed.
     pub(crate) async fn probe_index_source(
         &self,
@@ -253,27 +228,26 @@ impl SubscriptionClient {
         Ok((base, index, actual))
     }
 
-    async fn download_indexed_text(
+    async fn download_indexed<T: serde::de::DeserializeOwned>(
         &self,
         url: Url,
         source: &IndexedSource,
-    ) -> Result<String, SubscriptionError> {
+    ) -> Result<T, SubscriptionError> {
         let raw = self.get(url, MAX_DATA_BYTES).await?;
-        verify_source_hash(&raw, &source.hash)?;
-        Ok(raw)
+        Ok(serde_json::from_value(verified_json(&raw, &source.hash)?)?)
     }
 
-    async fn fetch_indexed_text(
+    async fn fetch_indexed<T: serde::de::DeserializeOwned>(
         &self,
         base: &Url,
         source: &IndexedSource,
         known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<String>, SubscriptionError> {
+    ) -> Result<ReferenceFetch<T>, SubscriptionError> {
         let url = source_url(base, source)?;
         let value = if known_hash == Some(source.hash.as_str()) {
             None
         } else {
-            Some(self.download_indexed_text(url.clone(), source).await?)
+            Some(self.download_indexed(url.clone(), source).await?)
         };
         Ok(ReferenceFetch::from_source(url, source, value))
     }
@@ -295,15 +269,7 @@ impl SubscriptionClient {
                 )
             })?
             .academic_calendar;
-        self.fetch_indexed_text(&base, source, known_hash)
-            .await?
-            .validate(|raw| {
-                let calendar = validate_academic_calendar(raw)?;
-                if calendar.academic_year != year {
-                    return Err("calendar year does not match the selection".into());
-                }
-                Ok(calendar)
-            })
+        self.fetch_indexed(&base, source, known_hash).await
     }
     pub(crate) async fn fetch_departments(
         &self,
@@ -322,15 +288,7 @@ impl SubscriptionClient {
                     "the study guide of this admission year is not published in this index".into(),
                 )
             })?;
-        self.fetch_indexed_text(&base, source, known_hash)
-            .await?
-            .validate(|raw| {
-                let departments = validate_departments(raw)?;
-                if departments.admission_year != year {
-                    return Err("guide year does not match the selection".into());
-                }
-                Ok(departments)
-            })
+        self.fetch_indexed(&base, source, known_hash).await
     }
     pub(crate) async fn fetch_important_dates(
         &self,
@@ -349,9 +307,7 @@ impl SubscriptionClient {
                     "important dates are not published for this year".into(),
                 )
             })?;
-        self.fetch_indexed_text(&base, source, known_hash)
-            .await?
-            .validate(|raw| validate_important_dates(raw, year))
+        self.fetch_indexed(&base, source, known_hash).await
     }
 
     /// A year without published class schedules yields an empty feed, so
@@ -386,12 +342,9 @@ impl SubscriptionClient {
                 }),
                 data_url: index_url.to_string(),
                 remote_hash,
-                source_ts: String::new(),
             });
         };
-        self.fetch_indexed_text(&base, source, known_hash)
-            .await?
-            .validate(|raw| validate_class_schedules(raw, year))
+        self.fetch_indexed(&base, source, known_hash).await
     }
 
     /// The campus map of format 3: its `.gz` bytes, checked against the
@@ -442,9 +395,20 @@ impl SubscriptionClient {
             .subjects
             .get("1")
             .ok_or("the subject registry of format 1 is not published in this index")?;
-        self.fetch_indexed_text(&base, source, known_hash)
-            .await?
-            .validate(|raw| validate_subjects(raw))
+        self.fetch_indexed(&base, source, known_hash).await
+    }
+    pub(crate) async fn fetch_rooms(
+        &self,
+        index_url: &str,
+        expected_index_hash: Option<&str>,
+        known_hash: Option<&str>,
+    ) -> Result<ReferenceFetch<RoomTableFile>, SubscriptionError> {
+        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
+        let source = index
+            .rooms
+            .get(&crate::rooms::FORMAT_VERSION.to_string())
+            .ok_or("room table unavailable")?;
+        self.fetch_indexed(&base, source, known_hash).await
     }
 
     /// The year's course catalog. Its hash covers the list of files and
@@ -474,34 +438,17 @@ impl SubscriptionClient {
                 "the course catalog is not published for this year".into(),
             ));
         }
-        for source in sources {
-            validate_indexed_source(source)?;
-        }
         let remote_hash = manifest_hash(sources)?;
-        let source_ts = sources
-            .iter()
-            .map(|source| source.ts.as_str())
-            .max()
-            .unwrap_or_default()
-            .to_string();
         let fetch = |value| ReferenceFetch {
             value,
             data_url: index_url.to_string(),
             remote_hash: remote_hash.clone(),
-            source_ts: source_ts.clone(),
         };
         if known_hash == Some(remote_hash.as_str()) {
             return Ok(fetch(None));
         }
         let mut files = Vec::new();
-        let mut ids = std::collections::HashSet::new();
         for source in sources {
-            let group = course_path_group(&source.source, year).ok_or_else(|| {
-                format!(
-                    "invalid course path in subscription index: {}",
-                    source.source
-                )
-            })?;
             let stored = known_files
                 .get(&source.source)
                 .filter(|(hash, _)| *hash == source.hash);
@@ -509,17 +456,7 @@ impl SubscriptionClient {
                 Some(_) => None,
                 None => {
                     let url = source_url(&base, source)?;
-                    let raw = self.download_indexed_text(url, source).await?;
-                    let file = validate_course_file(&raw, year, group)?;
-                    // An offering is listed once per year.
-                    if file
-                        .offerings
-                        .iter()
-                        .any(|offering| !ids.insert(offering.id.clone()))
-                    {
-                        return Err("a course offering is listed in two files".into());
-                    }
-                    Some(file)
+                    Some(self.download_indexed(url, source).await?)
                 }
             };
             files.push(CourseManifestFile {
@@ -563,22 +500,12 @@ impl SubscriptionClient {
             .iter()
             .map(|(_, source)| (*source).clone())
             .collect();
-        for source in &sources {
-            validate_indexed_source(source)?;
-        }
         let remote_hash = manifest_hash(&sources)?;
-        let source_ts = sources
-            .iter()
-            .map(|source| source.ts.as_str())
-            .max()
-            .unwrap_or_default()
-            .to_string();
         if known_hash == Some(remote_hash.as_str()) {
             return Ok(ReferenceFetch {
                 value: None,
                 data_url: index_url.to_string(),
                 remote_hash,
-                source_ts,
             });
         }
         let mut feeds = Vec::new();
@@ -587,8 +514,7 @@ impl SubscriptionClient {
                 format!("invalid exam path in subscription index: {}", source.source)
             })?;
             let url = source_url(&base, source)?;
-            let raw = self.download_indexed_text(url.clone(), source).await?;
-            let feed = validate_exam_feed(&raw, year, &quarter, kind)?;
+            let feed = self.download_indexed(url.clone(), source).await?;
             feeds.push(PublishedExamFeed {
                 kind,
                 level,
@@ -601,7 +527,6 @@ impl SubscriptionClient {
             value: Some(feeds),
             data_url: index_url.to_string(),
             remote_hash,
-            source_ts,
         })
     }
 }

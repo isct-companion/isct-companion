@@ -86,7 +86,7 @@ extension View {
     /// ignore Settings → theme, so a page of them looked unchanged when a
     /// theme was picked on it.
     func themedList() -> some View {
-        scrollContentBackground(.hidden).background(Theme.bg)
+        scrollContentBackground(.hidden).background(Theme.bg).tapDismissesKeyboard()
     }
 
     /// The rows inside a themed List or Form; a row's own

@@ -65,6 +65,10 @@ export {
 export type {
   CloudSyncProvider,
   CloudSyncHistoryEntry,
+  RestoreEffect,
+  RestoreField,
+  RestorePreview,
+  RestoreText,
   CloudSyncState,
   CloudSyncVersion,
 } from "./desktop-bridge/cloud-sync";
@@ -204,13 +208,7 @@ export type AgentConnection =
   | { state: "failed"; error: string };
 
 export interface AppUpdateStatus {
-  phase:
-    | "idle"
-    | "current"
-    | "available"
-    | "downloading"
-    | "ready"
-    | "error";
+  phase: "idle" | "current" | "available" | "downloading" | "ready" | "error";
   version?: string | null;
   message?: string | null;
   releaseUrl: string;
@@ -283,8 +281,9 @@ export interface DesktopBridge
   os?: NativeOs;
   getRuntimeCapabilities(): Promise<NativeCapabilitySnapshot>;
   openExternal(url: string): Promise<void>;
-  /** Opens the feedback form in `language`, the UI language shown. */
-  openFeedbackForm(language: string): Promise<void>;
+  /** Opens the feedback form for `topic` in `language`, the UI language
+   * shown. A report of wrong data is the same form (Core's `feedback::Topic`). */
+  openFeedbackForm(topic: "general" | "data", language: string): Promise<void>;
   /** Opens one of the project's pages; Core keeps their addresses. */
   openProjectLink(link: ProjectLink): Promise<void>;
   /** The system this build runs on, as the log and the feedback form name it. */
@@ -367,7 +366,7 @@ export function createTauriDesktopBridge(
       ),
     copyApplicationLogs: () => booleanCommand("copy_application_logs"),
     recordApplicationError: (message) =>
-      result("application_error", { message }),
+      invokeCommand<void>("application_error", { message }),
     installAppUpdate: (version) =>
       invokeCommand<void>("install_app_update", { version }),
     mutateWorkspace: (intent) => result("mutate_workspace", { intent }),
@@ -379,8 +378,8 @@ export function createTauriDesktopBridge(
     openExternal: async (url) => {
       await invokeCommand("open_external", { url });
     },
-    openFeedbackForm: async (language) => {
-      await invokeCommand("open_feedback_form", { language });
+    openFeedbackForm: async (topic, language) => {
+      await invokeCommand("open_feedback_form", { topic, language });
     },
     openProjectLink: async (link) => {
       await invokeCommand("open_project_link", { link });
