@@ -4,15 +4,8 @@
 //! set back to it.
 use serde_json::{json, Value};
 
-use super::rooms::rooms;
 use crate::data::DataError;
-
-fn same_room(left: &str, right: &str) -> bool {
-    left.trim() == right.trim() || {
-        let left = rooms(left);
-        !left.is_empty() && left == rooms(right)
-    }
-}
+use crate::rooms::RoomTable;
 
 fn numbers(value: &Value, key: &str) -> Vec<u64> {
     let mut out: Vec<u64> = super::array(value, key)
@@ -62,16 +55,8 @@ fn same_slot(meeting: &Value, entry: &Value) -> bool {
         .all(|key| super::text(entry, key) == super::text(meeting, key))
 }
 
-/// Whether `entry` is for `meeting`. An entry that names a school room is only
-/// for the meeting the school puts there.
-fn is_for(meeting: &Value, entry: &Value) -> bool {
-    same_slot(meeting, entry)
-        && super::text(entry, "schoolRoom").is_none_or(|room| same_room(room, school_room(meeting)))
-}
-
 /// Shows the person's room on each overridden meeting of a read-model course
-/// whose `room` is already the school's room in the content language, and
-/// keeps the school's room beside it as `schoolRoom`.
+/// and keeps the school's room beside it as `schoolRoom`.
 pub(crate) fn apply(course: &mut Value) {
     let Some(entries) = course
         .pointer("/overrides/rooms")
@@ -81,7 +66,7 @@ pub(crate) fn apply(course: &mut Value) {
         return;
     };
     for meeting in course["meetings"].as_array_mut().into_iter().flatten() {
-        let Some(entry) = entries.iter().find(|entry| is_for(meeting, entry)) else {
+        let Some(entry) = entries.iter().find(|entry| same_slot(meeting, entry)) else {
             continue;
         };
         let school = school_room(meeting).to_owned();
@@ -96,7 +81,11 @@ pub(crate) fn apply(course: &mut Value) {
 /// school's, or cleared, drops the override; so does a slot the school no
 /// longer lists in a quarter the course still has. `Value::Null` when nothing
 /// is left.
-pub(crate) fn edited(course: &Value, rows: &[Value]) -> Result<Value, DataError> {
+pub(crate) fn edited(
+    course: &Value,
+    rows: &[Value],
+    table: &RoomTable,
+) -> Result<Value, DataError> {
     let meetings = super::array(course, "meetings");
     let mut entries = course
         .pointer("/overrides/rooms")
@@ -111,13 +100,13 @@ pub(crate) fn edited(course: &Value, rows: &[Value]) -> Result<Value, DataError>
     for row in rows {
         let at = left
             .iter()
-            .position(|meeting| is_for(meeting, row))
+            .position(|meeting| same_slot(meeting, row))
             .ok_or_else(not_the_schools)?;
         let meeting = left.remove(at);
-        entries.retain(|entry| !is_for(meeting, entry));
+        entries.retain(|entry| !same_slot(meeting, entry));
         let school = school_room(meeting);
         let room = super::text_or_empty(row, "room").trim();
-        if room.is_empty() || same_room(room, school) {
+        if room.is_empty() || table.same(room, school) {
             continue;
         }
         let mut entry = json!({"days": meeting["days"], "room": room});
@@ -129,13 +118,6 @@ pub(crate) fn edited(course: &Value, rows: &[Value]) -> Result<Value, DataError>
         }
         if !terms(meeting).is_empty() {
             entry["termIds"] = meeting["termIds"].clone();
-        }
-        // The school lists a class held in several rooms once per room.
-        if meetings
-            .iter()
-            .any(|other| same_slot(other, &entry) && !same_room(school_room(other), school))
-        {
-            entry["schoolRoom"] = school.into();
         }
         added.push(entry);
     }

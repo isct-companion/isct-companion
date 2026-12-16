@@ -17,7 +17,7 @@ an unverified area becomes an assumed-good one.
 
 ## State
 
-**5 of 173 checks must be re-run before the next release.**
+**5 of 175 checks must be re-run before the next release.**
 
 - `SCHOOL-LMS-TOKEN-HTTP` — covered paths changed after 07bc592
 - `SCHOOL-LMS-PULL` — covered paths changed after 7fdf1b6
@@ -25,19 +25,21 @@ an unverified area becomes an assumed-good one.
 - `DESKTOP-MCP-LIVE` — covered paths changed after 7fdf1b6
 - `DESKTOP-SIGNED-UPDATES` — covered paths changed after af4f026
 
-**168 checks have never been run or could not be run:**
+**170 checks have never been run or could not be run:**
 
 - `WIDGET-MAC-DISTRIBUTION` — never verified
 - `WIDGET-IOS-LOCKED` — never verified
 - `WIDGET-ANDROID-BACKGROUND` — never verified
 - `SCHOOL-SIGNIN-SCIENCE` — never verified
 - `SCHOOL-SESSION-WINDOWS-VAULT` — never verified
+- `SCHOOL-WEB-SESSION-RELAUNCH` — never verified
 - `SCHOOL-LMS-TOKEN-PULL` — never verified
 - `SCHOOL-SYNC-REFUSED-PASSWORD-TOKEN` — never verified
 - `IDENTITY-FIRST-YEAR-GATE` — never verified
 - `SCHOOL-KYOMU-GRADUATE-TABLES` — unreached: No graduate account available; a borrowed account is pending.
 - `SCHOOL-KYOMU-REGISTRATION-REQUIREMENTS` — never verified
 - `CLOUD-DRIVE-WRITE` — never verified
+- `SAVED-SECRETS-DEVICE-CHECK` — never verified
 - `CLOUD-CREDENTIAL-BACKUP` — never verified
 - `CLOUD-RESILIENCE` — never verified
 - `ANDROID-CAMPUS-MAP-SYSTEM` — never verified
@@ -205,6 +207,7 @@ an unverified area becomes an assumed-good one.
 | `WIDGET-ANDROID-BACKGROUND` | native | Mobile commuter checking class and assignment widgets | —<br>not run | apps/android/app/src/main/AndroidManifest.xml<br>apps/android/app/src/main/java/app/isctcompanion/BackgroundWake.kt<br>apps/android/app/src/main/java/app/isctcompanion/widgets/**<br>crates/app-core/src/widgets.rs |
 | `SCHOOL-SIGNIN-SCIENCE` | school | 理工学系 1年生・初学期 | —<br>not run | crates/app-core/src/school_session/**<br>crates/adpt-isct/src/login.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx |
 | `SCHOOL-SESSION-WINDOWS-VAULT` | school | Windows user snapping the desktop app | —<br>not run | apps/desktop/src-tauri/src/secrets.rs<br>crates/app-core/src/secret_parts.rs<br>crates/app-core/src/school_session/store.rs |
+| `SCHOOL-WEB-SESSION-RELAUNCH` | school | Mobile commuter checking class and assignment widgets | —<br>not run | crates/app-core/src/school_session/exchange.rs<br>crates/app-core/src/school_session/cookies.rs<br>apps/desktop/src-tauri/src/school_cookies.rs<br>apps/desktop/src-tauri/src/school_browser_native.rs<br>apps/ios/IsctCompanion/Core/WebCookieSeed.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt |
 | `SCHOOL-LMS-TOKEN-HTTP` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-20 · codex · `07bc592` | crates/app-core/src/downloads.rs |
 | `SCHOOL-LMS-PULL` | school | 理工学系 3年生・履修計画期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-core/src/lms_ingest.rs<br>crates/app-core/src/school_session/site.rs<br>crates/adpt-isct/src/lms.rs<br>crates/adpt-isct/src/lms/pages.rs<br>crates/app-core/src/net/moodle/reader.rs<br>crates/app-core/src/net/moodle/ajax.rs<br>crates/app-core/src/catalog.rs<br>crates/app-core/src/data/school_projection.rs<br>crates/app-core/src/schedule/search.rs<br>apps/desktop/src/pages/lectures/LectureDesk.tsx<br>apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx |
 | `SCHOOL-LMS-TOKEN-PULL` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/moodle/mod.rs<br>crates/app-core/src/net/moodle/reader.rs<br>crates/app-core/src/net/moodle/mapping.rs<br>crates/app-core/src/net/moodle/token.rs<br>crates/app-core/src/net/moodle/rest.rs<br>crates/app-core/src/net/moodle/ajax.rs<br>crates/app-core/src/school_auth/mod.rs<br>crates/app-core/src/school_auth/matrix.rs<br>crates/app-core/src/school_auth/otp_setup.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/plan/planner.rs<br>docs/lms-api/README.md |
@@ -213,6 +216,7 @@ an unverified area becomes an assumed-good one.
 | `SCHOOL-KYOMU-GRADUATE-TABLES` | school | 修士課程 1年・前期課程 | **unreached**<br>2026-10-16 · human · `b598ae6` | crates/app-core/src/kyomu_ingest.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/study_profile.rs |
 | `SCHOOL-KYOMU-REGISTRATION-REQUIREMENTS` | school | 理工学系 3年生・履修計画期 | —<br>not run | crates/app-core/src/net/kyomu.rs<br>crates/adpt-isct/src/kyomu/pages.rs<br>crates/adpt-isct/src/kyomu.rs<br>crates/app-core/src/kyomu_ingest.rs<br>crates/app-core/src/plan/school.rs<br>crates/app-core/src/school_browser/engine/mod.rs |
 | `CLOUD-DRIVE-WRITE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/**<br>apps/desktop/src-tauri/src/cloud.rs |
+| `SAVED-SECRETS-DEVICE-CHECK` | school | Two devices, interrupted work | —<br>not run | apps/desktop/src-tauri/src/owner_check*.rs<br>apps/desktop/src-tauri/src/secret_clipboard*.rs<br>apps/ios/IsctCompanion/Core/OwnerCheck.swift<br>apps/ios/IsctCompanion/Design/SecretField.swift<br>apps/android/app/src/main/java/app/isctcompanion/core/OwnerCheck.kt<br>apps/android/app/src/main/java/app/isctcompanion/design/SavedSecret.kt |
 | `CLOUD-CREDENTIAL-BACKUP` | cloud | Two devices, interrupted work | —<br>not run | apps/desktop/src/pages/settings/BackupSettings.tsx<br>apps/desktop/src-tauri/src/commands/cloud.rs<br>crates/app-core/src/cloud_credentials.rs<br>crates/app-ffi/src/services.rs<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt<br>apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift<br>apps/ios/IsctCompanion/Core/AppModelCloud.swift |
 | `CLOUD-RESILIENCE` | cloud | Two devices, interrupted work | —<br>not run | crates/app-core/src/cloud_sync/** |
 | `OCR-CAMPUS-CARD` | ocr | 理工学系 1年生・初学期 | pass ⚠<br>2026-10-14 · human · `7fdf1b6` | crates/app-ffi/src/matrix.rs<br>crates/app-ffi/src/services.rs<br>apps/ios/IsctCompanion/Features/Settings/MatrixCamera.swift<br>apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift<br>apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt<br>apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt<br>apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt<br>apps/android/app/src/main/AndroidManifest.xml<br>apps/desktop/src-tauri/src/commands/platform.rs<br>crates/app-ocr/**<br>crates/app-ocr-adapter/**<br>apps/desktop/src/lib/matrix-ocr.ts<br>crates/app-core/src/matrix_scan/mod.rs<br>crates/app-core/src/matrix_scan/**<br>apps/desktop/src/platform/matrix-camera.ts<br>apps/desktop/src/components/MatrixCamera.tsx<br>apps/desktop/src/components/matrix-camera.css<br>apps/desktop/src/pages/settings/SchoolAccounts.tsx<br>apps/desktop/src-tauri/src/lib.rs<br>apps/desktop/src-tauri/src/commands/matrix_camera.rs<br>apps/desktop/src-tauri/Info.plist<br>apps/desktop/src-tauri/Entitlements.plist |
@@ -742,6 +746,72 @@ whether a real session fits the bound and comes back signed in.
 
 **Last recorded** never run
 
+### The school web view stays signed in across a quit and relaunch (`SCHOOL-WEB-SESSION-RELAUNCH`)
+
+**Area** school · **Persona** Mobile commuter checking class and assignment widgets · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A build of this commit (macOS, Windows, iPhone or Android) with a real
+Science Tokyo account saved and signed in, a network reaching the LMS,
+and no other instance of the app running. Look at log lines only,
+never at a cookie's value.
+
+**Steps**
+
+1. Open the LMS in the Web page and wait until the dashboard shows. If
+   it went through the sign-in, wait for "web operation ... ended".
+   - *Why:* The web's sign-in is kept only after a page landed signed in past
+     the identity provider; a run that never reached the dashboard saved
+     nothing.
+2. Send the app to the background (another window in front, the home
+   screen on a phone), then quit it fully: Quit from the menu or tray,
+   or swipe it away on a phone.
+   - *Why:* The identity provider's and the sites' cookies are session cookies:
+     WebKit and WebView2 drop them when the process ends, and Android's
+     CookieManager writes them out only when the app flushes it on the
+     way to the background. A quit is exactly what this is for.
+3. Start the app again and open the same LMS page. Read the log from
+   this launch.
+   - *Why:* Before this change the page landed on isct.ex-tic.com/auth/session
+     and was covered for about two seconds while Core verified or signed
+     in again; a restore that only appeared to work would still do that.
+
+**Where to look**
+
+The LMS in the Web page, and the log in Settings → Diagnostics (or the
+platform's log stream).
+
+**Expected**
+
+After the relaunch the log has no "signing in profile=Science" or
+"identity checked" for that open, and the dashboard shows without the
+"正在登录此页面…" cover. On macOS, Windows and iPhone the log also has
+"writing the saved identity into a cold view profile=Science",
+followed by "web cookies written" and no "web cookies not written"
+(on Windows the first view did not exist yet when its cookies came).
+
+**Why this is manual**
+
+Needs a real account's session and each platform's real cookie store
+(WebKit, WebView2, Android's CookieManager) across a real process end;
+Core's tests drive the records and the barrier over a test store, but
+only the app shows that a platform takes the written cookies back and
+the school honours them.
+
+**Covers**
+
+- `crates/app-core/src/school_session/exchange.rs`
+- `crates/app-core/src/school_session/cookies.rs`
+- `apps/desktop/src-tauri/src/school_cookies.rs`
+- `apps/desktop/src-tauri/src/school_browser_native.rs`
+- `apps/ios/IsctCompanion/Core/WebCookieSeed.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt`
+
+**Last recorded** never run
+
 ### Token-backed native reads and resource bytes (`SCHOOL-LMS-TOKEN-HTTP`)
 
 **Area** school · **Persona** 理工学系 3年生・履修計画期 · **Result** pass ⚠
@@ -1253,8 +1323,8 @@ itself, where courses are still being edited, is not yet observed.
 8. On Timetable, rename an LMS-placed course of the current quarter and
    change its colour, then use the manual 教務Web refresh and Refresh now,
    and look at the course and at the own-course list.
-   - *Why:* The LMS grid owns a course's day, periods and times; the 教務Web
-     registration adds its official room only where the LMS left none. The
+   - *Why:* The LMS grid owns a course's day, periods and times, and the syllabus
+     catalog its room; the 教務Web registration changes neither. The
      course moving to the registration's day, losing the rename or colour, or
      appearing as a copy among the person's own courses is the failure; its
      tests on hand-built kyomu payloads and LMS enrolments were removed.
@@ -1363,6 +1433,80 @@ that cannot be automated without live credentials.
 
 - `crates/app-core/src/cloud_sync/**`
 - `apps/desktop/src-tauri/src/cloud.rs`
+
+**Last recorded** never run
+
+### A saved password shows or copies only after the device's own check, and leaves the clipboard (`SAVED-SECRETS-DEVICE-CHECK`)
+
+**Area** school · **Persona** Two devices, interrupted work · **Result** —
+
+> Not verified: never verified
+
+**Preconditions**
+
+A saved Science Tokyo account on a Mac with Touch ID, a Windows PC with
+Windows Hello, an iPhone with Face ID and an Android phone with a
+fingerprint. Clipboard history (Win+V) is on, and the Mac and the iPhone
+share an Apple Account with Handoff on.
+
+**Steps**
+
+1. On each device, open the account in Settings, press the password's eye
+   and close the system's prompt. Press it again and pass the prompt with
+   the device's PIN or password instead of the finger or face.
+   - *Why:* The closed prompt must show nothing; a port that answered "confirmed"
+     for it would open every saved secret. Someone whose finger or face is
+     not read must still get in with the passcode.
+2. Leave the password on screen, send the app to the background (minimize
+   the desktop window) and look at the app switcher, then come back. On
+   the desktops, show it again, close the window so that it stays in the
+   Dock or the tray, bring it back and press the eye.
+   - *Why:* The password must be hidden again, and the switcher's picture must not
+     hold it. A closed window reads as a finished session, so it must also
+     ask again, however recent the last prompt was.
+3. Within five minutes of passing the prompt, copy the hidden password:
+   no prompt may show. Paste it once, open
+   Win+V on the PC, try to paste on the other Apple device, and, except
+   on Android, paste again after two minutes. Repeat with something else
+   copied meanwhile.
+   - *Why:* The copy must stay out of the clipboard history and off the other
+     device, and go after two minutes, without taking away what was copied
+     after it. Android empties the clipboard on its own schedule.
+4. Right after passing a prompt on the Mac and the PC, let the computer
+   sleep for over five minutes, wake it and press the eye.
+   - *Why:* One passed prompt counts for five minutes, sleep included; only a real
+     sleep stops the clock the app runs on.
+5. On a phone without a screen lock, press the eye.
+   - *Why:* With nothing to check the owner by, the password must stay closed and
+     the message must say to set a screen lock first.
+
+**Where to look**
+
+The password field, the system's prompt, the app switcher, Win+V and what
+pastes.
+
+**Expected**
+
+Nothing shows or copies without a prompt passed in the last five minutes;
+the passcode works in
+place of biometrics; a shown password hides with the app; a copied one
+pastes on that device only, for two minutes except on Android.
+
+**Why this is manual**
+
+The prompts need biometric hardware and a person, and the clipboard
+history and Universal Clipboard exist only in the real systems. That Core
+reads nothing before the check is covered by
+`every_saved_secret_waits_for_the_device_check`.
+
+**Covers**
+
+- `apps/desktop/src-tauri/src/owner_check*.rs`
+- `apps/desktop/src-tauri/src/secret_clipboard*.rs`
+- `apps/ios/IsctCompanion/Core/OwnerCheck.swift`
+- `apps/ios/IsctCompanion/Design/SecretField.swift`
+- `apps/android/app/src/main/java/app/isctcompanion/core/OwnerCheck.kt`
+- `apps/android/app/src/main/java/app/isctcompanion/design/SavedSecret.kt`
 
 **Last recorded** never run
 
@@ -5878,11 +6022,10 @@ failure path.
      nothing registered for the scheme.
 3. Tap 設定をコピー, paste into a notes field, then check the keyboard
    clipboard suggestion (Android) or another Apple device's Universal
-   Clipboard (iOS), and paste again after two minutes on both.
+   Clipboard (iOS), and on iOS paste again after two minutes.
    - *Why:* The button reads コピーしました for two seconds on both phones. The
-     copy is marked sensitive on Android and local-only on iOS, and both
-     clear it after two minutes (Android only if nothing else was copied
-     since); these are system clipboard behaviours.
+     copy is marked sensitive on Android, and local-only on iOS with an
+     expiry of two minutes; these are system clipboard behaviours.
 
 **Where to look**
 
@@ -5893,7 +6036,7 @@ The authenticator app, the error line under the buttons, and the pasted text.
 The authenticator adds a working Science Tokyo entry; without one, a red
 line says to copy instead. The copied link pastes once on the phone, is
 hidden from Android's clipboard preview, never reaches another Apple
-device, and is gone from both clipboards after two minutes. The
+device, and is gone from the iPhone's clipboard after two minutes. The
 warning about the old entry after a school reset shows under the
 buttons.
 
@@ -6147,8 +6290,9 @@ between the first period's start and the last period's end (Tokyo time).
 6. Find a two-period class with a long English title and one whose
    room field lists several rooms.
    - *Why:* The title fills the block's height instead of stopping at three
-     lines over empty space, and only the first room shows; a cut title
-     over blank space or a room list ending in … is the old layout.
+     lines over empty space, and the rooms stay on one line, cut with …
+     where they do not fit; a cut title over blank space or only the
+     first room of a list is the old layout.
 7. Long press a class and choose 試験にする, then 休講にする, then
    通常の授業に戻す, reopening the menu each time.
    - *Why:* Each mark is Core's MarkSession and must redraw at once: a deeper
@@ -6411,8 +6555,8 @@ several rooms.
 **Steps**
 
 1. On 今日, read the in-class line and the 課題 header.
-   - *Why:* The in-class line names one room on one line, and 課題 stays on one
-     line beside the quarter note and すべて表示; a header broken as
+   - *Why:* The in-class line stays on one line, its rooms cut with … where
+     they do not fit, and 課題 stays on one line beside the quarter note and すべて表示; a header broken as
      "課/題" or "Assign-ments" is the old size.
 2. Open ウェブ, tap the site name in the navigation bar and pick another
    site; then use ‹ ›, the … menu and pull down on the page.
@@ -7524,7 +7668,8 @@ desktop app on the same workspace.
 **Steps**
 
 1. Open the course from 時間割 and read the header.
-   - *Why:* Code · day and periods · room, one orange 試験 line per visible exam
+   - *Why:* Code · day and periods · room code, a line with each room's building
+     and the school's own text, one orange 試験 line per visible exam
      (struck through when cancelled), and LMS / シラバス chips that open the
      in-app pages.
 2. Swipe the lesson page left and right, then tap a lesson chip.
@@ -7706,9 +7851,9 @@ The Android app with an exam linked to a course within the next 14 days
      room); it is absent with no exams, and a row opens its course.
 2. During a session marked 試験にする (mark the current class in
    時間割 if no exam is running), read the top card of 今日.
-   - *Why:* The hero says 試験中, not 授業中, with the periods and only the
-     first of several rooms, as on iOS; 授業中 or a wrapped room list
-     means the occurrence kind is ignored.
+   - *Why:* The hero says 試験中, not 授業中, with the periods and the rooms on
+     one line, cut with … where they do not fit, as on iOS; 授業中 means
+     the occurrence kind is ignored.
 3. Pull to refresh and watch the title bar, then tap the indicator.
    - *Why:* A ring while a counted run reads, a spinner otherwise, a check for a
      moment when it finishes; the sheet lists each source's last update

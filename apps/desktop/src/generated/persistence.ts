@@ -18,7 +18,7 @@ export type SourceRef = { provider: SourceProvider, externalId?: string, importR
 
 export type CreditSplit = { lecture: number, exercise: number, lab: number, };
 
-export type Meeting = { days: Array<number>, periods: Array<number>, startTime: string, endTime: string, termIds?: Array<string>, room: string, roomNames?: Localized, 
+export type Meeting = { days: Array<number>, periods: Array<number>, startTime: string, endTime: string, termIds?: Array<string>, room: string, 
 /**
  * The school's room when the person's room override replaces `room` (read model only).
  */
@@ -28,11 +28,7 @@ export type CourseNames = { title: Localized, instructor: Localized, };
 
 export type LessonMark = { occurrence: string, sectionId: number, };
 
-export type MeetingRoomOverride = { days: Array<number>, periods?: Array<number>, startTime?: string, endTime?: string, termIds?: Array<string>, 
-/**
- * The school's room it replaces, when the school lists the slot once per room.
- */
-schoolRoom?: string, room: string, };
+export type MeetingRoomOverride = { days: Array<number>, periods?: Array<number>, startTime?: string, endTime?: string, termIds?: Array<string>, room: string, };
 
 export type CourseOverrides = { title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, 
 /**
@@ -375,11 +371,20 @@ export type CredentialBackupState = "off" | "locked" | "on";
 
 export type SchoolSessionState = "not-configured" | "normal" | "signing-in" | "refused" | "needs-web" | "unavailable";
 
-export type SchoolSignInProblemKind = "invalid-credentials" | "invalid-otp" | "otp-needed" | "invalid-matrix" | "email-otp" | "password-change" | "unknown-page" | "network" | "unanswered" | "anomaly" | "credential-store";
+export type SchoolSignInProblemKind = "invalid-credentials" | "invalid-otp" | "otp-needed" | "invalid-matrix" | "email-otp" | "password-change" | "lms-policy" | "unknown-page" | "network" | "unanswered" | "anomaly" | "credential-store" | "rate-limited" | "too-many-attempts";
 
-export type SignInRecovery = "retry" | "open-school-page" | "set-up-otp-on-portal" | "finish-sign-out";
+export type SignInRecovery = "retry" | "open-school-page" | "open-lms" | "set-up-otp-on-portal" | "finish-sign-out";
 
-export type SignInPresentation = { stateKey: string, reasonKey: string | null, recovery: Array<SignInRecovery>, };
+export type SignInPresentation = { stateKey: string, reasonKey: string | null, recovery: Array<SignInRecovery>, 
+/**
+ * The time the keys name (`{{time}}`): the account signs in no earlier.
+ */
+time: string | null, 
+/**
+ * `Retry` is in `recovery` but does nothing until `time`: shown greyed
+ * out (a hold nobody goes through).
+ */
+retryWaits: boolean, };
 
 export type SchoolSignInProblem = { kind: SchoolSignInProblemKind, 
 /**
@@ -392,10 +397,6 @@ export type SchoolConnectOutcome = { "kind": "connected", presentation: SignInPr
 export type SchoolMaintenance = { notice: string | null, until: string, };
 
 export type SchoolProfileSession = { signOutPending: boolean, state: SchoolSessionState, presentation: SignInPresentation, problem: SchoolSignInProblem | null, refusalUnsaved: boolean, 
-/**
- * When Core tries again on its own (`unavailable` only).
- */
-retryAt: string | null, 
 /**
  * The account's site (LMS, 教務Web) is paused for maintenance.
  */
@@ -430,6 +431,11 @@ export type SyncFailure = {
  * `sync_runs.error_kind` code (`timeout`, `http-503`, …).
  */
 kind: string, reason: SyncLabel, keysFailed: number, retryAt: string | null, 
+/**
+ * What the failure's banner opens, a catalog key, beside its own retry
+ * (`RetryPlan`); `None` for a reason with nothing to add.
+ */
+explanation: string | null, 
 /**
  * Which pages of a run failed and why, one `page: reason` line each.
  * Diagnostic text a person can quote in a report, not translated; only
@@ -486,7 +492,7 @@ year: number | null, status: DataStatus, };
 
 export type SyncWork = { "kind": "resetting" } | { "kind": "active", run: string, } | { "kind": "held", run: string, } | { "kind": "problem" };
 
-export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, retryAt: string | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: string, failure: SyncFailure, retry: RetryPlan | null, };
+export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: string, failure: SyncFailure, retry: RetryPlan | null, };
 
 export type SyncAttention = { primary: SyncWork | null, problem: SyncAttentionProblem | null, busy: boolean, };
 
@@ -820,7 +826,11 @@ number?: string,
  */
 pair?: Array<PairedCourse>, };
 
-export type PairedCourse = { courseId: string, title: string, code?: string, room: string, color: string, 
+export type PairedCourse = { courseId: string, title: string, code?: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+roomLabel: string, color: string, 
 /**
  * This course's own meeting, which may be shorter than the shared block.
  */
@@ -855,7 +865,21 @@ lane: number,
  */
 lanes: number, };
 
-export type Occurrence = { key: string, id: string, kind: OccurrenceKind, courseId: string | null, termId?: string | null, date: string, title: string, subtitle: string | null, room: string, startTime: string, endTime: string, endDate: string | null, color: string, conflict: boolean | null, dim: boolean | null, cancelled: boolean | null, 
+export type Occurrence = { key: string, id: string, kind: OccurrenceKind, courseId: string | null, termId?: string | null, date: string, title: string, subtitle: string | null, 
+/**
+ * The rooms as the school prints them or the person typed them, which
+ * edit forms hold and the map opens with.
+ */
+room: string, 
+/**
+ * The rooms as they are shown (`crate::rooms`).
+ */
+roomLabel: string, 
+/**
+ * The building, the room's name and the school's own text, for a view
+ * of this one block.
+ */
+roomPlace?: string | null, startTime: string, endTime: string, endDate: string | null, color: string, conflict: boolean | null, dim: boolean | null, cancelled: boolean | null, 
 /**
  * The teaching periods a published exam spans, when the exam timetable
  * lists them. Shells word them with `format.periodsRange`.
@@ -881,9 +905,9 @@ quiz?: boolean | null,
  */
 sourceChanged?: boolean | null, 
 /**
- * The course's usual rooms, joined by ` / `, when an exam from the
+ * The course's usual rooms as shown, joined by ` / `, when an exam from the
  * exam timetable takes place elsewhere. Absent on planned or cancelled
- * blocks. The block's `room` gives the actual exam rooms.
+ * blocks. The block's `room_label` gives the actual exam rooms.
  */
 usualRoom?: string | null, 
 /**
@@ -988,7 +1012,12 @@ export type CourseDetail = {
  * The course's name as every shell shows it: the person's own name for
  * it, else the content language's.
  */
-title: string, code: string | null, meetings: Array<CourseMeeting>, materialIds: Array<string>, sections: Array<number>, assignmentIds: Array<string>, 
+title: string, code: string | null, meetings: Array<CourseMeeting>, 
+/**
+ * Its distinct rooms: the meetings', then those of slots without a
+ * weekly time.
+ */
+rooms: Array<CourseRoom>, materialIds: Array<string>, sections: Array<number>, assignmentIds: Array<string>, 
 /**
  * The course's exams and quizzes. The `CourseDetail` query leaves out
  * those already over.
@@ -1294,7 +1323,27 @@ days: Array<number>,
 /**
  * The teaching periods it spans; none for a clock of its own.
  */
-periods: Array<number> | null, startTime: string, endTime: string, room: string, };
+periods: Array<number> | null, startTime: string, endTime: string, room: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+roomLabel: string, };
+
+export type CourseRoom = { 
+/**
+ * The school's own text, or the person's, which the map opens with.
+ */
+room: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+label: string, 
+/**
+ * The line that says more than the times above it: the label with the
+ * building, the room's name and the school's own text, or the label
+ * alone of a room without a weekly time.
+ */
+line: string | null, };
 
 export type CourseKey = { term: string, course: string, };
 
@@ -1313,7 +1362,19 @@ origin: "published" | "session", term: string, courseId: string | null,
 /**
  * The course came from code matching, not from a personal link.
  */
-autoLinked: boolean, code: string, title: string, date: string, startTime: string | null, endTime: string | null, periods: [number, number] | null, room: string, notes?: string, color: string, status: string, 
+autoLinked: boolean, code: string, title: string, date: string, startTime: string | null, endTime: string | null, periods: [number, number] | null, 
+/**
+ * The exam timetable's text or the person's, which the form edits.
+ */
+room: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+roomLabel: string, 
+/**
+ * The building, the room's name and the school's own text.
+ */
+roomPlace?: string, notes?: string, color: string, status: string, 
 /**
  * Published facts before personal corrections.
  */
@@ -1554,7 +1615,11 @@ export type ExamCourseList = { courses: Array<ExamCourse>, };
 
 export type LectureCourse = { id: string, title: string, code: string, color: string, };
 
-export type LectureMeeting = { date: string, startTime: string, room: string, inClass: boolean, };
+export type LectureMeeting = { date: string, startTime: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+room: string, inClass: boolean, };
 
 export type LectureExamGroups = { 
 /**
@@ -1632,7 +1697,11 @@ export type TimeValue = { day?: number, from?: number, to?: number, };
 
 export type FinderCourse = { id: string, code: string, year: number, quarters: Array<Quarter>, title: string, instructors: Array<string>, credits: CreditSplit, instructionLanguage: string, format: ClassFormat, schedule: Array<FinderSchedule>, unitCode?: string, syllabusUrl: string, };
 
-export type FinderSchedule = { kind: string, day?: number, periods?: [number, number], room?: string, };
+export type FinderSchedule = { kind: string, day?: number, periods?: [number, number], 
+/**
+ * As shown (`crate::rooms`).
+ */
+room?: string, };
 
 export type FinderRowView = { course: FinderCourse, 
 /**
@@ -1758,7 +1827,7 @@ boundsFrameId: number | null,
  */
 keyframeFrameId: number | null, readyCells: number, captureElapsedMs: number, timedOut: boolean, completedSamples: number, totalSamples: number, cells: Array<MatrixVote>, };
 
-export type ErrorCode = "invalid-input" | "exam-unavailable" | "conflict" | "storage" | "compatibility" | "network" | "offline" | "timeout" | "cancelled" | "stopped" | "busy" | "unavailable" | "internal" | "platform" | "callback" | "write-denied" | "too-large" | "vault-unavailable" | "sign-out-incomplete" | "web-sign-out-incomplete" | "sign-in-required" | "school-maintenance" | "school-site-changed" | "host-paused" | "workspace-folder-missing" | "hand-in-files-only" | "hand-in-unavailable" | "hand-in-empty" | "hand-in-needs-zip" | "hand-in-too-large" | "note-too-large" | "study-admission-term" | "study-entry-grade" | "study-duplicate-term" | "subscription-invalid" | "cloud-password-length" | "cloud-password-wrong" | "cloud-credential-file" | "cloud-credential-missing" | "cloud-conflict" | "cloud-conflict-exhausted" | "cloud-format" | "cloud-version-missing" | "cloud-too-large" | "cloud-retrying" | "reset-busy" | "reset-unsupported" | "reset-credentials" | "reset-files" | "reset-stopped" | "otp-import-invalid" | "otp-import-multiple" | "otp-import-unsupported" | "agent-disabled" | "matrix-scan-ended" | "matrix-unreadable" | "guide-too-many-courses" | "logs-unavailable" | "lms-not-enrolled" | "submission-unsupported" | "submission-limit" | "submission-remote-not-empty" | "submission-nothing-to-remove" | "submission-remote-conflict" | "submission-files-changed" | "submission-confirmation-mismatch" | "submission-expired" | "submission-in-progress" | "submission-outcome-unknown" | "submission-rejected" | "submission-mismatch" | "lms-writes-disabled" | "data-folder-in-use" | "submission-identity-changed" | "exam-share-unsupported" | "exam-share-signed-out" | "exam-share-expired" | "exam-share-denied" | "exam-share-consent" | "exam-share-administrator" | "exam-share-email-taken" | "exam-share-not-found" | "exam-share-rejected" | "exam-share-sharing-blocked" | "exam-share-identity" | "exam-share-already-reported" | "exam-share-quota" | "exam-share-upload-no-files" | "exam-share-upload-subject" | "exam-share-upload-teacher" | "exam-share-upload-year" | "exam-share-upload-occasion" | "exam-share-upload-occasion-number" | "exam-share-upload-role" | "exam-share-upload-not-found" | "exam-share-upload-note-length" | "exam-share-upload-file" | "exam-share-upload-mixed" | "exam-share-upload-size" | "exam-share-upload-duplicate" | "exam-share-upload-quota" | "exam-share-upload-pending";
+export type ErrorCode = "invalid-input" | "exam-unavailable" | "conflict" | "storage" | "compatibility" | "network" | "offline" | "timeout" | "cancelled" | "stopped" | "busy" | "unavailable" | "internal" | "platform" | "callback" | "write-denied" | "too-large" | "vault-unavailable" | "device-lock-missing" | "device-check-failed" | "sign-out-incomplete" | "web-sign-out-incomplete" | "sign-in-required" | "school-maintenance" | "school-site-changed" | "host-paused" | "workspace-folder-missing" | "hand-in-files-only" | "hand-in-unavailable" | "hand-in-empty" | "hand-in-needs-zip" | "hand-in-too-large" | "note-too-large" | "study-admission-term" | "study-entry-grade" | "study-duplicate-term" | "subscription-invalid" | "cloud-password-length" | "cloud-password-wrong" | "cloud-credential-file" | "cloud-credential-missing" | "cloud-conflict" | "cloud-conflict-exhausted" | "cloud-format" | "cloud-version-missing" | "cloud-too-large" | "cloud-retrying" | "reset-busy" | "reset-unsupported" | "reset-credentials" | "reset-files" | "reset-stopped" | "otp-import-invalid" | "otp-import-multiple" | "otp-import-unsupported" | "agent-disabled" | "matrix-scan-ended" | "matrix-unreadable" | "guide-too-many-courses" | "logs-unavailable" | "lms-not-enrolled" | "submission-unsupported" | "submission-limit" | "submission-remote-not-empty" | "submission-nothing-to-remove" | "submission-remote-conflict" | "submission-files-changed" | "submission-confirmation-mismatch" | "submission-expired" | "submission-in-progress" | "submission-outcome-unknown" | "submission-rejected" | "submission-mismatch" | "lms-writes-disabled" | "data-folder-in-use" | "submission-identity-changed" | "exam-share-unsupported" | "exam-share-signed-out" | "exam-share-expired" | "exam-share-denied" | "exam-share-consent" | "exam-share-administrator" | "exam-share-email-taken" | "exam-share-not-found" | "exam-share-rejected" | "exam-share-sharing-blocked" | "exam-share-identity" | "exam-share-already-reported" | "exam-share-quota" | "exam-share-upload-no-files" | "exam-share-upload-subject" | "exam-share-upload-teacher" | "exam-share-upload-year" | "exam-share-upload-occasion" | "exam-share-upload-occasion-number" | "exam-share-upload-role" | "exam-share-upload-not-found" | "exam-share-upload-note-length" | "exam-share-upload-file" | "exam-share-upload-mixed" | "exam-share-upload-size" | "exam-share-upload-duplicate" | "exam-share-upload-quota" | "exam-share-upload-pending";
 
 export type CoreFailure = { code: ErrorCode, params?: Record<string, string> | undefined, detail: string, };
 
@@ -1767,6 +1836,8 @@ export type OtpImportAccount = { label: string, issuer: string,
  * Sensitive: only the selected value enters the unsaved credential draft.
  */
 setup: string, };
+
+export type SavedSecret = "science-password" | "tokyo-tech-password" | "matrix" | "otp-setup" | "otp-link" | "otp-qr" | "backup-password";
 
 export const COURSE_FILE_POLICY: CourseFilePolicy = {
   "autoDownloadLimitMb": {

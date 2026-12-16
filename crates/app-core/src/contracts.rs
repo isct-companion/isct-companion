@@ -78,7 +78,6 @@ contract!(Meeting {
     pub days: Vec<u8>, pub periods: Vec<u8>, pub start_time: String, pub end_time: String,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
     pub room: String,
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub room_names: Option<Localized>,
     /// The school's room when the person's room override replaces `room` (read model only).
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub school_room: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub valid_from: Option<String>,
@@ -94,8 +93,6 @@ contract!(MeetingRoomOverride {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub start_time: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub end_time: Option<String>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub term_ids: Option<Vec<String>>,
-    /// The school's room it replaces, when the school lists the slot once per room.
-    #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub school_room: Option<String>,
     pub room: String,
 });
 contract!(CourseOverrides {

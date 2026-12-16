@@ -5,19 +5,23 @@ merge behavior are deliberately out of scope.
 
 | Data                                                                                            | Owner                 | Storage                                                         | Deletion / lifetime                                             |
 | ----------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------- | --------------------------------------------------------------- |
-| LMS courses, memberships, assignments and material metadata                                     | School                | SQLite school-cache tables                                      | `lastSeenAt` / `missingSince`; never a user tombstone           |
+| LMS courses, assignments and material metadata                                                  | School                | SQLite school-cache tables                                      | `lastSeenAt` / `missingSince`; never a user tombstone           |
 | Kyomu registrations, grades, GPA and requirements                                               | School                | SQLite school-cache tables                                      | `lastSeenAt` / `missingSince`; refreshed from the school site   |
 | Syllabus offerings and detail content                                                           | Official source       | SQLite reference cache                                          | Refresh TTL; may be rebuilt                                     |
 | Academic calendar, departments and recommendations                                              | Official subscription | SQLite reference cache                                          | `lastSeenAt` / `missingSince`; may be rebuilt                   |
+| Room table: what the school's rooms are called, for every room shown or looked up               | Official subscription | SQLite reference cache (`room_table`)                           | Replaced when the published file changes; may be rebuilt        |
 | Assignment marks and course overrides                                                           | User                  | Dedicated SQLite overlay tables                                 | Explicit soft delete only; overlays survive missing school rows |
 | Events, plans, plan items and manual courses                                                    | User                  | SQLite user tables                                              | Explicit soft delete only                                       |
 | Markdown course notes                                                                           | Local user            | Course notes directory, local export and workspace cloud backup | Never removed by cache cleanup                                  |
 | Downloaded school attachments and thumbnails                                                    | Cache                 | Course materials directory / memory                             | May be evicted by cache policy                                  |
+| Merged courses and the memberships their quarters imply                                         | Derived cache         | SQLite school-cache tables (`merged_rows`)                      | May be rebuilt                                                  |
+| Room changes of the person's courses, for the reminder plan                                     | Derived cache         | SQLite school-cache tables (`room_changes`)                     | Told for two days; an earlier change cannot be rebuilt          |
 | Search indexes and parsed projections                                                           | Derived cache         | SQLite FTS / memory                                             | May be rebuilt                                                  |
 | Appearance, locale, school content language, active view, download path and refresh preferences | Device                | Device settings                                                 | Local to one device                                             |
 | Import runs, refresh timestamps, logs and connection state                                      | Runtime               | SQLite runtime tables                                           | Local diagnostic/refresh state                                  |
 | School credentials and OTP material                                                             | Secret                | OS credential vault; optional AES-256-GCM cloud file            | Cloud sync is opt-in and never uploads plaintext                |
-| OAuth tokens and cloud credential-encryption password                                           | Secret                | OS credential vault                                             | Device-local; never exported or returned to the WebView         |
+| OAuth tokens                                                                                    | Secret                | OS credential vault                                             | Device-local; never exported or returned to the WebView         |
+| Cloud credential-encryption password                                                            | Secret                | OS credential vault                                             | Device-local; shown or copied only after the device check       |
 | School WebView cookies and restore location                                                     | Session/device        | WebView store / app data                                        | Session or explicit restore preference                          |
 | Latest copy of the user tables                                                                  | Local user            | `local/user-snapshot/workspace-latest.json`                     | Replaced by daily maintenance                                   |
 
@@ -110,7 +114,8 @@ The backend contract is the single source of policy values.
 Rust owns cloud authorization, provider requests, conflict detection, export
 and restore. The WebView can start an operation and display its result, but it
 cannot read tokens, workspace export bytes, school credentials or encryption
-keys.
+keys. The one exception is a secret the person asks to see in Settings: Core
+hands it over once the system confirmed the device's owner (`saved_secrets`).
 
 - `IsctCompanion.json` is the readable versioned workspace export in the
   provider's private app folder.

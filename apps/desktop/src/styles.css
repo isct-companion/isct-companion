@@ -1136,16 +1136,36 @@ summary,
   color: var(--muted);
   opacity: 0.65;
 }
+/* The way out left, the primary action right, as in a dialog. */
 .schoolAccountActions {
-  justify-content: flex-end;
   margin-top: var(--space-6);
 }
 .matrixEditor {
   margin-top: var(--space-7);
 }
+/* As wide as the grid under it: what the saved card offers beside its name,
+   the ways to enter it again at the end. */
 .matrixTools {
   justify-content: flex-start;
+  flex-wrap: wrap;
+  max-width: 520px;
   min-height: 30px;
+}
+.matrixSaved,
+.matrixSources {
+  display: flex;
+  align-items: center;
+}
+.matrixSources {
+  gap: var(--space-2);
+  margin-left: auto;
+}
+/* A text button's label lines up with the fields above it. */
+.schoolAccountActions > [data-variant="subtle"] {
+  margin-left: calc(-1 * var(--space-6));
+}
+.schoolAccountActions > [type="submit"] {
+  margin-left: auto;
 }
 .matrixTools > b {
   font-size: calc(var(--type-note-size) * var(--text));
@@ -1157,10 +1177,6 @@ summary,
     SFMono-Regular,
     Menlo,
     monospace;
-}
-.matrixTools .button {
-  margin-left: auto;
-  cursor: default;
 }
 .matrixGrid {
   display: grid;
@@ -1789,6 +1805,37 @@ summary,
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent);
 }
+/* The saved account's card at the toolbar's end (SchoolWebAccountCard,
+   slotledger hhdakh), as a password manager offers a login; closed, it is a
+   round button. */
+.webAccountCard {
+  gap: var(--space-3);
+  padding: 0 var(--space-1) 0 var(--space-5);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.webAccountCard > span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: calc(var(--type-note-size) * var(--text));
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.webAccountCard > .uiButton {
+  min-height: 24px;
+  padding: 0 var(--space-4);
+  background: var(--surface);
+}
+.webAccountDot {
+  display: grid;
+  place-items: center;
+  width: 30px !important;
+  height: 30px !important;
+  background: var(--accent-soft);
+  color: var(--accent) !important;
+}
 .webWorkspace > .webNotice,
 .webWorkspace > .uiBanner {
   margin: var(--space-3) var(--space-3) 0;
@@ -2320,6 +2367,11 @@ summary,
 }
 .coursePanelBody > dl > dd {
   margin: 0;
+}
+/* Where each of the course's rooms is, under its times. */
+.coursePanelBody > dl > dd small {
+  display: block;
+  color: var(--muted);
 }
 /* Where the course goes next: Lectures for studying, the LMS page. */
 .coursePanelLinks {

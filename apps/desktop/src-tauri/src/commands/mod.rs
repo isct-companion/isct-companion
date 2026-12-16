@@ -6,6 +6,7 @@ pub(crate) mod notifications;
 pub(crate) mod platform;
 pub(crate) mod read_models;
 pub(crate) mod reset;
+pub(crate) mod saved_secrets;
 pub(crate) mod school;
 pub(crate) mod school_auth;
 pub(crate) mod sync;

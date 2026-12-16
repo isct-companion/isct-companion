@@ -58,7 +58,8 @@
     -webkit-appearance: none;
     flex: none;
     box-sizing: border-box;
-    width: 16px;
+    /* RemUI (LMS) forces its own 24px width with !important. */
+    width: 16px !important;
     height: 16px;
     border: 1.5px solid color-mix(in oklab, var(--ui-muted) 60%, var(--ui-surface));
     border-radius: 4px;
@@ -70,6 +71,11 @@
       border-color 0.12s;
     &:hover:not(:disabled) {
       border-color: var(--ui-accent);
+    }
+    /* RemUI (LMS) draws its own box as an icon-font glyph after the input,
+     * which would stand over this one. */
+    &::after {
+      display: none;
     }
     &:checked {
       border-color: var(--ui-accent);

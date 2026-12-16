@@ -4,6 +4,7 @@ pub(crate) use otp_enrollment::EnrollmentError;
 mod otp_import;
 pub use otp_import::{import_otp, OtpImportAccount, OtpImportError};
 mod otp_setup;
+pub use otp_setup::otp_draft_text;
 mod totp;
 #[cfg(test)]
 use totp::current_otp_at;
@@ -439,6 +440,12 @@ impl SchoolAuthService {
             status_path: Some(path),
         }
     }
+
+    /// The device's vault, for the secrets other parts of Core keep in it.
+    pub(crate) fn vault(&self) -> &dyn SecretVault {
+        self.vault.as_ref()
+    }
+
     // The desktop and mobile shells have a local metadata directory. Pathless
     // embedders keep these non-secret markers in their device-local vault.
     fn marker(&self, key: &str) -> Result<bool, SchoolAuthError> {
@@ -960,6 +967,12 @@ impl SchoolAuthService {
             return Ok(());
         }
         self.accepted(&mut accounts, profile)
+    }
+
+    /// The person got past the page the school stopped at after accepting
+    /// the credentials: that refusal goes.
+    pub(crate) fn lift_refusal(&self, profile: SchoolAuthProfile) -> Result<(), SchoolAuthError> {
+        self.accepted(&mut *self.lock()?, profile)
     }
 
     /// The refusal of the profile's credentials, as the vault was last read.

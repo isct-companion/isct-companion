@@ -48,6 +48,8 @@ pub struct Core {
     #[cfg(not(feature = "demo"))]
     exam_share: crate::deadlines::ExamShareSlot,
     school_browser: Mutex<Option<Arc<SchoolBrowserEngine>>>,
+    /// The shell's device check in front of saved secrets.
+    pub(crate) owner_gate: crate::saved_secrets::OwnerGate,
     events: Option<Arc<CoreEvents>>,
     pub(crate) reset_lease: crate::reset::ResetLease,
     finder: crate::course_query::FinderCache,
@@ -395,6 +397,7 @@ impl Core {
             #[cfg(not(feature = "demo"))]
             exam_share,
             school_browser: Mutex::new(None),
+            owner_gate: Default::default(),
             store,
             auth,
             runtime,
@@ -730,9 +733,10 @@ impl Core {
         Ok(engine)
     }
 
-    /// The shell's write-only port into the web view's cookie store, where
-    /// Core writes an account's verified identity before a web operation
-    /// opens a school page and clears the account's websites when it goes.
+    /// The shell's port into the web view's cookie store, where Core writes
+    /// an account's identity before a web operation opens a school page,
+    /// reads the web's identity back on the engines that drop it
+    /// (`web-cookie-records`), and clears the school websites on a sign-out.
     pub fn attach_web_cookies(&self, seed: Arc<dyn WebCookieSeed>) {
         self.sessions.attach_web(seed);
     }
@@ -839,6 +843,7 @@ impl Core {
         &self,
         profile: SchoolAuthProfile,
     ) -> Result<bool, CredentialMutationError> {
+        self.owner_gate.close();
         Ok(self.sessions.sign_out(profile).await?)
     }
 

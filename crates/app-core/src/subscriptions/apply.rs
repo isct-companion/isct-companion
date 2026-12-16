@@ -5,7 +5,7 @@ use super::{
 use crate::data::{offering_course_id, versioned::content_hash};
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 fn apply_row(
     tx: &Transaction<'_>,
@@ -396,12 +396,11 @@ pub(crate) fn apply_courses(
         .iter()
         .filter(|listed| listed.file.is_none())
         .map(|listed| {
-            super::courses::course_path_group(&listed.source, year)
+            super::courses::course_path_group(&listed.source)
                 .ok_or_else(|| SubscriptionError::from("invalid course path in manifest"))
         })
         .collect::<Result<HashSet<_>, _>>()?;
-    // Read ownership before writing, so a changed file cannot claim a row
-    // still listed by an unchanged file.
+    // Only retire rows from files the manifest replaced or dropped.
     let mut statement = tx
         .prepare(
             "SELECT id, json_extract(value,'$.catalogFile') FROM offerings
@@ -416,28 +415,25 @@ pub(crate) fn apply_courses(
         .collect::<Result<Vec<_>, _>>()
         .map_err(SubscriptionError::from)?;
     drop(statement);
+    let candidates = stored
+        .into_iter()
+        .filter_map(|(id, group)| {
+            (!group.is_some_and(|group| unchanged_groups.contains(group.as_str()))).then_some(id)
+        })
+        .collect();
     let mut live = HashSet::new();
-    let mut candidates = Vec::new();
-    for (id, group) in stored {
-        if group.is_some_and(|group| unchanged_groups.contains(group.as_str())) {
-            live.insert(id);
-        } else {
-            candidates.push(id);
-        }
-    }
+    let before = if unchanged_groups.len() < manifest.files.len() {
+        crate::data::course_rooms::own_offerings(tx)?
+    } else {
+        HashMap::new()
+    };
     let mut changed = 0;
     for file in manifest
         .files
         .iter()
         .filter_map(|listed| listed.file.as_ref())
     {
-        if file
-            .offerings
-            .iter()
-            .any(|offering| !live.insert(offering.id.clone()))
-        {
-            return Err("a course offering is listed in two files".into());
-        }
+        live.extend(file.offerings.iter().map(|offering| offering.id.clone()));
         let rows: Vec<_> = file
             .offerings
             .iter()
@@ -450,6 +446,7 @@ pub(crate) fn apply_courses(
             crate::clock::now().to_rfc3339()
         })
         .map_err(SubscriptionError::from)?;
+    crate::data::course_rooms::record_changes(tx, &before)?;
     tx.execute("DELETE FROM catalog_files WHERE year=?1", [year])
         .map_err(SubscriptionError::from)?;
     for listed in &manifest.files {

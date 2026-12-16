@@ -22,7 +22,6 @@ mod profile_validation;
 mod range;
 mod reminders;
 pub(crate) mod room_overrides;
-mod rooms;
 #[cfg(test)]
 pub(crate) use preferences::preferences as phone_preferences;
 #[cfg(test)]
@@ -518,17 +517,7 @@ impl WorkspaceQuery {
                 Assignments,
                 Settings,
             ],
-            Self::LectureSearch { .. } => &[
-                Courses,
-                Registrations,
-                Finder,
-                Calendar,
-                Materials,
-                Assignments,
-                Plans,
-                Settings,
-            ],
-            Self::CourseDetail { .. } => &[
+            Self::LectureSearch { .. } | Self::CourseDetail { .. } => &[
                 Courses,
                 Registrations,
                 Finder,
@@ -790,7 +779,7 @@ pub fn query(
             crate::reference_refresh::subscription_views(workspace),
         )),
         WorkspaceQuery::PlanningWeek { term } => Ok(WorkspaceQueryResult::PlanningWeek(
-            planning_week(workspace, &term)?,
+            planning_week(workspace, &school.rooms, &term)?,
         )),
         WorkspaceQuery::AcademicYears {
             date,
@@ -1224,6 +1213,11 @@ pub(crate) fn visible(value: &Value) -> bool {
         && value.get("missingSince").is_none_or(Value::is_null)
 }
 
+/// A membership of a course the person takes: one they did not withdraw from.
+pub(crate) fn enrolled(membership: &Value) -> bool {
+    visible(membership) && text(membership, "status") != Some("withdrawn")
+}
+
 pub(crate) fn visible_by_id<'a>(workspace: &'a Value, table: &str, id: &str) -> Option<&'a Value> {
     array(workspace, table)
         .iter()
@@ -1299,6 +1293,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         lms_html::LmsTextVariants::decl(cfg),
         course_detail::AssignmentAttachment::decl(cfg),
         course_detail::CourseMeeting::decl(cfg),
+        course_detail::CourseRoom::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),
         ExamView::decl(cfg),
         exams::ExamSchedule::decl(cfg),

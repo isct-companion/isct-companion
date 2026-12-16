@@ -70,6 +70,7 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.courseMix
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
+import app.isctcompanion.design.tapClearsFocus
 import app.isctcompanion.features.timetable.ExamTag
 import app.isctcompanion.features.timetable.stripes
 import java.time.Instant
@@ -414,6 +415,8 @@ private fun AddClassDateDialog(view: ClassDaysView, pick: (String) -> Unit, onDi
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,
+        // The date can be typed too.
+        modifier = Modifier.tapClearsFocus(),
         confirmButton = {
             TextButton(
                 enabled = state.selectedDateMillis != null,

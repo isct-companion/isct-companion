@@ -845,8 +845,15 @@ describe("Tauri bridge contract", () => {
       back: true,
       forward: false,
       notice: { url: null, reason: "offline" },
-      access: { kind: "problem", problem: "storage" },
+      access: {
+        kind: "problem",
+        problem: "storage",
+        title: "web.signIn.storage",
+        time: null,
+        action: null,
+      },
       signIn: false,
+      account: null,
       otp: null,
       styles: null,
     };

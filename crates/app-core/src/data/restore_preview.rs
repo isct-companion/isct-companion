@@ -2,7 +2,8 @@
 //! course is one however many records describe it, and a record that shows
 //! nothing (an assignment neither hidden nor pinned) is none.
 use super::*;
-use crate::locale::{pick, ContentLanguage};
+use crate::locale::pick;
+use crate::rooms::Rooms;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -148,6 +149,7 @@ fn switch(on: bool) -> RestoreText {
 
 /// Course names by id, with the quarter each is taught in.
 struct Names<'a> {
+    rooms: &'a Rooms,
     workspace: &'a Value,
     courses: BTreeMap<String, (String, Option<String>)>,
     /// Each course as it reads without the person's changes to it.
@@ -160,9 +162,11 @@ impl<'a> Names<'a> {
     fn read(
         connection: &Connection,
         workspace: &'a Value,
-        language: ContentLanguage,
+        rooms: &'a Rooms,
     ) -> Result<Self, DataError> {
+        let language = rooms.language();
         let mut names = Self {
+            rooms,
             workspace,
             courses: BTreeMap::new(),
             defaults: BTreeMap::new(),
@@ -236,8 +240,12 @@ impl<'a> Names<'a> {
     }
 }
 
-pub(super) fn shown(connection: &Connection, workspace: &Value) -> Result<Things, DataError> {
-    let names = Names::read(connection, workspace, ContentLanguage::of(workspace))?;
+pub(super) fn shown(
+    connection: &Connection,
+    workspace: &Value,
+    rooms: &Rooms,
+) -> Result<Things, DataError> {
+    let names = Names::read(connection, workspace, rooms)?;
     let mut things = Things(BTreeMap::new());
     for table in USER_BACKUP_TABLES {
         let rows = read_rows(connection, table)?;
@@ -513,7 +521,9 @@ fn class(names: &Names<'_>, key: &str, change: Option<&Value>) -> Held {
     if change.is_some_and(|change| change["hidden"] == true) {
         return Err("restorePreview.noClass");
     }
-    let Ok(Some(session)) = crate::schedule::session_with(names.workspace, key, change) else {
+    let Ok(Some(session)) =
+        crate::schedule::session_with(names.workspace, names.rooms, key, change)
+    else {
         return Err("restorePreview.class");
     };
     let kind = match (session.kind, session.quiz) {
@@ -525,7 +535,7 @@ fn class(names: &Names<'_>, key: &str, change: Option<&Value>) -> Held {
         date: session.date,
         start: session.start_time,
         end: session.end_time,
-        room: session.room,
+        room: session.room_label,
         title: session.title,
         course: names.title(session.course_id.as_deref()),
         cancelled: session.cancelled == Some(true),
@@ -539,7 +549,8 @@ fn exam(names: &Names<'_>, record: &Value, change: Option<&Value>) -> Held {
     if change.is_some_and(|change| change["hidden"] == true) {
         return Err("assignments.hidden");
     }
-    let Some(view) = crate::schedule::recorded_exam(names.workspace, record, change.is_some())
+    let Some(view) =
+        crate::schedule::recorded_exam(names.workspace, names.rooms, record, change.is_some())
     else {
         return Err("restorePreview.class");
     };
@@ -552,7 +563,7 @@ fn exam(names: &Names<'_>, record: &Value, change: Option<&Value>) -> Held {
         date: view.date,
         start: view.start_time.unwrap_or_default(),
         end: view.end_time.unwrap_or_default(),
-        room: view.room,
+        room: view.room_label,
         title: view.title,
         course: names.title(view.course_id.as_deref()),
         cancelled: view.status == "cancelled",

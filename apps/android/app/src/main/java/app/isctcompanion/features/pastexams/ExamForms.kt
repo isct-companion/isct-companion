@@ -36,6 +36,7 @@ import app.isctcompanion.core.ExamRole
 import app.isctcompanion.core.ExamSubjectPage
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
+import app.isctcompanion.design.tapClearsFocus
 
 /** Year and number chips shown before the rest fold into a menu. */
 private const val YEARS_SHOWN = 8
@@ -119,6 +120,7 @@ internal fun RequestDialog(
     AlertDialog(
         // Not while posting: the answer would land on a closed form.
         onDismissRequest = { if (!busy) dismiss() },
+        modifier = Modifier.tapClearsFocus(),
         title = { Text(t("examShare.newRequest")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
@@ -178,6 +180,7 @@ internal fun ReportDialog(
     AlertDialog(
         // Not while sending: the answer would land on a closed form.
         onDismissRequest = { if (!busy) dismiss() },
+        modifier = Modifier.tapClearsFocus(),
         title = { Text(t("examShare.report")) },
         text = {
             // Scrolls: the reasons and a three-line field outgrow a short screen with the keyboard up.

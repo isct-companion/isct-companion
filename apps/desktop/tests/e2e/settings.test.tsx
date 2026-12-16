@@ -188,6 +188,8 @@ const connected = {
     stateKey: "schoolSession.connect.connected",
     reasonKey: null,
     recovery: [],
+    time: null,
+    retryWaits: false,
   },
 };
 
@@ -264,7 +266,8 @@ describe("School accounts", () => {
               tokyoTech: notConfigured(),
             };
           if (command === "school_session_snapshot") return noSession;
-          if (command === "copy_school_otp") return true;
+          if (command === "copy_otp_draft" || command === "copy_saved_secret")
+            return null;
           if (command === "import_school_otp")
             return [
               {
@@ -283,8 +286,8 @@ describe("School accounts", () => {
         science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
-        expect(mounted.core.commands("copy_school_otp")[0]?.args).toEqual({
-          setup: undefined,
+        expect(mounted.core.commands("copy_saved_secret")[0]?.args).toEqual({
+          secret: "otp-setup",
         }),
       );
       await clickButton(science, "Change");
@@ -298,8 +301,8 @@ describe("School accounts", () => {
         science.querySelector<HTMLButtonElement>('[aria-label="Copy setup"]')!,
       );
       await wait(() =>
-        expect(mounted.core.commands("copy_school_otp").at(-1)?.args).toEqual({
-          setup,
+        expect(mounted.core.commands("copy_otp_draft").at(-1)?.args).toEqual({
+          otpSetup: setup,
         }),
       );
       expect(mounted.core.commands("connect_school")).toHaveLength(0);
@@ -356,8 +359,10 @@ describe("School accounts", () => {
           refusalUnsaved: false,
           presentation: {
             stateKey: "schoolSession.state.refused",
-            reasonKey: "failure.theOneTimePasswordWas",
+            reasonKey: "schoolSession.problem.invalidOtp",
             recovery: [],
+            time: null,
+            retryWaits: false,
           },
         },
         {
@@ -366,6 +371,8 @@ describe("School accounts", () => {
             stateKey: "schoolSession.connect.saveFailed",
             reasonKey: null,
             recovery: [],
+            time: null,
+            retryWaits: false,
           },
         },
         connected,
@@ -463,6 +470,8 @@ describe("School accounts", () => {
               stateKey: "schoolSession.state.refused",
               reasonKey: "failure.theIDOrPasswordWas",
               recovery: ["retry"],
+              time: null,
+              retryWaits: false,
             },
             problem: { kind: "invalid-credentials", message: "HTTP 401" },
           }),
@@ -489,20 +498,45 @@ describe("School accounts", () => {
               stateKey: "schoolSession.state.otpNotSetUp",
               reasonKey: "schoolSession.problem.emailOtp",
               recovery: ["set-up-otp-on-portal"],
+              time: null,
+              retryWaits: false,
             },
             problem: { kind: "email-otp", message: "email" },
           }),
         ),
       );
-      await click(
-        await wait(() => buttonIn(science, "Open Science Tokyo Portal")),
-      );
+      await click(await wait(() => buttonIn(science, "Open school site")));
       expect(sessionStorage.getItem("isct-companion-active-school-site")).toBe(
         "science-portal",
       );
       expect(
         JSON.parse(sessionStorage.getItem("isct-companion-school-entry")!),
       ).toEqual({ kind: "unsigned" });
+
+      // The LMS stopped at its site policies: the way on is the LMS itself,
+      // signed in as usual, where the person agrees.
+      await act(async () =>
+        emitNative(
+          mounted.core,
+          "school-session",
+          snapshot(6, {
+            state: "needs-web",
+            presentation: {
+              stateKey: "schoolSession.state.needsWeb",
+              reasonKey: "schoolSession.problem.lmsPolicy",
+              recovery: ["open-lms", "retry"],
+              time: null,
+              retryWaits: false,
+            },
+            problem: { kind: "lms-policy", message: "policies" },
+          }),
+        ),
+      );
+      await click(await wait(() => buttonIn(science, "Open school site")));
+      expect(sessionStorage.getItem("isct-companion-active-school-site")).toBe(
+        "science-lms",
+      );
+      expect(sessionStorage.getItem("isct-companion-school-entry")).toBeNull();
     },
     TIMEOUT,
   );
@@ -654,49 +688,143 @@ describe("Matrix input", () => {
   );
 
   it(
-    "asks before copying the saved plaintext Matrix",
+    "shows and copies saved secrets only through the system's check",
     async () => {
-      const status = matrixStatus();
+      const cells = "ABCDEFGHIJ".repeat(7);
+      let confirmed = false;
+      let prompt = Promise.resolve();
+      const status = {
+        science: saved({ username: "student", hasOtp: true }),
+        tokyoTech: saved({ hasMatrix: true }),
+      };
       const mounted = await mountAccounts({
-        handle: (command) => {
+        handle: (command, args) => {
           if (command === "school_credential_status") return status;
           if (command === "school_session_snapshot") return noSession;
-          if (command === "copy_school_matrix") return true;
+          if (command === "school_otp_code")
+            return {
+              otp: "012345",
+              expiresAt: Math.floor(Date.now() / 1000) + 30,
+              period: 30,
+            };
+          if (command === "read_saved_secret") {
+            if (!confirmed) throw { code: "cancelled", detail: "" };
+            const secret =
+              args.secret === "matrix"
+                ? cells.match(/.{10}/g)!.join("\n")
+                : "hunter2 saved";
+            return prompt.then(() => ({ secret }));
+          }
+          if (command === "connect_school") return connected;
+          if (command.startsWith("copy_")) return null;
           return undefined;
         },
       });
-      const card = matrixCard(mounted);
-      await wait(() => buttonIn(card, "Copy"));
+      const science = account(mounted, "science");
+      const password = () =>
+        science.querySelector<HTMLInputElement>(
+          'input[autocomplete="current-password"]',
+        )!;
+      const labelled = (scope: HTMLElement, label: string) =>
+        scope.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
 
-      await clickButton(card, "Copy");
-      const confirm = await wait(() => openDialog());
-      await clickButton(confirm, "Cancel");
+      // The current code is in the row itself and needs no check.
+      const code = await wait(() => {
+        const digits = science.querySelector<HTMLButtonElement>(
+          ".schoolOtpCodeDigits",
+        )!;
+        expect(digits.textContent).toBe("012345");
+        return digits;
+      });
+      await click(code);
       await wait(() =>
-        expect(document.querySelector('[role="dialog"]')).toBeNull(),
+        expect(mounted.core.commands("copy_shown_secret")[0]?.args).toEqual({
+          secret: "012345",
+          expiresAt: expect.any(Number),
+        }),
       );
-      expect(mounted.core.commands("copy_school_matrix")).toHaveLength(0);
 
-      // Escape must settle the pending confirmation as false, just like Cancel.
-      const copyButton = buttonIn(card, "Copy");
-      copyButton.focus();
-      await clickButton(card, "Copy");
-      const keyboardDismissal = await wait(() => openDialog());
-      await act(async () =>
-        keyboardDismissal.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      // A closed system prompt shows nothing, and says nothing.
+      await click(labelled(science, "Show password"));
+      await wait(() =>
+        expect(mounted.core.commands("read_saved_secret")).toHaveLength(1),
+      );
+      expect(password().value).toBe("");
+      expect(document.body.textContent).not.toContain("Canceled.");
+
+      confirmed = true;
+      await wait(() =>
+        expect(labelled(science, "Show password").disabled).toBe(false),
+      );
+      await click(labelled(science, "Show password"));
+      await wait(() => expect(password().value).toBe("hunter2 saved"));
+      expect(password().type).toBe("text");
+      // Showing it is no edit: there is still nothing to connect with.
+      expect(buttonIn(science, "Connect").disabled).toBe(true);
+      // What is on screen is copied without asking again.
+      await click(labelled(science, "Copy"));
+      await wait(() =>
+        expect(mounted.core.commands("copy_shown_secret").at(-1)?.args).toEqual(
+          { secret: "hunter2 saved", expiresAt: undefined },
         ),
       );
-      await wait(() =>
-        expect(document.querySelector('[role="dialog"]')).toBeNull(),
+      // Closing the window to the Dock or the tray hides it.
+      await act(async () =>
+        emitNative(mounted.core, "saved-secrets-hidden", null),
       );
-      expect(mounted.core.commands("copy_school_matrix")).toHaveLength(0);
-      await wait(() => expect(document.activeElement).toBe(copyButton));
+      await wait(() => expect(password().value).toBe(""));
+      // So does a prompt still open when the window goes: passed afterwards,
+      // it shows nothing.
+      let pass = () => {};
+      prompt = new Promise((resolve) => (pass = resolve));
+      await click(labelled(science, "Show password"));
+      await act(async () =>
+        emitNative(mounted.core, "saved-secrets-hidden", null),
+      );
+      await act(async () => pass());
+      await wait(() =>
+        expect(labelled(science, "Show password").disabled).toBe(false),
+      );
+      expect(password().value).toBe("");
+      await click(labelled(science, "Show password"));
+      await wait(() => expect(password().value).toBe("hunter2 saved"));
+      // Leaving the page hides it too, though the page itself is kept.
+      await mounted.go(paths.home());
+      await mounted.go(paths.settings("accounts"));
+      expect(password().value).toBe("");
+      await click(labelled(science, "Show password"));
+      await wait(() => expect(password().value).toBe("hunter2 saved"));
+      await click(labelled(science, "Hide password"));
+      expect(password().value).toBe("");
+      // Hidden, the copy goes past the page.
+      await click(labelled(science, "Copy") ?? labelled(science, "Copied"));
+      await wait(() =>
+        expect(mounted.core.commands("copy_saved_secret").at(-1)?.args).toEqual(
+          { secret: "science-password" },
+        ),
+      );
 
-      await clickButton(card, "Copy");
-      await answerDialog("Copy");
-      await wait(() =>
-        expect(mounted.core.commands("copy_school_matrix")).toHaveLength(1),
+      // Shown, the saved card fills the grid; one changed letter makes the
+      // whole card a new one to connect with.
+      const card = matrixCard(mounted);
+      const grid = () =>
+        [...card.querySelectorAll<HTMLInputElement>(".matrixRow input")].map(
+          (input) => input.value,
+        );
+      await click(labelled(card, "Show"));
+      await wait(() => expect(grid().join("")).toBe(cells));
+      await typeInto(
+        card.querySelector<HTMLInputElement>(".matrixRow input")!,
+        "Z",
       );
+      expect(grid().join("")).toBe(`Z${cells.slice(1)}`);
+      await clickButton(card, "Connect");
+      await wait(() =>
+        expect(mounted.core.commands("connect_school")[0].args).toMatchObject({
+          credentials: { matrix: `Z${cells.slice(1)}` },
+        }),
+      );
+      await wait(() => expect(grid().join("")).toBe(""));
     },
     TIMEOUT,
   );

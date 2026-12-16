@@ -178,6 +178,7 @@ struct WebTabScreen: View {
             if web.browser.webView(for: web.tabSite) == nil && web.error == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            SignInCover(site: web.tabSite)
             if let error = web.error {
                 WebProblem(text: error, dismiss: web.dismissError)
             }
@@ -339,6 +340,7 @@ struct WebPageScreen: View {
                 revision: web.attachRevision,
                 refresh: { web.reload(page.site) }
             )
+            SignInCover(site: page.site)
             if let id = page.uploadId, inbox.failedUpload == id {
                 WebProblem(text: t("failure.theDraftUploadFailed"), retry: { inbox.retryUpload(id) })
             } else if let error = web.error {
@@ -381,9 +383,9 @@ struct WebPageScreen: View {
 
 /// What sits between the navigation bar and the page, outside the school
 /// page, all from Core's page of the site: the close bar of a popup the page
-/// opened over itself, Core signing the view in or why it stopped, a load
-/// that failed, and Core's one-time note that a reload opened again without
-/// resending a form.
+/// opened over itself, a load that failed, and Core's one-time note that a
+/// reload opened again without resending a form. A sign-in Core runs or
+/// stopped, and the saved account's card, are over the page (`SignInCover`).
 private struct PageBars: View {
     let site: SchoolSite
     @Environment(WebRouter.self) private var web
@@ -421,24 +423,6 @@ private struct PageBars: View {
                 OtpEnrollmentNotice(otp: otp)
                 Divider()
             }
-            if let access = web.pages[site]?.access {
-                signIn(access)
-                Divider()
-            }
-            if web.pages[site]?.signIn == true {
-                HStack {
-                    Text(t("web.signIn.asks"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button(t("web.signIn.useSaved")) { web.reload(site) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-                .padding(.horizontal)
-                .padding(.vertical, Theme.space4)
-                Divider()
-            }
             if let failure = web.failure(site) {
                 failed(failure)
                 Divider()
@@ -465,42 +449,6 @@ private struct PageBars: View {
         }
     }
 
-    /// Core signing the view in (the view is hidden meanwhile), or why it
-    /// stopped.
-    @ViewBuilder private func signIn(_ access: SchoolWebAccess) -> some View {
-        switch access {
-        case .signingIn:
-            HStack {
-                ProgressView()
-                Text(t("web.signIn.signingIn"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(t("web.signIn.cancel")) { web.cancelSignIn(site) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, Theme.space4)
-        case let .problem(problem):
-            Label(t(Self.problemText(problem)), systemImage: "person.crop.circle.badge.exclamationmark")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.vertical, Theme.space4)
-        }
-    }
-
-    private static func problemText(_ problem: SchoolWebProblem) -> String {
-        switch problem {
-        case .unreachable: "web.signIn.unreachable"
-        case .rejected: "web.signIn.rejected"
-        case .storage: "web.signIn.storage"
-        case .stillSignIn: "web.signIn.stillSignIn"
-        }
-    }
-
     private func failed(_ failure: SchoolWebFailure) -> some View {
         VStack(alignment: .leading, spacing: Theme.space4) {
             Label(t(Self.failureText(failure.reason)), systemImage: "exclamationmark.triangle")
@@ -523,6 +471,155 @@ private struct PageBars: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal)
         .padding(.vertical, Theme.space4)
+    }
+}
+
+/// What Core puts over a site's view (slotledger hhdakh): the sign-in panel in
+/// the page's place, or the saved account's card at the bottom edge, above the
+/// keyboard.
+private struct SignInCover: View {
+    let site: SchoolSite
+    @Environment(WebRouter.self) private var web
+    @Environment(Navigator.self) private var navigator
+    /// The page the card was closed on, with its site (the Web tab shows one
+    /// site after another here): it stays a small button there.
+    @State private var closedOn: (site: SchoolSite, url: String)?
+
+    var body: some View {
+        let page = web.pages[site]
+        if let access = page?.access {
+            panel(access, account: page?.account)
+        } else if page?.signIn == true, let account = page?.account {
+            card(account, closed: closedOn.map { $0.site == site && $0.url == page?.url } ?? false)
+                .padding(Theme.gutter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+    }
+
+    private func panel(_ access: SchoolWebAccess, account: SchoolAuthProfile?) -> some View {
+        let look = Self.look(access)
+        return VStack(spacing: Theme.space4) {
+            ZStack {
+                Circle().fill(look.soft)
+                if look.busy {
+                    ProgressView().tint(look.tone)
+                } else {
+                    Image(systemName: look.icon).font(.title3).foregroundStyle(look.tone)
+                }
+            }
+            .frame(width: 44, height: 44)
+            Text(look.title)
+                .font(.rowTitle.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.center)
+            if let time = look.time {
+                Text(time)
+                    .font(.note.weight(.semibold))
+                    .foregroundStyle(look.tone)
+                    .padding(.horizontal, Theme.space5)
+                    .padding(.vertical, Theme.space1)
+                    .background(look.soft, in: RoundedRectangle(cornerRadius: Theme.radiusChip))
+            }
+            VStack(spacing: Theme.space2) {
+                if case .problem(_, _, _, let action) = access {
+                    if action == .updatePassword, let account {
+                        Button(t("web.signIn.updatePassword")) {
+                            navigator.tab = .settings
+                            navigator.push(SettingsRoute.account(account))
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else if action == .retry {
+                        Button(t("common.retry")) { web.reload(site) }
+                            .buttonStyle(.bordered)
+                    }
+                }
+                Button(t("web.signIn.manual")) { web.cancelSignIn(site) }
+                    .buttonStyle(.borderless)
+            }
+            .padding(.top, Theme.space2)
+        }
+        .padding(Theme.space8)
+        .frame(maxWidth: 340)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusPanel))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel).stroke(Theme.line))
+        .padding(Theme.gutter)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.surface2)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func card(_ account: SchoolAuthProfile, closed: Bool) -> some View {
+        if closed {
+            Button { closedOn = nil } label: {
+                Image(systemName: "person.crop.circle")
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.accentSoft, in: Circle())
+            }
+            .accessibilityLabel(t("web.signIn.oneTap"))
+        } else {
+            HStack(spacing: Theme.space4) {
+                Image(systemName: "person.crop.circle")
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
+                Button { web.reload(site) } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(t("web.signIn.oneTap")).font(.rowTitle.weight(.semibold))
+                        Text(Self.name(account)).font(.note).foregroundStyle(Theme.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                Button { closedOn = web.pages[site]?.url.map { (site, $0) } } label: {
+                    Image(systemName: "xmark").foregroundStyle(Theme.muted)
+                }
+                .accessibilityLabel(t("common.close"))
+            }
+            .padding(.horizontal, Theme.space6)
+            .padding(.vertical, Theme.space4)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusPanel))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel).stroke(Theme.line))
+            .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+        }
+    }
+
+    private static func name(_ account: SchoolAuthProfile) -> String {
+        switch account {
+        case .science: t("settings.registry.scienceTokyoAccount")
+        case .tokyoTech: t("settings.registry.tokyoTechAccount")
+        }
+    }
+
+    /// Who acts, as the desktop's panel shows it: the app signing in
+    /// (accent), nobody until a time (warn), or the person (danger).
+    private struct Look {
+        var tone: Color
+        var soft: Color
+        var icon = "person.crop.circle"
+        var busy = false
+        var title: String
+        var time: String?
+    }
+
+    private static func look(_ access: SchoolWebAccess) -> Look {
+        switch access {
+        case .signingIn:
+            return Look(tone: Theme.accent, soft: Theme.accentSoft, busy: true,
+                        title: t("web.signIn.signingIn"))
+        case let .problem(problem, title, time, _):
+            let waits = problem == .unreachable
+            let icon = switch problem {
+            case .unreachable: "clock"
+            case .rejected: "key"
+            case .storage: "exclamationmark.circle"
+            case .stillSignIn: "person.crop.circle"
+            }
+            return Look(tone: waits ? Theme.warn : Theme.danger,
+                        soft: waits ? Theme.warnSoft : Theme.dangerSoft,
+                        icon: icon, title: t(title),
+                        time: time.map { SyncText.waits("schoolSession.retryWhen", until: $0) })
+        }
     }
 }
 

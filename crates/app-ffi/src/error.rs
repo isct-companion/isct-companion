@@ -53,6 +53,7 @@ pub(crate) fn coded(error: &(impl Coded + ?Sized)) -> SdkError {
         C::Storage
         | C::WriteDenied
         | C::VaultUnavailable
+        | C::DeviceCheckFailed
         | C::SignOutIncomplete
         | C::WebSignOutIncomplete
         | C::ResetCredentials
@@ -80,6 +81,7 @@ pub(crate) fn coded(error: &(impl Coded + ?Sized)) -> SdkError {
         C::Callback => SdkError::Callback { detail },
         C::Internal => SdkError::Internal { detail },
         C::Unavailable
+        | C::DeviceLockMissing
         | C::ExamShareUnsupported
         | C::ExamShareNotFound
         | C::ExamShareRejected
@@ -164,6 +166,7 @@ from_coded!(
     app_core::facade::ReadModelError,
     app_core::school_auth::SchoolAuthError,
     app_core::school_browser::SchoolBrowserError,
+    app_core::saved_secrets::SavedSecretError,
     app_core::catalog::CatalogError,
     app_core::reference_refresh::ReferenceError,
     app_core::cloud_sync::CloudSyncError,

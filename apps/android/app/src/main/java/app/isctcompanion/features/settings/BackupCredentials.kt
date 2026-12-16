@@ -25,10 +25,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.CredentialBackupState
+import app.isctcompanion.core.SavedSecret
 import app.isctcompanion.core.credentialPasswordLength
 import app.isctcompanion.design.Card
+import app.isctcompanion.design.HIDDEN_SECRET
+import app.isctcompanion.design.SavedSecretButtons
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.rememberSavedSecret
 import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
@@ -49,6 +53,7 @@ internal fun BackupCredentials() {
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    val saved = rememberSavedSecret(SavedSecret.BACKUP_PASSWORD)
     LaunchedEffect(Unit) { state = model.backup.credentialBackupState() }
     val restoring = state == CredentialBackupState.LOCKED
     val changing = editing && state == CredentialBackupState.ON
@@ -63,6 +68,7 @@ internal fun BackupCredentials() {
     val range = arrayOf<Pair<String, Any>>("min" to length.min.toInt(), "max" to length.max.toInt())
 
     fun reset() {
+        saved.hide()
         current = ""
         password = ""
         confirmPassword = ""
@@ -165,6 +171,16 @@ internal fun BackupCredentials() {
                     style = MaterialTheme.typography.bodySmall,
                     color = Theme.colors.muted,
                 )
+            }
+            // What another device asks for before it opens the copy.
+            if (state == CredentialBackupState.ON && !editing) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t("settings.backup.encryptionPassword"), color = Theme.colors.ink)
+                        Text(saved.value ?: HIDDEN_SECRET, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
+                    }
+                    SavedSecretButtons(saved)
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,

@@ -76,7 +76,9 @@ pub(super) fn save_course(
         let rooms = draft
             .get("meetings")
             .and_then(Value::as_array)
-            .map(|rows| crate::schedule::room_overrides::edited(existing, rows))
+            .map(|rows| {
+                crate::schedule::room_overrides::edited(existing, rows, &write.room_table()?)
+            })
             .transpose()?
             .map(|rooms| ("rooms", rooms));
         let named = ["title", "instructor", "color"]

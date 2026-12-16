@@ -84,6 +84,7 @@ impl From<WalkError> for CampusVpnError {
         match error {
             WalkError::Off(what) => Self::Changed(what),
             WalkError::Http(status) => Self::Unreachable(NetError::Http(status).to_string()),
+            WalkError::RateLimited(_) => Self::Unreachable(NetError::Http(429).to_string()),
             WalkError::Net(error) => Self::Unreachable(error.to_string()),
         }
     }

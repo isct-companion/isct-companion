@@ -9,6 +9,9 @@
 //!   (70 letters, spaces and newlines allowed).
 //!
 //! `cargo test -p app-core --lib school_session::login -- --ignored --nocapture`
+//!
+//! The one case that runs by default is the OTP window rule, which needs no
+//! school.
 use super::*;
 use crate::{
     net::Http,
@@ -20,6 +23,28 @@ use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
+
+// A code is never one of a window with less than OTP_MARGIN left, nor of a
+// window whose code went out already (the school refuses a code it has seen).
+#[test]
+fn the_otp_window_has_time_left_and_was_never_used() {
+    let picked = |now: u64, used: Option<u64>| {
+        let windows = (0..4)
+            .map(|step| OtpWindow {
+                from: 1_000_000 + step * 30,
+                code: step.to_string(),
+            })
+            .collect();
+        let (window, period) = pick_window(windows, now, used).unwrap();
+        assert_eq!(period, 30);
+        window.from
+    };
+    let last = 1_000_030 - OTP_MARGIN.as_secs();
+    assert_eq!(picked(last, None), 1_000_000);
+    assert_eq!(picked(last + 1, None), 1_000_030);
+    assert_eq!(picked(1_000_000, Some(1_000_000)), 1_000_030);
+    assert_eq!(picked(1_000_000, Some(1_000_030)), 1_000_060);
+}
 
 fn required(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
@@ -180,7 +205,8 @@ async fn science_refuses_a_wrong_password_without_a_second_attempt() {
     let mut credentials = science_credentials();
     credentials.password.push('x');
     let submitted = std::sync::atomic::AtomicBool::new(false);
-    let end = science(&Http::new().unwrap(), &credentials, &submitted).await;
+    let used = std::sync::atomic::AtomicU64::new(0);
+    let end = science(&Http::new().unwrap(), &credentials, &submitted, &used).await;
     assert!(
         matches!(end, LoginEnd::Rejected(Kind::InvalidCredentials, _)),
         "{end:?}"

@@ -255,7 +255,6 @@ export function CourseEditor({
         endTime: row.endTime,
         room: row.room.trim(),
         ...(row.termIds?.length ? { termIds: row.termIds } : {}),
-        ...(canEditSchedule ? {} : { schoolRoom: row.schoolRoom }),
       }));
     const timetableChange =
       timetable?.kind === "lms" ? timetableChoice : onTimetable;

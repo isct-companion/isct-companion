@@ -49,6 +49,7 @@ pub fn typescript() -> Result<String, TsExportError> {
             crate::error_code::ErrorCode::decl(&cfg),
             crate::error_code::CoreFailure::decl(&cfg),
             crate::school_auth::OtpImportAccount::decl(&cfg),
+            crate::saved_secrets::SavedSecret::decl(&cfg),
         ],
     ];
     for declaration in declarations.into_iter().flatten() {

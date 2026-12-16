@@ -99,12 +99,12 @@ function describe(node: EventTarget | null) {
   // Text of a bare container (body, a panel) is noise, so only named controls get a label.
   const sensitive = "[data-trace-sensitive]";
   const label =
-    el.getAttribute("aria-label") ??
-    (field
-      ? (el.getAttribute("placeholder") ?? el.getAttribute("name"))
-      : el.matches(sensitive) || el.querySelector(sensitive)
-        ? undefined
-        : hit?.textContent);
+    el.matches(sensitive) || (!field && el.querySelector(sensitive))
+      ? undefined
+      : (el.getAttribute("aria-label") ??
+        (field
+          ? (el.getAttribute("placeholder") ?? el.getAttribute("name"))
+          : hit?.textContent));
   const path: string[] = [];
   for (
     let at: Element | null = el;
