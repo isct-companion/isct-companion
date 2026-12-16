@@ -21,6 +21,7 @@ use super::calendar::{calendar_state, quarter_range};
 use super::civil::weekday;
 use super::colors::display_color;
 use super::course_scope::placements;
+use super::room_overrides::school_room;
 use super::{
     add_days, array, parse_civil_date, text, visible, ScheduleError, ScheduleIntensiveDay,
 };
@@ -220,6 +221,33 @@ impl Default for AgendaOptions {
     }
 }
 
+/// A course's meetings without those another covers. Imported summaries can
+/// contain both a full meeting and a contained slot (5–8 plus 7–8): one course
+/// cannot clash with its own duplicate. The school's rooms tell duplicates, so
+/// a room the person sets on the meeting kept does not bring the other back.
+pub(super) fn covering_meetings(meetings: &[Value], clock: &[TeachingPeriod]) -> Vec<Value> {
+    let covers = |a: &Value, b: &Value| {
+        a["days"] == b["days"]
+            && school_room(a) == school_room(b)
+            && a["termIds"] == b["termIds"]
+            && meeting_clock(a, clock)
+                .ok()
+                .zip(meeting_clock(b, clock).ok())
+                .is_some_and(|((start_a, end_a), (start_b, end_b))| {
+                    start_a <= start_b && end_a >= end_b
+                })
+    };
+    let mut kept = Vec::<Value>::new();
+    for meeting in meetings {
+        if kept.iter().any(|existing| covers(existing, meeting)) {
+            continue;
+        }
+        kept.retain(|existing| !covers(meeting, existing));
+        kept.push(meeting.clone());
+    }
+    kept
+}
+
 /// Courses on the timetable of `term`: those with a live membership or plan
 /// item there. A course running 3Q–4Q is one course (its `termId` is where it
 /// was added) with a row in each quarter.
@@ -241,29 +269,7 @@ pub(crate) fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Value> {
                         .and_then(Value::as_array)
                         .is_none_or(|terms| terms.iter().any(|t| t.as_str() == Some(term)))
                 });
-                // Imported summaries can contain both a full meeting and a
-                // contained slot (5–8 plus 7–8). One course cannot clash with
-                // its own duplicate; retain the covering slot for each day.
-                let mut normalized = Vec::<Value>::new();
-                for meeting in meetings.iter() {
-                    let covers = |a: &Value, b: &Value| {
-                        a["days"] == b["days"]
-                            && a["room"] == b["room"]
-                            && a["termIds"] == b["termIds"]
-                            && meeting_clock(a, &clock)
-                                .ok()
-                                .zip(meeting_clock(b, &clock).ok())
-                                .is_some_and(|((start_a, end_a), (start_b, end_b))| {
-                                    start_a <= start_b && end_a >= end_b
-                                })
-                    };
-                    if normalized.iter().any(|existing| covers(existing, meeting)) {
-                        continue;
-                    }
-                    normalized.retain(|existing| !covers(meeting, existing));
-                    normalized.push(meeting.clone());
-                }
-                *meetings = normalized;
+                *meetings = covering_meetings(meetings, &clock);
             }
             course
         })

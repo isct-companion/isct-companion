@@ -164,6 +164,9 @@ function CoursePanelBody({
     }).value ?? []
   ).filter((choice) => choice.courses.some((item) => item.id === course.id));
   const exams = detail?.exams ?? [];
+  const quarters = new Set(
+    detail?.meetings.flatMap((row) => row.termIds ?? []),
+  );
   const notice = conflicts.length > 0 && (
     <section
       className="coursePanelConflict"
@@ -259,6 +262,9 @@ function CoursePanelBody({
                       .join(" / ")}{" "}
                     {meeting.startTime}–{meeting.endTime}
                     {meeting.roomLabel ? ` · ${meeting.roomLabel}` : ""}
+                    {quarters.size > 1 &&
+                      meeting.termIds &&
+                      ` · ${meeting.termIds.map((id) => id.replace("-", " ")).join(", ")}`}
                   </div>
                 ))
               : t("timetable.intensiveUnscheduled"))}

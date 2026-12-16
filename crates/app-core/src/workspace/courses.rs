@@ -43,6 +43,7 @@ pub(super) fn save_course(
     draft: Value,
     term_id: String,
     editing: Option<EditedRow>,
+    table: &crate::rooms::RoomTable,
 ) -> Result<(), DataError> {
     validate_term(&term_id)?;
     let draft = require_object(&draft, "course draft")?;
@@ -77,9 +78,7 @@ pub(super) fn save_course(
         let rooms = draft
             .get("rooms")
             .and_then(Value::as_array)
-            .map(|edits| {
-                crate::schedule::room_overrides::edited(existing, edits, &write.room_table()?)
-            })
+            .map(|edits| crate::schedule::room_overrides::edited(existing, edits, table))
             .transpose()?
             .map(|rooms| ("rooms", rooms));
         let named = ["title", "instructor", "color"]

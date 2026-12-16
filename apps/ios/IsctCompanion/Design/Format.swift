@@ -221,7 +221,7 @@ struct RoomConflictLabel: View {
     }
 
     private var text: String {
-        let slot = [Format.weekdays[Int(conflict.day) % 7], Format.periods(conflict.periods) ?? ""].joined(separator: " ")
+        let slot = [conflict.term.replacingOccurrences(of: "-", with: " "), Format.weekdays[Int(conflict.day) % 7], Format.periods(conflict.periods) ?? ""].joined(separator: " ")
         guard let school = conflict.schoolRoom else {
             return t("courses.roomSlotGone", ["slot": slot, "room": conflict.room])
         }

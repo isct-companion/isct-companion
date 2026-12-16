@@ -7,14 +7,23 @@ import { periodsLabel } from "../../lib/periods";
 import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
 
-/** The rooms decided in the form, by slot. A slot left out keeps what it has:
- * saving the form for another reason must not settle a conflict. */
-export type RoomEdits = Record<string, string>;
+/** A room decided in the form, and the school's room it was decided against:
+ * none for a class the school no longer lists. Core refuses the save when the
+ * school has changed it since. */
+export type RoomEdit = {
+  room: string;
+  base?: string;
+  /** Typed back to the room shown: no decision, so not saved. */
+  same?: boolean;
+};
+/** By slot. A slot left out keeps what it has: saving the form for another
+ * reason must not settle a conflict. */
+export type RoomEdits = Record<string, RoomEdit>;
 
 /** What the school changed after the person set a room (Core's
  * `roomConflicts`). */
 export function RoomConflictText({ conflict }: { conflict: RoomConflict }) {
-  const slot = `${t(dayShort[conflict.day - 1])} ${periodsLabel(conflict.periods)}`;
+  const slot = `${conflict.term.replace("-", " ")} ${t(dayShort[conflict.day - 1])} ${periodsLabel(conflict.periods)}`;
   return (
     <small className="roomConflict">
       {conflict.schoolRoom === null
@@ -45,23 +54,40 @@ export function SchoolMeetings({
     now,
   }).value;
   if (!detail) return null;
-  const decide = (slot: string, room: string) =>
-    onChange({ ...edits, [slot]: room });
-  /** Typing back to the room shown is no decision. */
-  const type = (slot: string, room: string, shown: string) => {
-    if (room !== shown) return decide(slot, room);
-    const { [slot]: _, ...rest } = edits;
-    onChange(rest);
+  const edit = (slot: string, value: RoomEdit) =>
+    onChange({ ...edits, [slot]: value });
+  /** Whether the person decided this slot against the school's room of now. */
+  const decided = (slot: string, school?: string) => {
+    const made = edits[slot];
+    return Boolean(made && !made.same && made.base === school);
   };
-  const open = detail.roomConflicts.filter(({ slot }) => !(slot in edits));
-  const gone = open.filter((conflict) => conflict.schoolRoom === null);
+  const gone = detail.roomConflicts.filter(
+    ({ slot, schoolRoom }) => schoolRoom === null && !decided(slot),
+  );
   return (
     <div className="meetingRows">
       {detail.meetings.map((meeting, index) => {
         const { slot } = meeting;
-        const room = (slot && edits[slot]) ?? meeting.room;
+        const made = slot ? edits[slot] : undefined;
+        const room = made?.room ?? meeting.room;
         const school = meeting.schoolRoom ?? meeting.room;
-        const conflict = open.find((item) => item.slot === slot);
+        // The school's change Core reports, or one made while the form was open.
+        const conflict =
+          slot && !decided(slot, school)
+            ? made && made.base !== school
+              ? {
+                  slot,
+                  term: meeting.termIds?.[0] ?? "",
+                  day: meeting.days[0],
+                  periods: [
+                    meeting.periods?.[0] ?? 0,
+                    meeting.periods?.at(-1) ?? 0,
+                  ] as [number, number],
+                  room,
+                  schoolRoom: school,
+                }
+              : detail.roomConflicts.find((item) => item.slot === slot)
+            : undefined;
         return (
           <div className="meetingRow schoolTime" key={slot ?? index}>
             <Text size="xs" c="dimmed">
@@ -77,7 +103,13 @@ export function SchoolMeetings({
               disabled={!slot}
               value={room}
               onChange={(event) =>
-                slot && type(slot, event.target.value, meeting.room)
+                slot &&
+                edit(slot, {
+                  room: event.target.value,
+                  // Typing on is not seeing what the school changed meanwhile.
+                  base: made ? made.base : school,
+                  same: event.target.value.trim() === meeting.room,
+                })
               }
             />
             {slot && !conflict && room !== school && (
@@ -86,7 +118,7 @@ export function SchoolMeetings({
                 className="iconButton"
                 aria-label={t("courses.useSchoolRoom", { room: school })}
                 title={t("courses.useSchoolRoom", { room: school })}
-                onClick={() => decide(slot, school)}
+                onClick={() => edit(slot, { room: school, base: school })}
               >
                 <Undo2 size={16} aria-hidden />
               </UiButton>
@@ -97,14 +129,14 @@ export function SchoolMeetings({
                 <UiButton
                   type="button"
                   className="button small"
-                  onClick={() => decide(slot, school)}
+                  onClick={() => edit(slot, { room: school, base: school })}
                 >
                   {t("exam.usePublished")}
                 </UiButton>
                 <UiButton
                   type="button"
                   className="textButton"
-                  onClick={() => decide(slot, meeting.room)}
+                  onClick={() => edit(slot, { room, base: school })}
                 >
                   {t("exam.keepMine")}
                 </UiButton>
@@ -120,7 +152,7 @@ export function SchoolMeetings({
             <UiButton
               type="button"
               className="textButton"
-              onClick={() => decide(conflict.slot, "")}
+              onClick={() => edit(conflict.slot, { room: "" })}
             >
               {t("common.remove")}
             </UiButton>

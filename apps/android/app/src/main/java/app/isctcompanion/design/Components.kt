@@ -146,7 +146,7 @@ fun ExamConflictLabel(conflict: ExamConflict) {
  * or that it no longer lists the class. */
 @Composable
 fun RoomConflictLabel(conflict: RoomConflict) {
-    val slot = "${Format.weekday(conflict.day.toInt() % 7)} ${Format.periods(conflict.periods).orEmpty()}"
+    val slot = "${conflict.term.replace('-', ' ')} ${Format.weekday(conflict.day.toInt() % 7)} ${Format.periods(conflict.periods).orEmpty()}"
     val school = conflict.schoolRoom
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space2)) {
         Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.warn, modifier = Modifier.size(14.dp))

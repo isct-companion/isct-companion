@@ -62,7 +62,7 @@ export type CourseDraft = {
   url: string;
   meetings: Meeting[];
   /** A school course's rooms the person decided here, by slot. */
-  rooms: { slot: string; room: string }[];
+  rooms: { slot: string; room: string; base?: string }[];
   onTimetable?: boolean;
 };
 
@@ -268,10 +268,9 @@ export function CourseEditor({
       await onSave({
         ...values,
         meetings,
-        rooms: Object.entries(roomEdits).map(([slot, room]) => ({
-          slot,
-          room,
-        })),
+        rooms: Object.entries(roomEdits)
+          .filter(([, edit]) => !edit.same)
+          .map(([slot, { room, base }]) => ({ slot, room, base })),
         onTimetable: timetableChange,
       });
     });

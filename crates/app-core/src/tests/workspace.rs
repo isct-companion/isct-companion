@@ -2455,8 +2455,7 @@ fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
     let offering = crate::subscriptions::tests::science("202602375");
     let (mac, pc) = (service("rooms-mac"), service("rooms-pc"));
     let id = planned(&mac, "2026-3Q", &offering);
-    let room =
-        |slot: &str, room: &str| json!({"title":"Systems","rooms":[{"slot":slot,"room":room}]});
+    let room = |slot: &str, room: &str| json!({"title":"Systems","rooms":[{"slot":slot,"room":room,"base":"W8E-307"}]});
     let (monday, thursday) = ("2026-3Q:1:5-6", "2026-3Q:4:3-4");
 
     let changed = save_school_course(&mac, &id, room(monday, "M-178")).unwrap();
@@ -2495,7 +2494,8 @@ fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
 
 /// CAP.H204 moved from M-157 to M-103 between these two releases. A room set
 /// before that stays and is flagged until the person decides; one the school
-/// itself moved to is no conflict.
+/// itself moved to is no conflict. A form that still shows M-157 cannot
+/// decide against M-103.
 #[test]
 fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
     let release = |raw| crate::subscriptions::tests::offering(raw, "202602729");
@@ -2505,7 +2505,7 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
     let after = release(include_str!(
         "../../tests/fixtures/subscriptions/data/2026/after.json"
     ));
-    let set = |room: &str| json!({"title":"Stat","rooms":[{"slot":"2026-4Q:5:3-4","room":room}]});
+    let set = |room: &str, base: &str| json!({"title":"Stat","rooms":[{"slot":"2026-4Q:5:3-4","room":room,"base":base}]});
     let open = |snapshot: &ReadBack, id: &str| {
         crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
             .room_conflicts
@@ -2513,28 +2513,81 @@ fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
             .map(|conflict| (conflict.room, conflict.school_room))
             .collect::<Vec<_>>()
     };
-    for (own, decision, kept) in [
-        ("M-178", "M-178", "M-178"),
-        ("M-178", "M-103", "M-103"),
-        ("M-103", "M-103", "M-103"),
-    ] {
+    let flagged = |own: &str, school: &str| vec![(own.to_owned(), Some(school.to_owned()))];
+    for (own, decision) in [("M-178", "M-178"), ("M-178", "M-103"), ("M-103", "M-103")] {
         let service = service("rooms-changed");
+        let publish = |release: &Value| {
+            service
+                .store
+                .catalog_upsert_offerings(std::slice::from_ref(release))
+                .unwrap();
+            service.read_back().unwrap()
+        };
         let id = planned(&service, "2026-4Q", &before);
-        let set_before = save_school_course(&service, &id, set(own)).unwrap();
+        let set_before = save_school_course(&service, &id, set(own, "M-157")).unwrap();
         assert_eq!(open(&set_before, &id), []);
 
-        service
-            .store
-            .catalog_upsert_offerings(std::slice::from_ref(&after))
-            .unwrap();
+        publish(&after);
+        assert!(save_school_course(&service, &id, set("M-110", "M-157")).is_err());
         // Saving the form for its name decides nothing.
         let moved = save_school_course(&service, &id, json!({"title":"Thermo"})).unwrap();
         assert_eq!(shown_rooms(&moved, &id), [own]);
-        let flagged = (own != "M-103").then(|| (own.to_owned(), Some("M-103".to_owned())));
-        assert_eq!(open(&moved, &id), Vec::from_iter(flagged));
+        let caught_up = own == "M-103";
+        let expected = if caught_up {
+            vec![]
+        } else {
+            flagged(own, "M-103")
+        };
+        assert_eq!(open(&moved, &id), expected);
 
-        let decided = save_school_course(&service, &id, set(decision)).unwrap();
-        assert_eq!(shown_rooms(&decided, &id), [kept]);
+        let decided = save_school_course(&service, &id, set(decision, "M-103")).unwrap();
+        assert_eq!(shown_rooms(&decided, &id), [decision]);
         assert_eq!(open(&decided, &id), []);
+        // The school's room chosen follows the school again; one's own stays.
+        let back = publish(&before);
+        if decision == "M-103" {
+            assert_eq!(shown_rooms(&back, &id), ["M-157"]);
+        } else {
+            assert_eq!(shown_rooms(&back, &id), ["M-178"]);
+            assert_eq!(open(&back, &id), flagged("M-178", "M-157"));
+        }
     }
+}
+
+/// 202630177 publishes one Monday class as 5–8 and 7–8. The timetable and the
+/// course page show it once, also after the person gives it another room, so
+/// the sessions after it keep the index their own edits are stored under.
+#[test]
+fn a_room_set_on_a_class_published_twice_keeps_it_one() {
+    let service = service("rooms-doubled");
+    let offering = crate::subscriptions::tests::science("202630177");
+    let id = planned(&service, "2026-1Q", &offering);
+    let classes = |snapshot: &ReadBack| {
+        crate::schedule::scheduled_courses(&snapshot.workspace, "2026-1Q")
+            .iter()
+            .find(|course| course["id"] == id.as_str())
+            .unwrap()["meetings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|meeting| (meeting["days"].clone(), meeting["periods"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let before = service.read_back().unwrap();
+    let detail = crate::schedule::course_detail(&before.workspace, &before.school, &id);
+    // It runs in 1Q and 2Q, and its page lists both quarters.
+    let quarter = Some(vec!["2026-1Q".to_owned()]);
+    let listed = detail
+        .meetings
+        .iter()
+        .filter(|meeting| meeting.term_ids == quarter);
+    assert_eq!(listed.count(), classes(&before).len());
+    let monday = &detail.meetings[0];
+    assert_eq!(monday.slot.as_deref(), Some("2026-1Q:1:5-8"));
+    let draft = json!({"title":"x","rooms":[
+        {"slot":monday.slot,"room":"M-178","base":monday.room}
+    ]});
+    let after = save_school_course(&service, &id, draft).unwrap();
+    assert_eq!(classes(&after), classes(&before));
+    assert_eq!(shown_rooms(&after, &id)[0], "M-178");
 }

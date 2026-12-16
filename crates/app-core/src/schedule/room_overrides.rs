@@ -39,7 +39,7 @@ fn meeting_at<'a>(course: &'a Value, slot: &str) -> Option<&'a Value> {
 }
 
 /// The school's room of a read-model meeting, whoever's room it shows.
-fn school_room(meeting: &Value) -> &str {
+pub(super) fn school_room(meeting: &Value) -> &str {
     text(meeting, "schoolRoom").unwrap_or_else(|| text_or_empty(meeting, "room"))
 }
 
@@ -84,6 +84,7 @@ pub(super) fn conflicts(course: &Value, terms: &[String], rooms: &Rooms) -> Vec<
             };
             Some(RoomConflict {
                 slot: slot.into(),
+                term: term.into(),
                 day,
                 periods,
                 room: rooms.label(mine),
@@ -93,10 +94,12 @@ pub(super) fn conflicts(course: &Value, terms: &[String], rooms: &Rooms) -> Vec<
         .collect()
 }
 
-/// The course's overrides after `edits`, the `{slot, room}` the person decided
-/// in its form; every other slot keeps what it had. The school's own room, or
-/// none, drops the override; any other is kept against the school's room of
-/// now, which settles a conflict. `Value::Null` when none is left.
+/// The course's overrides after `edits`, the `{slot, room, base}` the person
+/// decided in its form; every other slot keeps what it had. `base` is the
+/// school's room they saw, absent for a slot it no longer lists: a decision
+/// made against another is refused, as the person has not seen the change. The
+/// school's own room, or none, drops the override; any other is kept with that
+/// base, which settles a conflict. `Value::Null` when none is left.
 pub(crate) fn edited(
     course: &Value,
     edits: &[Value],
@@ -106,14 +109,19 @@ pub(crate) fn edited(
     for edit in edits {
         let slot = text_or_empty(edit, "slot");
         let room = text_or_empty(edit, "room").trim();
-        entries.retain(|entry| text(entry, "slot") != Some(slot));
-        if room.is_empty() {
-            continue;
+        let now = meeting_at(course, slot).map(school_room);
+        let seen = match (text(edit, "base"), now) {
+            (Some(base), Some(now)) => table.same(base, now),
+            (None, None) => room.is_empty(),
+            _ => false,
+        };
+        if !seen {
+            return Err(DataError::conflict(
+                "the school changed this class since the form showed it",
+            ));
         }
-        let base = meeting_at(course, slot)
-            .map(school_room)
-            .ok_or_else(|| DataError::conflict("the school no longer lists this class time"))?;
-        if !table.same(room, base) {
+        entries.retain(|entry| text(entry, "slot") != Some(slot));
+        if let Some(base) = now.filter(|now| !room.is_empty() && !table.same(room, now)) {
             entries.push(json!({"slot": slot, "room": room, "base": base}));
         }
     }

@@ -81,6 +81,8 @@ pub struct CourseMeeting {
 #[serde(rename_all = "camelCase")]
 pub struct RoomConflict {
     pub slot: String,
+    /// The quarter, `2026-3Q`.
+    pub term: String,
     /// 1 = Monday … 7 = Sunday.
     pub day: u8,
     /// The first and last teaching period.
@@ -271,12 +273,19 @@ pub(crate) fn course_detail(
             .filter_map(|row| text(row, "id").map(str::to_owned))
             .collect()
     };
+    // The same classes as the timetable's.
+    let mut listed = course.clone();
+    listed["meetings"] = super::occurrence::covering_meetings(
+        array(course, "meetings"),
+        &super::teaching_periods(workspace).unwrap_or_default(),
+    )
+    .into();
     CourseDetail {
         title: text(course, "title").unwrap_or_default().into(),
         code: text(course, "code")
             .filter(|code| !code.is_empty())
             .map(str::to_owned),
-        meetings: array(course, "meetings")
+        meetings: array(&listed, "meetings")
             .iter()
             .filter_map(|row| {
                 let meeting: CourseMeeting = serde_json::from_value(row.clone()).ok()?;
@@ -288,7 +297,7 @@ pub(crate) fn course_detail(
             })
             .collect(),
         room_conflicts: room_overrides::conflicts(course, &terms, &school.rooms),
-        rooms: rooms(school, course),
+        rooms: rooms(school, &listed),
         material_ids: ids(materials),
         sections,
         assignment_ids: ids(assignments),

@@ -664,7 +664,14 @@ fn apply_intent(
             draft,
             term_id,
             editing,
-        } => save_course(write, current, draft, term_id, editing),
+        } => save_course(
+            write,
+            current,
+            draft,
+            term_id,
+            editing,
+            school.rooms.table(),
+        ),
         WorkspaceIntent::DeleteCourseBatch { courses } => {
             delete_course_batch(write, current, courses)
         }

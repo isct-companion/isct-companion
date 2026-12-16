@@ -436,10 +436,6 @@ pub(crate) struct WorkspaceWrite<'transaction, 'connection> {
 }
 
 impl WorkspaceWrite<'_, '_> {
-    pub(crate) fn room_table(&self) -> Result<crate::rooms::RoomTable, DataError> {
-        room_table_store::read_room_table(self.transaction)
-    }
-
     /// The internal course id of a catalog offering (`course_keys`).
     pub(crate) fn offering_course_id(
         &self,

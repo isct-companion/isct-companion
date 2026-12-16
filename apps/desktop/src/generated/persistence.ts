@@ -1357,6 +1357,10 @@ roomLabel: string, };
 
 export type RoomConflict = { slot: string, 
 /**
+ * The quarter, `2026-3Q`.
+ */
+term: string, 
+/**
  * 1 = Monday … 7 = Sunday.
  */
 day: number, 
