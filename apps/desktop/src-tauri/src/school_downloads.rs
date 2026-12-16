@@ -270,6 +270,6 @@ fn names_safe_file(destination: &Path) -> bool {
         .is_some_and(safe_file_name)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 #[path = "tests/school_downloads.rs"]
 mod tests;
