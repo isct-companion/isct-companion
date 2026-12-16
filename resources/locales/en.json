@@ -260,6 +260,8 @@
   "courses.restoreHiddenLmsQuarters": "Restore LMS timetable for hidden quarters",
   "courses.showLmsTimetable": "Show LMS timetable",
   "courses.removeMeeting": "Remove meeting",
+  "courses.roomChangedBySchool": "{{slot}}: the school changed the room to {{school}}. Yours is {{room}}.",
+  "courses.roomSlotGone": "{{slot}}: the school no longer lists this class. Your room was {{room}}.",
   "courses.useSchoolRoom": "Use the school's room ({{room}})",
   "courses.removeThisEventFromYour": "Remove this event from your timetable.",
   "courses.removeThisLocalCourseAnd": "Remove this local course and its timetable entry.",

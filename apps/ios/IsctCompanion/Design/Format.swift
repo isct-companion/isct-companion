@@ -209,6 +209,26 @@ struct ExamConflictLabel: View {
     }
 }
 
+/// What the school changed after the person set a course's room: its new one,
+/// or that it no longer lists the class.
+struct RoomConflictLabel: View {
+    let conflict: RoomConflict
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.circle.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.warn)
+    }
+
+    private var text: String {
+        let slot = [Format.weekdays[Int(conflict.day) % 7], Format.periods(conflict.periods) ?? ""].joined(separator: " ")
+        guard let school = conflict.schoolRoom else {
+            return t("courses.roomSlotGone", ["slot": slot, "room": conflict.room])
+        }
+        return t("courses.roomChangedBySchool", ["slot": slot, "room": conflict.room, "school": school.isEmpty ? "—" : school])
+    }
+}
+
 /// Assignment row: course square, title, course · due, one chip.
 struct DeadlineRow: View {
     let item: DeadlineItem

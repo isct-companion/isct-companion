@@ -68,6 +68,7 @@ import app.isctcompanion.core.DeadlineItem
 import app.isctcompanion.core.TaskDeadlineView
 import app.isctcompanion.core.ExamConflict
 import app.isctcompanion.core.MaterialItem
+import app.isctcompanion.core.RoomConflict
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.WebRouter
 import java.time.Instant
@@ -137,6 +138,22 @@ fun ExamConflictLabel(conflict: ExamConflict) {
             if (conflict.removed) t("exam.noLongerInThePublished") else t("common.timetableChanged"),
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.warn,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** What the school changed after the person set a course's room: its new one,
+ * or that it no longer lists the class. */
+@Composable
+fun RoomConflictLabel(conflict: RoomConflict) {
+    val slot = "${Format.weekday(conflict.day.toInt() % 7)} ${Format.periods(conflict.periods).orEmpty()}"
+    val school = conflict.schoolRoom
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space2)) {
+        Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.warn, modifier = Modifier.size(14.dp))
+        Text(
+            if (school == null) t("courses.roomSlotGone", "slot" to slot, "room" to conflict.room)
+            else t("courses.roomChangedBySchool", "slot" to slot, "room" to conflict.room, "school" to school.ifEmpty { "—" }),
+            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.warn,
         )
     }
 }

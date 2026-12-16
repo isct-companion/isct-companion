@@ -93,6 +93,7 @@ import app.isctcompanion.design.HtmlText
 import app.isctcompanion.design.MaterialButton
 import app.isctcompanion.design.PageRelease
 import app.isctcompanion.design.PageSubtitle
+import app.isctcompanion.design.RoomConflictLabel
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Theme
@@ -179,6 +180,7 @@ fun CourseDetailScreen(courseId: String) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(Theme.space3)) {
                 PageSubtitle(subtitle(detail))
+                for (conflict in detail?.roomConflicts.orEmpty()) RoomConflictLabel(conflict)
                 for (exam in detail?.exams.orEmpty()) {
                     Text(
                         examLine(exam), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,

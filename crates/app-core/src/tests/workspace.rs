@@ -2408,66 +2408,133 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
     );
 }
 
-/// A school course's form keeps the room the person sets, and refuses what the
-/// school sets instead of reporting it saved.
-#[test]
-fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
-    let service = service("school-course-form");
+/// The course a published offering becomes on a device that plans it.
+fn planned(service: &WorkspaceService, term: &str, offering: &Value) -> String {
     let added = mutate(
-        &service,
+        service,
         WorkspaceIntent::AddCatalogCourses {
-            term_id: "2026-3Q".into(),
-            offerings: vec![crate::subscriptions::tests::science("202602375")],
+            term_id: term.into(),
+            offerings: vec![offering.clone()],
         },
     );
-    let id = added.workspace["courses"]
-        .as_array()
-        .unwrap()
+    let courses = added.workspace["courses"].as_array().unwrap();
+    let course = courses
         .iter()
-        .find(|course| course["offeringId"] == "202602375")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let save = |from: &ReadBack, draft: Value| WorkspaceIntent::SaveCourse {
+        .find(|course| course["offeringId"] == offering["id"])
+        .unwrap();
+    course["id"].as_str().unwrap().to_owned()
+}
+
+/// Saves a school course's form opened on what the device holds now.
+fn save_school_course(
+    service: &WorkspaceService,
+    id: &str,
+    draft: Value,
+) -> Result<ReadBack, DataError> {
+    let shown = service.read_back()?;
+    service.apply(WorkspaceIntent::SaveCourse {
         draft,
-        term_id: "2026-3Q".into(),
-        editing: Some(EditedRow::current(course(from, &id)).unwrap()),
-    };
-    let in_room = |from: &ReadBack, room: &str| {
-        let mut meetings = course(from, &id)["meetings"].clone();
-        meetings[0]["room"] = room.into();
-        json!({"title":"Systems","instructor":"","color":"#355ba7","meetings":meetings})
-    };
+        term_id: course(&shown, id)["termId"].as_str().unwrap().into(),
+        editing: Some(EditedRow::current(course(&shown, id)).unwrap()),
+    })
+}
 
-    let changed = mutate(&service, save(&added, in_room(&added, "M-178")));
-    let meetings = &course(&changed, &id)["meetings"];
-    assert_eq!(meetings[0]["room"], "M-178");
-    assert_eq!(meetings[0]["schoolRoom"], "W8E-307");
-    // Its other class of the week stays in the school's room.
-    assert_eq!(meetings[1]["room"], "W8E-307");
-    // An edit that says nothing of the meetings leaves the room.
-    let renamed = mutate(
-        &service,
-        save(
-            &changed,
-            json!({"title":"Sys","instructor":"","color":"#355ba7"}),
-        ),
-    );
-    assert_eq!(course(&renamed, &id)["meetings"][0]["room"], "M-178");
+fn shown_rooms(snapshot: &ReadBack, id: &str) -> Vec<String> {
+    crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
+        .meetings
+        .into_iter()
+        .map(|meeting| meeting.room)
+        .collect()
+}
 
-    let mut moved = in_room(&renamed, "M-178");
-    moved["meetings"][0]["days"] = json!([3]);
+/// A school course's form keeps the rooms the person sets, two devices that
+/// each set another class's room keep both, and what the school sets is
+/// refused instead of reported saved.
+#[test]
+fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
+    let offering = crate::subscriptions::tests::science("202602375");
+    let (mac, pc) = (service("rooms-mac"), service("rooms-pc"));
+    let id = planned(&mac, "2026-3Q", &offering);
+    let room =
+        |slot: &str, room: &str| json!({"title":"Systems","rooms":[{"slot":slot,"room":room}]});
+    let (monday, thursday) = ("2026-3Q:1:5-6", "2026-3Q:4:3-4");
+
+    let changed = save_school_course(&mac, &id, room(monday, "M-178")).unwrap();
+    assert_eq!(shown_rooms(&changed, &id), ["M-178", "W8E-307"]);
+    // An edit that says nothing of the rooms leaves them.
+    let renamed = save_school_course(&mac, &id, json!({"title":"Sys"})).unwrap();
+    assert_eq!(shown_rooms(&renamed, &id), ["M-178", "W8E-307"]);
+
+    let there = planned(&pc, "2026-3Q", &offering);
+    save_school_course(&pc, &there, room(thursday, "W9-324")).unwrap();
+    mac.store
+        .merge_cloud_data(
+            &pc.store.export_document().unwrap(),
+            crate::data::WorkspaceChangeSource::CloudSync,
+        )
+        .unwrap();
+    let merged = mac.read_back().unwrap();
+    assert_eq!(shown_rooms(&merged, &id), ["M-178", "W9-324"]);
+
+    let mut moved = course(&merged, &id)["meetings"].clone();
+    moved[0]["days"] = json!([3]);
     for refused in [
         json!({"title":"Sys","credits":4}),
         json!({"title":"Sys","code":"X.1"}),
         json!({"title":"Sys","instructionLanguage":"en"}),
-        moved,
+        json!({"title":"Sys","meetings":moved}),
+        room("2026-3Q:3:5-6", "M-178"),
     ] {
-        assert!(service.apply(save(&renamed, refused)).is_err());
+        assert!(save_school_course(&mac, &id, refused).is_err());
     }
-    assert_eq!(service.read_back().unwrap().seq, renamed.seq);
+    assert_eq!(mac.read_back().unwrap().seq, merged.seq);
 
-    let cleared = mutate(&service, save(&renamed, in_room(&renamed, "")));
-    assert_eq!(course(&cleared, &id)["meetings"][0]["room"], "W8E-307");
+    let cleared = save_school_course(&mac, &id, room(monday, "")).unwrap();
+    assert_eq!(shown_rooms(&cleared, &id), ["W8E-307", "W9-324"]);
+}
+
+/// CAP.H204 moved from M-157 to M-103 between these two releases. A room set
+/// before that stays and is flagged until the person decides; one the school
+/// itself moved to is no conflict.
+#[test]
+fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
+    let release = |raw| crate::subscriptions::tests::offering(raw, "202602729");
+    let before = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/before.json"
+    ));
+    let after = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/after.json"
+    ));
+    let set = |room: &str| json!({"title":"Stat","rooms":[{"slot":"2026-4Q:5:3-4","room":room}]});
+    let open = |snapshot: &ReadBack, id: &str| {
+        crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
+            .room_conflicts
+            .into_iter()
+            .map(|conflict| (conflict.room, conflict.school_room))
+            .collect::<Vec<_>>()
+    };
+    for (own, decision, kept) in [
+        ("M-178", "M-178", "M-178"),
+        ("M-178", "M-103", "M-103"),
+        ("M-103", "M-103", "M-103"),
+    ] {
+        let service = service("rooms-changed");
+        let id = planned(&service, "2026-4Q", &before);
+        let set_before = save_school_course(&service, &id, set(own)).unwrap();
+        assert_eq!(open(&set_before, &id), []);
+
+        service
+            .store
+            .catalog_upsert_offerings(std::slice::from_ref(&after))
+            .unwrap();
+        // Saving the form for its name decides nothing.
+        let moved = save_school_course(&service, &id, json!({"title":"Thermo"})).unwrap();
+        assert_eq!(shown_rooms(&moved, &id), [own]);
+        let flagged = (own != "M-103").then(|| (own.to_owned(), Some("M-103".to_owned())));
+        assert_eq!(open(&moved, &id), Vec::from_iter(flagged));
+
+        let decided = save_school_course(&service, &id, set(decision)).unwrap();
+        assert_eq!(shown_rooms(&decided, &id), [kept]);
+        assert_eq!(open(&decided, &id), []);
+    }
 }

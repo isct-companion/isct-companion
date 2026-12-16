@@ -1293,6 +1293,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         lms_html::LmsTextVariants::decl(cfg),
         course_detail::AssignmentAttachment::decl(cfg),
         course_detail::CourseMeeting::decl(cfg),
+        course_detail::RoomConflict::decl(cfg),
         course_detail::CourseRoom::decl(cfg),
         <crate::course_materials::CourseKey as TS>::decl(cfg),
         ExamView::decl(cfg),

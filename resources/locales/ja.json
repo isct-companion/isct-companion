@@ -260,6 +260,8 @@
   "courses.restoreHiddenLmsQuarters": "非表示にしたLMS時間割を表示",
   "courses.showLmsTimetable": "LMS時間割を表示",
   "courses.removeMeeting": "この授業日時を削除",
+  "courses.roomChangedBySchool": "{{slot}}：学校が教室を{{school}}に変更しました。自分で設定した教室は{{room}}です。",
+  "courses.roomSlotGone": "{{slot}}：学校の時間割に載らなくなりました。自分で設定した教室は{{room}}です。",
   "courses.useSchoolRoom": "学校の教室（{{room}}）に戻す",
   "courses.removeThisEventFromYour": "この予定を時間割から削除します。",
   "courses.removeThisLocalCourseAnd": "この端末の授業と時間割の表示を削除します。",

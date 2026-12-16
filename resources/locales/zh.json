@@ -260,6 +260,8 @@
   "courses.restoreHiddenLmsQuarters": "恢复隐藏学季的 LMS 课表",
   "courses.showLmsTimetable": "显示 LMS 课表",
   "courses.removeMeeting": "删除此上课时间",
+  "courses.roomChangedBySchool": "{{slot}}：学校已更新为 {{school}}，你设置的是 {{room}}。",
+  "courses.roomSlotGone": "{{slot}}：学校已不再列出这个时段，你设置的教室是 {{room}}。",
   "courses.useSchoolRoom": "改回学校的教室（{{room}}）",
   "courses.removeThisEventFromYour": "从课表中删除此日程。",
   "courses.removeThisLocalCourseAnd": "删除此本地课程及其课表条目。",

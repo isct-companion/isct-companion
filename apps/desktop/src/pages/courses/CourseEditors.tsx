@@ -101,14 +101,17 @@ export function CourseEditors({
                 title: draft.title.trim(),
                 instructor: draft.instructor.trim(),
                 color: draft.color,
-                // The school sets these for its own courses.
-                ...(canEditSchedule && {
-                  code: draft.code.trim(),
-                  credits: draft.credits,
-                  instructionLanguage: draft.language,
-                  url: draft.url.trim() || undefined,
-                }),
-                meetings: draft.meetings,
+                // The school sets these for its own courses, whose rooms alone
+                // the person may change.
+                ...(canEditSchedule
+                  ? {
+                      code: draft.code.trim(),
+                      credits: draft.credits,
+                      instructionLanguage: draft.language,
+                      url: draft.url.trim() || undefined,
+                      meetings: draft.meetings,
+                    }
+                  : { rooms: draft.rooms }),
                 onTimetable: draft.onTimetable,
               },
               termId: editorCourse?.termId ?? courseEditor.term,

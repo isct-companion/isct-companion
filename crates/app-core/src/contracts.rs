@@ -86,10 +86,13 @@ contract!(Meeting {
 contract!(CourseNames { pub title: Localized, pub instructor: Localized, });
 // Which LMS section (lesson) one class meeting covered, as the person marked it.
 contract!(LessonMark { pub occurrence: String, #[cfg_attr(feature = "ts", ts(type = "number"))] pub section_id: u64 });
-// The person's room for one meeting slot of a school course (`schedule::room_overrides`).
+// The person's room for one weekly slot of a school course (`schedule::room_overrides`).
 contract!(MeetingRoomOverride {
-    pub days: Vec<u8>, pub periods: Vec<u8>, pub term_ids: Vec<String>,
+    /// The quarter, weekday and periods: `2026-3Q:1:5-6`.
+    pub slot: String,
     pub room: String,
+    /// The school's room when the person set theirs.
+    pub base: String,
 });
 contract!(CourseOverrides {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub title: Option<String>,
@@ -98,7 +101,7 @@ contract!(CourseOverrides {
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub lesson_log: Option<Vec<LessonMark>>,
     /// Class dates the person added (`AddClassDate`), `YYYY-MM-DD`.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub extra_classes: Option<Vec<String>>,
-    /// Per-meeting room overrides set by the person on a non-manual course.
+    /// The rooms the person set on a school course, one per slot.
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub rooms: Option<Vec<MeetingRoomOverride>>,
 });
 

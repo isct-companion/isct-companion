@@ -61,7 +61,7 @@ pub(super) fn save_course(
             value == &existing[key]
                 || (value.is_number() && value.as_f64() == existing[key].as_f64())
         };
-        if ["code", "credits", "instructionLanguage", "url"]
+        if ["code", "credits", "instructionLanguage", "url", "meetings"]
             .iter()
             .any(|key| {
                 draft
@@ -70,14 +70,15 @@ pub(super) fn save_course(
             })
         {
             return Err(
-                "code, credits, language and link of a school course cannot be edited".into(),
+                "code, credits, language, link and class times of a school course cannot be edited"
+                    .into(),
             );
         }
         let rooms = draft
-            .get("meetings")
+            .get("rooms")
             .and_then(Value::as_array)
-            .map(|rows| {
-                crate::schedule::room_overrides::edited(existing, rows, &write.room_table()?)
+            .map(|edits| {
+                crate::schedule::room_overrides::edited(existing, edits, &write.room_table()?)
             })
             .transpose()?
             .map(|rooms| ("rooms", rooms));

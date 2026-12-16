@@ -18,6 +18,7 @@ import { useScheduleQuery, type CourseDetail } from "../../platform/core-query";
 import { useClock } from "../../platform/use-clock";
 import { workspaceActions } from "../../store/workspace";
 import { ClassGroupSwitch } from "./ClassGroupPicker";
+import { RoomConflictText } from "./SchoolMeetings";
 import { SyllabusFrame } from "../../components/courses/syllabus-frame";
 import { withRecords } from "../../platform/records";
 
@@ -264,6 +265,9 @@ function CoursePanelBody({
           {detail?.rooms.map(
             (room) => room.line && <small key={room.label}>{room.line}</small>,
           )}
+          {detail?.roomConflicts.map((conflict) => (
+            <RoomConflictText key={conflict.slot} conflict={conflict} />
+          ))}
         </dd>
         {groupChoices.length > 0 && (
           <>

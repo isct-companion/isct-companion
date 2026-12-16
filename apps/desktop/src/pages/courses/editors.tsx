@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CalendarDays, CalendarPlus, Undo2 } from "lucide-react";
+import { CalendarPlus } from "lucide-react";
 import {
   COURSE_PALETTE,
   type CourseCheck,
@@ -29,6 +29,7 @@ import type {
   CourseTimetableControl,
   TeachingPeriod,
 } from "../../generated/persistence";
+import { SchoolMeetings, type RoomEdits } from "./SchoolMeetings";
 import { dayNames, dayShort } from "../../components/timetable/timetable";
 import {
   Checkbox,
@@ -49,9 +50,6 @@ type MeetingRow = {
   startTime: string;
   endTime: string;
   room: string;
-  /** The room the school lists, for a school course. */
-  schoolRoom?: string;
-  termIds?: string[];
 };
 
 export type CourseDraft = {
@@ -63,6 +61,8 @@ export type CourseDraft = {
   color: string;
   url: string;
   meetings: Meeting[];
+  /** A school course's rooms the person decided here, by slot. */
+  rooms: { slot: string; room: string }[];
   onTimetable?: boolean;
 };
 
@@ -90,8 +90,6 @@ const rowFromMeeting = (
     startTime: teachingSlot?.start ?? meeting.startTime,
     endTime: teachingSlot?.end ?? meeting.endTime,
     room: meeting.room,
-    schoolRoom: meeting.schoolRoom ?? meeting.room,
-    termIds: meeting.termIds ? [...meeting.termIds] : undefined,
   };
 };
 
@@ -234,10 +232,9 @@ export function CourseEditor({
   const [rows, setRows] = useState<MeetingRow[]>(() =>
     course?.meetings.length
       ? course.meetings.map((meeting) => rowFromMeeting(meeting, classSlots))
-      : canEditSchedule
-        ? [blankRow(classSlots)]
-        : [],
+      : [blankRow(classSlots)],
   );
+  const [roomEdits, setRoomEdits] = useState<RoomEdits>({});
   const [error, setError] = useState("");
   const setRow = (index: number, patch: Partial<MeetingRow>) =>
     setRows((current) =>
@@ -254,7 +251,6 @@ export function CourseEditor({
         startTime: row.startTime,
         endTime: row.endTime,
         room: row.room.trim(),
-        ...(row.termIds?.length ? { termIds: row.termIds } : {}),
       }));
     const timetableChange =
       timetable?.kind === "lms" ? timetableChoice : onTimetable;
@@ -269,7 +265,15 @@ export function CourseEditor({
         });
         if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
       }
-      await onSave({ ...values, meetings, onTimetable: timetableChange });
+      await onSave({
+        ...values,
+        meetings,
+        rooms: Object.entries(roomEdits).map(([slot, room]) => ({
+          slot,
+          room,
+        })),
+        onTimetable: timetableChange,
+      });
     });
   };
   return (
@@ -437,111 +441,79 @@ export function CourseEditor({
               </UiButton>
             )}
           </div>
-          <div className="meetingRows">
-            {rows.map((row, index) => (
-              <div
-                className={
-                  canEditSchedule ? "meetingRow" : "meetingRow schoolTime"
-                }
-                key={index}
-              >
-                {canEditSchedule ? (
-                  <>
-                    <DayChips
-                      value={row.days}
-                      onChange={(days) => setRow(index, { days })}
-                    />
-                    <UiSelect
-                      aria-label={t("courses.period")}
-                      value={row.slot}
-                      onChange={(value) => {
-                        const slot = classSlots.find((s) => s.label === value);
-                        setRow(index, {
-                          slot: value,
-                          periods: slot
-                            ? [...slot.periods]
-                            : value === "custom"
-                              ? []
-                              : row.periods,
-                          startTime: slot?.start ?? row.startTime,
-                          endTime: slot?.end ?? row.endTime,
-                        });
-                      }}
-                      data={[
-                        ...classSlots.map((slot) => ({
-                          value: slot.label,
-                          label: `${slot.label} · ${slot.start}–${slot.end}`,
-                        })),
-                        ...(row.periods.length > 0 &&
-                        !classSlots.some((slot) => slot.label === row.slot)
-                          ? [
-                              {
-                                value: row.slot,
-                                label: `${row.periods[0]}-${row.periods.at(-1)} · ${row.startTime}–${row.endTime}`,
-                              },
-                            ]
-                          : []),
-                        { value: "custom", label: t("courses.customTime") },
-                      ]}
-                    />
-                    {row.slot === "custom" && (
-                      <div className="timeRange">
-                        <UiInput
-                          type="time"
-                          aria-label={t("courses.starts")}
-                          value={row.startTime}
-                          onChange={(e) =>
-                            setRow(index, { startTime: e.target.value })
-                          }
-                        />
-                        <UiInput
-                          type="time"
-                          aria-label={t("courses.ends")}
-                          value={row.endTime}
-                          onChange={(e) =>
-                            setRow(index, { endTime: e.target.value })
-                          }
-                        />
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <Text size="xs" c="dimmed">
-                    {row.days.map((day) => t(dayShort[day - 1])).join(" / ")}{" "}
-                    {row.startTime}–{row.endTime}
-                    {row.termIds?.length
-                      ? ` · ${row.termIds.map((id) => id.replace("-", " ")).join(", ")}`
-                      : ""}
-                  </Text>
-                )}
-                <UiInput
-                  aria-label={t("common.room")}
-                  placeholder={
-                    (!canEditSchedule && row.schoolRoom) || t("common.room")
-                  }
-                  value={row.room}
-                  onChange={(e) => setRow(index, { room: e.target.value })}
-                />
-                {!canEditSchedule &&
-                  row.schoolRoom &&
-                  row.room !== row.schoolRoom && (
-                    <UiButton
-                      type="button"
-                      className="iconButton"
-                      aria-label={t("courses.useSchoolRoom", {
-                        room: row.schoolRoom,
-                      })}
-                      title={t("courses.useSchoolRoom", {
-                        room: row.schoolRoom,
-                      })}
-                      onClick={() =>
-                        setRow(index, { room: row.schoolRoom ?? "" })
-                      }
-                    >
-                      <Undo2 size={16} aria-hidden />
-                    </UiButton>
+          {course && !canEditSchedule ? (
+            <SchoolMeetings
+              courseId={course.id}
+              edits={roomEdits}
+              onChange={setRoomEdits}
+            />
+          ) : (
+            <div className="meetingRows">
+              {rows.map((row, index) => (
+                <div className="meetingRow" key={index}>
+                  <DayChips
+                    value={row.days}
+                    onChange={(days) => setRow(index, { days })}
+                  />
+                  <UiSelect
+                    aria-label={t("courses.period")}
+                    value={row.slot}
+                    onChange={(value) => {
+                      const slot = classSlots.find((s) => s.label === value);
+                      setRow(index, {
+                        slot: value,
+                        periods: slot
+                          ? [...slot.periods]
+                          : value === "custom"
+                            ? []
+                            : row.periods,
+                        startTime: slot?.start ?? row.startTime,
+                        endTime: slot?.end ?? row.endTime,
+                      });
+                    }}
+                    data={[
+                      ...classSlots.map((slot) => ({
+                        value: slot.label,
+                        label: `${slot.label} · ${slot.start}–${slot.end}`,
+                      })),
+                      ...(row.periods.length > 0 &&
+                      !classSlots.some((slot) => slot.label === row.slot)
+                        ? [
+                            {
+                              value: row.slot,
+                              label: `${row.periods[0]}-${row.periods.at(-1)} · ${row.startTime}–${row.endTime}`,
+                            },
+                          ]
+                        : []),
+                      { value: "custom", label: t("courses.customTime") },
+                    ]}
+                  />
+                  {row.slot === "custom" && (
+                    <div className="timeRange">
+                      <UiInput
+                        type="time"
+                        aria-label={t("courses.starts")}
+                        value={row.startTime}
+                        onChange={(e) =>
+                          setRow(index, { startTime: e.target.value })
+                        }
+                      />
+                      <UiInput
+                        type="time"
+                        aria-label={t("courses.ends")}
+                        value={row.endTime}
+                        onChange={(e) =>
+                          setRow(index, { endTime: e.target.value })
+                        }
+                      />
+                    </div>
                   )}
-                {canEditSchedule && (
+                  <UiInput
+                    aria-label={t("common.room")}
+                    placeholder={t("common.room")}
+                    value={row.room}
+                    onChange={(e) => setRow(index, { room: e.target.value })}
+                  />
                   <UiButton
                     type="button"
                     className="iconButton"
@@ -550,22 +522,15 @@ export function CourseEditor({
                   >
                     ×
                   </UiButton>
-                )}
-              </div>
-            ))}
-            {!rows.length && (
-              <EmptyState
-                compact
-                icon={canEditSchedule ? CalendarPlus : CalendarDays}
-              >
-                {t(
-                  canEditSchedule
-                    ? "courses.noMeetingsAddOneAbove"
-                    : "courses.noSchoolMeetings",
-                )}
-              </EmptyState>
-            )}
-          </div>
+                </div>
+              ))}
+              {!rows.length && (
+                <EmptyState compact icon={CalendarPlus}>
+                  {t("courses.noMeetingsAddOneAbove")}
+                </EmptyState>
+              )}
+            </div>
+          )}
           {error && (
             <p className="formError" role="alert">
               {error}

@@ -28,7 +28,15 @@ export type CourseNames = { title: Localized, instructor: Localized, };
 
 export type LessonMark = { occurrence: string, sectionId: number, };
 
-export type MeetingRoomOverride = { days: Array<number>, periods: Array<number>, termIds: Array<string>, room: string, };
+export type MeetingRoomOverride = { 
+/**
+ * The quarter, weekday and periods: `2026-3Q:1:5-6`.
+ */
+slot: string, room: string, 
+/**
+ * The school's room when the person set theirs.
+ */
+base: string, };
 
 export type CourseOverrides = { title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, 
 /**
@@ -36,7 +44,7 @@ export type CourseOverrides = { title?: string, instructor?: string, color?: str
  */
 extraClasses?: Array<string>, 
 /**
- * Per-meeting room overrides set by the person on a non-manual course.
+ * The rooms the person set on a school course, one per slot.
  */
 rooms?: Array<MeetingRoomOverride>, };
 
@@ -1014,6 +1022,11 @@ export type CourseDetail = {
  */
 title: string, code: string | null, meetings: Array<CourseMeeting>, 
 /**
+ * The person's rooms the school has since moved away from, for them to
+ * decide in the course's form.
+ */
+roomConflicts: Array<RoomConflict>, 
+/**
  * Its distinct rooms: the meetings', then those of slots without a
  * weekly time.
  */
@@ -1323,11 +1336,42 @@ days: Array<number>,
 /**
  * The teaching periods it spans; none for a clock of its own.
  */
-periods: Array<number> | null, startTime: string, endTime: string, room: string, 
+periods: Array<number> | null, startTime: string, endTime: string, 
+/**
+ * The quarters it is held in; none for every quarter of the course.
+ */
+termIds: Array<string> | null, 
+/**
+ * What the course's form names it by to set its room
+ * (`MeetingRoomOverride::slot`).
+ */
+slot: string | null, room: string, 
+/**
+ * The school's room where `room` is the person's.
+ */
+schoolRoom: string | null, 
 /**
  * As shown (`Occurrence::room_label`).
  */
 roomLabel: string, };
+
+export type RoomConflict = { slot: string, 
+/**
+ * 1 = Monday … 7 = Sunday.
+ */
+day: number, 
+/**
+ * The first and last teaching period.
+ */
+periods: [number, number], 
+/**
+ * The person's room, as shown.
+ */
+room: string, 
+/**
+ * The school's room now, as shown; none when it no longer lists the slot.
+ */
+schoolRoom: string | null, };
 
 export type CourseRoom = { 
 /**

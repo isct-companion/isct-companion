@@ -2,7 +2,7 @@ use super::tasks::{
     assignment_state, deadline_view, hand_in_availability, AssignmentState, HandInAvailability,
     TaskDeadlineView,
 };
-use super::{array, text, ExamView, SchoolReads};
+use super::{array, room_overrides, text, ExamView, SchoolReads};
 use crate::course_materials::CourseKey;
 use crate::locale::ContentLanguage;
 use chrono::{DateTime, FixedOffset};
@@ -21,6 +21,9 @@ pub struct CourseDetail {
     pub title: String,
     pub code: Option<String>,
     pub meetings: Vec<CourseMeeting>,
+    /// The person's rooms the school has since moved away from, for them to
+    /// decide in the course's form.
+    pub room_conflicts: Vec<RoomConflict>,
     /// Its distinct rooms: the meetings', then those of slots without a
     /// weekly time.
     pub rooms: Vec<CourseRoom>,
@@ -59,10 +62,33 @@ pub struct CourseMeeting {
     pub periods: Option<Vec<u8>>,
     pub start_time: String,
     pub end_time: String,
+    /// The quarters it is held in; none for every quarter of the course.
+    pub term_ids: Option<Vec<String>>,
+    /// What the course's form names it by to set its room
+    /// (`MeetingRoomOverride::slot`).
+    pub slot: Option<String>,
     pub room: String,
+    /// The school's room where `room` is the person's.
+    pub school_room: Option<String>,
     /// As shown (`Occurrence::room_label`).
     #[serde(default)]
     pub room_label: String,
+}
+
+/// A room the person set whose school room changed afterwards.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RoomConflict {
+    pub slot: String,
+    /// 1 = Monday … 7 = Sunday.
+    pub day: u8,
+    /// The first and last teaching period.
+    pub periods: [u8; 2],
+    /// The person's room, as shown.
+    pub room: String,
+    /// The school's room now, as shown; none when it no longer lists the slot.
+    pub school_room: Option<String>,
 }
 
 /// One of a course's rooms, as its page lists them under the times.
@@ -234,7 +260,8 @@ pub(crate) fn course_detail(
         })
         .collect();
     assignments.sort_by_key(|row| text(row, "dueAt").unwrap_or("~"));
-    let (exam_classes, exams) = super::course_terms(workspace, course)
+    let terms = super::course_terms(workspace, course);
+    let (exam_classes, exams) = terms
         .iter()
         .flat_map(|term| super::exam_views(workspace, school, term))
         .filter(|exam| exam.course_id.as_deref() == Some(course_id))
@@ -251,12 +278,16 @@ pub(crate) fn course_detail(
             .map(str::to_owned),
         meetings: array(course, "meetings")
             .iter()
-            .filter_map(|meeting| serde_json::from_value(meeting.clone()).ok())
-            .map(|meeting: CourseMeeting| CourseMeeting {
-                room_label: school.rooms.of_course(course, &meeting.room).label,
-                ..meeting
+            .filter_map(|row| {
+                let meeting: CourseMeeting = serde_json::from_value(row.clone()).ok()?;
+                Some(CourseMeeting {
+                    slot: room_overrides::slot_key(row),
+                    room_label: school.rooms.of_course(course, &meeting.room).label,
+                    ..meeting
+                })
             })
             .collect(),
+        room_conflicts: room_overrides::conflicts(course, &terms, &school.rooms),
         rooms: rooms(school, course),
         material_ids: ids(materials),
         sections,
