@@ -1,7 +1,7 @@
-//! The map's search: buildings by code and name, rooms by code and every
-//! alias the export lists. One small in-memory index, built with the map;
-//! a query is normalized like an alias key (`alias_key`).
-use super::matching::alias_key;
+//! The map's search: buildings by code and name, rooms by code, name and
+//! every spelling the room table lists. One small in-memory index, built with
+//! the map; a query is normalized like a spelling (`rooms::key`).
+use crate::rooms;
 use std::collections::HashMap;
 
 /// At most this many answers; the list is for picking, not browsing.
@@ -43,7 +43,7 @@ impl Index {
     }
 
     fn add(&mut self, raw: &str, spelling: Spelling, found: Found) {
-        let key = alias_key(raw);
+        let key = rooms::key(raw);
         if !key.is_empty() {
             self.entries.push(Entry {
                 key,
@@ -58,7 +58,7 @@ impl Index {
     /// go to the shorter key (the closer spelling), then buildings before
     /// rooms; each place shows once, at its best rank.
     pub(super) fn search(&self, query: &str) -> Vec<Found> {
-        let query = alias_key(query);
+        let query = rooms::key(query);
         if query.is_empty() {
             return Vec::new();
         }

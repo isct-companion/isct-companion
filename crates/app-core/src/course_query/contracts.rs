@@ -51,6 +51,7 @@ pub struct FinderSchedule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub periods: Option<(u8, u8)>,
+    /// As shown (`crate::rooms`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub room: Option<String>,

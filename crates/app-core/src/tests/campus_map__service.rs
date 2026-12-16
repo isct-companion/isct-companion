@@ -13,7 +13,7 @@ fn publish(store: &DataStore, gz: Vec<u8>) {
         .unwrap();
 }
 
-fn with_map(run: impl FnOnce(&CampusMapService)) {
+fn with_export(run: impl FnOnce(&CampusMapService)) {
     let path = std::env::temp_dir().join(format!("campus-map-{}", uuid::Uuid::new_v4()));
     let (store, _) = DataStore::initialize_dir(path.clone()).unwrap();
     publish(
@@ -24,6 +24,19 @@ fn with_map(run: impl FnOnce(&CampusMapService)) {
     std::fs::remove_dir_all(path).unwrap();
 }
 
+fn publish_rooms(store: &DataStore) {
+    let file = serde_json::from_str(include_str!(env!("ISCT_ROOMS_EXPORT"))).unwrap();
+    store
+        .write(None, |tx| crate::data::put_room_table(tx, &file))
+        .unwrap();
+}
+
+fn with_map(run: impl FnOnce(&CampusMapService)) {
+    with_export(|service| {
+        publish_rooms(&service.store);
+        run(service);
+    });
+}
 fn send(
     service: &CampusMapService,
     scene: &CampusMapScene,
@@ -74,6 +87,7 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             course.card.as_ref().unwrap().level_name.as_deref(),
             Some("3F")
         );
+        let in_w9 = course.framing.as_ref().unwrap().bounds;
         let browse = service.open(service.reserve(), None).unwrap();
         let room = find(service, browse.page, "W9-324");
         let found = send(
@@ -276,11 +290,24 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             .unwrap()
             .is_none());
 
+        // One room is meant, and the string does not say which: the person
+        // chooses, and may look at the map first. A list means all its rooms.
         let ambiguous = service.open(service.reserve(), Some("M112")).unwrap();
-        assert!(ambiguous.card.as_ref().unwrap().candidates.len() > 1);
+        let chosen = |scene: &CampusMapScene| -> Vec<_> {
+            let card = scene.card.as_ref().unwrap();
+            card.candidates.iter().map(|row| row.chosen).collect()
+        };
+        assert_eq!(chosen(&ambiguous), [false, false]);
+        assert!(ambiguous.level_id.is_none() && ambiguous.marked_level_id.is_none());
+        let looked = send(service, &ambiguous, camera(in_w9));
+        assert!(looked.level_id.is_some());
+        assert_eq!(looked.card, ambiguous.card);
+        let picked = send(service, &looked, CampusMapIntent::Choose { index: 1 });
+        assert_eq!(chosen(&picked), [false, true]);
+        assert!(picked.level_id.is_some());
         let left = send(
             service,
-            &ambiguous,
+            &picked,
             CampusMapIntent::Locate {
                 point: CampusMapPoint {
                     latitude: 35.0,
@@ -297,6 +324,11 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
             )
             .unwrap()
             .is_none());
+
+        let campuses = service.open(service.reserve(), Some("S8-109")).unwrap();
+        assert_eq!(chosen(&campuses), [false, false]);
+        let list = service.open(service.reserve(), Some("S8-108,109")).unwrap();
+        assert_eq!(chosen(&list), [true, false]);
 
         let course = service.open(service.reserve(), Some("W9-324")).unwrap();
         let left = send(
@@ -365,79 +397,28 @@ fn course_and_browse_share_places_and_the_overview_keeps_its_floor_and_room() {
 }
 
 #[test]
-fn a_reloaded_export_keeps_the_room_and_rejects_previous_hit_and_search_results() {
-    with_map(|service| {
-        let old = service.open(service.reserve(), Some("W9-324")).unwrap();
-        // The published syllabus names S6-305A; the map only knows its building.
-        let unlisted = CampusMapService::new(service.store.clone());
-        let before = unlisted.open(unlisted.reserve(), Some("S6-305A")).unwrap();
-        let card = before.card.as_ref().unwrap();
-        assert_eq!(card.title, "S6-305A");
-        assert!(card.room_unplaced);
-        let search = |code| service.search(old.page, code).unwrap();
-        let previous = search("W9-720");
-        let room = previous
-            .results
-            .iter()
-            .find(|r| r.title == "W9-720")
-            .unwrap()
-            .place
-            .clone();
-
-        // Stable IDs survive a new export even if every array index moves.
-        let file = std::fs::File::open(env!("ISCT_CAMPUS_MAP_EXPORT")).unwrap();
-        let mut export: serde_json::Value =
-            serde_json::from_reader(flate2::read::GzDecoder::new(file)).unwrap();
-        for field in ["buildings", "rooms", "units"] {
-            export[field].as_array_mut().unwrap().reverse();
-        }
-        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        serde_json::to_writer(&mut gz, &export).unwrap();
-        publish(&service.store, gz.finish().unwrap());
-        let after = send(&unlisted, &before, CampusMapIntent::Refresh);
-        assert_eq!(after.card, before.card);
-        assert_eq!(after.level_id, before.level_id);
-        let updated = search(&previous.query);
-        // A delayed blank tap must neither close the selected room nor hit the new geometry.
-        let new = send(
-            service,
-            &old,
-            CampusMapIntent::Tap {
-                point: CampusMapPoint {
-                    latitude: 35.0,
-                    longitude: 139.0,
-                },
-                level_id: old.level_id.clone(),
-                metres_per_point: 1.0,
-                mark: None,
-            },
-        );
-        assert_ne!(old.data_hash, new.data_hash);
-        assert_eq!(old.level_id, new.level_id);
+fn a_room_table_arriving_after_the_map_preserves_selection_and_invalidates_old_actions() {
+    with_export(|service| {
+        let old = service.open(service.reserve(), Some("W9")).unwrap();
+        let previous = service.search(old.page, "W9").unwrap();
+        let building = previous.results.first().unwrap().place.clone();
+        publish_rooms(&service.store);
+        let new = send(service, &old, CampusMapIntent::Clear);
+        assert_ne!(new.data_hash, old.data_hash);
+        assert!(new.card.is_some());
         assert_eq!(old.card, new.card);
-        let highlight = |scene: &CampusMapScene| {
-            scene
-                .layers
-                .iter()
-                .find(|layer| layer.role == CampusMapLayerRole::Highlight)
-                .unwrap()
-                .polygons
-                .clone()
-        };
-        assert_eq!(highlight(&old), highlight(&new));
-        assert_eq!(updated.data_hash, new.data_hash);
-        assert_eq!(updated.results, previous.results);
         assert!(service
             .send(
-                old.page,
+                new.page,
                 &previous.data_hash,
-                CampusMapIntent::Select {
-                    place: room.clone()
-                }
+                CampusMapIntent::Select { place: building }
             )
             .unwrap()
             .is_none());
-        let picked = send(service, &new, CampusMapIntent::Select { place: room });
+        let place = find(service, new.page, "W9-720");
+        let picked = send(service, &new, CampusMapIntent::Select { place });
         assert_eq!(picked.card.unwrap().title, "W9-720");
+        let unlisted = service.open(service.reserve(), Some("S6-999")).unwrap();
+        assert!(unlisted.card.unwrap().room_unplaced);
     });
 }

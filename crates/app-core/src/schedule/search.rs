@@ -281,7 +281,11 @@ pub(super) fn lecture_search(
     let courses = super::course_scope::lecture_courses(workspace, term);
     let mut result = LectureSearch::default();
     for course in &courses {
-        if matches(&course_fields(workspace, school, course), query) {
+        let mut fields = course_fields(workspace, school, course);
+        for (raw, _) in super::course_detail::course_rooms(school, course) {
+            fields.extend(school.rooms.spellings(raw).into_iter().map(Value::String));
+        }
+        if matches(&fields, query) {
             if let Some(id) = text(course, "id") {
                 result.course_ids.push(id.into());
             }
@@ -332,7 +336,8 @@ pub(super) fn lecture_search(
             &[
                 Value::String(exam.code),
                 Value::String(exam.title),
-                Value::String(exam.room),
+                serde_json::json!(school.rooms.spellings(&exam.room)),
+                Value::String(exam.room_label),
                 raw.map(|row| row["label"].clone()).unwrap_or(Value::Null),
             ],
             query,

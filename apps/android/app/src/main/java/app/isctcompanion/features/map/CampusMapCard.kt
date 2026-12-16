@@ -93,25 +93,28 @@ internal fun CardDetails(
         Modifier.padding(start = Theme.cardPadding, end = Theme.cardPadding, bottom = Theme.cardPadding),
         verticalArrangement = Arrangement.spacedBy(Theme.space5),
     ) {
-        // `建物 · 大岡山`, `西9号館 · 2F · 大岡山`.
-        val subtitle = listOfNotNull(
-            when (card.kind) {
-                CampusMapCardKind.BUILDING -> t("campusMap.kind.building")
-                CampusMapCardKind.ROOM -> card.buildingName.takeIf { it != card.title }
-            },
-            card.levelName,
-            card.campusName,
-        )
-        Text(
-            subtitle.joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted,
-        )
-        if (card.roomUnplaced) {
-            Text(t("campusMap.notOnFloorPlans"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
-        } else if (card.noFloorPlans) {
-            Text(t("campusMap.noFloorPlans"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+        if (card.kind != CampusMapCardKind.QUESTION) {
+            // `建物 · 大岡山`, `西9号館 · 2F · 大岡山`.
+            val subtitle = listOfNotNull(
+                if (card.kind == CampusMapCardKind.BUILDING) {
+                    t("campusMap.kind.building")
+                } else {
+                    card.buildingName.takeIf { it != card.title }
+                },
+                card.levelName,
+                card.campusName,
+            )
+            Text(
+                subtitle.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted,
+            )
+            if (card.roomUnplaced) {
+                Text(t("campusMap.notOnFloorPlans"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+            } else if (card.noFloorPlans) {
+                Text(t("campusMap.noFloorPlans"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
+            }
+            Actions(card, openInMaps, select, photos, takePhoto)
         }
-        Actions(card, openInMaps, select, photos, takePhoto)
         if (card.entrances.isNotEmpty()) Entrances(card.entrances, select)
         if (card.candidates.isNotEmpty()) Candidates(card.candidates, choose)
     }
@@ -209,7 +212,7 @@ private fun Entrances(rows: List<CampusMapEntranceRow>, select: (CampusMapPlace)
     }
 }
 
-/** Every room an ambiguous spelling names; one is shown at a time. */
+/** Every place the room string names; one is shown at a time. */
 @Composable
 private fun Candidates(candidates: List<CampusMapCandidate>, choose: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Theme.space3)) {

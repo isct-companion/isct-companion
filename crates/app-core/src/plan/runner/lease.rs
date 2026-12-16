@@ -396,11 +396,6 @@ pub(crate) enum KeyEnd {
         /// What the reader or the projection said, for the run's row.
         reason: Option<String>,
     },
-    /// Already recorded by the executor with its own backoff (a public file
-    /// held back after shrinking).
-    Refused {
-        kind: String,
-    },
     /// The read could not reach the account's school: no credential on its
     /// path served it and none could be got. Not a failure, no backoff: the
     /// planner holds this key (at this depth) while the credential facts
@@ -528,7 +523,7 @@ impl Lease {
             source
         };
         let record = match end {
-            KeyEnd::Done { .. } | KeyEnd::Refused { .. } | KeyEnd::Stale => None,
+            KeyEnd::Done { .. } | KeyEnd::Stale => None,
             KeyEnd::Failed { kind, .. } => Some((RunOutcome::Failed, kind.clone(), true)),
             // Waiting for the account is not the key's failure: the planner
             // holds the key until its credential facts move.

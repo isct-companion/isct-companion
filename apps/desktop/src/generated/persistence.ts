@@ -18,7 +18,7 @@ export type SourceRef = { provider: SourceProvider, externalId?: string, importR
 
 export type CreditSplit = { lecture: number, exercise: number, lab: number, };
 
-export type Meeting = { days: Array<number>, periods: Array<number>, startTime: string, endTime: string, termIds?: Array<string>, room: string, roomNames?: Localized, validFrom?: string, validTo?: string, };
+export type Meeting = { days: Array<number>, periods: Array<number>, startTime: string, endTime: string, termIds?: Array<string>, room: string, validFrom?: string, validTo?: string, };
 
 export type CourseNames = { title: Localized, instructor: Localized, };
 
@@ -816,7 +816,11 @@ number?: string,
  */
 pair?: Array<PairedCourse>, };
 
-export type PairedCourse = { courseId: string, title: string, code?: string, room: string, color: string, 
+export type PairedCourse = { courseId: string, title: string, code?: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+roomLabel: string, color: string, 
 /**
  * This course's own meeting, which may be shorter than the shared block.
  */
@@ -851,7 +855,21 @@ lane: number,
  */
 lanes: number, };
 
-export type Occurrence = { key: string, id: string, kind: OccurrenceKind, courseId: string | null, termId?: string | null, date: string, title: string, subtitle: string | null, room: string, startTime: string, endTime: string, endDate: string | null, color: string, conflict: boolean | null, dim: boolean | null, cancelled: boolean | null, 
+export type Occurrence = { key: string, id: string, kind: OccurrenceKind, courseId: string | null, termId?: string | null, date: string, title: string, subtitle: string | null, 
+/**
+ * The rooms as the school prints them or the person typed them, which
+ * edit forms hold and the map opens with.
+ */
+room: string, 
+/**
+ * The rooms as they are shown (`crate::rooms`).
+ */
+roomLabel: string, 
+/**
+ * The building, the room's name and the school's own text, for a view
+ * of this one block.
+ */
+roomPlace?: string | null, startTime: string, endTime: string, endDate: string | null, color: string, conflict: boolean | null, dim: boolean | null, cancelled: boolean | null, 
 /**
  * The teaching periods a published exam spans, when the exam timetable
  * lists them. Shells word them with `format.periodsRange`.
@@ -877,9 +895,9 @@ quiz?: boolean | null,
  */
 sourceChanged?: boolean | null, 
 /**
- * The course's usual rooms, joined by ` / `, when an exam from the
+ * The course's usual rooms as shown, joined by ` / `, when an exam from the
  * exam timetable takes place elsewhere. Absent on planned or cancelled
- * blocks. The block's `room` gives the actual exam rooms.
+ * blocks. The block's `room_label` gives the actual exam rooms.
  */
 usualRoom?: string | null, 
 /**
@@ -984,7 +1002,12 @@ export type CourseDetail = {
  * The course's name as every shell shows it: the person's own name for
  * it, else the content language's.
  */
-title: string, code: string | null, meetings: Array<CourseMeeting>, materialIds: Array<string>, sections: Array<number>, assignmentIds: Array<string>, 
+title: string, code: string | null, meetings: Array<CourseMeeting>, 
+/**
+ * Its distinct rooms: the meetings', then those of slots without a
+ * weekly time.
+ */
+rooms: Array<CourseRoom>, materialIds: Array<string>, sections: Array<number>, assignmentIds: Array<string>, 
 /**
  * The course's exams and quizzes. The `CourseDetail` query leaves out
  * those already over.
@@ -1290,7 +1313,27 @@ days: Array<number>,
 /**
  * The teaching periods it spans; none for a clock of its own.
  */
-periods: Array<number> | null, startTime: string, endTime: string, room: string, };
+periods: Array<number> | null, startTime: string, endTime: string, room: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+roomLabel: string, };
+
+export type CourseRoom = { 
+/**
+ * The school's own text, or the person's, which the map opens with.
+ */
+room: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+label: string, 
+/**
+ * The line that says more than the times above it: the label with the
+ * building, the room's name and the school's own text, or the label
+ * alone of a room without a weekly time.
+ */
+line: string | null, };
 
 export type CourseKey = { term: string, course: string, };
 
@@ -1309,7 +1352,19 @@ origin: "published" | "session", term: string, courseId: string | null,
 /**
  * The course came from code matching, not from a personal link.
  */
-autoLinked: boolean, code: string, title: string, date: string, startTime: string | null, endTime: string | null, periods: [number, number] | null, room: string, notes?: string, color: string, status: string, 
+autoLinked: boolean, code: string, title: string, date: string, startTime: string | null, endTime: string | null, periods: [number, number] | null, 
+/**
+ * The exam timetable's text or the person's, which the form edits.
+ */
+room: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+roomLabel: string, 
+/**
+ * The building, the room's name and the school's own text.
+ */
+roomPlace?: string, notes?: string, color: string, status: string, 
 /**
  * Published facts before personal corrections.
  */
@@ -1544,7 +1599,11 @@ export type ExamCourseList = { courses: Array<ExamCourse>, };
 
 export type LectureCourse = { id: string, title: string, code: string, color: string, };
 
-export type LectureMeeting = { date: string, startTime: string, room: string, inClass: boolean, };
+export type LectureMeeting = { date: string, startTime: string, 
+/**
+ * As shown (`Occurrence::room_label`).
+ */
+room: string, inClass: boolean, };
 
 export type LectureExamGroups = { 
 /**
@@ -1622,7 +1681,11 @@ export type TimeValue = { day?: number, from?: number, to?: number, };
 
 export type FinderCourse = { id: string, code: string, year: number, quarters: Array<Quarter>, title: string, instructors: Array<string>, credits: CreditSplit, instructionLanguage: string, format: ClassFormat, schedule: Array<FinderSchedule>, unitCode?: string, syllabusUrl: string, };
 
-export type FinderSchedule = { kind: string, day?: number, periods?: [number, number], room?: string, };
+export type FinderSchedule = { kind: string, day?: number, periods?: [number, number], 
+/**
+ * As shown (`crate::rooms`).
+ */
+room?: string, };
 
 export type FinderRowView = { course: FinderCourse, 
 /**

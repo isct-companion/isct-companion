@@ -68,6 +68,7 @@ pub mod plan;
 pub mod ports;
 pub mod reference_refresh;
 pub mod reset;
+pub(crate) mod rooms;
 pub mod runtime;
 pub mod runtime_tasks;
 pub mod saved_secrets;

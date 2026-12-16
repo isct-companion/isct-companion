@@ -391,7 +391,7 @@ private struct StackCard: View {
             HStack(alignment: .firstTextBaseline, spacing: Theme.space6) {
                 Text(item.occurrence.startTime)
                     .font(.display.monospacedDigit())
-                Text(item.occurrence.room)
+                Text(item.occurrence.roomLabel)
                     .font(.title2.bold())
                 // The map button sits over the card here, beside the room.
                 Spacer(minLength: 44)
@@ -445,9 +445,7 @@ private struct CurrentClassHero: View {
         let progress = min(max(now.timeIntervalSince(starts) / total, 0), 1)
         VStack(alignment: .leading, spacing: Theme.space5) {
             HStack {
-                // The first room only, so the line never wraps; every room is
-                // on the course page.
-                Text(([inProgress(item.occurrence), Format.periods(item.periods), BlockText.firstRoom(item.occurrence.room)] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(([inProgress(item.occurrence), Format.periods(item.periods), item.occurrence.roomLabel] as [String?]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(tint)
                     .lineLimit(1)
@@ -712,7 +710,7 @@ private struct UpcomingExams: View {
     private func detail(_ exam: ExamView) -> String {
         let time = Format.periods(exam.periods)
             ?? exam.startTime.map { start in [start, exam.endTime].compactMap { $0 }.joined(separator: "–") }
-        return [exam.kind == "quiz" ? t("common.quiz") : nil, Format.dayTitle(exam.date), time, exam.room].compactMap { $0 }.filter { !$0.isEmpty }
+        return [exam.kind == "quiz" ? t("common.quiz") : nil, Format.dayTitle(exam.date), time, exam.roomLabel].compactMap { $0 }.filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
 }
