@@ -1,8 +1,9 @@
 use super::{
-    clashes, condition,
+    clash::{offering_slots, slots_overlap},
+    condition,
     conditions::{level_filter, lower, normalized, vocabulary},
     factors_of,
-    personal::{mark_strength, overlap, recommendation, weekly},
+    personal::{mark_strength, recommendation},
     total_credits, Condition, Factor, FinderContext, FinderRowView, Suggestion,
 };
 use crate::{
@@ -108,10 +109,10 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .as_str()
             .is_some_and(|needle| indexed.rooms.iter().any(|room| room.contains(needle))),
         "quarter" => array(course, "quarters").contains(&json!(format!("{}Q", v))),
-        "time" => weekly(course).any(|s| {
-            (v.get("day").is_none() || v.get("day") == s.get("day"))
+        "time" => offering_slots(course).iter().any(|slot| {
+            v.get("day").is_none_or(|day| *day == slot.day)
                 && v.get("from").and_then(Value::as_u64).is_none_or(|from| {
-                    overlap(s, from, v.get("to").and_then(Value::as_u64).unwrap_or(from))
+                    slot.meets(from, v.get("to").and_then(Value::as_u64).unwrap_or(from))
                 })
         }),
         "code" => v.as_str().is_some_and(|v| {
@@ -143,7 +144,7 @@ fn hit(indexed: &IndexedCourse, c: &Condition, ctx: &FinderContext) -> bool {
             .iter()
             .any(|s| s.get("kind") == Some(v)),
         "credits" => v.as_f64() == Some(total_credits(course)),
-        "free" => !clashes(course, &ctx.busy),
+        "free" => !slots_overlap(&offering_slots(course), &ctx.busy),
         "text" => v.as_str().is_some_and(|s| indexed.haystack.contains(s)),
         _ => false,
     })

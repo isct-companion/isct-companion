@@ -92,6 +92,7 @@ pub(crate) use range::{calendar_between, TimetablePage};
 // Named by callers building a `WorkspaceQuery::TimetableWeeks`.
 pub(crate) use assignment_board::assignment_board;
 pub use assignment_board::AssignmentBoard;
+pub(crate) use occurrence::meeting_clock;
 #[cfg(any(test, feature = "agent"))]
 pub(crate) use occurrence::schedule_problems;
 #[cfg(feature = "agent")]
@@ -109,7 +110,7 @@ pub(crate) use tasks::assignment_submitted;
 pub use tasks::TaskView;
 #[cfg(test)]
 use timing::timetable_axis;
-pub(crate) use timing::{clock_for_periods, course_check, validate_period_range};
+pub(crate) use timing::{canonical_clock, clock_for_periods, course_check, validate_period_range};
 pub use timing::{CourseCheck, MeetingProblem};
 #[cfg(feature = "agent")]
 pub(crate) use today::classes_on;

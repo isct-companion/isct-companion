@@ -1723,6 +1723,97 @@ fn a_catalog_add_replaces_drafts_only_when_no_registered_course_clashes() {
 }
 
 #[test]
+fn a_catalog_add_asks_about_a_clash_in_every_quarter_it_joins() {
+    let service = service("catalog-clash-other-quarter");
+    let add = |term: &str, offering: Value, keep_clashes| WorkspaceIntent::AddCatalogCourses {
+        term_id: term.into(),
+        offerings: vec![offering],
+        keep_clashes,
+    };
+    let offerings = |term: &str| {
+        let snapshot = service.read_back().unwrap();
+        let mut ids: Vec<_> = crate::schedule::scheduled_courses(&snapshot.workspace, term)
+            .iter()
+            .filter_map(|course| course["offeringId"].as_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    for (term, id, code) in [
+        ("2026-3Q", "202630010", "AAA.A100"),
+        ("2026-4Q", "202630020", "BBB.B200"),
+    ] {
+        mutate(
+            &service,
+            add(term, offering(id, code, &[&term[5..]]), false),
+        );
+    }
+    // Added in 3Q it also joins 4Q, where a course holds its slot. Only the
+    // quarter on screen replaces drafts, so the add asks and writes nothing.
+    let both = || offering("202630030", "CCC.C300", &["3Q", "4Q"]);
+    assert!(matches!(
+        run(&service, add("2026-3Q", both(), false)),
+        Err(DataError::CourseClash)
+    ));
+    assert_eq!(offerings("2026-3Q"), ["202630010"]);
+    assert_eq!(offerings("2026-4Q"), ["202630020"]);
+    // After a yes every course stands side by side, in both quarters.
+    mutate(&service, add("2026-3Q", both(), true));
+    assert_eq!(offerings("2026-3Q"), ["202630010", "202630030"]);
+    assert_eq!(offerings("2026-4Q"), ["202630020", "202630030"]);
+    // It is there already: adding it again changes and asks nothing.
+    mutate(&service, add("2026-3Q", both(), false));
+    assert_eq!(offerings("2026-3Q"), ["202630010", "202630030"]);
+}
+
+#[test]
+fn a_catalog_add_judges_clashes_as_the_timetable_draws_them() {
+    let service = service("catalog-clash-like-timetable");
+    let add = |id: &str, code: &str, day: u8| {
+        let mut offering = offering(id, code, &["3Q"]);
+        offering["schedule"][0]["day"] = day.into();
+        run(
+            &service,
+            WorkspaceIntent::AddCatalogCourses {
+                term_id: "2026-3Q".into(),
+                offerings: vec![offering],
+                keep_clashes: false,
+            },
+        )
+    };
+    // A course saved with its own times instead of periods still holds them.
+    mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"code":"OWN.O100","title":"Own times","meetings":[
+                {"days":[1],"periods":[],"startTime":"10:00","endTime":"11:00","room":"R1"}
+            ]}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        },
+    );
+    assert!(matches!(
+        add("202630010", "AAA.A100", 1),
+        Err(DataError::CourseClash)
+    ));
+    // 演習 and 実験 of one class meet in turns, so neither replaces the other;
+    // another class's 演習 in the slot replaces both.
+    let offerings = |workspace: &Value| {
+        let mut ids: Vec<_> = crate::schedule::scheduled_courses(workspace, "2026-3Q")
+            .iter()
+            .filter_map(|course| course["offeringId"].as_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    add("202630105", "LAS.P105", 3).unwrap();
+    let both = add("202630107", "LAS.P107", 3).unwrap();
+    assert_eq!(offerings(&both), ["202630105", "202630107"]);
+    let other = add("202630106", "LAS.P106", 3).unwrap();
+    assert_eq!(offerings(&other), ["202630106"]);
+}
+
+#[test]
 fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     let service = service("class-days");
     let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();

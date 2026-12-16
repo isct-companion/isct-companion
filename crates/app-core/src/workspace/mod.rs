@@ -16,7 +16,7 @@ pub(crate) use catalog::{
     catalog_instructor_names, catalog_meetings, meetings_from_grid, planned_catalog_course,
 };
 #[cfg(feature = "agent")]
-pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans, Clashes};
+pub(crate) use catalog::{plan_catalog_courses, remove_catalog_plans, OnClash};
 use courses::*;
 
 use crate::data::{DataError, DataStore, WorkspaceWrite};

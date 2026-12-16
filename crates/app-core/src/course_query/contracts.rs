@@ -84,13 +84,17 @@ pub struct FinderRowView {
 /// What adding a course does to the timetable.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Addition {
     /// Its weekly slots are free.
     Free,
-    /// Every course it clashes with is a plan draft, named here by course id:
-    /// adding it takes their place.
-    Replaces { courses: Vec<String> },
+    /// Every course it clashes with is a plan draft, so adding it takes
+    /// their place.
+    Replaces { course_ids: Vec<String> },
     /// It clashes with a course that stays, so they stand side by side.
     KeepsClash,
 }

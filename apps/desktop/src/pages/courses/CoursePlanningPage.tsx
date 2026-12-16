@@ -286,7 +286,7 @@ export function CoursePlanningPage({
               placed={finder.placedOfferingIds.has(shownOffering.course.id)}
               replaces={
                 shownOffering.addition.kind === "replaces"
-                  ? shownOffering.addition.courses.map(
+                  ? shownOffering.addition.courseIds.map(
                       (id) =>
                         data.courses.find((course) => course.id === id)
                           ?.title ?? "",

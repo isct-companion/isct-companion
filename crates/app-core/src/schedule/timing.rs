@@ -137,7 +137,7 @@ fn clock_minutes(raw: &str) -> Result<u32, ScheduleError> {
     Ok(time.hour() * 60 + time.minute())
 }
 
-pub(super) fn canonical_clock(raw: &str) -> Option<String> {
+pub(crate) fn canonical_clock(raw: &str) -> Option<String> {
     NaiveTime::parse_from_str(raw, "%H:%M")
         .ok()
         .map(|time| time.format("%H:%M").to_string())

@@ -1005,7 +1005,7 @@ fn periods(value: Option<&Value>) -> Option<[u8; 2]> {
 /// Period-backed meetings follow the currently selected teaching table.
 /// An empty period list is the stored representation of an explicit custom
 /// clock and is returned unchanged.
-fn meeting_clock(
+pub(crate) fn meeting_clock(
     meeting: &Value,
     teaching_periods: &[TeachingPeriod],
 ) -> Result<(String, String), ScheduleError> {

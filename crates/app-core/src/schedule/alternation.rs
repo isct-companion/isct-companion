@@ -41,6 +41,12 @@ fn half(code: &str) -> Option<(Half, u8)> {
     .map(|(_, half, number)| (half, number))
 }
 
+/// Whether two courses, by code, are 演習 and 実験 of one class: they meet in
+/// turns in one slot and never clash.
+pub(crate) fn take_turns(a: &str, b: &str) -> bool {
+    matches!((half(a), half(b)), (Some((a, x)), Some((b, y))) if a != b && x == y)
+}
+
 fn alternating(course: &Value) -> bool {
     text(course, "code").and_then(half).is_some()
 }
@@ -289,21 +295,13 @@ pub(crate) fn template(workspace: &Value, course: &Value, term: &str) -> Option<
 /// Whether `a` and `b` are 演習 and 実験 of one class, and if so whether `a`
 /// is the exercise.
 fn exercise_first(a: &Occurrence, b: &Occurrence) -> Option<bool> {
-    let class = |block: &Occurrence| {
-        (block.kind == OccurrenceKind::Course
-            && block.cancelled != Some(true)
-            && block
-                .alternation
-                .as_ref()
-                .is_some_and(|row| row.pair.is_none()))
-        .then(|| block.subtitle.as_deref().and_then(half))
-        .flatten()
-    };
-    match (class(a)?, class(b)?) {
-        ((Half::Exercise, x), (Half::Lab, y)) if x == y => Some(true),
-        ((Half::Lab, x), (Half::Exercise, y)) if x == y => Some(false),
-        _ => None,
+    fn class(block: &Occurrence) -> Option<&str> {
+        let alone = block.alternation.as_ref()?.pair.is_none();
+        (alone && block.kind == OccurrenceKind::Course && block.cancelled != Some(true))
+            .then_some(block.subtitle.as_deref())?
     }
+    let (a, b) = (class(a)?, class(b)?);
+    take_turns(a, b).then(|| half(a).is_some_and(|(half, _)| half == Half::Exercise))
 }
 
 /// 演習 and 実験 of one class that meet in turns: they never clash.

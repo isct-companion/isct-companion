@@ -1,6 +1,7 @@
 //! The course finder's product grammar, shared by all shells.
 //! Its pills and syllabus fan-out rules are application-specific; regex and
 //! Unicode normalization handle the parsing primitives.
+mod clash;
 mod contracts;
 mod matching;
 
@@ -10,12 +11,12 @@ pub use contracts::*;
 pub(crate) use matching::run;
 #[cfg(feature = "agent")]
 pub(crate) use personal::chosen_department;
-pub(crate) use personal::{addition, offerings_clash, replaceable_drafts, same_offering};
 pub(crate) use {catalog::department_key, catalog::FinderCatalog, catalog::FinderDepartment};
-pub(crate) use {matching::suggest, matching::IndexedCourse};
 pub(crate) use {
-    personal::clashes, personal::total_credits, personal::BusySlot, personal::FinderPersonal,
+    clash::planned_terms, clash::Timetable, clash::WeeklySlot, personal::total_credits,
+    personal::FinderPersonal,
 };
+pub(crate) use {matching::suggest, matching::IndexedCourse};
 
 use conditions::normalized;
 
@@ -42,7 +43,7 @@ pub struct FinderContext {
     #[serde(default)]
     pub departments: Vec<FinderDepartment>,
     #[serde(default)]
-    pub busy: Vec<BusySlot>,
+    pub busy: Vec<WeeklySlot>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -471,7 +472,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         FinderContext::decl(cfg),
         Recommendation::decl(cfg),
         FinderDepartment::decl(cfg),
-        BusySlot::decl(cfg),
+        WeeklySlot::decl(cfg),
         Condition::decl(cfg),
         Factor::decl(cfg),
         conditions::Factors::decl(cfg),

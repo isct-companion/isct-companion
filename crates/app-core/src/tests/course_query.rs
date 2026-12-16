@@ -1,6 +1,5 @@
 use super::*;
 use crate::course_query::catalog::normalize_offering;
-use crate::course_query::personal::clashing_courses;
 use crate::study_profile::CourseEligibilityStatus;
 fn eligibility_offering(id: &str, code: &str) -> Value {
     json!({
@@ -169,20 +168,41 @@ fn first_year_eligibility_uses_the_planned_year_and_keeps_all_course_search_visi
 fn replacement_ignores_same_course_and_nonweekly_results() {
     let fixture: Value =
         serde_json::from_str(include_str!("../course_query/fixtures.json")).unwrap();
-    let placed = json!([
-        {"code":"X.1","meetings":[{"days":[2],"periods":[3,4]}]},
-        {"code":"X.2","meetings":[{"days":[2],"periods":[5,6]}]},
-        {"code":"X.3","meetings":[{"days":[],"periods":[]}]},
-        {"code":"CSC.T262","meetings":[{"days":[2],"periods":[3,4]}]}
-    ]);
-    assert_eq!(
-        clashing_courses(&fixture["courses"][0], placed.as_array().unwrap())
-            .iter()
-            .map(|row| text(row, "code"))
-            .collect::<Vec<_>>(),
-        vec!["X.1"]
-    );
-    assert!(clashing_courses(&fixture["courses"][3], placed.as_array().unwrap()).is_empty());
+    let [weekly, nonweekly] = [0, 3].map(|index| &fixture["courses"][index]);
+    let addition = |offering: &Value, drafts: &[(&str, &str, Value)]| {
+        let rows = |row: fn(&(&str, &str, Value)) -> Value| drafts.iter().map(row).collect();
+        let courses: Vec<Value> = rows(
+            |(id, _, meeting)| json!({"id":id,"code":id,"offeringId":id,"meetings":[meeting]}),
+        );
+        let plans: Vec<Value> =
+            rows(|(id, term, _)| json!({"id":id,"termId":term,"courseId":id,"offeringId":id}));
+        Timetable::new(&json!({"courses":courses,"planItems":plans}), "2026-3Q")
+            .unwrap()
+            .addition(offering)
+    };
+    let replaces = |id: &str| Addition::Replaces {
+        course_ids: vec![id.to_owned()],
+    };
+    let at = |periods: Value| json!({"days":[2],"periods":periods});
+    let drafts = [
+        ("X.1", "2026-3Q", at(json!([3, 4]))),
+        ("X.2", "2026-3Q", at(json!([5, 6]))),
+        ("X.3", "2026-3Q", json!({"days":[],"periods":[]})),
+    ];
+    assert_eq!(addition(weekly, &drafts), replaces("X.1"));
+    assert_eq!(addition(nonweekly, &drafts), Addition::Free);
+    // The course itself is not in its own way.
+    let own = (text(weekly, "id"), "2026-3Q", at(json!([3, 4])));
+    assert_eq!(addition(weekly, std::slice::from_ref(&own)), Addition::Free);
+    assert_eq!(addition(weekly, &[own, drafts[0].clone()]), replaces("X.1"));
+    // A clash in another quarter counts only when the course is taught there,
+    // and nothing is replaced outside the quarter on screen.
+    let in_both = [drafts[0].clone(), ("X.4", "2026-4Q", at(json!([4])))];
+    let mut taught = weekly.clone();
+    taught["quarters"] = json!(["3Q"]);
+    assert_eq!(addition(&taught, &in_both), replaces("X.1"));
+    taught["quarters"] = json!(["3Q", "4Q"]);
+    assert_eq!(addition(&taught, &in_both), Addition::KeepsClash);
 }
 #[test]
 fn a_three_q_four_q_course_keeps_its_periods_busy_in_four_q() {

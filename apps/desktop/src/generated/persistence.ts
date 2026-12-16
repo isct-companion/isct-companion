@@ -3172,7 +3172,7 @@ export type FinderRowView = {
 
 export type Addition =
   | { kind: "free" }
-  | { kind: "replaces"; courses: Array<string> }
+  | { kind: "replaces"; courseIds: Array<string> }
   | { kind: "keepsClash" };
 
 export type Suggestion =
@@ -3194,7 +3194,7 @@ export type FinderContext = {
   currentQuarter: number;
   recommended: { [key in string]: Recommendation };
   departments: Array<FinderDepartment>;
-  busy: Array<BusySlot>;
+  busy: Array<WeeklySlot>;
 };
 
 export type Recommendation = { group: string; mark?: string | null };
@@ -3210,7 +3210,7 @@ export type FinderDepartment = {
   scope: string | null;
 };
 
-export type BusySlot = { day: number; from: number; to: number };
+export type WeeklySlot = { day: number; from: number; to: number };
 
 export type Condition = {
   type: string;
