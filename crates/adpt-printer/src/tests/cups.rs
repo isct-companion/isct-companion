@@ -46,6 +46,21 @@ fn the_queue_bills_the_student_and_takes_only_the_installing_login() {
     }
 }
 
+// A queue that bills another student ID must stay replaceable, so it is not
+// the installed one.
+#[test]
+fn only_a_queue_for_this_student_is_installed() {
+    let listing = |uri: &str| {
+        format!("device for Office: ipp://office.local/\ndevice for InstitutePrinter: {uri}\n")
+    };
+    assert!(lists_queue(&student(), &listing(&device_uri(&student()))));
+    assert!(!lists_queue(
+        &student(),
+        &listing("lpd://23B00001@172.20.83.212/kyocera")
+    ));
+    assert!(!lists_queue(&student(), ""));
+}
+
 #[test]
 fn the_queue_ppd_drops_only_the_kyocera_driver_lines() {
     let ppd = b"*NickName: \"Test\"\r\n\

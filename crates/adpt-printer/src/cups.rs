@@ -39,6 +39,17 @@ pub(crate) fn device_uri(student: &StudentId) -> String {
     format!("lpd://{}@{HOST}/{QUEUE}", student.as_str())
 }
 
+/// Whether `devices`, what `lpstat -v` printed, lists the queue for
+/// `student`. A queue left from another student ID bills that one, so it
+/// does not count. Only the name and the URI are read: the words around
+/// them follow the system's language.
+pub fn lists_queue(student: &StudentId, devices: &str) -> bool {
+    let uri = device_uri(student);
+    devices.lines().any(|line| {
+        line.contains(PRINTER_NAME) && line.split_whitespace().next_back() == Some(uri.as_str())
+    })
+}
+
 /// A login name as CUPS's allow list takes it: letters, digits, `.`, `_`
 /// and `-`, not starting with `-`. That leaves out `,` (a list separator),
 /// `@` (a group) and anything a shell or CUPS would read differently.

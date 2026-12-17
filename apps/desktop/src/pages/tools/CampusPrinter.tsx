@@ -57,7 +57,11 @@ export function CampusPrinter({
           current ? { ...current, account: outcome.account } : current,
         );
         setResult({ kind: "account", account: outcome.account });
-      } else
+      } else {
+        if (outcome.kind === "added")
+          setStatus((current) =>
+            current ? { ...current, installed: true } : current,
+          );
         setResult({
           kind: "key",
           key:
@@ -69,6 +73,7 @@ export function CampusPrinter({
                 ? "tools.campusPrinter.cancelled"
                 : "tools.campusPrinter.couldNotAdd",
         });
+      }
     } catch (error) {
       const message = errorText(error);
       setResult({ kind: "error", text: message });
@@ -137,11 +142,15 @@ export function CampusPrinter({
           {ready && (
             <UiButton
               className="button small primary"
-              disabled={adding || checking}
+              disabled={adding || checking || status.installed}
               aria-busy={adding || undefined}
               onClick={() => void add()}
             >
-              {t("tools.campusPrinter.addSystemPrinter")}
+              {t(
+                status.installed
+                  ? "tools.campusPrinter.added"
+                  : "tools.campusPrinter.addSystemPrinter",
+              )}
             </UiButton>
           )}
         </>

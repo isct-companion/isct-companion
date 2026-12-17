@@ -52,6 +52,8 @@ export type PrinterAccount =
 export type CampusPrinterStatus = {
   account: PrinterAccount;
   reach: "reachable" | "unreachable";
+  /** The system has this build's printer, for this account. */
+  installed: boolean;
 };
 /** How adding the printer to the system ended. */
 type CampusPrinterSetup =
@@ -88,7 +90,7 @@ export interface CampusToolsBridge {
   ): Promise<CampusWifiOutcome>;
   /** The verified student ID and whether the printer answers, found once. */
   campusPrinterStatus?(): Promise<CampusPrinterStatus>;
-  /** Adds or replaces the system printer behind the system's administrator
+  /** Adds the system printer, or replaces it, behind the system's administrator
    * prompt, which shows `prompt` on macOS. */
   installCampusPrinter?(prompt: string): Promise<CampusPrinterSetup>;
 }

@@ -31,15 +31,29 @@ pub(crate) fn init() -> TauriPlugin<tauri::Wry> {
         .build()
 }
 
+/// Core's status and whether the system has this build's printer.
+#[derive(Serialize)]
+struct PrinterStatus {
+    #[serde(flatten)]
+    core: CampusPrinterStatus,
+    installed: bool,
+}
+
 /// What the setting shows when it opens and on each Check: found once per
-/// call, never in the background.
+/// call, never in the background. The system is asked for the queue each
+/// time, since the person removes it in the system's printer settings.
 #[tauri::command]
 async fn status(
     webview: tauri::Webview,
     app: tauri::AppHandle,
-) -> Result<CampusPrinterStatus, CommandError> {
+) -> Result<PrinterStatus, CommandError> {
     crate::require_local_main(&webview)?;
-    Ok(core_ports::core(&app).campus_printer_status().await)
+    let core = core_ports::core(&app).campus_printer_status().await;
+    #[cfg(target_os = "macos")]
+    let installed = cups::installed(&core).await;
+    #[cfg(windows)]
+    let installed = queue::installed().await;
+    Ok(PrinterStatus { core, installed })
 }
 
 /// How adding the printer to the system ended.

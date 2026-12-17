@@ -2822,14 +2822,16 @@ ScienceTokyo Wi-Fi for the printing steps.
      ID from the device URI (a non-B ID included), not to the login, and
      that the PPD's duplex and color options reach it through the stock
      CUPS filters.
-5. Pause the queue, print once, press 追加 again, resume the queue,
-   then print from another login on the same computer.
-   - *Why:* Installing again updates the same queue in place, so the waiting
-     job must survive it and print. CUPS refuses the other login,
-     because nobody else may print on this student's bill. A real
-     print run is the only place both show.
-6. Remove InstitutePrinter in the system printer settings.
-   - *Why:* Removal belongs to the system; nothing in the app tracks it.
+5. Open 学内プリンタ again and read the add button, then print from
+   another login on the same computer.
+   - *Why:* The button must stay off: `lpstat -v` is asked whether the queue
+     bills this student ID, and only a real CUPS shows that it lists the
+     URI with its user. CUPS refuses the other login, because nobody
+     else may print on this student's bill.
+6. Remove InstitutePrinter in the system printer settings, then
+   return to the app.
+   - *Why:* Removal belongs to the system; the app asks again when its window
+     regains focus, and the add button must be on again.
 
 **Where to look**
 
@@ -2840,8 +2842,8 @@ device URI, the printed pages, and the billing page.
 
 The page reports the network correctly, the admin prompt cancels
 cleanly, the queue bills the master's student ID, prints two
-two-sided black-and-white copies, keeps a waiting job through a
-reinstall, refuses the other login, and the system settings remove it.
+two-sided black-and-white copies and refuses the other login. The add
+button is off while the queue exists and on once it is removed.
 
 **Why this is manual**
 
@@ -2907,11 +2909,11 @@ page. WSL or Docker installed on one of the two machines.
    - *Why:* A send that fails ends the job as an error in Windows, and the
      notification names the reason in the app's language; a job shown
      as printed here would be lost without a word.
-7. Change a queue default in Windows, then press システムプリンタを追加
-   again and approve the administrator prompt. Check the same named
-   queue and its defaults in Printers & scanners.
-   - *Why:* Installation must replace the existing queue and restore the
-     black-and-white and long-edge defaults.
+7. Read the add button, remove the queue in Printers & scanners and
+   return to the app. Then press システムプリンタを追加 and approve the
+   administrator prompt.
+   - *Why:* The button must be off while the real spooler has the queue and on
+     once it is gone, and the new queue must print.
 8. Reboot the machine with WSL or Docker, start the app, and print.
    - *Why:* Hyper-V reserves port ranges at boot. The fixed port must still
      bind so the installed queue can print after the reboot.
@@ -2934,7 +2936,8 @@ billed to the owner's student account and await release. A large
 document leaves the print list once, without an error, and is held at
 the printer once. A job printed while the app was closed is sent when
 it starts. Failures show as errors with a notification giving the
-reason. Adding again replaces the queue and restores the defaults.
+reason. The add button is off while the queue exists, and a removed
+queue can be added again.
 Printing works after a reboot with WSL or Docker. An occupied port
 reports the bind error without showing UAC.
 

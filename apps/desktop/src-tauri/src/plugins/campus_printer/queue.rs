@@ -10,7 +10,8 @@ use crate::{core_ports, failed, native_text, CommandError};
 use ::windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
-        Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0},
+        Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_INVALID_PRINTER_NAME, WAIT_OBJECT_0},
+        Graphics::Printing::{ClosePrinter, OpenPrinterW, PRINTER_HANDLE},
         System::Threading::{GetExitCodeProcess, WaitForSingleObject},
         UI::{
             Shell::{
@@ -213,6 +214,31 @@ pub(crate) fn stop(app: &tauri::AppHandle) {
     if let Some(server) = app.try_state::<PrintServer>() {
         server.stop.cancel();
     }
+}
+
+/// Whether Windows has this build's printer. A failed look leaves adding
+/// possible.
+pub(super) async fn installed() -> bool {
+    // The spooler may take its time to answer.
+    async_runtime::spawn_blocking(|| {
+        let mut printer = PRINTER_HANDLE::default();
+        // SAFETY: the name and the handle's slot outlive the call, and the
+        // handle it opened is closed once.
+        match unsafe { OpenPrinterW(&HSTRING::from(PRINTER_NAME), &mut printer, None) } {
+            Ok(()) => {
+                let _ = unsafe { ClosePrinter(printer) };
+                true
+            }
+            Err(error) => {
+                if error.code() != ERROR_INVALID_PRINTER_NAME.to_hresult() {
+                    log::warn!("[campus-printer] could not look for the printer: {error}");
+                }
+                false
+            }
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Adds or replaces the system printer behind UAC, for the verified student.

@@ -2,8 +2,8 @@
 //! administrator prompt: Core hands over the queue's PPD and the `lpadmin`
 //! arguments for the verified student ID; this writes the PPD to a private
 //! folder and runs `lpadmin` as root. Nothing is downloaded, and nothing
-//! records whether the queue exists: installing again overwrites it, and
-//! the system printer settings remove it.
+//! records whether the queue exists: `lpstat` is asked each time
+//! (`installed`), and the system printer settings remove it.
 //!
 //! The prompt is the system's own: AppleScript's `with administrator
 //! privileges`. `runas`, the crate for this, does not fit: on macOS it uses
@@ -11,7 +11,7 @@
 //! the child's exit status reliably.
 use super::{CampusPrinterSetup, Setup};
 use crate::{core_ports, failed, CommandError};
-use app_core::campus_printer::{CupsInstall, CupsRefusal};
+use app_core::campus_printer::{CampusPrinterStatus, CupsInstall, CupsRefusal};
 use app_core::error_code::ErrorCode;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
@@ -21,6 +21,25 @@ use std::process::Command;
 use tauri::{AppHandle, Manager};
 
 const LPADMIN: &str = "/usr/sbin/lpadmin";
+const LPSTAT: &str = "/usr/bin/lpstat";
+
+/// Whether CUPS has the queue for the account in `status`. A failed look
+/// leaves adding possible.
+pub(super) async fn installed(status: &CampusPrinterStatus) -> bool {
+    let listed =
+        tauri::async_runtime::spawn_blocking(|| Command::new(LPSTAT).arg("-v").output()).await;
+    match listed {
+        Ok(Ok(output)) => status.queue_installed(&String::from_utf8_lossy(&output.stdout)),
+        Ok(Err(error)) => {
+            log::warn!("[campus-printer] lpstat did not start: {error}");
+            false
+        }
+        Err(error) => {
+            log::warn!("[campus-printer] lpstat: {error}");
+            false
+        }
+    }
+}
 
 /// `lpadmin`'s result as the prompt reports it.
 enum Elevated {
