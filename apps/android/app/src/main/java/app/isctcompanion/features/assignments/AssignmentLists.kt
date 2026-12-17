@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -76,10 +78,9 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
     board ?: return
     item(key = "assignments-header") {
         var adding by remember { mutableStateOf(false) }
-        // Title, note and button share one baseline, as iOS lines them up: a
+        // Title and button share one baseline, as iOS lines them up: a
         // TextButton is taller than its label, so bottoms would lift the label.
         Row(
-            horizontalArrangement = Arrangement.spacedBy(Theme.space4),
             modifier = Modifier.fillMaxWidth().padding(top = if (titled) Theme.space9 else 0.dp, start = Theme.space2),
         ) {
             // On its own page the top bar already names the list.
@@ -89,11 +90,7 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
                     color = Theme.colors.ink, modifier = Modifier.alignByBaseline(),
                 )
             }
-            Text(
-                t("assignments.unsubmittedOnly"),
-                style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
-                modifier = Modifier.weight(1f).alignByBaseline(),
-            )
+            Spacer(Modifier.weight(1f))
             TextButton(onClick = { adding = true }, modifier = Modifier.alignByBaseline()) {
                 Text(t("assignments.addDeadline"))
             }
@@ -107,8 +104,9 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
         }
     }
     item(key = "kind-assignments") {
-        KindHeading(t("common.assignments")) {
-            TextButton(onClick = openRecord) { Text(t("assignments.seeAll")) }
+        // Close under 締切: the two buttons' own height already parts the rows.
+        KindHeading(t("common.assignments"), note = t("assignments.unsubmittedOnly")) {
+            TextButton(onClick = openRecord, modifier = Modifier.alignByBaseline()) { Text(t("assignments.seeAll")) }
         }
     }
     openGroups(today, now, key = "")
@@ -118,21 +116,31 @@ fun LazyListScope.todayAssignments(board: AssignmentBoard?, now: Instant, titled
         }
     }
     if (!board.other.isOpenEmpty()) {
-        item(key = "kind-other") { KindHeading(t("today.otherDeadlines")) }
+        item(key = "kind-other") { KindHeading(t("today.otherDeadlines"), Modifier.padding(top = Theme.space6)) }
         openGroups(board.other, now, key = "other")
     }
 }
 
-/** The heading of one part of 今日's 締切, with its [action] on the right. */
+/** The heading of one part of 今日's 締切, with a [note] on what it lists and
+ * its [action] on the right, all on one baseline. */
 @Composable
-private fun KindHeading(title: String, action: @Composable () -> Unit = {}) {
+private fun KindHeading(
+    title: String,
+    modifier: Modifier = Modifier,
+    note: String = "",
+    action: @Composable RowScope.() -> Unit = {},
+) {
     Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(top = Theme.space6, start = Theme.space2),
+        horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+        modifier = modifier.fillMaxWidth().padding(start = Theme.space2),
     ) {
         Text(
             title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-            color = Theme.colors.ink, modifier = Modifier.weight(1f),
+            color = Theme.colors.ink, modifier = Modifier.alignByBaseline(),
+        )
+        Text(
+            note, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
+            modifier = Modifier.weight(1f).alignByBaseline(),
         )
         action()
     }

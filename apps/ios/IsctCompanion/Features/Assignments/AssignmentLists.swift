@@ -16,45 +16,37 @@ struct TodayAssignmentSections: View {
     var body: some View {
         if let board = model.board {
             Section {
-                EmptyView()
-            } header: {
-                // One line on the narrowest phone: the title never wraps, the
-                // submission note gives way first.
-                HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
-                    Text(t("today.deadlines")).font(.title3.bold()).foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Text(t("assignments.unsubmittedOnly"))
-                        .font(.footnote)
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
-                    Spacer(minLength: Theme.space2)
-                    Button {
-                        adding = true
-                    } label: {
-                        Text(t("assignments.addDeadline")).font(.subheadline.weight(.semibold))
-                    }
-                    .fixedSize()
-                    .sheet(isPresented: $adding) { CustomDeadlineEditor(existing: nil) }
-                }
-                .textCase(nil)
-                .padding(.top, Theme.space4)
-            }
-            Section {
                 if board.today.isOpenEmpty {
                     Text(t("assignments.noUnsubmittedAssignments"))
                         .foregroundStyle(Theme.muted)
                         .listRowBackground(Color.clear)
                 }
             } header: {
-                KindHeading(title: t("common.assignments")) {
-                    Button {
-                        push(AssignmentRecordRoute())
-                    } label: {
-                        Text(t("assignments.seeAll")).font(.subheadline.weight(.semibold))
+                // 締切 and 課題 in one header, so no section gap parts them.
+                VStack(alignment: .leading, spacing: Theme.space4) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
+                        Text(t("today.deadlines")).font(.title3.bold()).foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                        Spacer(minLength: Theme.space2)
+                        Button {
+                            adding = true
+                        } label: {
+                            Text(t("assignments.addDeadline")).font(.subheadline.weight(.semibold))
+                        }
+                        .fixedSize()
+                        .sheet(isPresented: $adding) { CustomDeadlineEditor(existing: nil) }
                     }
-                    .fixedSize()
+                    KindHeading(title: t("common.assignments"), note: t("assignments.unsubmittedOnly")) {
+                        Button {
+                            push(AssignmentRecordRoute())
+                        } label: {
+                            Text(t("assignments.seeAll")).font(.subheadline.weight(.semibold))
+                        }
+                        .fixedSize()
+                    }
                 }
+                .textCase(nil)
+                .padding(.top, Theme.space4)
             }
             OpenDeadlineSections(groups: board.today, now: now)
             if !board.other.isOpenEmpty {
@@ -69,14 +61,21 @@ struct TodayAssignmentSections: View {
     }
 }
 
-/// The heading of one part of 今日's 締切, with its action on the right.
+/// The heading of one part of 今日's 締切, with a note on what it lists and its
+/// action on the right. One line on the narrowest phone: the title never
+/// wraps, the note gives way first.
 private struct KindHeading<Action: View>: View {
     let title: String
+    var note = ""
     @ViewBuilder var action: Action
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.space4) {
             Text(title).font(.headline).foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .fixedSize()
+            Text(note).font(.footnote).foregroundStyle(Theme.muted)
+                .lineLimit(1)
             Spacer(minLength: Theme.space2)
             action
         }
