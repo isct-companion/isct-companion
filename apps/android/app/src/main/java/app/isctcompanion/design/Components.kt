@@ -23,6 +23,12 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import app.isctcompanion.features.assignments.CustomDeadlineEditor
+import app.isctcompanion.features.assignments.confirmDeleteCustomDeadline
+import app.isctcompanion.features.assignments.customValue
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,7 +104,8 @@ fun InlineDisclosure(label: String, content: @Composable () -> Unit) {
  * tone's soft fill on a card already tinted with it, where it would vanish. */
 @Composable
 fun DeadlineChip(item: DeadlineItem, fill: Color? = null) {
-    AssignmentDeadlineTag(item.deadline, item.submitted, item.grade, fill)
+    // A deadline the person added is done, not handed in.
+    AssignmentDeadlineTag(item.deadline, item.submitted, item.grade ?: t("common.done").takeIf { item.custom }, fill)
 }
 
 @Composable
@@ -219,7 +226,11 @@ fun DeadlineRow(
             // The deadline leads: a long course name truncates, the date must not.
             val due = Format.due(item.dueAt, now)
             Text(
-                if (showsCourse && item.courseTitle != null) "$due · ${item.courseTitle}" else due,
+                listOfNotNull(
+                    due,
+                    item.courseTitle?.takeIf { showsCourse },
+                    t("assignments.customTag").takeIf { item.custom },
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Theme.colors.muted,
                 maxLines = 1,
@@ -231,15 +242,26 @@ fun DeadlineRow(
 }
 
 /** Opens the assignment's page, read from LMS by Core; long press offers
- * quick actions, among them the LMS submission page. */
+ * quick actions, among them the LMS submission page. A deadline the person
+ * added offers its link, done and edit there too. */
 @Composable
 fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean = false, content: @Composable () -> Unit) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf(false) }
     Box(
         Modifier.combinedClickable(
-            onClick = { navigator.openAssignment(item.assignmentId) },
+            // その他 has no assignment page: its link opens, or its editor.
+            onClick = {
+                if (!item.other) {
+                    navigator.openAssignment(item.assignmentId)
+                } else {
+                    item.sourceUrl?.let { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, it, item.title)) }
+                        ?: run { editing = true }
+                }
+            },
             onLongClick = { menu = true },
         ),
     ) {
@@ -252,37 +274,55 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
             content()
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            item.courseId?.let { course ->
+            item.courseId?.takeUnless { item.other }?.let { course ->
                 MenuItem(t("common.openCourse"), Icons.AutoMirrored.Rounded.MenuBook) {
                     menu = false
                     navigator.openCourse(course)
                 }
             }
             item.sourceUrl?.let { url ->
-                MenuItem(t("common.submitInLMS"), Icons.AutoMirrored.Rounded.OpenInNew) {
+                MenuItem(t(if (item.custom) "assignments.openLink" else "common.submitInLMS"), Icons.AutoMirrored.Rounded.OpenInNew) {
                     menu = false
                     navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, item.title))
                 }
             }
-            if (hidden) {
-                MenuItem(t("common.restore"), Icons.Rounded.Visibility) {
+            if (item.custom) {
+                MenuItem(t(if (item.submitted) "assignments.reopen" else "common.done"), Icons.Rounded.CheckCircle) {
                     menu = false
-                    model.setHidden(item, false)
+                    scope.launch { model.setCustomDeadlineDone(item.assignmentId, !item.submitted) }
                 }
-            } else {
-                if (item.pinOffered) {
-                    MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
+                MenuItem(t("common.edit"), Icons.Rounded.Edit) {
+                    menu = false
+                    editing = true
+                }
+                MenuItem(t("common.delete"), Icons.Rounded.Delete, Theme.colors.danger) {
+                    menu = false
+                    model.confirmDeleteCustomDeadline(item.title, item.assignmentId, scope)
+                }
+            }
+            // その他 neither pins nor hides: completing deletes it.
+            if (!item.other) {
+                if (hidden) {
+                    MenuItem(t("common.restore"), Icons.Rounded.Visibility) {
                         menu = false
-                        model.setPinned(item, !item.pinned)
+                        model.setHidden(item, false)
                     }
-                }
-                MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
-                    menu = false
-                    model.setHidden(item, true)
+                } else {
+                    if (item.pinOffered) {
+                        MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
+                            menu = false
+                            model.setPinned(item, !item.pinned)
+                        }
+                    }
+                    MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
+                        menu = false
+                        model.setHidden(item, true)
+                    }
                 }
             }
         }
     }
+    if (editing) CustomDeadlineEditor(item.customValue()) { editing = false }
 }
 
 /** A card row that pushes a page ends in this, as iOS's `CardLink` does;

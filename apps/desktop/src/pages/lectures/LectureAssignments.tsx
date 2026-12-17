@@ -6,6 +6,11 @@ import { t } from "../../i18n";
 import type { CourseEntry } from "../../features/lms";
 import { type TaskView } from "../../platform/core-query";
 import type { LectureSearch } from "../../generated/persistence";
+import { ContextMenu } from "../../components/ui";
+import {
+  customDeadlineMenu,
+  type CustomDeadlineActions,
+} from "../../components/assignments/custom-deadlines";
 
 export function LectureAssignments({
   data,
@@ -16,6 +21,7 @@ export function LectureAssignments({
   entry,
   choose,
   restoreAssignment,
+  deadlines,
 }: {
   data: Workspace;
   taskView?: TaskView;
@@ -25,6 +31,8 @@ export function LectureAssignments({
   entry: CourseEntry | null;
   choose: (courseId: string, assignmentId?: string) => void;
   restoreAssignment?: (assignmentId: string) => void;
+  /** The person's own deadlines; absent where nothing may change. */
+  deadlines?: CustomDeadlineActions;
 }) {
   const groups = shownTerm ? taskView?.byTerm[shownTerm] : taskView?.record;
   const byAssignment = new Map(data.assignments.map((item) => [item.id, item]));
@@ -38,28 +46,36 @@ export function LectureAssignments({
     const state = taskView?.states?.[assignment.id];
     const { submitted, tone } = assignmentRowStatus(state, due);
     return (
-      <button
-        type="button"
+      <ContextMenu
         key={assignment.id}
-        className={`lectureRow${tone}${entry?.assignmentId === assignment.id ? " selected" : ""}`}
-        aria-current={
-          entry?.assignmentId === assignment.id ? "true" : undefined
+        actions={
+          assignment.custom && deadlines
+            ? customDeadlineMenu(assignment, deadlines)
+            : []
         }
-        style={{ "--course": course?.color } as React.CSSProperties}
-        onClick={() => choose(assignment.courseId, assignment.id)}
       >
-        <b>{assignment.title}</b>
-        <small>
-          {course?.title ?? "LMS"} · {submissionLabel(assignment, t, state)}
-        </small>
-        {due && (
-          <DueChip
-            due={due}
-            submitted={submitted}
-            locale={data.settings.locale}
-          />
-        )}
-      </button>
+        <button
+          type="button"
+          className={`lectureRow${tone}${entry?.assignmentId === assignment.id ? " selected" : ""}`}
+          aria-current={
+            entry?.assignmentId === assignment.id ? "true" : undefined
+          }
+          style={{ "--course": course?.color } as React.CSSProperties}
+          onClick={() => choose(assignment.courseId, assignment.id)}
+        >
+          <b>{assignment.title}</b>
+          <small>
+            {course?.title ?? "LMS"} · {submissionLabel(assignment, t, state)}
+          </small>
+          {due && (
+            <DueChip
+              due={due}
+              submitted={submitted}
+              locale={data.settings.locale}
+            />
+          )}
+        </button>
+      </ContextMenu>
     );
   };
   const hiddenRow = (assignment: Assignment) => {

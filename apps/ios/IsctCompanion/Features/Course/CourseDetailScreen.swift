@@ -20,6 +20,7 @@ struct CourseDetailScreen: View {
     @State private var opened: Set<String> = []
     /// Bumped when a lesson change is recorded, for its haptic.
     @State private var marks = 0
+    @State private var addingDeadline = false
     /// The list of the course's classes and their lessons is open.
     @State private var aligning = false
     /// The lesson whose class date is being chosen.
@@ -45,7 +46,7 @@ struct CourseDetailScreen: View {
                         .foregroundStyle(Theme.muted)
                     examLines
                     links(title: title)
-                    roomLinks
+                    roomPlaces
                 }
                 if !lessons.isEmpty, !searching.isEmpty {
                     results
@@ -285,28 +286,15 @@ struct CourseDetailScreen: View {
 
     // MARK: Header
 
-    /// Where each room is, and the way to the campus map: one chip per room,
-    /// shown only once Core can place it.
-    @ViewBuilder
-    private var roomLinks: some View {
-        let rooms = detail?.rooms ?? []
-        ForEach(rooms, id: \.label) { room in
+    /// Where each room is.
+    private var roomPlaces: some View {
+        ForEach(detail?.rooms ?? [], id: \.label) { room in
             if let line = room.line {
                 Text(line)
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
             }
         }
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.space4) {
-                ForEach(rooms, id: \.label) { room in
-                    RoomMapButton(room: room.room) {
-                        LinkChip(title: room.label, icon: "map").lineLimit(1)
-                    }
-                }
-            }
-        }
-        .scrollClipDisabled()
     }
 
     /// `CSC.T273 · 月 3–4限 · W5-101`, `CSC.T273 · Mon Periods 3–4 · W5-101`
@@ -349,24 +337,44 @@ struct CourseDetailScreen: View {
         return ([exam.kind == "quiz" ? t("common.quiz") : t("common.exam"), when] + (exam.roomLabel.isEmpty ? [] : [exam.roomLabel])).joined(separator: " · ")
     }
 
+    /// The course's links as one wrapping flow of chips, never a row to
+    /// swipe: シラバス, LMS, each room on the campus map (a chip shows
+    /// only once Core can place it), adding a deadline, then the
+    /// course's past exams, in Android's order.
     @ViewBuilder
     private func links(title: String) -> some View {
-        HStack(spacing: Theme.space4) {
+        FlowLayout {
+            if let syllabus = detail?.syllabusUrl {
+                NavigationLink(value: WebRouter.PushedPage(site: .syllabus, target: syllabus, title: title)) {
+                    LinkChip(title: t("common.syllabus"), icon: "doc.text")
+                }
+            }
             if let lms = detail?.lmsUrl {
                 NavigationLink(value: WebRouter.PushedPage(site: .scienceLms, target: lms, title: title)) {
                     LinkChip(title: "LMS", icon: "globe")
                 }
             }
-            if let syllabus = detail?.syllabusUrl {
-                NavigationLink(value: WebRouter.PushedPage(site: .syllabus, target: syllabus, title: title)) {
-                    LinkChip(title: t("common.syllabus"), icon: "doc.text")
+            ForEach(detail?.rooms ?? [], id: \.label) { room in
+                RoomMapButton(room: room.room) {
+                    LinkChip(title: room.label, icon: "map").lineLimit(1)
                 }
+            }
+            Button {
+                addingDeadline = true
+            } label: {
+                LinkChip(title: t("assignments.addDeadline"), icon: "plus")
             }
             NavigationLink(value: PastExamsRoute(courseId: courseId)) {
                 LinkChip(title: t("examShare.openCourse"), icon: "doc.on.doc")
             }
         }
         .buttonStyle(PressableStyle())
+        .sheet(isPresented: $addingDeadline) {
+            CustomDeadlineEditor(
+                existing: nil,
+                course: DeadlineCourseChoice(courseId: courseId, code: nil, title: title)
+            )
+        }
     }
 }
 

@@ -42,6 +42,7 @@ export function emptyTaskView(): TaskView {
     today: groups(),
     record: groups(),
     byTerm: {},
+    other: groups(),
     pendingIds: [],
     deadlines: {},
     states: {},

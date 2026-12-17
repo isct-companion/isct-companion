@@ -27,7 +27,8 @@ export function AssignmentGroupList({
   /** Upcoming rows, counted across the calendar groups, shown before "+N more". */
   upcomingLimit?: number;
   pastLabel: string;
-  empty: string;
+  /** Shown when no group lists anything; nothing when left out. */
+  empty?: string;
 }) {
   const [allUpcoming, setAllUpcoming] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
@@ -104,7 +105,7 @@ export function AssignmentGroupList({
     !earlier.length;
   return (
     <>
-      {nothing && <EmptyState compact>{empty}</EmptyState>}
+      {nothing && empty && <EmptyState compact>{empty}</EmptyState>}
       {group("pinned", t("common.pinned"), pinned)}
       {upcoming.map(({ name, label, items, shown }) =>
         group(

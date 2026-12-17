@@ -109,6 +109,7 @@ pub use search::{CourseSearch, LectureSearch};
 pub(crate) use tasks::assignment_state;
 pub(crate) use tasks::assignment_submitted;
 pub use tasks::TaskView;
+pub(crate) use tasks::{is_custom_assignment, is_other_deadline};
 #[cfg(test)]
 use timing::timetable_axis;
 pub(crate) use timing::{clock_for_periods, course_check, validate_period_range};
@@ -1321,6 +1322,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         crate::announcements::AnnouncementsView::decl(cfg),
         assignment_board::DeadlineGroups::decl(cfg),
         AssignmentBoard::decl(cfg),
+        assignment_board::DeadlineCourse::decl(cfg),
         AcademicYearIndex::decl(cfg),
         CourseTimetableControl::decl(cfg),
         CoursePlacementActions::decl(cfg),

@@ -25,6 +25,7 @@ import { t } from "../../i18n";
 import { detectPlatform } from "../../platform/capabilities";
 import { useClock } from "../../platform/use-clock";
 import type { PageProgress } from "../../platform/sync";
+import type { CustomDeadlineActions } from "../../components/assignments/custom-deadlines";
 import { ageText } from "../../lib/sync-text";
 import { safeUrl } from "./content";
 import { FileTile, LmsIcon } from "./LmsIcon";
@@ -92,6 +93,7 @@ export function LmsWorkspaceBody({
   restoreTimetable,
   openWeb,
   openAccounts,
+  deadlines,
 }: {
   course: Course;
   data: Workspace;
@@ -112,6 +114,8 @@ export function LmsWorkspaceBody({
   updatedAt?: string | null;
   /** Sends a change to which lesson each class is, confirmed with Undo. */
   editLessons?: EditLessons;
+  /** The person's own deadlines; absent where nothing may change. */
+  deadlines?: CustomDeadlineActions;
 }) {
   const key = `${data.deviceId}:${course.id}`;
   const outlineState = useOutlineReadingState(key);
@@ -451,6 +455,7 @@ export function LmsWorkspaceBody({
         openLink={openLink}
         linkedFolders={linkedFolders}
         workspaces={workspaces}
+        deadlines={deadlines}
       />
     );
   };
@@ -839,6 +844,14 @@ export function LmsWorkspaceBody({
                       {expanded.length
                         ? t("lms.expandAll")
                         : t("lms.collapseAll")}
+                    </button>
+                  )}
+                  {deadlines && (
+                    <button
+                      type="button"
+                      onClick={() => deadlines.add(course.id)}
+                    >
+                      + {t("assignments.addDeadline")}
                     </button>
                   )}
                 </div>

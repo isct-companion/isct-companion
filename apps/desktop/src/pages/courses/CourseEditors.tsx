@@ -6,16 +6,84 @@ import {
   useScheduleQuery,
   type WorkspaceOverview,
 } from "../../platform/core-query";
-import type { NewEventDraft } from "../../generated/persistence";
+import type {
+  AssignmentBoard,
+  NewEventDraft,
+} from "../../generated/persistence";
 import { tokyoDate } from "../../lib/civil-date";
-import { wallNow } from "../../platform/use-clock";
+import { useClock, wallNow } from "../../platform/use-clock";
 import type { ShellRecords } from "../../platform/records";
+import type { Assignment, Course } from "../../lib/model";
 import { courseEditors, useCourseEditors } from "../../store/course-editors";
 import type { workspaceActions } from "../../store/workspace";
-import { CourseEditor, EventEditor, TermDialog } from "./editors";
+import {
+  CourseEditor,
+  CustomDeadlineEditor,
+  EventEditor,
+  TermDialog,
+} from "./editors";
 import { IntensiveEditor } from "./IntensiveEditor";
 
-/** The course, event, intensive-dates and new-term editors. The shell mounts
+/** The deadline editor, offering the courses Core lists for a deadline
+ * (`AssignmentBoard.courseChoices`). */
+function DeadlineEditor({
+  assignment,
+  course,
+  academicIntentOrThrow,
+}: {
+  assignment?: Assignment;
+  /** The deadline's own course: offered even when it is not of this
+   * quarter. */
+  course?: Course;
+  academicIntentOrThrow: typeof workspaceActions.mutate;
+}) {
+  const now = useClock();
+  const board = useScheduleQuery<AssignmentBoard>({
+    kind: "assignmentBoard",
+    now,
+    term: null,
+  }).value;
+  const close = () => courseEditors.editDeadline(null);
+  const choices = board?.courseChoices ?? [];
+  return (
+    <CustomDeadlineEditor
+      assignment={assignment}
+      courseId={course?.id}
+      courses={
+        course && !choices.some((choice) => choice.courseId === course.id)
+          ? [
+              { courseId: course.id, title: course.title, color: course.color },
+              ...choices,
+            ]
+          : choices
+      }
+      onClose={close}
+      onSave={async (draft) => {
+        await academicIntentOrThrow({
+          kind: "saveCustomDeadline",
+          ...draft,
+          existingId: assignment?.id,
+        });
+        close();
+        notify.info(t("assignments.deadlineSaved"));
+      }}
+      onDelete={
+        assignment
+          ? async () => {
+              await academicIntentOrThrow({
+                kind: "deleteCustomDeadline",
+                assignmentId: assignment.id,
+              });
+              close();
+              notify.info(t("assignments.deadlineDeleted"));
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+/** The course, event, deadline, intensive-dates and new-term editors. The shell mounts
  * this once; pages open an editor through `courseEditors`. */
 export function CourseEditors({
   data,
@@ -29,6 +97,7 @@ export function CourseEditors({
   const {
     course: courseEditor,
     event: eventEditor,
+    deadline: deadlineEditor,
     intensiveCourseId,
     addingTerm,
   } = useCourseEditors();
@@ -174,6 +243,20 @@ export function CourseEditors({
                 }
               : undefined
           }
+        />
+      )}
+      {deadlineEditor && (
+        <DeadlineEditor
+          key={deadlineEditor.assignment?.id ?? "new"}
+          assignment={deadlineEditor.assignment}
+          course={data.courses.find(
+            (item) =>
+              !item.deletedAt &&
+              item.id ===
+                (deadlineEditor.assignment?.courseId ??
+                  deadlineEditor.courseId),
+          )}
+          academicIntentOrThrow={academicIntentOrThrow}
         />
       )}
       {addingTerm && (
