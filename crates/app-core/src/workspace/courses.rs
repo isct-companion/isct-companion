@@ -32,7 +32,18 @@ pub(super) fn edit_terms(
         terms.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
         write.save_setting("selectedTerm", &Value::String(term_id))?;
     } else if current.get("selectedTerm").and_then(Value::as_str) == Some(&term_id) {
-        return Err("the selected term cannot be removed".into());
+        // Removing is offered on the quarter on screen, so the view moves: to
+        // today's quarter, else to the nearest one listed.
+        let listed = || terms.iter().filter_map(Value::as_str);
+        let next = current
+            .get("currentTerm")
+            .and_then(Value::as_str)
+            .filter(|today| *today != term_id)
+            .or_else(|| listed().rfind(|term| *term < term_id.as_str()))
+            .or_else(|| listed().next());
+        if let Some(next) = next {
+            write.save_setting("selectedTerm", &next.into())?;
+        }
     }
     write.save_setting("terms", &Value::Array(terms))
 }

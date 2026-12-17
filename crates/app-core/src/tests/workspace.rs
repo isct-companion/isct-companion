@@ -1633,6 +1633,31 @@ fn offering(id: &str, code: &str, quarters: &[&str]) -> Value {
 }
 
 #[test]
+fn the_empty_quarter_on_screen_can_be_removed() {
+    let service = service("remove-shown-term");
+    let today = service.read_back().unwrap().workspace["currentTerm"].clone();
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert_eq!(added.workspace["selectedTerm"], "2030-1Q");
+    // The bar offers removal only on the quarter on screen.
+    let removed = mutate(
+        &service,
+        WorkspaceIntent::RemoveTerm {
+            term_id: "2030-1Q".into(),
+        },
+    );
+    assert!(!removed.workspace["terms"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("2030-1Q")));
+    assert_eq!(removed.workspace["selectedTerm"], today);
+}
+
+#[test]
 fn class_days_take_added_dates_and_cancel_like_the_timetable() {
     let service = service("class-days");
     let mut profile = service.read_back().unwrap().workspace["academicProfile"].clone();

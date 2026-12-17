@@ -22,6 +22,9 @@ use crate::data::DataError;
 pub(crate) enum SubscriptionError {
     #[error("{0}")]
     Validation(String),
+    /// The index is sound and does not list this year's file (yet).
+    #[error("{0} is not published for this year")]
+    NotPublished(&'static str),
     #[error("{0}")]
     Network(String),
     #[error("{0}")]
