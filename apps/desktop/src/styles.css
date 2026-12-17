@@ -1461,6 +1461,11 @@ summary,
 .courseEditBody .sheetCol {
   overflow: visible;
 }
+/* The browser's own fieldset margin and content width. */
+fieldset.sheetCol {
+  min-width: 0;
+  margin: 0;
+}
 .syllabusStatus {
   margin: 0 0 var(--space-6);
   color: var(--muted);
@@ -2440,6 +2445,9 @@ summary,
 .pageError {
   align-self: flex-start;
   width: 100%;
+}
+.coursePanel dd .roomConflict {
+  color: var(--warn);
 }
 .coursePanelNote {
   margin-right: auto;

@@ -5,6 +5,7 @@ pub(crate) mod alternation;
 mod assignment_board;
 mod calendar;
 mod civil;
+pub(crate) mod class_room;
 mod colors;
 mod course_content;
 mod course_detail;
@@ -65,6 +66,7 @@ use ts_rs::TS;
 
 pub use calendar::TimetableYear;
 pub(crate) use civil::{add_days, japan_today, parse_civil_date, tokyo_date, Term};
+pub use class_room::{ClassRoom, RoomConflict};
 pub(crate) use colors::is_hex_color;
 pub use colors::COURSE_PALETTE;
 pub(crate) use course_content::course_content;
@@ -80,7 +82,7 @@ pub(crate) use exam_courses::ExamCourseList;
 pub(crate) use exams::{
     adopted_exam_override, corrected_exam_override, correction_changes_exam, exam_association,
     exam_views, linked_exam_override, marked_session_override, recorded_exam,
-    removed_exam_override, ExamCorrection,
+    removed_exam_override, session_room_override, ExamCorrection,
 };
 pub(crate) use exams::{ExamAssociation, ExamView};
 pub(crate) use ics::{export_quarter_ics, CalendarExportScope};
@@ -345,6 +347,11 @@ pub enum WorkspaceQuery {
         #[serde(default)]
         periods: Option<[u8; 2]>,
     },
+    /// The form for the room of the class session `key` (`Occurrence::key`)
+    /// names, offered where `Occurrence::room_editable` is set.
+    ClassRoom {
+        key: String,
+    },
     /// Whether a course's meetings can be saved, as saving judges them.
     CourseCheck {
         meetings: Vec<crate::contracts::Meeting>,
@@ -491,6 +498,7 @@ impl WorkspaceQuery {
             ],
             Self::TimetableWeeks { .. }
             | Self::PlanningWeek { .. }
+            | Self::ClassRoom { .. }
             | Self::DayAgenda { .. }
             | Self::QuarterIcs { .. } => AGENDA,
             Self::ExamAssociation { .. } => {
@@ -621,7 +629,9 @@ pub enum CourseTimetableControl {
 #[serde(rename_all = "camelCase")]
 pub struct CoursePlacementActions {
     pub can_remove_plan: bool,
-    pub can_delete_course: bool,
+    /// The person made this course: every field is theirs to edit, and it can
+    /// be deleted. The school sets the rest of any other course.
+    pub owned: bool,
     pub timetable: Option<CourseTimetableControl>,
 }
 
@@ -681,6 +691,7 @@ pub enum WorkspaceQueryResult {
     ClassDays(Option<ClassDaysView>),
     CourseSearch(Option<CourseSearch>),
     NewEventDraft(NewEventDraft),
+    ClassRoom(ClassRoom),
     EventCheck(EventCheck),
     CourseCheck(CourseCheck),
     ExamAssociation(ExamAssociation),
@@ -871,6 +882,9 @@ pub fn query(
             periods,
         } => Ok(WorkspaceQueryResult::NewEventDraft(
             event_draft::new_event_draft(workspace, &date, weekday, periods)?,
+        )),
+        WorkspaceQuery::ClassRoom { key } => Ok(WorkspaceQueryResult::ClassRoom(
+            class_room::class_room(workspace, &school.rooms, &key)?,
         )),
         WorkspaceQuery::CourseCheck { meetings } => {
             Ok(WorkspaceQueryResult::CourseCheck(course_check(&meetings)))
@@ -1298,6 +1312,8 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         LectureSearch::decl(cfg),
         CourseSearch::decl(cfg),
         NewEventDraft::decl(cfg),
+        ClassRoom::decl(cfg),
+        RoomConflict::decl(cfg),
         EventCheck::decl(cfg),
         CourseCheck::decl(cfg),
         MeetingProblem::decl(cfg),

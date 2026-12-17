@@ -1061,7 +1061,7 @@ describe("a clashing course", () => {
           ...plannerQueries([FALLBACK], {
             [sectioned.id]: {
               canRemovePlan: true,
-              canDeleteCourse: false,
+              owned: false,
               timetable: null,
             },
           }),
@@ -1155,7 +1155,14 @@ async function openEditorFor(course: Course): Promise<MountedApp> {
         courses: [course],
         planItems: [planItemFor(course)],
       }),
-      queries: plannerQueries(),
+      // Core's placement actions for a course the person made.
+      queries: plannerQueries([FALLBACK], {
+        [course.id]: {
+          canRemovePlan: true,
+          owned: true,
+          timetable: { kind: "manual", visible: true },
+        },
+      }),
       handle: finderHandler({ courses: [eligible] }),
     },
     { route: paths.timetable() },

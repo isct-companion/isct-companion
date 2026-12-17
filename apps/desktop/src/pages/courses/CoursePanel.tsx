@@ -277,6 +277,17 @@ function CoursePanelBody({
           {detail?.rooms.map(
             (room) => room.line && <small key={room.label}>{room.line}</small>,
           )}
+          {detail?.roomConflicts.map((conflict) => (
+            <small
+              className="roomConflict"
+              key={`${conflict.room}:${conflict.schoolRoom}`}
+            >
+              {t("courses.roomChangedBySchool", {
+                room: conflict.room,
+                school: conflict.schoolRoom,
+              })}
+            </small>
+          ))}
         </dd>
         {groupChoices.length > 0 && (
           <>

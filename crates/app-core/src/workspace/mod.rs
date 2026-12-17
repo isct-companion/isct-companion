@@ -211,6 +211,14 @@ pub enum WorkspaceIntent {
         )]
         mark: String,
     },
+    /// Sets the room of the class session `key` names (`Occurrence.key`), for
+    /// every week or for this class alone. Empty follows what the room would
+    /// be otherwise: the school's, or the weekly one.
+    SetClassRoom {
+        key: String,
+        room: String,
+        every_week: bool,
+    },
     /// Puts back the session's record exactly as the last `MarkSession` on
     /// it found it, an exam's own date, time and room included. Like the
     /// shells' Undo toast it lasts for this session only.
@@ -428,6 +436,7 @@ impl WorkspaceIntent {
             // A session or exam is found on the dated agenda.
             Self::EditExam { .. }
             | Self::MarkSession { .. }
+            | Self::SetClassRoom { .. }
             | Self::UndoMarkSession { .. }
             | Self::EditClassDays { .. }
             | Self::UndoClassDays { .. }
@@ -777,6 +786,20 @@ fn apply_intent(
             save_exam_override(write, current, school, &key, row)?;
             undo.session = Some(SessionMarkReceipt { key, row: before });
             Ok(())
+        }
+        WorkspaceIntent::SetClassRoom {
+            key,
+            room,
+            every_week,
+        } => {
+            let mut once = room.trim();
+            if every_week {
+                save_weekly_room(write, current, school, &key, once)?;
+                // The weekly room then shows on this class too.
+                once = "";
+            }
+            let row = crate::schedule::session_room_override(current, school, &key, once)?;
+            save_exam_override(write, current, school, &key, row)
         }
         WorkspaceIntent::UndoMarkSession { key } => {
             let receipt = undo

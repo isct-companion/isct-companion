@@ -33,13 +33,14 @@ struct ExamTag: View {
     }
 }
 
-/// Long press on a class or exam: mark this one session as an exam, a quiz
-/// or 休講 (Core's `MarkSession`). Core's `Occurrence.mark` is checked;
+/// Long press on a class or exam: change its room, or mark this one session as
+/// an exam, a quiz or 休講 (Core's `MarkSession`). Core's `Occurrence.mark` is checked;
 /// choosing it again sends `class`, and Core decides whether that clears the
 /// mark.
 private struct SessionMarks: ViewModifier {
     let block: Occurrence
     @Environment(AppModel.self) private var model
+    @State private var changesRoom = false
 
     private var marks: [(SessionMark, String, String)] {
         [(.exam, "exam", t("common.markAsExam")), (.quiz, "quiz", t("common.markAsQuiz")),
@@ -59,7 +60,11 @@ private struct SessionMarks: ViewModifier {
                     ))
                 }
             }
+            if block.roomEditable == true {
+                Button(t("timetable.changeRoom"), systemImage: "mappin") { changesRoom = true }
+            }
         }
+        .sheet(isPresented: $changesRoom) { ClassRoomSheet(block: block) }
     }
 }
 
@@ -173,7 +178,7 @@ extension TimetableScreen {
             Text(t("common.noClass"))
         } else if snapped {
             Text("\(Self.clock(block.startTime))–\(Self.clock(block.endTime))").monospacedDigit()
-        } else if block.usualRoom != nil {
+        } else if block.usualRoom != nil || block.sourceChanged == true {
             Tag(text: block.roomLabel, ink: Theme.warn, fill: Theme.warnSoft, fitsWidth: true)
         } else {
             Text(block.roomLabel)

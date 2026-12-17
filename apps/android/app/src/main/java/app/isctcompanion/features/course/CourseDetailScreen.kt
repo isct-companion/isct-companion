@@ -1,6 +1,7 @@
 package app.isctcompanion.features.course
 
 import app.isctcompanion.design.BackButton
+import app.isctcompanion.design.ConflictLabel
 import app.isctcompanion.design.SkeletonRows
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import app.isctcompanion.core.CourseSearch
+import app.isctcompanion.design.roomChangedText
 import kotlinx.coroutines.delay
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -179,6 +181,7 @@ fun CourseDetailScreen(courseId: String) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(Theme.space3)) {
                 PageSubtitle(subtitle(detail))
+                for (conflict in detail?.roomConflicts.orEmpty()) ConflictLabel(roomChangedText(conflict))
                 for (exam in detail?.exams.orEmpty()) {
                     Text(
                         examLine(exam), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,

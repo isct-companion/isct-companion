@@ -19,6 +19,7 @@ use super::agenda_layout::finalize_agenda;
 use super::alternation::{self, Alternation, Resolution};
 use super::calendar::{calendar_state, quarter_range};
 use super::civil::weekday;
+use super::class_room::{self, school_room};
 use super::colors::display_color;
 use super::course_scope::placements;
 use super::{
@@ -101,8 +102,9 @@ pub struct Occurrence {
     /// An exam block the user marked as a quiz (小テスト) held in class.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiz: Option<bool>,
-    /// The published exam changed after the user corrected it, or left the
-    /// exam timetable; the block keeps the user's values until they choose.
+    /// The school changed an exam or a class's room after the person set
+    /// their own, or the exam left the exam timetable; the block keeps the
+    /// person's values until they choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_changed: Option<bool>,
     /// The course's usual rooms as shown, joined by ` / `, when an exam from the
@@ -114,6 +116,9 @@ pub struct Occurrence {
     /// own times or it shares the time with another block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<GridSlot>,
+    /// The person can set this class's room (`WorkspaceQuery::ClassRoom`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_editable: Option<bool>,
     /// The session's current mark, for the menu that changes it; none on a
     /// block the person cannot mark: an event, or a planned course's session
     /// that has no mark to clear (it has no sessions of its own yet).
@@ -220,6 +225,33 @@ impl Default for AgendaOptions {
     }
 }
 
+/// A course's meetings without those another covers. Imported summaries can
+/// contain both a full meeting and a contained slot (5–8 plus 7–8), and one
+/// course cannot clash with its own duplicate. The school's rooms tell
+/// duplicates, so a room the person sets on one does not bring the other back.
+pub(super) fn covering_meetings(meetings: &[Value], clock: &[TeachingPeriod]) -> Vec<Value> {
+    let covers = |a: &Value, b: &Value| {
+        a["days"] == b["days"]
+            && school_room(a) == school_room(b)
+            && a["termIds"] == b["termIds"]
+            && meeting_clock(a, clock)
+                .ok()
+                .zip(meeting_clock(b, clock).ok())
+                .is_some_and(|((start_a, end_a), (start_b, end_b))| {
+                    start_a <= start_b && end_a >= end_b
+                })
+    };
+    let mut kept = Vec::<Value>::new();
+    for meeting in meetings {
+        if kept.iter().any(|existing| covers(existing, meeting)) {
+            continue;
+        }
+        kept.retain(|existing| !covers(meeting, existing));
+        kept.push(meeting.clone());
+    }
+    kept
+}
+
 /// Courses on the timetable of `term`: those with a live membership or plan
 /// item there. A course running 3Q–4Q is one course (its `termId` is where it
 /// was added) with a row in each quarter.
@@ -241,29 +273,7 @@ pub(crate) fn scheduled_courses(workspace: &Value, term: &str) -> Vec<Value> {
                         .and_then(Value::as_array)
                         .is_none_or(|terms| terms.iter().any(|t| t.as_str() == Some(term)))
                 });
-                // Imported summaries can contain both a full meeting and a
-                // contained slot (5–8 plus 7–8). One course cannot clash with
-                // its own duplicate; retain the covering slot for each day.
-                let mut normalized = Vec::<Value>::new();
-                for meeting in meetings.iter() {
-                    let covers = |a: &Value, b: &Value| {
-                        a["days"] == b["days"]
-                            && a["room"] == b["room"]
-                            && a["termIds"] == b["termIds"]
-                            && meeting_clock(a, &clock)
-                                .ok()
-                                .zip(meeting_clock(b, &clock).ok())
-                                .is_some_and(|((start_a, end_a), (start_b, end_b))| {
-                                    start_a <= start_b && end_a >= end_b
-                                })
-                    };
-                    if normalized.iter().any(|existing| covers(existing, meeting)) {
-                        continue;
-                    }
-                    normalized.retain(|existing| !covers(meeting, existing));
-                    normalized.push(meeting.clone());
-                }
-                *meetings = normalized;
+                *meetings = covering_meetings(meetings, &clock);
             }
             course
         })
@@ -324,6 +334,18 @@ impl<'a> CourseSessions<'a> {
             return Ok(None);
         };
         Ok(self.sources(date, Some(key))?.pop())
+    }
+
+    /// The course and the meeting a weekly session's key names.
+    fn weekly_meeting(&self, key: &str) -> Option<(&Value, &Value)> {
+        let key = key.strip_suffix(key_date(key)?)?.strip_suffix('-')?;
+        self.courses.iter().find_map(|course| {
+            let index = key
+                .strip_prefix(text(course, "id")?)?
+                .strip_prefix("-weekly-")?;
+            let meeting = array(course, "meetings").get(index.parse::<usize>().ok()?)?;
+            Some((course, meeting))
+        })
     }
 
     pub(super) fn edited(&self, mut block: Occurrence, change: &Value) -> Option<Occurrence> {
@@ -425,6 +447,9 @@ impl<'a> CourseSessions<'a> {
                     cancelled.then_some(true),
                 );
                 block.alternation = marker;
+                block.source_changed = class_room::conflict(course, meeting, self.rooms)
+                    .is_some()
+                    .then_some(true);
                 blocks.push(block);
             }
             // A class date the person added (slotledger `3eb157`): the course
@@ -629,13 +654,40 @@ pub(crate) fn session_with(
     key: &str,
     change: Option<&Value>,
 ) -> Result<Option<Occurrence>, ScheduleError> {
+    Ok(
+        session_source(workspace, rooms, key)?.and_then(|(sessions, session)| match change {
+            Some(change) => sessions.edited(session, change),
+            None => Some(session),
+        }),
+    )
+}
+
+/// The course and the meeting behind the weekly class session `key` names, the
+/// course as its quarter's timetable has it.
+pub(super) fn weekly_meeting(
+    workspace: &Value,
+    rooms: &Rooms,
+    key: &str,
+) -> Result<Option<(Value, Value)>, ScheduleError> {
+    Ok(
+        session_source(workspace, rooms, key)?.and_then(|(sessions, _)| {
+            let (course, meeting) = sessions.weekly_meeting(key)?;
+            Some((course.clone(), meeting.clone()))
+        }),
+    )
+}
+
+/// The quarter whose timetable has the class session `key` names, and that
+/// session as published.
+fn session_source<'a>(
+    workspace: &'a Value,
+    rooms: &'a Rooms,
+    key: &str,
+) -> Result<Option<(CourseSessions<'a>, Occurrence)>, ScheduleError> {
     for term in super::placement_terms(workspace).collect::<BTreeSet<_>>() {
         let sessions = CourseSessions::new(workspace, rooms, term, None)?;
         if let Some(session) = sessions.original(key)? {
-            return Ok(match change {
-                Some(change) => sessions.edited(session, change),
-                None => Some(session),
-            });
+            return Ok(Some((sessions, session)));
         }
     }
     Ok(None)
@@ -742,6 +794,7 @@ fn personal_occurrence(
         source_changed: None,
         usual_room: None,
         grid: None,
+        room_editable: None,
         mark: None,
     })
 }
@@ -853,6 +906,7 @@ fn course_occurrence(
         source_changed: None,
         usual_room: None,
         grid: None,
+        room_editable: None,
         mark: None,
     }
 }
@@ -962,6 +1016,7 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
         source_changed: exam.conflict.is_some().then_some(true),
         usual_room: None,
         grid: None,
+        room_editable: None,
         mark: None,
     })
 }

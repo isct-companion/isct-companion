@@ -1916,6 +1916,15 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
     assert_eq!(planned(&agendas[0], "course"), Some(None));
     assert_eq!(planned(&agendas[3], "fourth"), Some(None));
     assert_eq!(planned(&agendas[3], "maybe"), Some(Some(true)));
+    // Only a class that takes place, and is the person's, takes a room.
+    let editable = |day: &DatedAgenda, id: &str| {
+        let block = day.occurrences.iter().find(|b| b.id == id);
+        block.is_some_and(|b| b.room_editable == Some(true))
+    };
+    assert!(editable(&agendas[0], "course"));
+    assert!(!editable(&agendas[0], "weekly3"));
+    assert!(!editable(&agendas[1], "course"));
+    assert!(!editable(&agendas[3], "maybe"));
     assert!(agendas[4]
         .occurrences
         .iter()

@@ -195,6 +195,7 @@ export function CourseEditor({
   course,
   term,
   timetable,
+  owned,
   onClose,
   onSave,
   onDelete,
@@ -204,6 +205,8 @@ export function CourseEditor({
   course?: Course;
   term: TermId;
   timetable: CourseTimetableControl | null;
+  /** Core's `owned`; the school's fields of any other course are read-only. */
+  owned: boolean;
   onClose: () => void;
   onSave: (draft: CourseDraft) => Promise<unknown> | void;
   onDelete?: () => Promise<unknown> | void;
@@ -250,10 +253,12 @@ export function CourseEditor({
     void submission.run(async () => {
       // Core judges the meetings as saving would (`CourseCheck`); saving
       // checks again, so a form Core has not answered for still saves.
-      const check = await scheduleQuery<CourseCheck | null>({
-        kind: "courseCheck",
-        meetings,
-      });
+      const check = owned
+        ? await scheduleQuery<CourseCheck | null>({
+            kind: "courseCheck",
+            meetings,
+          })
+        : null;
       if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
       await onSave({ ...values, meetings, onTimetable: timetableChange });
     });
@@ -325,6 +330,7 @@ export function CourseEditor({
             <span>{t("courses.code")}</span>
             <UiInput
               required
+              disabled={!owned}
               value={values.code}
               onChange={(e) => setValues({ ...values, code: e.target.value })}
               placeholder="CSC.T354"
@@ -336,6 +342,7 @@ export function CourseEditor({
               type="number"
               min="0"
               step="0.5"
+              disabled={!owned}
               value={values.credits}
               onChange={(e) =>
                 setValues({ ...values, credits: Number(e.target.value) })
@@ -354,6 +361,7 @@ export function CourseEditor({
           <label className="field">
             <span>{t("common.language")}</span>
             <UiSelect
+              disabled={!owned}
               value={values.language}
               onChange={(value) =>
                 setValues({
@@ -407,7 +415,7 @@ export function CourseEditor({
             />
           )}
         </section>
-        <section className="sheetCol">
+        <fieldset className="sheetCol" disabled={!owned}>
           <div className="sheetColHead">
             <b>{t("courses.meetings")}</b>
             <UiButton
@@ -510,7 +518,7 @@ export function CourseEditor({
               {submission.error}
             </p>
           )}
-        </section>
+        </fieldset>
       </div>
     </EditorDrawer>
   );

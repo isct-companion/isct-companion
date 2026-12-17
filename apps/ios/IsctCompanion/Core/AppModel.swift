@@ -921,6 +921,26 @@ extension AppModel {
     }
 }
 
+// MARK: - Timetable: a class's room
+
+extension AppModel {
+    /// The form for a class's room (Core's `ClassRoom`), where
+    /// `Occurrence.roomEditable` offers it.
+    func classRoom(_ key: String) async -> ClassRoom? {
+        guard let session,
+            case let .schedule(result)? = try? await session.scheduleQuery(queries: [.classRoom(key: key)]).value(),
+            case let .classRoom(form)? = result.values.first
+        else { return nil }
+        return form
+    }
+
+    /// Sets it for every week or for this class alone. `false` when Core did
+    /// not take it.
+    func setClassRoom(_ key: String, room: String, everyWeek: Bool) async -> Bool {
+        await editWorkspace(.setClassRoom(key: key, room: room, everyWeek: everyWeek))
+    }
+}
+
 // MARK: - Timetable session marks and upcoming exams
 
 extension AppModel {

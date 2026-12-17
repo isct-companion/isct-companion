@@ -2416,3 +2416,229 @@ fn reminder_times_persist_and_invalid_settings_cannot_replace_them() {
         json!([180, 17])
     );
 }
+
+/// A device that plans these published courses in `term`, with the published
+/// calendar, and each course's id there.
+fn planning(name: &str, term: &str, offerings: &[Value]) -> (WorkspaceService, Vec<String>) {
+    let service = service(name);
+    let calendar = serde_json::from_str(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/academic-calendar.json"
+    ))
+    .unwrap();
+    service
+        .store
+        .write(None, |tx| {
+            crate::subscriptions::apply_reference(tx, Some(&calendar), None)
+        })
+        .unwrap();
+    let added = mutate(
+        &service,
+        WorkspaceIntent::AddCatalogCourses {
+            term_id: term.into(),
+            offerings: offerings.to_vec(),
+        },
+    );
+    let ids = offerings
+        .iter()
+        .map(|offering| {
+            let courses = added.workspace["courses"].as_array().unwrap();
+            let course = courses
+                .iter()
+                .find(|row| row["offeringId"] == offering["id"]);
+            course.unwrap()["id"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    (service, ids)
+}
+
+fn set_room(
+    service: &WorkspaceService,
+    key: &str,
+    room: &str,
+    every_week: bool,
+) -> Result<ReadBack, DataError> {
+    service.apply(WorkspaceIntent::SetClassRoom {
+        key: key.into(),
+        room: room.into(),
+        every_week,
+    })
+}
+
+/// The form for a class's room, and the room its dated block shows.
+fn class_room(snapshot: &ReadBack, key: &str) -> crate::schedule::ClassRoom {
+    let query = crate::schedule::WorkspaceQuery::ClassRoom { key: key.into() };
+    match crate::schedule::query(&snapshot.workspace, &snapshot.school, query) {
+        Ok(crate::schedule::WorkspaceQueryResult::ClassRoom(form)) => form,
+        other => panic!("class room expected, got {other:?}"),
+    }
+}
+
+/// Each class of the course on its page, with the room it shows.
+fn rooms_of(snapshot: &ReadBack, id: &str) -> Vec<String> {
+    crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id)
+        .meetings
+        .into_iter()
+        .map(|meeting| meeting.room)
+        .collect()
+}
+
+/// 202602375 meets on Monday 5–6限 and Thursday 3–4限 in W8E-307.
+#[test]
+fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
+    let offering = crate::subscriptions::tests::science("202602375");
+    let (mac, ids) = planning("rooms-mac", "2026-3Q", std::slice::from_ref(&offering));
+    let id = ids[0].as_str();
+    let monday = |date: &str| format!("{id}-weekly-0-{date}");
+    let (first, second) = (monday("2026-10-19"), monday("2026-10-26"));
+
+    let weekly = set_room(&mac, &first, " M-178 ", true).unwrap();
+    assert_eq!(rooms_of(&weekly, id), ["M-178", "W8E-307"]);
+    let form = class_room(&weekly, &second);
+    assert_eq!((form.room.as_str(), form.once), ("M-178", false));
+    assert_eq!(form.school_room.as_deref(), Some("W8E-307"));
+    assert_eq!(form.conflict, None);
+
+    // One class alone has its own, also beside a mark, until it is set to the
+    // weekly one again.
+    let once = set_room(&mac, &second, "W9-324", false).unwrap();
+    assert_eq!(class_room(&once, &first).room, "M-178");
+    let form = class_room(&once, &second);
+    assert_eq!((form.room.as_str(), form.once), ("W9-324", true));
+    let same = set_room(&mac, &second, "M-178", false).unwrap();
+    assert!(!class_room(&same, &second).once);
+    assert!(!rows(&same.workspace, "scheduleOverrides")
+        .unwrap()
+        .any(is_live));
+
+    // Setting every week from a class with its own room shows there too.
+    set_room(&mac, &second, "W9-324", false).unwrap();
+    let all = set_room(&mac, &second, "W9-321", true).unwrap();
+    for key in [&first, &second] {
+        assert_eq!(class_room(&all, key).room, "W9-321");
+    }
+
+    // Two devices that each set another class keep both.
+    let (pc, there) = planning("rooms-pc", "2026-3Q", &[offering]);
+    let thursday = format!("{}-weekly-1-2026-10-22", there[0]);
+    set_room(&pc, &thursday, "W9-324", true).unwrap();
+    mac.store
+        .merge_cloud_data(
+            &pc.store.export_document().unwrap(),
+            crate::data::WorkspaceChangeSource::CloudSync,
+        )
+        .unwrap();
+    assert_eq!(
+        rooms_of(&mac.read_back().unwrap(), id),
+        ["W9-321", "W9-324"]
+    );
+
+    let cleared = set_room(&mac, &first, "", true).unwrap();
+    assert_eq!(rooms_of(&cleared, id), ["W8E-307", "W9-324"]);
+    assert!(set_room(&mac, &monday("2026-10-20"), "M-178", true).is_err());
+
+    // The form of a school course takes what is the person's; the rest is
+    // refused instead of reported saved.
+    let save = |draft: Value| {
+        let shown = mac.read_back().unwrap();
+        mac.apply(WorkspaceIntent::SaveCourse {
+            draft,
+            term_id: "2026-3Q".into(),
+            editing: Some(EditedRow::current(course(&shown, id)).unwrap()),
+        })
+    };
+    let renamed = save(json!({"title":"Sys"})).unwrap();
+    assert_eq!(rooms_of(&renamed, id), ["W8E-307", "W9-324"]);
+    assert!(save(json!({"title":"Sys","credits":4})).is_err());
+}
+
+/// A course of the person's own has no school room: its meeting takes the room.
+#[test]
+fn a_persons_own_course_takes_the_weekly_room_in_its_meeting() {
+    let (service, _) = planning("rooms-own", "2026-3Q", &[]);
+    let saved = mutate(
+        &service,
+        WorkspaceIntent::SaveCourse {
+            draft: json!({"code":"OWN.O100","title":"Own","meetings":[
+                {"days":[1],"periods":[1,2],"startTime":"08:50","endTime":"10:30","room":"A"},
+                {"days":[3],"periods":[],"startTime":"18:00","endTime":"19:00","room":"B"}
+            ]}),
+            term_id: "2026-3Q".into(),
+            editing: None,
+        },
+    );
+    let id = saved.workspace["courses"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let key = format!("{id}-weekly-1-2026-10-14");
+    let form = class_room(&saved, &key);
+    assert_eq!((form.every_week, form.school_room), (true, None));
+    let changed = set_room(&service, &key, "C", true).unwrap();
+    assert_eq!(rooms_of(&changed, &id), ["A", "C"]);
+}
+
+/// CAP.H204 moved from M-157 to M-103 between these two releases. A room set
+/// before that stays and is flagged until the person decides; one the school
+/// itself moved to is no conflict.
+#[test]
+fn a_room_the_school_changed_after_the_persons_is_theirs_to_decide() {
+    let release = |raw| crate::subscriptions::tests::offering(raw, "202602729");
+    let before = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/before.json"
+    ));
+    let after = release(include_str!(
+        "../../tests/fixtures/subscriptions/data/2026/after.json"
+    ));
+    // The person's room, what they then choose, and the room that leaves:
+    // an empty one follows the school.
+    for (own, choice, left) in [
+        ("M-178", "M-178", "M-178"),
+        ("M-178", "", "M-103"),
+        ("M-103", "M-103", "M-103"),
+    ] {
+        let (service, ids) = planning("rooms-changed", "2026-4Q", std::slice::from_ref(&before));
+        let id = ids[0].as_str();
+        let key = format!("{id}-weekly-0-2026-12-11");
+        let flagged = |snapshot: &ReadBack| {
+            let detail = crate::schedule::course_detail(&snapshot.workspace, &snapshot.school, id);
+            let form = class_room(snapshot, &key).conflict;
+            assert_eq!(detail.room_conflicts, Vec::from_iter(form.clone()));
+            form.map(|conflict| (conflict.room, conflict.school_room))
+        };
+        assert_eq!(flagged(&set_room(&service, &key, own, true).unwrap()), None);
+        service
+            .store
+            .catalog_upsert_offerings(std::slice::from_ref(&after))
+            .unwrap();
+        let moved = service.read_back().unwrap();
+        assert_eq!(rooms_of(&moved, id), [own]);
+        let expected = (own != "M-103").then(|| (own.to_owned(), "M-103".to_owned()));
+        assert_eq!(flagged(&moved), expected);
+
+        let decided = set_room(&service, &key, choice, true).unwrap();
+        assert_eq!(rooms_of(&decided, id), [left]);
+        assert_eq!(flagged(&decided), None);
+    }
+}
+
+/// 202630177 publishes one Monday class as 5–8 and 7–8. The timetable and the
+/// course page show it once, also after the person gives it another room, so
+/// the sessions after it keep the index their own edits are stored under.
+#[test]
+fn a_room_set_on_a_class_published_twice_keeps_it_one() {
+    let offering = crate::subscriptions::tests::science("202630177");
+    let (service, ids) = planning("rooms-doubled", "2026-1Q", &[offering]);
+    let classes = |snapshot: &ReadBack| {
+        crate::schedule::scheduled_courses(&snapshot.workspace, "2026-1Q")[0]["meetings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|meeting| (meeting["days"].clone(), meeting["periods"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let before = classes(&service.read_back().unwrap());
+    let key = format!("{}-weekly-0-2026-04-20", ids[0]);
+    let after = set_room(&service, &key, "M-178", true).unwrap();
+    assert_eq!(classes(&after), before);
+    assert_eq!(rooms_of(&after, &ids[0])[0], "M-178");
+}

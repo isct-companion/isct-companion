@@ -774,6 +774,16 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         }
     }
 
+    /** The form for a class's room (Core's `ClassRoom`), where
+     * `Occurrence.roomEditable` offers it. */
+    suspend fun classRoom(key: String): ClassRoom? =
+        (query(WorkspaceQuery.ClassRoom(key)) as? WorkspaceQueryResult.ClassRoom)?.v1
+
+    /** Sets it for every week or for this class alone. `false` when Core did
+     * not take it. */
+    suspend fun setClassRoom(key: String, room: String, everyWeek: Boolean): Boolean =
+        commit(WorkspaceIntent.SetClassRoom(key, room, everyWeek))
+
     private fun sessionMarkedText(mark: String) = when (mark) {
         "exam" -> "app.markedExam"
         "quiz" -> "app.markedQuiz"

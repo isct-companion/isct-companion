@@ -169,6 +169,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "schedule/exams.rs",
         "schedule/search.rs",
         "schedule/event_draft.rs",
+        "schedule/class_room.rs",
         "schedule/lecture_list.rs",
         "schedule/calendar.rs",
         "schedule/occurrence/mod.rs",

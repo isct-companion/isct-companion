@@ -78,6 +78,7 @@ internal fun Block(
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     var showsExam by remember(block.key) { mutableStateOf(false) }
+    var changesRoom by remember(block.key) { mutableStateOf(false) }
     // Core's grid: a block timed inside periods fills the periods it
     // touches, and overlapping blocks sit side by side.
     val grid = block.grid
@@ -185,7 +186,7 @@ internal fun Block(
                     planned -> t("timetable.planned")
                     cancelled -> t("common.noClass")
                     snapped -> "${block.startTime.removePrefix("0")}–${block.endTime.removePrefix("0")}"
-                    usual != null -> null
+                    usual != null || block.sourceChanged == true -> null
                     else -> block.roomLabel
                 }
                 if (line != null) {
@@ -193,7 +194,7 @@ internal fun Block(
                         line, style = style, fontWeight = FontWeight.SemiBold, color = ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                } else if (usual != null) {
+                } else {
                     Tag(
                         block.roomLabel, color = Theme.colors.warn, soft = Theme.colors.warnSoft,
                         overflow = TextOverflow.Ellipsis,
@@ -227,8 +228,19 @@ internal fun Block(
                     },
                 )
             }
+            if (block.roomEditable == true) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(t("timetable.changeRoom")) },
+                    onClick = {
+                        menu = false
+                        changesRoom = true
+                    },
+                )
+            }
         }
     }
+    if (changesRoom) ClassRoomDialog(block) { changesRoom = false }
     if (showsExam && details != null) {
         TimetableExamDialog(
             details,

@@ -573,7 +573,8 @@ impl DataStore {
                                 "instructor": overlay.get("instructor"),
                                 "color": overlay.get("color"),
                                 "lessonLog": overlay.get("lessonLog"),
-                                "extraClasses": overlay.get("extraClasses")
+                                "extraClasses": overlay.get("extraClasses"),
+                                "rooms": overlay.get("rooms")
                             }),
                         );
                     }
@@ -626,6 +627,7 @@ impl DataStore {
                 }
             }
             course["color"] = crate::schedule::display_color(course).into();
+            crate::schedule::class_room::apply(course);
         }
         let today_jst = crate::schedule::japan_today(crate::clock::now());
         workspace["currentTerm"] = Value::String(

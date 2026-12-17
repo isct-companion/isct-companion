@@ -64,6 +64,7 @@ export type Block = {
   quiz?: boolean;
   /** The published exam changed after the user corrected it. */
   sourceChanged?: boolean;
+  roomEditable?: boolean;
   /** Core's usual rooms of the course, set on an exam held elsewhere. */
   usualRoom?: string | null;
   /** A course only planned for the block's quarter: drawn as an outline. */
@@ -328,6 +329,11 @@ export function WeekTimetable({
               ]
                 .filter(Boolean)
                 .join(" · ");
+              // The block's own title explains the mark: one hint per block,
+              // none nested inside it.
+              const sourceChanged = block.sourceChanged && (
+                <span className="ttSourceChanged">!</span>
+              );
               const button = (
                 <UiButton
                   type="button"
@@ -384,18 +390,17 @@ export function WeekTimetable({
                       <span className="ttExamTag">
                         {t(block.quiz ? "common.quiz" : "common.exam")}
                       </span>
-                      {block.sourceChanged && (
-                        // The block's own title explains the mark: one hint
-                        // per block, none nested inside it.
-                        <span className="ttSourceChanged">!</span>
-                      )}
+                      {sourceChanged}
                       {compactNotice && (
                         <MapPin className="ttRoomNotice" aria-hidden />
                       )}
                       {block.title}
                     </b>
                   ) : (
-                    <b>{block.title}</b>
+                    <b>
+                      {sourceChanged}
+                      {block.title}
+                    </b>
                   )}
                   {/* An exam can need its actual times and a room notice together. */}
                   {cancelled ? (
