@@ -27,12 +27,28 @@
     "goal/cloud-any-provider-combination",
     "approach/cloud-drive-in-core",
     "approach/cloud-upload-queue",
-    "approach/cloud-record-merge",
     "approach/cloud-recovery-retention",
     "constraint/cloud-sync-scope",
-    "d/5ets5z"
+    "d/5ets5z",
+    "approach/cloud-record-merge"
    ],
-   "names": [],
+   "names": [
+    {
+     "kind": "cond",
+     "name": "修改晚于另一台的删除",
+     "def": "这台的修改时间晚于另一台删除该记录的时间"
+    },
+    {
+     "kind": "object",
+     "name": "记录",
+     "def": "用户数据的一条记录"
+    },
+    {
+     "kind": "object",
+     "name": "字段",
+     "def": "记录里的一个字段"
+    }
+   ],
    "title": "云同步",
    "kind": "behavior",
    "desc": "iCloud 与 Google Drive 云同步的开关、拉取、上传与凭据规则"
@@ -137,13 +153,34 @@
     "approach/ipad-landscape-workstation",
     "approach/mobile-moment-first",
     "approach/first-launch",
-    "approach/mobile-gestures",
     "approach/today-phase-boundary-in-core",
     "approach/android-orientation-by-size",
     "goal/native-widgets",
-    "d/rn7fgy"
+    "d/rn7fgy",
+    "approach/mobile-gestures"
    ],
-   "names": []
+   "names": [
+    {
+     "kind": "cond",
+     "name": "操作",
+     "def": "用户做的手势及其对象"
+    },
+    {
+     "kind": "object",
+     "name": "手势",
+     "def": "移动端的触摸手势"
+    },
+    {
+     "kind": "object",
+     "name": "长按菜单",
+     "def": "长按对象打开的菜单"
+    },
+    {
+     "kind": "object",
+     "name": "触感",
+     "def": "震动反馈"
+    }
+   ]
   },
   {
    "id": "t16",
@@ -245,13 +282,29 @@
     "approach/exam-unified-read-model",
     "approach/exam-correction-conflicts",
     "approach/course-internal-id",
-    "d/86vp5q"
+    "d/86vp5q",
+    "d/pwrsw1"
    ],
    "names": [
     {
      "kind": "object",
      "name": "每周固定日程",
      "def": "每周固定的日程"
+    },
+    {
+     "kind": "object",
+     "name": "表单保存",
+     "def": "课程与日程表单的保存"
+    },
+    {
+     "kind": "object",
+     "name": "校历调整与集中授课日期",
+     "def": "整份保存的两类记录"
+    },
+    {
+     "kind": "cond",
+     "name": "表单期间",
+     "def": "表单打开期间发生的事"
     }
    ]
   },
@@ -320,11 +373,32 @@
    "id": "t34",
    "members": [
     "goal/product-promise",
-    "approach/course-editing-desktop-only",
     "goal/school-owner-only",
-    "goal/product-targets"
+    "goal/product-targets",
+    "approach/course-editing-desktop-only"
    ],
-   "names": [],
+   "names": [
+    {
+     "kind": "object",
+     "name": "移动端",
+     "def": "iPhone、iPad 和 Android 应用"
+    },
+    {
+     "kind": "object",
+     "name": "桌面端",
+     "def": "macOS 和 Windows 应用"
+    },
+    {
+     "kind": "object",
+     "name": "时间表",
+     "def": "各端显示课程与个人日程的时间表"
+    },
+    {
+     "kind": "object",
+     "name": "LMS 课程内容",
+     "def": "从 LMS 读到的课程内容"
+    }
+   ],
    "title": "产品范围",
    "kind": "scope",
    "desc": "产品承诺、不做的功能与各端功能范围"
