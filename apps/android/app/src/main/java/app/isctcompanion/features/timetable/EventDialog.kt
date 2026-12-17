@@ -12,14 +12,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,10 +35,11 @@ import app.isctcompanion.core.EventCheck
 import app.isctcompanion.core.EventProblem
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
+import app.isctcompanion.design.TimeField
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tapClearsFocus
 import java.time.LocalDate
-import java.util.Locale
+import java.time.LocalTime
 import kotlinx.coroutines.launch
 
 /** What a weekly event's form opens on: a new event from 「＋」 (today) or a
@@ -58,7 +55,6 @@ internal sealed interface EventRequest {
  * with (`NewEventDraft` for a new event: the day, the times and the quarter;
  * `EventDraft` for a stored one) and saves it (`SaveEvent`); a stored event
  * can also be deleted (`DeleteEvent`). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
     val model = LocalModel.current
@@ -72,8 +68,8 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
     var days by remember { mutableStateOf(emptySet<Int>()) }
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    val start = rememberTimePickerState(is24Hour = true)
-    val end = rememberTimePickerState(is24Hour = true)
+    var start by remember { mutableStateOf(LocalTime.MIDNIGHT) }
+    var end by remember { mutableStateOf(LocalTime.MIDNIGHT) }
     LaunchedEffect(request) {
         when (request) {
             // Without Core's answer a new event's form still opens, with
@@ -81,8 +77,8 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
             is EventRequest.New -> model.newEventDraft(request.day, request.periods)?.let { draft ->
                 term = draft.termId
                 days = draft.days.map { it.toInt() }.toSet()
-                start.set(draft.startTime)
-                end.set(draft.endTime)
+                start = LocalTime.parse(draft.startTime)
+                end = LocalTime.parse(draft.endTime)
             }
             // A stored event that is gone closes its form.
             is EventRequest.Stored -> {
@@ -93,18 +89,17 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
                 title = draft.title
                 room = draft.room
                 days = draft.days.map { it.toInt() }.toSet()
-                start.set(draft.startTime)
-                end.set(draft.endTime)
+                start = LocalTime.parse(draft.startTime)
+                end = LocalTime.parse(draft.endTime)
             }
         }
         ready = true
     }
     // Core says whether the form can be saved, as saving judges it.
     var check by remember { mutableStateOf<EventCheck?>(null) }
-    val startTime = clock(start)
-    val endTime = clock(end)
-    LaunchedEffect(title, days, startTime, endTime) {
-        check = model.eventCheck(title, days.sorted(), startTime, endTime)
+    // A whole minute prints as Core stores it, `HH:mm`.
+    LaunchedEffect(title, days, start, end) {
+        check = model.eventCheck(title, days.sorted(), start.toString(), end.toString())
     }
     val canSave = ready && !busy && term != null && check != null && check?.problem == null
     AlertDialog(
@@ -124,10 +119,10 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
                 )
                 Text(t("courses.everyWeekOn"), style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
                 WeekdayToggles(days, ready) { days = it }
-                Text(t("courses.starts"), style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-                TimeInput(start)
-                Text(t("courses.ends"), style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-                TimeInput(end)
+                Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+                    TimeField(t("courses.starts"), start, Modifier.weight(1f), enabled = ready) { start = it }
+                    TimeField(t("courses.ends"), end, Modifier.weight(1f), enabled = ready) { end = it }
+                }
                 if (ready && check?.problem == EventProblem.ORDER) Text(t("courses.theEventMustEndAfter"), color = Theme.colors.danger)
                 term?.let { Text(it.replace("-", " "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted) }
                 editing?.let { row ->
@@ -156,7 +151,7 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
                 busy = true
                 scope.launch {
                     val saved = model.saveEvent(
-                        quarter, title.trim(), room.trim(), days.sorted(), clock(start), clock(end), color, editing,
+                        quarter, title.trim(), room.trim(), days.sorted(), start.toString(), end.toString(), color, editing,
                     )
                     busy = false
                     if (saved) dismiss()
@@ -192,17 +187,4 @@ private fun WeekdayToggles(days: Set<Int>, enabled: Boolean, change: (Set<Int>) 
             }
         }
     }
-}
-
-/** A picker's time as Core stores it, `HH:mm`. */
-@OptIn(ExperimentalMaterial3Api::class)
-private fun clock(state: TimePickerState): String = String.format(Locale.ROOT, "%02d:%02d", state.hour, state.minute)
-
-/** Sets a picker to Core's `HH:mm`. */
-@OptIn(ExperimentalMaterial3Api::class)
-private fun TimePickerState.set(clock: String) {
-    val parts = clock.split(":").mapNotNull { it.toIntOrNull() }
-    if (parts.size != 2) return
-    hour = parts[0]
-    minute = parts[1]
 }
