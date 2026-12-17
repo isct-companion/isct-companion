@@ -974,6 +974,31 @@ fn task_view_strictly_classifies_today_and_lecture_work() {
     let hidden = board(&data);
     assert!(!assignment_ids(&hidden.today.due_today).contains(&"soon"));
     assert!(assignment_ids(&hidden.record.hidden).contains(&"soon"));
+    // Hidden work lists in its quarter as in the full record, also when its
+    // course is in no quarter: a catalog course off the timetable, or one
+    // that is gone.
+    let mut unplaced = data.clone();
+    unplaced["courses"].as_array_mut().unwrap().push(json!({
+        "id": "catalog", "termId": "2026-1Q", "source": {"provider": "kyomu"}
+    }));
+    unplaced["academicCalendar"] = json!([
+        {"type":"quarter-start","date":"2026-04-08","academicYear":2026,"quarter":"1Q"},
+        {"type":"quarter-start","date":"2026-06-11","academicYear":2026,"quarter":"2Q"}
+    ]);
+    unplaced["assignments"].as_array_mut().unwrap().push(json!({
+        "id": "audit", "courseId": "catalog", "title": "Audit report", "custom": true,
+        "dueAt": "2026-06-20T12:00:00+09:00", "hidden": true
+    }));
+    for row in unplaced["assignments"].as_array_mut().unwrap() {
+        if row["id"] == "orphan" {
+            row["hidden"] = json!(true);
+        }
+    }
+    let first = assignment_board(&unplaced, now, Some("2026-1Q".into())).unwrap();
+    for id in ["soon", "audit", "orphan"] {
+        assert!(assignment_ids(&board(&unplaced).record.hidden).contains(&id));
+        assert!(assignment_ids(&first.record.hidden).contains(&id), "{id}");
+    }
     data["assignments"][report]["hidden"] = json!(false);
     assert!(assignment_ids(&board(&data).today.due_today).contains(&"soon"));
     data["assignments"][report]["pinned"] = json!(true);

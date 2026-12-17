@@ -1522,7 +1522,8 @@ today: AssignmentGroups,
  */
 record: AssignmentGroups, 
 /**
- * Each quarter's record, scoped by the course's academic affiliation.
+ * Each quarter's record (`AssignmentTerms`): whatever `record` lists is
+ * in at least one.
  */
 byTerm: { [key in string]: AssignmentGroups }, 
 /**

@@ -117,7 +117,8 @@ pub struct TaskView {
     pub today: AssignmentGroups,
     /// All visible assignment records, including hidden and submitted work.
     pub record: AssignmentGroups,
-    /// Each quarter's record, scoped by the course's academic affiliation.
+    /// Each quarter's record (`AssignmentTerms`): whatever `record` lists is
+    /// in at least one.
     pub by_term: BTreeMap<String, AssignmentGroups>,
     /// Deadlines the person added without a course (その他), kept out of
     /// `today` and `record`: completing one deletes it, and a day after it is
@@ -364,15 +365,11 @@ pub(crate) fn task_view(
     let mut deadlines = BTreeMap::new();
     let mut states = BTreeMap::new();
     let mut availability = BTreeMap::new();
-    let mut course_of = BTreeMap::new();
     for row in array(workspace, "assignments")
         .iter()
         .filter(|row| visible(row))
     {
         let Some(id) = text(row, "id") else { continue };
-        if let Some(course) = text(row, "courseId") {
-            course_of.insert(id, course);
-        }
         let state = assignment_state(row, now);
         states.insert(id.to_owned(), state);
         availability.insert(id.to_owned(), hand_in_availability(row, state));
@@ -480,14 +477,11 @@ pub(crate) fn task_view(
     }
     hidden.sort_by_key(|(due, id)| (due.is_none(), *due, *id));
     record.hidden_ids = hidden.into_iter().map(|(_, id)| id.into()).collect();
-    let by_term = super::course_scope::course_ids_by_term(workspace)
+    let by_term = super::course_scope::AssignmentTerms::new(workspace)
+        .index()
         .into_iter()
-        .map(|(term, courses)| {
-            let mut groups = record.filtered(|id| {
-                course_of
-                    .get(id)
-                    .is_some_and(|course| courses.contains(course))
-            });
+        .map(|(term, ids)| {
+            let mut groups = record.filtered(|id| ids.contains(id));
             if Some(term.as_str()) != text(workspace, "currentTerm") {
                 groups.past_recent_ids.append(&mut groups.past_earlier_ids);
             }
