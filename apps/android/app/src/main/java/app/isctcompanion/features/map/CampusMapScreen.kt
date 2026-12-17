@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
+import app.isctcompanion.core.SourceView
 import app.isctcompanion.core.SyncScope
 import app.isctcompanion.core.CampusMapIntent
 import app.isctcompanion.core.CampusMapOpening
@@ -90,6 +91,8 @@ import app.isctcompanion.core.CampusMapScene
 import app.isctcompanion.core.CampusMapSearch
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
+import app.isctcompanion.features.schoolstatus.failureText
+import app.isctcompanion.features.schoolstatus.heldText
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -440,7 +443,7 @@ fun CampusMapScreen(room: String?) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                     MapLoad.Missing -> Notice(
-                        t("campusMap.unavailable"), t(if (downloading) "common.downloading" else "campusMap.notDownloaded"),
+                        t("campusMap.unavailable"), missingText(model.syncSource("references"), downloading),
                         t("campusMap.download"),
                     ) {
                         downloading = true
@@ -532,6 +535,19 @@ fun CampusMapScreen(room: String?) {
             },
             dismissButton = { TextButton(onClick = { position.settingsRequired = false }) { Text(t("common.cancel")) } },
         )
+    }
+}
+
+/** Why there is no map yet: what its download waits for or failed on, so a
+ * download that does not arrive says so. */
+private fun missingText(source: SourceView?, downloading: Boolean): String {
+    val held = source?.held
+    val failure = source?.failure
+    return when {
+        held != null -> heldText(held)
+        downloading -> t("common.downloading")
+        failure != null -> failureText(failure, t("campusMap.browse"))
+        else -> t("campusMap.notDownloaded")
     }
 }
 
