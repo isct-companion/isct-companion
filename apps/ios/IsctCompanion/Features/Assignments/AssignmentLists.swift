@@ -4,9 +4,9 @@ import SwiftUI
 /// 今日's 締切: what is left to do across quarters under 課題, in the groups of
 /// Core's task timeline (`AssignmentBoard.today`), then under その他 the
 /// person's own deadlines of no course (`AssignmentBoard.other`) while there
-/// is one, as sections of 今日's list so the rows keep the system swipes:
-/// right pins, left hides. Every assignment, submitted and hidden included,
-/// sits behind すべて.
+/// is one, as sections of 今日's list so the rows keep the system swipe
+/// actions. Every assignment, submitted and hidden included, sits behind
+/// すべて.
 struct TodayAssignmentSections: View {
     let now: Date
     @Environment(AppModel.self) private var model
@@ -83,8 +83,7 @@ private struct KindHeading<Action: View>: View {
     }
 }
 
-/// The groups 今日 shows of what is left to do, rows that pin and hide by
-/// swiping.
+/// The groups 今日 shows of what is left to do.
 private struct OpenDeadlineSections: View {
     let groups: DeadlineGroups
     let now: Date
@@ -163,6 +162,22 @@ extension DeadlineGroups {
     }
 }
 
+/// Rows an unfolded list adds each time the page reaches its end.
+let foldPage = 30
+
+/// The end of an unfolded list's page. A row of its own, so the list makes it
+/// appear only when it is reached.
+struct FoldEnd: View {
+    let reached: () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(height: 1)
+            .listRowBackground(Color.clear)
+            .onAppear(perform: reached)
+    }
+}
+
 /// An assignment archive as list sections, for すべての課題 and 授業's 課題. With
 /// `selectable`, rows are tags of the list's selection, which opens them
 /// beside it, instead of buttons that push.
@@ -172,7 +187,8 @@ struct RecordSections: View {
     /// The selectable list's chosen row, drawn in the accent tint: a themed
     /// row background hides the system's selection.
     var selected: String? = nil
-    @State private var unfolded = false
+    /// How much of the older work is unfolded; none until asked.
+    @State private var earlierShown = 0
     @State private var hiddenOpen = false
 
     var body: some View {
@@ -181,11 +197,17 @@ struct RecordSections: View {
         group(t("common.noDeadline"), record.undated)
         group(t("common.past"), record.pastRecent)
         if !record.pastEarlier.isEmpty {
-            if unfolded {
-                group(t("common.earlier"), record.pastEarlier)
+            if earlierShown > 0 {
+                Section(t("common.earlier")) {
+                    rows(Array(record.pastEarlier.prefix(earlierShown)))
+                    // Reaching the end adds a page, as 今日's 新着 does.
+                    if earlierShown < record.pastEarlier.count {
+                        FoldEnd { earlierShown += foldPage }
+                    }
+                }
             } else {
                 Section {
-                    Button(t("assignments.showCountEarlier", ["count": record.pastEarlier.count])) { unfolded = true }
+                    Button(t("assignments.showCountEarlier", ["count": record.pastEarlier.count])) { earlierShown = foldPage }
                 }
             }
         }
@@ -225,8 +247,9 @@ struct RecordSections: View {
 /// with the system row highlight rather than `PressableStyle`, whose dip on
 /// touch-down fights the swipe. It draws the same chevron as 今日's card rows
 /// (`CardLink`), so every assignment row that pushes looks the same.
-/// Swipe right pins (full swipe allowed); swipe left hides, never by a long
-/// pull alone. A hidden row offers only 戻す.
+/// A tap opens it, and its page leads on to the course and the LMS or link; a
+/// swipe left shows what changes the row and rests there. No swipe acts by
+/// itself.
 struct AssignmentListRow<Content: View>: View {
     let item: DeadlineItem
     var hidden = false
@@ -255,49 +278,42 @@ struct AssignmentListRow<Content: View>: View {
             }
         }
         .listRowInsets(EdgeInsets())
-        .contextMenu {
-            if let course = item.courseId, !item.other {
-                Button(t("common.openCourse"), systemImage: "book") { push(CourseRoute(id: course)) }
-            }
-            if let url = item.sourceUrl {
-                Button(t(item.custom ? "assignments.openLink" : "common.submitInLMS"), systemImage: "arrow.up.forward.square") {
-                    push(WebRouter.PushedPage(site: .scienceLms, target: url, title: item.title))
-                }
-            }
+        // The first button sits at the trailing edge, so this reads from the
+        // right: the same order on screen as Android's `AssignmentRow`.
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if item.custom {
-                CustomDeadlineButtons(item: item) { editing = true }
+                // No destructive role: it takes the row out before the person
+                // confirms.
+                action(t("common.delete"), "trash", Theme.danger) { deleting = true }
             }
             // その他 neither pins nor hides: completing deletes it.
             if !item.other {
-                AssignmentMarkButtons(item: item, hidden: hidden) { acted += 1 }
+                if hidden {
+                    action(t("common.restore"), "eye", Theme.muted) { setHidden(false) }
+                } else {
+                    action(t("common.hide"), "eye.slash", Theme.muted) { setHidden(true) }
+                    if item.pinOffered {
+                        action(t(item.pinned ? "common.unpin" : "common.pin"), item.pinned ? "pin.slash" : "pin", Theme.accent) {
+                            togglePin()
+                        }
+                    }
+                }
             }
             if item.custom {
-                Button(t("common.delete"), systemImage: "trash", role: .destructive) { deleting = true }
+                action(t("common.edit"), "pencil", Theme.warn) { editing = true }
+                action(t(item.submitted ? "assignments.reopen" : "common.done"), "checkmark.circle", Theme.ok) {
+                    Task { await model.setCustomDeadlineDone(item.assignmentId, !item.submitted) }
+                }
             }
         }
         .sheet(isPresented: $editing) { CustomDeadlineEditor(existing: item.customValue) }
         .modifier(CustomDeadlineDeletion(isPresented: $deleting, title: item.title, assignmentId: item.assignmentId))
-        .swipeActions(edge: .leading) {
-            if !hidden && !item.other && item.pinOffered {
-                Button {
-                    togglePin()
-                } label: {
-                    Label(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: item.pinned ? "pin.slash" : "pin")
-                }
-                .tint(Theme.accent)
-            }
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: hidden) {
-            if hidden {
-                Button { setHidden(false) } label: { Label(t("common.restore"), systemImage: "eye") }
-                    .tint(Theme.accent)
-            } else if !item.other {
-                Button { setHidden(true) } label: { Label(t("common.hide"), systemImage: "eye.slash") }
-                    .tint(Theme.muted)
-            }
-        }
         .sensoryFeedback(.impact(weight: .light), trigger: acted)
         .handInTarget(item)
+    }
+
+    private func action(_ title: String, _ icon: String, _ tint: Color, run: @escaping () -> Void) -> some View {
+        Button(action: run) { Label(title, systemImage: icon) }.tint(tint)
     }
 
     private func togglePin() {
@@ -311,23 +327,8 @@ struct AssignmentListRow<Content: View>: View {
     }
 }
 
-/// Done (or not done again) and edit, for a deadline the person added: a
-/// row's context menu and the assignment page's menu.
-struct CustomDeadlineButtons: View {
-    let item: DeadlineItem
-    let edit: () -> Void
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Button(t(item.submitted ? "assignments.reopen" : "common.done"), systemImage: "checkmark.circle") {
-            Task { await model.setCustomDeadlineDone(item.assignmentId, !item.submitted) }
-        }
-        Button(t("common.edit"), systemImage: "pencil", action: edit)
-    }
-}
-
-/// Pin and hide (or restore) as menu items: a row's context menu and the
-/// assignment page's menu, the way to them without the swipes.
+/// Pin and hide (or restore) as menu items: 今日's card of the class in
+/// progress and the assignment page's menu.
 struct AssignmentMarkButtons: View {
     let item: DeadlineItem
     var hidden: Bool

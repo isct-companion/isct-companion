@@ -29,7 +29,7 @@ import androidx.compose.material.icons.rounded.Edit
 import app.isctcompanion.features.assignments.CustomDeadlineEditor
 import app.isctcompanion.features.assignments.confirmDeleteCustomDeadline
 import app.isctcompanion.features.assignments.customValue
-import androidx.compose.material.icons.rounded.Visibility
+import app.isctcompanion.features.assignments.openItem
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -241,11 +241,11 @@ fun DeadlineRow(
     }
 }
 
-/** Opens the assignment's page, read from LMS by Core; long press offers
- * quick actions, among them the LMS submission page. A deadline the person
+/** An assignment in 今日's card of the class in progress: a tap opens it; long
+ * press offers quick actions, among them the LMS submission page. A deadline the person
  * added offers its link, done and edit there too. */
 @Composable
-fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean = false, content: @Composable () -> Unit) {
+fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, content: @Composable () -> Unit) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     var menu by remember { mutableStateOf(false) }
@@ -253,15 +253,7 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
     var editing by remember { mutableStateOf(false) }
     Box(
         Modifier.combinedClickable(
-            // その他 has no assignment page: its link opens, or its editor.
-            onClick = {
-                if (!item.other) {
-                    navigator.openAssignment(item.assignmentId)
-                } else {
-                    item.sourceUrl?.let { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, it, item.title)) }
-                        ?: run { editing = true }
-                }
-            },
+            onClick = { navigator.openItem(item) { editing = true } },
             onLongClick = { menu = true },
         ),
     ) {
@@ -302,22 +294,15 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
             }
             // その他 neither pins nor hides: completing deletes it.
             if (!item.other) {
-                if (hidden) {
-                    MenuItem(t("common.restore"), Icons.Rounded.Visibility) {
+                if (item.pinOffered) {
+                    MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
                         menu = false
-                        model.setHidden(item, false)
+                        model.setPinned(item, !item.pinned)
                     }
-                } else {
-                    if (item.pinOffered) {
-                        MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
-                            menu = false
-                            model.setPinned(item, !item.pinned)
-                        }
-                    }
-                    MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
-                        menu = false
-                        model.setHidden(item, true)
-                    }
+                }
+                MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
+                    menu = false
+                    model.setHidden(item, true)
                 }
             }
         }
@@ -340,6 +325,9 @@ private fun MenuItem(text: String, icon: ImageVector, tint: Color = Theme.colors
         onClick = onClick,
     )
 }
+
+/** Rows an unfolded list adds each time the page reaches its end. */
+const val FOLD_PAGE = 30
 
 /** A material listed outside its lesson (今日); Core opens it through the
  * course's folder Today names. */

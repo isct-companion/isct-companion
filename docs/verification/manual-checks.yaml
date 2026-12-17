@@ -3885,7 +3885,7 @@ checks:
           exercise.
       - action: |
           On Android, sign in from 設定, pull to refresh on 今日, open the
-          ウェブ tab and a course's LMS link, swipe an assignment to hide
+          ウェブ tab and a course's LMS link, swipe an assignment and hide
           it, then turn on reminders and wait for one to arrive.
         reason: |
           Pulls run through the WebView browser port and Core's injected
@@ -5865,18 +5865,18 @@ checks:
           last thing on the row. A chevron means the row went back to a
           NavigationLink.
       - action: |
-          Swipe a row fully to the right, then another fully to the left.
+          Swipe a row fully to the left, then swipe it right.
         reason: |
-          A full right swipe pins at once; a full left swipe only reveals 非表示
-          and hides nothing until the button is tapped, so a careless pull
-          cannot hide work. Each action gives one light haptic.
+          A left swipe only reveals 固定 and 非表示 and does nothing until one
+          is tapped, so a careless pull cannot hide work; a right swipe only
+          closes it. Pin and hide give one light haptic.
       - action: Tap a row and long press another.
         reason: |
-          Tap opens the assignment page; long press offers open course,
-          LMS で提出, pin and hide, as before.
+          Tap opens the assignment page; long press has no menu, since
+          the swipe shows the actions.
     observe: 今日's 課題 sections and the すべての課題 page.
     expected: |
-      Rows have no chevrons, pin is a full swipe, hide needs a tap, and the
+      Rows have no chevrons, every action needs a tap after the swipe, and the
       haptic fires once per action.
     why_manual: |
       Swipe feel and haptics need a phone; the hide and pin intents are
@@ -6611,18 +6611,15 @@ checks:
           Each swipe turns one card with a haptic and the counter follows;
           past the ends the list scrolls instead.
       - action: |
-          Swipe an assignment row right, another left, then tap すべて.
+          Swipe an assignment row left, then another, then tap すべて.
         reason: |
-          Right pins and left hides, as before the 課題 tab moved onto 今日;
-          すべて opens すべての課題. A left swipe past the threshold hides at
-          once with an undo, where iOS reveals a 非表示 button first: a
-          deliberate difference (apps/android/README.md).
+          The row rests with its actions at the right end and nothing happens
+          until one is tapped; opening the second closes the first. すべて
+          opens すべての課題.
       - action: |
-          In すべての課題, tap a row under 非表示, go back, then long press it.
+          In すべての課題, tap a row under 非表示, go back, then swipe it left.
         reason: |
-          A hidden row opens its assignment and its menu offers 授業を開く,
-          LMSで提出 and 戻す, as on iOS; before, it could only be swiped
-          back.
+          A hidden row opens its assignment and offers 戻す, as on iOS.
       - action: |
           During a class, and on a day with exams or 新着, look at the rows of
           the cards and at the class card.
@@ -6634,7 +6631,7 @@ checks:
     expected: |
       Four destinations with 設定 last, a turning three-card stack that
       yields to the list at its ends, swipeable assignment rows below, hidden
-      rows that open and restore from their menu, and chevrons only on rows.
+      rows that open and restore from their actions, and chevrons only on rows.
     why_manual: |
       Gesture hand-off and haptics need a running Compose app; the data is
       Core's today and board read models, covered by their tests.
