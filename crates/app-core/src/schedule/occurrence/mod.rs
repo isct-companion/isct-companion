@@ -521,7 +521,7 @@ impl<'a> CourseSessions<'a> {
                 );
             }
         }
-        // `approach/day-source-precedence`: the exam timetable states what a
+        // `approach/calendar-actual-dates`: the exam timetable states what a
         // course does that day, so its rows replace the weekly sessions; only
         // a session the person says still runs stays beside them.
         let official: HashSet<&str> = published

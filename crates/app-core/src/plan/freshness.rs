@@ -22,7 +22,7 @@ pub(crate) fn busy(state: Option<&KeyState>, now: DateTime<Utc>) -> bool {
         .is_some_and(|changed| now - changed < RECENT_CHANGE)
 }
 
-/// The term `key` belongs to (`d/wtgqyz`): an LMS course by its quarter, a
+/// The term `key` belongs to (`d/azfvr2`): an LMS course by its quarter, a
 /// month of LMS history by whether it is over, a catalog department by
 /// whether its academic year is over, `None` when nothing can read it any
 /// more (a course the stored enrolment list no longer holds).

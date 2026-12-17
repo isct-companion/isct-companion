@@ -2,7 +2,7 @@
 //! beyond its address and the absence of the portal menu.
 use super::*;
 
-// GetAccess decides the Tokyo Tech account (d/jbch5b): a sign-in route is
+// GetAccess decides the Tokyo Tech account (approach/getaccess-cert-page-redirect): a sign-in route is
 // signed out by its address alone, the resource list needs its menu, and
 // any other page is no verdict.
 #[test]

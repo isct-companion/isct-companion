@@ -1,16 +1,15 @@
 use super::{guard, Account, Inner, SchoolSessionState, SchoolSignInProblem, SignInPresentation};
 use crate::{events::CoreEvent, school_auth::SchoolAuthProfile};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-/// A site the school paused for maintenance, while the pause lasts.
+/// A site the school closed for maintenance, until Core gets through to it
+/// again. When that will be is the school's to say: its notice may, and Core's
+/// own next try (the host's pause) is no forecast.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolMaintenance {
     pub notice: Option<String>,
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub until: DateTime<Utc>,
 }
 
 /// One account's session as shells render it.
@@ -83,19 +82,15 @@ impl Inner {
         }
     }
 
-    /// The account's site paused for maintenance: by the school's notice, or
-    /// by the host's breaker after a maintenance answer.
+    /// The account's site under maintenance, by the notice it last answered
+    /// with (`Inner::under_maintenance`).
     fn maintenance(&self, account: &Account) -> Option<SchoolMaintenance> {
-        let host = account.sites.first()?.site.host();
-        let until = self.transport.paused_until(host)?;
         let notice = account
             .sites
             .iter()
-            .find_map(|site| guard(&site.state).notice.clone());
-        notice.as_ref()?;
+            .find_map(|site| guard(&site.state).notice.clone())?;
         Some(SchoolMaintenance {
-            notice,
-            until: DateTime::from_timestamp(until, 0).unwrap_or_else(crate::clock::now),
+            notice: Some(notice),
         })
     }
 

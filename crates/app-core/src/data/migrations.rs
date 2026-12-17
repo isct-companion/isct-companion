@@ -10,7 +10,7 @@
 //! those records: freshness and run records. Everything in the last two is
 //! fetched again when it is lost, so tables of another school format are not
 //! read: they are dropped and created empty
-//! (`approach/short-lived-store-rebuild`).
+//! (`approach/store-generation-publication`).
 use super::DataError;
 use rusqlite::{Connection, Transaction};
 use std::path::Path;

@@ -53,7 +53,7 @@ enum SyncText {
         case .powerSaver: return t("syncStatus.pausedLowPowerMode")
         case .background: return t("syncStatus.resumesWhenTheAppIs")
         case let .backoff(until): return waits("syncStatus.retryAtTime", until: until)
-        case let .hostPaused(host, until): return t("syncStatus.hostIsPausedUntilTime", ["host": host, "time": Format.due(until)])
+        case let .hostPaused(_, until): return waits("app.hostIsNotAnsweringRetries", until: until)
         case let .account(_, wait): return account(wait)
         case .resetting: return t("syncStatus.resetting")
         case .prerequisite: return t("syncStatus.waitingForTheDataIt")
@@ -136,22 +136,23 @@ enum SchoolSessionText {
         presentation.retryWaits ? SyncText.waits("schoolSession.retryWhen", until: presentation.time) : nil
     }
 
-    /// The paused site of an account (LMS for Science Tokyo, 教務Web for Tokyo
-    /// Tech), until when, and the school's own notice.
+    /// An account's site under maintenance (LMS for Science Tokyo, 教務Web for
+    /// Tokyo Tech), with the school's own notice.
     static func maintenance(_ maintenance: SchoolMaintenance, profile: SchoolAuthProfile) -> String {
         let source = SyncText.source(profile == .science ? "lms" : "kyomu")
-        let until = t("schoolSession.maintenance.until", ["site": source, "time": Format.clock(maintenance.until) ?? ""])
-        return ([until] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
+        return ([t("schoolSession.maintenance", ["site": source])] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
     }
 }
 
 /// What the header shows for Core's runs: a ring only when a run has a total,
-/// a spinner for other work, an icon when everything waits or failed.
+/// a spinner for other work, an icon when everything waits or failed, or the
+/// school works on a site.
 enum SyncIndicator: Equatable {
     case progress(Double, emphasized: Bool)
     case spinner(emphasized: Bool)
     case failed
     case held
+    case maintenance
 }
 
 /// The one thing that needs the person, for 今日's banner.
@@ -180,6 +181,7 @@ extension SyncSnapshot {
         case .resetting: return .spinner(emphasized: true)
         case .held: return .held
         case .problem: return .failed
+        case .maintenance: return .maintenance
         case let .active(id):
             guard let run = runs.first(where: { $0.run == id }) else { return nil }
             let emphasized = run.priority != .background
@@ -218,6 +220,8 @@ extension SyncSnapshot {
             if let run = runs.first(where: { $0.run == id }), let held = run.held {
                 return "\(SyncText.label(run.label)) · \(SyncText.held(held))"
             }
+        case let .maintenance(source):
+            return t("syncStatus.sourceIsUnderMaintenance", ["source": SyncText.source(source)])
         case nil: break
         }
         return t("syncStatus.upToDate")
@@ -225,7 +229,7 @@ extension SyncSnapshot {
 }
 
 /// The sync ring beside the settings button (slotledger
-/// `approach/mobile-today-phases`): the shape of desktop's `PullRing`.
+/// `approach/today-phase-boundary-in-core`): the shape of desktop's `PullRing`.
 struct SyncRing: View {
     let progress: Double
     var emphasized = true
@@ -256,6 +260,8 @@ struct SyncIndicatorView: View {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.danger)
         case .held:
             Image(systemName: "pause.circle").foregroundStyle(Theme.muted)
+        case .maintenance:
+            Image(systemName: "wrench.and.screwdriver").foregroundStyle(Theme.warn)
         }
     }
 }

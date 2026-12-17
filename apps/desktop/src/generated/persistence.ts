@@ -384,7 +384,7 @@ message: string, };
 
 export type SchoolConnectOutcome = { "kind": "connected", presentation: SignInPresentation, } | { "kind": "refused", reason: SchoolSignInProblemKind, refusalUnsaved: boolean, presentation: SignInPresentation, } | { "kind": "needs-web", reason: SchoolSignInProblemKind, refusalUnsaved: boolean, presentation: SignInPresentation, } | { "kind": "unreachable", presentation: SignInPresentation, } | { "kind": "not-saved", presentation: SignInPresentation, } | { "kind": "stopped", presentation: SignInPresentation, };
 
-export type SchoolMaintenance = { notice: string | null, until: string, };
+export type SchoolMaintenance = { notice: string | null, };
 
 export type SchoolProfileSession = { signOutPending: boolean, state: SchoolSessionState, presentation: SignInPresentation, problem: SchoolSignInProblem | null, refusalUnsaved: boolean, 
 /**
@@ -480,7 +480,7 @@ kind: string,
  */
 year: number | null, status: DataStatus, };
 
-export type SyncWork = { "kind": "resetting" } | { "kind": "active", run: string, } | { "kind": "held", run: string, } | { "kind": "problem" };
+export type SyncWork = { "kind": "resetting" } | { "kind": "active", run: string, } | { "kind": "held", run: string, } | { "kind": "problem" } | { "kind": "maintenance", source: string, };
 
 export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: string, failure: SyncFailure, retry: RetryPlan | null, };
 

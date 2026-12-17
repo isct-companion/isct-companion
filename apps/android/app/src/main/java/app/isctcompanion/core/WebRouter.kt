@@ -203,7 +203,8 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
         browser.front(site)?.loadUrl(url)
     }
 
-    /** The close bar over a popup; Core hears it closed and closes its own. */
+    /** The bar over a popup, or over the sign-in by hand in a page's place;
+     * Core hears it closed and closes its own. */
     fun closePopup(site: SchoolSite) {
         browser.closeFront(site)
     }

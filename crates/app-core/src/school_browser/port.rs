@@ -229,6 +229,24 @@ pub trait SchoolBrowser: Send + Sync {
     /// Enqueue a presentation on the UI transport, without calling back into Core.
     fn present(&self, front: Option<super::SchoolWebSurface>) -> Result<(), BrowserError>;
     fn ensure(&self, browser: BrowserId, initial: Url) -> Result<(), BrowserError>;
+    /// Creates `browser` at `initial` with a store of its own, empty, for
+    /// the person to sign in by hand in. Until it is disposed, and what its
+    /// store holds with it, it is shown in the place of the views of the
+    /// sites `over`, popups included; covered, none of them shows. An engine
+    /// that cannot keep a second store answers with an error, and the person
+    /// signs in on the page itself.
+    fn ensure_apart(
+        &self,
+        browser: BrowserId,
+        initial: Url,
+        over: Vec<SchoolSite>,
+    ) -> Result<(), BrowserError>;
+    /// The school websites' cookies in the store `ensure_apart` made, those
+    /// of the account's identity at least.
+    fn apart_cookies(
+        &self,
+        browser: BrowserId,
+    ) -> BrowserFuture<'_, Vec<crate::school_session::WebCookieRead>>;
     fn dispatch(&self, command: BrowserCommand) -> Result<(), BrowserError>;
     fn dispose(&self, browser: BrowserId) -> Result<(), BrowserError>;
     /// Takes a view, with the popups over it, out of sight and out of the

@@ -48,6 +48,15 @@ const surface = "web";
 /** View state the page keeps on this device, outside Core like the phones'
  * own (slotledger k3s0kr): the site shown last and the zoom. */
 const ACTIVE_SITE = "isct-companion-active-school-site";
+/** What Settings asked this page to open (`showLoginPage` in App.tsx), in the
+ * session's storage: the site and how. It holds for one opening; kept, it
+ * would take the person back to that site from every tab they choose. */
+const REQUESTED_SITE = "isct-companion-active-school-site";
+const REQUESTED_ENTRY = "isct-companion-school-entry";
+const dropRequest = () => {
+  sessionStorage.removeItem(REQUESTED_SITE);
+  sessionStorage.removeItem(REQUESTED_ENTRY);
+};
 const ZOOM = "isct-companion-school-web-zoom";
 
 const normalizeAddress = (raw: string) => {
@@ -147,17 +156,15 @@ function WebBody({
       requestedUrl && openedRequest.current !== requestKey
         ? requestedUrl
         : undefined;
-    // Settings → "Show page" asks for a site while this page is kept alive.
-    const requested = sessionStorage.getItem(
-      "isct-companion-active-school-site",
-    );
+    // Settings asks for a site while this page is kept alive.
+    const requested = sessionStorage.getItem(REQUESTED_SITE);
     if (!target && requested && requested in siteName && requested !== site) {
       setSite(requested as SchoolSite);
       return;
     }
     const pending =
       !target && requested === site
-        ? sessionStorage.getItem("isct-companion-school-entry")
+        ? sessionStorage.getItem(REQUESTED_ENTRY)
         : null;
     let cancelled = false;
     let ready = false;
@@ -177,8 +184,7 @@ function WebBody({
             setSite(resolved.site);
             return undefined;
           }
-          if (pending !== null)
-            sessionStorage.removeItem("isct-companion-school-entry");
+          if (!target && requested === site) dropRequest();
           const entry: SchoolWebEntry = resolved.url
             ? { kind: "go", url: resolved.url }
             : pending !== null
@@ -240,6 +246,7 @@ function WebBody({
       goHome();
       return;
     }
+    dropRequest();
     localStorage.setItem(ACTIVE_SITE, next);
     const nextUrl = SCHOOL_START_URLS[next];
     setCurrentUrl(nextUrl);

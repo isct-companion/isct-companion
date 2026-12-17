@@ -38,7 +38,7 @@ pub(crate) enum Outcome {
 /// A host's health: closed (requests go out), paused, or probing. Normal
 /// requests are admitted only while closed, so a normal request that ends
 /// while the host is paused was admitted before the pause: whatever it
-/// says, only the probe opens the host again (`d/qrj1bk`).
+/// says, only the probe opens the host again (`d/kt8ts2`).
 #[derive(Debug, Default)]
 struct Health {
     consecutive_failures: u32,

@@ -16,8 +16,8 @@
 //! sends it to the sign-in page. A network failure, the device offline or a
 //! site's maintenance leaves it unverified. A web page landing on the
 //! sign-in page says nothing about the identity, unless that page's view was
-//! just written with it unverified (`exchange::cold_refused`); a web page
-//! landing signed in with it confirms it; and a read that reused a site's
+//! just written with it unverified (`exchange::cold_refused`); a sign-in by
+//! hand that ends with it confirms it; and a read that reused a site's
 //! instance verifies nothing.
 //!
 //! The sign-in belongs to the identity, not to whoever asked: a caller that
@@ -405,7 +405,6 @@ impl Identity {
     }
 
     /// The identity and its generation, however far it is trusted.
-    #[cfg(feature = "web-cookie-records")]
     pub(super) fn current(&self) -> Option<(Arc<Snapshot>, u64)> {
         let state = guard(&self.state);
         state
@@ -417,17 +416,15 @@ impl Identity {
     /// The identity and its generation unless the school found it invalid,
     /// verified or not: what a cold web view is written
     /// (`approach/school-web-identity-write-gate`).
-    #[cfg(feature = "web-cookie-records")]
     pub(super) fn usable(&self) -> Option<(Arc<Snapshot>, u64)> {
         let state = guard(&self.state);
         let snapshot = state.snapshot.clone()?;
         (state.trust != Trust::Invalid).then_some((snapshot, state.generation))
     }
 
-    /// A web page landed signed in with the identity of `generation`: the
+    /// A sign-in by hand ended with the identity of `generation`: the
     /// school confirmed it now, and its generation stays. Whether what
     /// `store` keeps of it changed.
-    #[cfg(feature = "web-cookie-records")]
     pub(super) fn confirm(&self, generation: u64) -> bool {
         let mut state = guard(&self.state);
         if state.generation != generation {
@@ -438,9 +435,8 @@ impl Identity {
         state.accepted() || was_invalid
     }
 
-    /// A web page landed signed in with another identity: it is the
+    /// A sign-in by hand ended with another identity: it is the
     /// account's from now on, verified.
-    #[cfg(feature = "web-cookie-records")]
     pub(super) fn adopt(&self, snapshot: Snapshot) -> u64 {
         let mut state = guard(&self.state);
         state.generation += 1;
@@ -996,7 +992,7 @@ impl Inner {
             // credentials': no verdict, and the host's pause bounds the next
             // sign-in.
             login::LoginEnd::Maintenance(notice) => {
-                // A Tokyo Tech sign-in meets only GetAccess (d/jbch5b): its
+                // A Tokyo Tech sign-in meets only GetAccess (approach/getaccess-cert-page-redirect): its
                 // maintenance pauses the sign-in, never 教務Web.
                 let left = match profile {
                     SchoolAuthProfile::Science => match self.under_maintenance(Site::Lms, notice) {

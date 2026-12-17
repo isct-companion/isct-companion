@@ -7,7 +7,7 @@ use ts_rs::TS;
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 /// A subject as shells show it: its name already in the content language
-/// (`approach/content-language-in-core`). Core builds it only from the
+/// (`approach/language-model`). Core builds it only from the
 /// service's record (`remote::RemoteSubject::present`), so no answer can skip
 /// the choice.
 pub struct ExamSubject {

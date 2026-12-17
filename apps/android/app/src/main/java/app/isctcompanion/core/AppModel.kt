@@ -136,7 +136,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** Core's digests of the dashboard's views as shown, by query. */
     private var dashboardHashes: List<String> = emptyList()
     /** Core's answers to the screens' queries, until Core says what they read
-     * changed (`approach/query-cache-consistency`, as the desktop's query
+     * changed (`approach/frontend-query-cache`, as the desktop's query
      * cache): a screen asks again only when one of its own reads moved. */
     private val answers = mutableMapOf<String, Answer>()
     private val opening = Mutex()
@@ -918,14 +918,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         fun retryWaitText(presentation: SignInPresentation): String? =
             if (presentation.retryWaits) Format.waits("schoolSession.retryWhen", presentation.time) else null
 
-        /** An account's site paused for maintenance (LMS for Science Tokyo,
-         * 教務Web for Tokyo Tech), until when, with the school's notice. */
+        /** An account's site under maintenance (LMS for Science Tokyo,
+         * 教務Web for Tokyo Tech), with the school's notice. */
         fun maintenanceText(profile: SchoolAuthProfile, maintenance: SchoolMaintenance): String {
             val source = t(if (profile == SchoolAuthProfile.SCIENCE) "syncStatus.source.lms" else "syncStatus.source.kyomu")
-            val line = Format.clock(maintenance.until)
-                ?.let { t("schoolSession.maintenance.until", "site" to source, "time" to it) }
-                ?: t("syncStatus.sourceIsUnderMaintenance", "source" to source)
-            return listOfNotNull(line, maintenance.notice?.ifBlank { null }).joinToString("\n")
+            return listOfNotNull(t("schoolSession.maintenance", "site" to source), maintenance.notice?.ifBlank { null }).joinToString("\n")
         }
 
         fun describe(error: Throwable): String {

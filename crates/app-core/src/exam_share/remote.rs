@@ -1,7 +1,7 @@
 //! Records used by the service, download cache, and demo scene:
 //! subject names in both languages. Shells never see these types; `present`
 //! builds the read models with each name already in the content language, so
-//! no answer can leave one unchosen (`approach/content-language-in-core`).
+//! no answer can leave one unchosen (`approach/language-model`).
 
 use super::model::{ExamClass, ExamDocument, ExamSubject, ExamSubjectPage, ExamTeacher};
 use super::sets;

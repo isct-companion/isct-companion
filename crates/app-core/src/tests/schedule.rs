@@ -98,7 +98,7 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
     );
 }
 
-/// `approach/content-language-in-core`: one rule picks every school text.
+/// `approach/language-model`: one rule picks every school text.
 #[test]
 fn school_text_reads_in_the_content_language_and_falls_back_to_the_other() {
     use crate::locale::{pick, ContentLanguage};

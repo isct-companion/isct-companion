@@ -111,7 +111,7 @@ impl TokenTransport {
             }
         }
         // A function this token cannot serve is a fact of the token
-        // (`approach/lms-token-function-fallback-evidence`); the token
+        // (`assum/lms-token-lifetime`); the token
         // itself stays good for the others.
         if let Err(error) = &answer {
             if error.wants_cookie_fallback() && !matches!(error, MoodleError::InvalidToken) {

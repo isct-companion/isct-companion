@@ -320,7 +320,7 @@ pub(crate) async fn read_kyomu_page(
     };
     // The declared page is read with the registered list beside it, in one
     // operation: only the scope that list has now may drop declared courses
-    // (`d/aevz1j`); a list that proves no scope lets the page only add. The
+    // (`d/h8nbng`); a list that proves no scope lets the page only add. The
     // list commits with the page as the registrations key's own read
     // (`planner::read_beside`). Either request failing ends the whole key,
     // as one read, for the planner to hold or back off like any other.

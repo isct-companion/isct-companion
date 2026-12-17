@@ -17,12 +17,11 @@
 //!
 //! The web view gets cookies from a web operation only, through one exit and
 //! one queue (`seed`, `web`): a verified generation of the identity, while
-//! the account is usable. Where the engine keeps session cookies in memory
-//! only (`web-cookie-records`: macOS, Windows, iOS), Core also writes the saved
-//! identity into a cold view and takes the one a page landed signed in with
-//! (`exchange`). Signing either account
-//! out clears every school website of the web view, both accounts' alike, in
-//! a fixed order (`clear_web`): the account still signed in has its identity
+//! the account is usable. Where the engine forgets session cookies when the
+//! process ends (`volatile-web-sessions`: macOS, Windows, iOS), Core also
+//! writes the saved identity before an account's first page. It takes one
+//! only from a sign-in by hand (`exchange`). Signing either account out clears
+//! every school website of the web view, both accounts' alike, in a fixed order (`clear_web`): the account still signed in has its identity
 //! written again by its next web operation, which opens a new view.
 //!
 //! Every change of an account goes through its owner (`owner`): permits
@@ -34,9 +33,7 @@
 //! token's `MoodleClient::token_fact`) and is told when any of it changes
 //! (`CredentialSignal`); it keeps none of it itself.
 
-#[cfg(feature = "web-cookie-records")]
 mod cookies;
-#[cfg(feature = "web-cookie-records")]
 mod exchange;
 mod hold;
 mod identity;
@@ -52,7 +49,8 @@ mod vpn;
 mod walk;
 mod web;
 
-#[cfg(feature = "web-cookie-records")]
+#[cfg(not(feature = "volatile-web-sessions"))]
+pub(crate) use cookies::identity_pages;
 pub use cookies::WebCookieRead;
 pub(crate) use hold::Hold;
 pub(crate) use identity::{Ended, SignInAdmission};
@@ -174,9 +172,7 @@ impl Snapshot {
     pub(crate) fn jar(&self) -> Jar {
         let mut jar = Jar::default();
         for cookie in &self.cookies {
-            if let Ok(url) = Url::parse(&cookie.url) {
-                jar.store(&url, std::slice::from_ref(&cookie.set_cookie));
-            }
+            jar.restore(cookie);
         }
         jar
     }
@@ -1124,7 +1120,6 @@ impl SchoolSessions {
         self.0.seed(profile, identity, cancel, Inner::writable)
     }
 
-    #[cfg(feature = "web-cookie-records")]
     pub(crate) async fn seed_cold(
         &self,
         profile: SchoolAuthProfile,
@@ -1133,14 +1128,17 @@ impl SchoolSessions {
         self.0.seed_cold(profile, cancel).await
     }
 
-    #[cfg(feature = "web-cookie-records")]
+    #[cfg(feature = "volatile-web-sessions")]
     pub(crate) async fn cold_refused(&self, profile: SchoolAuthProfile, generation: u64) {
         self.0.cold_refused(profile, generation).await;
     }
 
-    #[cfg(feature = "web-cookie-records")]
-    pub(crate) async fn read_web_identity(&self, profile: SchoolAuthProfile) {
-        self.0.read_web_identity(profile).await;
+    pub(crate) async fn accept_web_sign_in(
+        &self,
+        profile: SchoolAuthProfile,
+        reads: &[WebCookieRead],
+    ) -> bool {
+        self.0.accept_web_sign_in(profile, reads).await
     }
 
     pub(crate) fn sign_out_pending(&self, profile: SchoolAuthProfile) -> bool {
@@ -1157,6 +1155,12 @@ impl SchoolSessions {
     /// did not move.
     pub(crate) fn account_generation(&self, profile: SchoolAuthProfile) -> u64 {
         self.0.account(profile).owner.generation()
+    }
+
+    /// Grows with every identity `profile` gets: another one than before means
+    /// the school signed the account in since.
+    pub(crate) fn identity_generation(&self, profile: SchoolAuthProfile) -> u64 {
+        self.0.account(profile).identity.generation()
     }
 
     /// Grows with every clear of the web view's store the platform

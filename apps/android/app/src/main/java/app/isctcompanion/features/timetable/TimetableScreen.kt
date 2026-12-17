@@ -133,7 +133,7 @@ fun TimetableScreen() {
     var picker by remember { mutableStateOf(false) }
     var newEvent by remember { mutableStateOf<NewEventRequest?>(null) }
     // The grid's fade for a jump, and for every week change when the system
-    // asks for less motion (slotledger `approach/motion-week-swipe`).
+    // asks for less motion (slotledger `approach/motion-course-zoom`).
     val fade = remember { Animatable(1f) }
     var jumps by remember { mutableIntStateOf(0) }
     val reduced = LocalReducedMotion.current
@@ -408,7 +408,7 @@ private fun DayColumn(
     val holiday = agenda?.noClasses == true
     val blocks = agenda?.occurrences.orEmpty()
     // A day without classes is a flat grey column; stripes belong to the
-    // classes that do not take place (slotledger `approach/timetable-cancelled-stripes`).
+    // classes that do not take place (slotledger `approach/timetable-exam-emphasis`).
     val background = if (holiday) courseMix(Theme.colors.muted, 0.08f, Theme.colors.surface) else Theme.colors.surface
     BoxWithConstraints(modifier.clip(shape).background(background)) {
         val width = maxWidth

@@ -152,7 +152,8 @@ final class WebRouter {
 
     func cancelHandIn(_ id: String) { try? session?.cancelHandIn(id: id) }
 
-    /// Closes the popup in front of `site`'s page.
+    /// Closes the popup in front of `site`'s page, or leaves the sign-in by
+    /// hand in its place.
     func closePopup(_ site: SchoolSite) { browser.closeFrontPopup(site) }
 
     /// Loads a failed page again, in the page the person sees. The notice

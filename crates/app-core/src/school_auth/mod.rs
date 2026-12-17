@@ -589,7 +589,7 @@ impl SchoolAuthService {
     /// The next use reads the synchronized item again, where another device
     /// can replace it. Core calls this only when the person retries, saves
     /// credentials or imports a credential file: the moments a password
-    /// changed elsewhere is found (`approach/school-credential-change-discovery`).
+    /// changed elsewhere is found (`approach/school-password-submission-limit`).
     pub(crate) fn refresh(&self) {
         if let Ok(mut accounts) = self.accounts.lock() {
             accounts.stale = true;

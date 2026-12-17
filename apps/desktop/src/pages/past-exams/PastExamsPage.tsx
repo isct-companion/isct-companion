@@ -203,7 +203,7 @@ export function PastExams({
     [call],
   );
   // Core names subjects in the content language, which these two settings
-  // decide (`approach/content-language-in-core`). When either changes, every
+  // decide (`approach/language-model`). When either changes, every
   // view and the open document are read from Core again; the page keeps what
   // it shows until the new answers arrive.
   const settings = useRecords([])?.settings;

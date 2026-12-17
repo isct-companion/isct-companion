@@ -7,10 +7,7 @@ use crate::{
     ports::{EventError, EventSink, SecretError, SecretVault},
     school_auth::SchoolAuthProfile,
     school_auth::SchoolAuthService,
-    school_session::{
-        Hold, SchoolSessions, SchoolSignInProblem, SchoolSignInProblemKind, WebCookie,
-        WebCookieSeed,
-    },
+    school_session::{SchoolSessions, WebCookie, WebCookieSeed},
 };
 use std::{
     collections::HashMap,
@@ -61,6 +58,12 @@ struct FakeBrowser {
     presented: Mutex<Vec<Option<SchoolWebSurface>>>,
     /// Every set of document-start scripts Core sent (`set_look`).
     looks: Mutex<Vec<Vec<String>>>,
+    /// Every view Core asked for with a store of its own, the sites it
+    /// stands in for, and what such a store holds.
+    apart: Mutex<Vec<(BrowserId, Url, Vec<SchoolSite>)>>,
+    /// The engine keeps no second store: it refuses such a view.
+    one_store: AtomicBool,
+    apart_cookies: Mutex<Vec<crate::school_session::WebCookieRead>>,
 }
 
 impl FakeBrowser {
@@ -111,6 +114,27 @@ impl SchoolBrowser for FakeBrowser {
     fn ensure(&self, browser: BrowserId, initial: Url) -> Result<(), BrowserError> {
         self.current.lock().unwrap().insert(browser, initial);
         Ok(())
+    }
+
+    fn ensure_apart(
+        &self,
+        browser: BrowserId,
+        initial: Url,
+        over: Vec<SchoolSite>,
+    ) -> Result<(), BrowserError> {
+        if self.one_store.load(Ordering::Relaxed) {
+            return Err(BrowserError::Unavailable("No second store.".into()));
+        }
+        self.apart.lock().unwrap().push((browser, initial, over));
+        Ok(())
+    }
+
+    fn apart_cookies(
+        &self,
+        _browser: BrowserId,
+    ) -> BrowserFuture<'_, Vec<crate::school_session::WebCookieRead>> {
+        let held = self.apart_cookies.lock().unwrap().clone();
+        Box::pin(async move { Ok(held) })
     }
 
     fn dispatch(&self, command: BrowserCommand) -> Result<(), BrowserError> {
@@ -838,10 +862,6 @@ impl WebCookieSeed for AnyWebStore {
     fn write(&self, _cookies: Vec<WebCookie>) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
-    #[cfg(feature = "web-cookie-records")]
-    fn read(&self) -> BoxFuture<'_, Result<Vec<crate::school_session::WebCookieRead>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
-    }
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
@@ -882,10 +902,6 @@ impl WebCookieSeed for GatedWebStore {
             let _ = gate.wait_for(|open| *open).await;
             Ok(())
         })
-    }
-    #[cfg(feature = "web-cookie-records")]
-    fn read(&self) -> BoxFuture<'_, Result<Vec<crate::school_session::WebCookieRead>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
     }
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Ok(()) })
@@ -1004,9 +1020,11 @@ async fn recovered(
 // sending the password, and only the person's own action allows another. The
 // person's own sign-out, Back and unsigned entry stay on the page, with the
 // manual button still there. A recovery the page did not take leaves its panel
-// over the view until the person signs in manually.
+// over the view until the person signs in manually. The sign-in by hand is the
+// one on the page itself, as the engine has no second store for it.
 #[tokio::test]
 async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they_left() {
+    use crate::school_session::{Hold, SchoolSignInProblem, SchoolSignInProblemKind};
     const SITE: SchoolSite = SchoolSite::ScienceLms;
     const HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
     const COURSE: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=1";
@@ -1016,6 +1034,7 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     let configured = || sessions.assume_configured(SchoolAuthProfile::Science);
     configured();
     let browser = Arc::new(FakeBrowser::default());
+    browser.one_store.store(true, Ordering::Relaxed);
     let engine = SchoolBrowserEngine::new(
         sessions.clone(),
         Arc::new(Events::default()),
@@ -1161,6 +1180,465 @@ async fn a_sign_in_page_recovers_once_until_the_person_acts_and_never_after_they
     assert_eq!(browser.covers.lock().unwrap().last(), Some(&(id, false)));
 }
 
+/// The provider's session in a store the person signed in in.
+fn signed_in() -> crate::school_session::WebCookieRead {
+    crate::school_session::WebCookieRead {
+        name: "_exgen_idp_session".into(),
+        value: "signed-in".into(),
+        domain: "isct.ex-tic.com".into(),
+        path: "/".into(),
+        secure: true,
+        http_only: true,
+        same_site: None,
+        expires: None,
+    }
+}
+
+/// A school browser with a sign-in page in front, for signing in by hand.
+struct ByHand {
+    sessions: SchoolSessions,
+    store: Arc<GatedWebStore>,
+    engine: Arc<SchoolBrowserEngine>,
+    browser: Arc<FakeBrowser>,
+    sequence: AtomicU64,
+}
+
+impl ByHand {
+    const COURSE: &'static str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=7";
+    const SIGN_IN: &'static str = "https://isct.ex-tic.com/auth/session";
+    const PORTAL: &'static str = "https://isct.ex-tic.com/idm/user/portal/";
+
+    fn new() -> Self {
+        let sessions = SchoolSessions::new(None, Arc::new(SchoolAuthService::new(EmptyVault)));
+        let store = GatedWebStore::new();
+        assert!(sessions.attach_web(store.clone()));
+        let browser = Arc::new(FakeBrowser::default());
+        let engine = SchoolBrowserEngine::new(
+            sessions.clone(),
+            Arc::new(Events::default()),
+            browser.clone(),
+        )
+        .unwrap();
+        Self {
+            sessions,
+            store,
+            engine,
+            browser,
+            sequence: AtomicU64::new(1),
+        }
+    }
+
+    fn go(&self, site: SchoolSite, url: &str) {
+        self.engine
+            .open(site, "web", SchoolWebEntry::Go { url: url.into() })
+            .unwrap();
+    }
+
+    fn resident(&self, site: SchoolSite) -> Option<BrowserId> {
+        let current = self.browser.current.lock().unwrap();
+        current.keys().find(|id| id.site == site).copied()
+    }
+
+    async fn land(&self, id: BrowserId, raw: &str) {
+        self.browser.listener().page_loaded(PageLoaded {
+            page: PageId {
+                browser: id,
+                sequence: self.sequence.fetch_add(1, Ordering::Relaxed) + 1,
+            },
+            cause: None,
+            url: Url::parse(raw).unwrap(),
+        });
+        drain().await;
+    }
+
+    /// The sign-ins opened so far; the last is the one in front.
+    async fn opened(&self, count: usize) -> BrowserId {
+        for attempt in 0..6_000 {
+            let opened = self.browser.apart.lock().unwrap().clone();
+            if opened.len() >= count {
+                assert_eq!(opened.len(), count);
+                return opened[count - 1].0;
+            }
+            settle(attempt).await;
+        }
+        panic!("sign-in {count} did not open");
+    }
+
+    async fn until(&self, what: &str, holds: impl Fn(&Self) -> bool) {
+        for attempt in 0..6_000 {
+            if holds(self) {
+                return;
+            }
+            settle(attempt).await;
+        }
+        panic!("{what}");
+    }
+}
+
+// Without a saved account the LMS page asks for a sign-in: the person signs in
+// in a view with a store of its own, shown for both sites of the account.
+// Going to the portal and back leaves what they typed, and opens no page that
+// could take their sign-in over. A store the school did not sign in is not
+// taken; one it did becomes the account's identity, is written for the LMS
+// view, and the page they went to last opens under the panel before the
+// sign-in and its store go.
+#[tokio::test]
+async fn a_sign_in_by_hand_runs_apart_and_opens_the_page_asked_for_last() {
+    const OTHER: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=8";
+    let (lms, portal) = (SchoolSite::ScienceLms, SchoolSite::SciencePortal);
+    let web = ByHand::new();
+    web.go(lms, ByHand::COURSE);
+    web.browser.navigation(0).await;
+    let view = web.resident(lms).unwrap();
+    web.land(view, ByHand::SIGN_IN).await;
+    let hand = web.opened(1).await;
+    {
+        let apart = web.browser.apart.lock().unwrap();
+        let (_, start, over) = &apart[0];
+        assert_eq!(start.as_str(), ByHand::PORTAL);
+        assert_eq!(over, &[portal, lms]);
+    }
+    web.land(hand, ByHand::SIGN_IN).await;
+    let page = web.engine.page(lms);
+    assert!(page.by_hand && page.back && !page.sign_in);
+    assert_eq!(
+        (page.url.as_deref(), page.access),
+        (Some(ByHand::SIGN_IN), None)
+    );
+
+    web.go(portal, ByHand::PORTAL);
+    drain().await;
+    assert!(web.engine.page(portal).by_hand);
+    assert_eq!(web.resident(portal), None);
+    web.go(lms, OTHER);
+    drain().await;
+    assert_eq!(navigations(&web.browser).len(), 1);
+    assert_eq!(web.browser.apart.lock().unwrap().len(), 1);
+
+    web.land(hand, ByHand::PORTAL).await;
+    web.until("the view did not come back", |web| {
+        web.browser
+            .covers
+            .lock()
+            .unwrap()
+            .ends_with(&[(hand, true), (hand, false)])
+    })
+    .await;
+    assert!(web.engine.page(lms).by_hand);
+    assert_eq!(web.store.writes.load(Ordering::SeqCst), 0);
+
+    web.browser.apart_cookies.lock().unwrap().push(signed_in());
+    web.land(hand, ByHand::PORTAL).await;
+    assert_eq!(
+        web.browser.navigation(1).await.command,
+        BrowserAction::Navigate(Url::parse(OTHER).unwrap())
+    );
+    assert!(
+        web.store.writes.load(Ordering::SeqCst) >= 1,
+        "the identity is written first"
+    );
+    assert_eq!(
+        web.engine.page(lms).access,
+        Some(SchoolWebAccess::SigningIn)
+    );
+    assert!(web.browser.disposed.lock().unwrap().is_empty());
+    web.land(view, OTHER).await;
+    web.until("the sign-in did not go", |web| {
+        *web.browser.disposed.lock().unwrap() == [hand]
+    })
+    .await;
+    let page = web.engine.page(lms);
+    assert!(!page.by_hand);
+    assert_eq!((page.url.as_deref(), page.access), (Some(OTHER), None));
+    web.engine.shutdown().await;
+}
+
+// The person leaves the sign-in by Back, by Cancel or because its view went
+// away: the panel says the page needs one, and "Sign in manually" opens a new
+// one, never the old. So it does over another site of the account they went
+// to meanwhile, which has no page yet. Resetting the school websites ends it.
+#[tokio::test]
+async fn leaving_a_sign_in_by_hand_brings_its_panel_back() {
+    let lms = SchoolSite::ScienceLms;
+    let web = ByHand::new();
+    web.go(lms, ByHand::COURSE);
+    web.browser.navigation(0).await;
+    let view = web.resident(lms).unwrap();
+    web.land(view, ByHand::SIGN_IN).await;
+    let waits = |web: &ByHand| {
+        matches!(
+            web.engine.page(lms).access,
+            Some(SchoolWebAccess::Problem {
+                problem: SchoolWebProblem::StillSignIn,
+                ..
+            })
+        )
+    };
+    let leave: [&dyn Fn(BrowserId); 3] = [
+        &|_| assert!(web.engine.back(lms).unwrap()),
+        &|_| assert!(web.engine.close_popup(lms).unwrap()),
+        &|id| web.browser.listener().closed(id),
+    ];
+    for (count, leave) in leave.into_iter().enumerate() {
+        let hand = web.opened(count + 1).await;
+        assert!(!web.engine.cancel_sign_in(lms).unwrap());
+        leave(hand);
+        assert!(!web.engine.page(lms).by_hand);
+        assert!(waits(&web));
+        assert_eq!(
+            web.browser.covers.lock().unwrap().last(),
+            Some(&(view, true))
+        );
+        assert!(web.engine.cancel_sign_in(lms).unwrap());
+    }
+    web.opened(4).await;
+
+    let portal = SchoolSite::SciencePortal;
+    web.go(portal, ByHand::PORTAL);
+    drain().await;
+    assert!(web.engine.close_popup(portal).unwrap());
+    assert!(web.engine.page(portal).access.is_some());
+    assert!(web.engine.cancel_sign_in(portal).unwrap());
+    web.opened(5).await;
+    assert!(web.engine.page(portal).by_hand);
+
+    web.sessions.reset(true, false).await.unwrap();
+    assert!(!web.engine.page(portal).by_hand);
+    assert_eq!(web.browser.disposed.lock().unwrap().len(), 6);
+    web.engine.shutdown().await;
+}
+
+// An App OTP setup has the person sign in apart from the portal too, with no
+// saved account on offer and no step of the setup meanwhile: Back within the
+// sign-in keeps the setup, and once the portal opened signed in under the
+// panel the setup's page opens on screen and is inspected. The portal has a
+// session of its own to make first: the provider's hand-off pages on the way
+// are no arrival, and the page it then answers with has `?continue`. Leaving
+// the sign-in
+// ends the setup, as going to another site from it does, and stopping the
+// setup ends the sign-in.
+#[tokio::test]
+async fn an_otp_setup_goes_on_once_the_person_signed_in_apart() {
+    const SETTINGS: &str = "https://isct.ex-tic.com/idm/user/mfa_setting/";
+    let portal = SchoolSite::SciencePortal;
+    let web = ByHand::new();
+    web.sessions.assume_configured(SchoolAuthProfile::Science);
+    let setup = || SchoolWebEntry::OtpSetup {
+        username: "student".into(),
+    };
+    let stage = |web: &ByHand| web.engine.page(portal).otp.map(|otp| otp.stage);
+    let inspections = |web: &ByHand| {
+        let commands = web.browser.commands.lock().unwrap();
+        let eval =
+            |command: &&BrowserCommand| matches!(command.command, BrowserAction::EvalOtp { .. });
+        commands.iter().filter(eval).count()
+    };
+
+    web.engine.open(portal, "settings", setup()).unwrap();
+    let view = web.browser.navigation(0).await.browser;
+    web.land(view, ByHand::SIGN_IN).await;
+    let hand = web.opened(1).await;
+    let page = web.engine.page(portal);
+    assert!(!page.by_hand && !page.sign_in, "one line, the setup's");
+    assert_eq!(stage(&web), Some(SchoolOtpStage::SignIn));
+    web.browser.listener().history_changed(
+        hand,
+        History {
+            back: true,
+            forward: false,
+        },
+    );
+    assert!(web.engine.back(portal).unwrap());
+    assert_eq!(stage(&web), Some(SchoolOtpStage::SignIn));
+
+    web.browser.apart_cookies.lock().unwrap().push(signed_in());
+    web.land(hand, ByHand::PORTAL).await;
+    web.browser.navigation(1).await;
+    for hop in [
+        "https://isct.ex-tic.com/auth/saml2/a/assertions/b",
+        "https://isct.ex-tic.com/idm/user/login/saml2/sso/user-isct",
+    ] {
+        web.land(view, hop).await;
+        assert!(web.browser.disposed.lock().unwrap().is_empty());
+        assert_eq!(navigations(&web.browser).len(), 2);
+    }
+    web.land(view, &format!("{}?continue", ByHand::PORTAL))
+        .await;
+    assert_eq!(
+        web.browser.navigation(2).await.command,
+        BrowserAction::Navigate(Url::parse(SETTINGS).unwrap())
+    );
+    assert_eq!(*web.browser.disposed.lock().unwrap(), [hand]);
+    assert_eq!(inspections(&web), 0);
+    web.land(view, &format!("{SETTINGS}?continue")).await;
+    assert_eq!(inspections(&web), 1);
+    assert_eq!(stage(&web), Some(SchoolOtpStage::Checking));
+
+    web.engine.open(portal, "settings", setup()).unwrap();
+    web.browser.navigation(3).await;
+    web.land(view, ByHand::SIGN_IN).await;
+    web.opened(2).await;
+    assert!(web.engine.back(portal).unwrap());
+    assert_eq!(stage(&web), Some(SchoolOtpStage::Incomplete));
+    assert!(web.engine.page(portal).access.is_some());
+
+    web.engine.open(portal, "settings", setup()).unwrap();
+    web.browser.navigation(4).await;
+    web.land(view, ByHand::SIGN_IN).await;
+    let hand = web.opened(3).await;
+    let id = web.engine.page(portal).otp.unwrap().id;
+    let stop = web.engine.school_otp_intent(id, SchoolOtpIntent::Stop);
+    assert!(stop.unwrap());
+    assert_eq!(stage(&web), None);
+    assert_eq!(web.browser.disposed.lock().unwrap().last(), Some(&hand));
+    assert!(web.engine.page(portal).access.is_some());
+
+    web.engine.open(portal, "settings", setup()).unwrap();
+    web.browser.navigation(5).await;
+    web.land(view, ByHand::SIGN_IN).await;
+    web.opened(4).await;
+    web.go(SchoolSite::ScienceLms, ByHand::COURSE);
+    assert!(web.engine.page(SchoolSite::ScienceLms).by_hand);
+    assert_eq!(stage(&web), Some(SchoolOtpStage::Incomplete));
+    web.engine.shutdown().await;
+}
+
+// What a removal did is read on the settings page, wherever the school's form
+// ended, before a new setup is asked for.
+#[tokio::test]
+async fn an_otp_setup_reads_what_a_removal_did_on_the_settings_page() {
+    const SETTINGS: &str = "https://isct.ex-tic.com/idm/user/mfa_setting/";
+    let portal = SchoolSite::SciencePortal;
+    let web = ByHand::new();
+    let setup = SchoolWebEntry::OtpSetup {
+        username: "student".into(),
+    };
+    web.engine.open(portal, "settings", setup).unwrap();
+    let view = web.browser.navigation(0).await.browser;
+    let answer = async |count: usize, reply: &str| {
+        let evals = |web: &ByHand| {
+            let commands = web.browser.commands.lock().unwrap();
+            let eval = commands
+                .iter()
+                .filter_map(|command| match &command.command {
+                    BrowserAction::EvalOtp { page, .. } => Some((*page, command.action)),
+                    _ => None,
+                });
+            eval.collect::<Vec<_>>()
+        };
+        web.until("no script ran", |web| evals(web).len() == count)
+            .await;
+        let (page, action) = evals(&web)[count - 1];
+        let listener = web.browser.listener();
+        listener.otp_script_result(page, action, Some(reply.into()));
+        drain().await;
+    };
+    let goes_to = async |count: usize, url: &str| {
+        let sent = web.browser.navigation(count).await.command;
+        assert_eq!(sent, BrowserAction::Navigate(Url::parse(url).unwrap()));
+    };
+
+    web.land(view, SETTINGS).await;
+    answer(
+        1,
+        r#"{"kind":"settings","owner":"student","registered":true}"#,
+    )
+    .await;
+    answer(2, r#"{"kind":"sent"}"#).await;
+    web.land(view, "https://isct.ex-tic.com/idm/user/totp_setting/del")
+        .await;
+    goes_to(1, SETTINGS).await;
+    web.land(view, SETTINGS).await;
+    answer(
+        3,
+        r#"{"kind":"settings","owner":"student","registered":false}"#,
+    )
+    .await;
+    goes_to(2, "https://isct.ex-tic.com/idm/user/totp_setting/add").await;
+    let stage = web.engine.page(portal).otp.unwrap().stage;
+    assert_eq!(stage, SchoolOtpStage::SettingUp);
+    web.engine.shutdown().await;
+}
+
+// With a saved account, "Sign in manually" over a stopped recovery opens the
+// sign-in apart with the saved account still on offer, and Reload takes that
+// offer: the view goes and the resident page recovers by itself again.
+#[tokio::test]
+async fn the_saved_account_can_take_over_a_sign_in_by_hand() {
+    let lms = SchoolSite::ScienceLms;
+    let web = ByHand::new();
+    web.sessions.assume_configured(SchoolAuthProfile::Science);
+    web.go(lms, ByHand::COURSE);
+    web.browser.navigation(0).await;
+    let view = web.resident(lms).unwrap();
+    web.land(view, ByHand::SIGN_IN).await;
+    recovered(&web.browser, &web.engine, lms, 1).await;
+    web.sessions.assume_configured(SchoolAuthProfile::Science);
+    assert!(web.engine.cancel_sign_in(lms).unwrap());
+    let hand = web.opened(1).await;
+    let page = web.engine.page(lms);
+    assert!(page.by_hand && page.sign_in);
+    assert_eq!(page.access, None);
+
+    assert!(web.engine.reload(lms).unwrap());
+    assert_eq!(*web.browser.disposed.lock().unwrap(), [hand]);
+    recovered(&web.browser, &web.engine, lms, 2).await;
+    assert!(!web.engine.page(lms).by_hand);
+    web.engine.shutdown().await;
+}
+
+// The school refused the recovery of a page, and the person then signed the
+// account in again in Settings. Back on the page, the new identity opens it:
+// the person is not asked to sign in by hand. That identity gets one recovery
+// too, however often the page asks again.
+#[tokio::test]
+async fn a_newer_identity_recovers_a_page_whose_recovery_was_used() {
+    let lms = SchoolSite::ScienceLms;
+    let web = ByHand::new();
+    web.sessions.assume_configured(SchoolAuthProfile::Science);
+    web.go(lms, ByHand::COURSE);
+    web.browser.navigation(0).await;
+    let view = web.resident(lms).unwrap();
+    web.land(view, ByHand::SIGN_IN).await;
+    recovered(&web.browser, &web.engine, lms, 1).await;
+    web.engine.leave("web").unwrap();
+
+    web.sessions.assume_verified(
+        SchoolAuthProfile::Science,
+        crate::school_session::Snapshot {
+            cookies: vec![WebCookie {
+                url: ByHand::SIGN_IN.into(),
+                set_cookie: "_idp=b; Path=/; Secure".into(),
+            }],
+        },
+    );
+    let sent = navigations(&web.browser).len();
+    web.engine.open(lms, "web", SchoolWebEntry::Resume).unwrap();
+    web.until("the page did not open again", |web| {
+        navigations(&web.browser).len() > sent
+    })
+    .await;
+    assert_eq!(
+        navigations(&web.browser).last().unwrap().as_str(),
+        ByHand::COURSE
+    );
+    assert!(!web.engine.page(lms).by_hand);
+
+    web.land(view, ByHand::SIGN_IN).await;
+    web.until("the recovery did not end", |web| {
+        !matches!(
+            web.engine.page(lms).access,
+            Some(SchoolWebAccess::SigningIn)
+        )
+    })
+    .await;
+    web.sessions.assume_configured(SchoolAuthProfile::Science);
+    let sent = navigations(&web.browser).len();
+    web.land(view, ByHand::SIGN_IN).await;
+    assert_eq!(navigations(&web.browser).len(), sent);
+    web.engine.shutdown().await;
+}
+
 // TSUBAME's ended session lands on its own sign-in page, not the identity
 // provider's: the app goes through TSUBAME's entry page, which signs in with
 // the account, and comes back to the page the person wanted. It does so once,
@@ -1262,7 +1740,7 @@ async fn a_site_on_its_own_sign_in_page_enters_through_its_entry_and_returns() {
     assert_eq!(opened(8).await, entry);
 
     // Signing out is the person's: the page it ends on stays.
-    land(TOP);
+    land(GROUP);
     drain().await;
     assert_eq!(
         listener.decide_navigation(request(
@@ -1866,82 +2344,128 @@ async fn a_form_the_engine_would_send_again_is_never_resubmitted() {
 }
 
 // Extic keeps one session per account, holding where a finished sign-in
-// returns to. The LMS view reaches the code step, the portal view opens
-// meanwhile and takes that return target over, and the LMS view's sign-in
-// ends on the portal page. The LMS view opens its own page again, once, with
-// a GET, and its Reload still opens that page; a portal page arriving again
-// is accepted, so nothing loops. The person's own link to the portal from the
-// LMS view is an ordinary arrival.
+// returns to, and whatever view loads last takes it over. So each view and
+// popup opens its own page when the person has signed in, wherever the school
+// sent it: the page it was going to, the one it was on, or its site's start
+// page. Core's own navigation is accepted wherever it ends, so nothing loops.
 #[tokio::test]
-async fn a_sign_in_sent_to_another_views_portal_reopens_its_own_page_once() {
+async fn a_finished_sign_in_opens_each_views_own_page() {
     const COURSE: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=7";
+    const OTHER: &str = "https://lms.s.isct.ac.jp/2025/course/view.php?id=8";
+    const LMS_LOGIN: &str = "https://lms.s.isct.ac.jp/2025/login/index.php";
+    const FILE: &str = "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/a.pdf";
+    const HAND_OFF: &str = "https://isct.ex-tic.com/auth/saml2/lms/assertions";
+    const PASSWORD: &str = "https://isct.ex-tic.com/auth/session";
     const CODE: &str = "https://isct.ex-tic.com/auth/session/second_factor";
     const PORTAL: &str = "https://isct.ex-tic.com/idm/user/portal/";
     let (engine, browser, _, _) = engine();
-    let lms = SchoolSite::ScienceLms;
-    engine
-        .open(lms, "web", SchoolWebEntry::Go { url: COURSE.into() })
-        .unwrap();
-    let id = *browser
-        .current
-        .lock()
-        .unwrap()
-        .keys()
-        .find(|id| id.site == lms)
-        .unwrap();
     let sequence = AtomicU64::new(1);
-    let land = |raw: &str| {
-        browser.listener().page_loaded(PageLoaded {
-            page: PageId {
-                browser: id,
-                sequence: sequence.fetch_add(1, Ordering::Relaxed) + 1,
-            },
-            cause: None,
-            url: Url::parse(raw).unwrap(),
-        });
-    };
-    let course = Url::parse(COURSE).unwrap();
-
-    land(CODE);
-    drain().await;
-    land(PORTAL);
-    assert_eq!(
-        browser.navigation(0).await.command,
-        BrowserAction::Navigate(course.clone())
-    );
-    engine.reload(lms).unwrap();
-    assert_eq!(
-        browser.navigation(1).await.command,
-        BrowserAction::Navigate(course.clone())
-    );
-    // Extic still sends the reopened page to the portal: accepted.
-    land(PORTAL);
-    drain().await;
-    assert_eq!(navigations(&browser).len(), 2);
-
-    // The person's own link to the portal, through a sign-in.
-    land(COURSE);
-    drain().await;
-    let page = PageId {
+    let page = |id: BrowserId| PageId {
         browser: id,
         sequence: sequence.load(Ordering::Relaxed),
     };
-    assert_eq!(
-        browser.listener().decide_navigation(request(
-            page,
-            PORTAL,
-            true,
-            NavigationKind::Link,
-            true
-        )),
-        NavigationDecision::Allow
-    );
-    land(CODE);
+    let land = async |id: BrowserId, raw: &str| {
+        sequence.fetch_add(1, Ordering::Relaxed);
+        browser.listener().page_loaded(PageLoaded {
+            page: page(id),
+            cause: None,
+            url: Url::parse(raw).unwrap(),
+        });
+        drain().await;
+    };
+    let asks = |id: BrowserId, raw: &str, kind: NavigationKind| {
+        assert_eq!(
+            browser
+                .listener()
+                .decide_navigation(request(page(id), raw, true, kind, true)),
+            NavigationDecision::Allow
+        );
+    };
+    let open = |site: SchoolSite, raw: &str| {
+        engine
+            .open(site, "web", SchoolWebEntry::Go { url: raw.into() })
+            .unwrap();
+        let current = browser.current.lock().unwrap();
+        *current.keys().find(|id| id.site == site).unwrap()
+    };
+    // The forms, then the script that carries the finished sign-in on.
+    let sign_in = async |id: BrowserId, landing: &str| {
+        for form in [PASSWORD, CODE] {
+            land(id, form).await;
+            asks(id, form, NavigationKind::FormSubmit);
+        }
+        asks(id, landing, NavigationKind::Other);
+        land(id, landing).await;
+    };
+    let sent = || -> Vec<String> { navigations(&browser).iter().map(Url::to_string).collect() };
+
+    // An App link, sent to the portal view's page or to another LMS page.
+    let lms = open(SchoolSite::ScienceLms, COURSE);
+    sign_in(lms, PORTAL).await;
+    assert_eq!(sent(), [COURSE]);
+    // Where Core's own navigation ends is accepted.
+    land(lms, PORTAL).await;
+    assert_eq!(sent().len(), 1);
+    let lms = open(SchoolSite::ScienceLms, COURSE);
+    let mut count = sent().len();
+    let mut opened = || {
+        let urls = sent()[count..].to_vec();
+        count += urls.len();
+        urls
+    };
+    sign_in(lms, OTHER).await;
+    assert_eq!(opened(), [COURSE]);
+    land(lms, COURSE).await;
+
+    // A page the person went to, through the redirects WebKit reports as the
+    // same link; one the school returns to needs no second load.
+    for url in [OTHER, HAND_OFF, PASSWORD] {
+        asks(lms, url, NavigationKind::Link);
+    }
+    sign_in(lms, OTHER).await;
+    assert_eq!(opened(), [""; 0]);
+
+    // A site's own login link and a form come back to the page they were on,
+    // and so does a page left for a file.
+    for (url, kind) in [
+        (LMS_LOGIN, NavigationKind::Link),
+        (COURSE, NavigationKind::FormSubmit),
+    ] {
+        asks(lms, url, kind);
+        sign_in(lms, PORTAL).await;
+        assert_eq!(opened(), [OTHER]);
+        land(lms, OTHER).await;
+    }
+    asks(lms, FILE, NavigationKind::Link);
+    browser.listener().became_download(BecameDownload {
+        page: page(lms),
+        had_page: true,
+        disposition: DownloadDisposition::Saved,
+    });
     drain().await;
-    land(PORTAL);
-    drain().await;
-    assert_eq!(navigations(&browser).len(), 2);
-    assert_eq!(engine.page(lms).url.as_deref(), Some(PORTAL));
+    engine.reload(SchoolSite::ScienceLms).unwrap();
+    assert_eq!(opened(), [OTHER]);
+    land(lms, OTHER).await;
+
+    // A popup is a view like any other.
+    let NewWindowDecision::Popup(popup) = browser.listener().new_window(window(page(lms), COURSE))
+    else {
+        panic!("the popup did not open");
+    };
+    asks(popup, COURSE, NavigationKind::Unknown);
+    sign_in(popup, PORTAL).await;
+    assert_eq!(opened(), [COURSE]);
+
+    // The portal view comes back too, but a link through the identity
+    // provider, whose end Core does not know, ends where it ends.
+    let portal = open(SchoolSite::SciencePortal, PORTAL);
+    opened();
+    sign_in(portal, COURSE).await;
+    assert_eq!(opened(), [PORTAL]);
+    land(portal, PORTAL).await;
+    asks(portal, HAND_OFF, NavigationKind::Link);
+    sign_in(portal, COURSE).await;
+    assert_eq!(opened(), [""; 0]);
     engine.shutdown().await;
 }
 

@@ -1,7 +1,7 @@
 //! The session rules that need no school: the jar, the identity snapshot,
 //! the account barrier and the web cookie queue. Sign-ins, verification and
 //! reads are not simulated beyond a bare HTTP status
-//! (`approach/school-sign-in-verification`): they
+//! (`approach/ios-device-verification`): they
 //! run against the real schools (`school_session__login.rs`, ignored by
 //! default), in the dev app, and in `docs/verification/manual-checks.yaml`.
 use super::*;
@@ -29,6 +29,15 @@ fn a_jar_keeps_session_cookies_and_refuses_a_public_suffix() {
         restored.header(&kyomu).as_deref(),
         Some("AUTH_SESSION_ID=a")
     );
+    // Read back from the store of a sign-in by hand, the cookie names its
+    // domain and no host: GetAccess's check of the identity needs it too.
+    let read = WebCookieRead::from_cookie_info(
+        "AUTH_SESSION_ID=a; domain=.titech.ac.jp; path=/; secure; httponly",
+    )
+    .unwrap();
+    let identity = cookies::identity(SchoolAuthProfile::TokyoTech, &[read.cookie()]);
+    let jar = Snapshot { cookies: identity }.jar();
+    assert_eq!(jar.header(&url).as_deref(), Some("AUTH_SESSION_ID=a"));
 }
 
 #[test]
@@ -111,9 +120,6 @@ pub(super) struct WebStore {
     /// Clears of every school website.
     clears: Mutex<usize>,
     gate: tokio::sync::Semaphore,
-    /// What a read of the store answers.
-    #[cfg(feature = "web-cookie-records")]
-    pub(super) held: Mutex<Vec<WebCookieRead>>,
 }
 
 impl WebStore {
@@ -129,8 +135,6 @@ impl WebStore {
             writes: Mutex::default(),
             clears: Mutex::default(),
             gate: tokio::sync::Semaphore::new(0),
-            #[cfg(feature = "web-cookie-records")]
-            held: Mutex::default(),
         })
     }
 
@@ -152,14 +156,6 @@ impl WebCookieSeed for WebStore {
             self.calls.lock().unwrap().push("write".into());
             self.writes.lock().unwrap().push(cookies);
             Ok(())
-        })
-    }
-
-    #[cfg(feature = "web-cookie-records")]
-    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
-        Box::pin(async move {
-            self.calls.lock().unwrap().push("read".into());
-            Ok(self.held.lock().unwrap().clone())
         })
     }
 

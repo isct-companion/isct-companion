@@ -21,6 +21,8 @@ const working = (run: RunView) => !run.held && !run.failure;
 /** What the one-line progress in the workstation footer shows. */
 export type ProgressLine =
   | { kind: "idle" | "resetting" | "problem" }
+  /** The school closed this source's site for maintenance. */
+  | { kind: "maintenance"; source: string }
   /** A visible run with a known size: a determinate bar. */
   | { kind: "bar"; run: RunView; done: number; total: number }
   /** A visible run of unknown size: its label, no bar. */
@@ -33,6 +35,7 @@ export type ProgressLine =
 export function progressLine(snapshot: SyncSnapshot): ProgressLine {
   const work = snapshot.attention.primary;
   if (!work) return { kind: "idle" };
+  if (work.kind === "maintenance") return work;
   if (!("run" in work)) return { kind: work.kind };
   const run = snapshot.runs.find((candidate) => candidate.run === work.run);
   if (!run) return { kind: "idle" };

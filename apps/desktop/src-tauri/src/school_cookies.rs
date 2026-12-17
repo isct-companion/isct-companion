@@ -1,7 +1,7 @@
 //! The school views' cookie store as Core's `WebCookieSeed`: Core writes an
-//! account's identity before a web operation opens a school page, reads the
-//! school cookies back when a page landed signed in, and clears every school
-//! website, both accounts', when an account goes.
+//! account's identity before a web operation opens a school page, and clears
+//! every school website, both accounts', when an account goes. Only the store
+//! of a sign-in by hand is read (`read_view`).
 //! Nothing here decides: Core's queue runs the calls one at a time, drops
 //! stale writes and bounds the wait. A call answers once the platform
 //! confirmed it, however long that takes.
@@ -95,18 +95,6 @@ impl WebCookieSeed for DesktopWebCookies {
         })
     }
 
-    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
-        Box::pin(async move {
-            let (sender, receiver) = tokio::sync::oneshot::channel();
-            self.app
-                .run_on_main_thread(move || native::read(sender))
-                .map_err(|error| error.to_string())?;
-            receiver
-                .await
-                .map_err(|_| "the school store went away".to_string())?
-        })
-    }
-
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -139,23 +127,6 @@ impl WebCookieSeed for DesktopWebCookies {
         })
     }
 
-    fn read(&self) -> BoxFuture<'_, Result<Vec<WebCookieRead>, String>> {
-        Box::pin(async move {
-            // The store is reached through a view. With none open nothing was
-            // read: an empty answer would say every stored cookie is gone.
-            let view = self
-                .school_view()
-                .await?
-                .ok_or_else(|| "no school view holds the store".to_string())?;
-            let (sender, receiver) = tokio::sync::oneshot::channel();
-            view.with_webview(move |platform| native::read(platform, sender))
-                .map_err(|error| error.to_string())?;
-            receiver
-                .await
-                .map_err(|_| "the school view went away".to_string())?
-        })
-    }
-
     fn clear(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             // The store is reached through a view: a temporary one when no
@@ -180,6 +151,52 @@ impl WebCookieSeed for DesktopWebCookies {
     }
 }
 
+/// The school cookies in the store of one view (`SchoolBrowser::ensure_apart`).
+#[cfg(target_os = "macos")]
+pub(crate) fn read_view(
+    platform: tauri::webview::PlatformWebview,
+    done: tokio::sync::oneshot::Sender<Result<Vec<WebCookieRead>, String>>,
+) {
+    // SAFETY: `inner()` is the live WKWebView of the view whose
+    // `with_webview` runs this, on the main thread.
+    let store = unsafe { (platform.inner() as *const objc2_web_kit::WKWebView).as_ref() }
+        .map(|view| unsafe { view.configuration().websiteDataStore() });
+    match store {
+        Some(store) => native::read_store(&store, done),
+        None => {
+            let _ = done.send(Err("the sign-in view went away".into()));
+        }
+    }
+}
+
+/// Leaves nothing in a view about to close that has a store of its own: its
+/// page stops, and the store's cookies, storage and caches go.
+#[cfg(target_os = "macos")]
+pub(crate) fn empty_view(platform: tauri::webview::PlatformWebview) {
+    use objc2_web_kit::{WKWebView, WKWebsiteDataStore};
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    // SAFETY: as in `read_view`.
+    let Some(view) = (unsafe { (platform.inner() as *const WKWebView).as_ref() }) else {
+        return;
+    };
+    unsafe {
+        view.stopLoading();
+        view.loadHTMLString_baseURL(objc2_foundation::ns_string!(""), None);
+        view.configuration()
+            .websiteDataStore()
+            .removeDataOfTypes_modifiedSince_completionHandler(
+                &WKWebsiteDataStore::allWebsiteDataTypes(mtm),
+                &objc2_foundation::NSDate::distantPast(),
+                &block2::RcBlock::new(|| {}),
+            );
+    }
+}
+
+#[cfg(windows)]
+pub(crate) use native::read as read_view;
+
 #[cfg(windows)]
 fn store_view(app: &AppHandle) -> Result<Webview, String> {
     let main = app.get_window("main").ok_or("Main window is unavailable")?;
@@ -187,6 +204,7 @@ fn store_view(app: &AppHandle) -> Result<Webview, String> {
     let builder = crate::school_web::school_profile(
         app,
         WebviewBuilder::new(CLEAR_LABEL, WebviewUrl::External(blank)),
+        None,
     )?;
     let view = main
         .add_child(
@@ -281,11 +299,10 @@ mod native {
     }
 
     /// Answers once WebKit has called back. Runs on the main thread.
-    pub(super) fn read(done: Sender<Result<Vec<WebCookieRead>, String>>) {
-        let Some(mtm) = MainThreadMarker::new() else {
-            let _ = done.send(Err("the school store is reached on the main thread".into()));
-            return;
-        };
+    pub(super) fn read_store(
+        store: &WKWebsiteDataStore,
+        done: Sender<Result<Vec<WebCookieRead>, String>>,
+    ) {
         let done: Done<Vec<WebCookieRead>> = Rc::new(RefCell::new(Some(done)));
         let handler = RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
             // SAFETY: WebKit hands a valid array for the call's duration.
@@ -313,8 +330,8 @@ mod native {
                 .collect();
             answer(&done, Ok(read));
         });
-        // SAFETY: on the main thread, with the school store's own cookies.
-        unsafe { store(mtm).httpCookieStore().getAllCookies(&handler) };
+        // SAFETY: on the main thread, with the store's own cookies.
+        unsafe { store.httpCookieStore().getAllCookies(&handler) };
     }
 
     /// Removes the website data records (cookies, storage, caches) of every
@@ -417,7 +434,7 @@ mod native {
     }
 
     /// Answers once WebView2 has called back. Runs on the view's thread.
-    pub(super) fn read(
+    pub(crate) fn read(
         platform: tauri::webview::PlatformWebview,
         done: Sender<Result<Vec<WebCookieRead>, String>>,
     ) {

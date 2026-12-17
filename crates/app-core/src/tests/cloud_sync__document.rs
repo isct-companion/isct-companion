@@ -353,7 +353,7 @@ async fn tagged_writes_carry_the_tag_read_with_the_expected_revision() {
     );
 }
 
-/// Cloud format 3 (`approach/synced-records-use-course-keys` v2). The first
+/// Cloud format 3 (`approach/course-internal-id`). The first
 /// upgraded device to read a copy of format 2 writes format 3 and keeps the
 /// copy it replaced, format 2 as it was, in the history a restore reads. A
 /// reader meets a copy of a format newer than its own the way an app of

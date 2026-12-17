@@ -2,7 +2,7 @@
 
 Branch `claude/matrix-size-speed` from `main` 2df28781. Goal: a smaller
 install and faster scans without a lower accuracy or any more wrong passes
-(slotledger `goal/matrix-size-speed`, `approach/matrix-frame-path-speed`).
+(slotledger `goal/matrix-scan-reliability`).
 Every number below was measured on one Windows x86-64 host (release builds,
 ONNX Runtime CPU, two intra-op threads). Phones are slower; the ratios, not
 the milliseconds, are what carry over.

@@ -58,7 +58,7 @@
                 <data android:scheme="isctcompanion" android:host="signed-in" />
             </intent-filter>
             <!-- Files shared from another app wait in the inbox to be handed in
-                 (slotledger `approach/share-entry-points`). -->
+                 (slotledger `goal/ios-share-to-submit`). -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

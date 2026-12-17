@@ -1,5 +1,5 @@
 //! The language school text reads in, and the one rule that picks it
-//! (`approach/content-language-in-core`). Read models carry the picked text,
+//! (`approach/language-model`). Read models carry the picked text,
 //! so no shell chooses between Japanese and English itself.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -92,6 +92,9 @@ export type SchoolWebPage = {
    * saved account could: the account card's one-tap sign-in, through
    * Reload. */
   signIn: boolean;
+  /** The person signs the account in by hand, in a view that stands in for
+   * all its sites; `closeSchoolWebPopup` leaves it. */
+  byHand: boolean;
   /** The school account the site signs in with; null for a public site. */
   account: SchoolAuthProfile | null;
   otp: SchoolOtpEnrollment | null;
@@ -148,6 +151,7 @@ const isSchoolWebPage = (value: unknown): value is SchoolWebPage => {
     typeof page.back === "boolean" &&
     typeof page.forward === "boolean" &&
     typeof page.signIn === "boolean" &&
+    typeof page.byHand === "boolean" &&
     (page.styles === null || typeof page.styles === "boolean") &&
     (otp === null ||
       (typeof otp === "object" &&

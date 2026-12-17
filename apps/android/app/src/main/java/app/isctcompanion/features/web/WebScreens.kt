@@ -247,16 +247,33 @@ private fun HistoryBack(site: SchoolSite, onExhausted: (() -> Unit)?) {
     }
 }
 
-/** The page area both web screens share: a close bar while a popup is in
- * front, Core's notice about the page, the page itself, and the dialogs it
- * asks for. A page that did not load is covered by the notice, so WebView's
- * own error page never shows. */
+/** The page area both web screens share: the account being signed in by hand
+ * with its Cancel, a close bar while a popup is in front, Core's notice about
+ * the page, the page itself, and the dialogs it asks for. A page that did not
+ * load is covered by the notice, so WebView's own error page never shows. */
 @Composable
 private fun SchoolPage(site: SchoolSite, surface: String, modifier: Modifier = Modifier) {
     val web = LocalModel.current.web
     val context = LocalContext.current
     val page = web.pages[site]
     Column(modifier) {
+        page?.account?.takeIf { page.byHand && page.access == null }?.let { account ->
+            Row(
+                Modifier.fillMaxWidth().background(Theme.colors.surface).padding(start = Theme.space8),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+            ) {
+                Icon(Icons.Rounded.Person, null, tint = Theme.colors.muted)
+                Text(
+                    t("web.signIn.byHand", "account" to accountName(account)),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Theme.colors.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { web.closePopup(site) }) { Text(t("common.cancel")) }
+            }
+            HorizontalDivider()
+        }
         if ((page?.popups ?: 0uL) > 0uL) {
             Row(
                 Modifier.fillMaxWidth().background(Theme.colors.surface).padding(start = Theme.space8),
@@ -343,6 +360,10 @@ private fun coverLook(access: SchoolWebAccess): CoverLook {
     }
 }
 
+@Composable
+private fun accountName(account: SchoolAuthProfile): String =
+    t(if (account == SchoolAuthProfile.SCIENCE) "settings.registry.scienceTokyoAccount" else "settings.registry.tokyoTechAccount")
+
 /** What Core puts over a site's view (slotledger hhdakh): the sign-in panel in
   * the page's place, or the saved account's card at the bottom edge, above the
   * keyboard. */
@@ -416,7 +437,7 @@ private fun SignInCover(site: SchoolSite) {
                     Column(Modifier.weight(1f).padding(vertical = Theme.space4)) {
                         Text(t("web.signIn.oneTap"), style = MaterialTheme.typography.titleSmall, color = Theme.colors.ink)
                         Text(
-                            t(if (account == SchoolAuthProfile.SCIENCE) "settings.registry.scienceTokyoAccount" else "settings.registry.tokyoTechAccount"),
+                            accountName(account),
                             style = MaterialTheme.typography.bodySmall,
                             color = Theme.colors.muted,
                         )

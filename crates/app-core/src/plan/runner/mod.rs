@@ -127,7 +127,7 @@ enum ManualTarget {
     Confirmation(SchoolAuthProfile, Vec<(Key, u64)>),
 }
 
-/// Someone wants a key read (`d/jsc8fm`): a refresh press, a confirmation
+/// Someone wants a key read (`d/cy7j2w`): a refresh press, a confirmation
 /// after the person used the school's page, or a one-off read's waiter. It
 /// is answered only by a read leased at `revision` or later (the commit
 /// gate's resource revision); a press asks for 0, so any read answers it,
@@ -1264,7 +1264,7 @@ impl PlanEngine {
     /// slot back unless a ready key ranks before it, otherwise the next
     /// ready key is leased. A full lane with a ready key ranked before one
     /// of its reads asks that read to give way at its next safe point
-    /// (`d/3mjnxv`). Returns the new leases, to be run.
+    /// (`d/cy7j2w`). Returns the new leases, to be run.
     fn fill_lane(&self, state: &mut State, lane: Lane, credentials: &Credentials) -> Vec<Lease> {
         let now = crate::clock::now();
         let mut leased = Vec::new();

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PauseCircle
@@ -126,7 +127,7 @@ fun heldText(held: Held): String = when (held) {
     is Held.PowerSaver -> t("syncStatus.pausedPowerSaver")
     is Held.Background -> t("syncStatus.resumesWhenTheAppIs")
     is Held.Backoff -> Format.waits("syncStatus.retryAtTime", held.until)
-    is Held.HostPaused -> t("syncStatus.hostIsPausedUntilTime", "host" to held.host, "time" to Format.due(held.until))
+    is Held.HostPaused -> Format.waits("app.hostIsNotAnsweringRetries", held.until)
     // No credential on the key's path can serve it now; not a failure.
     is Held.Account -> when (val wait = held.wait) {
         is AccountWait.Person -> t("syncStatus.held.person")
@@ -173,12 +174,14 @@ fun dataStatusText(status: DataStatus, name: String): String {
 }
 
 /** What the header shows for Core's runs: a ring only when a run has a
- * total, a spinner for other work, an icon when everything waits or failed. */
+ * total, a spinner for other work, an icon when everything waits or failed,
+ * or the school works on a site. */
 sealed interface SyncIndicator {
     data class Progress(val fraction: Float, val emphasized: Boolean) : SyncIndicator
     data class Spinner(val emphasized: Boolean) : SyncIndicator
     data object Failed : SyncIndicator
     data object Held : SyncIndicator
+    data object Maintenance : SyncIndicator
 }
 
 /** The one thing that needs the person, for 今日's banner. [presentation]
@@ -202,6 +205,7 @@ val SyncSnapshot.indicator: SyncIndicator?
         is SyncWork.Resetting -> SyncIndicator.Spinner(true)
         is SyncWork.Held -> SyncIndicator.Held
         is SyncWork.Problem -> SyncIndicator.Failed
+        is SyncWork.Maintenance -> SyncIndicator.Maintenance
         is SyncWork.Active -> runs.firstOrNull { it.run == work.run }?.let { run ->
             val emphasized = run.priority != SyncPriority.BACKGROUND
             val total = run.total?.toLong()
@@ -228,6 +232,7 @@ val SyncSnapshot.line: String
     get() = when (val work = attention.primary) {
         is SyncWork.Resetting -> t("syncStatus.resetting")
         is SyncWork.Problem -> problem?.text
+        is SyncWork.Maintenance -> t("syncStatus.sourceIsUnderMaintenance", "source" to sourceName(work.source))
         is SyncWork.Active -> runs.firstOrNull { it.run == work.run }?.let { run ->
             listOfNotNull(label(run.label), run.current?.let(::label)).joinToString(" · ")
         }
@@ -249,6 +254,7 @@ fun SyncIndicatorView(indicator: SyncIndicator) {
         )
         SyncIndicator.Failed -> Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger)
         SyncIndicator.Held -> Icon(Icons.Rounded.PauseCircle, null, tint = Theme.colors.muted)
+        SyncIndicator.Maintenance -> Icon(Icons.Rounded.Build, null, tint = Theme.colors.warn)
     }
 }
 

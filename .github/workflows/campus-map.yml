@@ -5,7 +5,7 @@ name: Campus map rules
 # fixed real places. They need the files, which this repository does not hold
 # (they compile only when ISCT_CAMPUS_MAP_EXPORT and ISCT_ROOMS_EXPORT name
 # them), so they run only when that code changes, against the pinned files
-# (slotledger `approach/campus-map-tests`).
+# (slotledger `d/ccttrn`).
 on:
   workflow_call:
 

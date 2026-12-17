@@ -5,7 +5,7 @@
 //! Only the identity provider's own sign-in page gets the password and the
 //! second factor, and only at its own form address. The flow never trusts a
 //! provider's "carry on" answer: it ends by opening the target (the LMS
-//! dashboard, GetAccess's resource list with its portal menu: `d/jbch5b`), and
+//! dashboard, GetAccess's resource list with its portal menu: `approach/getaccess-cert-page-redirect`), and
 //! only that page proves the sign-in. A page
 //! asking again for a factor already sent ends the flow instead of sending
 //! it twice: a wrong password, Matrix answer or one-time password must never
@@ -41,7 +41,7 @@ use url::Url;
 pub(crate) const LMS_HOME: &str = "https://lms.s.isct.ac.jp/2025/my/";
 /// GetAccess's resource list: where a sign-in starts (the agreement page
 /// follows) and the page whose portal menu proves a Tokyo Tech identity
-/// (`d/jbch5b`).
+/// (`approach/getaccess-cert-page-redirect`).
 pub(crate) const GETACCESS_START: &str =
     "https://portal.nap.gsic.titech.ac.jp/GetAccess/ResourceList?lang=ja";
 /// 教務Web's sign-in entry: the page that starts the GetAccess ticket round
@@ -109,7 +109,7 @@ pub(super) async fn science(
 }
 
 /// Signs in through GetAccess, answers the Matrix challenge, and finishes on
-/// GetAccess's resource list with its portal menu (`d/jbch5b`).
+/// GetAccess's resource list with its portal menu (`approach/getaccess-cert-page-redirect`).
 pub(super) async fn tokyo(
     transport: &dyn Transport,
     credentials: &SchoolCredentials,
@@ -450,7 +450,7 @@ async fn tokyo_flow(
             TokyoPage::Other => break,
         }
     }
-    // GetAccess decides (d/jbch5b): the sign-in is done once its resource
+    // GetAccess decides (approach/getaccess-cert-page-redirect): the sign-in is done once its resource
     // list shows the portal menu. 教務Web is a site of its own, whose
     // session its own instance builds from the identity.
     let mut verdict = adpt_isct::login::resource_list(&page.html, page.url.as_str());

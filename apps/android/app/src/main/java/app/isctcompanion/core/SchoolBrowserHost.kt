@@ -34,9 +34,14 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.webkit.CookieManagerCompat
+import androidx.webkit.Profile
+import androidx.webkit.ProfileStore
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONTokener
 
 /** Native storage and UI transport for Core’s resident views and popup trees. */
@@ -49,6 +54,12 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     // Main-thread state.
     private val views = mutableStateMapOf<SchoolSite, Tab>()
     private val tabs = mutableMapOf<BrowserId, Tab>()
+
+    /** A view for signing in by hand (`ensureApart`), and the sites whose
+     * views it stands in for. */
+    private class Apart(val tab: Tab, val over: List<SchoolSite>)
+    private val apart = mutableStateListOf<Apart>()
+
     /** The surface Core last put in front: the screen that holds its site's
      * front page, and the only site whose pages hand over files. */
     var presented by mutableStateOf<SchoolWebSurface?>(null)
@@ -103,6 +114,25 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         main.post { create(browser, initialUrl) }
     }
 
+    override fun ensureApart(browser: BrowserId, initialUrl: String, over: List<SchoolSite>) {
+        admit()
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)
+        ) {
+            throw SdkException.Callback("This WebView keeps one cookie store")
+        }
+        main.post { createApart(browser, initialUrl, over) }
+    }
+
+    override suspend fun apartCookies(browser: BrowserId): List<WebCookieRead> = withContext(Dispatchers.Main) {
+        val view = apart.firstOrNull { it.tab.id == browser }?.tab ?: throw SdkException.Closed()
+        val store = WebViewCompat.getProfile(view.webView).cookieManager
+        identityPages(browser.site)
+            .flatMap { CookieManagerCompat.getCookieInfo(store, it) }
+            .distinct()
+            .mapNotNull(::readCookieInfo)
+    }
+
     override fun dispatch(command: BrowserCommand) {
         admit()
         main.post { perform(command) }
@@ -131,8 +161,8 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
      * no touch; the web screen shows Core's panel (`access`) instead. */
     override fun cover(browser: BrowserId, covered: Boolean) {
         main.post {
-            if (views[browser.site]?.id != browser) return@post
-            for (tab in tabs.values.filter { it.id.site == browser.site }) {
+            val view = tabs[browser]?.takeIf { it.opener == null } ?: return@post
+            for (tab in view.popups + view) {
                 tab.webView.visibility = if (covered) android.view.View.INVISIBLE else android.view.View.VISIBLE
             }
         }
@@ -143,7 +173,7 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             closedForGood = true
         }
         main.post {
-            for (view in views.values.toList()) discard(view)
+            for (view in views.values + apart.map { it.tab }) discard(view)
         }
     }
 
@@ -155,15 +185,21 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
 
     // Presentation (main thread)
 
-    /** The resident view for `site`, if Core created one. */
-    fun webView(site: SchoolSite): WebView? = views[site]?.webView
+    /** What stands for `site`: its resident view, if Core created one, or
+     * the sign-in by hand in its place. */
+    private fun view(site: SchoolSite): Tab? = signInOver(site) ?: views[site]
+
+    private fun signInOver(site: SchoolSite): Tab? = apart.firstOrNull { site in it.over }?.tab
+
+    fun webView(site: SchoolSite): WebView? = view(site)?.webView
 
     /** What the person sees for `site`: its newest popup, else its view. */
-    fun front(site: SchoolSite): WebView? = views[site]?.front?.webView
+    fun front(site: SchoolSite): WebView? = view(site)?.front?.webView
 
-    /** Closes the popup in front of `site`'s view, as its close bar does. */
+    /** Closes the popup in front of `site`'s view, or leaves the sign-in by
+     * hand in its place, as the bar over it does. */
     fun closeFront(site: SchoolSite) {
-        views[site]?.popups?.lastOrNull()?.let(::close)
+        (signInOver(site) ?: views[site]?.popups?.lastOrNull())?.let(::close)
     }
 
     /** Prints the page on screen through the system print panel. Pages that
@@ -197,14 +233,19 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         for (tab in tabs.values) tab.webView.settings.textZoom = percent
     }
 
+    /** A view over the app's one store, or over that of `profile`. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun newWebView(): WebView {
+    private fun newWebView(profile: Profile? = null): WebView {
         val webView = WebView(MutableContextWrapper(activity ?: context))
+        // Before anything else is asked of the view.
+        profile?.let { WebViewCompat.setProfile(webView, it.name) }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(true)
+            // WebView names no address for a new window, so Core could not
+            // open one in a sign-in's place; without windows WebView does.
+            setSupportMultipleWindows(profile == null)
             // Larger text without zooming the layout, so fixed-width pages still fit.
             textZoom = textScale
             builtInZoomControls = true
@@ -214,7 +255,7 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
         }
         // One cookie store, which Core seeds with the account's sign-in; SSO
         // crosses sites.
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        (profile?.cookieManager ?: CookieManager.getInstance()).setAcceptThirdPartyCookies(webView, true)
         return webView
     }
 
@@ -229,6 +270,20 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             return
         }
         view.webView.loadUrl(initialUrl)
+    }
+
+    /** The sign-in's store is a profile of its own, one per account (`id`
+     * names the account's portal). A profile is on disk and cannot be deleted
+     * once used, so it is emptied before the first page, whatever a killed
+     * process left, and again as the view goes (`discard`). */
+    private fun createApart(id: BrowserId, initialUrl: String, over: List<SchoolSite>) {
+        val profile = ProfileStore.getInstance().getOrCreateProfile(SIGN_IN_PROFILE + id.site.name)
+        val view = Tab(id, newWebView(profile), opener = null)
+        apart.add(Apart(view, over))
+        register(view)
+        emptyStore(profile.cookieManager, profile.webStorage) {
+            if (tabs[id] === view) view.webView.loadUrl(initialUrl)
+        }
     }
 
     /** A window Core admitted as `id`, handed to WebView to load the page's
@@ -325,7 +380,11 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
             each.webView.destroy()
         }
         root.popups.removeAll(gone)
-        if (tab === root) views.remove(root.id.site)
+        if (views[tab.id.site] === tab) views.remove(tab.id.site)
+        if (apart.removeAll { it.tab === tab }) {
+            ProfileStore.getInstance().getProfile(SIGN_IN_PROFILE + tab.id.site.name)
+                ?.let { emptyStore(it.cookieManager, it.webStorage) {} }
+        }
     }
 
     private fun decide(request: NavigationRequest): NavigationDecision? =
@@ -594,6 +653,9 @@ class SchoolBrowserHost(private val context: Context) : NativeBrowser {
     companion object {
         private const val TEXT_SCALE = "textScale"
         private const val BLANK = "about:blank"
+
+        /** Starts the name of every profile a sign-in by hand uses. */
+        const val SIGN_IN_PROFILE = "sign-in-"
 
         /** The text scales offered for school pages, in percent. */
         val textScales = listOf(100, 115, 130)

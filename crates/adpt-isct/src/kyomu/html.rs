@@ -187,13 +187,17 @@ pub(crate) fn rendered_text(element: ElementRef<'_>) -> String {
 /// page. Only a heading saying maintenance is happening *now* counts: a
 /// future notice on a working page, or a course mentioning maintenance, must
 /// not stop the service. No calendar is inferred; the school's text is kept.
+/// The server in front of 教務Web answers its own with the sentence alone and
+/// no element around it, so a body of bare text is read as its heading.
 pub(super) fn maintenance_notice(document: &Html) -> Option<String> {
     let root = document.root_element();
     let pattern = regex!(
-        r"(?i)(?:ただいま|現在).*(?:メンテナンス中)|under maintenance|maintenance in progress"
+        r"(?i)(?:ただいま|現在).*(?:メンテナンス中)|under maintenance|maintenance in progress|currently undergoing maintenance"
     )?;
+    let bare = body(document).filter(|body| body.child_elements().next().is_none());
     let heading = select(root, "h1,h2,h3,h4,[role=heading],title,strong,b,p,span")
         .into_iter()
+        .chain(bare)
         .find(|node| pattern.is_match(&clean_text(*node)))?;
     let region = closest(heading, |element| {
         is(element, "main") || is(element, "article") || element.attr("role") == Some("main")

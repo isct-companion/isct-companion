@@ -79,7 +79,7 @@ final class AppModel {
     /// What the share extension last received (`SharedInbox.writeChoices`).
     @ObservationIgnored private var sharedChoices: SharedInbox.Choices?
     /// Core's answers to the screens' queries, until Core says what they read
-    /// changed (`approach/query-cache-consistency`, as the desktop's query
+    /// changed (`approach/frontend-query-cache`, as the desktop's query
     /// cache): a screen asks again only when one of its own reads moved.
     @ObservationIgnored private var answers: [String: Answer] = [:]
     /// The one timer for Core's next deadline (`WakeDirective`).

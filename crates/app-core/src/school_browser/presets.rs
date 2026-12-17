@@ -181,6 +181,10 @@ fn look(site: SchoolSite, own: &SchoolPageCustomization) -> Option<([String; 2],
 /// the CSS scopes its rules with) and puts the site's stylesheets in at
 /// once. They stay the root's last children, after the page's own sheets,
 /// so they win the same ties as when they came after the page had loaded.
+/// A page that writes itself anew (`document.open`) runs the scripts
+/// again in the same document, where the last run's observer lives on: the
+/// new one ends it, or the two would move their sheets past each other
+/// forever and hang the page.
 ///
 /// Each site's script is a script of its own, so a mistake in the one a
 /// person wrote stops only that one. It runs once the page has loaded and
@@ -214,7 +218,7 @@ pub(super) fn document_scripts(
         })
         .collect();
     let mut scripts = vec![format!(
-        r#"(()=>{{const site={site};const sheets={sheets}[site];if(!sheets)return;const d=document;const styles=sheets.map(css=>{{const s=d.createElement("style");s.textContent=css;return s}});const keep=()=>{{const r=d.documentElement;if(!r)return;r.dataset.isctSite=site;watch.observe(r,{{childList:true}});if(r.lastElementChild!==styles[styles.length-1])r.append(...styles)}};const watch=new MutationObserver(keep);watch.observe(d,{{childList:true}});keep()}})()"#,
+        r#"(()=>{{const site={site};const sheets={sheets}[site];if(!sheets)return;const d=document;const styles=sheets.map(css=>{{const s=d.createElement("style");s.textContent=css;return s}});const keep=()=>{{const r=d.documentElement;if(!r)return;r.dataset.isctSite=site;watch.observe(r,{{childList:true}});if(r.lastElementChild!==styles[styles.length-1])r.append(...styles)}};const watch=new MutationObserver(keep),key=Symbol.for("isct.look");d[key]?.disconnect();d[key]=watch;watch.observe(d,{{childList:true}});keep()}})()"#,
         sheets = json(&sheets),
     )];
     scripts.extend(looks.into_iter().map(|(page, _, script)| {

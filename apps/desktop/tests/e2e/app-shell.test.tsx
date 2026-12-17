@@ -820,6 +820,75 @@ it("forwards a caught render error with its page and both stacks to native diagn
 });
 
 describe("store failures", () => {
+  it("opens the site Settings asked for once, then follows the tabs", async () => {
+    app = await mountShell(shellOptions({ workspace: workspaceFixture() }), {
+      route: paths.home(),
+    });
+    const { core, host } = app;
+    const opened = () => core.commands("open_school_site").at(-1)?.args.site;
+    // As Settings' "Open school site" leaves it.
+    sessionStorage.setItem("isct-companion-active-school-site", "tokyo-portal");
+    await app.go(paths.web());
+    await until(() => expect(opened()).toBe("tokyo-portal"));
+
+    const lms = i18n.t("web.site.scienceLms");
+    const tab = () =>
+      host.querySelector<HTMLButtonElement>(`.webTab[title="${lms}"]`);
+    await click(await required(tab, "the LMS tab"));
+    await until(() => expect(opened()).toBe("science-lms"));
+    expect(tab()?.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("leaves the school page for the accounts once an OTP setup is saved, and not while it runs", async () => {
+    const page = (stage: string, revision: number) => ({
+      site: "science-portal",
+      revision,
+      url: "https://isct.ex-tic.com/idm/user/mfa_setting/",
+      popups: 0,
+      back: false,
+      forward: false,
+      notice: null,
+      access: null,
+      signIn: false,
+      byHand: false,
+      account: "science",
+      otp: { id: 7, stage, owner: "student" },
+      styles: null,
+    });
+    app = await mountShell(
+      shellOptions({
+        workspace: workspaceFixture(),
+        handle: (command, args, core) => {
+          if (command === "school_web_page") return page("setting-up", 1);
+          if (command === "school_otp_intent") return true;
+          return baseHandle(command, args, core);
+        },
+      }),
+      { route: paths.web() },
+    );
+    const { core, host } = app;
+    const notice = () => host.querySelector(".otpEnrollmentNotice");
+    await required(notice, "the setup's line");
+    expect(window.location.hash).toBe(`#${paths.web()}`);
+    expect(core.commands("school_otp_intent")).toHaveLength(0);
+
+    await act(async () => {
+      core.emit("school-web-page", page("complete", 2));
+    });
+    await until(() =>
+      expect(window.location.hash).toBe(`#${paths.settings("accounts")}`),
+    );
+    expect(core.commands("school_otp_intent").at(-1)?.args).toEqual({
+      id: 7,
+      intent: "stop",
+    });
+    const dialog = await required(
+      () => document.querySelector("[role=dialog]"),
+      "the result",
+    );
+    expect(dialog.textContent).toContain(i18n.t("otpEnrollment.complete"));
+  });
+
   it("keeps the page after a failed write and ties Retry and Undo to their own operations", async () => {
     app = await mountShell(
       shellOptions({

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Step-by-step OTP setup guides (slotledger `approach/otp-setup-guide`): the
+/// Step-by-step OTP setup guides (slotledger `approach/school-second-factor-user-managed`): the
 /// same screenshots and step list as the desktop and Android, bundled from
 /// `resources/otp-guide`. Each step is a screenshot, where to tap on it (as a
 /// fraction of its width and height) or `screenshot` when the person should

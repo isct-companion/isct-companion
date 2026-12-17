@@ -130,7 +130,7 @@ object Theme {
 
 /** [course] mixed into [base] at [share], opaque, so row rules and the lunch
  * band never show through a block and a course reads the same on any surface
- * (slotledger `approach/course-tint-opaque-mix`). Mixed in sRGB like the
+ * (slotledger `approach/course-colour-tokens`). Mixed in sRGB like the
  * desktop's `color-mix(in srgb, …)`; Compose's own `lerp` mixes in Oklab. */
 fun courseMix(course: Color, share: Float, base: Color): Color {
     val from = base.convert(ColorSpaces.Srgb)

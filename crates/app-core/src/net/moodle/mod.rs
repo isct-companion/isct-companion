@@ -796,7 +796,7 @@ impl MoodleClient {
             Self::cookie_send(attempt, Method::GET, url.clone(), Body::None, Limits::page).await?;
         // A failing or busy host (5xx, 408, 429) says nothing about whether
         // this account may have a token: it is retried after a backoff like
-        // any other LMS read (`d/wm1bwz`). Only an answer of the launch
+        // any other LMS read (`approach/kyomu-maintenance-handling`). Only an answer of the launch
         // itself (a page instead of the redirect, a redirect elsewhere, a bad
         // signature) says the LMS offers none.
         if crate::net::host_failing(response.status) {

@@ -291,7 +291,10 @@ export function OtpSetupInput({
                   t("otpEnrollment.start"),
                   { title: t("otpEnrollment.help"), danger: false },
                 ).then((confirmed) => {
-                  if (confirmed) openSetup();
+                  if (!confirmed) return;
+                  // Back here the saved line shows, not this chooser.
+                  setChanging(false);
+                  openSetup();
                 })
               }
             >
