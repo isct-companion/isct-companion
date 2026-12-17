@@ -1177,6 +1177,7 @@
   "campusPrint.screen.tapToChoose": "点缩略图选择要打印的页",
   "campusPrint.screen.chosen": "已选 {{count}} 页 · 点缩略图增减",
   "campusPrint.screen.chooseAll": "全选",
+  "campusPrint.screen.chooseNone": "取消全选",
   "campusPrint.screen.page": "第 {{number}} 页",
   "campusPrint.screen.paper": "纸张",
   "campusPrint.screen.moreCopies": "增加份数",

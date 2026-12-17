@@ -165,7 +165,12 @@ fn choosing_pages_and_toggling_thumbnails_share_the_print_selection() {
     assert_eq!(selected.pages, Some(vec![1, 2, 3, 5]));
     assert_eq!(selected.sheets, 2);
     let all = selection(5, selected.text, Some(4), false);
-    assert_eq!((all.text, all.pages, all.sheets), (None, Some(vec![]), 5));
+    assert_eq!((all.text.as_deref(), all.pages, all.sheets), (None, Some(vec![]), 5));
+    // Out of all pages a tap takes one; out of none it adds one.
+    let fewer = selection(5, all.text, Some(2), false);
+    assert_eq!((fewer.text.as_deref(), fewer.pages), (Some("1, 3-5"), Some(vec![1, 3, 4, 5])));
+    let first = selection(5, Some(String::new()), Some(2), false);
+    assert_eq!((first.text.as_deref(), first.pages), (Some("2"), Some(vec![2])));
     for field in ["", "+2", "4-2", "1-6", "1-2-3"] {
         assert_eq!(selection(5, Some(field.into()), None, false).pages, None);
     }

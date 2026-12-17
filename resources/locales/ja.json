@@ -1177,6 +1177,7 @@
   "campusPrint.screen.tapToChoose": "ページをタップして印刷するページを選べます",
   "campusPrint.screen.chosen": "{{count}} ページ選択中 · タップで追加・解除",
   "campusPrint.screen.chooseAll": "すべて",
+  "campusPrint.screen.chooseNone": "選択を解除",
   "campusPrint.screen.page": "{{number}} ページ",
   "campusPrint.screen.paper": "用紙",
   "campusPrint.screen.moreCopies": "部数を増やす",

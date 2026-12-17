@@ -249,30 +249,34 @@ private struct PrintSettings: View {
     }
 
     private func pageStrip(_ pdf: PDFDocument) -> some View {
-        let chosen = selection()?.pages.map { Set($0.map(Int.init)) }
+        // Every page is marked while all of them print.
+        let current = selection()
+        let chosen: Set<Int> = current?.text == nil ? Set(1...max(total, 1)) : Set((current?.pages ?? []).map(Int.init))
+        let all = chosen.count == total
         return VStack(alignment: .leading, spacing: Theme.space3) {
             if canChoose {
                 HStack {
-                    Text(choosing && chosen != nil
-                         ? t("campusPrint.screen.chosen", ["count": chosen?.count ?? 0])
-                         : t("campusPrint.screen.tapToChoose"))
+                    Text(chosen.isEmpty
+                         ? t("campusPrint.screen.tapToChoose")
+                         : t("campusPrint.screen.chosen", ["count": chosen.count]))
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
                     Spacer()
-                    if choosing {
-                        Button(t("campusPrint.screen.chooseAll")) { choosing = false }
-                            .font(.footnote.weight(.semibold))
-                            .buttonStyle(.borderless)
+                    Button(t(all ? "campusPrint.screen.chooseNone" : "campusPrint.screen.chooseAll")) {
+                        choosing = all
+                        if all { pagesText = "" }
                     }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.borderless)
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: Theme.space5) {
                     ForEach(1...max(total, 1), id: \.self) { number in
-                        let marked = choosing && (chosen?.contains(number) ?? false)
+                        let marked = canChoose && chosen.contains(number)
                         Button { toggle(number) } label: {
                             PageThumb(pdf: pdf, index: number - 1, number: number, marked: marked)
-                                .opacity(!choosing || marked ? 1 : 0.45)
+                                .opacity(!canChoose || marked ? 1 : 0.45)
                         }
                         .buttonStyle(.plain)
                         .disabled(!canChoose)
@@ -286,8 +290,8 @@ private struct PrintSettings: View {
         }
     }
 
-    /// The first tap prints only that page; later taps add or remove one,
-    /// and choosing every page is printing all of them.
+    /// A tap adds or removes one page; choosing every page is printing all
+    /// of them.
     private func toggle(_ page: Int) {
         guard let next = selection(toggling: UInt32(page)) else { return }
         choosing = next.text != nil

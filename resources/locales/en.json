@@ -1177,6 +1177,7 @@
   "campusPrint.screen.tapToChoose": "Tap a page to print only some",
   "campusPrint.screen.chosen": "{{count}} chosen · tap to add or remove",
   "campusPrint.screen.chooseAll": "All",
+  "campusPrint.screen.chooseNone": "None",
   "campusPrint.screen.page": "Page {{number}}",
   "campusPrint.screen.paper": "Paper",
   "campusPrint.screen.moreCopies": "More copies",

@@ -178,12 +178,18 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
     val canChoose = document.isPdf && total > 1
     val field = pagesText.takeIf { choosing && canChoose }
     val selection = remember(total, field, sides) { campusPrintSelection(total.toUInt(), field, null, sides) }
-    val chosen = remember(selection) { selection.pages?.map { it.toInt() }?.toSet() }
+    // Every page is marked while all of them print.
+    val chosen = remember(selection, total) {
+        if (selection.text == null) (1..total).toSet() else selection.pages?.map { it.toInt() }?.toSet().orEmpty()
+    }
     val pagesBad = selection.pages == null
     val count = selection.count.toInt()
     val sheets = selection.sheets.toInt()
-    fun toggle(page: Int) {
-        val next = campusPrintSelection(total.toUInt(), field, page.toUInt(), sides)
+    // Reads the field when tapped: a reference to a local function equals the
+    // one before it, so Compose would keep the strip's first one and the
+    // selection it was made with.
+    val toggle: (Int) -> Unit = { page ->
+        val next = campusPrintSelection(total.toUInt(), pagesText.takeIf { choosing && canChoose }, page.toUInt(), sides)
         choosing = next.text != null
         pagesText = next.text.orEmpty()
     }
@@ -222,19 +228,23 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
                     Text(
                         when {
                             !canChoose -> ""
-                            choosing && chosen != null -> t("campusPrint.screen.chosen", "count" to chosen.size)
+                            chosen.isNotEmpty() -> t("campusPrint.screen.chosen", "count" to chosen.size)
                             else -> t("campusPrint.screen.tapToChoose")
                         },
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall,
                         color = Theme.colors.muted,
                     )
-                    if (choosing && canChoose) {
+                    if (canChoose) {
+                        val all = chosen.size == total
                         Text(
-                            t("campusPrint.screen.chooseAll"),
+                            t(if (all) "campusPrint.screen.chooseNone" else "campusPrint.screen.chooseAll"),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(Theme.radiusControl))
-                                .clickable(role = Role.Button) { choosing = false }
+                                .clickable(role = Role.Button) {
+                                    choosing = all
+                                    if (all) pagesText = ""
+                                }
                                 .padding(horizontal = Theme.space4, vertical = Theme.space5),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
@@ -242,7 +252,7 @@ private fun ColumnScope.SettingsView(app: IsctApplication, document: PrintDocume
                         )
                     }
                 }
-                PageStrip(document, chosen = if (choosing) chosen.orEmpty() else null, enabled = canChoose, onToggle = ::toggle)
+                PageStrip(document, chosen = chosen.takeIf { canChoose }, enabled = canChoose, onToggle = toggle)
             }
         }
 

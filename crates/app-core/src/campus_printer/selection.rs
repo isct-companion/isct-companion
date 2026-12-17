@@ -17,6 +17,10 @@ pub fn selection(total: u32, text: Option<String>, toggle: Option<u32>, duplex: 
     };
     if let Some(page) = toggle.filter(|p| total > 1 && (1..=total).contains(p)) {
         let set = pages.get_or_insert_with(BTreeSet::new);
+        // All pages are chosen: the tap takes this one out.
+        if text.is_none() {
+            set.extend(1..=total);
+        }
         if !set.insert(page) {
             set.remove(&page);
         }
