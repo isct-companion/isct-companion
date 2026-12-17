@@ -4,4 +4,13 @@
     <domain-config cleartextTrafficPermitted="true">
         <domain>captive.apple.com</domain>
     </domain-config>
+    <!-- Core's TLS (rustls-platform-verifier) has Android check that a server's
+         certificate is not revoked. The certificates of isctcomp.app (Google)
+         and GitHub (Let's Encrypt) name no OCSP responder, only a revocation
+         list, which authorities publish over http and sign. Android counts a
+         list it may not fetch as a revoked certificate. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">pki.goog</domain>
+        <domain includeSubdomains="true">lencr.org</domain>
+    </domain-config>
 </network-security-config>
