@@ -76,7 +76,6 @@ export function CalendarView({
     kind: "timetableWeeks",
     monday: from,
     reach: 0,
-    mode: "calendar",
   });
   const week = view.value?.[0];
   const visibleFrom = week?.monday ?? from;
@@ -98,8 +97,7 @@ export function CalendarView({
             <ChevronLeft size={14} strokeWidth={1.75} aria-hidden />
           </UiButton>
           <span className="calendarRange toolPillLabel">
-            {formatDay(visibleFrom, data.settings.locale)}{" "}
-            –{" "}
+            {formatDay(visibleFrom, data.settings.locale)} –{" "}
             {formatDay(visibleTo, data.settings.locale)}
           </span>
           <UiButton

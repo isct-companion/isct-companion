@@ -305,7 +305,11 @@ export function WeekTimetable({
                 grid?.startTime ?? block.startTime,
                 grid?.endTime ?? block.endTime,
               );
-              const lanes = grid && grid.lanes > 1 ? grid : undefined;
+              // A half of a shared 演習・実験 block takes half of its lane.
+              const lanes = grid?.lanes ?? 1;
+              const lane = grid?.lane ?? 0;
+              const from = (lane + (side === "right" ? 0.5 : 0)) / lanes;
+              const to = (lane + (side === "left" ? 0.5 : 1)) / lanes;
               const snapped =
                 grid &&
                 (grid.startTime !== block.startTime ||
@@ -350,12 +354,11 @@ export function WeekTimetable({
                       // A 2px gutter keeps the card off the row rules.
                       top: `calc(${position.topPercent}% + 2px)`,
                       height: `calc(${position.heightPercent}% - 4px)`,
-                      ...(side === "left" && { right: "calc(50% + 1px)" }),
-                      ...(side === "right" && { left: "calc(50% + 1px)" }),
-                      // Overlapping blocks share the column, 1px apart.
-                      ...(lanes && {
-                        left: `calc(${(lanes.lane / lanes.lanes) * 100}% + 1px)`,
-                        right: `calc(${((lanes.lanes - lanes.lane - 1) / lanes.lanes) * 100}% + 1px)`,
+                      // Blocks that share the column sit 1px from its middle
+                      // lines; one alone keeps the column's own margins.
+                      ...(from > 0 && { left: `calc(${from * 100}% + 1px)` }),
+                      ...(to < 1 && {
+                        right: `calc(${(1 - to) * 100}% + 1px)`,
                       }),
                     } as React.CSSProperties
                   }

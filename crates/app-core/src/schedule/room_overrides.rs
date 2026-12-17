@@ -4,11 +4,25 @@
 //! the room since is told by comparing the three rooms each time
 //! (`crate::merge::three_way`), as for a corrected exam.
 use super::course_detail::RoomConflict;
+use super::occurrence::RoomSlot;
 use super::{array, text, text_or_empty};
 use crate::data::DataError;
 use crate::merge::{three_way, Changed};
 use crate::rooms::{RoomTable, Rooms};
 use serde_json::{json, Value};
+
+/// The slot of a school course's meeting; none on the person's own course,
+/// whose form holds its rooms.
+pub(super) fn room_slot(course: &Value, meeting: &Value) -> Option<RoomSlot> {
+    if course["source"]["provider"] == "manual" {
+        return None;
+    }
+    Some(RoomSlot {
+        slot: slot_key(meeting)?,
+        room: text_or_empty(meeting, "room").into(),
+        school_room: school_room(meeting).into(),
+    })
+}
 
 /// What names a slot, `2026-3Q:1:5-6`: the school gives a course one meeting
 /// per quarter, weekday and periods. None for a meeting without these.

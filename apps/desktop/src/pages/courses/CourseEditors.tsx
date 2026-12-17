@@ -98,20 +98,19 @@ export function CourseEditors({
             await academicIntentOrThrow({
               kind: "saveCourse",
               draft: {
-                title: draft.title.trim(),
-                instructor: draft.instructor.trim(),
+                title: draft.title?.trim(),
+                code: draft.code?.trim(),
+                instructor: draft.instructor?.trim(),
+                credits: draft.credits,
+                instructionLanguage: draft.language,
                 color: draft.color,
-                // The school sets these for its own courses, whose rooms alone
-                // the person may change.
-                ...(canEditSchedule
-                  ? {
-                      code: draft.code.trim(),
-                      credits: draft.credits,
-                      instructionLanguage: draft.language,
-                      url: draft.url.trim() || undefined,
-                      meetings: draft.meetings,
-                    }
-                  : { rooms: draft.rooms }),
+                // Emptied, it is cleared.
+                url:
+                  draft.url === undefined
+                    ? undefined
+                    : draft.url.trim() || null,
+                meetings: draft.meetings,
+                rooms: draft.rooms,
                 onTimetable: draft.onTimetable,
               },
               termId: editorCourse?.termId ?? courseEditor.term,

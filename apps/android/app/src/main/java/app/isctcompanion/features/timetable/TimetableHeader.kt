@@ -9,11 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -45,12 +41,12 @@ import java.time.LocalDate
 @Composable
 internal fun TimetableHeader(
     monday: LocalDate,
+    /** How many days the grid shows from Monday. */
+    days: Int,
     year: TimetableYear?,
     term: String?,
     openPicker: () -> Unit,
     toToday: () -> Unit,
-    /** Opens a new weekly event for today. */
-    addEvent: () -> Unit,
 ) {
     val atThisWeek = monday == thisWeek()
     Column(
@@ -63,7 +59,7 @@ internal fun TimetableHeader(
             Box(Modifier.weight(1f)) {
                 WeekChip(weekChip(year, year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }), openPicker)
             }
-            Actions(term, atThisWeek, toToday, addEvent)
+            Actions(term, atThisWeek, toToday)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val typography = MaterialTheme.typography
@@ -71,7 +67,7 @@ internal fun TimetableHeader(
                 fontWeight = FontWeight.Bold,
                 lineHeight = TextUnit.Unspecified,
             )
-            val range = weekDateRange(monday)
+            val range = weekDateRange(monday, days)
             CountingText(
                 range,
                 Modifier
@@ -100,7 +96,7 @@ private fun WeekChip(label: String, openPicker: () -> Unit) {
 }
 
 @Composable
-private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit, addEvent: () -> Unit) {
+private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         // 今日 rests while this week is shown, which doubles as "you are here".
         ActionButton(
@@ -109,12 +105,6 @@ private fun Actions(term: String?, atThisWeek: Boolean, toToday: () -> Unit, add
             level = ButtonLevel.Secondary,
             enabled = !atThisWeek,
         )
-        IconButton(
-            onClick = addEvent,
-            colors = IconButtonDefaults.iconButtonColors(contentColor = Theme.colors.accent),
-        ) {
-            Icon(Icons.Rounded.Add, t("courses.newWeeklyEvent"))
-        }
         ExportButton(term)
     }
 }
@@ -148,7 +138,7 @@ private fun weekChip(year: TimetableYear?, week: TimetableWeek?): String {
     return week?.let { weekLabel(it, year) } ?: t("timetable.academicYear", "year" to year.year)
 }
 
-internal fun weekDateRange(monday: LocalDate): String {
-    val friday = monday.plusDays(4)
-    return "${Format.shownDate(monday)} – ${Format.shownDate(friday)}"
+internal fun weekDateRange(monday: LocalDate, days: Int = 5): String {
+    val last = monday.plusDays(days - 1L)
+    return "${Format.shownDate(monday)} – ${Format.shownDate(last)}"
 }

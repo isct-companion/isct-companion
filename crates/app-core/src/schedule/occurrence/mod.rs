@@ -21,7 +21,7 @@ use super::calendar::{calendar_state, quarter_range};
 use super::civil::weekday;
 use super::colors::display_color;
 use super::course_scope::placements;
-use super::room_overrides::school_room;
+use super::room_overrides::{room_slot, school_room};
 use super::{
     add_days, array, parse_civil_date, text, visible, ScheduleError, ScheduleIntensiveDay,
 };
@@ -120,6 +120,11 @@ pub struct Occurrence {
     /// that has no mark to clear (it has no sessions of its own yet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<SessionMark>,
+    /// What sets this class's room (`SetCourseRoom`); none on a block whose
+    /// room is not a school course's weekly one: an event, an exam, the
+    /// person's own course, or a shared 演習・実験 block, which has two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_slot: Option<RoomSlot>,
 }
 
 /// A timetable block's place on the period grid. A block whose times fall
@@ -136,6 +141,17 @@ pub struct GridSlot {
     pub lane: u8,
     /// How many columns the overlapping blocks share; 1 when it is alone.
     pub lanes: u8,
+}
+
+/// One weekly slot as the form that sets its room needs it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSlot {
+    pub slot: String,
+    /// The room on the slot now, the person's when they set one.
+    pub room: String,
+    pub school_room: String,
 }
 
 pub(crate) struct CourseSlot<'a> {
@@ -431,6 +447,7 @@ impl<'a> CourseSessions<'a> {
                     cancelled.then_some(true),
                 );
                 block.alternation = marker;
+                block.room_slot = room_slot(course, meeting);
                 blocks.push(block);
             }
             // A class date the person added (slotledger `3eb157`): the course
@@ -456,7 +473,7 @@ impl<'a> CourseSessions<'a> {
                     usual.filter(|_| !meets && only.is_none_or(|only| only == key))
                 {
                     if let Ok((start, end)) = meeting_clock(meeting, &self.periods) {
-                        blocks.push(course_occurrence(
+                        let mut block = course_occurrence(
                             course,
                             key,
                             date,
@@ -465,7 +482,9 @@ impl<'a> CourseSessions<'a> {
                             &start,
                             &end,
                             None,
-                        ));
+                        );
+                        block.room_slot = room_slot(course, meeting);
+                        blocks.push(block);
                     }
                 }
             }
@@ -749,6 +768,7 @@ fn personal_occurrence(
         usual_room: None,
         grid: None,
         mark: None,
+        room_slot: None,
     })
 }
 
@@ -860,36 +880,44 @@ fn course_occurrence(
         usual_room: None,
         grid: None,
         mark: None,
+        room_slot: None,
     }
 }
 
-pub(super) fn mark_conflicts(blocks: &mut [Occurrence]) -> Result<(), ScheduleError> {
+/// Marks every two blocks that overlap and names each on the other, and
+/// returns them as index pairs. A cancelled block and the two halves of an
+/// alternating class clash with nothing.
+pub(super) fn mark_conflicts(
+    blocks: &mut [Occurrence],
+) -> Result<Vec<(usize, usize)>, ScheduleError> {
+    let mut clashes = Vec::new();
     for i in 0..blocks.len() {
         for j in i + 1..blocks.len() {
             if blocks[i].cancelled == Some(true)
                 || blocks[j].cancelled == Some(true)
                 || alternation::alternate(&blocks[i], &blocks[j])
+                || !overlap(&blocks[i], &blocks[j])?
             {
                 continue;
             }
-            if overlap(&blocks[i], &blocks[j])? {
-                blocks[i].conflict = Some(true);
-                blocks[j].conflict = Some(true);
-                // Name the other block so a red block says what it clashes with.
-                if blocks[i].course_id.is_none() || blocks[i].course_id != blocks[j].course_id {
-                    let (left, right) = (blocks[i].title.clone(), blocks[j].title.clone());
-                    for (block, name) in [(i, right), (j, left)] {
-                        let names = blocks[block].conflict_with.get_or_insert_with(Vec::new);
-                        if !names.contains(&name) {
-                            names.push(name);
-                        }
+            clashes.push((i, j));
+            blocks[i].conflict = Some(true);
+            blocks[j].conflict = Some(true);
+            // Name the other block so a block says what it clashes with.
+            if blocks[i].course_id.is_none() || blocks[i].course_id != blocks[j].course_id {
+                let (left, right) = (blocks[i].title.clone(), blocks[j].title.clone());
+                for (block, name) in [(i, right), (j, left)] {
+                    let names = blocks[block].conflict_with.get_or_insert_with(Vec::new);
+                    if !names.contains(&name) {
+                        names.push(name);
                     }
                 }
             }
         }
     }
-    Ok(())
+    Ok(clashes)
 }
+
 pub(crate) fn overlap(a: &Occurrence, b: &Occurrence) -> Result<bool, ScheduleError> {
     let end_a = format!(
         "{}T{}",
@@ -969,6 +997,7 @@ fn published_block(exam: &super::ExamView, include_cancelled: bool) -> Option<Oc
         usual_room: None,
         grid: None,
         mark: None,
+        room_slot: None,
     })
 }
 

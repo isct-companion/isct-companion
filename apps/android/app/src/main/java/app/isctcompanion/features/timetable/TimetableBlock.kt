@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.DropdownMenu
@@ -59,10 +61,19 @@ import app.isctcompanion.design.courseColor
 import app.isctcompanion.design.courseMix
 import app.isctcompanion.design.courseZoomSource
 import app.isctcompanion.design.t
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 /** Gap between blocks that share a time side by side. */
 internal val laneGap = 2.dp
+
+/** What the timetable's cells and blocks open, held by the screen. */
+internal class BlockActions(
+    val addEvent: (LocalDate, ByteArray) -> Unit,
+    val editEvent: (Occurrence) -> Unit,
+    val deleteEvent: (Occurrence) -> Unit,
+    val changeRoom: (CourseRoomRequest) -> Unit,
+)
 
 @Composable
 internal fun Block(
@@ -71,6 +82,7 @@ internal fun Block(
     rowHeight: Dp,
     columnWidth: Dp,
     current: Boolean,
+    actions: BlockActions,
 ) {
     val navigator = LocalNavigator.current
     val model = LocalModel.current
@@ -101,6 +113,8 @@ internal fun Block(
     // Core's current mark, checked in the long-press menu; none when the
     // block takes no mark.
     val state = block.mark
+    val event = block.kind == OccurrenceKind.EVENT
+    val slot = block.roomSlot
     val ink = when {
         cancelled -> Theme.colors.muted
         else -> courseMix(tint, Theme.tintInk, Theme.colors.ink)
@@ -134,12 +148,13 @@ internal fun Block(
                     },
                 )
                 .combinedClickable(
-                    enabled = details != null || id != null || !planned,
+                    enabled = details != null || id != null || event,
                     onClick = {
                         if (details != null) showsExam = true
+                        else if (event) actions.editEvent(block)
                         else id?.let { navigator.openCourse(it, block.key) }
                     },
-                    onLongClick = if (state == null) null else ({
+                    onLongClick = if (state == null && slot == null && !event) null else ({
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menu = true
                     }),
@@ -202,14 +217,32 @@ internal fun Block(
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            Text(
+            if (event) {
+                DropdownMenuItem(
+                    text = { Text(t("common.edit")) },
+                    leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                    onClick = {
+                        menu = false
+                        actions.editEvent(block)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(t("common.delete"), color = Theme.colors.danger) },
+                    leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = Theme.colors.danger) },
+                    onClick = {
+                        menu = false
+                        actions.deleteEvent(block)
+                    },
+                )
+            }
+            if (state != null) Text(
                 t("timetable.thisLesson"), style = MaterialTheme.typography.labelMedium, color = Theme.colors.muted,
                 modifier = Modifier.padding(horizontal = Theme.space6, vertical = Theme.space3),
             )
-            HorizontalDivider()
+            if (state != null) HorizontalDivider()
             // Choosing the checked mark again sends `class`; Core decides
             // whether that clears the mark.
-            for ((mark, value, label) in listOf(
+            if (state != null) for ((mark, value, label) in listOf(
                 Triple(SessionMark.EXAM, "exam", t("common.markAsExam")),
                 Triple(SessionMark.QUIZ, "quiz", t("common.markAsQuiz")),
                 Triple(SessionMark.CANCELLED, "cancelled", t("common.markAsCancelled")),
@@ -224,6 +257,17 @@ internal fun Block(
                             committed.join()
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         }
+                    },
+                )
+            }
+            if (slot != null && id != null) {
+                if (state != null) HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(t("timetable.changeRoom")) },
+                    leadingIcon = { Icon(Icons.Rounded.LocationOn, null) },
+                    onClick = {
+                        menu = false
+                        actions.changeRoom(CourseRoomRequest(id, block.title, slot))
                     },
                 )
             }

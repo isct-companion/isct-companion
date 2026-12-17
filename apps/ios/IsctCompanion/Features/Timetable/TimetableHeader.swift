@@ -7,14 +7,14 @@ import TipKit
 /// grid; the chip and the range open the week picker.
 struct TimetableHeader: View {
     let monday: Date
+    /// How many days the grid shows from Monday.
+    let days: Int
     let year: TimetableYear?
     /// The shown week's quarter; none between quarters.
     let exportTerm: String?
     let atThisWeek: Bool
     let openPicker: () -> Void
     let toToday: () -> Void
-    /// Opens a new weekly event for today.
-    let addEvent: () -> Void
     @Environment(\.exportCalendar) private var exportCalendar
 
     var body: some View {
@@ -28,7 +28,7 @@ struct TimetableHeader: View {
                 actions.fixedSize()
             }
             Button(action: openPicker) {
-                Text(weekDateRange(from: monday))
+                Text(weekDateRange(from: monday, days: days))
                     .font(.largeTitle.bold().monospacedDigit())
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
@@ -82,14 +82,6 @@ struct TimetableHeader: View {
             .disabled(atThisWeek)
             .opacity(atThisWeek ? 0.35 : 1)
             .accessibilityLabel(t("timetable.backToThisWeek"))
-            Button(action: addEvent) {
-                Image(systemName: "plus")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .accessibilityLabel(t("courses.newWeeklyEvent"))
             // Shown but disabled for a week outside a quarter, so its place
             // stays and 今日 never moves.
             Menu {
@@ -112,7 +104,7 @@ struct TimetableHeader: View {
     }
 }
 
-func weekDateRange(from monday: Date) -> String {
-    let friday = Calendar.tokyo.date(byAdding: .day, value: 4, to: monday) ?? monday
-    return "\(Format.shownDate(monday)) – \(Format.shownDate(friday))"
+func weekDateRange(from monday: Date, days: Int = 5) -> String {
+    let last = Calendar.tokyo.date(byAdding: .day, value: days - 1, to: monday) ?? monday
+    return "\(Format.shownDate(monday)) – \(Format.shownDate(last))"
 }

@@ -3,7 +3,7 @@
 
 use super::{
     add_days, array, course_scope::lecture_courses, credits::earned_credits_by_term, exam_views,
-    range::calendar_between_with_personal, text, today::at, tokyo_date, workspace_terms, ExamView,
+    range::calendar_between, text, today::at, tokyo_date, workspace_terms, ExamView,
     OccurrenceKind, ScheduleError, SchoolReads,
 };
 use chrono::{DateTime, FixedOffset};
@@ -90,8 +90,7 @@ pub(super) fn lecture_list(
     let terms = workspace_terms(workspace, school, term, graded_terms)?;
     let term = terms.shown.to_string();
     let date = tokyo_date(now);
-    let agendas =
-        calendar_between_with_personal(workspace, school, &date, &add_days(&date, 7)?, false)?;
+    let agendas = calendar_between(workspace, school, &date, &add_days(&date, 7)?)?;
     let mut next = BTreeMap::<String, LectureMeeting>::new();
     for day in agendas {
         for block in day.occurrences.into_iter().filter(|block| {

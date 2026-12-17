@@ -59,7 +59,6 @@ fn planning_template_and_dated_festival_view_keep_distinct_semantics() {
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-10-05".into(),
             reach: 0,
-            mode: TimetableMode::Classes,
         },
     )
     .unwrap();
@@ -1965,7 +1964,6 @@ fn date_range_unifies_cross_quarter_view_and_ics_with_cancelled_context() {
         WorkspaceQuery::TimetableWeeks {
             monday: "2026-11-30".into(),
             reach: 1,
-            mode: TimetableMode::Calendar,
         },
     )
     .unwrap() else {
@@ -2222,6 +2220,14 @@ fn weekly_events_clash_with_classes_and_carry_into_an_empty_quarter() {
             .collect::<Vec<_>>(),
         [(course, None, "Lab meeting")]
     );
+    // The template shares the column as a dated week does.
+    let lanes: Vec<_> = week.days[0]
+        .blocks
+        .iter()
+        .filter_map(|block| block.grid.as_ref())
+        .map(|slot| (slot.lane, slot.lanes))
+        .collect();
+    assert_eq!(lanes, [(0, 2), (1, 2)]);
     assert!(week.days[4].blocks.iter().all(|b| b.conflict != Some(true)));
     // A chosen colour is drawn as chosen; an event without one (synced
     // from an older app) still gets a palette colour, not grey.

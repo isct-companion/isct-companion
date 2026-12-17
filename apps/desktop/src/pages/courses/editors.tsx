@@ -12,6 +12,7 @@ import { t, type MessageKey } from "../../i18n";
 import { scheduleQuery } from "../../platform/core-query";
 import { UiButton, UiInput, UiSelect, EmptyState } from "../../components/ui";
 import { confirmAction } from "../../components/confirm";
+import { changedFields } from "../../lib/changed-fields";
 import { useSubmissionGuard } from "../../components/use-submission-guard";
 import { useState, type FormEvent } from "react";
 import type {
@@ -211,14 +212,15 @@ export function CourseEditor({
   /** Core's `canEditSchedule`: false for a school course, whose meetings take only a room. */
   canEditSchedule?: boolean;
   onClose: () => void;
-  onSave: (draft: CourseDraft) => Promise<unknown> | void;
+  /** The fields the person changed, or all of a new course's. */
+  onSave: (draft: Partial<CourseDraft>) => Promise<unknown> | void;
   onDelete?: () => Promise<unknown> | void;
   deletingPlan?: boolean;
   teachingPeriods: readonly TeachingPeriod[];
 }) {
   const submission = useSubmissionGuard();
   const classSlots = teachingClassSlots(teachingPeriods);
-  const [values, setValues] = useState({
+  const [shown] = useState({
     title: course?.title ?? "",
     code: course?.code ?? "",
     instructor: course?.instructor ?? "",
@@ -227,13 +229,15 @@ export function CourseEditor({
     color: course?.color ?? palette[0],
     url: course?.url ?? "",
   });
+  const [values, setValues] = useState(shown);
   const [timetableChoice, setTimetableChoice] = useState<boolean>();
   const onTimetable = timetableChoice ?? timetable?.visible;
-  const [rows, setRows] = useState<MeetingRow[]>(() =>
+  const [shownRows] = useState<MeetingRow[]>(() =>
     course?.meetings.length
       ? course.meetings.map((meeting) => rowFromMeeting(meeting, classSlots))
       : [blankRow(classSlots)],
   );
+  const [rows, setRows] = useState(shownRows);
   const [roomEdits, setRoomEdits] = useState<RoomEdits>({});
   const [error, setError] = useState("");
   const setRow = (index: number, patch: Partial<MeetingRow>) =>
@@ -265,13 +269,17 @@ export function CourseEditor({
         });
         if (check?.problem) return setError(t(MEETING_PROBLEMS[check.problem]));
       }
+      const rooms = Object.entries(roomEdits)
+        .filter(([, edit]) => !edit.same)
+        .map(([slot, { room, base }]) => ({ slot, room, base }));
       await onSave({
-        ...values,
-        meetings,
-        rooms: Object.entries(roomEdits)
-          .filter(([, edit]) => !edit.same)
-          .map(([slot, { room, base }]) => ({ slot, room, base })),
-        onTimetable: timetableChange,
+        ...changedFields(course && shown, values),
+        ...((!course || rows !== shownRows) && { meetings }),
+        ...(rooms.length > 0 && { rooms }),
+        onTimetable:
+          course && timetableChange === timetable?.visible
+            ? undefined
+            : timetableChange,
       });
     });
   };
@@ -578,11 +586,12 @@ export function EventEditor({
   defaults?: Pick<NewEventDraft, "days" | "startTime" | "endTime">;
   term: TermId;
   onClose: () => void;
-  onSave: (draft: EventDraft) => Promise<unknown> | void;
+  /** The fields the person changed, or all of a new event's. */
+  onSave: (draft: Partial<EventDraft>) => Promise<unknown> | void;
   onDelete?: () => Promise<unknown> | void;
 }) {
   const submission = useSubmissionGuard();
-  const [draft, setDraft] = useState<EventDraft>({
+  const [shown] = useState<EventDraft>({
     title: event?.title ?? "",
     room: event?.room ?? "",
     days: event?.days ?? defaults?.days ?? [],
@@ -590,6 +599,7 @@ export function EventEditor({
     endTime: event?.endTime ?? defaults?.endTime ?? "",
     color: event?.color,
   });
+  const [draft, setDraft] = useState(shown);
   const [error, setError] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -605,11 +615,7 @@ export function EventEditor({
         color: draft.color,
       });
       if (check?.problem) return setError(t(EVENT_PROBLEMS[check.problem]));
-      await onSave({
-        ...draft,
-        title: draft.title.trim(),
-        room: draft.room.trim(),
-      });
+      await onSave(changedFields(event && shown, draft));
     });
   };
   return (

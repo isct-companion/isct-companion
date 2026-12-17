@@ -1,12 +1,13 @@
 import IsctCore
 import SwiftUI
 
-/// 時間割: a dated week. Blocks come from Core's `TimetablePage` for
-/// Monday–Friday, whatever quarter the week is in; the title opens a picker
-/// that names each week's quarter (`TimetableYear`). A long press marks one
+/// 時間割: a dated week of classes and weekly events. Blocks come from Core's
+/// `TimetablePage`, whatever quarter the week is in: Monday to Friday, and
+/// the weekend when something is on it. The title opens a picker that names
+/// each week's quarter (`TimetableYear`). A long press on a class marks one
 /// session as an exam, a quiz or 休講 (choosing the checked mark again makes
-/// it a plain class). A weekly event is added from 「＋」 (today) or a long
-/// press on an empty cell (that day and periods); adding and planning
+/// it a plain class) or changes its room; on an empty cell it adds a weekly
+/// event there, on an event it edits or deletes it. Adding and planning
 /// courses stay on desktop.
 struct TimetableScreen: View {
     @Environment(AppModel.self) private var model
@@ -16,7 +17,9 @@ struct TimetableScreen: View {
     @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
-    @State private var newEvent: NewEventRequest?
+    @State private var event: EventRequest?
+    @State private var room: CourseRoomRequest?
+    @State private var deleting: Occurrence?
     @State private var dragOffset: CGFloat = 0
     /// The turn whose strip is still gliding, numbered so that a turn landed
     /// early never lands again when its animation ends.
@@ -63,12 +66,12 @@ struct TimetableScreen: View {
                 let thisWeek = Self.monday(of: AppClock.now)
                 TimetableHeader(
                     monday: monday,
+                    days: Self.dayCount(week),
                     year: year,
                     exportTerm: shownTerm,
                     atThisWeek: monday == thisWeek,
                     openPicker: { showsPicker = true },
-                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } },
-                    addEvent: { newEvent = NewEventRequest(day: AppClock.now) }
+                    toToday: { withAnimation(Motion.base(reduceMotion)) { show(thisWeek) } }
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 pager
@@ -95,7 +98,7 @@ struct TimetableScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: navigator.timetableDate, initial: true) { _, date in
             if let date, let day = AppModel.date(date + "T00:00:00+09:00") {
-                show(Self.monday(of: day))
+                show(Self.week(of: day))
                 navigator.timetableDate = nil
             }
         }
@@ -122,9 +125,21 @@ struct TimetableScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .sheet(item: $newEvent) { request in
-            NewEventSheet(request: request)
+        .sheet(item: $event) { request in
+            WeeklyEventSheet(request: request)
                 .presentationDetents([.large])
+        }
+        .sheet(item: $room) { request in
+            CourseRoomSheet(request: request)
+                .presentationDetents([.medium, .large])
+        }
+        .alert(
+            t("courses.deleteTitle", ["title": deleting?.title ?? ""]),
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            presenting: deleting
+        ) { block in
+            Button(t("common.delete"), role: .destructive) { Task { await model.deleteEvent(block.id) } }
+            Button(t("common.cancel"), role: .cancel) {}
         }
         .sheet(item: $examDetails) { selection in
             TimetableExamDetails(selection: selection) { id in
@@ -207,8 +222,13 @@ struct TimetableScreen: View {
 
     // MARK: Grid
 
-    private func days(from start: Date) -> [Date] {
-        (0..<5).compactMap { Calendar.tokyo.date(byAdding: .day, value: $0, to: start) }
+    /// Monday to Friday, and the weekend as far as something is on it.
+    private static func dayCount(_ week: TimetablePage?) -> Int {
+        max(5, (week?.agendas.lastIndex { !$0.occurrences.isEmpty } ?? 0) + 1)
+    }
+
+    private func days(from start: Date, in week: TimetablePage?) -> [Date] {
+        (0..<Self.dayCount(week)).compactMap { Calendar.tokyo.date(byAdding: .day, value: $0, to: start) }
     }
 
     /// Space between two weeks while they pass: past the gutter, so a
@@ -243,7 +263,7 @@ struct TimetableScreen: View {
         let axis = week?.axis ?? self.axis
         let rowHeight = self.rowHeight(axis)
         let height = rowHeight * CGFloat(axis?.length ?? 12.5)
-        let days = days(from: start)
+        let days = days(from: start, in: week)
         return VStack(spacing: Theme.space3) {
             // The weekday group steps to the weeks a swipe turns to. The
             // pager hides its neighbours from accessibility.
@@ -255,7 +275,7 @@ struct TimetableScreen: View {
                 if start == monday { weekdayRowHeight = height }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(weekDateRange(from: start))
+            .accessibilityLabel(weekDateRange(from: start, days: days.count))
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: turn(1)
@@ -344,7 +364,7 @@ struct TimetableScreen: View {
                 skeleton(day, rowHeight: rowHeight).clipShape(shape)
             }
             if let axis {
-                emptyCells(day, axis: axis, rowHeight: rowHeight)
+                emptyCells(day, blocks: blocks, axis: axis, rowHeight: rowHeight)
                 GeometryReader { column in
                     ForEach(blocks, id: \.key) { block in
                         // Core's grid: a block timed inside periods fills the
@@ -353,9 +373,7 @@ struct TimetableScreen: View {
                         let bottom = axis.offset(block.grid?.endTime ?? block.endTime) * rowHeight
                         let lanes = CGFloat(block.grid?.lanes ?? 1)
                         let width = column.size.width / lanes
-                        blockView(block, height: max(bottom - top - 4, 24), narrow: lanes > 1) {
-                            examDetails = TimetableExamSelection(block: $0)
-                        }
+                        blockView(block, height: max(bottom - top - 4, 24), narrow: lanes > 1, actions: actions)
                             .frame(width: width)
                             // Placed by layout, not by offset, so where a block
                             // is drawn is where it answers a tap.
@@ -369,19 +387,39 @@ struct TimetableScreen: View {
         }
     }
 
+    /// What a block opens. The screen holds what is open, so a block that
+    /// changes under an open form does not close it.
+    private var actions: BlockActions {
+        BlockActions(
+            openExam: { examDetails = TimetableExamSelection(block: $0) },
+            editEvent: { event = .edit(id: $0.id) },
+            deleteEvent: { deleting = $0 },
+            changeRoom: { room = $0 }
+        )
+    }
+
     /// One cell per teaching block under the classes: a long press adds a
     /// weekly event there, as a right click on the desktop timetable does.
-    private func emptyCells(_ day: Date, axis: TimetableAxis, rowHeight: CGFloat) -> some View {
+    /// A screen reader finds the cells nothing covers.
+    private func emptyCells(_ day: Date, blocks: [Occurrence], axis: TimetableAxis, rowHeight: CGFloat) -> some View {
         ZStack(alignment: .top) {
             ForEach(axis.rows.filter { $0.periods?.count == 2 }, id: \.top) { row in
+                let periods = row.periods ?? Data()
+                let add = { event = .new(day: day, periods: periods) }
+                let covered = blocks.contains { $0.startTime < row.endTime && $0.endTime > row.startTime }
                 Color.clear
                     .frame(height: CGFloat(row.bottom - row.top) * rowHeight)
                     .contentShape(.rect)
                     .contextMenu {
-                        Button(t("timetable.addWeeklyEventHere"), systemImage: "calendar.badge.plus") {
-                            newEvent = NewEventRequest(day: day, periods: row.periods)
-                        }
+                        Button(t("timetable.addWeeklyEventHere"), systemImage: "calendar.badge.plus", action: add)
                     }
+                    .accessibilityElement()
+                    .accessibilityLabel(
+                        [Format.dayTitle(AppModel.civil(day)), Format.periods(periods), t("timetable.addWeeklyEventHere")]
+                            .compactMap { $0 }.joined(separator: ", "))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default, add)
+                    .accessibilityHidden(covered)
                     .padding(.top, CGFloat(row.top) * rowHeight)
                     .frame(maxHeight: .infinity, alignment: .top)
             }
@@ -409,6 +447,14 @@ struct TimetableScreen: View {
     func isCurrent(_ block: Occurrence) -> Bool {
         guard let today = model.today, today.phase == .inClass, let hero = today.hero else { return false }
         return hero.occurrence.key == block.key
+    }
+
+    /// The Monday of the week `date` is in.
+    static func week(of date: Date) -> Date {
+        let calendar = Calendar.tokyo
+        let start = calendar.startOfDay(for: date)
+        let sinceMonday = (calendar.component(.weekday, from: start) + 5) % 7
+        return calendar.date(byAdding: .day, value: -sinceMonday, to: start) ?? start
     }
 
     static func monday(of date: Date) -> Date {

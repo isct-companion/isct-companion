@@ -35,7 +35,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.EventCheck
+import app.isctcompanion.core.EventForm
 import app.isctcompanion.core.EventProblem
+import app.isctcompanion.core.eventCheck
+import app.isctcompanion.core.eventForm
+import app.isctcompanion.core.newEventDraft
+import app.isctcompanion.core.saveEvent
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -43,20 +48,28 @@ import app.isctcompanion.design.tapClearsFocus
 import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** Where a new weekly event was asked for: the 「＋」 above the week (today),
- * or a long press on an empty cell (that day and its periods). */
-internal class NewEventRequest(val day: LocalDate, val periods: ByteArray? = null)
+/** The weekly event a form opens on: a new one at the empty cell pressed (its
+ * day and periods), or a stored one. */
+internal sealed interface EventRequest {
+    class New(val day: LocalDate, val periods: ByteArray) : EventRequest
 
-/** A new weekly event, laid out as the desktop's event editor: title, room,
- * the weekdays it repeats on and its times. Core gives the day, the times
- * and the quarter it starts with (`NewEventDraft`) and saves it
- * (`SaveEvent`), giving it a colour. */
+    class Edit(val id: String) : EventRequest
+}
+
+/** A weekly event's form, laid out as the desktop's event editor: title,
+ * room, the weekdays it repeats on and its times. Core gives what it starts
+ * with (`NewEventDraft`, `EventForm`) and saves what changed (`SaveEvent`),
+ * giving a new event a colour. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NewEventDialog(request: NewEventRequest, dismiss: () -> Unit) {
+internal fun WeeklyEventDialog(request: EventRequest, dismiss: () -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
+    // The stored event as the form opened on it; none for a new one.
+    var shown by remember { mutableStateOf<EventForm?>(null) }
     var term by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
     var room by remember { mutableStateOf("") }
@@ -68,11 +81,22 @@ internal fun NewEventDialog(request: NewEventRequest, dismiss: () -> Unit) {
     LaunchedEffect(request) {
         // Without Core's answer the form still opens, with nothing chosen and
         // no quarter to save to.
-        model.newEventDraft(request.day, request.periods)?.let { draft ->
-            term = draft.termId
-            days = draft.days.map { it.toInt() }.toSet()
-            start.set(draft.startTime)
-            end.set(draft.endTime)
+        when (request) {
+            is EventRequest.New -> model.newEventDraft(request.day, request.periods)?.let { draft ->
+                term = draft.termId
+                days = draft.days.map { it.toInt() }.toSet()
+                start.set(draft.startTime)
+                end.set(draft.endTime)
+            }
+            is EventRequest.Edit -> model.eventForm(request.id)?.let { form ->
+                shown = form
+                term = form.termId
+                title = form.title
+                room = form.room
+                days = form.days.map { it.toInt() }.toSet()
+                start.set(form.startTime)
+                end.set(form.endTime)
+            }
         }
         ready = true
     }
@@ -88,7 +112,7 @@ internal fun NewEventDialog(request: NewEventRequest, dismiss: () -> Unit) {
         // Not while saving: the answer would land on a closed form.
         onDismissRequest = { if (!busy) dismiss() },
         modifier = Modifier.tapClearsFocus(),
-        title = { Text(t("courses.newWeeklyEvent")) },
+        title = { Text(t(if (request is EventRequest.New) "courses.newWeeklyEvent" else "courses.editWeeklyEvent")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
                 OutlinedTextField(
@@ -112,9 +136,18 @@ internal fun NewEventDialog(request: NewEventRequest, dismiss: () -> Unit) {
         confirmButton = {
             TextButton(enabled = canSave, onClick = {
                 val quarter = term ?: return@TextButton
+                // What the form changed, or all of a new event's fields.
+                val before = shown
+                val fields = JSONObject()
+                if (title != before?.title) fields.put("title", title)
+                if (room != before?.room) fields.put("room", room)
+                if (days != before?.days?.map { it.toInt() }?.toSet()) fields.put("days", JSONArray(days.sorted()))
+                if (startTime != before?.startTime) fields.put("startTime", startTime)
+                if (endTime != before?.endTime) fields.put("endTime", endTime)
+                if (fields.length() == 0) return@TextButton dismiss()
                 busy = true
                 scope.launch {
-                    val saved = model.addEvent(quarter, title.trim(), room.trim(), days.sorted(), clock(start), clock(end))
+                    val saved = model.saveEvent(quarter, fields, before?.editing)
                     busy = false
                     if (saved) dismiss()
                 }

@@ -42,11 +42,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,12 +66,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -77,11 +82,13 @@ import androidx.compose.ui.unit.sp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.DatedAgenda
+import app.isctcompanion.core.Occurrence
 import app.isctcompanion.core.TimetablePage
 import app.isctcompanion.core.SyncView
 import app.isctcompanion.core.TimetableAxis
 import app.isctcompanion.core.TimetableYear
 import app.isctcompanion.core.TodayPhase
+import app.isctcompanion.core.deleteEvent
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
 import app.isctcompanion.design.PageRelease
@@ -91,6 +98,7 @@ import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import kotlin.math.floor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -108,13 +116,14 @@ private val periodWidth = 26.dp
 private const val weekPages = 20_000
 private const val weekCenter = weekPages / 2
 
-/** 時間割: a dated week. Blocks come from Core's `TimetablePage` for
- * Monday–Friday, whatever quarter the week is in; the week chip opens a picker
- * that names each week's quarter (`TimetableYear`). A long press marks one
+/** 時間割: a dated week of classes and weekly events. Blocks come from Core's
+ * `TimetablePage`, whatever quarter the week is in: Monday to Friday, and the
+ * weekend when something is on it. The week chip opens a picker that names
+ * each week's quarter (`TimetableYear`). A long press on a class marks one
  * session as an exam, a quiz or 休講 (choosing the checked mark again makes
- * it a plain class); the header exports the quarter as an .ics. A weekly
- * event is added from 「＋」 (today) or a long press on an empty cell (that
- * day and periods); adding and planning courses stay on desktop. */
+ * it a plain class) or changes its room; on an empty cell it adds a weekly
+ * event there, on an event it edits or deletes it. The header exports the
+ * quarter as an .ics. Adding and planning courses stay on desktop. */
 @Composable
 fun TimetableScreen() {
     val model = LocalModel.current
@@ -124,14 +133,17 @@ fun TimetableScreen() {
     val anchor = rememberSaveable { monday(Format.today()) }
     val pager = rememberPagerState(initialPage = weekCenter) { weekPages }
     fun mondayOf(page: Int): LocalDate = anchor.plusWeeks((page - weekCenter).toLong())
-    fun pageOf(date: LocalDate): Int = weekCenter + ChronoUnit.WEEKS.between(anchor, monday(date)).toInt()
+    fun pageOf(date: LocalDate): Int =
+        weekCenter + ChronoUnit.WEEKS.between(anchor, date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))).toInt()
     val monday by remember { derivedStateOf { mondayOf(pager.settledPage) } }
     val weekRevision = model.timetableWeeks.revision
     val week = model.timetableWeeks[monday]
     val axis = week?.axis ?: model.lastTimetableAxis
     var yearSnapshot by remember { mutableStateOf<TimetableYearSnapshot?>(null) }
     var picker by remember { mutableStateOf(false) }
-    var newEvent by remember { mutableStateOf<NewEventRequest?>(null) }
+    var event by remember { mutableStateOf<EventRequest?>(null) }
+    var room by remember { mutableStateOf<CourseRoomRequest?>(null) }
+    var deleting by remember { mutableStateOf<Occurrence?>(null) }
     // The grid's fade for a jump, and for every week change when the system
     // asks for less motion (slotledger `approach/motion-week-swipe`).
     val fade = remember { Animatable(1f) }
@@ -212,10 +224,9 @@ fun TimetableScreen() {
     ) {
         Column(Modifier.padding(horizontal = Theme.space6), verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
             TimetableHeader(
-                monday, year, exportTerm,
+                monday, dayCount(week), year, exportTerm,
                 openPicker = { picker = true },
                 toToday = { go(thisWeek()) },
-                addEvent = { newEvent = NewEventRequest(Format.today()) },
             )
             GuideTip("timetable-marks", "timetable.longPressAClassTo")
         }
@@ -257,7 +268,12 @@ fun TimetableScreen() {
                 Grid(
                     start, data, pageAxis, rowHeight,
                     step = if (start == monday) ({ weeks -> turn(weeks.toInt()) }) else null,
-                    addEvent = { day, periods -> newEvent = NewEventRequest(day, periods) },
+                    actions = BlockActions(
+                        addEvent = { day, periods -> event = EventRequest.New(day, periods) },
+                        editEvent = { event = EventRequest.Edit(it.id) },
+                        deleteEvent = { deleting = it },
+                        changeRoom = { room = it },
+                    ),
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             }
@@ -269,12 +285,30 @@ fun TimetableScreen() {
             go(picked)
         }
     }
-    newEvent?.let { request -> NewEventDialog(request) { newEvent = null } }
+    event?.let { request -> WeeklyEventDialog(request) { event = null } }
+    room?.let { request -> CourseRoomDialog(request) { room = null } }
+    deleting?.let { block ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(t("courses.deleteTitle", "title" to block.title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    scope.launch { model.deleteEvent(block.id) }
+                }) { Text(t("common.delete"), color = Theme.colors.danger) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(t("common.cancel")) } },
+        )
+    }
 }
 
 private data class TimetableYearSnapshot(val calendar: TimetableYear, val revision: Long)
 
 internal fun thisWeek() = monday(Format.today())
+
+/** Monday to Friday, and the weekend as far as something is on it. */
+private fun dayCount(week: TimetablePage?): Int =
+    maxOf(5, (week?.agendas?.indexOfLast { it.occurrences.isNotEmpty() } ?: 0) + 1)
 
 /** Saturday and Sunday look ahead to the coming week. */
 fun monday(date: LocalDate): LocalDate = when (date.dayOfWeek) {
@@ -290,11 +324,11 @@ private fun Grid(
     axis: TimetableAxis?,
     rowHeight: Dp,
     step: ((Long) -> Unit)?,
-    addEvent: (LocalDate, ByteArray) -> Unit,
+    actions: BlockActions,
     modifier: Modifier,
 ) {
     val model = LocalModel.current
-    val days = (0L until 5L).map { monday.plusDays(it) }
+    val days = List(dayCount(week)) { monday.plusDays(it.toLong()) }
     val height = rowHeight * (axis?.length ?: 12.5).toFloat()
     val today = Format.today()
     val current = model.today?.takeIf { it.phase == TodayPhase.IN_CLASS }?.hero?.occurrence?.key
@@ -304,7 +338,7 @@ private fun Grid(
         Row(
             step?.let { turn ->
                 Modifier.semantics(mergeDescendants = true) {
-                    contentDescription = weekDateRange(monday)
+                    contentDescription = weekDateRange(monday, days.size)
                     customActions = listOf(
                         CustomAccessibilityAction(t("today.previousWeek")) {
                             turn(-1)
@@ -327,8 +361,7 @@ private fun Grid(
             for (day in days) {
                 val agenda = week?.agendas?.firstOrNull { it.date == Format.civil(day) }
                 DayColumn(
-                    agenda, day == today, week, axis, rowHeight, current,
-                    addEvent = { periods -> addEvent(day, periods) },
+                    day, agenda, day == today, week, axis, rowHeight, current, actions,
                     modifier = Modifier.weight(1f).height(height),
                 )
             }
@@ -395,13 +428,14 @@ private fun PeriodTime(time: String) {
 
 @Composable
 private fun DayColumn(
+    day: LocalDate,
     agenda: DatedAgenda?,
     today: Boolean,
     week: TimetablePage?,
     axis: TimetableAxis?,
     rowHeight: Dp,
     current: String?,
-    addEvent: (ByteArray) -> Unit,
+    actions: BlockActions,
     modifier: Modifier,
 ) {
     val shape = RoundedCornerShape(Theme.radiusColumn)
@@ -414,12 +448,12 @@ private fun DayColumn(
         val width = maxWidth
         axis?.let { RowRules(it, rowHeight) }
         if (axis != null) {
-            EmptyCells(axis, rowHeight, addEvent)
+            EmptyCells(day, blocks, axis, rowHeight, actions.addEvent)
             // The first read of a week draws placeholder blocks, then fades in.
             Loading(week != null, placeholder = { DaySkeleton(axis, rowHeight) }) {
                 Box(Modifier.fillMaxSize()) {
                     for (block in blocks) key(block.key) {
-                        Block(block, axis, rowHeight, width, block.key == current)
+                        Block(block, axis, rowHeight, width, block.key == current, actions)
                     }
                 }
             }
@@ -429,29 +463,56 @@ private fun DayColumn(
 }
 
 /** One cell per teaching block under the classes: a long press offers a
- * weekly event there, as a right click on the desktop timetable does. */
+ * weekly event there, as a right click on the desktop timetable does. A
+ * screen reader finds the cells nothing covers. */
 @Composable
-private fun EmptyCells(axis: TimetableAxis, rowHeight: Dp, addEvent: (ByteArray) -> Unit) {
+private fun EmptyCells(
+    day: LocalDate,
+    blocks: List<Occurrence>,
+    axis: TimetableAxis,
+    rowHeight: Dp,
+    addEvent: (LocalDate, ByteArray) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val add = t("timetable.addWeeklyEventHere")
     Box(Modifier.fillMaxSize()) {
         for (row in axis.rows) {
             val periods = row.periods?.takeIf { it.size == 2 } ?: continue
             key(row.top) {
                 var menu by remember { mutableStateOf(false) }
+                val covered = blocks.any { it.startTime < row.endTime && it.endTime > row.startTime }
+                val place = listOfNotNull(Format.dayTitle(Format.civil(day)), Format.periods(periods)).joinToString(", ")
+                val addHere by rememberUpdatedState { addEvent(day, periods) }
                 Box(
                     Modifier
                         .offset(y = rowHeight * row.top.toFloat())
                         .fillMaxWidth()
                         .height(rowHeight * (row.bottom - row.top).toFloat())
                         // Taps and drags pass on to the pager; only a long press stays.
-                        .pointerInput(Unit) { detectTapGestures(onLongPress = { menu = true }) },
+                        .pointerInput(Unit) {
+                            detectTapGestures(onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menu = true
+                            })
+                        }
+                        .then(
+                            if (covered) Modifier
+                            else Modifier.semantics {
+                                contentDescription = place
+                                onClick(add) {
+                                    addHere()
+                                    true
+                                }
+                            },
+                        ),
                 ) {
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
-                            text = { Text(t("timetable.addWeeklyEventHere")) },
+                            text = { Text(add) },
                             leadingIcon = { Icon(Icons.Rounded.Add, null) },
                             onClick = {
                                 menu = false
-                                addEvent(periods)
+                                addHere()
                             },
                         )
                     }

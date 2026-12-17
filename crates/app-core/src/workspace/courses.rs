@@ -82,25 +82,20 @@ pub(super) fn save_course(
             .transpose()?
             .map(|rooms| ("rooms", rooms));
         let named = ["title", "instructor", "color"]
-            .map(|key| (key, draft.get(key).cloned().unwrap_or(Value::Null)));
-        put_course_override(write, existing, named.into_iter().chain(rooms))?;
+            .into_iter()
+            .filter_map(|key| {
+                let value = draft.get(key)?;
+                // A blank name is the school's again.
+                let blank = value.as_str().is_some_and(|text| text.trim().is_empty());
+                Some((key, if blank { Value::Null } else { value.clone() }))
+            });
+        put_course_override(write, existing, named.chain(rooms))?;
         if let Some(on) = draft.get("onTimetable").and_then(Value::as_bool) {
             set_course_on_timetable(write, current, string(existing, "id")?, on)?;
         }
         return Ok(());
     }
-    let mut course = existing.cloned().unwrap_or_else(|| {
-        json!({
-            "id": Uuid::now_v7().to_string(), "kind":"course", "rev":0,
-            "updatedAt":"", "updatedBy":"", "termId":term_id,
-            "code":"", "title":"", "instructor":"", "credits":0,
-            "creditSplit":{"lecture":0,"exercise":0,"lab":0},
-            "instructionLanguage":"other", "color":"#526e91", "meetings":[],
-            "source":{"provider":"manual"}
-        })
-    });
-    let object = object_mut(&mut course, "course")?;
-    for key in [
+    let mut changes: Map<String, Value> = [
         "code",
         "title",
         "instructor",
@@ -109,26 +104,45 @@ pub(super) fn save_course(
         "color",
         "meetings",
         "url",
-    ] {
-        if let Some(value) = draft.get(key) {
-            object.insert(key.into(), value.clone());
-        }
+    ]
+    .into_iter()
+    .filter_map(|key| Some((key.to_owned(), draft.get(key)?.clone())))
+    .collect();
+    if let Some(credits) = changes
+        .get("credits")
+        .map(|value| value.as_f64().unwrap_or(0.0))
+    {
+        changes.insert(
+            "creditSplit".into(),
+            json!({"lecture":credits,"exercise":0,"lab":0}),
+        );
     }
-    object.insert("termId".into(), Value::String(term_id.clone()));
-    let credits = object.get("credits").and_then(Value::as_f64).unwrap_or(0.0);
-    object.insert(
-        "creditSplit".into(),
-        json!({"lecture":credits,"exercise":0,"lab":0}),
-    );
-    let course_id = string(&course, "id")?.to_string();
+    changes.insert("termId".into(), term_id.as_str().into());
+    let on_timetable = draft.get("onTimetable").and_then(Value::as_bool);
+    if let Some(existing) = existing {
+        let id = string(existing, "id")?;
+        write.patch(
+            "manual_courses",
+            id,
+            changes
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.clone())),
+        )?;
+        return match on_timetable {
+            Some(on) => set_course_on_timetable(write, current, id, on),
+            None => Ok(()),
+        };
+    }
+    let course_id = Uuid::now_v7().to_string();
+    let mut course = json!({
+        "id": course_id, "kind":"course", "code":"", "title":"", "instructor":"", "credits":0,
+        "creditSplit":{"lecture":0,"exercise":0,"lab":0},
+        "instructionLanguage":"other", "color":"#526e91", "meetings":[],
+        "source":{"provider":"manual"}
+    });
+    object_mut(&mut course, "course")?.extend(changes);
     write.put("manual_courses", course, None)?;
-    let on_timetable = draft
-        .get("onTimetable")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    if visible_row(current, "courses", &course_id).is_some() {
-        set_course_on_timetable(write, current, &course_id, on_timetable)?;
-    } else if on_timetable {
+    if on_timetable.unwrap_or(true) {
         write.put(
             "manual_memberships",
             json!({"id":Uuid::now_v7().to_string(),"kind":"membership","rev":0,"updatedAt":"","updatedBy":"","termId":term_id,"courseId":course_id,"status":"declared","evidence":{"provider":"manual"}}),
@@ -136,6 +150,21 @@ pub(super) fn save_course(
         )?;
     }
     Ok(())
+}
+
+/// Sets the person's room for one weekly slot of a school course, for the
+/// whole quarter (`schedule::room_overrides`).
+pub(super) fn set_course_room(
+    write: &WorkspaceWrite<'_, '_>,
+    current: &Value,
+    course_id: &str,
+    edit: Value,
+    table: &crate::rooms::RoomTable,
+) -> Result<(), DataError> {
+    let course = visible_row(current, "courses", course_id)
+        .ok_or_else(|| "course was not found".to_string())?;
+    let rooms = crate::schedule::room_overrides::edited(course, &[edit], table)?;
+    put_course_override(write, course, [("rooms", rooms)])
 }
 
 /// Delete manually authored courses, including the personal placements that refer to them.
@@ -284,35 +313,25 @@ pub(super) fn edit_course_batch(
 }
 
 /// One overlay row holds every personal change to a non-manual course. Each
-/// edit replaces only its own fields after the caller checks the form baseline.
+/// edit writes only its own fields.
 pub(super) fn put_course_override(
     write: &WorkspaceWrite<'_, '_>,
     course: &Value,
     changes: impl IntoIterator<Item = (&'static str, Value)>,
 ) -> Result<(), DataError> {
-    let id = string(course, "id")?;
-    let mut overlay = course
-        .get("overrides")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    for (key, value) in changes {
-        overlay.insert(key.into(), value);
+    let mut changes = changes.into_iter().peekable();
+    if changes.peek().is_none() {
+        return Ok(());
     }
-    overlay.insert(
-        "sourceKey".into(),
-        Value::from(
-            course
-                .get("sourceKey")
-                .and_then(Value::as_str)
-                .unwrap_or(id),
-        ),
-    );
-    overlay.insert("courseId".into(), Value::from(id));
+    let id = string(course, "id")?;
+    let source = course["sourceKey"].as_str().unwrap_or(id);
     let target = write.overlay_id("course_overrides", course)?;
-    overlay.insert("id".into(), target.into());
     write
-        .put("course_overrides", Value::Object(overlay), None)
+        .patch(
+            "course_overrides",
+            &target,
+            changes.chain([("sourceKey", source.into()), ("courseId", id.into())]),
+        )
         .map(|_| ())
 }
 

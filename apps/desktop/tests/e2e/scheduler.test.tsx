@@ -275,13 +275,8 @@ describe("The weekly event editor", () => {
     const saved = intentsOfKind(core, "saveEvent")[0];
     expect(saved.editing).toEqual({ id: event.id, version: event.editVersion });
     expect(saved.termId).toBe(event.termId);
-    expect(saved.draft).toEqual({
-      title: event.title,
-      room: event.room,
-      days: event.days,
-      startTime: event.startTime,
-      endTime: event.endTime,
-    });
+    // Nothing was changed in the form, so nothing is written.
+    expect(saved.draft).toEqual({});
     await until(() => expect(modal()).toBeNull());
   }, 40_000);
 

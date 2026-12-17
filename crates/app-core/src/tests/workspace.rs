@@ -616,6 +616,31 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
         assert_eq!(service.read_back().unwrap().seq, before.seq);
     }
 
+    // An edit writes the field it carries and leaves the rest, the colour too.
+    let moved = service
+        .apply(WorkspaceIntent::SaveEvent {
+            draft: json!({"endTime":"16:00"}),
+            term_id: "2026-3Q".into(),
+            editing: Some(EditedRow::current(event).unwrap()),
+        })
+        .unwrap();
+    let event = &moved.workspace["events"][0];
+    assert_eq!(
+        (
+            &event["title"],
+            &event["days"],
+            &event["startTime"],
+            &event["endTime"]
+        ),
+        (
+            &json!("Lab meeting"),
+            &json!([1, 3]),
+            &json!("13:30"),
+            &json!("16:00")
+        )
+    );
+    assert_eq!(event["color"], color);
+
     let copied = service
         .apply(WorkspaceIntent::CopyEvents {
             from_term_id: "2026-3Q".into(),
@@ -642,26 +667,6 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
         })
         .unwrap_err();
     assert!(matches!(error, DataError::InvalidInput(_)));
-}
-
-#[test]
-fn schedule_override_periods_must_name_a_class_slot() {
-    let service = service("override-periods");
-    let original = service.read_back().unwrap();
-    for draft in [
-        json!({"targetKey":"course-weekly-0-2026-10-14","targetKind":"course","periods":[5,3],"hidden":false}),
-        // Exams have their own intents so a link cannot freeze published facts.
-        json!({"targetKey":"exam:any","targetKind":"exam","courseId":"course","hidden":false}),
-    ] {
-        let error = service
-            .apply(WorkspaceIntent::SaveScheduleOverride {
-                draft,
-                editing: None,
-            })
-            .unwrap_err();
-        assert!(matches!(error, DataError::InvalidInput(_)));
-        assert_eq!(service.read_back().unwrap().seq, original.seq);
-    }
 }
 
 #[test]
@@ -2464,8 +2469,23 @@ fn a_school_course_form_saves_its_rooms_and_refuses_the_schools_fields() {
     let renamed = save_school_course(&mac, &id, json!({"title":"Sys"})).unwrap();
     assert_eq!(shown_rooms(&renamed, &id), ["M-178", "W8E-307"]);
 
+    // A room set from the timetable touches nothing else, and a form that
+    // carries only a room neither.
     let there = planned(&pc, "2026-3Q", &offering);
-    save_school_course(&pc, &there, room(thursday, "W9-324")).unwrap();
+    let named = course(&pc.read_back().unwrap(), &there)["title"].clone();
+    let set = |base: &str| {
+        pc.apply(WorkspaceIntent::SetCourseRoom {
+            course_id: there.clone(),
+            slot: thursday.into(),
+            room: "W9-324".into(),
+            base: base.into(),
+        })
+    };
+    assert!(set("M-157").is_err());
+    let roomed = set("W8E-307").unwrap();
+    assert_eq!(course(&roomed, &there)["title"], named);
+    assert!(course(&roomed, &there)["overrides"].get("title").is_none());
+    assert!(course(&roomed, &there)["overrides"].get("color").is_none());
     mac.store
         .merge_cloud_data(
             &pc.store.export_document().unwrap(),

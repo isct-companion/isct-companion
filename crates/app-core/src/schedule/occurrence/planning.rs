@@ -1,8 +1,9 @@
 use super::{
-    course_occurrence, mark_conflicts, meeting_clock, occurs_on_weekday, overlap,
-    personal_occurrence, scheduled_courses, Occurrence, OccurrenceKind,
+    course_occurrence, meeting_clock, occurs_on_weekday, personal_occurrence, scheduled_courses,
+    Occurrence, OccurrenceKind,
 };
 use crate::rooms::Rooms;
+use crate::schedule::agenda_layout::lay_out;
 use crate::schedule::{
     add_days, alternation, array, teaching_periods, text, visible, ScheduleError, Term,
     TimetableAxis,
@@ -118,52 +119,44 @@ pub(crate) fn planning_week(
                 blocks.push(block);
             }
         }
-        alternation::pair_blocks(&mut blocks)?;
         for event in &events {
             if occurs_on_weekday(event, day) {
                 blocks.extend(personal_occurrence(event, &date, day));
             }
         }
-        for left in 0..blocks.len() {
-            for right in left + 1..blocks.len() {
-                if !overlap(&blocks[left], &blocks[right])? {
+        let clashes = lay_out(&mut blocks, &teaching_periods)?;
+        conflict_count += clashes.len();
+        for (left, right) in clashes {
+            for (own, other) in [(left, right), (right, left)] {
+                let (own, other) = (&blocks[own], &blocks[other]);
+                let Some(course_id) = own
+                    .course_id
+                    .clone()
+                    .filter(|_| own.kind == OccurrenceKind::Course)
+                else {
+                    continue;
+                };
+                if other.course_id.as_ref() == Some(&course_id) {
                     continue;
                 }
-                conflict_count += 1;
-                for (own, other) in [(left, right), (right, left)] {
-                    let (own, other) = (&blocks[own], &blocks[other]);
-                    let Some(course_id) = own
-                        .course_id
-                        .clone()
-                        .filter(|_| own.kind == OccurrenceKind::Course)
-                    else {
-                        continue;
-                    };
-                    if other.course_id.as_ref() == Some(&course_id) {
-                        continue;
-                    }
-                    conflicts.push(CourseConflict {
-                        course_id,
-                        day,
-                        start_time: own.start_time.clone(),
-                        end_time: own.end_time.clone(),
-                        with_course_id: other.course_id.clone(),
-                        with_title: other.title.clone(),
-                    });
-                }
+                conflicts.push(CourseConflict {
+                    course_id,
+                    day,
+                    start_time: own.start_time.clone(),
+                    end_time: own.end_time.clone(),
+                    with_course_id: other.course_id.clone(),
+                    with_title: other.title.clone(),
+                });
             }
         }
-        mark_conflicts(&mut blocks)?;
-        blocks.sort_by(|left, right| {
-            left.start_time
-                .cmp(&right.start_time)
-                .then(left.key.cmp(&right.key))
-        });
         days.push(PlanningDay { day, blocks });
     }
     let carry_over = if events.is_empty() {
         let mut earlier = std::collections::BTreeMap::<&str, usize>::new();
-        for event in array(workspace, "events").iter().filter(|row| visible(row)) {
+        for event in array(workspace, "events")
+            .iter()
+            .filter(|row| visible(row) && !array(row, "days").is_empty())
+        {
             if let Some(from) = text(event, "termId").filter(|from| *from < term) {
                 *earlier.entry(from).or_default() += 1;
             }

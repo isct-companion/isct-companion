@@ -454,6 +454,36 @@ impl WorkspaceWrite<'_, '_> {
         put_user_record_in_transaction(self.transaction, table, value, self.actor, expected_rev)
     }
 
+    /// Writes only `changes` to the stored row `id`, whose other fields stay
+    /// as stored; a null clears its field. A row that is deleted or missing
+    /// starts empty.
+    pub(crate) fn patch<'a>(
+        &self,
+        table: &str,
+        id: &str,
+        changes: impl IntoIterator<Item = (&'a str, Value)>,
+    ) -> Result<Value, DataError> {
+        if !DataStore::user_table(table) {
+            return Err("table is not user-owned".into());
+        }
+        let stored: Option<String> = self
+            .transaction
+            .query_row(
+                &format!("SELECT value FROM {table} WHERE id=?1 AND deleted_at IS NULL"),
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut row = match stored {
+            Some(raw) => serde_json::from_str(&raw)?,
+            None => json!({ "id": id }),
+        };
+        for (key, value) in changes {
+            row[key] = value;
+        }
+        self.put(table, row, None)
+    }
+
     pub(crate) fn delete(
         &self,
         table: &str,

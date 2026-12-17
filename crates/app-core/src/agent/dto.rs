@@ -345,6 +345,7 @@ impl From<crate::schedule::Occurrence> for Occurrence {
             usual_room,
             grid: _,
             mark: _,
+            room_slot: _,
         } = occurrence;
         Self {
             key,

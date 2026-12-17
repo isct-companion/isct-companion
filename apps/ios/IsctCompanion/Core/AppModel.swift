@@ -756,7 +756,7 @@ final class AppModel {
     }
 
     @discardableResult
-    private func editWorkspace(_ intent: WorkspaceIntent) async -> Bool {
+    func editWorkspace(_ intent: WorkspaceIntent) async -> Bool {
         do { try await commit(intent); return true }
         catch SdkError.Conflict { return false }
         catch { problem = Self.describe(error); return false }
@@ -988,47 +988,6 @@ extension AppModel {
             case let .courseSearch(found)? = result.values.first
         else { return nil }
         return found
-    }
-}
-
-// MARK: Timetable: weekly events
-
-extension AppModel {
-    /// What a new weekly event starts as (Core's `NewEventDraft`): the
-    /// weekday and quarter of `day`, at `periods` when a cell chose them,
-    /// else 5–6限.
-    func newEventDraft(on day: Date, periods: Data? = nil) async -> NewEventDraft? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(
-                queries: [.newEventDraft(date: Self.civil(day), weekday: nil, periods: periods)]).value(),
-            case let .newEventDraft(draft)? = result.values.first
-        else { return nil }
-        return draft
-    }
-
-    /// Whether a weekly event's form can be saved, as saving judges it
-    /// (Core's `EventCheck`).
-    func eventCheck(title: String, days: [UInt8], startTime: String, endTime: String) async -> EventCheck? {
-        guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
-                .eventCheck(title: title, days: Data(days), startTime: startTime, endTime: endTime, color: nil)
-            ]).value(),
-            case let .eventCheck(check)? = result.values.first
-        else { return nil }
-        return check
-    }
-
-    /// Adds a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
-    /// desktop's event editor does; Core gives it a colour. `false` when Core
-    /// did not take it.
-    func addEvent(termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String) async -> Bool {
-        let draft: [String: Any] = [
-            "title": title, "room": room, "days": days.map(Int.init), "startTime": startTime, "endTime": endTime,
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: draft),
-            let json = String(data: data, encoding: .utf8)
-        else { return false }
-        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: nil))
     }
 }
 

@@ -3,55 +3,40 @@
 use chrono::{NaiveTime, Timelike};
 
 use super::alternation;
-use super::occurrence::{mark_conflicts, overlap};
+use super::occurrence::mark_conflicts;
 use super::{GridSlot, Occurrence, OccurrenceKind, ScheduleError, SessionMark, TeachingPeriod};
 
 pub(super) fn finalize_agenda(
     mut blocks: Vec<Occurrence>,
     periods: &[TeachingPeriod],
 ) -> Result<Vec<Occurrence>, ScheduleError> {
+    lay_out(&mut blocks, periods)?;
     for block in &mut blocks {
-        block.conflict = None;
-        block.conflict_with = None;
-    }
-    alternation::pair_blocks(&mut blocks)?;
-    mark_conflicts(&mut blocks)?;
-    for i in 0..blocks.len() {
-        // A cancelled exam collides with nothing, as `mark_conflicts` holds.
-        if blocks[i].kind != OccurrenceKind::Exam || blocks[i].cancelled == Some(true) {
-            continue;
-        }
-        let collisions: Vec<_> = (0..blocks.len())
-            .filter(|&j| {
-                j != i
-                    && blocks[j].cancelled != Some(true)
-                    && blocks[j].course_id != blocks[i].course_id
-                    && overlap(&blocks[i], &blocks[j]).unwrap_or(false)
-            })
-            .collect();
-        let names: Vec<_> = collisions
-            .into_iter()
-            .map(|j| {
-                blocks[j].conflict = Some(true);
-                blocks[j].title.clone()
-            })
-            .collect();
-        if !names.is_empty() {
-            blocks[i].conflict = Some(true);
-            blocks[i].conflict_with = Some(names)
+        block.mark = session_mark(block);
+        if block.kind == OccurrenceKind::Exam {
+            block.room_slot = None;
         }
     }
+    Ok(blocks)
+}
+
+/// Pairs, orders and places one day's blocks, dated or of the weekly
+/// template, and returns the blocks that clash, as index pairs into the
+/// ordered `blocks`.
+pub(super) fn lay_out(
+    blocks: &mut Vec<Occurrence>,
+    periods: &[TeachingPeriod],
+) -> Result<Vec<(usize, usize)>, ScheduleError> {
+    alternation::pair_blocks(blocks)?;
     blocks.sort_by(|a, b| {
         a.start_time
             .cmp(&b.start_time)
             .then((a.kind == OccurrenceKind::Exam).cmp(&(b.kind == OccurrenceKind::Exam)))
             .then(a.key.cmp(&b.key))
     });
-    place_on_grid(&mut blocks, periods);
-    for block in &mut blocks {
-        block.mark = session_mark(block);
-    }
-    Ok(blocks)
+    let clashes = mark_conflicts(blocks)?;
+    place_on_grid(blocks, periods);
+    Ok(clashes)
 }
 
 fn session_mark(block: &Occurrence) -> Option<SessionMark> {

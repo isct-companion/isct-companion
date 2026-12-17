@@ -27,22 +27,13 @@ pub struct TimetablePage {
     pub axis: TimetableAxis,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub enum TimetableMode {
-    /// The calendar shows classes and personal events for all seven days.
-    Calendar,
-    /// The class timetable shows courses and exams from Monday to Friday.
-    Classes,
-}
-
+/// Weeks of classes and personal events, Monday to Sunday. Every shell draws
+/// the same seven days; one with less room may leave an empty weekend out.
 pub(super) fn timetable_weeks(
     workspace: &Value,
     school: &SchoolReads,
     monday: &str,
     reach: u8,
-    mode: TimetableMode,
 ) -> Result<Vec<TimetablePage>, ScheduleError> {
     if reach > 4 || parse_civil_date(monday)?.weekday() != chrono::Weekday::Mon {
         return Err(ScheduleError::InvalidInput(
@@ -53,16 +44,10 @@ pub(super) fn timetable_weeks(
     let first = super::add_days(monday, -reach)?;
     let last = super::add_days(monday, reach + 6)?;
     let periods = teaching_periods(workspace)?;
-    let (days_per_page, include_personal) = match mode {
-        TimetableMode::Calendar => (7, true),
-        TimetableMode::Classes => (5, false),
-    };
-    let agendas =
-        calendar_between_with_personal(workspace, school, &first, &last, include_personal)?;
+    let agendas = calendar_between(workspace, school, &first, &last)?;
     agendas
         .chunks(7)
-        .map(|week| {
-            let days = &week[..days_per_page];
+        .map(|days| {
             let axis = super::timing::axis_for_occurrences(
                 &periods,
                 days.iter().flat_map(|day| &day.occurrences),
@@ -83,17 +68,7 @@ pub(crate) fn calendar_between(
     from: &str,
     to: &str,
 ) -> Result<Vec<DatedAgenda>, ScheduleError> {
-    calendar_between_with_personal(workspace, school, from, to, true)
-}
-
-pub(super) fn calendar_between_with_personal(
-    workspace: &Value,
-    school: &SchoolReads,
-    from: &str,
-    to: &str,
-    include_personal: bool,
-) -> Result<Vec<DatedAgenda>, ScheduleError> {
-    calendar_between_with_options(workspace, school, from, to, include_personal, true)
+    calendar_between_with_options(workspace, school, from, to, true)
 }
 
 pub(super) fn calendar_between_with_options(
@@ -101,7 +76,6 @@ pub(super) fn calendar_between_with_options(
     school: &SchoolReads,
     from: &str,
     to: &str,
-    include_personal: bool,
     include_cancelled: bool,
 ) -> Result<Vec<DatedAgenda>, ScheduleError> {
     let start = parse_civil_date(from)?;
@@ -169,23 +143,21 @@ pub(super) fn calendar_between_with_options(
                 include_cancelled,
             )?);
         }
-        if include_personal {
-            let events: Vec<_> = array(workspace, "events")
-                .iter()
-                .filter(|event| {
-                    visible(event)
-                        && sources.iter().any(|(sessions, _)| {
-                            text(event, "termId") == Some(sessions.term)
-                                && sessions
-                                    .range
-                                    .as_ref()
-                                    .is_some_and(|range| range.contains(&date))
-                        })
-                })
-                .cloned()
-                .collect();
-            blocks.extend(personal_occurrences(&date, &events)?);
-        }
+        let events: Vec<_> = array(workspace, "events")
+            .iter()
+            .filter(|event| {
+                visible(event)
+                    && sources.iter().any(|(sessions, _)| {
+                        text(event, "termId") == Some(sessions.term)
+                            && sessions
+                                .range
+                                .as_ref()
+                                .is_some_and(|range| range.contains(&date))
+                    })
+            })
+            .cloned()
+            .collect();
+        blocks.extend(personal_occurrences(&date, &events)?);
         let important_dates: Vec<_> = array(workspace, "importantDates")
             .iter()
             .filter(|row| {

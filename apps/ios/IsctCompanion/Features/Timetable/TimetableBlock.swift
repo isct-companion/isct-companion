@@ -33,12 +33,22 @@ struct ExamTag: View {
     }
 }
 
-/// Long press on a class or exam: mark this one session as an exam, a quiz
-/// or 休講 (Core's `MarkSession`). Core's `Occurrence.mark` is checked;
-/// choosing it again sends `class`, and Core decides whether that clears the
-/// mark.
-private struct SessionMarks: ViewModifier {
+/// What a block's tap and long press open, held by the screen.
+struct BlockActions {
+    let openExam: (Occurrence) -> Void
+    let editEvent: (Occurrence) -> Void
+    let deleteEvent: (Occurrence) -> Void
+    let changeRoom: (CourseRoomRequest) -> Void
+}
+
+/// Long press on a block. A class or exam: mark this one session as an exam,
+/// a quiz or 休講 (Core's `MarkSession`), and set the room of its weekly
+/// class. Core's `Occurrence.mark` is checked; choosing it again sends
+/// `class`, and Core decides whether that clears the mark. A weekly event:
+/// edit or delete it.
+private struct BlockMenu: ViewModifier {
     let block: Occurrence
+    let actions: BlockActions
     @Environment(AppModel.self) private var model
 
     private var marks: [(SessionMark, String, String)] {
@@ -48,26 +58,31 @@ private struct SessionMarks: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contextMenu {
-            Section(t("timetable.thisLesson")) {
-                ForEach(marks, id: \.1) { mark, value, label in
-                    Toggle(label, isOn: Binding(
-                        get: { block.mark == mark },
-                        set: { _ in
-                            let next = block.mark == mark ? "class" : value
-                            Task { await model.markSession(block.key, next) }
-                        }
-                    ))
+            if block.kind == .event {
+                Button(t("common.edit"), systemImage: "pencil") { actions.editEvent(block) }
+                Button(t("common.delete"), systemImage: "trash", role: .destructive) { actions.deleteEvent(block) }
+            }
+            if block.mark != nil {
+                Section(t("timetable.thisLesson")) {
+                    ForEach(marks, id: \.1) { mark, value, label in
+                        Toggle(label, isOn: Binding(
+                            get: { block.mark == mark },
+                            set: { _ in
+                                let next = block.mark == mark ? "class" : value
+                                Task { await model.markSession(block.key, next) }
+                            }
+                        ))
+                    }
+                }
+            }
+            if let slot = block.roomSlot, let id = block.courseId {
+                Section {
+                    Button(t("timetable.changeRoom"), systemImage: "mappin.and.ellipse") {
+                        actions.changeRoom(CourseRoomRequest(courseId: id, title: block.title, slot: slot))
+                    }
                 }
             }
         }
-    }
-}
-
-extension View {
-    @ViewBuilder
-    /// Core leaves `mark` empty on a block that takes none.
-    func sessionMarks(_ block: Occurrence) -> some View {
-        if block.mark != nil { modifier(SessionMarks(block: block)) } else { self }
     }
 }
 
@@ -76,7 +91,7 @@ extension TimetableScreen {
     /// deeper for an exam; a ring only for the class in progress; an exam or
     /// quiz tag above the title; a class that does not take place striped.
     func blockView(
-        _ block: Occurrence, height: CGFloat, narrow: Bool, openExam: @escaping (Occurrence) -> Void
+        _ block: Occurrence, height: CGFloat, narrow: Bool, actions: BlockActions
     ) -> some View {
         let planned = block.planned == true
         let cancelled = block.cancelled == true
@@ -150,7 +165,7 @@ extension TimetableScreen {
         .padding(.horizontal, Theme.space1)
         return Group {
             if opensExam {
-                Button { openExam(block) } label: { content }
+                Button { actions.openExam(block) } label: { content }
                     .buttonStyle(PressableStyle())
                     .courseZoomSource(block.key)
                     .accessibilityLabel(Text(TimetableExamSelection(block: block).accessibilityText))
@@ -158,11 +173,14 @@ extension TimetableScreen {
                 NavigationLink(value: CourseRoute(id: id, zoom: block.key)) { content }
                     .buttonStyle(PressableStyle())
                     .courseZoomSource(block.key)
+            } else if block.kind == .event {
+                Button { actions.editEvent(block) } label: { content }
+                    .buttonStyle(PressableStyle())
             } else {
                 content
             }
         }
-        .sessionMarks(block)
+        .modifier(BlockMenu(block: block, actions: actions))
     }
 
     @ViewBuilder

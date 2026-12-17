@@ -1,22 +1,30 @@
 import IsctCore
 import SwiftUI
 
-/// Where a new weekly event was asked for: the 「＋」 above the week (today),
-/// or a long press on an empty cell (that day and its periods).
-struct NewEventRequest: Identifiable {
-    let id = UUID()
-    let day: Date
-    var periods: Data?
+/// The weekly event a form opens on: a new one at the empty cell pressed (its
+/// day and periods), or a stored one.
+enum EventRequest: Identifiable {
+    case new(day: Date, periods: Data)
+    case edit(id: String)
+
+    var id: String {
+        switch self {
+        case let .new(day, periods): "\(AppModel.civil(day))-\(periods.map(String.init).joined(separator: "-"))"
+        case let .edit(id): id
+        }
+    }
 }
 
-/// A new weekly event, laid out as the desktop's event editor: title, room,
-/// the weekdays it repeats on and its times. Core gives the day, the times
-/// and the quarter it starts with (`NewEventDraft`) and saves it
-/// (`saveEvent`), giving it a colour.
-struct NewEventSheet: View {
-    let request: NewEventRequest
+/// A weekly event's form, laid out as the desktop's event editor: title,
+/// room, the weekdays it repeats on and its times. Core gives what it starts
+/// with (`NewEventDraft`, `EventForm`) and saves what changed (`saveEvent`),
+/// giving a new event a colour.
+struct WeeklyEventSheet: View {
+    let request: EventRequest
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// The stored event as the form opened on it; none for a new one.
+    @State private var shown: EventForm?
     @State private var term: String?
     @State private var title = ""
     @State private var room = ""
@@ -56,7 +64,7 @@ struct NewEventSheet: View {
             }
             .themedList()
             .disabled(!ready)
-            .navigationTitle(t("courses.newWeeklyEvent"))
+            .navigationTitle(t(isNew ? "courses.newWeeklyEvent" : "courses.editWeeklyEvent"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(t("common.cancel")) { dismiss() } }
@@ -70,15 +78,25 @@ struct NewEventSheet: View {
                 }
             }
         }
+        .appNoticeFlow()
         .interactiveDismissDisabled(busy)
         .task {
             // Without Core's answer the form still opens, with nothing chosen
             // and no quarter to save to.
-            if let draft = await model.newEventDraft(on: request.day, periods: request.periods) {
-                term = draft.termId
-                days = Set(draft.days)
-                start = Self.time(draft.startTime) ?? start
-                end = Self.time(draft.endTime) ?? end
+            switch request {
+            case let .new(day, periods):
+                if let draft = await model.newEventDraft(on: day, periods: periods) {
+                    term = draft.termId
+                    fill(days: Set(draft.days), from: draft.startTime, to: draft.endTime)
+                }
+            case let .edit(id):
+                if let form = await model.eventForm(id) {
+                    shown = form
+                    term = form.termId
+                    title = form.title
+                    room = form.room
+                    fill(days: Set(form.days), from: form.startTime, to: form.endTime)
+                }
             }
             ready = true
         }
@@ -89,19 +107,37 @@ struct NewEventSheet: View {
         }
     }
 
-    private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isNew: Bool {
+        if case .new = request { true } else { false }
+    }
+
     private var canSave: Bool { ready && term != nil && check != nil && check?.problem == nil }
+
+    private func fill(days: Set<UInt8>, from: String, to: String) {
+        self.days = days
+        start = Self.time(from) ?? start
+        end = Self.time(to) ?? end
+    }
+
+    /// What the form changed, or all of a new event's fields.
+    private var changes: [String: Any] {
+        var fields: [String: Any] = [:]
+        if title != shown?.title { fields["title"] = title }
+        if room != shown?.room { fields["room"] = room }
+        if days != shown.map({ Set($0.days) }) { fields["days"] = days.sorted().map(Int.init) }
+        let (from, to) = (Self.clock(start), Self.clock(end))
+        if from != shown?.startTime { fields["startTime"] = from }
+        if to != shown?.endTime { fields["endTime"] = to }
+        return fields
+    }
 
     private func save() async {
         guard let term, canSave else { return }
+        let changes = changes
+        guard !changes.isEmpty else { return dismiss() }
         busy = true
         defer { busy = false }
-        if await model.addEvent(
-            termId: term, title: trimmedTitle, room: room.trimmingCharacters(in: .whitespacesAndNewlines),
-            days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end))
-        {
-            dismiss()
-        }
+        if await model.saveEvent(termId: term, fields: changes, editing: shown?.editing) { dismiss() }
     }
 
     /// `13:30` as a time today in Tokyo, for the pickers.

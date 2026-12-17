@@ -36,7 +36,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** The shell's one owner of the Core session. It renders Core read models,
@@ -650,7 +649,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     /** One schedule query's first value, or null when Core cannot answer.
      * A cancelled caller stays cancelled rather than reading "no answer". */
-    private suspend fun query(query: WorkspaceQuery): WorkspaceQueryResult? {
+    internal suspend fun query(query: WorkspaceQuery): WorkspaceQueryResult? {
         val session = session ?: return null
         return scheduleSnapshot(session, query)?.values?.firstOrNull()
     }
@@ -800,36 +799,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return (value as? WorkspaceQueryResult.CourseSearch)?.v1
     }
 
-    /** What a new weekly event starts as (Core's `NewEventDraft`): the
-     * weekday and quarter of [day], at [periods] when a cell chose them,
-     * else 5–6限. */
-    /** Whether a weekly event's form can be saved, as saving judges it
-     * (Core's `EventCheck`). */
-    suspend fun eventCheck(title: String, days: List<Int>, startTime: String, endTime: String): EventCheck? =
-        (query(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)) as? WorkspaceQueryResult.EventCheck)?.v1
-
-    suspend fun newEventDraft(day: LocalDate, periods: ByteArray? = null): NewEventDraft? {
-        val session = session ?: return null
-        val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)
-        return (scheduleSnapshot(session, query)?.values?.firstOrNull() as? WorkspaceQueryResult.NewEventDraft)?.v1
-    }
-
-    /** Adds a weekly event to [termId] (`WorkspaceIntent.SaveEvent`), as the
-     * desktop's event editor does; Core gives it a colour. `false` when Core
-     * did not take it. */
-    suspend fun addEvent(termId: String, title: String, room: String, days: List<Int>, startTime: String, endTime: String): Boolean {
-        val draft = JSONObject()
-            .put("title", title)
-            .put("room", room)
-            .put("days", JSONArray(days))
-            .put("startTime", startTime)
-            .put("endTime", endTime)
-        return commit(WorkspaceIntent.SaveEvent(draft.toString(), termId, null))
-    }
-
     /** Commits one intent, then re-reads. A conflict (another device changed
      * the row the form showed) only re-reads, so the person can retry. */
-    private suspend fun commit(intent: WorkspaceIntent): Boolean {
+    internal suspend fun commit(intent: WorkspaceIntent): Boolean {
         val session = session ?: return false
         var committed = false
         try {

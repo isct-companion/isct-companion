@@ -422,7 +422,7 @@ pub(super) fn today_agenda_between(
     from: &str,
     to: &str,
 ) -> Result<Vec<DatedAgenda>, ScheduleError> {
-    super::range::calendar_between_with_options(workspace, school, from, to, true, false)
+    super::range::calendar_between_with_options(workspace, school, from, to, false)
 }
 
 pub(crate) fn today_view(

@@ -692,7 +692,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
 /// class moved into 4Q, a corrected published exam, a published exam no
 /// course matches, and an override with periods Core cannot apply.
 fn seed_personal_schedule(fixture: &Fixture) {
-    use crate::workspace::WorkspaceIntent::{EditExam, MarkSession, SaveScheduleOverride};
+    use crate::workspace::WorkspaceIntent::{EditExam, MarkSession};
     fixture.seed_offering();
     fixture.seed_calendar();
     let planned = fixture
@@ -712,10 +712,14 @@ fn seed_personal_schedule(fixture: &Fixture) {
         key: key("2026-10-26"),
         mark: "cancelled".into(),
     });
-    fixture.intent(SaveScheduleOverride {
-        draft: json!({"targetKey":key("2026-11-16"),"targetKind":"course","date":"2026-12-10","hidden":false}),
-        editing: None,
-    });
+    // Earlier versions could move a class; the record still applies.
+    fixture
+        .store
+        .put_user_record(
+            "schedule_overrides",
+            json!({"targetKey":key("2026-11-16"),"targetKind":"course","date":"2026-12-10","hidden":false}),
+        )
+        .unwrap();
     let feed = crate::subscriptions::tests::exams(include_str!(
         "../../tests/fixtures/schedule/published-exams.json"
     ));

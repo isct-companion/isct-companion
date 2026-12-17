@@ -9,6 +9,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use super::{parse_civil_date, text, timing::teaching_periods, ScheduleError};
+use crate::workspace::EditedRow;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
@@ -20,6 +21,36 @@ pub struct NewEventDraft {
     pub days: Vec<u8>,
     pub start_time: String,
     pub end_time: String,
+}
+
+/// A stored weekly event as its form opens on it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EventForm {
+    pub term_id: String,
+    pub title: String,
+    pub room: String,
+    /// 1 = Monday … 7 = Sunday.
+    pub days: Vec<u8>,
+    pub start_time: String,
+    pub end_time: String,
+    /// What `SaveEvent` and `DeleteEvent` name it by.
+    pub editing: EditedRow,
+}
+
+pub(super) fn event_form(
+    workspace: &Value,
+    event_id: &str,
+) -> Result<Option<EventForm>, ScheduleError> {
+    super::visible_by_id(workspace, "events", event_id)
+        .map(|row| {
+            let mut form = row.clone();
+            form["editing"] = serde_json::json!({"id": event_id, "version": row["editVersion"]});
+            serde_json::from_value(form)
+                .map_err(|error| ScheduleError::InvalidInput(error.to_string()))
+        })
+        .transpose()
 }
 
 /// What keeps a weekly event from being saved, the first that applies:

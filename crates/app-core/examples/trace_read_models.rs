@@ -1,7 +1,7 @@
 //! Local profiling against a disposable copy of the data folder; never prints workspace contents.
 use app_core::{
     data::DataStore,
-    schedule::{TimetableMode, WorkspaceQuery},
+    schedule::WorkspaceQuery,
     workspace::{WorkspaceIntent, WorkspaceService},
 };
 use std::time::Instant;
@@ -12,7 +12,6 @@ fn schedule_view() -> WorkspaceQuery {
     WorkspaceQuery::TimetableWeeks {
         monday: "2026-06-15".into(),
         reach: 4,
-        mode: TimetableMode::Classes,
     }
 }
 
